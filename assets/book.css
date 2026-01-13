@@ -1,0 +1,112 @@
+/* Default styles for translated EPUB */
+body {
+  font-family: Georgia, serif;
+  line-height: 1.6;
+  margin: 0;
+  padding: 1em;
+}
+
+p {
+  margin: 0;
+  text-indent: 1em;
+}
+
+p:first-child {
+  text-indent: 0;
+}
+
+nav {
+  margin: 1em 0;
+}
+
+nav h1 {
+  font-size: 1.25em;
+  letter-spacing: 0.02em;
+  margin-bottom: 0.75em;
+  text-align: center;
+}
+
+nav ol {
+  padding-inline-start: 1.5em;
+  list-style-position: outside;
+}
+
+nav li {
+  margin-bottom: 0.3em;
+  padding-left: 0.25em;
+}
+
+nav a {
+  text-decoration: none;
+  color: inherit;
+}
+
+h1 {
+  margin-top: 1.25em;
+  margin-bottom: 1em;
+  font-size: 1.9em;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-align: center;
+  line-height: 1.25;
+}
+
+h2, h3, h4, h5, h6 {
+  margin-top: 0.8em;
+  margin-bottom: 0.3em;
+  font-weight: bold;
+}
+
+em, i {
+  font-style: italic;
+}
+
+strong, b {
+  font-weight: bold;
+}
+
+ul, ol {
+  margin: 0.5em 0;
+  padding-left: 2em;
+}
+
+li {
+  margin-bottom: 0.3em;
+}
+
+blockquote {
+  margin: 1em 2em;
+  font-style: italic;
+  border-left: 3px solid #ccc;
+  padding-left: 1em;
+}
+
+hr {
+  margin: 1em 0;
+  border: none;
+  border-top: 1px solid #ccc;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 1em 0;
+}
+
+.align-center {
+  text-align: center;
+}
+
+.align-left {
+  text-align: left;
+}
+
+.align-right {
+  text-align: right;
+}
+
+.fit {
+  max-width: 100%;
+}
