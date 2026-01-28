@@ -1,8 +1,8 @@
 import 'dart:io';
-import 'package:ai_novel_translator/services/epub_exporter.dart';
+import '../lib/features/epub/domain/services/epub_exporter_refactored.dart';
 
 void main() async {
-  final bytes = EpubExporter.buildFromScratch(
+  final bytes = EpubExporterRefactored.buildFromScratch(
     title: 'Structure Test Export',
     author: 'AI Novel Translator',
     language: 'en',

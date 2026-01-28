@@ -82,10 +82,12 @@ class ExportTranslationUsecase {
 
     // Build navigation items
     final navItems = chapters.map((ch) {
-      final baseName = ch.chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_') +
+      final chapterId = ch.chapterId ?? 'chapter';
+      final chapterTitle = ch.chapterTitle ?? 'Untitled';
+      final baseName = chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_') +
           '.xhtml';
       final href = path.posix.join('xhtml', baseName);
-      return NavItem(title: ch.chapterTitle, href: href);
+      return NavItem(title: chapterTitle, href: href);
     }).toList();
 
     // Add navigation document

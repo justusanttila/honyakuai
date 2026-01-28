@@ -1,8 +1,5 @@
 import 'package:drift/drift.dart';
-import '../../../core/database/app_database.dart';
-import '../../../core/database/tables/translated_chapter_table.dart';
-import '../../../core/database/tables/chapter_summary_table.dart';
-import '../../../core/database/tables/book_metadata_table.dart';
+import '../../../../core/database/app_database.dart';
 
 /// Repository for managing translated chapters in the database
 class TranslationRepository {

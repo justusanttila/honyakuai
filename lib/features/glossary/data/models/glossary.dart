@@ -1,4 +1,5 @@
 class GlossaryEntry {
+  final int? id;  // Database ID (null for new entries)
   final String term;
   final String? reading;
   final String? partOfSpeech;
@@ -10,7 +11,8 @@ class GlossaryEntry {
   final bool isSystem;
   final DateTime updatedAt;
 
-  const GlossaryEntry({
+  GlossaryEntry({
+    this.id,
     required this.term,
     required this.preferredEnglish,
     this.reading,
@@ -21,7 +23,7 @@ class GlossaryEntry {
     this.lastSeenChapter,
     this.isSystem = false,
     DateTime? updatedAt,
-  }) : updatedAt = updatedAt ?? const Duration();
+  }) : updatedAt = updatedAt ?? DateTime.now();
 
   Map<String, dynamic> toMap() {
     return {

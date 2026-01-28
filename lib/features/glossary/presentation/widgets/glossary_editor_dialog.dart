@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../providers/glossary_provider.dart';
-import '../models/glossary.dart';
+import '../../data/models/glossary.dart';
 import 'package:drift/drift.dart' as drift;
 
 class GlossaryEditorDialog extends HookConsumerWidget {
@@ -49,7 +49,7 @@ class GlossaryEditorDialog extends HookConsumerWidget {
                       final entry = entries[index];
                       return ListTile(
                         title: Text(
-                          '${entry.term} → ${entry.preferredEn}',
+                          '${entry.term} → ${entry.preferredEnglish}',
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         subtitle: Column(
@@ -57,8 +57,8 @@ class GlossaryEditorDialog extends HookConsumerWidget {
                           children: [
                             if (entry.reading != null)
                               Text('Reading: ${entry.reading}'),
-                            if (entry.pos != null)
-                              Text('POS: ${entry.pos}'),
+                            if (entry.partOfSpeech != null)
+                              Text('POS: ${entry.partOfSpeech}'),
                             if (entry.notes != null)
                               Text('Notes: ${entry.notes}'),
                           ],
@@ -76,7 +76,9 @@ class GlossaryEditorDialog extends HookConsumerWidget {
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete),
-                              onPressed: () => _deleteEntry(ref, entry.id),
+                              onPressed: entry.id != null 
+                                ? () => _deleteEntry(ref, entry.id!)
+                                : null,
                             ),
                           ],
                         ),
@@ -118,9 +120,9 @@ class GlossaryEditorDialog extends HookConsumerWidget {
       builder: (context) => _GlossaryEntryForm(
         existingEntry: existingEntry,
         onSave: (entry) async {
-          if (existingEntry != null) {
+          if (existingEntry != null && existingEntry.id != null) {
             await ref.read(glossaryManagerProvider.notifier).updateEntry(
-              existingEntry.id,
+              existingEntry.id!,
               entry,
             );
           } else {

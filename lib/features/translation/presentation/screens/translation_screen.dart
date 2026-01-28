@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../providers/translation_state_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
+import '../../../../core/providers/ai_service_provider.dart';
 import '../widgets/file_input_section.dart';
 import '../widgets/chapter_selection_widget.dart';
 import '../widgets/cost_estimate_widget.dart';

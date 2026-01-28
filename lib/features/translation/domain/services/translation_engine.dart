@@ -1,7 +1,7 @@
 import 'dart:convert';
-import '../models/glossary.dart';
-import 'ai_service.dart';
-import 'glossary_matcher.dart';
+import '../../../glossary/data/models/glossary.dart';
+import '../../../ai/domain/services/ai_service.dart';
+import '../../../../services/glossary_matcher.dart';
 
 class TranslationChunk {
   final String id;

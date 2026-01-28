@@ -1,8 +1,7 @@
 import 'dart:io';
 import '../../../../core/database/app_database.dart';
-import '../../../../core/database/tables/glossary_table.dart';
 import '../models/glossary.dart';
-import '../services/glossary_yaml.dart';
+import '../../domain/services/glossary_yaml.dart';
 import 'package:drift/drift.dart' as drift;
 
 class GlossaryRepository {
@@ -33,7 +32,7 @@ class GlossaryRepository {
         pos: drift.Value(entry.partOfSpeech),
         notes: drift.Value(entry.notes),
         priority: drift.Value(entry.priority),
-        aliases: drift.Value(entry.aliases),
+        aliases: entry.aliases,
         lastSeenChapter: drift.Value(entry.lastSeenChapter),
         isSystem: drift.Value(entry.isSystem),
         updatedAt: entry.updatedAt,

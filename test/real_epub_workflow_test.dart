@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:epubx/epubx.dart';
-import '../lib/services/translation_engine.dart';
+import '../lib/features/translation/domain/services/translation_engine.dart';
 
 void main() {
   test('Honorific enforcement function works correctly', () {

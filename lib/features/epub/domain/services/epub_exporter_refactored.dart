@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'package:epubx/epubx.dart';
 import 'package:path/path.dart' as path;
-import '../features/epub/domain/services/xhtml_builder.dart';
-import '../features/epub/domain/services/epub_zip_builder.dart';
+import 'xhtml_builder.dart';
+import 'epub_zip_builder.dart';
 
 /// Coordinator for EPUB export that delegates to specialized builders
 class EpubExporterRefactored {

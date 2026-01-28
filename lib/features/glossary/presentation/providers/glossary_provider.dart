@@ -2,19 +2,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/glossary.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../core/database/tables/glossary_table.dart';
+import '../../../../core/database/app_database.dart';
 import '../../data/repositories/glossary_repository.dart';
 import 'package:drift/drift.dart' as drift;
 
 /// Stream provider for all glossary entries
-final glossaryEntriesProvider = StreamProvider<List<GlossaryEntryData>>((ref) {
+final glossaryEntriesProvider = StreamProvider<List<GlossaryEntry>>((ref) {
   final dao = ref.watch(glossaryDaoProvider);
-  return dao.watchAllEntries();
+  return dao.watchAllEntries().map((entries) =>
+    entries.map(_fromDataModel).toList()
+  );
 });
 
 /// Stream provider for user-created glossary entries (non-system)
-final userGlossaryEntriesProvider = StreamProvider<List<GlossaryEntryData>>((ref) {
+final userGlossaryEntriesProvider = StreamProvider<List<GlossaryEntry>>((ref) {
   final dao = ref.watch(glossaryDaoProvider);
-  return dao.watchUserEntries();
+  return dao.watchUserEntries().map((entries) =>
+    entries.map(_fromDataModel).toList()
+  );
 });
 
 /// Provider for the glossary repository
@@ -48,7 +53,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
           pos: drift.Value(entry.partOfSpeech),
           notes: drift.Value(entry.notes),
           priority: drift.Value(entry.priority),
-          aliases: drift.Value(entry.aliases),
+          aliases: entry.aliases,
           lastSeenChapter: drift.Value(entry.lastSeenChapter),
           isSystem: drift.Value(entry.isSystem),
           updatedAt: entry.updatedAt,
@@ -77,7 +82,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
           pos: drift.Value(entry.partOfSpeech),
           notes: drift.Value(entry.notes),
           priority: drift.Value(entry.priority),
-          aliases: drift.Value(entry.aliases),
+          aliases: entry.aliases,
           lastSeenChapter: drift.Value(entry.lastSeenChapter),
           isSystem: drift.Value(entry.isSystem),
           updatedAt: entry.updatedAt,
@@ -141,4 +146,21 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
       state = AsyncValue.error(e, stack);
     }
   }
+}
+
+/// Convert Drift data model to domain model
+GlossaryEntry _fromDataModel(GlossaryEntryData data) {
+  return GlossaryEntry(
+    id: data.id,
+    term: data.term,
+    preferredEnglish: data.preferredEn,
+    reading: data.reading,
+    partOfSpeech: data.pos,
+    notes: data.notes,
+    priority: data.priority,
+    aliases: data.aliases,
+    lastSeenChapter: data.lastSeenChapter,
+    isSystem: data.isSystem,
+    updatedAt: data.updatedAt,
+  );
 }

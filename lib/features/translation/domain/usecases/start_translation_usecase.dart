@@ -39,15 +39,8 @@ class StartTranslationUsecase {
     // This is a placeholder for the use case flow
 
     return TranslationSession(
-      bookId: bookId,
-      bookTitle: bookTitle,
-      author: author,
-      epubPath: epubPath,
-      sourceLanguage: sourceLanguage,
-      targetLanguage: targetLanguage,
-      selectedChapterIndices: selectedChapterIndices,
-      status: 'started',
-      createdAt: DateTime.now(),
+      sessionId: bookId,
+      totalChapters: selectedChapterIndices?.length ?? 0,
     );
   }
 
@@ -59,14 +52,8 @@ class StartTranslationUsecase {
     final progress = await repository.getTranslationProgress(bookId);
     
     return TranslationSession(
-      bookId: bookId,
-      bookTitle: metadata.title,
-      author: metadata.author,
-      epubPath: '', // Will be provided by UI
-      sourceLanguage: metadata.sourceLanguage ?? 'ja',
-      targetLanguage: metadata.targetLanguage ?? 'en',
-      status: progress['is_complete'] ? 'completed' : 'in_progress',
-      createdAt: metadata.createdAt,
+      sessionId: bookId,
+      totalChapters: progress['total_chapters'] ?? 0,
     );
   }
 }

@@ -80,7 +80,7 @@ class AppDatabase extends _$AppDatabase {
       pos: const Value('particle'),
       notes: const Value('System honorific; always preserved'),
       priority: const Value(100),
-      aliases: const Value([]),
+      aliases: [],
       lastSeenChapter: const Value(null),
       isSystem: const Value(true),
       updatedAt: DateTime.now(),

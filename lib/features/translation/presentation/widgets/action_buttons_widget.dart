@@ -151,7 +151,10 @@ class ActionButtonsWidget extends HookConsumerWidget {
               ),
             ),
             
-            if (!canStart && translationState is _Idle) ...[
+            if (!canStart && translationState.maybeWhen(
+              idle: () => true,
+              orElse: () => false,
+            )) ...[
               const SizedBox(height: 8),
               Text(
                 _getValidationMessage(),

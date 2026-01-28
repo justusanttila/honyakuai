@@ -1,5 +1,4 @@
 import '../../core/database/app_database.dart';
-import '../../core/database/tables/glossary_table.dart';
 import 'package:drift/drift.dart';
 
 // Basic Japanese honorifics and particles that should always be preserved
@@ -35,7 +34,7 @@ List<GlossaryEntriesCompanion> buildSystemHonorificEntries() {
           pos: const Value('particle'),
           notes: const Value('System honorific; always preserved'),
           priority: const Value(100),
-          aliases: const Value([]),
+          aliases: [],
           lastSeenChapter: const Value(null),
           isSystem: const Value(true),
           updatedAt: DateTime.now(),

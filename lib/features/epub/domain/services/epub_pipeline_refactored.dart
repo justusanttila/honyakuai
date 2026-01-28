@@ -1,8 +1,8 @@
 import 'package:epubx/epubx.dart';
-import '../features/epub/domain/services/epub_parser.dart';
-import '../features/epub/domain/services/epub_batch_builder.dart';
-import '../features/translation/data/models/translatable_chapter.dart';
-import '../features/translation/data/models/translation_batch.dart';
+import 'epub_parser.dart';
+import 'epub_batch_builder.dart';
+import '../../../translation/data/models/translatable_chapter.dart';
+import '../../../translation/data/models/translation_batch.dart';
 
 /// Refactored EPUB pipeline that coordinates parsing and batch building
 class EpubPipelineRefactored {

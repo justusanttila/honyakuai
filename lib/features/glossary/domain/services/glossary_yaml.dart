@@ -1,6 +1,6 @@
 import 'package:json2yaml/json2yaml.dart';
 import 'package:yaml/yaml.dart';
-import '../models/glossary.dart' as glossary_models;
+import '../../data/models/glossary.dart' as glossary_models;
 
 class GlossaryYaml {
   const GlossaryYaml();
