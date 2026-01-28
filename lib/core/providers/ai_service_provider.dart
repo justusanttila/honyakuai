@@ -33,25 +33,46 @@ AIProvider _convertProviderType(AIProviderType type) {
       return AIProvider.grok;
     case AIProviderType.kobolcpp:
       return AIProvider.kobolcpp;
+    case AIProviderType.fakeai:
+      return AIProvider.fakeai;
   }
 }
 
-/// Provider for fetching available models for the current AI provider
-final availableModelsProvider = FutureProvider<List<String>>((ref) async {
-  final apiKey = ref.watch(apiKeyProvider) ?? '';
-  final provider = ref.watch(aiProviderProvider);
-  
-  if (apiKey.isEmpty && provider != AIProviderType.kobolcpp) {
-    return [];
+/// Notifier for managing available models
+class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
+  ModelsNotifier(this.ref) : super(const AsyncValue.data([])) {
+    // Listen to provider changes and reset models
+    ref.listen(aiProviderProvider, (previous, next) {
+      state = const AsyncValue.data([]);
+    });
   }
-  
-  try {
-    return await AIService.fetchModels(
-      _convertProviderType(provider),
-      apiKey,
-    );
-  } catch (e) {
-    // Return empty list if fetch fails
-    return [];
+
+  final Ref ref;
+
+  Future<void> fetchModels() async {
+    final apiKey = ref.read(apiKeyProvider) ?? '';
+    final provider = ref.read(aiProviderProvider);
+
+    if (apiKey.isEmpty && provider != AIProviderType.kobolcpp && provider != AIProviderType.fakeai) {
+      state = const AsyncValue.data([]);
+      return;
+    }
+
+    state = const AsyncValue.loading();
+
+    try {
+      final models = await AIService.fetchModels(
+        _convertProviderType(provider),
+        apiKey,
+      );
+      state = AsyncValue.data(models);
+    } catch (e) {
+      state = AsyncValue.error(e, StackTrace.current);
+    }
   }
+}
+
+/// Provider for available models with manual fetching
+final availableModelsProvider = StateNotifierProvider<ModelsNotifier, AsyncValue<List<String>>>((ref) {
+  return ModelsNotifier(ref);
 });

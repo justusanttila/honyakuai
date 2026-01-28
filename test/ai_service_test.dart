@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
 import 'package:mockito/annotations.dart';
+import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/services/http_client_service.dart';
@@ -122,6 +123,55 @@ void main() {
       final models = await AIService.fetchModels(AIProvider.anthropic, 'test-key');
       expect(models, contains('claude-3-5-sonnet-20241022'));
       expect(models, contains('claude-3-5-haiku-20241022'));
+    });
+
+    test('generateCompletion returns properly formatted responses for fakeai', () async {
+      final fakeAiService = AIService(
+        apiKey: '', // No API key needed for fakeai
+        provider: AIProvider.fakeai,
+        model: 'fakeai-fast',
+        httpClient: mockHttpClient,
+      );
+
+      final result = await fakeAiService.generateCompletion(
+        messages: [{'role': 'user', 'content': 'translate 2 pages of content'}],
+        maxTokens: 100,
+      );
+
+      expect(result, isNotEmpty);
+      // Should return valid JSON
+      expect(() => jsonDecode(result), returnsNormally);
+      final json = jsonDecode(result);
+      expect(json, contains('pages'));
+      expect(json['pages'], isA<List>());
+      expect(json['pages'].length, equals(2));
+    });
+
+    test('fetchModels returns fake model list for fakeai', () async {
+      final models = await AIService.fetchModels(AIProvider.fakeai, '');
+      expect(models, contains('fakeai-fast'));
+      expect(models, contains('fakeai-quality'));
+      expect(models, contains('fakeai-creative'));
+      expect(models.length, equals(3));
+    });
+
+    test('fakeai provider does not make HTTP calls', () async {
+      final fakeAiService = AIService(
+        apiKey: '',
+        provider: AIProvider.fakeai,
+        model: 'fakeai-fast',
+        httpClient: mockHttpClient,
+      );
+
+      // Ensure no HTTP calls are made
+      await fakeAiService.generateCompletion(
+        messages: [{'role': 'user', 'content': 'test'}],
+        maxTokens: 100,
+      );
+
+      // Verify no interactions with the mock HTTP client
+      verifyNever(mockHttpClient.post(any, data: anyNamed('data'), options: anyNamed('options')));
+      verifyNever(mockHttpClient.get(any, options: anyNamed('options')));
     });
   });
 }

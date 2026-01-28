@@ -114,14 +114,18 @@ class TranslationScreen extends HookConsumerWidget {
   
   Widget _buildApiKeyField(WidgetRef ref) {
     final apiKey = ref.watch(apiKeyProvider);
+    final aiProvider = ref.watch(aiProviderProvider);
+    final isLocalProvider = aiProvider == AIProviderType.kobolcpp || aiProvider == AIProviderType.fakeai;
     
     return TextField(
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         labelText: 'API Key',
-        border: OutlineInputBorder(),
-        prefixIcon: Icon(Icons.key),
+        border: const OutlineInputBorder(),
+        prefixIcon: const Icon(Icons.key),
+        hintText: isLocalProvider ? 'Not required for local providers' : null,
       ),
       obscureText: true,
+      enabled: !isLocalProvider,
       controller: TextEditingController(text: apiKey ?? ''),
       onChanged: (value) {
         ref.read(apiKeyProvider.notifier).state = value;
@@ -133,7 +137,7 @@ class TranslationScreen extends HookConsumerWidget {
     final selectedProvider = ref.watch(aiProviderProvider);
     
     return DropdownButtonFormField<AIProviderType>(
-      initialValue: selectedProvider,
+      value: selectedProvider,
       decoration: const InputDecoration(
         labelText: 'AI Provider',
         border: OutlineInputBorder(),
@@ -156,43 +160,95 @@ class TranslationScreen extends HookConsumerWidget {
   Widget _buildModelSelector(WidgetRef ref) {
     final selectedModel = ref.watch(selectedModelProvider);
     final availableModels = ref.watch(availableModelsProvider);
+    final modelsNotifier = ref.read(availableModelsProvider.notifier);
     
     return availableModels.when(
       data: (models) {
         if (models.isEmpty) {
-          return const TextField(
-            decoration: InputDecoration(
-              labelText: 'Model',
-              border: OutlineInputBorder(),
-              prefixIcon: Icon(Icons.psychology),
-              helperText: 'Enter API key to load models',
-            ),
-            enabled: false,
+          return Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  decoration: const InputDecoration(
+                    labelText: 'Model',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.psychology),
+                    helperText: 'Click load button to fetch models',
+                  ),
+                  enabled: false,
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.refresh),
+                onPressed: () => modelsNotifier.fetchModels(),
+                tooltip: 'Load models',
+              ),
+            ],
           );
         }
         
-        return DropdownButtonFormField<String>(
-          initialValue: models.contains(selectedModel) ? selectedModel : models.first,
-          decoration: const InputDecoration(
-            labelText: 'Model',
-            border: OutlineInputBorder(),
-            prefixIcon: Icon(Icons.psychology),
-          ),
-          items: models.map((model) {
-            return DropdownMenuItem(
-              value: model,
-              child: Text(model),
-            );
-          }).toList(),
-          onChanged: (value) {
-            if (value != null) {
-              ref.read(selectedModelProvider.notifier).state = value;
-            }
-          },
+        // Update selectedModel if it's not in the available models
+        if (!models.contains(selectedModel)) {
+          Future(() => ref.read(selectedModelProvider.notifier).state = models.first);
+        }
+        
+        return Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                value: models.contains(selectedModel) ? selectedModel : models.first,
+                decoration: const InputDecoration(
+                  labelText: 'Model',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.psychology),
+                ),
+                items: models.map((model) {
+                  return DropdownMenuItem(
+                    value: model,
+                    child: Text(model),
+                  );
+                }).toList(),
+                onChanged: (value) {
+                  if (value != null) {
+                    ref.read(selectedModelProvider.notifier).state = value;
+                  }
+                },
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              onPressed: () => modelsNotifier.fetchModels(),
+              tooltip: 'Reload models',
+            ),
+          ],
         );
       },
-      loading: () => const LinearProgressIndicator(),
-      error: (_, __) => const Text('Failed to load models'),
+      loading: () => const Row(
+        children: [
+          Expanded(child: LinearProgressIndicator()),
+          SizedBox(width: 48), // Space for button
+        ],
+      ),
+      error: (error, stack) => Row(
+        children: [
+          Expanded(
+            child: TextField(
+              decoration: InputDecoration(
+                labelText: 'Model',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.psychology),
+                errorText: 'Failed to load models: ${error.toString()}',
+              ),
+              enabled: false,
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: () => modelsNotifier.fetchModels(),
+            tooltip: 'Retry loading models',
+          ),
+        ],
+      ),
     );
   }
   

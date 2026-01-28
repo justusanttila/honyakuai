@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import '../providers/translation_state_provider.dart';
 import '../providers/translation_state.dart';
 import '../../../../core/providers/settings_provider.dart';
+import '../../../../core/providers/ai_service_provider.dart';
 
 class ActionButtonsWidget extends HookConsumerWidget {
   final ValueNotifier<String?> epubPath;
@@ -21,11 +22,18 @@ class ActionButtonsWidget extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final translationState = ref.watch(translationStateProvider);
     final apiKey = ref.watch(apiKeyProvider);
+    final aiProvider = ref.watch(aiProviderProvider);
+    final availableModels = ref.watch(availableModelsProvider);
     
+    final requiresApiKey = aiProvider != AIProviderType.kobolcpp && aiProvider != AIProviderType.fakeai;
+    final hasModels = availableModels.maybeWhen(
+      data: (models) => models.isNotEmpty,
+      orElse: () => false,
+    );
     final canStart = epubPath.value != null && 
                      selectedChapters.value.isNotEmpty &&
-                     apiKey != null &&
-                     apiKey.isNotEmpty;
+                     (!requiresApiKey || (apiKey != null && apiKey.isNotEmpty)) &&
+                     hasModels;
     
     return Card(
       child: Padding(

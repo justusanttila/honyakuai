@@ -16,25 +16,18 @@ import 'translation_state.dart';
 final translationSessionProvider = StateProvider<TranslationSession?>((ref) => null);
 
 /// Provider for translation orchestrator
-final translationOrchestratorProvider = Provider<TranslationOrchestrator>((ref) {
-  return TranslationOrchestrator(
-    aiService: ref.read(aiServiceProvider),
-    translationRepository: ref.read(translationRepositoryProvider),
-    epubPipelineFactory: (book) => EpubPipelineRefactored(book: book),
-  );
-});
-
-/// Provider for translation progress tracker
-final translationProgressTrackerProvider = Provider<TranslationProgressTracker>((ref) {
-  return TranslationProgressTracker();
-});
+/// NOTE: `translationOrchestratorProvider` and `translationProgressTrackerProvider`
+/// are provided centrally in `core/providers/translation_providers.dart` and
+/// imported at the top of this file. This file must not re-declare them to
+/// avoid provider duplication and ensure reactivity when `aiServiceProvider`
+/// changes.
 
 /// Provider for translation state
 final translationStateProvider = StateNotifierProvider<TranslationStateNotifier, TranslationState>((ref) {
   return TranslationStateNotifier(
     ref: ref,
-    orchestrator: ref.read(translationOrchestratorProvider),
-    progressTracker: ref.read(translationProgressTrackerProvider),
+    orchestrator: ref.watch(translationOrchestratorProvider),
+    progressTracker: ref.watch(translationProgressTrackerProvider),
   );
 });
 
@@ -56,6 +49,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     required List<int> selectedBatchIds,
   }) async {
     try {
+      // Log the AI provider being used
+      final aiProvider = ref.read(aiProviderProvider);
+      final selectedModel = ref.read(selectedModelProvider);
+      AppLogger().i('Starting translation with AI provider: ${aiProvider.name.toUpperCase()}, model: $selectedModel');
+
       state = const TranslationState.loading(message: 'Loading EPUB...');
 
       // Load EPUB and extract metadata using orchestrator

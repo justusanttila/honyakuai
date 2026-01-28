@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/services/cost_estimator.dart';
 import '../../../../core/providers/settings_provider.dart';
-import '../providers/translation_state_provider.dart';
+import '../../../../core/providers/translation_providers.dart';
 
 class CostEstimateWidget extends ConsumerWidget {
   final String epubPath;

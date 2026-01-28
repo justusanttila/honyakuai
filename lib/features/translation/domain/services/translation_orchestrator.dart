@@ -4,11 +4,15 @@ import '../../../epub/domain/services/epub_pipeline_refactored.dart';
 import '../services/translation_engine.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../../services/cost_estimator.dart';
+import '../../../ai/domain/services/ai_service.dart';
+import '../../data/repositories/translation_repository.dart';
+import '../../data/models/translatable_chapter.dart';
+import '../../data/models/translation_batch.dart';
 
 /// Service responsible for coordinating the translation workflow
 class TranslationOrchestrator {
-  final dynamic aiService; // AIService type
-  final dynamic translationRepository; // TranslationRepository type
+  final AIService aiService;
+  final TranslationRepository translationRepository;
   final EpubPipelineRefactored Function(EpubBook) epubPipelineFactory;
 
   TranslationOrchestrator({
@@ -75,7 +79,7 @@ class TranslationOrchestrator {
   /// Translate a single batch with proper context
   Future<BatchTranslationResult> translateBatch(
     EpubBook epubBook,
-    dynamic batch, // TranslationBatch type
+    TranslationBatch batch,
     List<GlossaryEntry> glossary,
     String bookId,
     String epubPath,
@@ -95,6 +99,8 @@ class TranslationOrchestrator {
     final allChapters = await pipeline.extractChapters();
     final batchChapters = allChapters
         .where((chapter) => batch.pageIds.contains(chapter.id))
+        .fold<Map<String, TranslatableChapter>>({}, (map, chapter) => map..[chapter.id] = chapter)
+        .values
         .toList();
 
     if (batchChapters.isEmpty) {
@@ -127,11 +133,13 @@ class TranslationOrchestrator {
 
       // Estimate tokens and cost for this chapter
       final estimatedTokens = CostEstimator.estimateChapterTokens(originalChapter.htmlContent);
-      final (estimatedCost, _) = CostEstimator.estimateCost(
-        model: 'claude-3-5-sonnet-20241022',
-        totalChars: originalChapter.htmlContent.length,
-        chapterCount: 1,
-      );
+      final (estimatedCost, _) = aiService.provider == AIProvider.kobolcpp
+          ? (0.0, estimatedTokens)
+          : CostEstimator.estimateCost(
+              model: 'claude-3-5-sonnet-20241022',
+              totalChars: originalChapter.htmlContent.length,
+              chapterCount: 1,
+            );
 
       // Compute word count from translated content (strip HTML)
       final wordCount = _computeWordCount(translationResult.translatedHtml);
@@ -148,7 +156,7 @@ class TranslationOrchestrator {
         translatedContent: translationResult.translatedHtml,
         tokensUsed: estimatedTokens,
         costUsd: estimatedCost,
-        aiModel: 'claude-3-5-sonnet-20241022',
+        aiModel: aiService.provider.name,
       );
 
       // Save chapter summary for future context

@@ -40,7 +40,7 @@ final apiKeyInitializerProvider = FutureProvider<void>((ref) async {
 });
 
 /// AI Provider type selection
-enum AIProviderType { openai, anthropic, venice, openrouter, grok, kobolcpp }
+enum AIProviderType { openai, anthropic, venice, openrouter, grok, kobolcpp, fakeai }
 
 /// AI Provider selection provider
 final aiProviderProvider = StateProvider<AIProviderType>((ref) {

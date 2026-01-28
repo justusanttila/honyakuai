@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:honyakuai/services/http_client_service.dart';
+import 'fake_ai_generator.dart';
 
-enum AIProvider { openai, anthropic, venice, openrouter, grok, kobolcpp }
+enum AIProvider { openai, anthropic, venice, openrouter, grok, kobolcpp, fakeai }
 
 class AIService {
   final String apiKey;
@@ -29,6 +31,8 @@ class AIService {
       case AIProvider.grok:
       case AIProvider.kobolcpp:
         return _generateOpenAICompatible(messages, maxTokens, temperature);
+      case AIProvider.fakeai:
+        return _generateFakeAI(messages, maxTokens, temperature);
       case AIProvider.anthropic:
         return _generateAnthropic(messages, maxTokens, temperature);
     }
@@ -46,6 +50,8 @@ class AIService {
       case AIProvider.grok:
       case AIProvider.kobolcpp:
         return _generateOpenAICompatibleStream(messages, maxTokens, temperature);
+      case AIProvider.fakeai:
+        return _generateFakeAIStream(messages, maxTokens, temperature);
       case AIProvider.anthropic:
         return _generateAnthropicStream(messages, maxTokens, temperature);
     }
@@ -83,6 +89,8 @@ class AIService {
           'http://localhost:5001/v1/models',
           defaultModels: ['kobolcpp-1.0'],
         );
+      case AIProvider.fakeai:
+        return ['fakeai-fast', 'fakeai-quality', 'fakeai-creative'];
       case AIProvider.anthropic:
         return [
           'claude-3-5-sonnet-20241022',
@@ -106,6 +114,8 @@ class AIService {
         return 'https://api.x.ai/v1/chat/completions';
       case AIProvider.kobolcpp:
         return 'http://localhost:5001/v1/chat/completions';
+      case AIProvider.fakeai:
+        return 'http://localhost:9999/fake';
       case AIProvider.anthropic:
         return 'https://api.anthropic.com/v1/messages';
     }
@@ -128,6 +138,9 @@ class AIService {
         break;
       case AIProvider.kobolcpp:
         // Local kobolcpp server: no Authorization header or API key required.
+        break;
+      case AIProvider.fakeai:
+        // Fake AI provider: no Authorization header or API key required.
         break;
       default:
         headers['Authorization'] = 'Bearer $apiKey';
@@ -326,6 +339,42 @@ class AIService {
           // Skip malformed JSON
         }
       }
+    }
+  }
+
+  Future<String> _generateFakeAI(
+    List<Map<String, String>> messages,
+    int maxTokens,
+    double temperature,
+  ) async {
+    final prompt = messages.isNotEmpty ? messages.last['content'] ?? '' : '';
+    return FakeAIGenerator.generateFakeTranslation(prompt);
+  }
+
+  Stream<String> _generateFakeAIStream(
+    List<Map<String, String>> messages,
+    int maxTokens,
+    double temperature,
+  ) async* {
+    await FakeAIGenerator.simulateDelay();
+
+    final prompt = messages.isNotEmpty ? messages.last['content'] ?? '' : '';
+    final fullResponse = await FakeAIGenerator.generateFakeTranslation(prompt);
+
+    // Split response into chunks
+    final random = Random();
+    final chunks = <String>[];
+    for (int i = 0; i < fullResponse.length; i += 10 + random.nextInt(31)) { // 10-40 chars per chunk
+      final chunkSize = 10 + random.nextInt(31);
+      final end = (i + chunkSize).clamp(0, fullResponse.length);
+      chunks.add(fullResponse.substring(i, end));
+      i = end - 1; // Adjust for loop increment
+    }
+
+    for (final chunk in chunks) {
+      yield chunk;
+      // Small delay between chunks (50-100ms)
+      await Future.delayed(Duration(milliseconds: 50 + random.nextInt(51)));
     }
   }
 
