@@ -143,7 +143,7 @@ TASK: Translate chapter XHTML to JSON:
   }
 
   /// Parse the translation response JSON, including new glossary entries
-  static TranslationResult parseResponse(
+  static List<TranslationResult> parseResponse(
     String response, {
     List<GlossaryEntry> glossary = const [],
   }) {
@@ -179,77 +179,90 @@ TASK: Translate chapter XHTML to JSON:
         }
       }
 
-      var translatedHtml = parsed['translated_html'] as String?;
-
-      final footnotes = <int, String>{};
-      if (parsed['footnotes'] is Map) {
-        final footnotesMap = parsed['footnotes'] as Map;
-        for (final entry in footnotesMap.entries) {
-          final id = int.tryParse(entry.key.toString()) ?? 0;
-          if (id > 0) {
-            footnotes[id] = entry.value.toString();
-          }
-        }
+      final pages = parsed['pages'] as List?;
+      if (pages == null) {
+        throw Exception('No pages array found in response');
       }
 
-      final summary = parsed['summary'] as String? ?? '';
+      final results = <TranslationResult>[];
+      for (final pageData in pages) {
+        if (pageData is! Map) continue;
 
-      final glossaryEntries = <GlossaryEntry>[];
-      if (parsed['glossary_entries'] is List) {
-        for (final entry in parsed['glossary_entries'] as List) {
-          if (entry is Map) {
-            final term = entry['term'] as String?;
-            var preferredEn = entry['preferred_en'] as String?;
-            var notes = entry['notes'] as String?;
-            if (term != null && preferredEn != null) {
-              // Handle case where AI embeds notes in preferred_en with parentheses
-              final parenMatch = RegExp(r'(.+)\s*\((.+)\)$').firstMatch(preferredEn);
-              if (parenMatch != null) {
-                preferredEn = parenMatch.group(1)!.trim();
-                final extractedNotes = parenMatch.group(2)!.trim();
-                notes = notes?.isNotEmpty == true ? '$notes; $extractedNotes' : extractedNotes;
-              }
-              
-              glossaryEntries.add(GlossaryEntry(
-                term: term,
-                reading: entry['reading'] as String?,
-                partOfSpeech: entry['pos'] as String?,
-                preferredEnglish: preferredEn,
-                notes: notes,
-                priority: 50,
-              ));
+        final id = pageData['id'] as String?;
+        final translatedHtml = pageData['translated_html'] as String?;
+        final footnotes = <int, String>{};
+        if (pageData['footnotes'] is Map) {
+          final footnotesMap = pageData['footnotes'] as Map;
+          for (final entry in footnotesMap.entries) {
+            final footnoteId = int.tryParse(entry.key.toString()) ?? 0;
+            if (footnoteId > 0) {
+              footnotes[footnoteId] = entry.value.toString();
             }
           }
         }
-      }
+        final summary = pageData['summary'] as String? ?? '';
 
-      if (translatedHtml != null) {
-        translatedHtml = _normalizeQuotes(translatedHtml);
-        if (glossary.isNotEmpty) {
-          translatedHtml =
-              GlossaryMatcher.fixCapitalizationInTranslation(translatedHtml, glossary);
+        final glossaryEntries = <GlossaryEntry>[];
+        if (parsed['glossary_entries'] is List) {
+          for (final entry in parsed['glossary_entries'] as List) {
+            if (entry is Map) {
+              final term = entry['term'] as String?;
+              var preferredEn = entry['preferred_en'] as String?;
+              var notes = entry['notes'] as String?;
+              if (term != null && preferredEn != null) {
+                // Handle case where AI embeds notes in preferred_en with parentheses
+                final parenMatch = RegExp(r'(.+)\s*\((.+)\)$').firstMatch(preferredEn);
+                if (parenMatch != null) {
+                  preferredEn = parenMatch.group(1)!.trim();
+                  final extractedNotes = parenMatch.group(2)!.trim();
+                  notes = notes?.isNotEmpty == true ? '$notes; $extractedNotes' : extractedNotes;
+                }
+                
+                glossaryEntries.add(GlossaryEntry(
+                  term: term,
+                  reading: entry['reading'] as String?,
+                  partOfSpeech: entry['pos'] as String?,
+                  preferredEnglish: preferredEn,
+                  notes: notes,
+                  priority: 50,
+                ));
+              }
+            }
+          }
         }
+
+        var processedHtml = translatedHtml;
+        if (processedHtml != null) {
+          processedHtml = _normalizeQuotes(processedHtml);
+          if (glossary.isNotEmpty) {
+            processedHtml =
+                GlossaryMatcher.fixCapitalizationInTranslation(processedHtml, glossary);
+          }
+        }
+
+        final untranslatedSpans = <Map<String, String>>[];
+        untranslatedSpans.addAll(findJapaneseSpans(processedHtml ?? ''));
+        untranslatedSpans.addAll(findJapaneseSpans(summary));
+
+        results.add(TranslationResult(
+          translatedHtml: processedHtml ?? '',
+          footnotes: footnotes,
+          summary: summary,
+          glossaryEntries: glossaryEntries,
+          untranslatedSpans: untranslatedSpans,
+        ));
       }
 
-      final untranslatedSpans = <Map<String, String>>[];
-      untranslatedSpans.addAll(findJapaneseSpans(translatedHtml ?? ''));
-      untranslatedSpans.addAll(findJapaneseSpans(summary));
-
-      return TranslationResult(
-        translatedHtml: translatedHtml ?? '',
-        footnotes: footnotes,
-        summary: summary,
-        glossaryEntries: glossaryEntries,
-        untranslatedSpans: untranslatedSpans,
-      );
+      return results;
     } catch (e) {
-      return TranslationResult(
+      // Fallback: return a single result with the raw response
+      return [TranslationResult(
         translatedHtml: response,
         footnotes: const {},
         summary: response,
         glossaryEntries: const [],
         untranslatedSpans: const [],
-      );
+      )];
     }
   }
 

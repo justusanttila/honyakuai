@@ -5,11 +5,28 @@ import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/features/translation/domain/usecases/start_translation_usecase.dart';
 import 'package:honyakuai/features/translation/domain/usecases/pause_translation_usecase.dart';
 import 'package:honyakuai/features/translation/domain/usecases/export_translation_usecase.dart';
+import 'package:honyakuai/features/translation/domain/services/translation_orchestrator.dart';
+import 'package:honyakuai/features/translation/domain/services/translation_progress_tracker.dart';
+import 'package:honyakuai/features/epub/domain/services/epub_pipeline_refactored.dart';
 
 /// Provider for TranslationRepository
 final translationRepositoryProvider = Provider<TranslationRepository>((ref) {
   final db = ref.watch(databaseProvider);
   return TranslationRepository(db: db);
+});
+
+/// Provider for TranslationOrchestrator
+final translationOrchestratorProvider = Provider<TranslationOrchestrator>((ref) {
+  return TranslationOrchestrator(
+    aiService: ref.watch(aiServiceProvider),
+    translationRepository: ref.watch(translationRepositoryProvider),
+    epubPipelineFactory: (book) => EpubPipelineRefactored(book: book),
+  );
+});
+
+/// Provider for TranslationProgressTracker
+final translationProgressTrackerProvider = Provider<TranslationProgressTracker>((ref) {
+  return TranslationProgressTracker();
 });
 
 /// Provider for StartTranslationUsecase

@@ -177,9 +177,24 @@ class _LoggingInterceptor extends Interceptor {
       _logger.d('📤 Request Data: ${options.data}');
     }
     if (options.headers.isNotEmpty) {
-      _logger.d('📋 Headers: ${options.headers}');
+      final redactedHeaders = _redactSensitiveHeaders(options.headers);
+      _logger.d('📋 Headers: $redactedHeaders');
     }
     handler.next(options);
+  }
+
+  /// Redact sensitive headers before logging
+  Map<String, dynamic> _redactSensitiveHeaders(Map<String, dynamic> headers) {
+    final redacted = Map<String, dynamic>.from(headers);
+    const sensitiveHeaders = ['authorization', 'x-api-key'];
+    for (final header in sensitiveHeaders) {
+      for (final key in redacted.keys.toList()) {
+        if (key.toLowerCase() == header) {
+          redacted[key] = '***';
+        }
+      }
+    }
+    return redacted;
   }
 
   @override

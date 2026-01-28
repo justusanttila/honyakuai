@@ -11,11 +11,12 @@ class PauseTranslationUsecase {
   /// This is a placeholder for future implementation
   Future<void> execute({
     required String bookId,
-    String? currentChapterId,
-    int? currentBatchIndex,
+    String? currentChapterName,
+    int? currentBatchId,
   }) async {
     // Pause functionality not implemented in current schema
     // Could be added back with additional fields in BookMetadata table
+    // For now, pause state is maintained in-memory via TranslationSession
     return;
   }
 

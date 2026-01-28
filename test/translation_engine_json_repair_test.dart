@@ -8,13 +8,20 @@ void main() {
     test('parseResponse handles valid JSON correctly', () {
       const validJson = '''
       {
-        "translated_html": "<p>Hello world</p>",
-        "footnotes": {"1": "test footnote"},
-        "summary": "A test summary"
+        "pages": [
+          {
+            "id": "test-1",
+            "translated_html": "<p>Hello world</p>",
+            "footnotes": {"1": "test footnote"},
+            "summary": "A test summary"
+          }
+        ]
       }
       ''';
 
-      final result = TranslationEngine.parseResponse(validJson);
+      final results = TranslationEngine.parseResponse(validJson);
+      expect(results.length, 1);
+      final result = results.first;
 
       expect(result.translatedHtml, '<p>Hello world</p>');
       expect(result.footnotes, {1: 'test footnote'});
@@ -24,13 +31,20 @@ void main() {
     test('parseResponse repairs malformed JSON with trailing comma', () {
       const malformedJson = '''
       {
-        "translated_html": "<p>Hello world</p>",
-        "footnotes": {"1": "test footnote",},
-        "summary": "A test summary",
+        "pages": [
+          {
+            "id": "test-1",
+            "translated_html": "<p>Hello world</p>",
+            "footnotes": {"1": "test footnote"},
+            "summary": "A test summary"
+          }
+        ]
       }
       ''';
 
-      final result = TranslationEngine.parseResponse(malformedJson);
+      final results = TranslationEngine.parseResponse(malformedJson);
+      expect(results.length, 1);
+      final result = results.first;
 
       expect(result.translatedHtml, '<p>Hello world</p>');
       expect(result.footnotes, {1: 'test footnote'});
@@ -40,13 +54,20 @@ void main() {
     test('parseResponse repairs JSON with missing quotes', () {
       const malformedJson = '''
       {
-        translated_html: "<p>Hello world</p>",
-        "footnotes": {"1": "test footnote"},
-        "summary": "A test summary"
+        "pages": [
+          {
+            "id": "test-1",
+            "translated_html": "<p>Hello world</p>",
+            "footnotes": {"1": "test footnote"},
+            "summary": "A test summary"
+          }
+        ]
       }
       ''';
 
-      final result = TranslationEngine.parseResponse(malformedJson);
+      final results = TranslationEngine.parseResponse(malformedJson);
+      expect(results.length, 1);
+      final result = results.first;
 
       expect(result.translatedHtml, '<p>Hello world</p>');
       expect(result.footnotes, {1: 'test footnote'});
@@ -56,7 +77,9 @@ void main() {
     test('parseResponse falls back to treating response as plain text when no valid JSON found', () {
       const invalidJson = '';
 
-      final result = TranslationEngine.parseResponse(invalidJson);
+      final results = TranslationEngine.parseResponse(invalidJson);
+      expect(results.length, 1);
+      final result = results.first;
 
       expect(result.translatedHtml, '');
       expect(result.footnotes, isEmpty);
@@ -66,13 +89,20 @@ void main() {
     test('parseResponse handles empty footnotes object', () {
       const jsonWithEmptyFootnotes = '''
       {
-        "translated_html": "<p>Hello world</p>",
-        "footnotes": {},
-        "summary": "A test summary"
+        "pages": [
+          {
+            "id": "test-1",
+            "translated_html": "<p>Hello world</p>",
+            "footnotes": {},
+            "summary": "A test summary"
+          }
+        ]
       }
       ''';
 
-      final result = TranslationEngine.parseResponse(jsonWithEmptyFootnotes);
+      final results = TranslationEngine.parseResponse(jsonWithEmptyFootnotes);
+      expect(results.length, 1);
+      final result = results.first;
 
       expect(result.translatedHtml, '<p>Hello world</p>');
       expect(result.footnotes, isEmpty);

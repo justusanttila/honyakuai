@@ -72,6 +72,16 @@ class TranslationRepository {
     return await db.chapterDao.getSummariesForBook(bookId);
   }
 
+  /// Get total tokens used for a book
+  Future<int> getTotalTokensForBook(String bookId) async {
+    return await db.chapterDao.getTotalTokensForBook(bookId);
+  }
+
+  /// Get total cost for a book
+  Future<double> getTotalCostForBook(String bookId) async {
+    return await db.chapterDao.getTotalCostForBook(bookId);
+  }
+
   /// Save book metadata
   Future<void> saveBookMetadata({
     required String bookId,

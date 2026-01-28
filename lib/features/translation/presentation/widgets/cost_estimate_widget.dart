@@ -1,31 +1,24 @@
 import 'package:flutter/material.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/services/cost_estimator.dart';
 import '../../../../core/providers/settings_provider.dart';
+import '../providers/translation_state_provider.dart';
 
-class CostEstimateWidget extends HookConsumerWidget {
+class CostEstimateWidget extends ConsumerWidget {
   final String epubPath;
   final Set<int> selectedBatchIds;
-  
+
   const CostEstimateWidget({
     super.key,
     required this.epubPath,
     required this.selectedBatchIds,
   });
-  
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedModel = ref.watch(selectedModelProvider);
-    
-    // TODO: Calculate actual cost based on EPUB content
-    // For now, use placeholder estimation
-    final estimatedChars = selectedBatchIds.length * 5000; // ~5k chars per batch
-    final (cost, tokens) = CostEstimator.estimateCost(
-      model: selectedModel,
-      totalChars: estimatedChars,
-      chapterCount: selectedBatchIds.length,
-    );
-    
+    final orchestrator = ref.watch(translationOrchestratorProvider);
+
     return Card(
       color: Theme.of(context).colorScheme.secondaryContainer,
       child: Padding(
@@ -51,32 +44,54 @@ class CostEstimateWidget extends HookConsumerWidget {
               ],
             ),
             const SizedBox(height: 16),
-            
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildStat(
-                  context,
-                  'Batches',
-                  selectedBatchIds.length.toString(),
-                  Icons.book,
-                ),
-                _buildStat(
-                  context,
-                  'Est. Tokens',
-                  _formatNumber(tokens),
-                  Icons.token,
-                ),
-                _buildStat(
-                  context,
-                  'Est. Cost',
-                  CostEstimator.formatCost(cost),
-                  Icons.attach_money,
-                ),
-              ],
+
+            FutureBuilder<(double, int)>(
+              future: orchestrator.calculateActualCost(
+                epubPath,
+                selectedBatchIds.toList(),
+                selectedModel,
+              ),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                } else if (snapshot.hasError) {
+                  return Text(
+                    'Error calculating cost: ${snapshot.error}',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  );
+                } else if (snapshot.hasData) {
+                  final (cost, tokens) = snapshot.data!;
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _buildStat(
+                        context,
+                        'Batches',
+                        selectedBatchIds.length.toString(),
+                        Icons.book,
+                      ),
+                      _buildStat(
+                        context,
+                        'Est. Tokens',
+                        _formatNumber(tokens),
+                        Icons.token,
+                      ),
+                      _buildStat(
+                        context,
+                        'Est. Cost',
+                        CostEstimator.formatCost(cost),
+                        Icons.attach_money,
+                      ),
+                    ],
+                  );
+                } else {
+                  return const Text('No data available');
+                }
+              },
             ),
-            
-            const SizedBox(height: 8),
+
             Text(
               'Model: $selectedModel',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
