@@ -1,0 +1,173 @@
+/// HTML processing utilities for translation
+class HtmlProcessor {
+  /// Strip XML prolog and DOCTYPE declarations from HTML
+  static String stripProlog(String html) {
+    var cleaned = html;
+    cleaned = cleaned.replaceAll(RegExp(r'<\?xml[^>]*\?>', caseSensitive: false), '');
+    cleaned = cleaned.replaceAll(RegExp(r'<!DOCTYPE[^>]*>', caseSensitive: false), '');
+    return cleaned.trimLeft();
+  }
+
+  /// Ensure a newline follows closing </p> when it is immediately followed by non-whitespace
+  static String ensureParagraphLineBreaks(String html) {
+    return html.replaceAll(RegExp(r'</p>(?!\s)', caseSensitive: false), '</p>\n');
+  }
+
+  /// Escape HTML special characters
+  static String escape(String s) {
+    return s
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+  }
+
+  /// Extract body content from HTML, or return full HTML if no body tags found
+  static String extractBody(String html) {
+    final bodyRegex = RegExp(r'<body[^>]*>([\s\S]*?)</body>', caseSensitive: false);
+    final match = bodyRegex.firstMatch(html);
+    return match?.group(1) ?? html;
+  }
+
+  /// Ensure HTML has proper XHTML structure with title and CSS
+  static String ensureXhtml(String html, String title, {String cssHref = 'style/book.css'}) {
+    final lower = html.toLowerCase();
+    final hasHtmlTag = lower.contains('<html') && lower.contains('</html>');
+    
+    if (hasHtmlTag) {
+      return updateTitleAndCss(html, title, cssHref: cssHref);
+    }
+    
+    // No HTML structure; wrap with template
+    return '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="en">\n'
+        '<head>\n'
+        '<meta charset="UTF-8"/>\n'
+        '<title>${escape(title)}</title>\n'
+        '<link rel="stylesheet" type="text/css" href="$cssHref"/>\n'
+        '</head>\n'
+        '<body>\n'
+        '$html\n'
+        '</body>\n'
+        '</html>';
+  }
+
+  /// Update title and CSS link in existing HTML
+  static String updateTitleAndCss(String html, String title, {String cssHref = 'style/book.css'}) {
+    var updated = html;
+    
+    // Update <title> tag if it exists
+    final titleRegex = RegExp(r'<title[^>]*>([^<]*)</title>', caseSensitive: false);
+    if (titleRegex.hasMatch(updated)) {
+      updated = updated.replaceFirst(titleRegex, '<title>${escape(title)}</title>');
+    } else {
+      // Insert title in <head> or after <html>
+      final headRegex = RegExp(r'<head[^>]*>', caseSensitive: false);
+      final htmlRegex = RegExp(r'<html[^>]*>', caseSensitive: false);
+      
+      if (headRegex.hasMatch(updated)) {
+        final headMatch = headRegex.firstMatch(updated)!;
+        final insertPos = headMatch.end;
+        updated = '${updated.substring(0, insertPos)}\n<title>${escape(title)}</title>${updated.substring(insertPos)}';
+      } else if (htmlRegex.hasMatch(updated)) {
+        final htmlMatch = htmlRegex.firstMatch(updated)!;
+        final insertPos = htmlMatch.end;
+        updated = '${updated.substring(0, insertPos)}\n<head>\n<title>${escape(title)}</title>\n</head>${updated.substring(insertPos)}';
+      }
+    }
+    
+    // Remove all existing stylesheet links
+    final linkPattern = RegExp(r'<link[^>]*rel\s*=\s*["' "'" r']?stylesheet[^>]*>\s*', caseSensitive: false);
+    updated = updated.replaceAll(linkPattern, '');
+    
+    // Insert our stylesheet before </head>
+    final headCloseRegex = RegExp(r'\s*</head>', caseSensitive: false);
+    if (headCloseRegex.hasMatch(updated)) {
+      updated = updated.replaceFirst(
+        headCloseRegex,
+        '<link rel="stylesheet" type="text/css" href="$cssHref"/>\n</head>',
+      );
+    }
+    
+    // Normalize language attributes to English
+    updated = normalizeLanguageAttributes(updated);
+    
+    return updated;
+  }
+
+  /// Normalize HTML lang attributes to English
+  static String normalizeLanguageAttributes(String html) {
+    var updated = html;
+    final htmlOpenTag = RegExp(r'<html\b[^>]*>', caseSensitive: false);
+    final match = htmlOpenTag.firstMatch(updated);
+    
+    if (match != null) {
+      var tag = match.group(0)!;
+      
+      // Replace existing xml:lang and lang values
+      tag = tag.replaceAll(RegExp(r'xml:lang\s*=\s*"[^"]*"', caseSensitive: false), 'xml:lang="en"');
+      tag = tag.replaceAll(RegExp(r'\blang\s*=\s*"[^"]*"', caseSensitive: false), 'lang="en"');
+      
+      // Add if missing
+      if (!RegExp(r'xml:lang\s*=', caseSensitive: false).hasMatch(tag)) {
+        tag = tag.replaceFirst(RegExp(r'>\s*$'), ' xml:lang="en">');
+      }
+      if (!RegExp(r'\blang\s*=', caseSensitive: false).hasMatch(tag)) {
+        tag = tag.replaceFirst(RegExp(r'>\s*$'), ' lang="en">');
+      }
+      
+      updated = updated.replaceRange(match.start, match.end, tag);
+    }
+    
+    return updated;
+  }
+
+  /// Strip HTML tags from text
+  static String stripHtmlTags(String html) {
+    return html.replaceAll(RegExp(r'<[^>]*>'), '');
+  }
+
+  /// Split HTML into prefix (before body), body content, and suffix (after body)
+  static Map<String, String> splitHtml(String html) {
+    final bodyStartRegex = RegExp(r'<body[^>]*>', caseSensitive: false);
+    final bodyEndRegex = RegExp(r'</body>', caseSensitive: false);
+
+    final startMatch = bodyStartRegex.firstMatch(html);
+    final endMatch = bodyEndRegex.firstMatch(html);
+
+    if (startMatch != null && endMatch != null) {
+      final prefix = html.substring(0, startMatch.end);
+      final body = html.substring(startMatch.end, endMatch.start);
+      final suffix = html.substring(endMatch.start);
+      return {'prefix': prefix, 'body': body, 'suffix': suffix};
+    }
+
+    // No body tags found, return entire content as body
+    return {'prefix': '', 'body': html, 'suffix': ''};
+  }
+
+  /// Merge translated HTML with chapter structure, preserving formatting
+  static String mergeTranslatedHtml({
+    required String htmlPrefix,
+    required String htmlSuffix,
+    required String translatedBody,
+    required String bookTitle,
+    String? translatedChapterTitle,
+    required String pageType,
+  }) {
+    final sanitized = stripProlog(translatedBody);
+    
+    // Extract body if translation includes full HTML
+    String body = extractBody(sanitized);
+    
+    // Ensure paragraph line breaks
+    body = ensureParagraphLineBreaks(body);
+    
+    // Inject translated title for chapters (not front matter)
+    if (translatedChapterTitle != null && translatedChapterTitle.isNotEmpty && pageType == 'chapter') {
+      body = '<h1>${escape(translatedChapterTitle)}</h1>\n$body';
+    }
+    
+    final merged = '$htmlPrefix$body$htmlSuffix';
+    return ensureXhtml(merged, bookTitle);
+  }
+}
