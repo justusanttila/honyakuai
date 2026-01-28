@@ -158,17 +158,36 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
+                      color: Colors.black,
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
-              Text(message),
+              Text(
+                message,
+                style: const TextStyle(color: Colors.black),
+              ),
               if (details != null) ...[
                 const SizedBox(height: 8),
-                Text(
-                  details,
-                  style: Theme.of(context).textTheme.bodySmall,
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Colors.grey.shade300),
+                  ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Text(
+                      details,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                        color: Colors.black,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ],

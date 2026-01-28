@@ -149,6 +149,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       );
 
     } catch (e) {
+      AppLogger().e('Failed to start translation', error: e);
       state = TranslationState.error(
         message: 'Failed to start translation',
         details: e.toString(),
@@ -179,6 +180,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         elapsedTime: progressTracker.currentSession!.elapsedTime,
       );
     } catch (e) {
+      AppLogger().e('Failed to pause translation', error: e);
       state = TranslationState.error(
         message: 'Failed to pause translation',
         details: e.toString(),
@@ -207,9 +209,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           elapsedTime: progressTracker.currentSession!.elapsedTime,
         );
       } else {
+        AppLogger().e('Failed to resume translation: session not found');
         state = const TranslationState.error(message: 'Failed to resume translation');
       }
     } catch (e) {
+      AppLogger().e('Failed to resume translation', error: e);
       state = TranslationState.error(
         message: 'Failed to resume translation',
         details: e.toString(),
@@ -256,6 +260,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         totalCost: metrics.totalCost,
       );
     } catch (e) {
+      AppLogger().e('Failed to export translation', error: e);
       state = TranslationState.error(
         message: 'Failed to export translation',
         details: e.toString(),

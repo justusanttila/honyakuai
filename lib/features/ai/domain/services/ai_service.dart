@@ -347,12 +347,12 @@ class AIService {
       var models = <String>[];
 
       if (data is Map && data['data'] is List) {
-        models = (data['data'] as List).map((m) {
+        models = (data['data'] as List<dynamic>).map((m) {
           if (m is Map && m['id'] != null) return m['id'].toString();
           return m.toString();
         }).toList();
       } else if (data is List) {
-        models = data.map((m) => m.toString()).toList();
+        models = (data as List<dynamic>).map((m) => m.toString()).toList();
       }
 
       if (filter != null) {
@@ -381,12 +381,12 @@ class AIService {
       var models = <String>[];
 
       if (data is Map && data['data'] is List) {
-        models = (data['data'] as List).map((m) {
+        models = (data['data'] as List<dynamic>).map((m) {
           if (m is Map && m['id'] != null) return m['id'].toString();
           return m.toString();
         }).toList();
       } else if (data is List) {
-        models = data.map((m) => m.toString()).toList();
+        models = (data as List<dynamic>).map((m) => m.toString()).toList();
       }
 
       if (filter != null) {
