@@ -56,13 +56,7 @@ class TranslationOrchestrator {
         .toList();
 
     // Get chapters for selected batches
-    final selectedChapters = <dynamic>[];
-    for (final batch in selectedBatches) {
-      final batchChapters = allChapters
-          .where((chapter) => batch.pageIds.contains(chapter.id))
-          .toList();
-      selectedChapters.addAll(batchChapters);
-    }
+    final selectedChapters = selectedBatches.expand((batch) => batch.chapters).toList();
 
     // Calculate total content
     final totalContent = selectedChapters.map((c) => c.htmlContent).join('');
@@ -95,13 +89,7 @@ class TranslationOrchestrator {
     final priorChapterSummaries = existingSummaries.map((s) => s.summary).toList();
 
     // Get chapters for this batch
-    final pipeline = epubPipelineFactory(epubBook);
-    final allChapters = await pipeline.extractChapters();
-    final batchChapters = allChapters
-        .where((chapter) => batch.pageIds.contains(chapter.id))
-        .fold<Map<String, TranslatableChapter>>({}, (map, chapter) => map..[chapter.id] = chapter)
-        .values
-        .toList();
+    final batchChapters = batch.chapters;
 
     if (batchChapters.isEmpty) {
       throw Exception('No chapters found for batch ${batch.id}');

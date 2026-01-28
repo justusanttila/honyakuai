@@ -4,7 +4,7 @@ import 'settings_provider.dart';
 import 'service_providers.dart';
 
 /// Provides the AIService configured with current settings
-final aiServiceProvider = Provider<AIService>((ref) {
+final aiServiceProvider = Provider.autoDispose<AIService>((ref) {
   final apiKey = ref.watch(apiKeyProvider) ?? '';
   final provider = ref.watch(aiProviderProvider);
   final model = ref.watch(selectedModelProvider);

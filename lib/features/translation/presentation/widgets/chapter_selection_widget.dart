@@ -11,11 +11,13 @@ import '../../../translation/data/models/translation_batch.dart';
 class BatchSelectionWidget extends HookWidget {
   final String epubPath;
   final ValueNotifier<Set<int>> selectedBatches;
+  final ValueChanged<List<TranslationBatch>>? onBatchesLoaded;
 
   const BatchSelectionWidget({
     super.key,
     required this.epubPath,
     required this.selectedBatches,
+    this.onBatchesLoaded,
   });
 
   @override
@@ -56,6 +58,7 @@ class BatchSelectionWidget extends HookWidget {
 
         AppLogger().d('Created ${createdBatches.length} batches');
         batches.value = createdBatches;
+        onBatchesLoaded?.call(createdBatches);
       } catch (e) {
         AppLogger().e('Error loading batches: $e');
         errorMessage.value = e.toString();
@@ -65,11 +68,13 @@ class BatchSelectionWidget extends HookWidget {
             id: 0,
             label: 'Full Content',
             pageIds: ['fallback'],
+            chapters: [],
             pageCount: 1,
             approxContentLength: 1000,
             batchType: 'content',
           )
         ];
+        onBatchesLoaded?.call(batches.value);
       } finally {
         isLoading.value = false;
       }

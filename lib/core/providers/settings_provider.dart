@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../features/settings/domain/services/settings_service.dart';
+import '../../services/app_logger.dart';
 
 /// Provides SharedPreferences instance
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
@@ -30,12 +31,17 @@ final apiKeyProvider = StateProvider<String?>((ref) {
 
 /// Provider to initialize API key from secure storage
 final apiKeyInitializerProvider = FutureProvider<void>((ref) async {
-  final prefs = ref.watch(sharedPreferencesProvider);
-  final secureStorage = ref.watch(secureStorageProvider);
-  final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
-  final apiKey = await settings.getApiKey();
-  if (apiKey != null) {
-    ref.read(apiKeyProvider.notifier).state = apiKey;
+  try {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final secureStorage = ref.watch(secureStorageProvider);
+    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final apiKey = await settings.getApiKey();
+    if (apiKey != null) {
+      Future.microtask(() => ref.read(apiKeyProvider.notifier).state = apiKey)
+          .catchError((e, st) => AppLogger().e('Failed to set API key in microtask', error: e, stackTrace: st));
+    }
+  } catch (e) {
+    AppLogger().e('Failed to initialize API key', error: e);
   }
 });
 
@@ -49,21 +55,26 @@ final aiProviderProvider = StateProvider<AIProviderType>((ref) {
 
 /// Provider to initialize AI provider from settings
 final aiProviderInitializerProvider = FutureProvider<void>((ref) async {
-  final prefs = ref.watch(sharedPreferencesProvider);
-  final secureStorage = ref.watch(secureStorageProvider);
-  final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
-  final savedProvider = settings.getProvider();
-  
-  if (savedProvider != null) {
-    try {
-      final providerType = AIProviderType.values.firstWhere(
-        (e) => e.name == savedProvider,
-        orElse: () => AIProviderType.anthropic,
-      );
-      ref.read(aiProviderProvider.notifier).state = providerType;
-    } catch (_) {
-      // Keep default
+  try {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final secureStorage = ref.watch(secureStorageProvider);
+    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final savedProvider = settings.getProvider();
+    
+    if (savedProvider != null) {
+      try {
+        final providerType = AIProviderType.values.firstWhere(
+          (e) => e.name == savedProvider,
+          orElse: () => AIProviderType.anthropic,
+        );
+        Future.microtask(() => ref.read(aiProviderProvider.notifier).state = providerType)
+            .catchError((e, st) => AppLogger().e('Failed to set AI provider in microtask', error: e, stackTrace: st));
+      } catch (_) {
+        // Keep default
+      }
     }
+  } catch (e) {
+    AppLogger().e('Failed to initialize AI provider', error: e);
   }
 });
 
@@ -74,12 +85,17 @@ final selectedModelProvider = StateProvider<String>((ref) {
 
 /// Provider to initialize selected model from settings
 final selectedModelInitializerProvider = FutureProvider<void>((ref) async {
-  final prefs = ref.watch(sharedPreferencesProvider);
-  final secureStorage = ref.watch(secureStorageProvider);
-  final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
-  final savedModel = settings.getSelectedModel();
-  if (savedModel != null) {
-    ref.read(selectedModelProvider.notifier).state = savedModel;
+  try {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final secureStorage = ref.watch(secureStorageProvider);
+    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final savedModel = settings.getSelectedModel();
+    if (savedModel != null) {
+      Future.microtask(() => ref.read(selectedModelProvider.notifier).state = savedModel)
+          .catchError((e, st) => AppLogger().e('Failed to set selected model in microtask', error: e, stackTrace: st));
+    }
+  } catch (e) {
+    AppLogger().e('Failed to initialize selected model', error: e);
   }
 });
 
@@ -90,12 +106,17 @@ final sourceLanguageProvider = StateProvider<String>((ref) {
 
 /// Provider to initialize source language from settings
 final sourceLanguageInitializerProvider = FutureProvider<void>((ref) async {
-  final prefs = ref.watch(sharedPreferencesProvider);
-  final secureStorage = ref.watch(secureStorageProvider);
-  final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
-  final savedLanguage = settings.getSourceLanguage();
-  if (savedLanguage != null) {
-    ref.read(sourceLanguageProvider.notifier).state = savedLanguage;
+  try {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final secureStorage = ref.watch(secureStorageProvider);
+    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final savedLanguage = settings.getSourceLanguage();
+    if (savedLanguage != null) {
+      Future.microtask(() => ref.read(sourceLanguageProvider.notifier).state = savedLanguage)
+          .catchError((e, st) => AppLogger().e('Failed to set source language in microtask', error: e, stackTrace: st));
+    }
+  } catch (e) {
+    AppLogger().e('Failed to initialize source language', error: e);
   }
 });
 
@@ -106,12 +127,17 @@ final targetLanguageProvider = StateProvider<String>((ref) {
 
 /// Provider to initialize target language from settings
 final targetLanguageInitializerProvider = FutureProvider<void>((ref) async {
-  final prefs = ref.watch(sharedPreferencesProvider);
-  final secureStorage = ref.watch(secureStorageProvider);
-  final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
-  final savedLanguage = settings.getTargetLanguage();
-  if (savedLanguage != null) {
-    ref.read(targetLanguageProvider.notifier).state = savedLanguage;
+  try {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final secureStorage = ref.watch(secureStorageProvider);
+    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final savedLanguage = settings.getTargetLanguage();
+    if (savedLanguage != null) {
+      Future.microtask(() => ref.read(targetLanguageProvider.notifier).state = savedLanguage)
+          .catchError((e, st) => AppLogger().e('Failed to set target language in microtask', error: e, stackTrace: st));
+    }
+  } catch (e) {
+    AppLogger().e('Failed to initialize target language', error: e);
   }
 });
 

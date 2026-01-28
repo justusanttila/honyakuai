@@ -186,6 +186,7 @@ class EpubBatchBuilder {
       id: id,
       label: label,
       pageIds: pages.map((p) => p.id).toList(),
+      chapters: pages,
       pageCount: pages.length,
       approxContentLength: contentLength,
       batchType: batchType,

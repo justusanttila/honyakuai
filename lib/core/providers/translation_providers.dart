@@ -16,7 +16,7 @@ final translationRepositoryProvider = Provider<TranslationRepository>((ref) {
 });
 
 /// Provider for TranslationOrchestrator
-final translationOrchestratorProvider = Provider<TranslationOrchestrator>((ref) {
+final translationOrchestratorProvider = Provider.autoDispose<TranslationOrchestrator>((ref) {
   return TranslationOrchestrator(
     aiService: ref.watch(aiServiceProvider),
     translationRepository: ref.watch(translationRepositoryProvider),
@@ -25,7 +25,7 @@ final translationOrchestratorProvider = Provider<TranslationOrchestrator>((ref) 
 });
 
 /// Provider for TranslationProgressTracker
-final translationProgressTrackerProvider = Provider<TranslationProgressTracker>((ref) {
+final translationProgressTrackerProvider = Provider.autoDispose<TranslationProgressTracker>((ref) {
   return TranslationProgressTracker();
 });
 

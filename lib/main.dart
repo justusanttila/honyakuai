@@ -32,43 +32,17 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
   @override
   void initState() {
     super.initState();
-    _initializeSettings();
-  }
-
-  Future<void> _initializeSettings() async {
-    final prefs = ref.read(sharedPreferencesProvider);
-    final secureStorage = ref.read(secureStorageProvider);
-    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
-    
-    // Initialize API key
-    final apiKey = await settings.getApiKey();
-    if (apiKey != null) {
-      ref.read(apiKeyProvider.notifier).state = apiKey;
-    }
-    
-    // Initialize AI provider
-    final savedProvider = settings.getProvider();
-    if (savedProvider != null) {
-      try {
-        final providerType = AIProviderType.values.firstWhere(
-          (e) => e.name == savedProvider,
-          orElse: () => AIProviderType.anthropic,
-        );
-        ref.read(aiProviderProvider.notifier).state = providerType;
-      } catch (_) {
-        // Keep default
-      }
-    }
-    
-    // Initialize selected model
-    final savedModel = settings.getSelectedModel();
-    if (savedModel != null) {
-      ref.read(selectedModelProvider.notifier).state = savedModel;
-    }
   }
   
   @override
   Widget build(BuildContext context) {
+    // Initialize settings
+    ref.watch(apiKeyInitializerProvider);
+    ref.watch(aiProviderInitializerProvider);
+    ref.watch(selectedModelInitializerProvider);
+    ref.watch(sourceLanguageInitializerProvider);
+    ref.watch(targetLanguageInitializerProvider);
+    
     // Initialize settings auto-save
     ref.watch(settingsAutoSaveProvider);
     

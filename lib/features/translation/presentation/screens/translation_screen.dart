@@ -9,6 +9,7 @@ import '../widgets/cost_estimate_widget.dart';
 import '../widgets/progress_indicator_widget.dart';
 import '../widgets/action_buttons_widget.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
+import '../../data/models/translation_batch.dart';
 
 class TranslationScreen extends HookConsumerWidget {
   const TranslationScreen({super.key});
@@ -18,6 +19,8 @@ class TranslationScreen extends HookConsumerWidget {
     final epubPath = useState<String?>(null);
     final yamlPath = useState<String?>(null);
     final selectedChapters = useState<Set<int>>({});
+    final batches = useState<List<TranslationBatch>>([]);
+    final selectedBatchesList = useMemoized(() => batches.value.where((b) => selectedChapters.value.contains(b.id)).toList(), [batches.value, selectedChapters.value]);
     
     return Scaffold(
       appBar: AppBar(
@@ -85,14 +88,14 @@ class TranslationScreen extends HookConsumerWidget {
               BatchSelectionWidget(
                 epubPath: epubPath.value!,
                 selectedBatches: selectedChapters,
+                onBatchesLoaded: (loadedBatches) => batches.value = loadedBatches,
               ),
             const SizedBox(height: 16),
             
             // Cost Estimate
             if (selectedChapters.value.isNotEmpty)
               CostEstimateWidget(
-                epubPath: epubPath.value!,
-                selectedBatchIds: selectedChapters.value,
+                selectedBatches: selectedBatchesList,
               ),
             const SizedBox(height: 16),
             

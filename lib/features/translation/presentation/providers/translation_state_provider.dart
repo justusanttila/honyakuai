@@ -15,6 +15,9 @@ import 'translation_state.dart';
 /// Provider for the current translation session
 final translationSessionProvider = StateProvider<TranslationSession?>((ref) => null);
 
+/// Provider for is translating flag
+final isTranslatingProvider = StateProvider<bool>((ref) => false);
+
 /// Provider for translation orchestrator
 /// NOTE: `translationOrchestratorProvider` and `translationProgressTrackerProvider`
 /// are provided centrally in `core/providers/translation_providers.dart` and
@@ -23,7 +26,7 @@ final translationSessionProvider = StateProvider<TranslationSession?>((ref) => n
 /// changes.
 
 /// Provider for translation state
-final translationStateProvider = StateNotifierProvider<TranslationStateNotifier, TranslationState>((ref) {
+final translationStateProvider = StateNotifierProvider.autoDispose<TranslationStateNotifier, TranslationState>((ref) {
   return TranslationStateNotifier(
     ref: ref,
     orchestrator: ref.watch(translationOrchestratorProvider),
@@ -55,6 +58,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       AppLogger().i('Starting translation with AI provider: ${aiProvider.name.toUpperCase()}, model: $selectedModel');
 
       state = const TranslationState.loading(message: 'Loading EPUB...');
+      ref.read(isTranslatingProvider.notifier).state = true;
 
       // Load EPUB and extract metadata using orchestrator
       final epubBook = await orchestrator.loadEpubBook(epubPath);
@@ -119,13 +123,15 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
         // Update progress
         progressTracker.updateProgress(batch.id, batch.label);
-        state = TranslationState.translating(
-          current: progressTracker.completedChapters,
-          total: session.totalChapters,
-          currentChapter: batch.label,
-          progressPercent: progressTracker.progressRatio,
-          elapsedTime: session.elapsedTime,
-        );
+        if (mounted) {
+          state = TranslationState.translating(
+            current: progressTracker.completedChapters,
+            total: session.totalChapters,
+            currentChapter: batch.label,
+            progressPercent: progressTracker.progressRatio,
+            elapsedTime: session.elapsedTime,
+          );
+        }
 
         // Translate batch using orchestrator
         await orchestrator.translateBatch(
@@ -139,19 +145,25 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Get final metrics
       final metrics = await progressTracker.getSessionMetrics(ref.read(translationRepositoryProvider));
-      state = TranslationState.completed(
-        totalChapters: metrics.totalChapters,
-        totalTime: metrics.totalTime,
-        totalTokens: metrics.totalTokens,
-        totalCost: metrics.totalCost,
-      );
+      ref.read(isTranslatingProvider.notifier).state = false;
+      if (mounted) {
+        state = TranslationState.completed(
+          totalChapters: metrics.totalChapters,
+          totalTime: metrics.totalTime,
+          totalTokens: metrics.totalTokens,
+          totalCost: metrics.totalCost,
+        );
+      }
 
     } catch (e) {
       AppLogger().e('Failed to start translation', error: e);
-      state = TranslationState.error(
-        message: 'Failed to start translation',
-        details: e.toString(),
-      );
+      ref.read(isTranslatingProvider.notifier).state = false;
+      if (mounted) {
+        state = TranslationState.error(
+          message: 'Failed to start translation',
+          details: e.toString(),
+        );
+      }
     }
   }
 
@@ -171,18 +183,24 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       progressTracker.pause();
 
-      state = TranslationState.paused(
-        current: progressTracker.completedChapters,
-        total: progressTracker.currentSession!.totalChapters,
-        lastChapter: chapterName,
-        elapsedTime: progressTracker.currentSession!.elapsedTime,
-      );
+      if (mounted) {
+        state = TranslationState.paused(
+          current: progressTracker.completedChapters,
+          total: progressTracker.currentSession!.totalChapters,
+          lastChapter: chapterName,
+          elapsedTime: progressTracker.currentSession!.elapsedTime,
+        );
+      }
+      ref.read(isTranslatingProvider.notifier).state = false;
     } catch (e) {
       AppLogger().e('Failed to pause translation', error: e);
-      state = TranslationState.error(
-        message: 'Failed to pause translation',
-        details: e.toString(),
-      );
+      ref.read(isTranslatingProvider.notifier).state = false;
+      if (mounted) {
+        state = TranslationState.error(
+          message: 'Failed to pause translation',
+          details: e.toString(),
+        );
+      }
     }
   }
 
@@ -199,23 +217,32 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         progressTracker.resume();
         ref.read(translationSessionProvider.notifier).state = resumedSession;
 
-        state = TranslationState.translating(
-          current: progressTracker.completedChapters,
-          total: progressTracker.currentSession!.totalChapters,
-          currentChapter: progressTracker.getCurrentChapterName(),
-          progressPercent: progressTracker.progressRatio,
-          elapsedTime: progressTracker.currentSession!.elapsedTime,
-        );
+        if (mounted) {
+          state = TranslationState.translating(
+            current: progressTracker.completedChapters,
+            total: progressTracker.currentSession!.totalChapters,
+            currentChapter: progressTracker.getCurrentChapterName(),
+            progressPercent: progressTracker.progressRatio,
+            elapsedTime: progressTracker.currentSession!.elapsedTime,
+          );
+        }
+        ref.read(isTranslatingProvider.notifier).state = true;
       } else {
         AppLogger().e('Failed to resume translation: session not found');
-        state = const TranslationState.error(message: 'Failed to resume translation');
+        ref.read(isTranslatingProvider.notifier).state = false;
+        if (mounted) {
+          state = const TranslationState.error(message: 'Failed to resume translation');
+        }
       }
     } catch (e) {
       AppLogger().e('Failed to resume translation', error: e);
-      state = TranslationState.error(
-        message: 'Failed to resume translation',
-        details: e.toString(),
-      );
+      ref.read(isTranslatingProvider.notifier).state = false;
+      if (mounted) {
+        state = TranslationState.error(
+          message: 'Failed to resume translation',
+          details: e.toString(),
+        );
+      }
     }
   }
 
@@ -224,7 +251,10 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     progressTracker.cancel();
     progressTracker.clearSession();
     ref.read(translationSessionProvider.notifier).state = null;
-    state = const TranslationState.idle();
+    ref.read(isTranslatingProvider.notifier).state = false;
+    if (mounted) {
+      state = const TranslationState.idle();
+    }
   }
 
   /// Export the completed translation
@@ -251,18 +281,23 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       );
 
       final metrics = await progressTracker.getSessionMetrics(repository);
-      state = TranslationState.completed(
-        totalChapters: metrics.totalChapters,
-        totalTime: metrics.totalTime,
-        totalTokens: metrics.totalTokens,
-        totalCost: metrics.totalCost,
-      );
+      if (mounted) {
+        state = TranslationState.completed(
+          totalChapters: metrics.totalChapters,
+          totalTime: metrics.totalTime,
+          totalTokens: metrics.totalTokens,
+          totalCost: metrics.totalCost,
+        );
+      }
     } catch (e) {
       AppLogger().e('Failed to export translation', error: e);
-      state = TranslationState.error(
-        message: 'Failed to export translation',
-        details: e.toString(),
-      );
+      ref.read(isTranslatingProvider.notifier).state = false;
+      if (mounted) {
+        state = TranslationState.error(
+          message: 'Failed to export translation',
+          details: e.toString(),
+        );
+      }
     }
   }
 }

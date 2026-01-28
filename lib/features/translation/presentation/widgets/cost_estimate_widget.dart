@@ -2,22 +2,29 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/services/cost_estimator.dart';
 import '../../../../core/providers/settings_provider.dart';
-import '../../../../core/providers/translation_providers.dart';
+import '../../data/models/translation_batch.dart';
 
 class CostEstimateWidget extends ConsumerWidget {
-  final String epubPath;
-  final Set<int> selectedBatchIds;
+  final List<TranslationBatch> selectedBatches;
 
   const CostEstimateWidget({
     super.key,
-    required this.epubPath,
-    required this.selectedBatchIds,
+    required this.selectedBatches,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedModel = ref.watch(selectedModelProvider);
-    final orchestrator = ref.watch(translationOrchestratorProvider);
+    
+    // Calculate cost synchronously from the selected batches
+    final selectedChapters = selectedBatches.expand((batch) => batch.chapters).toList();
+    final totalChars = selectedChapters.fold<int>(0, (sum, chapter) => sum + chapter.htmlContent.length);
+    final chapterCount = selectedChapters.length;
+    final (cost, tokens) = CostEstimator.estimateCost(
+      model: selectedModel,
+      totalChars: totalChars,
+      chapterCount: chapterCount,
+    );
 
     return Card(
       color: Theme.of(context).colorScheme.secondaryContainer,
@@ -45,51 +52,28 @@ class CostEstimateWidget extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            FutureBuilder<(double, int)>(
-              future: orchestrator.calculateActualCost(
-                epubPath,
-                selectedBatchIds.toList(),
-                selectedModel,
-              ),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                } else if (snapshot.hasError) {
-                  return Text(
-                    'Error calculating cost: ${snapshot.error}',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  );
-                } else if (snapshot.hasData) {
-                  final (cost, tokens) = snapshot.data!;
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _buildStat(
-                        context,
-                        'Batches',
-                        selectedBatchIds.length.toString(),
-                        Icons.book,
-                      ),
-                      _buildStat(
-                        context,
-                        'Est. Tokens',
-                        _formatNumber(tokens),
-                        Icons.token,
-                      ),
-                      _buildStat(
-                        context,
-                        'Est. Cost',
-                        CostEstimator.formatCost(cost),
-                        Icons.attach_money,
-                      ),
-                    ],
-                  );
-                } else {
-                  return const Text('No data available');
-                }
-              },
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _buildStat(
+                  context,
+                  'Batches',
+                  selectedBatches.length.toString(),
+                  Icons.book,
+                ),
+                _buildStat(
+                  context,
+                  'Est. Tokens',
+                  _formatNumber(tokens),
+                  Icons.token,
+                ),
+                _buildStat(
+                  context,
+                  'Est. Cost',
+                  CostEstimator.formatCost(cost),
+                  Icons.attach_money,
+                ),
+              ],
             ),
 
             Text(

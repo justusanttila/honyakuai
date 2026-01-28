@@ -5,7 +5,7 @@ import '../database/daos/chapter_dao.dart';
 import '../database/daos/metadata_dao.dart';
 
 /// Provides the Drift database instance
-final databaseProvider = Provider<AppDatabase>((ref) {
+final databaseProvider = Provider.autoDispose<AppDatabase>((ref) {
   final database = AppDatabase();
   ref.onDispose(() => database.close());
   return database;

@@ -8,6 +8,9 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
   
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isTranslating = ref.watch(isTranslatingProvider);
+    if (!isTranslating) return const SizedBox.shrink();
+    
     final translationState = ref.watch(translationStateProvider);
     
     return translationState.when(
