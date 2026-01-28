@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:json_repair_flutter/json_repair_flutter.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../ai/domain/services/ai_service.dart';
+import '../../data/models/translatable_chapter.dart';
 import '../../../../services/glossary_matcher.dart';
 import '../../../../services/app_logger.dart';
 
@@ -34,9 +35,9 @@ class TranslationResult {
 }
 
 class TranslationEngine {
-  final AppLogger _logger;
+  // final AppLogger _logger;
 
-  TranslationEngine({AppLogger? logger}) : _logger = logger ?? AppLogger();
+  // TranslationEngine({AppLogger? logger}) : _logger = logger ?? AppLogger();
 
   /// Pre-scan chapter text to find relevant Japanese terms and return only matching glossary entries.
   /// Uses intelligent matching (aliases, name components) and keeps English-only suggestions.
@@ -69,7 +70,7 @@ class TranslationEngine {
   }
 
   /// Build system prompt for translation with glossary and context
-  String buildSystemPrompt({
+  static String buildSystemPrompt({
     required List<GlossaryEntry> glossary,
     required String overallSummary,
     required List<String> priorChapterSummaries,
@@ -163,17 +164,17 @@ TASK: Translate chapter XHTML to JSON:
         parsed = jsonDecode(jsonStr) as Map<String, dynamic>;
       } catch (e) {
         // If direct parsing fails, attempt JSON repair
-        print('DEBUG: Direct JSON parsing failed, attempting repair: $e');
+        AppLogger().d('DEBUG: Direct JSON parsing failed, attempting repair: $e');
         try {
           final repairedData = repairJson(jsonStr);
           if (repairedData is Map<String, dynamic>) {
             parsed = repairedData;
-            print('DEBUG: JSON repair successful');
+            AppLogger().d('DEBUG: JSON repair successful');
           } else {
             throw Exception('JSON repair returned unexpected type: ${repairedData.runtimeType}');
           }
         } catch (repairError) {
-          print('DEBUG: JSON repair also failed: $repairError');
+          AppLogger().d('DEBUG: JSON repair also failed: $repairError');
           throw Exception('Failed to parse JSON even after repair attempt: $e');
         }
       }
@@ -272,7 +273,7 @@ Original Author: $originalAuthor''';
       temperature: 0.3,
     );
 
-    print('DEBUG: Metadata translation AI response: $response');
+    AppLogger().d('DEBUG: Metadata translation AI response: $response');
 
     final jsonMatch = RegExp(r'\{[\s\S]*\}').firstMatch(response);
     if (jsonMatch == null) {
@@ -286,17 +287,17 @@ Original Author: $originalAuthor''';
         parsed = jsonDecode(jsonMatch.group(0)!) as Map<String, dynamic>;
       } catch (e) {
         // If direct parsing fails, attempt JSON repair
-        print('DEBUG: Direct JSON parsing failed for metadata, attempting repair: $e');
+        AppLogger().d('DEBUG: Direct JSON parsing failed for metadata, attempting repair: $e');
         try {
           final repairedData = repairJson(jsonMatch.group(0)!);
           if (repairedData is Map<String, dynamic>) {
             parsed = repairedData;
-            print('DEBUG: JSON repair successful for metadata');
+            AppLogger().d('DEBUG: JSON repair successful for metadata');
           } else {
             throw Exception('JSON repair returned unexpected type: ${repairedData.runtimeType}');
           }
         } catch (repairError) {
-          print('DEBUG: JSON repair also failed for metadata: $repairError');
+          AppLogger().d('DEBUG: JSON repair also failed for metadata: $repairError');
           return {'title': originalTitle, 'author': originalAuthor};
         }
       }
@@ -327,7 +328,7 @@ Chapter Title: $originalTitle''';
         maxTokens: 100,
         temperature: 0.3,
       );
-      print('DEBUG: Chapter title translation AI response: $response');
+      AppLogger().d('DEBUG: Chapter title translation AI response: $response');
       return response.trim();
     } catch (_) {
       return originalTitle;
@@ -514,5 +515,42 @@ Chapter Title: $originalTitle''';
     }
 
     return batches;
+  }
+
+  /// Translate a batch of chapters
+  static Future<String> translateChapters({
+    required AIService aiService,
+    required List<TranslatableChapter> chapters,
+    required List<GlossaryEntry> glossary,
+    required String overallSummary,
+    required List<String> priorChapterSummaries,
+  }) async {
+    final systemPrompt = TranslationEngine.buildSystemPrompt(
+      glossary: glossary,
+      overallSummary: overallSummary,
+      priorChapterSummaries: priorChapterSummaries,
+    );
+
+    // Build the user prompt with chapter content
+    final pagesJson = chapters.map((chapter) {
+      return {
+        'id': chapter.id,
+        'title': chapter.title,
+        'content': chapter.htmlContent,
+      };
+    }).toList();
+
+    final userPrompt = 'Translate the following chapters to English. Return ONLY valid JSON:\n\n${jsonEncode({'pages': pagesJson})}';
+
+    final response = await aiService.generateCompletion(
+      messages: [
+        {'role': 'system', 'content': systemPrompt},
+        {'role': 'user', 'content': userPrompt},
+      ],
+      maxTokens: 8000, // Adjust based on content size
+      temperature: 0.3,
+    );
+
+    return response;
   }
 }

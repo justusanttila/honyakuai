@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:epubx/epubx.dart';
+import 'dart:io';
+import '../../../epub/domain/services/epub_pipeline_refactored.dart';
 
 class ChapterSelectionWidget extends HookWidget {
   final String epubPath;
@@ -17,9 +20,22 @@ class ChapterSelectionWidget extends HookWidget {
     final selectAll = useState<bool>(false);
     
     useEffect(() {
-      // TODO: Parse EPUB and get actual chapter count
-      // For now, use placeholder
-      chapterCount.value = 10; // Placeholder
+      // Load EPUB and extract chapter count
+      Future<void> loadChapters() async {
+        try {
+          final file = File(epubPath);
+          final bytes = await file.readAsBytes();
+          final book = await EpubReader.readBook(bytes);
+          final pipeline = EpubPipelineRefactored(book: book);
+          final chapters = await pipeline.extractChapters();
+          chapterCount.value = chapters.length;
+        } catch (e) {
+          // On error, keep placeholder
+          chapterCount.value = 10;
+        }
+      }
+
+      loadChapters();
       return null;
     }, [epubPath]);
     
