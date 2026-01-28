@@ -1,0 +1,32 @@
+import 'package:drift/drift.dart';
+
+/// Converter for storing List<String> as comma-separated values
+class StringListConverter extends TypeConverter<List<String>, String> {
+  const StringListConverter();
+  
+  @override
+  List<String> fromSql(String fromDb) {
+    if (fromDb.isEmpty) return [];
+    return fromDb.split('|||');
+  }
+  
+  @override
+  String toSql(List<String> value) {
+    return value.join('|||');
+  }
+}
+
+@DataClassName('GlossaryEntryData')
+class GlossaryEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get term => text()();
+  TextColumn get reading => text().nullable()();
+  TextColumn get pos => text().nullable()();
+  TextColumn get preferredEn => text()();
+  TextColumn get notes => text().nullable()();
+  IntColumn get priority => integer().withDefault(const Constant(0))();
+  TextColumn get aliases => text().map(const StringListConverter())();
+  TextColumn get lastSeenChapter => text().nullable()();
+  BoolColumn get isSystem => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get updatedAt => dateTime()();
+}
