@@ -53,8 +53,6 @@ class $GlossaryEntriesTable extends GlossaryEntries
       type: DriftSqlType.int,
       requiredDuringInsert: false,
       defaultValue: const Constant(0));
-  static const VerificationMeta _aliasesMeta =
-      const VerificationMeta('aliases');
   @override
   late final GeneratedColumnWithTypeConverter<List<String>, String> aliases =
       GeneratedColumn<String>('aliases', aliasedName, false,
@@ -139,7 +137,6 @@ class $GlossaryEntriesTable extends GlossaryEntries
       context.handle(_priorityMeta,
           priority.isAcceptableOrUnknown(data['priority']!, _priorityMeta));
     }
-    context.handle(_aliasesMeta, const VerificationResult.success());
     if (data.containsKey('last_seen_chapter')) {
       context.handle(
           _lastSeenChapterMeta,
@@ -336,6 +333,25 @@ class GlossaryEntryData extends DataClass
         isSystem: isSystem ?? this.isSystem,
         updatedAt: updatedAt ?? this.updatedAt,
       );
+  GlossaryEntryData copyWithCompanion(GlossaryEntriesCompanion data) {
+    return GlossaryEntryData(
+      id: data.id.present ? data.id.value : this.id,
+      term: data.term.present ? data.term.value : this.term,
+      reading: data.reading.present ? data.reading.value : this.reading,
+      pos: data.pos.present ? data.pos.value : this.pos,
+      preferredEn:
+          data.preferredEn.present ? data.preferredEn.value : this.preferredEn,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      priority: data.priority.present ? data.priority.value : this.priority,
+      aliases: data.aliases.present ? data.aliases.value : this.aliases,
+      lastSeenChapter: data.lastSeenChapter.present
+          ? data.lastSeenChapter.value
+          : this.lastSeenChapter,
+      isSystem: data.isSystem.present ? data.isSystem.value : this.isSystem,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
   @override
   String toString() {
     return (StringBuffer('GlossaryEntryData(')
@@ -812,6 +828,26 @@ class ChapterSummaryData extends DataClass
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
       );
+  ChapterSummaryData copyWithCompanion(ChapterSummariesCompanion data) {
+    return ChapterSummaryData(
+      id: data.id.present ? data.id.value : this.id,
+      bookId: data.bookId.present ? data.bookId.value : this.bookId,
+      chapterIndex: data.chapterIndex.present
+          ? data.chapterIndex.value
+          : this.chapterIndex,
+      chapterTitle: data.chapterTitle.present
+          ? data.chapterTitle.value
+          : this.chapterTitle,
+      summary: data.summary.present ? data.summary.value : this.summary,
+      wordCount: data.wordCount.present ? data.wordCount.value : this.wordCount,
+      estimatedTokens: data.estimatedTokens.present
+          ? data.estimatedTokens.value
+          : this.estimatedTokens,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
   @override
   String toString() {
     return (StringBuffer('ChapterSummaryData(')
@@ -1261,6 +1297,24 @@ class BookMetadataData extends DataClass
         createdAt: createdAt ?? this.createdAt,
         lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
       );
+  BookMetadataData copyWithCompanion(BookMetadataCompanion data) {
+    return BookMetadataData(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      author: data.author.present ? data.author.value : this.author,
+      language: data.language.present ? data.language.value : this.language,
+      totalChapters: data.totalChapters.present
+          ? data.totalChapters.value
+          : this.totalChapters,
+      epubPath: data.epubPath.present ? data.epubPath.value : this.epubPath,
+      yamlPath: data.yamlPath.present ? data.yamlPath.value : this.yamlPath,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      lastAccessedAt: data.lastAccessedAt.present
+          ? data.lastAccessedAt.value
+          : this.lastAccessedAt,
+    );
+  }
+
   @override
   String toString() {
     return (StringBuffer('BookMetadataData(')
@@ -1780,6 +1834,34 @@ class TranslatedChapterData extends DataClass
         translatedAt: translatedAt ?? this.translatedAt,
         isExported: isExported ?? this.isExported,
       );
+  TranslatedChapterData copyWithCompanion(TranslatedChaptersCompanion data) {
+    return TranslatedChapterData(
+      id: data.id.present ? data.id.value : this.id,
+      bookId: data.bookId.present ? data.bookId.value : this.bookId,
+      chapterIndex: data.chapterIndex.present
+          ? data.chapterIndex.value
+          : this.chapterIndex,
+      chapterTitle: data.chapterTitle.present
+          ? data.chapterTitle.value
+          : this.chapterTitle,
+      originalContent: data.originalContent.present
+          ? data.originalContent.value
+          : this.originalContent,
+      translatedContent: data.translatedContent.present
+          ? data.translatedContent.value
+          : this.translatedContent,
+      tokensUsed:
+          data.tokensUsed.present ? data.tokensUsed.value : this.tokensUsed,
+      costUsd: data.costUsd.present ? data.costUsd.value : this.costUsd,
+      aiModel: data.aiModel.present ? data.aiModel.value : this.aiModel,
+      translatedAt: data.translatedAt.present
+          ? data.translatedAt.value
+          : this.translatedAt,
+      isExported:
+          data.isExported.present ? data.isExported.value : this.isExported,
+    );
+  }
+
   @override
   String toString() {
     return (StringBuffer('TranslatedChapterData(')
@@ -1991,7 +2073,7 @@ class TranslatedChaptersCompanion
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   _$AppDatabase.connect(DatabaseConnection c) : super.connect(c);
-  _$AppDatabaseManager get managers => _$AppDatabaseManager(this);
+  $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $GlossaryEntriesTable glossaryEntries =
       $GlossaryEntriesTable(this);
   late final $ChapterSummariesTable chapterSummaries =
@@ -2013,7 +2095,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       const DriftDatabaseOptions(storeDateTimeAsText: true);
 }
 
-typedef $$GlossaryEntriesTableInsertCompanionBuilder = GlossaryEntriesCompanion
+typedef $$GlossaryEntriesTableCreateCompanionBuilder = GlossaryEntriesCompanion
     Function({
   Value<int> id,
   required String term,
@@ -2042,27 +2124,166 @@ typedef $$GlossaryEntriesTableUpdateCompanionBuilder = GlossaryEntriesCompanion
   Value<DateTime> updatedAt,
 });
 
+class $$GlossaryEntriesTableFilterComposer
+    extends Composer<_$AppDatabase, $GlossaryEntriesTable> {
+  $$GlossaryEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get term => $composableBuilder(
+      column: $table.term, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get reading => $composableBuilder(
+      column: $table.reading, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get pos => $composableBuilder(
+      column: $table.pos, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get preferredEn => $composableBuilder(
+      column: $table.preferredEn, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get notes => $composableBuilder(
+      column: $table.notes, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get priority => $composableBuilder(
+      column: $table.priority, builder: (column) => ColumnFilters(column));
+
+  ColumnWithTypeConverterFilters<List<String>, List<String>, String>
+      get aliases => $composableBuilder(
+          column: $table.aliases,
+          builder: (column) => ColumnWithTypeConverterFilters(column));
+
+  ColumnFilters<String> get lastSeenChapter => $composableBuilder(
+      column: $table.lastSeenChapter,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isSystem => $composableBuilder(
+      column: $table.isSystem, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+}
+
+class $$GlossaryEntriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $GlossaryEntriesTable> {
+  $$GlossaryEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get term => $composableBuilder(
+      column: $table.term, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get reading => $composableBuilder(
+      column: $table.reading, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get pos => $composableBuilder(
+      column: $table.pos, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get preferredEn => $composableBuilder(
+      column: $table.preferredEn, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+      column: $table.notes, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get priority => $composableBuilder(
+      column: $table.priority, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get aliases => $composableBuilder(
+      column: $table.aliases, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get lastSeenChapter => $composableBuilder(
+      column: $table.lastSeenChapter,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get isSystem => $composableBuilder(
+      column: $table.isSystem, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$GlossaryEntriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $GlossaryEntriesTable> {
+  $$GlossaryEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get term =>
+      $composableBuilder(column: $table.term, builder: (column) => column);
+
+  GeneratedColumn<String> get reading =>
+      $composableBuilder(column: $table.reading, builder: (column) => column);
+
+  GeneratedColumn<String> get pos =>
+      $composableBuilder(column: $table.pos, builder: (column) => column);
+
+  GeneratedColumn<String> get preferredEn => $composableBuilder(
+      column: $table.preferredEn, builder: (column) => column);
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<int> get priority =>
+      $composableBuilder(column: $table.priority, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<List<String>, String> get aliases =>
+      $composableBuilder(column: $table.aliases, builder: (column) => column);
+
+  GeneratedColumn<String> get lastSeenChapter => $composableBuilder(
+      column: $table.lastSeenChapter, builder: (column) => column);
+
+  GeneratedColumn<bool> get isSystem =>
+      $composableBuilder(column: $table.isSystem, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
 class $$GlossaryEntriesTableTableManager extends RootTableManager<
     _$AppDatabase,
     $GlossaryEntriesTable,
     GlossaryEntryData,
     $$GlossaryEntriesTableFilterComposer,
     $$GlossaryEntriesTableOrderingComposer,
-    $$GlossaryEntriesTableProcessedTableManager,
-    $$GlossaryEntriesTableInsertCompanionBuilder,
-    $$GlossaryEntriesTableUpdateCompanionBuilder> {
+    $$GlossaryEntriesTableAnnotationComposer,
+    $$GlossaryEntriesTableCreateCompanionBuilder,
+    $$GlossaryEntriesTableUpdateCompanionBuilder,
+    (
+      GlossaryEntryData,
+      BaseReferences<_$AppDatabase, $GlossaryEntriesTable, GlossaryEntryData>
+    ),
+    GlossaryEntryData,
+    PrefetchHooks Function()> {
   $$GlossaryEntriesTableTableManager(
       _$AppDatabase db, $GlossaryEntriesTable table)
       : super(TableManagerState(
           db: db,
           table: table,
-          filteringComposer:
-              $$GlossaryEntriesTableFilterComposer(ComposerState(db, table)),
-          orderingComposer:
-              $$GlossaryEntriesTableOrderingComposer(ComposerState(db, table)),
-          getChildManagerBuilder: (p) =>
-              $$GlossaryEntriesTableProcessedTableManager(p),
-          getUpdateCompanionBuilder: ({
+          createFilteringComposer: () =>
+              $$GlossaryEntriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$GlossaryEntriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$GlossaryEntriesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
             Value<int> id = const Value.absent(),
             Value<String> term = const Value.absent(),
             Value<String?> reading = const Value.absent(),
@@ -2088,7 +2309,7 @@ class $$GlossaryEntriesTableTableManager extends RootTableManager<
             isSystem: isSystem,
             updatedAt: updatedAt,
           ),
-          getInsertCompanionBuilder: ({
+          createCompanionCallback: ({
             Value<int> id = const Value.absent(),
             required String term,
             Value<String?> reading = const Value.absent(),
@@ -2114,142 +2335,29 @@ class $$GlossaryEntriesTableTableManager extends RootTableManager<
             isSystem: isSystem,
             updatedAt: updatedAt,
           ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
         ));
 }
 
-class $$GlossaryEntriesTableProcessedTableManager extends ProcessedTableManager<
+typedef $$GlossaryEntriesTableProcessedTableManager = ProcessedTableManager<
     _$AppDatabase,
     $GlossaryEntriesTable,
     GlossaryEntryData,
     $$GlossaryEntriesTableFilterComposer,
     $$GlossaryEntriesTableOrderingComposer,
-    $$GlossaryEntriesTableProcessedTableManager,
-    $$GlossaryEntriesTableInsertCompanionBuilder,
-    $$GlossaryEntriesTableUpdateCompanionBuilder> {
-  $$GlossaryEntriesTableProcessedTableManager(super.$state);
-}
-
-class $$GlossaryEntriesTableFilterComposer
-    extends FilterComposer<_$AppDatabase, $GlossaryEntriesTable> {
-  $$GlossaryEntriesTableFilterComposer(super.$state);
-  ColumnFilters<int> get id => $state.composableBuilder(
-      column: $state.table.id,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get term => $state.composableBuilder(
-      column: $state.table.term,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get reading => $state.composableBuilder(
-      column: $state.table.reading,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get pos => $state.composableBuilder(
-      column: $state.table.pos,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get preferredEn => $state.composableBuilder(
-      column: $state.table.preferredEn,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get notes => $state.composableBuilder(
-      column: $state.table.notes,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<int> get priority => $state.composableBuilder(
-      column: $state.table.priority,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnWithTypeConverterFilters<List<String>, List<String>, String>
-      get aliases => $state.composableBuilder(
-          column: $state.table.aliases,
-          builder: (column, joinBuilders) => ColumnWithTypeConverterFilters(
-              column,
-              joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get lastSeenChapter => $state.composableBuilder(
-      column: $state.table.lastSeenChapter,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<bool> get isSystem => $state.composableBuilder(
-      column: $state.table.isSystem,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<DateTime> get updatedAt => $state.composableBuilder(
-      column: $state.table.updatedAt,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-}
-
-class $$GlossaryEntriesTableOrderingComposer
-    extends OrderingComposer<_$AppDatabase, $GlossaryEntriesTable> {
-  $$GlossaryEntriesTableOrderingComposer(super.$state);
-  ColumnOrderings<int> get id => $state.composableBuilder(
-      column: $state.table.id,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get term => $state.composableBuilder(
-      column: $state.table.term,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get reading => $state.composableBuilder(
-      column: $state.table.reading,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get pos => $state.composableBuilder(
-      column: $state.table.pos,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get preferredEn => $state.composableBuilder(
-      column: $state.table.preferredEn,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get notes => $state.composableBuilder(
-      column: $state.table.notes,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<int> get priority => $state.composableBuilder(
-      column: $state.table.priority,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get aliases => $state.composableBuilder(
-      column: $state.table.aliases,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get lastSeenChapter => $state.composableBuilder(
-      column: $state.table.lastSeenChapter,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<bool> get isSystem => $state.composableBuilder(
-      column: $state.table.isSystem,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<DateTime> get updatedAt => $state.composableBuilder(
-      column: $state.table.updatedAt,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-}
-
-typedef $$ChapterSummariesTableInsertCompanionBuilder
+    $$GlossaryEntriesTableAnnotationComposer,
+    $$GlossaryEntriesTableCreateCompanionBuilder,
+    $$GlossaryEntriesTableUpdateCompanionBuilder,
+    (
+      GlossaryEntryData,
+      BaseReferences<_$AppDatabase, $GlossaryEntriesTable, GlossaryEntryData>
+    ),
+    GlossaryEntryData,
+    PrefetchHooks Function()>;
+typedef $$ChapterSummariesTableCreateCompanionBuilder
     = ChapterSummariesCompanion Function({
   Value<int> id,
   required String bookId,
@@ -2274,27 +2382,148 @@ typedef $$ChapterSummariesTableUpdateCompanionBuilder
   Value<DateTime> updatedAt,
 });
 
+class $$ChapterSummariesTableFilterComposer
+    extends Composer<_$AppDatabase, $ChapterSummariesTable> {
+  $$ChapterSummariesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get bookId => $composableBuilder(
+      column: $table.bookId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get chapterIndex => $composableBuilder(
+      column: $table.chapterIndex, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get chapterTitle => $composableBuilder(
+      column: $table.chapterTitle, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get summary => $composableBuilder(
+      column: $table.summary, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get wordCount => $composableBuilder(
+      column: $table.wordCount, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get estimatedTokens => $composableBuilder(
+      column: $table.estimatedTokens,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+      column: $table.createdAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+}
+
+class $$ChapterSummariesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ChapterSummariesTable> {
+  $$ChapterSummariesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get bookId => $composableBuilder(
+      column: $table.bookId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get chapterIndex => $composableBuilder(
+      column: $table.chapterIndex,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get chapterTitle => $composableBuilder(
+      column: $table.chapterTitle,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get summary => $composableBuilder(
+      column: $table.summary, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get wordCount => $composableBuilder(
+      column: $table.wordCount, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get estimatedTokens => $composableBuilder(
+      column: $table.estimatedTokens,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$ChapterSummariesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ChapterSummariesTable> {
+  $$ChapterSummariesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get bookId =>
+      $composableBuilder(column: $table.bookId, builder: (column) => column);
+
+  GeneratedColumn<int> get chapterIndex => $composableBuilder(
+      column: $table.chapterIndex, builder: (column) => column);
+
+  GeneratedColumn<String> get chapterTitle => $composableBuilder(
+      column: $table.chapterTitle, builder: (column) => column);
+
+  GeneratedColumn<String> get summary =>
+      $composableBuilder(column: $table.summary, builder: (column) => column);
+
+  GeneratedColumn<int> get wordCount =>
+      $composableBuilder(column: $table.wordCount, builder: (column) => column);
+
+  GeneratedColumn<int> get estimatedTokens => $composableBuilder(
+      column: $table.estimatedTokens, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
 class $$ChapterSummariesTableTableManager extends RootTableManager<
     _$AppDatabase,
     $ChapterSummariesTable,
     ChapterSummaryData,
     $$ChapterSummariesTableFilterComposer,
     $$ChapterSummariesTableOrderingComposer,
-    $$ChapterSummariesTableProcessedTableManager,
-    $$ChapterSummariesTableInsertCompanionBuilder,
-    $$ChapterSummariesTableUpdateCompanionBuilder> {
+    $$ChapterSummariesTableAnnotationComposer,
+    $$ChapterSummariesTableCreateCompanionBuilder,
+    $$ChapterSummariesTableUpdateCompanionBuilder,
+    (
+      ChapterSummaryData,
+      BaseReferences<_$AppDatabase, $ChapterSummariesTable, ChapterSummaryData>
+    ),
+    ChapterSummaryData,
+    PrefetchHooks Function()> {
   $$ChapterSummariesTableTableManager(
       _$AppDatabase db, $ChapterSummariesTable table)
       : super(TableManagerState(
           db: db,
           table: table,
-          filteringComposer:
-              $$ChapterSummariesTableFilterComposer(ComposerState(db, table)),
-          orderingComposer:
-              $$ChapterSummariesTableOrderingComposer(ComposerState(db, table)),
-          getChildManagerBuilder: (p) =>
-              $$ChapterSummariesTableProcessedTableManager(p),
-          getUpdateCompanionBuilder: ({
+          createFilteringComposer: () =>
+              $$ChapterSummariesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ChapterSummariesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ChapterSummariesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
             Value<int> id = const Value.absent(),
             Value<String> bookId = const Value.absent(),
             Value<int> chapterIndex = const Value.absent(),
@@ -2316,7 +2545,7 @@ class $$ChapterSummariesTableTableManager extends RootTableManager<
             createdAt: createdAt,
             updatedAt: updatedAt,
           ),
-          getInsertCompanionBuilder: ({
+          createCompanionCallback: ({
             Value<int> id = const Value.absent(),
             required String bookId,
             required int chapterIndex,
@@ -2338,121 +2567,29 @@ class $$ChapterSummariesTableTableManager extends RootTableManager<
             createdAt: createdAt,
             updatedAt: updatedAt,
           ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
         ));
 }
 
-class $$ChapterSummariesTableProcessedTableManager
-    extends ProcessedTableManager<
-        _$AppDatabase,
-        $ChapterSummariesTable,
-        ChapterSummaryData,
-        $$ChapterSummariesTableFilterComposer,
-        $$ChapterSummariesTableOrderingComposer,
-        $$ChapterSummariesTableProcessedTableManager,
-        $$ChapterSummariesTableInsertCompanionBuilder,
-        $$ChapterSummariesTableUpdateCompanionBuilder> {
-  $$ChapterSummariesTableProcessedTableManager(super.$state);
-}
-
-class $$ChapterSummariesTableFilterComposer
-    extends FilterComposer<_$AppDatabase, $ChapterSummariesTable> {
-  $$ChapterSummariesTableFilterComposer(super.$state);
-  ColumnFilters<int> get id => $state.composableBuilder(
-      column: $state.table.id,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get bookId => $state.composableBuilder(
-      column: $state.table.bookId,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<int> get chapterIndex => $state.composableBuilder(
-      column: $state.table.chapterIndex,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get chapterTitle => $state.composableBuilder(
-      column: $state.table.chapterTitle,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get summary => $state.composableBuilder(
-      column: $state.table.summary,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<int> get wordCount => $state.composableBuilder(
-      column: $state.table.wordCount,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<int> get estimatedTokens => $state.composableBuilder(
-      column: $state.table.estimatedTokens,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<DateTime> get createdAt => $state.composableBuilder(
-      column: $state.table.createdAt,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<DateTime> get updatedAt => $state.composableBuilder(
-      column: $state.table.updatedAt,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-}
-
-class $$ChapterSummariesTableOrderingComposer
-    extends OrderingComposer<_$AppDatabase, $ChapterSummariesTable> {
-  $$ChapterSummariesTableOrderingComposer(super.$state);
-  ColumnOrderings<int> get id => $state.composableBuilder(
-      column: $state.table.id,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get bookId => $state.composableBuilder(
-      column: $state.table.bookId,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<int> get chapterIndex => $state.composableBuilder(
-      column: $state.table.chapterIndex,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get chapterTitle => $state.composableBuilder(
-      column: $state.table.chapterTitle,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get summary => $state.composableBuilder(
-      column: $state.table.summary,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<int> get wordCount => $state.composableBuilder(
-      column: $state.table.wordCount,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<int> get estimatedTokens => $state.composableBuilder(
-      column: $state.table.estimatedTokens,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<DateTime> get createdAt => $state.composableBuilder(
-      column: $state.table.createdAt,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<DateTime> get updatedAt => $state.composableBuilder(
-      column: $state.table.updatedAt,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-}
-
-typedef $$BookMetadataTableInsertCompanionBuilder = BookMetadataCompanion
+typedef $$ChapterSummariesTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $ChapterSummariesTable,
+    ChapterSummaryData,
+    $$ChapterSummariesTableFilterComposer,
+    $$ChapterSummariesTableOrderingComposer,
+    $$ChapterSummariesTableAnnotationComposer,
+    $$ChapterSummariesTableCreateCompanionBuilder,
+    $$ChapterSummariesTableUpdateCompanionBuilder,
+    (
+      ChapterSummaryData,
+      BaseReferences<_$AppDatabase, $ChapterSummariesTable, ChapterSummaryData>
+    ),
+    ChapterSummaryData,
+    PrefetchHooks Function()>;
+typedef $$BookMetadataTableCreateCompanionBuilder = BookMetadataCompanion
     Function({
   required String id,
   required String title,
@@ -2479,26 +2616,146 @@ typedef $$BookMetadataTableUpdateCompanionBuilder = BookMetadataCompanion
   Value<int> rowid,
 });
 
+class $$BookMetadataTableFilterComposer
+    extends Composer<_$AppDatabase, $BookMetadataTable> {
+  $$BookMetadataTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get title => $composableBuilder(
+      column: $table.title, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get author => $composableBuilder(
+      column: $table.author, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get language => $composableBuilder(
+      column: $table.language, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get totalChapters => $composableBuilder(
+      column: $table.totalChapters, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get epubPath => $composableBuilder(
+      column: $table.epubPath, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get yamlPath => $composableBuilder(
+      column: $table.yamlPath, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+      column: $table.createdAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get lastAccessedAt => $composableBuilder(
+      column: $table.lastAccessedAt,
+      builder: (column) => ColumnFilters(column));
+}
+
+class $$BookMetadataTableOrderingComposer
+    extends Composer<_$AppDatabase, $BookMetadataTable> {
+  $$BookMetadataTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get title => $composableBuilder(
+      column: $table.title, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get author => $composableBuilder(
+      column: $table.author, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get language => $composableBuilder(
+      column: $table.language, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get totalChapters => $composableBuilder(
+      column: $table.totalChapters,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get epubPath => $composableBuilder(
+      column: $table.epubPath, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get yamlPath => $composableBuilder(
+      column: $table.yamlPath, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get lastAccessedAt => $composableBuilder(
+      column: $table.lastAccessedAt,
+      builder: (column) => ColumnOrderings(column));
+}
+
+class $$BookMetadataTableAnnotationComposer
+    extends Composer<_$AppDatabase, $BookMetadataTable> {
+  $$BookMetadataTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get author =>
+      $composableBuilder(column: $table.author, builder: (column) => column);
+
+  GeneratedColumn<String> get language =>
+      $composableBuilder(column: $table.language, builder: (column) => column);
+
+  GeneratedColumn<int> get totalChapters => $composableBuilder(
+      column: $table.totalChapters, builder: (column) => column);
+
+  GeneratedColumn<String> get epubPath =>
+      $composableBuilder(column: $table.epubPath, builder: (column) => column);
+
+  GeneratedColumn<String> get yamlPath =>
+      $composableBuilder(column: $table.yamlPath, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastAccessedAt => $composableBuilder(
+      column: $table.lastAccessedAt, builder: (column) => column);
+}
+
 class $$BookMetadataTableTableManager extends RootTableManager<
     _$AppDatabase,
     $BookMetadataTable,
     BookMetadataData,
     $$BookMetadataTableFilterComposer,
     $$BookMetadataTableOrderingComposer,
-    $$BookMetadataTableProcessedTableManager,
-    $$BookMetadataTableInsertCompanionBuilder,
-    $$BookMetadataTableUpdateCompanionBuilder> {
+    $$BookMetadataTableAnnotationComposer,
+    $$BookMetadataTableCreateCompanionBuilder,
+    $$BookMetadataTableUpdateCompanionBuilder,
+    (
+      BookMetadataData,
+      BaseReferences<_$AppDatabase, $BookMetadataTable, BookMetadataData>
+    ),
+    BookMetadataData,
+    PrefetchHooks Function()> {
   $$BookMetadataTableTableManager(_$AppDatabase db, $BookMetadataTable table)
       : super(TableManagerState(
           db: db,
           table: table,
-          filteringComposer:
-              $$BookMetadataTableFilterComposer(ComposerState(db, table)),
-          orderingComposer:
-              $$BookMetadataTableOrderingComposer(ComposerState(db, table)),
-          getChildManagerBuilder: (p) =>
-              $$BookMetadataTableProcessedTableManager(p),
-          getUpdateCompanionBuilder: ({
+          createFilteringComposer: () =>
+              $$BookMetadataTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BookMetadataTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BookMetadataTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
             Value<String> id = const Value.absent(),
             Value<String> title = const Value.absent(),
             Value<String?> author = const Value.absent(),
@@ -2522,7 +2779,7 @@ class $$BookMetadataTableTableManager extends RootTableManager<
             lastAccessedAt: lastAccessedAt,
             rowid: rowid,
           ),
-          getInsertCompanionBuilder: ({
+          createCompanionCallback: ({
             required String id,
             required String title,
             Value<String?> author = const Value.absent(),
@@ -2546,120 +2803,29 @@ class $$BookMetadataTableTableManager extends RootTableManager<
             lastAccessedAt: lastAccessedAt,
             rowid: rowid,
           ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
         ));
 }
 
-class $$BookMetadataTableProcessedTableManager extends ProcessedTableManager<
+typedef $$BookMetadataTableProcessedTableManager = ProcessedTableManager<
     _$AppDatabase,
     $BookMetadataTable,
     BookMetadataData,
     $$BookMetadataTableFilterComposer,
     $$BookMetadataTableOrderingComposer,
-    $$BookMetadataTableProcessedTableManager,
-    $$BookMetadataTableInsertCompanionBuilder,
-    $$BookMetadataTableUpdateCompanionBuilder> {
-  $$BookMetadataTableProcessedTableManager(super.$state);
-}
-
-class $$BookMetadataTableFilterComposer
-    extends FilterComposer<_$AppDatabase, $BookMetadataTable> {
-  $$BookMetadataTableFilterComposer(super.$state);
-  ColumnFilters<String> get id => $state.composableBuilder(
-      column: $state.table.id,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get title => $state.composableBuilder(
-      column: $state.table.title,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get author => $state.composableBuilder(
-      column: $state.table.author,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get language => $state.composableBuilder(
-      column: $state.table.language,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<int> get totalChapters => $state.composableBuilder(
-      column: $state.table.totalChapters,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get epubPath => $state.composableBuilder(
-      column: $state.table.epubPath,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get yamlPath => $state.composableBuilder(
-      column: $state.table.yamlPath,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<DateTime> get createdAt => $state.composableBuilder(
-      column: $state.table.createdAt,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<DateTime> get lastAccessedAt => $state.composableBuilder(
-      column: $state.table.lastAccessedAt,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-}
-
-class $$BookMetadataTableOrderingComposer
-    extends OrderingComposer<_$AppDatabase, $BookMetadataTable> {
-  $$BookMetadataTableOrderingComposer(super.$state);
-  ColumnOrderings<String> get id => $state.composableBuilder(
-      column: $state.table.id,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get title => $state.composableBuilder(
-      column: $state.table.title,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get author => $state.composableBuilder(
-      column: $state.table.author,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get language => $state.composableBuilder(
-      column: $state.table.language,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<int> get totalChapters => $state.composableBuilder(
-      column: $state.table.totalChapters,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get epubPath => $state.composableBuilder(
-      column: $state.table.epubPath,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get yamlPath => $state.composableBuilder(
-      column: $state.table.yamlPath,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<DateTime> get createdAt => $state.composableBuilder(
-      column: $state.table.createdAt,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<DateTime> get lastAccessedAt => $state.composableBuilder(
-      column: $state.table.lastAccessedAt,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-}
-
-typedef $$TranslatedChaptersTableInsertCompanionBuilder
+    $$BookMetadataTableAnnotationComposer,
+    $$BookMetadataTableCreateCompanionBuilder,
+    $$BookMetadataTableUpdateCompanionBuilder,
+    (
+      BookMetadataData,
+      BaseReferences<_$AppDatabase, $BookMetadataTable, BookMetadataData>
+    ),
+    BookMetadataData,
+    PrefetchHooks Function()>;
+typedef $$TranslatedChaptersTableCreateCompanionBuilder
     = TranslatedChaptersCompanion Function({
   Value<int> id,
   required String bookId,
@@ -2688,27 +2854,171 @@ typedef $$TranslatedChaptersTableUpdateCompanionBuilder
   Value<bool> isExported,
 });
 
+class $$TranslatedChaptersTableFilterComposer
+    extends Composer<_$AppDatabase, $TranslatedChaptersTable> {
+  $$TranslatedChaptersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get bookId => $composableBuilder(
+      column: $table.bookId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get chapterIndex => $composableBuilder(
+      column: $table.chapterIndex, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get chapterTitle => $composableBuilder(
+      column: $table.chapterTitle, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get originalContent => $composableBuilder(
+      column: $table.originalContent,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get translatedContent => $composableBuilder(
+      column: $table.translatedContent,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get tokensUsed => $composableBuilder(
+      column: $table.tokensUsed, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<double> get costUsd => $composableBuilder(
+      column: $table.costUsd, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get aiModel => $composableBuilder(
+      column: $table.aiModel, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get translatedAt => $composableBuilder(
+      column: $table.translatedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isExported => $composableBuilder(
+      column: $table.isExported, builder: (column) => ColumnFilters(column));
+}
+
+class $$TranslatedChaptersTableOrderingComposer
+    extends Composer<_$AppDatabase, $TranslatedChaptersTable> {
+  $$TranslatedChaptersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get bookId => $composableBuilder(
+      column: $table.bookId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get chapterIndex => $composableBuilder(
+      column: $table.chapterIndex,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get chapterTitle => $composableBuilder(
+      column: $table.chapterTitle,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get originalContent => $composableBuilder(
+      column: $table.originalContent,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get translatedContent => $composableBuilder(
+      column: $table.translatedContent,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get tokensUsed => $composableBuilder(
+      column: $table.tokensUsed, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<double> get costUsd => $composableBuilder(
+      column: $table.costUsd, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get aiModel => $composableBuilder(
+      column: $table.aiModel, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get translatedAt => $composableBuilder(
+      column: $table.translatedAt,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get isExported => $composableBuilder(
+      column: $table.isExported, builder: (column) => ColumnOrderings(column));
+}
+
+class $$TranslatedChaptersTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TranslatedChaptersTable> {
+  $$TranslatedChaptersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get bookId =>
+      $composableBuilder(column: $table.bookId, builder: (column) => column);
+
+  GeneratedColumn<int> get chapterIndex => $composableBuilder(
+      column: $table.chapterIndex, builder: (column) => column);
+
+  GeneratedColumn<String> get chapterTitle => $composableBuilder(
+      column: $table.chapterTitle, builder: (column) => column);
+
+  GeneratedColumn<String> get originalContent => $composableBuilder(
+      column: $table.originalContent, builder: (column) => column);
+
+  GeneratedColumn<String> get translatedContent => $composableBuilder(
+      column: $table.translatedContent, builder: (column) => column);
+
+  GeneratedColumn<int> get tokensUsed => $composableBuilder(
+      column: $table.tokensUsed, builder: (column) => column);
+
+  GeneratedColumn<double> get costUsd =>
+      $composableBuilder(column: $table.costUsd, builder: (column) => column);
+
+  GeneratedColumn<String> get aiModel =>
+      $composableBuilder(column: $table.aiModel, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get translatedAt => $composableBuilder(
+      column: $table.translatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get isExported => $composableBuilder(
+      column: $table.isExported, builder: (column) => column);
+}
+
 class $$TranslatedChaptersTableTableManager extends RootTableManager<
     _$AppDatabase,
     $TranslatedChaptersTable,
     TranslatedChapterData,
     $$TranslatedChaptersTableFilterComposer,
     $$TranslatedChaptersTableOrderingComposer,
-    $$TranslatedChaptersTableProcessedTableManager,
-    $$TranslatedChaptersTableInsertCompanionBuilder,
-    $$TranslatedChaptersTableUpdateCompanionBuilder> {
+    $$TranslatedChaptersTableAnnotationComposer,
+    $$TranslatedChaptersTableCreateCompanionBuilder,
+    $$TranslatedChaptersTableUpdateCompanionBuilder,
+    (
+      TranslatedChapterData,
+      BaseReferences<_$AppDatabase, $TranslatedChaptersTable,
+          TranslatedChapterData>
+    ),
+    TranslatedChapterData,
+    PrefetchHooks Function()> {
   $$TranslatedChaptersTableTableManager(
       _$AppDatabase db, $TranslatedChaptersTable table)
       : super(TableManagerState(
           db: db,
           table: table,
-          filteringComposer:
-              $$TranslatedChaptersTableFilterComposer(ComposerState(db, table)),
-          orderingComposer: $$TranslatedChaptersTableOrderingComposer(
-              ComposerState(db, table)),
-          getChildManagerBuilder: (p) =>
-              $$TranslatedChaptersTableProcessedTableManager(p),
-          getUpdateCompanionBuilder: ({
+          createFilteringComposer: () =>
+              $$TranslatedChaptersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TranslatedChaptersTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TranslatedChaptersTableAnnotationComposer(
+                  $db: db, $table: table),
+          updateCompanionCallback: ({
             Value<int> id = const Value.absent(),
             Value<String> bookId = const Value.absent(),
             Value<int> chapterIndex = const Value.absent(),
@@ -2734,7 +3044,7 @@ class $$TranslatedChaptersTableTableManager extends RootTableManager<
             translatedAt: translatedAt,
             isExported: isExported,
           ),
-          getInsertCompanionBuilder: ({
+          createCompanionCallback: ({
             Value<int> id = const Value.absent(),
             required String bookId,
             required int chapterIndex,
@@ -2760,143 +3070,33 @@ class $$TranslatedChaptersTableTableManager extends RootTableManager<
             translatedAt: translatedAt,
             isExported: isExported,
           ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
         ));
 }
 
-class $$TranslatedChaptersTableProcessedTableManager
-    extends ProcessedTableManager<
-        _$AppDatabase,
-        $TranslatedChaptersTable,
-        TranslatedChapterData,
-        $$TranslatedChaptersTableFilterComposer,
-        $$TranslatedChaptersTableOrderingComposer,
-        $$TranslatedChaptersTableProcessedTableManager,
-        $$TranslatedChaptersTableInsertCompanionBuilder,
-        $$TranslatedChaptersTableUpdateCompanionBuilder> {
-  $$TranslatedChaptersTableProcessedTableManager(super.$state);
-}
+typedef $$TranslatedChaptersTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $TranslatedChaptersTable,
+    TranslatedChapterData,
+    $$TranslatedChaptersTableFilterComposer,
+    $$TranslatedChaptersTableOrderingComposer,
+    $$TranslatedChaptersTableAnnotationComposer,
+    $$TranslatedChaptersTableCreateCompanionBuilder,
+    $$TranslatedChaptersTableUpdateCompanionBuilder,
+    (
+      TranslatedChapterData,
+      BaseReferences<_$AppDatabase, $TranslatedChaptersTable,
+          TranslatedChapterData>
+    ),
+    TranslatedChapterData,
+    PrefetchHooks Function()>;
 
-class $$TranslatedChaptersTableFilterComposer
-    extends FilterComposer<_$AppDatabase, $TranslatedChaptersTable> {
-  $$TranslatedChaptersTableFilterComposer(super.$state);
-  ColumnFilters<int> get id => $state.composableBuilder(
-      column: $state.table.id,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get bookId => $state.composableBuilder(
-      column: $state.table.bookId,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<int> get chapterIndex => $state.composableBuilder(
-      column: $state.table.chapterIndex,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get chapterTitle => $state.composableBuilder(
-      column: $state.table.chapterTitle,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get originalContent => $state.composableBuilder(
-      column: $state.table.originalContent,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get translatedContent => $state.composableBuilder(
-      column: $state.table.translatedContent,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<int> get tokensUsed => $state.composableBuilder(
-      column: $state.table.tokensUsed,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<double> get costUsd => $state.composableBuilder(
-      column: $state.table.costUsd,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<String> get aiModel => $state.composableBuilder(
-      column: $state.table.aiModel,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<DateTime> get translatedAt => $state.composableBuilder(
-      column: $state.table.translatedAt,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-
-  ColumnFilters<bool> get isExported => $state.composableBuilder(
-      column: $state.table.isExported,
-      builder: (column, joinBuilders) =>
-          ColumnFilters(column, joinBuilders: joinBuilders));
-}
-
-class $$TranslatedChaptersTableOrderingComposer
-    extends OrderingComposer<_$AppDatabase, $TranslatedChaptersTable> {
-  $$TranslatedChaptersTableOrderingComposer(super.$state);
-  ColumnOrderings<int> get id => $state.composableBuilder(
-      column: $state.table.id,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get bookId => $state.composableBuilder(
-      column: $state.table.bookId,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<int> get chapterIndex => $state.composableBuilder(
-      column: $state.table.chapterIndex,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get chapterTitle => $state.composableBuilder(
-      column: $state.table.chapterTitle,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get originalContent => $state.composableBuilder(
-      column: $state.table.originalContent,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get translatedContent => $state.composableBuilder(
-      column: $state.table.translatedContent,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<int> get tokensUsed => $state.composableBuilder(
-      column: $state.table.tokensUsed,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<double> get costUsd => $state.composableBuilder(
-      column: $state.table.costUsd,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<String> get aiModel => $state.composableBuilder(
-      column: $state.table.aiModel,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<DateTime> get translatedAt => $state.composableBuilder(
-      column: $state.table.translatedAt,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-
-  ColumnOrderings<bool> get isExported => $state.composableBuilder(
-      column: $state.table.isExported,
-      builder: (column, joinBuilders) =>
-          ColumnOrderings(column, joinBuilders: joinBuilders));
-}
-
-class _$AppDatabaseManager {
+class $AppDatabaseManager {
   final _$AppDatabase _db;
-  _$AppDatabaseManager(this._db);
+  $AppDatabaseManager(this._db);
   $$GlossaryEntriesTableTableManager get glossaryEntries =>
       $$GlossaryEntriesTableTableManager(_db, _db.glossaryEntries);
   $$ChapterSummariesTableTableManager get chapterSummaries =>

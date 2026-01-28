@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../providers/translation_state_provider.dart';
-import '../providers/translation_state.dart';
 
 class ProgressIndicatorWidget extends HookConsumerWidget {
   const ProgressIndicatorWidget({super.key});

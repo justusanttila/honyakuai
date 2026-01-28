@@ -1,8 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/translation_session.dart';
 import 'translation_state.dart';
-import '../../../../core/providers/database_provider.dart';
-import '../../../../core/providers/ai_service_provider.dart';
 
 /// Provider for the current translation session
 final translationSessionProvider = StateProvider<TranslationSession?>((ref) => null);

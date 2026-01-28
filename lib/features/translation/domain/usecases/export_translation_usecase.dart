@@ -84,8 +84,7 @@ class ExportTranslationUsecase {
     final navItems = chapters.map((ch) {
       final chapterId = 'chapter_${ch.chapterIndex}';
       final chapterTitle = ch.chapterTitle ?? 'Untitled';
-      final baseName = chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_') +
-          '.xhtml';
+      final baseName = '${chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.xhtml';
       final href = path.posix.join('xhtml', baseName);
       return NavItem(title: chapterTitle, href: href);
     }).toList();
@@ -106,7 +105,7 @@ class ExportTranslationUsecase {
     for (final chapter in chapters) {
       final chapterId = 'chapter_${chapter.chapterIndex}';
       final baseName =
-          chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_') + '.xhtml';
+          '${chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.xhtml';
       final href = path.posix.join('xhtml', baseName);
 
       final chapterXhtml = XhtmlBuilder.wrapChapterXhtml(

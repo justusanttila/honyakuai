@@ -8,4 +8,16 @@ mixin _$ChapterDaoMixin on DatabaseAccessor<AppDatabase> {
       attachedDatabase.chapterSummaries;
   $TranslatedChaptersTable get translatedChapters =>
       attachedDatabase.translatedChapters;
+  ChapterDaoManager get managers => ChapterDaoManager(this);
+}
+
+class ChapterDaoManager {
+  final _$ChapterDaoMixin _db;
+  ChapterDaoManager(this._db);
+  $$ChapterSummariesTableTableManager get chapterSummaries =>
+      $$ChapterSummariesTableTableManager(
+          _db.attachedDatabase, _db.chapterSummaries);
+  $$TranslatedChaptersTableTableManager get translatedChapters =>
+      $$TranslatedChaptersTableTableManager(
+          _db.attachedDatabase, _db.translatedChapters);
 }

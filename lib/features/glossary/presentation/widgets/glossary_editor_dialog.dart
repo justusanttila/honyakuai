@@ -3,7 +3,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../providers/glossary_provider.dart';
 import '../../data/models/glossary.dart';
-import 'package:drift/drift.dart' as drift;
 
 class GlossaryEditorDialog extends HookConsumerWidget {
   const GlossaryEditorDialog({super.key});

@@ -6,7 +6,7 @@ part 'metadata_dao.g.dart';
 
 @DriftAccessor(tables: [BookMetadata])
 class MetadataDao extends DatabaseAccessor<AppDatabase> with _$MetadataDaoMixin {
-  MetadataDao(AppDatabase db) : super(db);
+  MetadataDao(super.db);
   
   /// Insert or update book metadata
   Future<void> upsertBookMetadata(BookMetadataCompanion metadata) =>

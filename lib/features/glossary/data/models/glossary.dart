@@ -47,7 +47,7 @@ class GlossaryEntry {
     // For English-only entries, term can be empty but preferredEnglish is required
     // For regular entries, both should be present
     if (preferredEnglish == null || preferredEnglish.isEmpty) {
-      throw FormatException('GlossaryEntry must have preferred_en');
+      throw const FormatException('GlossaryEntry must have preferred_en');
     }
 
     return GlossaryEntry(

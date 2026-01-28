@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:json_repair_flutter/json_repair_flutter.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../../services/glossary_matcher.dart';
@@ -155,7 +156,27 @@ TASK: Translate chapter XHTML to JSON:
       }
 
       final jsonStr = jsonMatch.group(0)!;
-      final parsed = jsonDecode(jsonStr) as Map<String, dynamic>;
+      
+      // Try direct JSON parsing first
+      Map<String, dynamic> parsed;
+      try {
+        parsed = jsonDecode(jsonStr) as Map<String, dynamic>;
+      } catch (e) {
+        // If direct parsing fails, attempt JSON repair
+        print('DEBUG: Direct JSON parsing failed, attempting repair: $e');
+        try {
+          final repairedData = repairJson(jsonStr);
+          if (repairedData is Map<String, dynamic>) {
+            parsed = repairedData;
+            print('DEBUG: JSON repair successful');
+          } else {
+            throw Exception('JSON repair returned unexpected type: ${repairedData.runtimeType}');
+          }
+        } catch (repairError) {
+          print('DEBUG: JSON repair also failed: $repairError');
+          throw Exception('Failed to parse JSON even after repair attempt: $e');
+        }
+      }
 
       var translatedHtml = parsed['translated_html'] as String?;
 
@@ -259,7 +280,27 @@ Original Author: $originalAuthor''';
     }
 
     try {
-      final parsed = jsonDecode(jsonMatch.group(0)!) as Map<String, dynamic>;
+      // Try direct JSON parsing first
+      Map<String, dynamic> parsed;
+      try {
+        parsed = jsonDecode(jsonMatch.group(0)!) as Map<String, dynamic>;
+      } catch (e) {
+        // If direct parsing fails, attempt JSON repair
+        print('DEBUG: Direct JSON parsing failed for metadata, attempting repair: $e');
+        try {
+          final repairedData = repairJson(jsonMatch.group(0)!);
+          if (repairedData is Map<String, dynamic>) {
+            parsed = repairedData;
+            print('DEBUG: JSON repair successful for metadata');
+          } else {
+            throw Exception('JSON repair returned unexpected type: ${repairedData.runtimeType}');
+          }
+        } catch (repairError) {
+          print('DEBUG: JSON repair also failed for metadata: $repairError');
+          return {'title': originalTitle, 'author': originalAuthor};
+        }
+      }
+      
       return {
         'title': (parsed['title'] as String?) ?? originalTitle,
         'author': (parsed['author'] as String?) ?? originalAuthor,

@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
-import 'package:ai_novel_translator/services/http_client_service.dart';
+import 'package:honyakuai/services/http_client_service.dart';
 
 enum AIProvider { openai, anthropic, venice, openrouter, grok, kobolcpp }
 

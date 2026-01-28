@@ -135,7 +135,7 @@ class TranslationScreen extends HookConsumerWidget {
     final selectedProvider = ref.watch(aiProviderProvider);
     
     return DropdownButtonFormField<AIProviderType>(
-      value: selectedProvider,
+      initialValue: selectedProvider,
       decoration: const InputDecoration(
         labelText: 'AI Provider',
         border: OutlineInputBorder(),
@@ -174,7 +174,7 @@ class TranslationScreen extends HookConsumerWidget {
         }
         
         return DropdownButtonFormField<String>(
-          value: models.contains(selectedModel) ? selectedModel : models.first,
+          initialValue: models.contains(selectedModel) ? selectedModel : models.first,
           decoration: const InputDecoration(
             labelText: 'Model',
             border: OutlineInputBorder(),

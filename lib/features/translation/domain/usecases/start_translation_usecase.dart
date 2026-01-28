@@ -1,8 +1,6 @@
 import '../../data/models/translation_session.dart';
 import '../../data/repositories/translation_repository.dart';
 import '../../../ai/domain/services/ai_service.dart';
-import '../../../epub/domain/services/epub_parser.dart';
-import '../../../epub/domain/services/epub_batch_builder.dart';
 
 /// Use case for starting a translation session
 class StartTranslationUsecase {

@@ -1,4 +1,4 @@
-name: ai_novel_translator
+name: honyakuai
 publish_to: 'none'
 description: Multiplatform AI novel translator (JP -> EN) with glossary and EPUB support.
 version: 0.1.0+1
@@ -15,18 +15,19 @@ dependencies:
   retry: ^3.1.2
   yaml: ^3.1.2
   json2yaml: ^3.0.1
+  json_repair_flutter: ^2.0.2
   epubx: ^4.0.0
-  file_picker: ^8.0.0
+  file_picker: ^10.3.10
   path: ^1.9.0
   path_provider: ^2.1.4
   shared_preferences: ^2.2.3
   encrypt: ^5.0.1
   archive: ^3.6.1
-  flutter_secure_storage: ^9.2.2
+  flutter_secure_storage: ^10.0.0
 
   # State Management
   flutter_riverpod: ^2.5.1
-  flutter_hooks: ^0.20.5
+  flutter_hooks: ^0.21.3+1
   hooks_riverpod: ^2.5.1
   
   # Database
@@ -34,16 +35,17 @@ dependencies:
   sqlite3_flutter_libs: ^0.5.20
   
   # Utilities
-  freezed_annotation: ^2.4.1
+  freezed_annotation: ^3.1.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: ^6.0.0
   build_runner: ^2.4.12
   drift_dev: ^2.16.0
-  freezed: ^2.4.7
+  freezed: ^3.2.4
   json_serializable: ^6.7.1
+  mockito: ^5.4.4
 
 flutter:
   uses-material-design: true

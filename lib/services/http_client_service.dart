@@ -127,7 +127,7 @@ class HttpClientService {
 
   /// Execute request with retry logic
   Future<T> _withRetry<T>(Future<T> Function() operation) async {
-    final retryOptions = RetryOptions(
+    const retryOptions = RetryOptions(
       maxAttempts: 3,
       delayFactor: const Duration(milliseconds: 200),
       randomizationFactor: 0.1,

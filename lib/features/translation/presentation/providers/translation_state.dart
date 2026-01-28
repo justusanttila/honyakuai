@@ -39,7 +39,7 @@ class TranslationState with _$TranslationState {
 }
 
 @freezed
-class TranslationProgress with _$TranslationProgress {
+abstract class TranslationProgress with _$TranslationProgress {
   const factory TranslationProgress({
     required int completedChapters,
     required int totalChapters,

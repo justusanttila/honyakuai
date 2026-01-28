@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/glossary.dart';
 import '../../../../core/providers/database_provider.dart';
-import '../../../../core/database/tables/glossary_table.dart';
 import '../../../../core/database/app_database.dart';
 import '../../data/repositories/glossary_repository.dart';
 import 'package:drift/drift.dart' as drift;

@@ -5,7 +5,7 @@ class SettingsService {
   static const String _apiKeyKey = 'api_key_encrypted';
   static const String _providerKey = 'ai_provider';
   static const String _modelKey = 'selected_model';
-  static const String _encryptionKey = 'ai_novel_translator_secret_key_v1';
+  static const String _encryptionKey = 'honyakuai_secret_key_v1';
 
   late SharedPreferences _prefs;
   late encrypt.Key _key;

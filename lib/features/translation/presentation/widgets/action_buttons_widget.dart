@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 import '../providers/translation_state_provider.dart';
-import '../providers/translation_state.dart';
 import '../../../../core/providers/settings_provider.dart';
 
 class ActionButtonsWidget extends HookConsumerWidget {

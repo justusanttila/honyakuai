@@ -1,5 +1,4 @@
 import 'package:epubx/epubx.dart';
-import 'package:path/path.dart' as path;
 
 /// Builds XHTML content for EPUB files
 class XhtmlBuilder {

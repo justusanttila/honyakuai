@@ -7,7 +7,7 @@ part 'chapter_dao.g.dart';
 
 @DriftAccessor(tables: [ChapterSummaries, TranslatedChapters])
 class ChapterDao extends DatabaseAccessor<AppDatabase> with _$ChapterDaoMixin {
-  ChapterDao(AppDatabase db) : super(db);
+  ChapterDao(super.db);
   
   // ========== Chapter Summaries ==========
   
@@ -68,7 +68,7 @@ class ChapterDao extends DatabaseAccessor<AppDatabase> with _$ChapterDaoMixin {
       for (final index in chapterIndices) {
         batch.update(
           translatedChapters,
-          TranslatedChaptersCompanion(isExported: const Value(true)),
+          const TranslatedChaptersCompanion(isExported: Value(true)),
           where: ($TranslatedChaptersTable t) => 
             t.bookId.equals(bookId) & t.chapterIndex.equals(index),
         );

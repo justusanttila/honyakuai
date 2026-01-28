@@ -6,7 +6,7 @@ part 'glossary_dao.g.dart';
 
 @DriftAccessor(tables: [GlossaryEntries])
 class GlossaryDao extends DatabaseAccessor<AppDatabase> with _$GlossaryDaoMixin {
-  GlossaryDao(AppDatabase db) : super(db);
+  GlossaryDao(super.db);
   
   /// Insert or update a glossary entry
   Future<int> upsertEntry(GlossaryEntriesCompanion entry) => 
