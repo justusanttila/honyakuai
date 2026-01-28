@@ -1,23 +1,14 @@
 import 'package:dio/dio.dart';
-import 'package:logger/logger.dart';
 import 'package:retry/retry.dart';
+import 'app_logger.dart';
 
 /// HTTP client service with logging and retry capabilities
 class HttpClientService {
   late final Dio _dio;
-  late final Logger _logger;
+  late final AppLogger _logger;
 
   HttpClientService() {
-    _logger = Logger(
-      printer: PrettyPrinter(
-        methodCount: 2,
-        errorMethodCount: 8,
-        lineLength: 120,
-        colors: true,
-        printEmojis: true,
-        printTime: true,
-      ),
-    );
+    _logger = AppLogger();
 
     _dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 30),
@@ -32,7 +23,7 @@ class HttpClientService {
     // Add interceptors
     _dio.interceptors.addAll([
       _LoggingInterceptor(_logger),
-      _RetryInterceptor(_logger),
+      _RetryInterceptor(),
     ]);
   }
 
@@ -146,8 +137,8 @@ class HttpClientService {
     return retryOptions.retry(
       operation,
       retryIf: (e) => _shouldRetry(e),
-      onRetry: (e, attempt) {
-        _logger.w('Request failed (attempt $attempt), retrying...', error: e);
+      onRetry: (Exception e) {
+        _logger.w('Request failed, retrying...', error: e);
       },
     );
   }
@@ -175,7 +166,7 @@ class HttpClientService {
 
 /// Logging interceptor for Dio
 class _LoggingInterceptor extends Interceptor {
-  final Logger _logger;
+  final AppLogger _logger;
 
   _LoggingInterceptor(this._logger);
 
@@ -212,10 +203,6 @@ class _LoggingInterceptor extends Interceptor {
 
 /// Retry interceptor for Dio (additional retry logic beyond the service level)
 class _RetryInterceptor extends Interceptor {
-  final Logger _logger;
-
-  _RetryInterceptor(this._logger);
-
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     // Additional retry logic can be implemented here if needed

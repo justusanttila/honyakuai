@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
-import '../../../services/http_client_service.dart';
-import '../../../services/app_logger.dart';
+import 'package:ai_novel_translator/services/http_client_service.dart';
 
 enum AIProvider { openai, anthropic, venice, openrouter, grok, kobolcpp }
 
@@ -10,16 +9,13 @@ class AIService {
   final AIProvider provider;
   final String model;
   final HttpClientService _httpClient;
-  final AppLogger _logger;
 
   AIService({
     required this.apiKey,
     required this.provider,
     this.model = 'claude-3-5-sonnet-20241022',
     HttpClientService? httpClient,
-    AppLogger? logger,
-  }) : _httpClient = httpClient ?? HttpClientService(),
-       _logger = logger ?? AppLogger();
+  }) : _httpClient = httpClient ?? HttpClientService();
 
   Future<String> generateCompletion({
     required List<Map<String, String>> messages,
@@ -146,28 +142,19 @@ class AIService {
     double temperature,
   ) async {
     final endpoint = _getEndpoint();
-    _logger.logApiRequest('POST', endpoint, body: {
-      'model': model,
-      'messages': messages,
-      'max_tokens': maxTokens,
-      'temperature': temperature,
-    });
 
-    try {
-      final response = await _httpClient.post(
-        endpoint,
-        data: {
-          'model': model,
-          'messages': messages,
-          'max_tokens': maxTokens,
-          'temperature': temperature,
-        },
-        options: Options(headers: _getHeaders()),
-      );
+    final response = await _httpClient.post(
+      endpoint,
+      data: {
+        'model': model,
+        'messages': messages,
+        'max_tokens': maxTokens,
+        'temperature': temperature,
+      },
+      options: Options(headers: _getHeaders()),
+    );
 
-      _logger.logApiResponse('POST', endpoint, response.statusCode!, data: response.data);
-
-      final data = response.data;
+    final data = response.data;
 
       // Check for error in response body (some APIs return 200 with error)
       if (data['error'] != null) {
@@ -191,10 +178,6 @@ class AIService {
       }
 
       return data['choices'][0]['message']['content'];
-    } catch (e) {
-      _logger.logApiError('POST', endpoint, e);
-      rethrow;
-    }
   }
 
   Stream<String> _generateOpenAICompatibleStream(
@@ -203,41 +186,28 @@ class AIService {
     double temperature,
   ) async* {
     final endpoint = _getEndpoint();
-    _logger.logApiRequest('POST', endpoint, body: {
-      'model': model,
-      'messages': messages,
-      'max_tokens': maxTokens,
-      'temperature': temperature,
-      'stream': true,
-    });
 
-    try {
-      final response = await _httpClient.post<ResponseBody>(
-        endpoint,
-        data: {
-          'model': model,
-          'messages': messages,
-          'max_tokens': maxTokens,
-          'temperature': temperature,
-          'stream': true,
-        },
-        options: Options(
-          headers: _getHeaders(),
-          responseType: ResponseType.stream,
-        ),
-      );
+    final response = await _httpClient.post<ResponseBody>(
+      endpoint,
+      data: {
+        'model': model,
+        'messages': messages,
+        'max_tokens': maxTokens,
+        'temperature': temperature,
+        'stream': true,
+      },
+      options: Options(
+        headers: _getHeaders(),
+        responseType: ResponseType.stream,
+      ),
+    );
 
-      _logger.logApiResponse('POST', endpoint, response.statusCode!, data: 'Stream response');
-
-      final stream = response.data.stream;
-      await for (var chunk in stream.transform(utf8.decoder)) {
-        for (var text in _parseOpenAIStreamChunk(chunk)) {
-          yield text;
-        }
+    final stream = response.data!.stream;
+    await for (var bytes in stream) {
+      var chunk = utf8.decode(bytes);
+      for (var text in _parseOpenAIStreamChunk(chunk)) {
+        yield text;
       }
-    } catch (e) {
-      _logger.logApiError('POST', endpoint, e);
-      rethrow;
     }
   }
 
@@ -300,23 +270,15 @@ class AIService {
   ) async {
     final endpoint = _getEndpoint();
     final body = _prepareAnthropicBody(messages, maxTokens, temperature);
-    _logger.logApiRequest('POST', endpoint, body: body);
 
-    try {
-      final response = await _httpClient.post(
-        endpoint,
-        data: body,
-        options: Options(headers: _getHeaders()),
-      );
+    final response = await _httpClient.post(
+      endpoint,
+      data: body,
+      options: Options(headers: _getHeaders()),
+    );
 
-      _logger.logApiResponse('POST', endpoint, response.statusCode!, data: response.data);
-
-      final data = response.data;
-      return data['content'][0]['text'];
-    } catch (e) {
-      _logger.logApiError('POST', endpoint, e);
-      rethrow;
-    }
+    final data = response.data;
+    return data['content'][0]['text'];
   }
 
   Stream<String> _generateAnthropicStream(
@@ -326,29 +288,22 @@ class AIService {
   ) async* {
     final endpoint = _getEndpoint();
     final body = _prepareAnthropicBody(messages, maxTokens, temperature, stream: true);
-    _logger.logApiRequest('POST', endpoint, body: body);
 
-    try {
-      final response = await _httpClient.post<ResponseBody>(
-        endpoint,
-        data: body,
-        options: Options(
-          headers: _getHeaders(),
-          responseType: ResponseType.stream,
-        ),
-      );
+    final response = await _httpClient.post<ResponseBody>(
+      endpoint,
+      data: body,
+      options: Options(
+        headers: _getHeaders(),
+        responseType: ResponseType.stream,
+      ),
+    );
 
-      _logger.logApiResponse('POST', endpoint, response.statusCode!, data: 'Stream response');
-
-      final stream = response.data.stream;
-      await for (var chunk in stream.transform(utf8.decoder)) {
-        for (var text in _parseAnthropicStreamChunk(chunk)) {
-          yield text;
-        }
+    final stream = response.data!.stream;
+    await for (var bytes in stream) {
+      var chunk = utf8.decode(bytes);
+      for (var text in _parseAnthropicStreamChunk(chunk)) {
+        yield text;
       }
-    } catch (e) {
-      _logger.logApiError('POST', endpoint, e);
-      rethrow;
     }
   }
 
@@ -381,57 +336,12 @@ class AIService {
     bool Function(String)? filter,
   }) async {
     final httpClient = HttpClientService();
-    final logger = AppLogger();
-
-    logger.logApiRequest('GET', endpoint, headers: {'Authorization': 'Bearer $apiKey'});
 
     try {
       final response = await httpClient.get(
         endpoint,
         options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
       );
-
-      logger.logApiResponse('GET', endpoint, response.statusCode!, data: response.data);
-
-      final data = response.data;
-      var models = <String>[];
-
-        if (data is Map && data['data'] is List) {
-          models = (data['data'] as List).map((m) {
-            if (m is Map && m['id'] != null) return m['id'].toString();
-            return m.toString();
-          }).toList();
-        } else if (data is List) {
-          models = data.map((m) => m.toString()).toList();
-        }
-
-        if (filter != null) {
-          models = models.where(filter).toList();
-        }
-
-        models.sort();
-        return models;
-      }
-    } catch (_) {
-      // Fallback to default models
-    }
-    return defaultModels;
-  }
-
-  static Future<List<String>> _fetchModelsFromLocalEndpoint(
-    String endpoint, {
-    required List<String> defaultModels,
-    bool Function(String)? filter,
-  }) async {
-    final httpClient = HttpClientService();
-    final logger = AppLogger();
-
-    logger.logApiRequest('GET', endpoint);
-
-    try {
-      final response = await httpClient.get(endpoint);
-
-      logger.logApiResponse('GET', endpoint, response.statusCode!, data: response.data);
 
       final data = response.data;
       var models = <String>[];
@@ -451,8 +361,41 @@ class AIService {
 
       models.sort();
       return models;
-    } catch (e) {
-      logger.logApiError('GET', endpoint, e);
+    } catch (_) {
+      // Fallback to default models
+    }
+    return defaultModels;
+  }
+
+  static Future<List<String>> _fetchModelsFromLocalEndpoint(
+    String endpoint, {
+    required List<String> defaultModels,
+    bool Function(String)? filter,
+  }) async {
+    final httpClient = HttpClientService();
+
+    try {
+      final response = await httpClient.get(endpoint);
+
+      final data = response.data;
+      var models = <String>[];
+
+      if (data is Map && data['data'] is List) {
+        models = (data['data'] as List).map((m) {
+          if (m is Map && m['id'] != null) return m['id'].toString();
+          return m.toString();
+        }).toList();
+      } else if (data is List) {
+        models = data.map((m) => m.toString()).toList();
+      }
+
+      if (filter != null) {
+        models = models.where(filter).toList();
+      }
+
+      models.sort();
+      return models;
+    } catch (_) {
       // Fallback to default models
     }
     return defaultModels;

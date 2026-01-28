@@ -9,14 +9,12 @@ final aiServiceProvider = Provider<AIService>((ref) {
   final provider = ref.watch(aiProviderProvider);
   final model = ref.watch(selectedModelProvider);
   final httpClient = ref.watch(httpClientServiceProvider);
-  final logger = ref.watch(appLoggerProvider);
 
   return AIService(
     apiKey: apiKey,
     provider: _convertProviderType(provider),
     model: model,
     httpClient: httpClient,
-    logger: logger,
   );
 });
 

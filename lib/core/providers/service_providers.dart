@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../services/http_client_service.dart';
-import '../services/app_logger.dart';
+import 'package:ai_novel_translator/services/http_client_service.dart';
+import 'package:ai_novel_translator/services/app_logger.dart';
 
 /// Provider for HTTP client service
 final httpClientServiceProvider = Provider<HttpClientService>((ref) {
