@@ -1,5 +1,7 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
+import '../../../services/http_client_service.dart';
+import '../../../services/app_logger.dart';
 
 enum AIProvider { openai, anthropic, venice, openrouter, grok, kobolcpp }
 
@@ -7,12 +9,17 @@ class AIService {
   final String apiKey;
   final AIProvider provider;
   final String model;
+  final HttpClientService _httpClient;
+  final AppLogger _logger;
 
   AIService({
     required this.apiKey,
     required this.provider,
     this.model = 'claude-3-5-sonnet-20241022',
-  });
+    HttpClientService? httpClient,
+    AppLogger? logger,
+  }) : _httpClient = httpClient ?? HttpClientService(),
+       _logger = logger ?? AppLogger();
 
   Future<String> generateCompletion({
     required List<Map<String, String>> messages,
@@ -138,44 +145,55 @@ class AIService {
     int maxTokens,
     double temperature,
   ) async {
-    final response = await http.post(
-      Uri.parse(_getEndpoint()),
-      headers: _getHeaders(),
-      body: jsonEncode({
-        'model': model,
-        'messages': messages,
-        'max_tokens': maxTokens,
-        'temperature': temperature,
-      }),
-    );
+    final endpoint = _getEndpoint();
+    _logger.logApiRequest('POST', endpoint, body: {
+      'model': model,
+      'messages': messages,
+      'max_tokens': maxTokens,
+      'temperature': temperature,
+    });
 
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      
+    try {
+      final response = await _httpClient.post(
+        endpoint,
+        data: {
+          'model': model,
+          'messages': messages,
+          'max_tokens': maxTokens,
+          'temperature': temperature,
+        },
+        options: Options(headers: _getHeaders()),
+      );
+
+      _logger.logApiResponse('POST', endpoint, response.statusCode!, data: response.data);
+
+      final data = response.data;
+
       // Check for error in response body (some APIs return 200 with error)
       if (data['error'] != null) {
         throw Exception('${provider.name} API error in response: ${data['error']}');
       }
-      
+
       if (data['choices'] == null) {
-        throw Exception('${provider.name} API returned null choices. Full response: ${response.body}');
+        throw Exception('${provider.name} API returned null choices. Full response: ${response.data}');
       }
       if (data['choices'].isEmpty) {
-        throw Exception('${provider.name} API returned empty choices array. Full response: ${response.body}');
+        throw Exception('${provider.name} API returned empty choices array. Full response: ${response.data}');
       }
       if (data['choices'][0] == null) {
-        throw Exception('${provider.name} API returned null first choice. Full response: ${response.body}');
+        throw Exception('${provider.name} API returned null first choice. Full response: ${response.data}');
       }
       if (data['choices'][0]['message'] == null) {
-        throw Exception('${provider.name} API returned null message. Full response: ${response.body}');
+        throw Exception('${provider.name} API returned null message. Full response: ${response.data}');
       }
       if (data['choices'][0]['message']['content'] == null) {
-        throw Exception('${provider.name} API returned null content. Full response: ${response.body}');
+        throw Exception('${provider.name} API returned null content. Full response: ${response.data}');
       }
-      
+
       return data['choices'][0]['message']['content'];
-    } else {
-      throw Exception('${provider.name} API error: ${response.statusCode} - ${response.body}');
+    } catch (e) {
+      _logger.logApiError('POST', endpoint, e);
+      rethrow;
     }
   }
 
@@ -184,9 +202,8 @@ class AIService {
     int maxTokens,
     double temperature,
   ) async* {
-    final request = http.Request('POST', Uri.parse(_getEndpoint()));
-    request.headers.addAll(_getHeaders());
-    request.body = jsonEncode({
+    final endpoint = _getEndpoint();
+    _logger.logApiRequest('POST', endpoint, body: {
       'model': model,
       'messages': messages,
       'max_tokens': maxTokens,
@@ -194,21 +211,33 @@ class AIService {
       'stream': true,
     });
 
-    final client = http.Client();
     try {
-      final response = await client.send(request);
+      final response = await _httpClient.post<ResponseBody>(
+        endpoint,
+        data: {
+          'model': model,
+          'messages': messages,
+          'max_tokens': maxTokens,
+          'temperature': temperature,
+          'stream': true,
+        },
+        options: Options(
+          headers: _getHeaders(),
+          responseType: ResponseType.stream,
+        ),
+      );
 
-      if (response.statusCode != 200) {
-        throw Exception('${provider.name} API error: ${response.statusCode}');
-      }
+      _logger.logApiResponse('POST', endpoint, response.statusCode!, data: 'Stream response');
 
-      await for (var chunk in response.stream.transform(utf8.decoder)) {
+      final stream = response.data.stream;
+      await for (var chunk in stream.transform(utf8.decoder)) {
         for (var text in _parseOpenAIStreamChunk(chunk)) {
           yield text;
         }
       }
-    } finally {
-      client.close();
+    } catch (e) {
+      _logger.logApiError('POST', endpoint, e);
+      rethrow;
     }
   }
 
@@ -269,17 +298,24 @@ class AIService {
     int maxTokens,
     double temperature,
   ) async {
-    final response = await http.post(
-      Uri.parse(_getEndpoint()),
-      headers: _getHeaders(),
-      body: jsonEncode(_prepareAnthropicBody(messages, maxTokens, temperature)),
-    );
+    final endpoint = _getEndpoint();
+    final body = _prepareAnthropicBody(messages, maxTokens, temperature);
+    _logger.logApiRequest('POST', endpoint, body: body);
 
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
+    try {
+      final response = await _httpClient.post(
+        endpoint,
+        data: body,
+        options: Options(headers: _getHeaders()),
+      );
+
+      _logger.logApiResponse('POST', endpoint, response.statusCode!, data: response.data);
+
+      final data = response.data;
       return data['content'][0]['text'];
-    } else {
-      throw Exception('Anthropic API error: ${response.statusCode} - ${response.body}');
+    } catch (e) {
+      _logger.logApiError('POST', endpoint, e);
+      rethrow;
     }
   }
 
@@ -288,25 +324,31 @@ class AIService {
     int maxTokens,
     double temperature,
   ) async* {
-    final request = http.Request('POST', Uri.parse(_getEndpoint()));
-    request.headers.addAll(_getHeaders());
-    request.body = jsonEncode(_prepareAnthropicBody(messages, maxTokens, temperature, stream: true));
+    final endpoint = _getEndpoint();
+    final body = _prepareAnthropicBody(messages, maxTokens, temperature, stream: true);
+    _logger.logApiRequest('POST', endpoint, body: body);
 
-    final client = http.Client();
     try {
-      final response = await client.send(request);
+      final response = await _httpClient.post<ResponseBody>(
+        endpoint,
+        data: body,
+        options: Options(
+          headers: _getHeaders(),
+          responseType: ResponseType.stream,
+        ),
+      );
 
-      if (response.statusCode != 200) {
-        throw Exception('Anthropic API error: ${response.statusCode}');
-      }
+      _logger.logApiResponse('POST', endpoint, response.statusCode!, data: 'Stream response');
 
-      await for (var chunk in response.stream.transform(utf8.decoder)) {
+      final stream = response.data.stream;
+      await for (var chunk in stream.transform(utf8.decoder)) {
         for (var text in _parseAnthropicStreamChunk(chunk)) {
           yield text;
         }
       }
-    } finally {
-      client.close();
+    } catch (e) {
+      _logger.logApiError('POST', endpoint, e);
+      rethrow;
     }
   }
 
@@ -338,15 +380,21 @@ class AIService {
     required List<String> defaultModels,
     bool Function(String)? filter,
   }) async {
+    final httpClient = HttpClientService();
+    final logger = AppLogger();
+
+    logger.logApiRequest('GET', endpoint, headers: {'Authorization': 'Bearer $apiKey'});
+
     try {
-      final response = await http.get(
-        Uri.parse(endpoint),
-        headers: {'Authorization': 'Bearer $apiKey'},
+      final response = await httpClient.get(
+        endpoint,
+        options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
       );
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        var models = <String>[];
+      logger.logApiResponse('GET', endpoint, response.statusCode!, data: response.data);
+
+      final data = response.data;
+      var models = <String>[];
 
         if (data is Map && data['data'] is List) {
           models = (data['data'] as List).map((m) {
@@ -375,29 +423,36 @@ class AIService {
     required List<String> defaultModels,
     bool Function(String)? filter,
   }) async {
+    final httpClient = HttpClientService();
+    final logger = AppLogger();
+
+    logger.logApiRequest('GET', endpoint);
+
     try {
-      final response = await http.get(Uri.parse(endpoint));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        var models = <String>[];
+      final response = await httpClient.get(endpoint);
 
-        if (data is Map && data['data'] is List) {
-          models = (data['data'] as List).map((m) {
-            if (m is Map && m['id'] != null) return m['id'].toString();
-            return m.toString();
-          }).toList();
-        } else if (data is List) {
-          models = data.map((m) => m.toString()).toList();
-        }
+      logger.logApiResponse('GET', endpoint, response.statusCode!, data: response.data);
 
-        if (filter != null) {
-          models = models.where(filter).toList();
-        }
+      final data = response.data;
+      var models = <String>[];
 
-        models.sort();
-        return models;
+      if (data is Map && data['data'] is List) {
+        models = (data['data'] as List).map((m) {
+          if (m is Map && m['id'] != null) return m['id'].toString();
+          return m.toString();
+        }).toList();
+      } else if (data is List) {
+        models = data.map((m) => m.toString()).toList();
       }
-    } catch (_) {
+
+      if (filter != null) {
+        models = models.where(filter).toList();
+      }
+
+      models.sort();
+      return models;
+    } catch (e) {
+      logger.logApiError('GET', endpoint, e);
       // Fallback to default models
     }
     return defaultModels;

@@ -66,7 +66,7 @@ class ExportTranslationUsecase {
       final coverXhtml = XhtmlBuilder.buildCoverXhtml(
         metadata.title,
         cssHref,
-        metadata.coverImagePath,
+        null, // No cover image path in new schema
       );
       content.AllFiles!['cover.xhtml'] = EpubTextContentFile()
         ..FileName = 'cover.xhtml'
@@ -82,7 +82,7 @@ class ExportTranslationUsecase {
 
     // Build navigation items
     final navItems = chapters.map((ch) {
-      final chapterId = ch.chapterId ?? 'chapter';
+      final chapterId = 'chapter_${ch.chapterIndex}';
       final chapterTitle = ch.chapterTitle ?? 'Untitled';
       final baseName = chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_') +
           '.xhtml';
@@ -104,15 +104,16 @@ class ExportTranslationUsecase {
 
     // Add chapters
     for (final chapter in chapters) {
+      final chapterId = 'chapter_${chapter.chapterIndex}';
       final baseName =
-          chapter.chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_') + '.xhtml';
+          chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_') + '.xhtml';
       final href = path.posix.join('xhtml', baseName);
 
       final chapterXhtml = XhtmlBuilder.wrapChapterXhtml(
         metadata.title,
         chapter.chapterTitle,
         '../$cssHref',
-        chapter.translatedHtml,
+        chapter.translatedContent,
       );
 
       content.AllFiles![href] = EpubTextContentFile()
@@ -121,11 +122,11 @@ class ExportTranslationUsecase {
         ..ContentMimeType = 'application/xhtml+xml';
 
       pkg.Manifest!.Items!.add(EpubManifestItem()
-        ..Id = chapter.chapterId
+        ..Id = chapterId
         ..Href = href
         ..MediaType = 'application/xhtml+xml');
 
-      pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = chapter.chapterId);
+      pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = chapterId);
     }
 
     // Copy images from source book
@@ -195,7 +196,7 @@ class ExportTranslationUsecase {
     for (final chapter in chapters) {
       buffer
         ..writeln('=== ${chapter.chapterTitle} ===')
-        ..writeln(XhtmlBuilder.stripHtml(chapter.translatedHtml))
+        ..writeln(XhtmlBuilder.stripHtml(chapter.translatedContent))
         ..writeln('');
     }
 

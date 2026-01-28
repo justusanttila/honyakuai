@@ -25,15 +25,14 @@ final settingsServiceProvider = Provider<SettingsService>((ref) {
 
 /// API Key provider (reactive)
 final apiKeyProvider = StateProvider<String?>((ref) {
-  final settings = ref.watch(settingsServiceProvider);
-  // Load initial value asynchronously
-  ref.read(apiKeyInitializerProvider);
   return null;
 });
 
 /// Provider to initialize API key from secure storage
 final apiKeyInitializerProvider = FutureProvider<void>((ref) async {
-  final settings = ref.watch(settingsServiceProvider);
+  final prefs = ref.watch(sharedPreferencesProvider);
+  final secureStorage = ref.watch(secureStorageProvider);
+  final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
   final apiKey = await settings.getApiKey();
   if (apiKey != null) {
     ref.read(apiKeyProvider.notifier).state = apiKey;
@@ -45,27 +44,43 @@ enum AIProviderType { openai, anthropic, venice, openrouter, grok, kobolcpp }
 
 /// AI Provider selection provider
 final aiProviderProvider = StateProvider<AIProviderType>((ref) {
-  final settings = ref.watch(settingsServiceProvider);
+  return AIProviderType.anthropic; // Default value
+});
+
+/// Provider to initialize AI provider from settings
+final aiProviderInitializerProvider = FutureProvider<void>((ref) async {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  final secureStorage = ref.watch(secureStorageProvider);
+  final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
   final savedProvider = settings.getProvider();
   
   if (savedProvider != null) {
     try {
-      return AIProviderType.values.firstWhere(
+      final providerType = AIProviderType.values.firstWhere(
         (e) => e.name == savedProvider,
         orElse: () => AIProviderType.anthropic,
       );
+      ref.read(aiProviderProvider.notifier).state = providerType;
     } catch (_) {
-      return AIProviderType.anthropic;
+      // Keep default
     }
   }
-  
-  return AIProviderType.anthropic;
 });
 
 /// Selected model provider
 final selectedModelProvider = StateProvider<String>((ref) {
-  final settings = ref.watch(settingsServiceProvider);
-  return settings.getSelectedModel() ?? 'claude-3-5-sonnet-20241022';
+  return 'claude-3-5-sonnet-20241022'; // Default value
+});
+
+/// Provider to initialize selected model from settings
+final selectedModelInitializerProvider = FutureProvider<void>((ref) async {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  final secureStorage = ref.watch(secureStorageProvider);
+  final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+  final savedModel = settings.getSelectedModel();
+  if (savedModel != null) {
+    ref.read(selectedModelProvider.notifier).state = savedModel;
+  }
 });
 
 /// Watch for changes and auto-save settings

@@ -2,6 +2,7 @@ import 'dart:convert';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../../services/glossary_matcher.dart';
+import '../../../../services/app_logger.dart';
 
 class TranslationChunk {
   final String id;
@@ -32,7 +33,9 @@ class TranslationResult {
 }
 
 class TranslationEngine {
-  TranslationEngine();
+  final AppLogger _logger;
+
+  TranslationEngine({AppLogger? logger}) : _logger = logger ?? AppLogger();
 
   /// Pre-scan chapter text to find relevant Japanese terms and return only matching glossary entries.
   /// Uses intelligent matching (aliases, name components) and keeps English-only suggestions.

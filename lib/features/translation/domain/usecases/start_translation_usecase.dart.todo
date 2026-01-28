@@ -30,8 +30,9 @@ class StartTranslationUsecase {
       bookId: bookId,
       title: bookTitle,
       author: author,
-      sourceLanguage: sourceLanguage,
-      targetLanguage: targetLanguage,
+      language: sourceLanguage, // Using source language as the book language
+      totalChapters: selectedChapterIndices?.length ?? 0,
+      epubPath: epubPath,
     );
 
     // Parse EPUB and extract chapters

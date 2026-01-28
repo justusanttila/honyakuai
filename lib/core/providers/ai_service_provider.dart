@@ -1,17 +1,22 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/ai/domain/services/ai_service.dart';
 import 'settings_provider.dart';
+import 'service_providers.dart';
 
 /// Provides the AIService configured with current settings
 final aiServiceProvider = Provider<AIService>((ref) {
   final apiKey = ref.watch(apiKeyProvider) ?? '';
   final provider = ref.watch(aiProviderProvider);
   final model = ref.watch(selectedModelProvider);
-  
+  final httpClient = ref.watch(httpClientServiceProvider);
+  final logger = ref.watch(appLoggerProvider);
+
   return AIService(
     apiKey: apiKey,
     provider: _convertProviderType(provider),
     model: model,
+    httpClient: httpClient,
+    logger: logger,
   );
 });
 
