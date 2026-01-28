@@ -1,0 +1,181 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../../features/settings/domain/services/settings_service.dart';
+import '../../services/app_logger.dart';
+
+/// Provides SharedPreferences instance
+final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
+  throw UnimplementedError('SharedPreferences must be overridden at app startup');
+});
+
+/// Provides FlutterSecureStorage instance
+final secureStorageProvider = Provider<FlutterSecureStorage>((ref) {
+  return const FlutterSecureStorage();
+});
+
+/// Provides the SettingsService
+final settingsServiceProvider = Provider<SettingsService>((ref) {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  final secureStorage = ref.watch(secureStorageProvider);
+  return SettingsService(
+    prefs: prefs,
+    secureStorage: secureStorage,
+  );
+});
+
+/// API Key provider (reactive)
+final apiKeyProvider = StateProvider<String?>((ref) {
+  return null;
+});
+
+/// Provider to initialize API key from secure storage
+final apiKeyInitializerProvider = FutureProvider<void>((ref) async {
+  try {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final secureStorage = ref.watch(secureStorageProvider);
+    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final apiKey = await settings.getApiKey();
+    if (apiKey != null) {
+      Future.microtask(() => ref.read(apiKeyProvider.notifier).state = apiKey)
+          .catchError((e, st) => AppLogger().e('Failed to set API key in microtask', error: e, stackTrace: st));
+    }
+  } catch (e) {
+    AppLogger().e('Failed to initialize API key', error: e);
+  }
+});
+
+/// AI Provider type selection
+enum AIProviderType { openai, anthropic, venice, openrouter, grok, kobolcpp, fakeai }
+
+/// AI Provider selection provider
+final aiProviderProvider = StateProvider<AIProviderType>((ref) {
+  return AIProviderType.anthropic; // Default value
+});
+
+/// Provider to initialize AI provider from settings
+final aiProviderInitializerProvider = FutureProvider<void>((ref) async {
+  try {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final secureStorage = ref.watch(secureStorageProvider);
+    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final savedProvider = settings.getProvider();
+    
+    if (savedProvider != null) {
+      try {
+        final providerType = AIProviderType.values.firstWhere(
+          (e) => e.name == savedProvider,
+          orElse: () => AIProviderType.anthropic,
+        );
+        Future.microtask(() => ref.read(aiProviderProvider.notifier).state = providerType)
+            .catchError((e, st) => AppLogger().e('Failed to set AI provider in microtask', error: e, stackTrace: st));
+      } catch (_) {
+        // Keep default
+      }
+    }
+  } catch (e) {
+    AppLogger().e('Failed to initialize AI provider', error: e);
+  }
+});
+
+/// Selected model provider
+final selectedModelProvider = StateProvider<String>((ref) {
+  return 'claude-3-5-sonnet-20241022'; // Default value
+});
+
+/// Provider to initialize selected model from settings
+final selectedModelInitializerProvider = FutureProvider<void>((ref) async {
+  try {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final secureStorage = ref.watch(secureStorageProvider);
+    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final savedModel = settings.getSelectedModel();
+    if (savedModel != null) {
+      Future.microtask(() => ref.read(selectedModelProvider.notifier).state = savedModel)
+          .catchError((e, st) => AppLogger().e('Failed to set selected model in microtask', error: e, stackTrace: st));
+    }
+  } catch (e) {
+    AppLogger().e('Failed to initialize selected model', error: e);
+  }
+});
+
+/// Source language provider
+final sourceLanguageProvider = StateProvider<String>((ref) {
+  return 'ja'; // Default to Japanese
+});
+
+/// Provider to initialize source language from settings
+final sourceLanguageInitializerProvider = FutureProvider<void>((ref) async {
+  try {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final secureStorage = ref.watch(secureStorageProvider);
+    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final savedLanguage = settings.getSourceLanguage();
+    if (savedLanguage != null) {
+      Future.microtask(() => ref.read(sourceLanguageProvider.notifier).state = savedLanguage)
+          .catchError((e, st) => AppLogger().e('Failed to set source language in microtask', error: e, stackTrace: st));
+    }
+  } catch (e) {
+    AppLogger().e('Failed to initialize source language', error: e);
+  }
+});
+
+/// Target language provider
+final targetLanguageProvider = StateProvider<String>((ref) {
+  return 'en'; // Default to English
+});
+
+/// Provider to initialize target language from settings
+final targetLanguageInitializerProvider = FutureProvider<void>((ref) async {
+  try {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final secureStorage = ref.watch(secureStorageProvider);
+    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final savedLanguage = settings.getTargetLanguage();
+    if (savedLanguage != null) {
+      Future.microtask(() => ref.read(targetLanguageProvider.notifier).state = savedLanguage)
+          .catchError((e, st) => AppLogger().e('Failed to set target language in microtask', error: e, stackTrace: st));
+    }
+  } catch (e) {
+    AppLogger().e('Failed to initialize target language', error: e);
+  }
+});
+
+/// Watch for changes and auto-save settings
+final settingsAutoSaveProvider = Provider<void>((ref) {
+  final settings = ref.watch(settingsServiceProvider);
+  
+  // Watch API key changes
+  ref.listen<String?>(apiKeyProvider, (previous, next) async {
+    if (next != null && next != previous) {
+      await settings.setApiKey(next);
+    }
+  });
+  
+  // Watch provider changes
+  ref.listen<AIProviderType>(aiProviderProvider, (previous, next) async {
+    if (previous != next) {
+      await settings.setProvider(next.name);
+    }
+  });
+  
+  // Watch model changes
+  ref.listen<String>(selectedModelProvider, (previous, next) async {
+    if (previous != next) {
+      await settings.setSelectedModel(next);
+    }
+  });
+
+  // Watch language changes
+  ref.listen<String>(sourceLanguageProvider, (previous, next) async {
+    if (previous != next) {
+      await settings.setSourceLanguage(next);
+    }
+  });
+
+  ref.listen<String>(targetLanguageProvider, (previous, next) async {
+    if (previous != next) {
+      await settings.setTargetLanguage(next);
+    }
+  });
+});

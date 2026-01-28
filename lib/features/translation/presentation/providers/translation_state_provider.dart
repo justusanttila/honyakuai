@@ -1,0 +1,303 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../data/models/translation_session.dart';
+import '../../../epub/domain/services/epub_pipeline_refactored.dart';
+
+import '../../domain/services/translation_orchestrator.dart';
+import '../../domain/services/translation_progress_tracker.dart';
+import '../../../../core/providers/translation_providers.dart';
+import '../../../../core/providers/ai_service_provider.dart';
+import '../../../../services/app_logger.dart';
+import '../../../glossary/data/models/glossary.dart';
+import '../../../../core/providers/settings_provider.dart';
+import '../../../glossary/presentation/providers/glossary_provider.dart';
+import 'translation_state.dart';
+
+/// Provider for the current translation session
+final translationSessionProvider = StateProvider<TranslationSession?>((ref) => null);
+
+/// Provider for is translating flag
+final isTranslatingProvider = StateProvider<bool>((ref) => false);
+
+/// Provider for translation orchestrator
+/// NOTE: `translationOrchestratorProvider` and `translationProgressTrackerProvider`
+/// are provided centrally in `core/providers/translation_providers.dart` and
+/// imported at the top of this file. This file must not re-declare them to
+/// avoid provider duplication and ensure reactivity when `aiServiceProvider`
+/// changes.
+
+/// Provider for translation state
+final translationStateProvider = StateNotifierProvider.autoDispose<TranslationStateNotifier, TranslationState>((ref) {
+  return TranslationStateNotifier(
+    ref: ref,
+    orchestrator: ref.watch(translationOrchestratorProvider),
+    progressTracker: ref.watch(translationProgressTrackerProvider),
+  );
+});
+
+class TranslationStateNotifier extends StateNotifier<TranslationState> {
+  final Ref ref;
+  final TranslationOrchestrator orchestrator;
+  final TranslationProgressTracker progressTracker;
+
+  TranslationStateNotifier({
+    required this.ref,
+    required this.orchestrator,
+    required this.progressTracker,
+  }) : super(const TranslationState.idle());
+
+  /// Start a new translation
+  Future<void> startTranslation({
+    required String epubPath,
+    required String? yamlPath,
+    required List<int> selectedBatchIds,
+  }) async {
+    try {
+      // Log the AI provider being used
+      final aiProvider = ref.read(aiProviderProvider);
+      final selectedModel = ref.read(selectedModelProvider);
+      AppLogger().i('Starting translation with AI provider: ${aiProvider.name.toUpperCase()}, model: $selectedModel');
+
+      state = const TranslationState.loading(message: 'Loading EPUB...');
+      ref.read(isTranslatingProvider.notifier).state = true;
+
+      // Load EPUB and extract metadata using orchestrator
+      final epubBook = await orchestrator.loadEpubBook(epubPath);
+      final metadata = orchestrator.extractMetadata(epubBook);
+      final bookTitle = metadata['title']!;
+      final author = metadata['author']!;
+
+      // Generate book ID from epub path
+      final bookId = epubPath.hashCode.toString();
+
+      // Use the StartTranslationUsecase
+      final startUsecase = ref.read(startTranslationUsecaseProvider);
+      final sourceLanguage = ref.read(sourceLanguageProvider);
+      final targetLanguage = ref.read(targetLanguageProvider);
+      final session = await startUsecase.execute(
+        bookId: bookId,
+        bookTitle: bookTitle,
+        author: author,
+        epubPath: epubPath,
+        sourceLanguage: sourceLanguage,
+        targetLanguage: targetLanguage,
+        selectedChapterIndices: selectedBatchIds,
+      );
+
+      progressTracker.setSession(session);
+      ref.read(translationSessionProvider.notifier).state = session;
+
+      // Load glossary
+      final glossary = <GlossaryEntry>[];
+      if (yamlPath != null) {
+        try {
+          await ref.read(glossaryManagerProvider.notifier).importFromYaml(yamlPath);
+          final glossaryRepo = ref.read(glossaryRepositoryProvider);
+          glossary.addAll(await glossaryRepo.fetchGlossary());
+        } catch (e) {
+          AppLogger().w('Failed to load glossary from $yamlPath', error: e);
+        }
+      }
+
+      // Create EPUB pipeline and get batches
+      final pipeline = EpubPipelineRefactored(book: epubBook);
+      final allChapters = await pipeline.extractChapters();
+      final allBatches = await pipeline.batchBuilder.buildTranslationBatches(allPages: allChapters);
+      final selectedBatches = allBatches.where((batch) => selectedBatchIds.contains(batch.id)).toList();
+
+      // Translate each batch
+      for (final batch in selectedBatches) {
+        if (progressTracker.isCancelled) {
+          state = const TranslationState.idle();
+          return;
+        }
+
+        if (progressTracker.isPaused) {
+          state = TranslationState.paused(
+            current: progressTracker.completedChapters,
+            total: session.totalChapters,
+            lastChapter: batch.label,
+            elapsedTime: session.elapsedTime,
+          );
+          return;
+        }
+
+        // Update progress
+        progressTracker.updateProgress(batch.id, batch.label);
+        if (mounted) {
+          state = TranslationState.translating(
+            current: progressTracker.completedChapters,
+            total: session.totalChapters,
+            currentChapter: batch.label,
+            progressPercent: progressTracker.progressRatio,
+            elapsedTime: session.elapsedTime,
+          );
+        }
+
+        // Translate batch using orchestrator
+        await orchestrator.translateBatch(
+          epubBook,
+          batch,
+          glossary,
+          bookId,
+          epubPath,
+        );
+      }
+
+      // Get final metrics
+      final metrics = await progressTracker.getSessionMetrics(ref.read(translationRepositoryProvider));
+      ref.read(isTranslatingProvider.notifier).state = false;
+      if (mounted) {
+        state = TranslationState.completed(
+          totalChapters: metrics.totalChapters,
+          totalTime: metrics.totalTime,
+          totalTokens: metrics.totalTokens,
+          totalCost: metrics.totalCost,
+        );
+      }
+
+    } catch (e) {
+      AppLogger().e('Failed to start translation', error: e);
+      ref.read(isTranslatingProvider.notifier).state = false;
+      if (mounted) {
+        state = TranslationState.error(
+          message: 'Failed to start translation',
+          details: e.toString(),
+        );
+      }
+    }
+  }
+
+  /// Pause the current translation
+  Future<void> pauseTranslation() async {
+    try {
+      state = const TranslationState.loading(message: 'Pausing translation...');
+
+      final pauseUsecase = ref.read(pauseTranslationUsecaseProvider);
+      final (batchId, chapterName) = progressTracker.getCurrentBatchInfo();
+
+      await pauseUsecase.execute(
+        bookId: progressTracker.currentSession!.sessionId,
+        currentChapterName: chapterName,
+        currentBatchId: batchId,
+      );
+
+      progressTracker.pause();
+
+      if (mounted) {
+        state = TranslationState.paused(
+          current: progressTracker.completedChapters,
+          total: progressTracker.currentSession!.totalChapters,
+          lastChapter: chapterName,
+          elapsedTime: progressTracker.currentSession!.elapsedTime,
+        );
+      }
+      ref.read(isTranslatingProvider.notifier).state = false;
+    } catch (e) {
+      AppLogger().e('Failed to pause translation', error: e);
+      ref.read(isTranslatingProvider.notifier).state = false;
+      if (mounted) {
+        state = TranslationState.error(
+          message: 'Failed to pause translation',
+          details: e.toString(),
+        );
+      }
+    }
+  }
+
+  /// Resume the paused translation
+  Future<void> resumeTranslation() async {
+    try {
+      state = const TranslationState.loading(message: 'Resuming translation...');
+
+      final startUsecase = ref.read(startTranslationUsecaseProvider);
+      final resumedSession = await startUsecase.resume(progressTracker.currentSession!.sessionId);
+
+      if (resumedSession != null) {
+        progressTracker.setSession(resumedSession);
+        progressTracker.resume();
+        ref.read(translationSessionProvider.notifier).state = resumedSession;
+
+        if (mounted) {
+          state = TranslationState.translating(
+            current: progressTracker.completedChapters,
+            total: progressTracker.currentSession!.totalChapters,
+            currentChapter: progressTracker.getCurrentChapterName(),
+            progressPercent: progressTracker.progressRatio,
+            elapsedTime: progressTracker.currentSession!.elapsedTime,
+          );
+        }
+        ref.read(isTranslatingProvider.notifier).state = true;
+      } else {
+        AppLogger().e('Failed to resume translation: session not found');
+        ref.read(isTranslatingProvider.notifier).state = false;
+        if (mounted) {
+          state = const TranslationState.error(message: 'Failed to resume translation');
+        }
+      }
+    } catch (e) {
+      AppLogger().e('Failed to resume translation', error: e);
+      ref.read(isTranslatingProvider.notifier).state = false;
+      if (mounted) {
+        state = TranslationState.error(
+          message: 'Failed to resume translation',
+          details: e.toString(),
+        );
+      }
+    }
+  }
+
+  /// Cancel the current translation
+  void cancelTranslation() {
+    progressTracker.cancel();
+    progressTracker.clearSession();
+    ref.read(translationSessionProvider.notifier).state = null;
+    ref.read(isTranslatingProvider.notifier).state = false;
+    if (mounted) {
+      state = const TranslationState.idle();
+    }
+  }
+
+  /// Export the completed translation
+  Future<void> exportTranslation({
+    required String outputPath,
+  }) async {
+    if (progressTracker.currentSession == null) return;
+
+    try {
+      state = const TranslationState.loading(message: 'Exporting translation...');
+
+      final exportUsecase = ref.read(exportTranslationUsecaseProvider);
+      final repository = ref.read(translationRepositoryProvider);
+      final metadata = await repository.getBookMetadata(progressTracker.currentSession!.sessionId);
+      
+      if (metadata?.epubPath == null) {
+        throw Exception('EPUB path not found in metadata');
+      }
+
+      await exportUsecase.exportAsEpub(
+        bookId: progressTracker.currentSession!.sessionId,
+        outputPath: outputPath,
+        sourceBook: await orchestrator.loadEpubBook(metadata!.epubPath!),
+      );
+
+      final metrics = await progressTracker.getSessionMetrics(repository);
+      if (mounted) {
+        state = TranslationState.completed(
+          totalChapters: metrics.totalChapters,
+          totalTime: metrics.totalTime,
+          totalTokens: metrics.totalTokens,
+          totalCost: metrics.totalCost,
+        );
+      }
+    } catch (e) {
+      AppLogger().e('Failed to export translation', error: e);
+      ref.read(isTranslatingProvider.notifier).state = false;
+      if (mounted) {
+        state = TranslationState.error(
+          message: 'Failed to export translation',
+          details: e.toString(),
+        );
+      }
+    }
+  }
+}

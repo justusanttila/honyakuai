@@ -1,4 +1,4 @@
-import '../models/glossary.dart';
+import '../features/glossary/data/models/glossary.dart';
 
 /// Intelligent glossary matcher that handles:
 /// - Partial name matching (full name vs. given name vs. family name)

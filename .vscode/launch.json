@@ -5,18 +5,18 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "ai_novel_translator",
+            "name": "honyakuai",
             "request": "launch",
             "type": "dart"
         },
         {
-            "name": "ai_novel_translator (profile mode)",
+            "name": "honyakuai (profile mode)",
             "request": "launch",
             "type": "dart",
             "flutterMode": "profile"
         },
         {
-            "name": "ai_novel_translator (release mode)",
+            "name": "honyakuai (release mode)",
             "request": "launch",
             "type": "dart",
             "flutterMode": "release"

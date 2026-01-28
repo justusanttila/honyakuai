@@ -48,7 +48,7 @@ flutter run -d chrome
 
 4. **Database Verification**
    - Check that chapter summaries are stored in the database
-   - (SQLite database location: `~/.local/share/ai_novel_translator/` or similar)
+   - (SQLite database location: `~/.local/share/honyakuai/` or similar)
 
 ### 3. Expected Behavior
 - ✅ EPUB parses successfully
@@ -91,6 +91,6 @@ If the app doesn't work as expected:
 
 ## File Locations
 - **Database**: Created at runtime (Drift + SQLite)
-- **Built App**: `build/linux/x64/release/bundle/ai_novel_translator`
+- **Built App**: `build/linux/x64/release/bundle/honyakuai`
 - **Source Code**: `lib/`
 - **Generated Code**: `.dart_tool/build/generated/`

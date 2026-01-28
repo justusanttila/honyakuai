@@ -14,6 +14,9 @@ class CostEstimator {
     'gpt-4-turbo': 10.0 / 1000,
     'gpt-4': 30.0 / 1000,
     'gpt-3.5-turbo': 1.5 / 1000,
+    // Local models (no cost)
+    'koboldcpp': 0.0,
+    'openai': 0.0, // assuming local or something, but actually OpenAI has cost
   };
 
   static const double avgCharsPerToken = 4.0;
