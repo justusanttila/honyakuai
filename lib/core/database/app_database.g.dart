@@ -2,7 +2,7 @@
 
 part of 'app_database.dart';
 
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, unused_element
 class $GlossaryEntriesTable extends GlossaryEntries
     with TableInfo<$GlossaryEntriesTable, GlossaryEntryData> {
   @override

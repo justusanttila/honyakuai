@@ -1,14 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_engine.dart';
-import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 
 void main() {
   group('TranslationEngine JSON Repair Tests', () {
-    late TranslationEngine translationEngine;
-
-    setUp(() {
-      translationEngine = TranslationEngine();
-    });
+    // TranslationEngine is used via static methods in tests below.
 
     test('parseResponse handles valid JSON correctly', () {
       const validJson = '''

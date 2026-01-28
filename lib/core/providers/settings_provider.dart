@@ -83,6 +83,38 @@ final selectedModelInitializerProvider = FutureProvider<void>((ref) async {
   }
 });
 
+/// Source language provider
+final sourceLanguageProvider = StateProvider<String>((ref) {
+  return 'ja'; // Default to Japanese
+});
+
+/// Provider to initialize source language from settings
+final sourceLanguageInitializerProvider = FutureProvider<void>((ref) async {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  final secureStorage = ref.watch(secureStorageProvider);
+  final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+  final savedLanguage = settings.getSourceLanguage();
+  if (savedLanguage != null) {
+    ref.read(sourceLanguageProvider.notifier).state = savedLanguage;
+  }
+});
+
+/// Target language provider
+final targetLanguageProvider = StateProvider<String>((ref) {
+  return 'en'; // Default to English
+});
+
+/// Provider to initialize target language from settings
+final targetLanguageInitializerProvider = FutureProvider<void>((ref) async {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  final secureStorage = ref.watch(secureStorageProvider);
+  final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+  final savedLanguage = settings.getTargetLanguage();
+  if (savedLanguage != null) {
+    ref.read(targetLanguageProvider.notifier).state = savedLanguage;
+  }
+});
+
 /// Watch for changes and auto-save settings
 final settingsAutoSaveProvider = Provider<void>((ref) {
   final settings = ref.watch(settingsServiceProvider);
@@ -105,6 +137,19 @@ final settingsAutoSaveProvider = Provider<void>((ref) {
   ref.listen<String>(selectedModelProvider, (previous, next) async {
     if (previous != next) {
       await settings.setSelectedModel(next);
+    }
+  });
+
+  // Watch language changes
+  ref.listen<String>(sourceLanguageProvider, (previous, next) async {
+    if (previous != next) {
+      await settings.setSourceLanguage(next);
+    }
+  });
+
+  ref.listen<String>(targetLanguageProvider, (previous, next) async {
+    if (previous != next) {
+      await settings.setTargetLanguage(next);
     }
   });
 });

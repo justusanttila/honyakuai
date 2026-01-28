@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import '../providers/translation_state_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import '../widgets/file_input_section.dart';
@@ -19,7 +18,6 @@ class TranslationScreen extends HookConsumerWidget {
     final epubPath = useState<String?>(null);
     final yamlPath = useState<String?>(null);
     final selectedChapters = useState<Set<int>>({});
-    final translationState = ref.watch(translationStateProvider);
     
     return Scaffold(
       appBar: AppBar(
@@ -82,11 +80,11 @@ class TranslationScreen extends HookConsumerWidget {
             ),
             const SizedBox(height: 16),
             
-            // Chapter Selection
+            // Batch Selection
             if (epubPath.value != null)
-              ChapterSelectionWidget(
+              BatchSelectionWidget(
                 epubPath: epubPath.value!,
-                selectedChapters: selectedChapters,
+                selectedBatches: selectedChapters,
               ),
             const SizedBox(height: 16),
             
@@ -94,7 +92,7 @@ class TranslationScreen extends HookConsumerWidget {
             if (selectedChapters.value.isNotEmpty)
               CostEstimateWidget(
                 epubPath: epubPath.value!,
-                selectedChapters: selectedChapters.value,
+                selectedBatchIds: selectedChapters.value,
               ),
             const SizedBox(height: 16),
             

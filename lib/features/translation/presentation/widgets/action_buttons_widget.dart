@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:file_picker/file_picker.dart';
 import '../providers/translation_state_provider.dart';
 import '../providers/translation_state.dart';
 import '../../../../core/providers/settings_provider.dart';
@@ -173,15 +174,40 @@ class ActionButtonsWidget extends HookConsumerWidget {
     ref.read(translationStateProvider.notifier).startTranslation(
       epubPath: epubPath.value!,
       yamlPath: yamlPath.value,
-      selectedChapters: selectedChapters.value.toList(),
+      selectedBatchIds: selectedChapters.value.toList(),
     );
   }
   
-  void _exportEpub(BuildContext context, WidgetRef ref) {
-    // TODO: Implement EPUB export
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('EPUB export coming soon...')),
-    );
+  void _exportEpub(BuildContext context, WidgetRef ref) async {
+    try {
+      // Pick save location
+      final result = await FilePicker.platform.saveFile(
+        dialogTitle: 'Save Translated EPUB',
+        fileName: 'translated_book.epub',
+        type: FileType.custom,
+        allowedExtensions: ['epub'],
+      );
+
+      if (result != null) {
+        // Call export method
+        await ref.read(translationStateProvider.notifier).exportTranslation(
+          outputPath: result,
+        );
+
+        // Show success message
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('EPUB exported successfully to: $result')),
+          );
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to export EPUB: $e')),
+        );
+      }
+    }
   }
   
   String _getValidationMessage() {

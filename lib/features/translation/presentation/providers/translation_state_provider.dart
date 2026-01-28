@@ -7,6 +7,10 @@ import '../../domain/services/translation_engine.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../services/app_logger.dart';
+import '../../../glossary/data/models/glossary.dart';
+import '../../../../services/cost_estimator.dart';
+import '../../../../core/providers/settings_provider.dart';
+import '../../../glossary/presentation/providers/glossary_provider.dart';
 import 'translation_state.dart';
 
 /// Provider for the current translation session
@@ -23,6 +27,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   final Ref ref;
   TranslationSession? _currentSession;
   EpubBook? _sourceBook;
+  int _totalTokensUsed = 0;
+  double _totalCost = 0.0;
 
   TranslationStateNotifier({required this.ref}) : super(const TranslationState.idle());
 
@@ -41,8 +47,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     return {'title': title, 'author': author};
   }
 
-  /// Perform the actual translation process
-  Future<void> _performTranslation(EpubBook epubBook, List<int> selectedChapters) async {
+  /// Perform the actual translation process with title injection
+  Future<void> _performTranslation(EpubBook epubBook, List<int> selectedBatchIds, String? yamlPath, String epubPath) async {
     try {
       final startTime = DateTime.now();
 
@@ -52,19 +58,17 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Extract all chapters
       final allChapters = await pipeline.extractChapters();
 
-      // Filter to selected chapters only
-      final selectedChapterIds = selectedChapters.map((i) => 'chapter_$i').toList();
-      final chaptersToTranslate = allChapters
-          .where((chapter) => selectedChapterIds.contains(chapter.id))
+      // Build translation batches using the pipeline's batch builder
+      final allBatches = await pipeline.batchBuilder.buildTranslationBatches(allPages: allChapters);
+
+      // Filter to selected batches only
+      final selectedBatches = allBatches
+          .where((batch) => selectedBatchIds.contains(batch.id))
           .toList();
 
-      // Build translation batches
-      final batches = await pipeline.buildTranslationBatches();
-
-      // Filter batches to only include selected chapters
-      final selectedBatches = batches.where((batch) {
-        return batch.pageIds.any((pageId) => selectedChapterIds.contains(pageId));
-      }).toList();
+      // Separate metadata and content batches
+      final metadataBatches = selectedBatches.where((batch) => batch.batchType == 'metadata').toList();
+      final contentBatches = selectedBatches.where((batch) => batch.batchType == 'content').toList();
 
       int completedPages = 0;
       final totalPages = selectedBatches.fold<int>(0, (sum, batch) => sum + batch.pageCount);
@@ -75,9 +79,65 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Get AI service
       final aiService = ref.read(aiServiceProvider);
 
-      // TODO: Load glossary if yamlPath provided
+      final glossary = <GlossaryEntry>[];
+      if (yamlPath != null) {
+        try {
+          await ref.read(glossaryManagerProvider.notifier).importFromYaml(yamlPath);
+          // Get the imported entries
+          final glossaryRepo = ref.read(glossaryRepositoryProvider);
+          glossary.addAll(await glossaryRepo.fetchGlossary());
+        } catch (e) {
+          AppLogger().w('Failed to load glossary from $yamlPath', error: e);
+        }
+      }
 
-      for (final batch in selectedBatches) {
+      // Phase 1: Translate metadata batches to get translated titles
+      final titleMapping = <String, String>{};
+      if (metadataBatches.isNotEmpty) {
+        AppLogger().d('Starting metadata translation phase');
+
+        for (final batch in metadataBatches) {
+          // Check if translation was cancelled
+          if (_currentSession?.isCancelled == true) {
+            state = const TranslationState.idle();
+            return;
+          }
+
+          // Update progress
+          state = TranslationState.translating(
+            current: completedPages,
+            total: totalPages,
+            currentChapter: 'Translating titles: ${batch.label}',
+            progressPercent: completedPages / totalPages,
+            elapsedTime: DateTime.now().difference(startTime),
+          );
+
+          // Get chapters for this metadata batch
+          final batchChapters = allChapters
+              .where((chapter) => batch.pageIds.contains(chapter.id))
+              .toList();
+
+          if (batchChapters.isEmpty) continue;
+
+          // Translate titles individually for metadata batches
+          for (final chapter in batchChapters) {
+            final translatedTitle = await TranslationEngine.translateChapterTitle(
+              aiService: aiService,
+              originalTitle: chapter.title,
+            );
+            titleMapping[chapter.title] = translatedTitle;
+            AppLogger().d('Translated title: "${chapter.title}" -> "$translatedTitle"');
+          }
+
+          AppLogger().d('Translated metadata batch ${batch.id}: ${batch.label}');
+          completedPages += batch.pageCount;
+        }
+      }
+
+      // Phase 2: Translate content batches with injected titles
+      AppLogger().d('Starting content translation phase');
+
+      for (final batch in contentBatches) {
         // Check if translation was cancelled
         if (_currentSession?.isCancelled == true) {
           state = const TranslationState.idle();
@@ -104,29 +164,63 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           elapsedTime: DateTime.now().difference(startTime),
         );
 
-        // Prepare content for translation
-        final batchChapters = chaptersToTranslate
+        // Prepare content for translation - get chapters that belong to this batch
+        final batchChapters = allChapters
             .where((chapter) => batch.pageIds.contains(chapter.id))
             .toList();
 
         if (batchChapters.isEmpty) continue;
 
+        // Inject translated titles into chapters (preserve other fields)
+        final chaptersWithTranslatedTitles = batchChapters.map((chapter) {
+          final translatedTitle = titleMapping[chapter.title] ?? chapter.title;
+          return chapter.copyWith(title: translatedTitle);
+        }).toList();
+
         // Call translation engine
-        // final response = await TranslationEngine.translateChapters(
-        //   aiService: aiService,
-        //   chapters: batchChapters,
-        //   glossary: [], // TODO: Load glossary
-        //   overallSummary: 'Novel summary', // TODO: Generate or load summary
-        //   priorChapterSummaries: [], // TODO: Load prior summaries
-        // );
+        final response = await TranslationEngine.translateChapters(
+          aiService: aiService,
+          chapters: chaptersWithTranslatedTitles,
+          glossary: glossary,
+          overallSummary: 'Novel chapter content', // TODO: Generate or load summary
+          priorChapterSummaries: [], // TODO: Load prior summaries
+        );
 
         // Parse the response
-        // final translationResult = TranslationEngine.parseResponse(response);
+        final translationResult = TranslationEngine.parseResponse(response, glossary: glossary);
 
-        // TODO: Save translation results to database
-        // await translationRepo.saveTranslationResults(bookId, batch.id, translationResult);
+        // Estimate tokens and cost for this batch
+        final batchContent = chaptersWithTranslatedTitles.map((c) => c.htmlContent).join('');
+        final estimatedTokens = CostEstimator.estimateChapterTokens(batchContent);
+        final (estimatedCost, _) = CostEstimator.estimateCost(
+          model: 'claude-3-5-sonnet-20241022',
+          totalChars: batchContent.length,
+          chapterCount: chaptersWithTranslatedTitles.length,
+        );
+        
+        _totalTokensUsed += estimatedTokens;
+        _totalCost += estimatedCost;
 
-        AppLogger().d('Translated batch ${batch.id}: ${batch.label}');
+        // Save translation results to database
+        final translationRepo = ref.read(translationRepositoryProvider);
+        final bookId = epubPath.hashCode.toString();
+        
+        // Save each translated chapter
+        for (int i = 0; i < chaptersWithTranslatedTitles.length; i++) {
+          final chapter = chaptersWithTranslatedTitles[i];
+          await translationRepo.saveTranslatedChapter(
+            bookId: bookId,
+            chapterIndex: i, // Use loop index as chapter index
+            chapterTitle: chapter.title,
+            originalContent: chapter.htmlContent,
+            translatedContent: translationResult.translatedHtml, // TODO: Extract individual chapter content
+            tokensUsed: (estimatedTokens / chaptersWithTranslatedTitles.length).round(),
+            costUsd: estimatedCost / chaptersWithTranslatedTitles.length,
+            aiModel: 'claude-3-5-sonnet-20241022',
+          );
+        }
+
+        AppLogger().d('Translated content batch ${batch.id}: ${batch.label}');
 
         completedPages += batch.pageCount;
       }
@@ -134,10 +228,10 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Translation completed
       final totalTime = DateTime.now().difference(startTime);
       state = TranslationState.completed(
-        totalChapters: selectedChapters.length,
+        totalChapters: selectedBatches.length,
         totalTime: totalTime,
-        totalTokens: 0, // TODO: Track actual tokens
-        totalCost: 0.0, // TODO: Calculate actual cost
+        totalTokens: _totalTokensUsed,
+        totalCost: _totalCost,
       );
 
     } catch (e) {
@@ -153,9 +247,13 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   Future<void> startTranslation({
     required String epubPath,
     required String? yamlPath,
-    required List<int> selectedChapters,
+    required List<int> selectedBatchIds,
   }) async {
     try {
+      // Reset tracking variables
+      _totalTokensUsed = 0;
+      _totalCost = 0.0;
+      
       state = const TranslationState.loading(message: 'Loading EPUB...');
 
       // Load EPUB and extract metadata
@@ -170,25 +268,27 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Use the StartTranslationUsecase
       final startUsecase = ref.read(startTranslationUsecaseProvider);
+      final sourceLanguage = ref.read(sourceLanguageProvider);
+      final targetLanguage = ref.read(targetLanguageProvider);
       _currentSession = await startUsecase.execute(
         bookId: bookId,
         bookTitle: bookTitle,
         author: author,
         epubPath: epubPath,
-        sourceLanguage: 'ja', // TODO: Make configurable
-        targetLanguage: 'en', // TODO: Make configurable
-        selectedChapterIndices: selectedChapters,
+        sourceLanguage: sourceLanguage,
+        targetLanguage: targetLanguage,
+        selectedChapterIndices: selectedBatchIds, // Updated to use batch IDs
       );
 
       ref.read(translationSessionProvider.notifier).state = _currentSession;
 
       // Start the actual translation process
-      await _performTranslation(epubBook, selectedChapters);
+      await _performTranslation(epubBook, selectedBatchIds, yamlPath, epubPath);
 
       state = TranslationState.translating(
         current: 0,
-        total: selectedChapters.length,
-        currentChapter: 'Chapter 1',
+        total: selectedBatchIds.length,
+        currentChapter: 'Batch 1',
         progressPercent: 0.0,
         elapsedTime: Duration.zero,
       );
@@ -273,25 +373,24 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   /// Export the completed translation
   Future<void> exportTranslation({
     required String outputPath,
-    // TODO: Add EPUB source book parameter
   }) async {
     if (_currentSession == null || _sourceBook == null) return;
 
     try {
       state = const TranslationState.loading(message: 'Exporting translation...');
 
-      // final exportUsecase = ref.read(exportTranslationUsecaseProvider);
-      // final file = await exportUsecase.exportAsEpub(
-      //   bookId: _currentSession!.sessionId,
-      //   outputPath: outputPath,
-      //   sourceBook: _sourceBook!,
-      // );
+      final exportUsecase = ref.read(exportTranslationUsecaseProvider);
+      await exportUsecase.exportAsEpub(
+        bookId: _currentSession!.sessionId,
+        outputPath: outputPath,
+        sourceBook: _sourceBook!,
+      );
 
       state = const TranslationState.completed(
         totalChapters: 0, // TODO: Get from session
         totalTime: Duration.zero, // TODO: Get from session
-        totalTokens: 0, // TODO: Track tokens used
-        totalCost: 0.0, // TODO: Calculate cost
+        totalTokens: 0,
+        totalCost: 0.0,
       );
     } catch (e) {
       state = TranslationState.error(

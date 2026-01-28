@@ -17,7 +17,6 @@ class AppLogger {
         lineLength: 120,
         colors: true,
         printEmojis: true,
-        printTime: true,
       ),
       level: Level.debug, // Can be changed based on environment
     );

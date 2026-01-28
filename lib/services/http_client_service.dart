@@ -11,9 +11,9 @@ class HttpClientService {
     _logger = AppLogger();
 
     _dio = Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 30),
-      sendTimeout: const Duration(seconds: 30),
+      connectTimeout: Duration(seconds: 30),
+      receiveTimeout: Duration(seconds: 30),
+      sendTimeout: Duration(seconds: 30),
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
@@ -129,9 +129,9 @@ class HttpClientService {
   Future<T> _withRetry<T>(Future<T> Function() operation) async {
     const retryOptions = RetryOptions(
       maxAttempts: 3,
-      delayFactor: const Duration(milliseconds: 200),
+      delayFactor: Duration(milliseconds: 200),
       randomizationFactor: 0.1,
-      maxDelay: const Duration(seconds: 5),
+      maxDelay: Duration(seconds: 5),
     );
 
     return retryOptions.retry(

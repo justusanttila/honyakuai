@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart';
 
-/// Converter for storing List<String> as comma-separated values
+/// Converter for storing a list of strings as comma-separated values
 class StringListConverter extends TypeConverter<List<String>, String> {
   const StringListConverter();
   

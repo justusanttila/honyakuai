@@ -5,6 +5,7 @@ class TranslationBatch {
   final List<String> pageIds; // IDs of all pages in this batch
   final int pageCount;
   final int approxContentLength; // Sum of htmlContent lengths for cost estimation
+  final String batchType; // 'metadata' or 'content'
 
   const TranslationBatch({
     required this.id,
@@ -12,6 +13,7 @@ class TranslationBatch {
     required this.pageIds,
     required this.pageCount,
     required this.approxContentLength,
+    this.batchType = 'content',
   });
 
   @override

@@ -1,8 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:honyakuai/core/database/daos/chapter_dao.dart';
-import 'package:honyakuai/core/database/daos/glossary_dao.dart';
-import 'package:honyakuai/core/database/daos/metadata_dao.dart';
-import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';

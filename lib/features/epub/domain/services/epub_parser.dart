@@ -197,7 +197,7 @@ class EpubParser {
     return frontMatterPages;
   }
 
-  /// Find front matter file hrefs
+  /// Find front matter file hrefs (TOC, copyright, dedication, etc.)
   Set<String> findFrontMatterHrefs() {
     try {
       final pkg = book.Schema?.Package;
@@ -222,13 +222,25 @@ class EpubParser {
         final rawHtml = file.Content ?? '';
         final contentLower = rawHtml.toLowerCase();
 
-        // Skip cover pages
-        if (contentLower.contains('epub:type="cover"') ||
-            contentLower.contains('epub:type="titlepage"')) {
-          continue;
-        }
+        // Identify front matter by epub:type attributes or content patterns
+        final isFrontMatter = contentLower.contains('epub:type="toc"') ||
+                             contentLower.contains('epub:type="copyright-page"') ||
+                             contentLower.contains('epub:type="dedication"') ||
+                             contentLower.contains('epub:type="acknowledgments"') ||
+                             contentLower.contains('epub:type="foreword"') ||
+                             contentLower.contains('epub:type="preface"') ||
+                             contentLower.contains('epub:type="introduction"') ||
+                             contentLower.contains('epub:type="prologue"') ||
+                             contentLower.contains('epub:type="titlepage"') ||
+                             contentLower.contains('epub:type="cover"') ||
+                             // More restrictive fallback: only very short content that looks like TOC
+                             (contentLower.contains('table of contents') && 
+                              contentLower.contains('<h1') && 
+                              rawHtml.length < 5000);
 
-        frontHrefs.add(href);
+        if (isFrontMatter) {
+          frontHrefs.add(href);
+        }
       }
 
       return frontHrefs;

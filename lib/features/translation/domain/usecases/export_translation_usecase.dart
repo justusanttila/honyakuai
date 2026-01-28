@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:epubx/epubx.dart';
 import 'package:path/path.dart' as path;
 import '../../data/repositories/translation_repository.dart';
-import '../../../epub/domain/services/epub_parser.dart';
 import '../../../epub/domain/services/xhtml_builder.dart';
 import '../../../epub/domain/services/epub_zip_builder.dart';
 
@@ -83,7 +82,7 @@ class ExportTranslationUsecase {
     // Build navigation items
     final navItems = chapters.map((ch) {
       final chapterId = 'chapter_${ch.chapterIndex}';
-      final chapterTitle = ch.chapterTitle ?? 'Untitled';
+      final chapterTitle = ch.chapterTitle;
       final baseName = '${chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.xhtml';
       final href = path.posix.join('xhtml', baseName);
       return NavItem(title: chapterTitle, href: href);

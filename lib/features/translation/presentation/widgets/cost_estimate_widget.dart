@@ -5,12 +5,12 @@ import '../../../../core/providers/settings_provider.dart';
 
 class CostEstimateWidget extends HookConsumerWidget {
   final String epubPath;
-  final Set<int> selectedChapters;
+  final Set<int> selectedBatchIds;
   
   const CostEstimateWidget({
     super.key,
     required this.epubPath,
-    required this.selectedChapters,
+    required this.selectedBatchIds,
   });
   
   @override
@@ -19,11 +19,11 @@ class CostEstimateWidget extends HookConsumerWidget {
     
     // TODO: Calculate actual cost based on EPUB content
     // For now, use placeholder estimation
-    final estimatedChars = selectedChapters.length * 5000; // ~5k chars per chapter
+    final estimatedChars = selectedBatchIds.length * 5000; // ~5k chars per batch
     final (cost, tokens) = CostEstimator.estimateCost(
       model: selectedModel,
       totalChars: estimatedChars,
-      chapterCount: selectedChapters.length,
+      chapterCount: selectedBatchIds.length,
     );
     
     return Card(
@@ -57,8 +57,8 @@ class CostEstimateWidget extends HookConsumerWidget {
               children: [
                 _buildStat(
                   context,
-                  'Chapters',
-                  selectedChapters.length.toString(),
+                  'Batches',
+                  selectedBatchIds.length.toString(),
                   Icons.book,
                 ),
                 _buildStat(
@@ -80,7 +80,7 @@ class CostEstimateWidget extends HookConsumerWidget {
             Text(
               'Model: $selectedModel',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSecondaryContainer.withOpacity(0.7),
+                color: Theme.of(context).colorScheme.onSecondaryContainer.withAlpha((0.7 * 255).round()),
               ),
             ),
           ],
@@ -106,10 +106,10 @@ class CostEstimateWidget extends HookConsumerWidget {
             color: Theme.of(context).colorScheme.onSecondaryContainer,
           ),
         ),
-        Text(
+            Text(
           label,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSecondaryContainer.withOpacity(0.7),
+            color: Theme.of(context).colorScheme.onSecondaryContainer.withAlpha((0.7 * 255).round()),
           ),
         ),
       ],

@@ -5,6 +5,8 @@ class SettingsService {
   static const String _providerKey = 'ai_provider';
   static const String _modelKey = 'selected_model';
   static const String _apiKeyKey = 'api_key';
+  static const String _sourceLanguageKey = 'source_language';
+  static const String _targetLanguageKey = 'target_language';
 
   final SharedPreferences prefs;
   final FlutterSecureStorage secureStorage;
@@ -38,6 +40,15 @@ class SettingsService {
   Future<void> setSelectedModel(String model) => prefs.setString(_modelKey, model);
   
   String? getSelectedModel() => prefs.getString(_modelKey);
+
+  // Language preferences (stored in SharedPreferences)
+  Future<void> setSourceLanguage(String language) => prefs.setString(_sourceLanguageKey, language);
+  
+  String? getSourceLanguage() => prefs.getString(_sourceLanguageKey);
+
+  Future<void> setTargetLanguage(String language) => prefs.setString(_targetLanguageKey, language);
+  
+  String? getTargetLanguage() => prefs.getString(_targetLanguageKey);
 
   // Clear all settings
   Future<void> clearAll() async {

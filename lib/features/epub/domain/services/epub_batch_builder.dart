@@ -3,90 +3,161 @@ import '../../../translation/data/models/translation_batch.dart';
 
 /// Builds translation batches from translatable chapters
 class EpubBatchBuilder {
-  /// Build translation batches based on token/character count
-  /// Groups all pages (front matter + chapters) into batches for API calls
-  /// Each batch stays under maxBatchSizeBytes to avoid excessive token usage
+  /// Build translation batches based on intelligent content splitting
+  /// - Small chapters are combined
+  /// - Large chapters are split on double newlines after character threshold
+  /// - Metadata/titles are handled as separate batch at start
   Future<List<TranslationBatch>> buildTranslationBatches({
     required List<TranslatableChapter> allPages,
-    int maxBatchSizeBytes = 15000, // Reduced to 15KB for smaller batches
+    int maxBatchSizeBytes = 12000, // Conservative limit for content batches
+    int minBatchSizeBytes = 2000,  // Minimum size before combining
+    int titleBatchSizeBytes = 3000, // Size limit for title batch
   }) async {
     if (allPages.isEmpty) {
       return [];
     }
 
-    // Split long pages at <br/> tags to create smaller sub-pages
-    final allSubPages = <TranslatableChapter>[];
+    // Separate metadata (titles) from content
+    final metadataPages = <TranslatableChapter>[];
+    final contentPages = <TranslatableChapter>[];
+
     for (final page in allPages) {
-      if (page.htmlContent.length <= maxBatchSizeBytes) {
-        allSubPages.add(page);
+      // Consider pages with very short content or title-like content as metadata
+      if (page.pageType == 'metadata' ||
+          page.htmlContent.length < 500 ||
+          page.title.toLowerCase().contains('title') ||
+          page.title.toLowerCase().contains('copyright') ||
+          page.title.toLowerCase().contains('dedication')) {
+        metadataPages.add(page);
       } else {
-        // Split at <br/> tags
-        final brRegex = RegExp(r'<br\s*/?>', caseSensitive: false);
-        final parts = page.htmlContent.split(brRegex);
-        if (parts.length <= 1) {
-          // No <br/>, can't split, add as is
-          allSubPages.add(page);
-        } else {
-          // Reconstruct sub-contents, each ending with <br/>
-          final subContents = <String>[];
-          var currentContent = '';
-          for (int i = 0; i < parts.length; i++) {
-            currentContent += parts[i];
-            if (i < parts.length - 1) {
-              currentContent += '<br/>'; // Reinsert <br/>
-            }
-            // If this sub-content exceeds threshold or is the last part, create sub-page
-            if (currentContent.length >= maxBatchSizeBytes || i == parts.length - 1) {
-              if (currentContent.isNotEmpty) {
-                subContents.add(currentContent);
-                currentContent = '';
-              }
-            }
-          }
-          // Create sub-pages
-          for (int i = 0; i < subContents.length; i++) {
-            final subId = subContents.length > 1 ? '${page.id}_part_${i + 1}' : page.id;
-            final subTitle = subContents.length > 1 ? '${page.title} (Part ${i + 1})' : page.title;
-            allSubPages.add(TranslatableChapter(
-              id: subId,
-              title: subTitle,
-              htmlContent: subContents[i],
-              htmlPrefix: page.htmlPrefix,
-              htmlSuffix: page.htmlSuffix,
-              imageRefs: page.imageRefs, // Shared image refs
-              pageType: page.pageType,
-              sourceHref: page.sourceHref,
-              originalFilename: page.originalFilename,
-            ));
-          }
-        }
+        contentPages.add(page);
       }
     }
 
     final batches = <TranslationBatch>[];
+
+    // Create metadata/title batch first
+    if (metadataPages.isNotEmpty) {
+      final metadataSubPages = <TranslatableChapter>[];
+      for (final page in metadataPages) {
+        metadataSubPages.addAll(_splitPageByDoubleNewlines(page, titleBatchSizeBytes));
+      }
+
+      // Group metadata into batches
+      final metadataBatches = _createBatchesFromPages(metadataSubPages, titleBatchSizeBytes, 'metadata');
+      batches.addAll(metadataBatches);
+    }
+
+    // Process content pages with intelligent splitting/combining
+    final contentSubPages = <TranslatableChapter>[];
+    for (final page in contentPages) {
+      if (page.htmlContent.length <= minBatchSizeBytes) {
+        // Small page, will be combined later
+        contentSubPages.add(page);
+      } else {
+        // Split large pages at double newlines
+        contentSubPages.addAll(_splitPageByDoubleNewlines(page, maxBatchSizeBytes));
+      }
+    }
+
+    // Create content batches with combining logic
+    final contentBatches = _createBatchesFromPages(contentSubPages, maxBatchSizeBytes, 'content');
+    batches.addAll(contentBatches);
+
+    return batches;
+  }
+
+  /// Split a page by double newlines after reaching character threshold
+  List<TranslatableChapter> _splitPageByDoubleNewlines(TranslatableChapter page, int maxSize) {
+    if (page.htmlContent.length <= maxSize) {
+      return [page];
+    }
+
+    final parts = <String>[];
+    var currentPart = '';
+    final lines = page.htmlContent.split('\n');
+
+    for (final line in lines) {
+      // Check if adding this line would exceed the limit
+      if (('$currentPart$line\n').length > maxSize && currentPart.isNotEmpty) {
+        // Look for double newline to split nicely
+        final doubleNewlineIndex = currentPart.lastIndexOf('\n\n');
+        if (doubleNewlineIndex > maxSize * 0.3) { // Only split if we have reasonable content
+          final beforeSplit = currentPart.substring(0, doubleNewlineIndex);
+          final afterSplit = '${currentPart.substring(doubleNewlineIndex)}$line\n';
+
+          if (beforeSplit.isNotEmpty) {
+            parts.add(beforeSplit);
+          }
+          currentPart = afterSplit;
+        } else {
+          // No good double newline found, split here
+          if (currentPart.isNotEmpty) {
+            parts.add(currentPart);
+          }
+          currentPart = '$line\n';
+        }
+      } else {
+        currentPart += '$line\n';
+      }
+    }
+
+    if (currentPart.isNotEmpty) {
+      parts.add(currentPart);
+    }
+
+    // Create sub-pages
+    final subPages = <TranslatableChapter>[];
+    for (int i = 0; i < parts.length; i++) {
+      final content = parts[i];
+      final subId = parts.length > 1 ? '${page.id}_part_${i + 1}' : page.id;
+      final subTitle = parts.length > 1 ? '${page.title} (Part ${i + 1})' : page.title;
+
+      subPages.add(TranslatableChapter(
+        id: subId,
+        title: subTitle,
+        htmlContent: content,
+        htmlPrefix: page.htmlPrefix,
+        htmlSuffix: page.htmlSuffix,
+        imageRefs: page.imageRefs,
+        pageType: page.pageType,
+        sourceHref: page.sourceHref,
+        originalFilename: page.originalFilename,
+      ));
+    }
+    return subPages;
+  }
+
+  /// Create batches from pages with intelligent combining
+  List<TranslationBatch> _createBatchesFromPages(
+    List<TranslatableChapter> pages,
+    int maxBatchSize,
+    String batchType,
+  ) {
+    final batches = <TranslationBatch>[];
     var currentBatch = <TranslatableChapter>[];
     var currentSize = 0;
-    int batchId = 0;
+    int batchId = batchType == 'metadata' ? 0 : 1000; // Separate ID spaces
 
-    for (final page in allSubPages) {
+    for (final page in pages) {
       final pageSize = page.htmlContent.length;
 
       // If single page exceeds limit, put it in its own batch
-      if (pageSize > maxBatchSizeBytes) {
+      if (pageSize > maxBatchSize) {
         if (currentBatch.isNotEmpty) {
-          batches.add(createBatch(batchId, currentBatch));
+          batches.add(_createBatch(batchId, currentBatch, batchType));
           batchId++;
           currentBatch = [];
           currentSize = 0;
         }
-        batches.add(createBatch(batchId, [page]));
+        batches.add(_createBatch(batchId, [page], batchType));
         batchId++;
         continue;
       }
 
       // If adding this page would exceed limit, start new batch
-      if (currentSize + pageSize > maxBatchSizeBytes && currentBatch.isNotEmpty) {
-        batches.add(createBatch(batchId, currentBatch));
+      if (currentSize + pageSize > maxBatchSize && currentBatch.isNotEmpty) {
+        batches.add(_createBatch(batchId, currentBatch, batchType));
         batchId++;
         currentBatch = [];
         currentSize = 0;
@@ -98,16 +169,15 @@ class EpubBatchBuilder {
 
     // Add remaining pages
     if (currentBatch.isNotEmpty) {
-      batches.add(createBatch(batchId, currentBatch));
+      batches.add(_createBatch(batchId, currentBatch, batchType));
     }
 
     return batches;
   }
 
   /// Helper: create a batch from a list of pages
-  TranslationBatch createBatch(int id, List<TranslatableChapter> pages) {
-    final contentLength =
-        pages.fold<int>(0, (sum, p) => sum + p.htmlContent.length);
+  TranslationBatch _createBatch(int id, List<TranslatableChapter> pages, String batchType) {
+    final contentLength = pages.fold<int>(0, (sum, p) => sum + p.htmlContent.length);
     final label = pages.length == 1
         ? pages.first.title
         : '${pages.first.title}...${pages.last.title}';
@@ -118,6 +188,7 @@ class EpubBatchBuilder {
       pageIds: pages.map((p) => p.id).toList(),
       pageCount: pages.length,
       approxContentLength: contentLength,
+      batchType: batchType,
     );
   }
 }

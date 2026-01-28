@@ -1,6 +1,7 @@
 import 'package:json2yaml/json2yaml.dart';
 import 'package:yaml/yaml.dart';
 import '../../data/models/glossary.dart' as glossary_models;
+import '../../../../services/app_logger.dart';
 
 class GlossaryYaml {
   const GlossaryYaml();
@@ -44,7 +45,7 @@ class GlossaryYaml {
                 return glossary_models.GlossaryEntry.fromMap(_yamlToMap(e));
               } catch (error) {
                 // Skip invalid entries (e.g., missing required fields)
-                print('Warning: Skipping invalid glossary entry: $error');
+                AppLogger().w('Warning: Skipping invalid glossary entry: $error');
                 return null;
               }
             })
