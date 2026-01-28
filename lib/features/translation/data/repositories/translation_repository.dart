@@ -31,7 +31,8 @@ class TranslationRepository {
       isExported: const Value(false),
     );
 
-    await db.chapterDao.upsertTranslatedChapter(chapter);
+    // Use upsert by (bookId, chapterIndex) to avoid UNIQUE constraint errors
+    await db.chapterDao.upsertTranslatedChapterByBookAndIndex(chapter);
   }
 
   /// Get a translated chapter by book ID and chapter index
@@ -64,7 +65,8 @@ class TranslationRepository {
       updatedAt: DateTime.now(),
     );
 
-    await db.chapterDao.upsertChapterSummary(chapterSummary);
+    // Use upsert by (bookId, chapterIndex) to avoid UNIQUE constraint errors
+    await db.chapterDao.upsertChapterSummaryByBookAndIndex(chapterSummary);
   }
 
   /// Get all chapter summaries for a book

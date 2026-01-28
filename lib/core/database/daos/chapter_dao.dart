@@ -14,6 +14,27 @@ class ChapterDao extends DatabaseAccessor<AppDatabase> with _$ChapterDaoMixin {
   /// Insert or update chapter summary
   Future<int> upsertChapterSummary(ChapterSummariesCompanion summary) =>
     into(chapterSummaries).insertOnConflictUpdate(summary);
+
+  /// Insert or update chapter summary by (bookId, chapterIndex) unique key.
+  /// Handles cases where the unique key may cause a conflict with a different primary key.
+  Future<int> upsertChapterSummaryByBookAndIndex(ChapterSummariesCompanion summary) async {
+    final bookId = summary.bookId.value;
+    final chapterIndex = summary.chapterIndex.value;
+
+    if (bookId == null || chapterIndex == null) {
+      return upsertChapterSummary(summary);
+    }
+
+    final existing = await getChapterSummary(bookId, chapterIndex);
+    if (existing != null) {
+      await (update(chapterSummaries)
+        ..where((t) => t.bookId.equals(bookId) & t.chapterIndex.equals(chapterIndex)))
+      .write(summary);
+      return existing.id;
+    } else {
+      return into(chapterSummaries).insert(summary);
+    }
+  }
   
   /// Get all summaries for a book
   Future<List<ChapterSummaryData>> getSummariesForBook(String bookId) =>
@@ -34,9 +55,35 @@ class ChapterDao extends DatabaseAccessor<AppDatabase> with _$ChapterDaoMixin {
   
   // ========== Translated Chapters ==========
   
-  /// Insert or update translated chapter
+  /// Insert or update translated chapter (by primary key)
   Future<int> upsertTranslatedChapter(TranslatedChaptersCompanion chapter) =>
     into(translatedChapters).insertOnConflictUpdate(chapter);
+
+  /// Insert or update translated chapter by (bookId, chapterIndex) unique key.
+  /// This handles the case where an INSERT would violate the unique constraint
+  /// on (bookId, chapterIndex) but the primary key `id` differs.
+  Future<int> upsertTranslatedChapterByBookAndIndex(TranslatedChaptersCompanion chapter) async {
+    final bookId = chapter.bookId.value;
+    final chapterIndex = chapter.chapterIndex.value;
+
+    if (bookId == null || chapterIndex == null) {
+      // Fallback to default upsert behaviour if required fields are missing
+      return upsertTranslatedChapter(chapter);
+    }
+
+    final existing = await getTranslatedChapter(bookId, chapterIndex);
+    if (existing != null) {
+      // Update existing row
+      await (update(translatedChapters)
+        ..where((t) => t.bookId.equals(bookId) & t.chapterIndex.equals(chapterIndex)))
+      .write(chapter);
+
+      return existing.id;
+    } else {
+      // Insert new row
+      return into(translatedChapters).insert(chapter);
+    }
+  }
   
   /// Get all translated chapters for a book
   Future<List<TranslatedChapterData>> getTranslatedChaptersForBook(String bookId) =>
