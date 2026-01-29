@@ -45,20 +45,7 @@ class TranslationOrchestrator {
   }) async {
     AppLogger().i('Saving ${chapters.length} chapters to database for book: ${bookMetadata['title']}');
     
-    // Check if book already exists
-    final existingBook = await translationRepository.getBook(bookId);
-    if (existingBook != null) {
-      // Book already exists, just return existing chapter mapping
-      final existingChapters = await translationRepository.getChaptersByBook(bookId);
-      final chapterIdMap = {
-        for (final chapter in existingChapters)
-          chapter.chapterIndex: chapter.id
-      };
-      AppLogger().i('Book $bookId already exists, returning existing chapter mapping');
-      return chapterIdMap;
-    }
-    
-    // First, save book metadata
+    // First, save book metadata (upsert is safe)
     await translationRepository.saveBook(
       bookId: bookId,
       title: bookMetadata['title']!,
@@ -82,10 +69,13 @@ class TranslationOrchestrator {
       final originalFilename = chapter.originalFilename ?? '';
       final title = chapter.title;
 
+      // Parse the actual chapter index from the chapter ID
+      final (chapterIndex, _) = _parseChapterPart(chapter.id);
+
       // Save chapter metadata and get the chapter ID
       final chapterId = await translationRepository.saveChapter(
         bookId: bookId,
-        chapterIndex: i,
+        chapterIndex: chapterIndex,
         title: title,
         translatedTitle: '',
         htmlPrefix: htmlPrefix,
@@ -95,7 +85,7 @@ class TranslationOrchestrator {
         imageRefs: imageRefs,
       );
       
-      chapterIdMap[i] = chapterId;
+      chapterIdMap[chapterIndex] = chapterId;
     }
     
     AppLogger().i('Successfully saved ${chapters.length} chapters to database');

@@ -44,7 +44,7 @@ class EpubBatchBuilder {
       }
 
       // Group metadata into batches
-      final metadataBatches = _createBatchesFromPages(metadataSubPages, titleBatchSizeBytes, 'metadata');
+      final metadataBatches = _createBatchesFromPages(metadataSubPages, titleBatchSizeBytes, 'metadata', 0);
       batches.addAll(metadataBatches);
     }
 
@@ -61,7 +61,7 @@ class EpubBatchBuilder {
     }
 
     // Create content batches with combining logic
-    final contentBatches = _createBatchesFromPages(contentSubPages, maxBatchSizeBytes, 'content');
+    final contentBatches = _createBatchesFromPages(contentSubPages, maxBatchSizeBytes, 'content', batches.length);
     batches.addAll(contentBatches);
 
     return batches;
@@ -133,11 +133,12 @@ class EpubBatchBuilder {
     List<TranslatableChapter> pages,
     int maxBatchSize,
     String batchType,
+    int startBatchId,
   ) {
     final batches = <TranslationBatch>[];
     var currentBatch = <TranslatableChapter>[];
     var currentSize = 0;
-    int batchId = batchType == 'metadata' ? 0 : 1000; // Separate ID spaces
+    int batchId = startBatchId;
 
     for (final page in pages) {
       final pageSize = page.htmlContent.length;
