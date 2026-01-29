@@ -32,7 +32,6 @@ class TranslationRepository {
     );
 
     await db.booksDao.upsertBook(book);
-    AppLogger().d('Saved book: "$title" by $author');
   }
 
   /// Save chapter metadata and return the chapter ID
@@ -52,8 +51,6 @@ class TranslationRepository {
     final existing =
         await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
     if (existing != null) {
-      AppLogger().d(
-          'Chapter $chapterIndex for book $bookId already exists with ID ${existing.id}');
       return existing.id;
     }
 
@@ -70,7 +67,6 @@ class TranslationRepository {
     );
 
     final chapterId = await db.chaptersDao.insertChapter(chapter);
-    AppLogger().d('Saved chapter $chapterIndex: "$title" with ID $chapterId');
     return chapterId;
   }
 
@@ -95,8 +91,6 @@ class TranslationRepository {
     );
 
     final batchId = await db.batchesDao.insertBatch(batch);
-    AppLogger()
-        .d('Saved batch $batchIndex (type: $batchType) with ID $batchId');
     return batchId;
   }
 
@@ -115,16 +109,10 @@ class TranslationRepository {
     );
 
     await db.chapterBatchJunctionDao.insertJunction(junction);
-    AppLogger().d(
-      'Linked chapter $chapterId to batch $batchId '
-      '(sequence: $sequenceOrder, part: $partNumber)',
-    );
   }
 
-  /// Save translated batch
   Future<void> saveTranslatedBatch(int batchId, String translatedText) async {
     await db.batchesDao.markBatchAsTranslated(batchId, translatedText);
-    AppLogger().d('Saved translation for batch $batchId');
   }
 
   /// Get all batches for a book
@@ -189,7 +177,6 @@ class TranslationRepository {
   /// Mark batches as exported
   Future<void> markBatchesAsExported(List<int> batchIds) async {
     await db.batchesDao.markBatchesAsExported(batchIds);
-    AppLogger().d('Marked ${batchIds.length} batches as exported');
   }
 
   /// Get chapters by book
@@ -207,7 +194,6 @@ class TranslationRepository {
   Future<void> updateChapterTranslatedTitle(
       int chapterId, String translatedTitle) async {
     await db.chaptersDao.updateTranslatedTitle(chapterId, translatedTitle);
-    AppLogger().d('Updated translated title for chapter $chapterId');
   }
 
   /// Get book by ID
@@ -248,8 +234,6 @@ class TranslationRepository {
 
       // 7. Finally delete the book itself
       await db.booksDao.deleteBook(bookId);
-
-      AppLogger().d('Deleted book $bookId and all related data');
     } catch (e) {
       AppLogger().e('Error deleting book $bookId: $e');
       rethrow;
@@ -283,8 +267,6 @@ class TranslationRepository {
 
     // Use upsert by (bookId, chapterIndex) to avoid UNIQUE constraint errors
     await db.chapterDao.upsertTranslatedChapterByBookAndIndex(chapter);
-    AppLogger().d(
-        'Saved translated chapter $chapterIndex: "$chapterTitle" to database');
   }
 
   /// Save an original chapter to the database (on load, before translation) (DEPRECATED)
@@ -320,8 +302,6 @@ class TranslationRepository {
 
     // Use upsert by (bookId, chapterIndex) to avoid UNIQUE constraint errors
     await db.chapterDao.upsertTranslatedChapterByBookAndIndex(chapter);
-    AppLogger()
-        .d('Saved original chapter $chapterIndex: "$chapterTitle" to database');
   }
 
   /// Get a translated chapter by book ID and chapter index (DEPRECATED)
@@ -398,8 +378,6 @@ class TranslationRepository {
 
     // Use upsert by (bookId, chapterIndex) to avoid UNIQUE constraint errors
     await db.chapterDao.upsertChapterSummaryByBookAndIndex(chapterSummary);
-    AppLogger()
-        .d('Saved chapter summary for chapter $chapterIndex: "$chapterTitle"');
   }
 
   /// Get all chapter summaries for a book
@@ -443,8 +421,6 @@ class TranslationRepository {
     );
 
     await db.metadataDao.upsertBookMetadata(book);
-    AppLogger().d(
-        'Saved book metadata: "$title" by $author ($totalChapters chapters)');
   }
 
   /// Get book metadata by ID (old schema)
@@ -457,8 +433,6 @@ class TranslationRepository {
   Future<void> markChaptersAsExported(
       String bookId, List<int> chapterIndices) async {
     await db.chapterDao.markChaptersAsExported(bookId, chapterIndices);
-    AppLogger().d(
-        'Marked ${chapterIndices.length} chapters as exported for book $bookId');
   }
 
   /// Get list of all books with translation progress

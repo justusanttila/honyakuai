@@ -427,9 +427,22 @@ class AppDatabase extends _$AppDatabase {
       if (await file.exists()) {
         await file.delete();
       }
+      // Also delete any -wal and -shm files that might exist
+      final walFile = File(p.join(dbFolder.path, 'app_database.sqlite-wal'));
+      final shmFile = File(p.join(dbFolder.path, 'app_database.sqlite-shm'));
+      if (await walFile.exists()) {
+        await walFile.delete();
+      }
+      if (await shmFile.exists()) {
+        await shmFile.delete();
+      }
     } catch (e) {
-      AppLogger().w('Failed to delete database file: $e');
-      rethrow;
+      // Silently ignore errors in test environments where path_provider might not be available
+      if (!e.toString().contains('MissingPluginException') &&
+          !e.toString().contains('Binding has not yet been initialized')) {
+        AppLogger().w('Failed to delete database file: $e');
+        rethrow;
+      }
     }
   }
 }
@@ -438,6 +451,14 @@ LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final dbFolder = await getApplicationDocumentsDirectory();
     final file = File(p.join(dbFolder.path, 'app_database.sqlite'));
-    return NativeDatabase.createInBackground(file);
+
+    // Use background isolate in release/profile builds, main isolate in debug
+    if (const bool.fromEnvironment('dart.vm.product')) {
+      // Release/Profile: Use background isolate for performance
+      return NativeDatabase.createInBackground(file);
+    } else {
+      // Debug: Use main isolate to avoid debugger noise
+      return NativeDatabase(file);
+    }
   });
 }

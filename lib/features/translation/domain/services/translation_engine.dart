@@ -295,8 +295,6 @@ Original Author: $originalAuthor''';
       temperature: 0.3,
     );
 
-    AppLogger().d('DEBUG: Metadata translation AI response: $response');
-
     final jsonMatch = RegExp(r'\{[\s\S]*\}').firstMatch(response);
     if (jsonMatch == null) {
       return {'title': originalTitle, 'author': originalAuthor};
@@ -353,7 +351,6 @@ Chapter Title: $originalTitle''';
         maxTokens: 100,
         temperature: 0.3,
       );
-      AppLogger().d('DEBUG: Chapter title translation AI response: $response');
       return response.trim();
     } catch (_) {
       return originalTitle;

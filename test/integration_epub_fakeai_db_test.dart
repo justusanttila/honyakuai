@@ -10,12 +10,14 @@ import 'package:honyakuai/features/epub/domain/services/epub_pipeline_refactored
 import 'package:honyakuai/features/translation/domain/services/translation_orchestrator.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('DB-backed EPUB translation with FakeAI (New Schema)', () {
     late AppDatabase db;
     late TranslationRepository repository;
 
-    setUp(() {
-      // Use in-memory NativeDatabase for tests
+    setUp(() async {
+      // Use in-memory NativeDatabase for tests (isolated from main app)
       db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
       repository = TranslationRepository(db: db);
     });

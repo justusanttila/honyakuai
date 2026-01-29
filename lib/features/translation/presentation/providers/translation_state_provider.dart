@@ -68,8 +68,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Log the AI provider being used
       final aiProvider = ref.read(aiProviderProvider);
       final selectedModel = ref.read(selectedModelProvider);
-      AppLogger().i(
-          'Starting translation with AI provider: ${aiProvider.name.toUpperCase()}, model: $selectedModel');
 
       state = const TranslationState.loading(message: 'Loading EPUB...');
       ref.read(isTranslatingProvider.notifier).state = true;

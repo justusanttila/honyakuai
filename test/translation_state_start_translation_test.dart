@@ -26,6 +26,8 @@ String _generateBookId(String path) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group(
       'TranslationStateNotifier startTranslation flow (select batches + start)',
       () {

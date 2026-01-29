@@ -172,13 +172,8 @@ class _LoggingInterceptor extends Interceptor {
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    _logger.d('🌐 HTTP Request: ${options.method} ${options.uri}');
     if (options.data != null) {
       _logger.d('📤 Request Data: ${options.data}');
-    }
-    if (options.headers.isNotEmpty) {
-      final redactedHeaders = _redactSensitiveHeaders(options.headers);
-      _logger.d('📋 Headers: $redactedHeaders');
     }
     handler.next(options);
   }

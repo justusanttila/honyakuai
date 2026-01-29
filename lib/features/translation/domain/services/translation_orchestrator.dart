@@ -43,8 +43,6 @@ class TranslationOrchestrator {
     required List<dynamic> chapters,
     required Map<String, String> bookMetadata,
   }) async {
-    AppLogger().i(
-        'Saving ${chapters.length} chapters to database for book: ${bookMetadata['title']}');
 
     // First, save book metadata (upsert is safe)
     await translationRepository.saveBook(
@@ -89,7 +87,6 @@ class TranslationOrchestrator {
       chapterIdMap[chapterIndex] = chapterId;
     }
 
-    AppLogger().i('Successfully saved ${chapters.length} chapters to database');
     return chapterIdMap;
   }
 
@@ -99,8 +96,6 @@ class TranslationOrchestrator {
     required List<TranslationBatch> batches,
     required Map<int, int> chapterIdMap,
   }) async {
-    AppLogger()
-        .i('Saving ${batches.length} batches to database for book: $bookId');
 
     // Check if batches already exist for this book
     final existingBatches =
@@ -153,8 +148,6 @@ class TranslationOrchestrator {
         );
       }
     }
-
-    AppLogger().i('Successfully saved ${batches.length} batches to database');
   }
 
   /// Calculate actual cost by reading EPUB content
