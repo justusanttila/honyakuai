@@ -60,6 +60,30 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
     }
   }
 
+  /// Reset batch translation (set isTranslated to false, clear translatedText, null translatedAt, reset isExported)
+  Future<void> resetBatchTranslation(int batchId) async {
+    await (update(batches)..where((b) => b.id.equals(batchId))).write(
+      const BatchesCompanion(
+        isTranslated: Value(false),
+        translatedText: Value(''),
+        translatedAt: Value(null),
+        isExported: Value(false),
+      ),
+    );
+  }
+
+  /// Reset all batches for a book
+  Future<void> resetBatchesByBook(String bookId) async {
+    await (update(batches)..where((b) => b.bookId.equals(bookId))).write(
+      const BatchesCompanion(
+        isTranslated: Value(false),
+        translatedText: Value(''),
+        translatedAt: Value(null),
+        isExported: Value(false),
+      ),
+    );
+  }
+
   /// Get untranslated batches for a book
   Future<List<TranslationBatch>> getUntranslatedBatches(String bookId) async {
     return (select(batches)

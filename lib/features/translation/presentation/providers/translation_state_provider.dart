@@ -11,6 +11,7 @@ import '../../../glossary/data/models/glossary.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import 'translation_state.dart';
+import 'chapter_status_provider.dart';
 
 /// Generates a deterministic hash from a string path
 String _generateBookId(String path) {
@@ -177,7 +178,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             current: progressTracker.completedBatches,
             total: session.totalBatches,
             currentChapter: batch.label,
-            progressPercent: progressTracker.progressRatio,
+            progressPercent: progressTracker.progressRatio * 100.0,
             elapsedTime: session.elapsedTime,
           );
         }
@@ -274,7 +275,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             current: progressTracker.completedBatches,
             total: progressTracker.currentSession!.totalBatches,
             currentChapter: progressTracker.getCurrentChapterName(),
-            progressPercent: progressTracker.progressRatio,
+            progressPercent: progressTracker.progressRatio * 100.0,
             elapsedTime: progressTracker.currentSession!.elapsedTime,
           );
         }
@@ -359,12 +360,22 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     try {
       final repository = ref.read(translationRepositoryProvider);
 
-      // Delete the translated chapter
+      // Reset the new schema
+      await repository.resetChapterTranslation(bookId, chapterIndex);
+
+      // Keep legacy deleteTranslatedChapter call for backward compatibility
       // ignore: deprecated_member_use_from_same_package
       await repository.deleteTranslatedChapter(bookId, chapterIndex);
 
-      // Delete the chapter summary
+      // Delete the chapter summary (already done in resetChapterTranslation, but keeping for compatibility)
       await repository.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
+
+      // Reset translation state to idle
+      state = const TranslationState.idle();
+
+      // Invalidate providers so chapter_selection_widget immediately reflects the status change
+      ref.invalidate(translatedChaptersProvider(bookId));
+      ref.invalidate(translatedBatchesProvider(bookId));
 
       AppLogger().i('Reset translation for chapter $chapterIndex');
     } catch (e) {
@@ -379,12 +390,22 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     try {
       final repository = ref.read(translationRepositoryProvider);
 
-      // Delete the translated chapters
+      // Reset the new schema
+      await repository.resetChaptersTranslation(bookId, chapterIndices);
+
+      // Keep legacy deleteTranslatedChapters call for backward compatibility
       // ignore: deprecated_member_use_from_same_package
       await repository.deleteTranslatedChapters(bookId, chapterIndices);
 
-      // Delete the chapter summaries
+      // Delete the chapter summaries (already done in resetChaptersTranslation, but keeping for compatibility)
       await repository.deleteChapterSummariesByIndices(bookId, chapterIndices);
+
+      // Reset translation state to idle
+      state = const TranslationState.idle();
+
+      // Invalidate providers so chapter_selection_widget immediately reflects the status change
+      ref.invalidate(translatedChaptersProvider(bookId));
+      ref.invalidate(translatedBatchesProvider(bookId));
 
       AppLogger().i('Reset translations for ${chapterIndices.length} chapters');
     } catch (e) {
@@ -398,10 +419,20 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     try {
       final repository = ref.read(translationRepositoryProvider);
 
-      // Delete all chapters and summaries
+      // Reset the new schema
+      await repository.resetAllTranslations(bookId);
+
+      // Keep legacy deleteAllChaptersForBook call for backward compatibility
       // ignore: deprecated_member_use_from_same_package
       await repository.deleteAllChaptersForBook(bookId);
       await repository.deleteSummariesForBook(bookId);
+
+      // Reset translation state to idle
+      state = const TranslationState.idle();
+
+      // Invalidate providers so chapter_selection_widget immediately reflects the status change
+      ref.invalidate(translatedChaptersProvider(bookId));
+      ref.invalidate(translatedBatchesProvider(bookId));
 
       AppLogger().i('Reset all translations for book $bookId');
     } catch (e) {

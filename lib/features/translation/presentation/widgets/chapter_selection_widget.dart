@@ -259,9 +259,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
                 ),
                 Row(
                   children: [
-                    // Reset All button (only show if there are translated chapters)
-                    translatedChaptersAsync.maybeWhen(
-                      data: (translatedSet) => translatedSet.isNotEmpty
+                    // Reset All button (only show if there are translated batches)
+                    translatedBatchesAsync.maybeWhen(
+                      data: (translatedBatches) => translatedBatches.isNotEmpty
                           ? TextButton.icon(
                               icon: const Icon(Icons.delete_sweep, size: 18),
                               label: const Text('Reset All'),
@@ -269,7 +269,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                                 foregroundColor: Colors.red,
                               ),
                               onPressed: () => _showResetAllDialog(
-                                  context, ref, translatedSet.length),
+                                  context, ref, translatedBatches.length),
                             )
                           : const SizedBox.shrink(),
                       orElse: () => const SizedBox.shrink(),
@@ -384,14 +384,34 @@ class BatchSelectionWidget extends HookConsumerWidget {
                 ),
               ),
             const SizedBox(height: 8),
-            translatedChaptersAsync.maybeWhen(
-              data: (translatedSet) => Text(
+            translatedChaptersAsync.when(
+              data: (translatedChapters) => translatedBatchesAsync.when(
+                data: (translatedBatches) => Text(
+                  allChapters.isNotEmpty
+                      ? '$selectedBatchCount of $untranslatedCount untranslated batches selected (${translatedBatches.length} already translated)'
+                      : 'No chapters available',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                loading: () => Text(
+                  allChapters.isNotEmpty
+                      ? '$selectedBatchCount of $untranslatedCount untranslated batches selected (loading...)'
+                      : 'No chapters available',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                error: (err, stack) => Text(
+                  allChapters.isNotEmpty
+                      ? '$selectedBatchCount of $untranslatedCount untranslated batches selected (error loading status)'
+                      : 'No chapters available',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              loading: () => Text(
                 allChapters.isNotEmpty
-                    ? '$selectedBatchCount of $untranslatedCount untranslated batches selected (${translatedSet.length} already translated)'
+                    ? '${selectedChapters.value.length} chapters selected'
                     : 'No chapters available',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-              orElse: () => Text(
+              error: (err, stack) => Text(
                 allChapters.isNotEmpty
                     ? '${selectedChapters.value.length} chapters selected'
                     : 'No chapters available',
@@ -737,7 +757,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
       builder: (context) => AlertDialog(
         title: const Text('Reset All Translations'),
         content: Text(
-            'Are you sure you want to reset all $translatedCount translated chapters? This action cannot be undone.'),
+            'Are you sure you want to reset all $translatedCount translated batches? This action cannot be undone.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),

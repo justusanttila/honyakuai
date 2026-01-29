@@ -396,6 +396,73 @@ class TranslationRepository {
     await db.chapterDao.deleteChapterSummariesByIndices(bookId, chapterIndices);
   }
 
+  // ========== Reset Methods for New Schema ==========
+
+  /// Reset translation for a single chapter (new schema)
+  Future<void> resetChapterTranslation(String bookId, int chapterIndex) async {
+    await db.transaction(() async {
+      // (1) fetch chapterId via getChapterByBookAndIndex
+      final chapter = await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
+      if (chapter == null) return;
+
+      // (2) fetch related batches via chapterBatchJunctionDao.getBatchesForChapter
+      final batches = await db.chapterBatchJunctionDao.getBatchesForChapter(chapter.id);
+
+      // (3) for each batch call resetBatchTranslation
+      for (final batch in batches) {
+        await db.batchesDao.resetBatchTranslation(batch.id);
+      }
+
+      // (4) clear the chapter's translatedTitle via chaptersDao.updateTranslatedTitle
+      await db.chaptersDao.updateTranslatedTitle(chapter.id, '');
+
+      // (5) delete summaries via chapterDao.deleteChapterSummariesByIndices
+      await db.chapterDao.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
+    });
+  }
+
+  /// Reset translations for multiple chapters (new schema)
+  Future<void> resetChaptersTranslation(String bookId, List<int> chapterIndices) async {
+    await db.transaction(() async {
+      for (final chapterIndex in chapterIndices) {
+        // (1) fetch chapterId via getChapterByBookAndIndex
+        final chapter = await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
+        if (chapter == null) continue;
+
+        // (2) fetch related batches via chapterBatchJunctionDao.getBatchesForChapter
+        final batches = await db.chapterBatchJunctionDao.getBatchesForChapter(chapter.id);
+
+        // (3) for each batch call resetBatchTranslation
+        for (final batch in batches) {
+          await db.batchesDao.resetBatchTranslation(batch.id);
+        }
+
+        // (4) clear the chapter's translatedTitle via chaptersDao.updateTranslatedTitle
+        await db.chaptersDao.updateTranslatedTitle(chapter.id, '');
+
+        // (5) delete summaries via chapterDao.deleteChapterSummariesByIndices
+        await db.chapterDao.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
+      }
+    });
+  }
+
+  /// Reset all translations for a book (new schema)
+  Future<void> resetAllTranslations(String bookId) async {
+    await db.transaction(() async {
+      // Apply the batch reset across the entire book (resetBatchesByBook)
+      await db.batchesDao.resetBatchesByBook(bookId);
+
+      // Clear all chapter translated titles
+      final chapters = await db.chaptersDao.getChaptersByBook(bookId);
+      for (final chapter in chapters) {
+        await db.chaptersDao.updateTranslatedTitle(chapter.id, '');
+      }
+
+      // Delete all summaries
+      await db.chapterDao.deleteSummariesForBook(bookId);
+    });
+  }
+
   // ========== Book Metadata Methods (still valid for old schema) ==========
 
   /// Save book metadata (old schema)
