@@ -54,4 +54,12 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase> with _$ChaptersDaoMixin 
     await (update(chapters)..where((c) => c.id.equals(chapterId)))
         .write(ChaptersCompanion(translatedTitle: Value(translatedTitle)));
   }
+
+  /// Watch all chapters for a book (reactive)
+  Stream<List<Chapter>> watchChaptersByBook(String bookId) {
+    return (select(chapters)
+          ..where((c) => c.bookId.equals(bookId))
+          ..orderBy([(c) => OrderingTerm.asc(c.chapterIndex)]))
+        .watch();
+  }
 }

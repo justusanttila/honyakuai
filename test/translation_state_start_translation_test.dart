@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:honyakuai/core/providers/translation_providers.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/database/app_database.dart';
@@ -11,6 +12,7 @@ import 'package:honyakuai/features/epub/domain/services/epub_pipeline_refactored
 import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
+import 'package:honyakuai/core/providers/settings_provider.dart';
 
 /// Generates a deterministic hash from a string path
 String _generateBookId(String path) {
@@ -32,9 +34,13 @@ void main() {
 
       final fakeAiService = AIService(apiKey: '', provider: AIProvider.fakeai, model: 'fakeai-fast');
 
+      // Mock SharedPreferences
+      SharedPreferences.setMockInitialValues({});
+
       final container = ProviderContainer(overrides: [
         databaseProvider.overrideWithValue(inMemoryDb),
         aiServiceProvider.overrideWithValue(fakeAiService),
+        sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
       ]);
 
 

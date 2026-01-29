@@ -500,9 +500,39 @@ class TranslationRepository {
     );
   }
 
-  /// Stream of all translated chapters for a book (reactive) (DEPRECATED)
-  @Deprecated('Use new schema methods instead')
-  Stream<List<TranslatedChapterData>> watchTranslatedChapters(String bookId) {
-    return db.chapterDao.watchTranslatedChaptersTranslatedOnly(bookId);
+  /// Stream of all translated chapters for a book (reactive)
+  /// A chapter is considered translated when ALL of its batches are translated
+  Stream<List<Chapter>> watchTranslatedChapters(String bookId) async* {
+    // Watch for changes in both chapters and batches tables
+    final chaptersStream = db.chaptersDao.watchChaptersByBook(bookId);
+    final batchesStream = db.batchesDao.watchAllBatches();
+
+    await for (final _ in chaptersStream) {
+      yield await getFullyTranslatedChapters(bookId);
+    }
+
+    await for (final _ in batchesStream) {
+      yield await getFullyTranslatedChapters(bookId);
+    }
+  }
+
+  /// Stream of all translated batches for a book (reactive)
+  Stream<List<TranslationBatch>> watchTranslatedBatches(String bookId) {
+    return db.batchesDao.watchTranslatedBatches(bookId);
+  }
+
+  /// Get all fully translated chapters for a book (using junction table logic)
+  Future<List<Chapter>> getFullyTranslatedChapters(String bookId) async {
+    final allChapters = await db.chaptersDao.getChaptersByBook(bookId);
+    final translatedChapters = <Chapter>[];
+
+    for (final chapter in allChapters) {
+      final isFullyTranslated = await db.chapterBatchJunctionDao.isChapterFullyTranslated(chapter.id);
+      if (isFullyTranslated) {
+        translatedChapters.add(chapter);
+      }
+    }
+
+    return translatedChapters;
   }
 }

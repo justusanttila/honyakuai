@@ -36,6 +36,10 @@ class BatchSelectionWidget extends HookConsumerWidget {
     final translatedChaptersAsync =
         ref.watch(translatedChaptersProvider(bookId));
 
+    // Watch translated batches from database
+    final translatedBatchesAsync =
+        ref.watch(translatedBatchesProvider(bookId));
+
     Future<void> loadBatches() async {
       final orchestrator = ref.watch(translationOrchestratorProvider);
       isLoading.value = true;
@@ -253,8 +257,17 @@ class BatchSelectionWidget extends HookConsumerWidget {
               )
             else if (batches.value.isNotEmpty)
               translatedChaptersAsync.when(
-                data: (translatedSet) => _buildChapterList(
-                    context, ref, batches.value, translatedSet),
+                data: (translatedChapters) => translatedBatchesAsync.when(
+                  data: (translatedBatches) => _buildChapterList(
+                      context, ref, batches.value, translatedChapters, translatedBatches),
+                  loading: () => const Center(child: CircularProgressIndicator()),
+                  error: (err, stack) {
+                    AppLogger().e('Error loading batch translation status: $err');
+                    return Center(
+                      child: Text('Error loading batch translation status: $err'),
+                    );
+                  },
+                ),
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (err, stack) {
                   AppLogger().e('Error loading translation status: $err');
@@ -310,19 +323,19 @@ class BatchSelectionWidget extends HookConsumerWidget {
   }
 
   Widget _buildChapterList(BuildContext context, WidgetRef ref,
-      List<TranslationBatch> batches, Set<int> translatedSet) {
+      List<TranslationBatch> batches, Set<int> translatedChapters, Set<int> translatedBatches) {
     // Analyze structure: determine if we should show batches or chapters
-    final items = _groupItemsForDisplay(batches, translatedSet);
+    final items = _groupItemsForDisplay(batches, translatedChapters);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: items.map((item) {
         if (item.isBatchLevel) {
           // Display batch-level item (when batch has multiple chapters)
-          return _buildBatchItem(context, ref, item, translatedSet);
+          return _buildBatchItem(context, ref, item, translatedChapters, translatedBatches);
         } else {
           // Display chapter-level item (when chapter spans multiple batches)
-          return _buildChapterItem(context, ref, item, translatedSet);
+          return _buildChapterItem(context, ref, item, translatedChapters, translatedBatches);
         }
       }).toList(),
     );
@@ -413,12 +426,23 @@ class BatchSelectionWidget extends HookConsumerWidget {
   }
 
   Widget _buildBatchItem(BuildContext context, WidgetRef ref, _DisplayItem item,
-      Set<int> translatedSet) {
+      Set<int> translatedChapters, Set<int> translatedBatches) {
     // Check if all chapters in batch are translated
-    final allTranslated = item.chapterIndices.every(translatedSet.contains);
-    final anyTranslated = item.chapterIndices.any(translatedSet.contains);
+    final allTranslated = item.chapterIndices.every(translatedChapters.contains);
+    final anyTranslated = item.chapterIndices.any(translatedChapters.contains);
     final allSelected =
         item.chapterIndices.every(selectedChapters.value.contains);
+
+    // Determine color based on translation status
+    Color? chipColor;
+    Color? backgroundColor;
+    if (allTranslated) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.green;
+    } else if (anyTranslated) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.orange;
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -429,14 +453,14 @@ class BatchSelectionWidget extends HookConsumerWidget {
             avatar: Icon(
               allTranslated ? Icons.check_circle : Icons.folder,
               size: 16,
-              color: allTranslated ? Colors.white : null,
+              color: chipColor,
             ),
             label:
                 Text('${item.label} (${item.chapterIndices.length} chapters)'),
             selected: allSelected,
-            selectedColor: allTranslated ? Colors.green : null,
-            backgroundColor: anyTranslated ? Colors.green.shade100 : null,
-            disabledColor: Colors.green.shade200,
+            selectedColor: allTranslated ? Colors.green : backgroundColor,
+            backgroundColor: anyTranslated ? backgroundColor?.withOpacity(0.2) : null,
+            disabledColor: backgroundColor?.withOpacity(0.3),
             onSelected: allTranslated
                 ? null
                 : (selected) {
@@ -444,7 +468,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                     if (selected) {
                       // Select all untranslated chapters in batch
                       for (final idx in item.chapterIndices) {
-                        if (!translatedSet.contains(idx)) {
+                        if (!translatedChapters.contains(idx)) {
                           newSelection.add(idx);
                         }
                       }
@@ -463,7 +487,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
               onPressed: () => _showResetBatchDialog(
-                  context, ref, item.label, item.chapterIndices, translatedSet),
+                  context, ref, item.label, item.chapterIndices, translatedChapters),
               color: Colors.red,
             ),
           ],
@@ -473,10 +497,26 @@ class BatchSelectionWidget extends HookConsumerWidget {
   }
 
   Widget _buildChapterItem(BuildContext context, WidgetRef ref,
-      _DisplayItem item, Set<int> translatedSet) {
+      _DisplayItem item, Set<int> translatedChapters, Set<int> translatedBatches) {
     final chapterIndex = item.chapterIndices.first;
-    final isTranslated = translatedSet.contains(chapterIndex);
+    final isTranslated = translatedChapters.contains(chapterIndex);
     final isSelected = selectedChapters.value.contains(chapterIndex);
+
+    // Check if any batches for this chapter are translated
+    final chapterBatchIndices = item.batches.map((b) => b.id).toSet();
+    final translatedChapterBatches = chapterBatchIndices.intersection(translatedBatches);
+    final anyBatchTranslated = translatedChapterBatches.isNotEmpty;
+
+    // Determine color based on translation status
+    Color? chipColor;
+    Color? backgroundColor;
+    if (isTranslated) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.green;
+    } else if (anyBatchTranslated) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.orange;
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -487,15 +527,15 @@ class BatchSelectionWidget extends HookConsumerWidget {
             avatar: Icon(
               isTranslated ? Icons.check_circle : Icons.article,
               size: 16,
-              color: isTranslated ? Colors.white : null,
+              color: chipColor,
             ),
             label: Text(item.batches.length > 1
                 ? '${item.label} (${item.batches.length} parts)'
                 : item.label),
             selected: isSelected,
-            selectedColor: isTranslated ? Colors.green : null,
-            backgroundColor: isTranslated ? Colors.green.shade200 : null,
-            disabledColor: Colors.green.shade200,
+            selectedColor: isTranslated ? Colors.green : backgroundColor,
+            backgroundColor: anyBatchTranslated ? backgroundColor?.withOpacity(0.2) : null,
+            disabledColor: backgroundColor?.withOpacity(0.3),
             onSelected: isTranslated
                 ? null
                 : (selected) {
@@ -508,7 +548,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                     selectedChapters.value = newSelection;
                   },
           ),
-          if (isTranslated) ...[
+          if (anyBatchTranslated) ...[
             const SizedBox(width: 4),
             IconButton(
               icon: const Icon(Icons.refresh, size: 16),

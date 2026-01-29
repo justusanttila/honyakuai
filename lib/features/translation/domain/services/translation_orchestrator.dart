@@ -342,21 +342,30 @@ class TranslationOrchestrator {
 
   /// Parse chapter index and part number from chapter id
   /// Examples:
+  /// - "ch_000" -> (0, null)
+  /// - "ch_001" -> (1, null)
+  /// - "ch_005_part_2" -> (5, 2)
   /// - "chapter-1" -> (1, null)
   /// - "chapter-5_part_2" -> (5, 2)
   (int, int?) _parseChapterPart(String chapterId) {
     // Check if it's a part
-    final partMatch = RegExp(r'chapter-(\d+)_part_(\d+)').firstMatch(chapterId);
+    final partMatch = RegExp(r'(?:ch_|chapter-)(\d+)_part_(\d+)').firstMatch(chapterId);
     if (partMatch != null) {
       final chapterIndex = int.parse(partMatch.group(1)!);
       final partNumber = int.parse(partMatch.group(2)!);
       return (chapterIndex, partNumber);
     }
 
-    // Regular chapter (no parts)
-    final match = RegExp(r'chapter-(\d+)').firstMatch(chapterId);
-    if (match != null) {
-      return (int.parse(match.group(1)!), null);
+    // Regular chapter (ch_ format)
+    final chMatch = RegExp(r'ch_(\d+)').firstMatch(chapterId);
+    if (chMatch != null) {
+      return (int.parse(chMatch.group(1)!), null);
+    }
+
+    // Regular chapter (chapter- format)
+    final chapterMatch = RegExp(r'chapter-(\d+)').firstMatch(chapterId);
+    if (chapterMatch != null) {
+      return (int.parse(chapterMatch.group(1)!), null);
     }
 
     // Fallback

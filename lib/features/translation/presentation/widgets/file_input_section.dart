@@ -139,6 +139,8 @@ class FileInputSection extends HookConsumerWidget {
   Future<void> _deleteEpubData(WidgetRef ref) async {
     final epubPath = ref.read(epubPathProvider);
     if (epubPath != null) {
+      // Keep database alive during the operation to prevent isolate issues
+      final db = ref.read(databaseProvider);
       try {
         final bookId = _generateBookId(epubPath);
         await ref.read(translationRepositoryProvider).deleteBook(bookId);
@@ -166,6 +168,8 @@ class FileInputSection extends HookConsumerWidget {
   }
 
   Future<void> _deleteYamlData(WidgetRef ref) async {
+    // Keep database alive during the operation to prevent isolate issues
+    final db = ref.read(databaseProvider);
     await ref.read(glossaryDaoProvider).deleteAllUserEntries();
     await ref.read(settingsServiceProvider).clearYamlPath();
     ref.read(yamlPathProvider.notifier).state = null;

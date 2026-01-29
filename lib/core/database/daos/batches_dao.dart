@@ -93,4 +93,17 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
         .getSingle();
     return result.read(batches.id.count()) ?? 0;
   }
+
+  /// Watch translated batches for a book
+  Stream<List<TranslationBatch>> watchTranslatedBatches(String bookId) {
+    return (select(batches)
+          ..where((b) => b.bookId.equals(bookId) & b.isTranslated.equals(true))
+          ..orderBy([(b) => OrderingTerm.asc(b.batchIndex)]))
+        .watch();
+  }
+
+  /// Watch all batches (for reactive chapter translation status)
+  Stream<List<TranslationBatch>> watchAllBatches() {
+    return select(batches).watch();
+  }
 }
