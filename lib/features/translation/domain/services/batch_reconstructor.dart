@@ -1,4 +1,3 @@
-import '../../../../core/database/app_database.dart';
 import '../../data/repositories/translation_repository.dart';
 import '../../../../services/app_logger.dart';
 
@@ -13,7 +12,7 @@ class BatchReconstructor {
   Future<String> reconstructChapterContent(int chapterId) async {
     // Get all batches for this chapter
     final junctions = await repository.getJunctionsForChapter(chapterId);
-    
+
     if (junctions.isEmpty) {
       AppLogger().w('No batches found for chapter $chapterId');
       return '';
@@ -30,13 +29,14 @@ class BatchReconstructor {
     final parts = <String>[];
     for (final junction in junctions) {
       final batch = await repository.getBatchesForChapter(chapterId).then(
-        (batches) => batches.firstWhere((b) => b.id == junction.batchId),
-      );
-      
+            (batches) => batches.firstWhere((b) => b.id == junction.batchId),
+          );
+
       if (batch.isTranslated) {
         parts.add(batch.translatedText);
       } else {
-        AppLogger().w('Batch ${batch.id} for chapter $chapterId is not translated yet');
+        AppLogger().w(
+            'Batch ${batch.id} for chapter $chapterId is not translated yet');
       }
     }
 
@@ -49,12 +49,12 @@ class BatchReconstructor {
   Future<Map<int, String>> splitBatchToChapters(int batchId) async {
     // Get the batch
     final batch = await repository.getBatchById(batchId);
-    
+
     if (batch == null) {
       AppLogger().w('Batch $batchId not found');
       return {};
     }
-    
+
     if (!batch.isTranslated) {
       AppLogger().w('Batch $batchId is not translated yet');
       return {};
@@ -62,7 +62,7 @@ class BatchReconstructor {
 
     // Get all chapters in this batch
     final junctions = await repository.getJunctionsForBatch(batchId);
-    
+
     if (junctions.isEmpty) {
       AppLogger().w('No chapters found for batch $batchId');
       return {};
@@ -77,18 +77,18 @@ class BatchReconstructor {
     // This is complex because we need to know where each chapter starts/ends
     // For now, we'll use a heuristic: split by double newlines or chapter markers
     final translatedText = batch.translatedText;
-    
+
     // Sort junctions by sequence order
     junctions.sort((a, b) => a.sequenceOrder.compareTo(b.sequenceOrder));
-    
+
     // Try to split by common separators
     final parts = _splitTranslatedText(translatedText, junctions.length);
-    
+
     final result = <int, String>{};
     for (int i = 0; i < junctions.length && i < parts.length; i++) {
       result[junctions[i].chapterId] = parts[i];
     }
-    
+
     return result;
   }
 
@@ -97,14 +97,14 @@ class BatchReconstructor {
   List<String> _splitTranslatedText(String text, int numParts) {
     // Try to split by double newlines first
     var parts = text.split('\n\n\n'); // Triple newline as a strong separator
-    
+
     if (parts.length >= numParts) {
       return parts.take(numParts).toList();
     }
 
     // Fallback: split by double newlines
     parts = text.split('\n\n');
-    
+
     if (parts.length >= numParts) {
       // Group consecutive parts to match numParts
       final groupSize = (parts.length / numParts).ceil();
@@ -133,10 +133,10 @@ class BatchReconstructor {
     // Get chapter metadata
     final chapters = await repository.getChaptersByBook(bookId);
     final chapter = chapters.firstWhere((c) => c.id == chapterId);
-    
+
     // Get all batches for this chapter
     final junctions = await repository.getJunctionsForChapter(chapterId);
-    
+
     if (junctions.isEmpty) {
       throw Exception('No batches found for chapter ${chapter.chapterIndex}');
     }
@@ -149,9 +149,10 @@ class BatchReconstructor {
       // Single batch for this chapter
       final junction = junctions.first;
       final batch = await repository.getBatchById(junction.batchId);
-      
+
       if (batch == null || !batch.isTranslated) {
-        throw Exception('Batch for chapter ${chapter.chapterIndex} is not translated');
+        throw Exception(
+            'Batch for chapter ${chapter.chapterIndex} is not translated');
       }
 
       // If batch contains multiple chapters, split it

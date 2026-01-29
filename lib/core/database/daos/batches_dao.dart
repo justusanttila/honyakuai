@@ -1,13 +1,12 @@
 import 'package:drift/drift.dart';
 import '../app_database.dart';
-import '../tables/books_table.dart';
 import '../tables/batches_table.dart';
 
 part 'batches_dao.g.dart';
 
 @DriftAccessor(tables: [Batches])
 class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
-  BatchesDao(AppDatabase db) : super(db);
+  BatchesDao(super.db);
 
   /// Insert new batch
   Future<int> insertBatch(BatchesCompanion batch) async {
@@ -21,7 +20,8 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
 
   /// Get batch by ID
   Future<TranslationBatch?> getBatch(int batchId) async {
-    return (select(batches)..where((b) => b.id.equals(batchId))).getSingleOrNull();
+    return (select(batches)..where((b) => b.id.equals(batchId)))
+        .getSingleOrNull();
   }
 
   /// Get all batches for a book
@@ -33,9 +33,11 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
   }
 
   /// Get specific batch by book and index
-  Future<TranslationBatch?> getBatchByBookAndIndex(String bookId, int batchIndex) async {
+  Future<TranslationBatch?> getBatchByBookAndIndex(
+      String bookId, int batchIndex) async {
     return (select(batches)
-          ..where((b) => b.bookId.equals(bookId) & b.batchIndex.equals(batchIndex)))
+          ..where(
+              (b) => b.bookId.equals(bookId) & b.batchIndex.equals(batchIndex)))
         .getSingleOrNull();
   }
 
@@ -80,7 +82,8 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
   Future<int> getTranslatedBatchCount(String bookId) async {
     final result = await (selectOnly(batches)
           ..addColumns([batches.id.count()])
-          ..where(batches.bookId.equals(bookId) & batches.isTranslated.equals(true)))
+          ..where(batches.bookId.equals(bookId) &
+              batches.isTranslated.equals(true)))
         .getSingle();
     return result.read(batches.id.count()) ?? 0;
   }

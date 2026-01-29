@@ -4,8 +4,10 @@ import 'dart:convert';
 
 void main() {
   group('FakeAIGenerator', () {
-    test('generateFakeTranslation returns valid JSON for metadata prompt', () async {
-      final result = await FakeAIGenerator.generateFakeTranslation('extract metadata from this epub');
+    test('generateFakeTranslation returns valid JSON for metadata prompt',
+        () async {
+      final result = await FakeAIGenerator.generateFakeTranslation(
+          'extract metadata from this epub');
 
       expect(result, isNotEmpty);
       final json = jsonDecode(result);
@@ -15,15 +17,19 @@ void main() {
       expect(json['author'], isNotEmpty);
     });
 
-    test('generateFakeTranslation returns valid JSON for chapter title prompt', () async {
-      final result = await FakeAIGenerator.generateFakeTranslation('translate chapter title');
+    test('generateFakeTranslation returns valid JSON for chapter title prompt',
+        () async {
+      final result = await FakeAIGenerator.generateFakeTranslation(
+          'translate chapter title');
 
       expect(result, isNotEmpty);
       expect(result, isNotEmpty); // Should return a string, not JSON for titles
     });
 
-    test('generateFakeTranslation returns valid JSON for translation prompt', () async {
-      final result = await FakeAIGenerator.generateFakeTranslation('translate 3 pages of content');
+    test('generateFakeTranslation returns valid JSON for translation prompt',
+        () async {
+      final result = await FakeAIGenerator.generateFakeTranslation(
+          'translate 3 pages of content');
 
       expect(result, isNotEmpty);
       final json = jsonDecode(result);
@@ -35,7 +41,8 @@ void main() {
     });
 
     test('generated translation contains English characters only', () async {
-      final result = await FakeAIGenerator.generateFakeTranslation('translate 1 pages of content');
+      final result = await FakeAIGenerator.generateFakeTranslation(
+          'translate 1 pages of content');
       final json = jsonDecode(result);
       final html = json['pages'][0]['translated_html'];
 
@@ -46,9 +53,12 @@ void main() {
       final hasKanji = html.contains(RegExp(r'[\u4E00-\u9FAF]'));
 
       expect(hasEnglish, isTrue, reason: 'Should contain English characters');
-      expect(hasHiragana, isFalse, reason: 'Should not contain Japanese Hiragana characters');
-      expect(hasKatakana, isFalse, reason: 'Should not contain Japanese Katakana characters');
-      expect(hasKanji, isFalse, reason: 'Should not contain Japanese Kanji characters');
+      expect(hasHiragana, isFalse,
+          reason: 'Should not contain Japanese Hiragana characters');
+      expect(hasKatakana, isFalse,
+          reason: 'Should not contain Japanese Katakana characters');
+      expect(hasKanji, isFalse,
+          reason: 'Should not contain Japanese Kanji characters');
     });
 
     test('simulateDelay completes within expected time range', () async {

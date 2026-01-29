@@ -25,9 +25,33 @@ class GlossaryMatcher {
 
     // Common Japanese family names (sample) - in production, this could be a database
     const commonFamilyNames = {
-      '山田', '佐藤', '田中', '伊藤', '鈴木', '渡辺', '中村', '石川', '中島',
-      '松本', '高橋', '小林', '加藤', '藤田', '吉田', '本田', '福田',
-      '村上', '石神', '東', '西', '南', '北', '青', '赤', '黒', '白',
+      '山田',
+      '佐藤',
+      '田中',
+      '伊藤',
+      '鈴木',
+      '渡辺',
+      '中村',
+      '石川',
+      '中島',
+      '松本',
+      '高橋',
+      '小林',
+      '加藤',
+      '藤田',
+      '吉田',
+      '本田',
+      '福田',
+      '村上',
+      '石神',
+      '東',
+      '西',
+      '南',
+      '北',
+      '青',
+      '赤',
+      '黒',
+      '白',
     };
 
     // Check for known family names at the start
@@ -42,7 +66,10 @@ class GlossaryMatcher {
 
     // If not found in common list, use heuristic split
     final splitPoint = (name.length / 2).ceil();
-    return (family: name.substring(0, splitPoint), given: name.substring(splitPoint));
+    return (
+      family: name.substring(0, splitPoint),
+      given: name.substring(splitPoint)
+    );
   }
 
   /// Find all matching glossary entries for a given Japanese term.

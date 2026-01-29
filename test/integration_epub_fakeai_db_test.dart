@@ -24,11 +24,15 @@ void main() {
       await db.close();
     });
 
-    test('translateBatch persists to books, chapters, batches, and junctions tables', () async {
+    test(
+        'translateBatch persists to books, chapters, batches, and junctions tables',
+        () async {
       final epubPath = '新妹魔王の契約者 III.epub';
-      expect(File(epubPath).existsSync(), isTrue, reason: 'Test EPUB must exist at project root');
+      expect(File(epubPath).existsSync(), isTrue,
+          reason: 'Test EPUB must exist at project root');
 
-      final aiService = AIService(apiKey: '', provider: AIProvider.fakeai, model: 'fakeai-quality');
+      final aiService = AIService(
+          apiKey: '', provider: AIProvider.fakeai, model: 'fakeai-quality');
 
       final orchestrator = TranslationOrchestrator(
         aiService: aiService,
@@ -38,7 +42,7 @@ void main() {
 
       final epubBook = await orchestrator.loadEpubBook(epubPath);
       final metadata = orchestrator.extractMetadata(epubBook);
-      
+
       // Save book metadata
       await repository.saveBook(
         bookId: 'db-test-book',
@@ -46,21 +50,21 @@ void main() {
         author: metadata['author'],
         language: 'ja',
       );
-      
+
       final pipeline = EpubPipelineRefactored(book: epubBook);
       final allChapters = await pipeline.extractChapters();
-      
+
       // Save chapters to database
       final chapterIdMap = await orchestrator.saveChaptersToDatabase(
         bookId: 'db-test-book',
         chapters: allChapters,
         bookMetadata: metadata,
       );
-      
+
       // Build batches
       final batches = await pipeline.buildTranslationBatches();
       expect(batches, isNotEmpty);
-      
+
       // Save batches to database
       await orchestrator.saveBatchesToDatabase(
         bookId: 'db-test-book',
@@ -72,10 +76,10 @@ void main() {
 
       // Run translation which should save to batches table
       final result = await orchestrator.translateBatch(
-        epubBook, 
-        firstBatch, 
-        [], 
-        'db-test-book', 
+        epubBook,
+        firstBatch,
+        [],
+        'db-test-book',
         epubPath,
       );
 
@@ -83,28 +87,36 @@ void main() {
 
       // Verify data was persisted to new schema
       final book = await repository.getBook('db-test-book');
-      expect(book, isNotNull, reason: 'Book should be persisted to books table');
-      
+      expect(book, isNotNull,
+          reason: 'Book should be persisted to books table');
+
       final chapters = await repository.getChaptersByBook('db-test-book');
-      expect(chapters.length, greaterThan(0), reason: 'Chapters should be persisted to chapters table');
-      
+      expect(chapters.length, greaterThan(0),
+          reason: 'Chapters should be persisted to chapters table');
+
       final savedBatches = await repository.getBatchesForBook('db-test-book');
-      expect(savedBatches.length, greaterThan(0), reason: 'Batches should be persisted to batches table');
-      
+      expect(savedBatches.length, greaterThan(0),
+          reason: 'Batches should be persisted to batches table');
+
       // Check that at least one batch is translated
-      final translatedBatches = savedBatches.where((b) => b.isTranslated).toList();
-      expect(translatedBatches.length, greaterThan(0), reason: 'At least one batch should be marked as translated');
-      
+      final translatedBatches =
+          savedBatches.where((b) => b.isTranslated).toList();
+      expect(translatedBatches.length, greaterThan(0),
+          reason: 'At least one batch should be marked as translated');
+
       // Verify junctions exist
       if (chapters.isNotEmpty) {
         final firstChapterId = chapters.first.id;
-        final junctions = await repository.getJunctionsForChapter(firstChapterId);
-        expect(junctions.length, greaterThan(0), reason: 'Chapter-batch junctions should be created');
+        final junctions =
+            await repository.getJunctionsForChapter(firstChapterId);
+        expect(junctions.length, greaterThan(0),
+            reason: 'Chapter-batch junctions should be created');
       }
-      
+
       // Verify summaries still work
       final summaries = await repository.getChapterSummaries('db-test-book');
-      expect(summaries.length, greaterThan(0), reason: 'Chapter summaries should be persisted to DB');
+      expect(summaries.length, greaterThan(0),
+          reason: 'Chapter summaries should be persisted to DB');
     }, timeout: Timeout(Duration(minutes: 3)));
   });
 }

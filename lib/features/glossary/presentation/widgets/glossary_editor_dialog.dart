@@ -6,11 +6,11 @@ import '../../data/models/glossary.dart';
 
 class GlossaryEditorDialog extends HookConsumerWidget {
   const GlossaryEditorDialog({super.key});
-  
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final glossaryEntries = ref.watch(userGlossaryEntriesProvider);
-    
+
     return Dialog(
       child: SizedBox(
         width: 800,
@@ -39,7 +39,7 @@ class GlossaryEditorDialog extends HookConsumerWidget {
                       child: Text('No glossary entries yet'),
                     );
                   }
-                  
+
                   return ListView.separated(
                     padding: const EdgeInsets.all(16),
                     itemCount: entries.length,
@@ -75,9 +75,9 @@ class GlossaryEditorDialog extends HookConsumerWidget {
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete),
-                              onPressed: entry.id != null 
-                                ? () => _deleteEntry(ref, entry.id!)
-                                : null,
+                              onPressed: entry.id != null
+                                  ? () => _deleteEntry(ref, entry.id!)
+                                  : null,
                             ),
                           ],
                         ),
@@ -96,11 +96,11 @@ class GlossaryEditorDialog extends HookConsumerWidget {
       ),
     );
   }
-  
+
   void _showAddEntryDialog(BuildContext context, WidgetRef ref) {
     _showEntryFormDialog(context, ref, null);
   }
-  
+
   void _showEditEntryDialog(
     BuildContext context,
     WidgetRef ref,
@@ -108,7 +108,7 @@ class GlossaryEditorDialog extends HookConsumerWidget {
   ) {
     _showEntryFormDialog(context, ref, entry);
   }
-  
+
   void _showEntryFormDialog(
     BuildContext context,
     WidgetRef ref,
@@ -121,9 +121,9 @@ class GlossaryEditorDialog extends HookConsumerWidget {
         onSave: (entry) async {
           if (existingEntry != null && existingEntry.id != null) {
             await ref.read(glossaryManagerProvider.notifier).updateEntry(
-              existingEntry.id!,
-              entry,
-            );
+                  existingEntry.id!,
+                  entry,
+                );
           } else {
             await ref.read(glossaryManagerProvider.notifier).addEntry(entry);
           }
@@ -131,7 +131,7 @@ class GlossaryEditorDialog extends HookConsumerWidget {
       ),
     );
   }
-  
+
   void _deleteEntry(WidgetRef ref, int id) {
     ref.read(glossaryManagerProvider.notifier).deleteEntry(id);
   }
@@ -140,12 +140,12 @@ class GlossaryEditorDialog extends HookConsumerWidget {
 class _GlossaryEntryForm extends HookWidget {
   final dynamic existingEntry;
   final Future<void> Function(GlossaryEntry) onSave;
-  
+
   const _GlossaryEntryForm({
     this.existingEntry,
     required this.onSave,
   });
-  
+
   @override
   Widget build(BuildContext context) {
     final termController = useTextEditingController(
@@ -166,7 +166,7 @@ class _GlossaryEntryForm extends HookWidget {
     final priorityController = useTextEditingController(
       text: existingEntry?.priority?.toString() ?? '0',
     );
-    
+
     return AlertDialog(
       title: Text(existingEntry == null ? 'Add Entry' : 'Edit Entry'),
       content: SingleChildScrollView(
@@ -180,7 +180,8 @@ class _GlossaryEntryForm extends HookWidget {
             const SizedBox(height: 8),
             TextField(
               controller: preferredEnController,
-              decoration: const InputDecoration(labelText: 'Preferred English*'),
+              decoration:
+                  const InputDecoration(labelText: 'Preferred English*'),
             ),
             const SizedBox(height: 8),
             TextField(
@@ -217,13 +218,16 @@ class _GlossaryEntryForm extends HookWidget {
             final entry = GlossaryEntry(
               term: termController.text,
               preferredEnglish: preferredEnController.text,
-              reading: readingController.text.isEmpty ? null : readingController.text,
-              partOfSpeech: posController.text.isEmpty ? null : posController.text,
+              reading: readingController.text.isEmpty
+                  ? null
+                  : readingController.text,
+              partOfSpeech:
+                  posController.text.isEmpty ? null : posController.text,
               notes: notesController.text.isEmpty ? null : notesController.text,
               priority: int.tryParse(priorityController.text) ?? 0,
               updatedAt: DateTime.now(),
             );
-            
+
             await onSave(entry);
             if (context.mounted) {
               Navigator.of(context).pop();

@@ -8,17 +8,17 @@ import 'package:drift/drift.dart' as drift;
 /// Stream provider for all glossary entries
 final glossaryEntriesProvider = StreamProvider<List<GlossaryEntry>>((ref) {
   final dao = ref.watch(glossaryDaoProvider);
-  return dao.watchAllEntries().map((entries) =>
-    entries.map(_fromDataModel).toList()
-  );
+  return dao
+      .watchAllEntries()
+      .map((entries) => entries.map(_fromDataModel).toList());
 });
 
 /// Stream provider for user-created glossary entries (non-system)
 final userGlossaryEntriesProvider = StreamProvider<List<GlossaryEntry>>((ref) {
   final dao = ref.watch(glossaryDaoProvider);
-  return dao.watchUserEntries().map((entries) =>
-    entries.map(_fromDataModel).toList()
-  );
+  return dao
+      .watchUserEntries()
+      .map((entries) => entries.map(_fromDataModel).toList());
 });
 
 /// Provider for the glossary repository
@@ -28,7 +28,8 @@ final glossaryRepositoryProvider = Provider<GlossaryRepository>((ref) {
 });
 
 /// State notifier for managing glossary operations
-final glossaryManagerProvider = StateNotifierProvider<GlossaryManager, AsyncValue<void>>((ref) {
+final glossaryManagerProvider =
+    StateNotifierProvider<GlossaryManager, AsyncValue<void>>((ref) {
   return GlossaryManager(ref: ref);
 });
 
@@ -40,10 +41,10 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
   /// Add a new glossary entry
   Future<void> addEntry(GlossaryEntry entry) async {
     state = const AsyncValue.loading();
-    
+
     try {
       final dao = ref.read(glossaryDaoProvider);
-      
+
       await dao.upsertEntry(
         GlossaryEntriesCompanion.insert(
           term: entry.term,
@@ -58,7 +59,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
           updatedAt: entry.updatedAt,
         ),
       );
-      
+
       state = const AsyncValue.data(null);
     } catch (e, stack) {
       state = AsyncValue.error(e, stack);
@@ -68,10 +69,10 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
   /// Update an existing glossary entry
   Future<void> updateEntry(int id, GlossaryEntry entry) async {
     state = const AsyncValue.loading();
-    
+
     try {
       final dao = ref.read(glossaryDaoProvider);
-      
+
       await dao.upsertEntry(
         GlossaryEntriesCompanion.insert(
           id: drift.Value(id),
@@ -87,7 +88,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
           updatedAt: entry.updatedAt,
         ),
       );
-      
+
       state = const AsyncValue.data(null);
     } catch (e, stack) {
       state = AsyncValue.error(e, stack);
@@ -97,7 +98,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
   /// Delete a glossary entry
   Future<void> deleteEntry(int id) async {
     state = const AsyncValue.loading();
-    
+
     try {
       final dao = ref.read(glossaryDaoProvider);
       await dao.deleteEntry(id);
@@ -110,7 +111,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
   /// Import glossary from YAML file
   Future<void> importFromYaml(String yamlPath) async {
     state = const AsyncValue.loading();
-    
+
     try {
       final repository = ref.read(glossaryRepositoryProvider);
       await repository.importFromYaml(yamlPath);
@@ -123,7 +124,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
   /// Export glossary to YAML file
   Future<void> exportToYaml(String yamlPath) async {
     state = const AsyncValue.loading();
-    
+
     try {
       final repository = ref.read(glossaryRepositoryProvider);
       await repository.exportToYaml(yamlPath);
@@ -136,7 +137,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
   /// Clear all user entries (keep system entries)
   Future<void> clearUserEntries() async {
     state = const AsyncValue.loading();
-    
+
     try {
       final dao = ref.read(glossaryDaoProvider);
       await dao.deleteAllUserEntries();

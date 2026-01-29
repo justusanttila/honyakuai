@@ -4,7 +4,15 @@ import 'package:dio/dio.dart';
 import 'package:honyakuai/services/http_client_service.dart';
 import 'fake_ai_generator.dart';
 
-enum AIProvider { openai, anthropic, venice, openrouter, grok, kobolcpp, fakeai }
+enum AIProvider {
+  openai,
+  anthropic,
+  venice,
+  openrouter,
+  grok,
+  kobolcpp,
+  fakeai
+}
 
 class AIService {
   final String apiKey;
@@ -49,7 +57,8 @@ class AIService {
       case AIProvider.openrouter:
       case AIProvider.grok:
       case AIProvider.kobolcpp:
-        return _generateOpenAICompatibleStream(messages, maxTokens, temperature);
+        return _generateOpenAICompatibleStream(
+            messages, maxTokens, temperature);
       case AIProvider.fakeai:
         return _generateFakeAIStream(messages, maxTokens, temperature);
       case AIProvider.anthropic:
@@ -57,7 +66,8 @@ class AIService {
     }
   }
 
-  static Future<List<String>> fetchModels(AIProvider provider, String apiKey) async {
+  static Future<List<String>> fetchModels(
+      AIProvider provider, String apiKey) async {
     switch (provider) {
       case AIProvider.openai:
         return _fetchModelsFromEndpoint(
@@ -82,7 +92,11 @@ class AIService {
         return _fetchModelsFromEndpoint(
           'https://api.x.ai/v1/models',
           apiKey,
-          defaultModels: ['grok-4', 'grok-4-1-fast-reasoning', 'grok-4-1-fast-non-reasoning'],
+          defaultModels: [
+            'grok-4',
+            'grok-4-1-fast-reasoning',
+            'grok-4-1-fast-non-reasoning'
+          ],
         );
       case AIProvider.kobolcpp:
         return _fetchModelsFromLocalEndpoint(
@@ -169,28 +183,34 @@ class AIService {
 
     final data = response.data;
 
-      // Check for error in response body (some APIs return 200 with error)
-      if (data['error'] != null) {
-        throw Exception('${provider.name} API error in response: ${data['error']}');
-      }
+    // Check for error in response body (some APIs return 200 with error)
+    if (data['error'] != null) {
+      throw Exception(
+          '${provider.name} API error in response: ${data['error']}');
+    }
 
-      if (data['choices'] == null) {
-        throw Exception('${provider.name} API returned null choices. Full response: ${response.data}');
-      }
-      if (data['choices'].isEmpty) {
-        throw Exception('${provider.name} API returned empty choices array. Full response: ${response.data}');
-      }
-      if (data['choices'][0] == null) {
-        throw Exception('${provider.name} API returned null first choice. Full response: ${response.data}');
-      }
-      if (data['choices'][0]['message'] == null) {
-        throw Exception('${provider.name} API returned null message. Full response: ${response.data}');
-      }
-      if (data['choices'][0]['message']['content'] == null) {
-        throw Exception('${provider.name} API returned null content. Full response: ${response.data}');
-      }
+    if (data['choices'] == null) {
+      throw Exception(
+          '${provider.name} API returned null choices. Full response: ${response.data}');
+    }
+    if (data['choices'].isEmpty) {
+      throw Exception(
+          '${provider.name} API returned empty choices array. Full response: ${response.data}');
+    }
+    if (data['choices'][0] == null) {
+      throw Exception(
+          '${provider.name} API returned null first choice. Full response: ${response.data}');
+    }
+    if (data['choices'][0]['message'] == null) {
+      throw Exception(
+          '${provider.name} API returned null message. Full response: ${response.data}');
+    }
+    if (data['choices'][0]['message']['content'] == null) {
+      throw Exception(
+          '${provider.name} API returned null content. Full response: ${response.data}');
+    }
 
-      return data['choices'][0]['message']['content'];
+    return data['choices'][0]['message']['content'];
   }
 
   Stream<String> _generateOpenAICompatibleStream(
@@ -300,7 +320,8 @@ class AIService {
     double temperature,
   ) async* {
     final endpoint = _getEndpoint();
-    final body = _prepareAnthropicBody(messages, maxTokens, temperature, stream: true);
+    final body =
+        _prepareAnthropicBody(messages, maxTokens, temperature, stream: true);
 
     final response = await _httpClient.post<ResponseBody>(
       endpoint,
@@ -364,7 +385,8 @@ class AIService {
     // Split response into chunks
     final random = Random();
     final chunks = <String>[];
-    for (int i = 0; i < fullResponse.length; i += 10 + random.nextInt(31)) { // 10-40 chars per chunk
+    for (int i = 0; i < fullResponse.length; i += 10 + random.nextInt(31)) {
+      // 10-40 chars per chunk
       final chunkSize = 10 + random.nextInt(31);
       final end = (i + chunkSize).clamp(0, fullResponse.length);
       chunks.add(fullResponse.substring(i, end));

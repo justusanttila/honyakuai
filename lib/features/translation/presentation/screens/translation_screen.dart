@@ -298,10 +298,16 @@ class TranslationScreen extends HookConsumerWidget {
                   context: context,
                   builder: (c) => AlertDialog(
                     title: const Text('Confirm Reset'),
-                    content: const Text('This will delete all application data and cannot be undone. Continue?'),
+                    content: const Text(
+                        'This will delete all application data and cannot be undone. Continue?'),
                     actions: [
-                      TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Cancel')),
-                      TextButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('Delete', style: TextStyle(color: Colors.red))),
+                      TextButton(
+                          onPressed: () => Navigator.of(c).pop(false),
+                          child: const Text('Cancel')),
+                      TextButton(
+                          onPressed: () => Navigator.of(c).pop(true),
+                          child: const Text('Delete',
+                              style: TextStyle(color: Colors.red))),
                     ],
                   ),
                 );
@@ -321,11 +327,13 @@ class TranslationScreen extends HookConsumerWidget {
 
                   if (context.mounted) {
                     Navigator.of(context).pop(); // close settings dialog
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Database reset completed')));
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Database reset completed')));
                   }
                 } catch (e) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to reset database: $e')));
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text('Failed to reset database: $e')));
                   }
                 }
               },

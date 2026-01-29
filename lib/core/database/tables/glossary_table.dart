@@ -3,13 +3,13 @@ import 'package:drift/drift.dart';
 /// Converter for storing a list of strings as comma-separated values
 class StringListConverter extends TypeConverter<List<String>, String> {
   const StringListConverter();
-  
+
   @override
   List<String> fromSql(String fromDb) {
     if (fromDb.isEmpty) return [];
     return fromDb.split('|||');
   }
-  
+
   @override
   String toSql(List<String> value) {
     return value.join('|||');

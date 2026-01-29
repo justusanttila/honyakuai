@@ -49,9 +49,11 @@ class TranslationRepository {
   }) async {
     // If a chapter with this bookId and chapterIndex already exists,
     // return its id to avoid UNIQUE constraint failures.
-    final existing = await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
+    final existing =
+        await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
     if (existing != null) {
-      AppLogger().d('Chapter $chapterIndex for book $bookId already exists with ID ${existing.id}');
+      AppLogger().d(
+          'Chapter $chapterIndex for book $bookId already exists with ID ${existing.id}');
       return existing.id;
     }
 
@@ -68,7 +70,7 @@ class TranslationRepository {
     );
 
     final chapterId = await db.chaptersDao.insertChapter(chapter);
-    AppLogger().d('Saved chapter $chapterIndex: "${title}" with ID $chapterId');
+    AppLogger().d('Saved chapter $chapterIndex: "$title" with ID $chapterId');
     return chapterId;
   }
 
@@ -93,7 +95,8 @@ class TranslationRepository {
     );
 
     final batchId = await db.batchesDao.insertBatch(batch);
-    AppLogger().d('Saved batch $batchIndex (type: $batchType) with ID $batchId');
+    AppLogger()
+        .d('Saved batch $batchIndex (type: $batchType) with ID $batchId');
     return batchId;
   }
 
@@ -130,7 +133,8 @@ class TranslationRepository {
   }
 
   /// Get specific batch by book ID and batch index
-  Future<TranslationBatch?> getBatchByBookAndIndex(String bookId, int batchIndex) async {
+  Future<TranslationBatch?> getBatchByBookAndIndex(
+      String bookId, int batchIndex) async {
     return await db.batchesDao.getBatchByBookAndIndex(bookId, batchIndex);
   }
 
@@ -150,22 +154,24 @@ class TranslationRepository {
   }
 
   /// Get junction entries for a batch
-  Future<List<ChapterBatchJunctionData>> getJunctionsForBatch(int batchId) async {
+  Future<List<ChapterBatchJunctionData>> getJunctionsForBatch(
+      int batchId) async {
     return await db.chapterBatchJunctionDao.getJunctionsForBatch(batchId);
   }
 
   /// Get junction entries for a chapter
-  Future<List<ChapterBatchJunctionData>> getJunctionsForChapter(int chapterId) async {
+  Future<List<ChapterBatchJunctionData>> getJunctionsForChapter(
+      int chapterId) async {
     return await db.chapterBatchJunctionDao.getJunctionsForChapter(chapterId);
   }
 
   /// Get translation progress based on translated batches
   Future<Map<String, dynamic>> getTranslationProgress(String bookId) async {
     final totalBatches = await db.batchesDao.getTotalBatchCount(bookId);
-    final translatedBatches = await db.batchesDao.getTranslatedBatchCount(bookId);
-    final percentage = totalBatches > 0
-        ? (translatedBatches / totalBatches * 100).toInt()
-        : 0;
+    final translatedBatches =
+        await db.batchesDao.getTranslatedBatchCount(bookId);
+    final percentage =
+        totalBatches > 0 ? (translatedBatches / totalBatches * 100).toInt() : 0;
 
     return {
       'total_batches': totalBatches,
@@ -192,12 +198,14 @@ class TranslationRepository {
   }
 
   /// Get chapter by book and index
-  Future<Chapter?> getChapterByBookAndIndex(String bookId, int chapterIndex) async {
+  Future<Chapter?> getChapterByBookAndIndex(
+      String bookId, int chapterIndex) async {
     return await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
   }
 
   /// Update chapter translated title
-  Future<void> updateChapterTranslatedTitle(int chapterId, String translatedTitle) async {
+  Future<void> updateChapterTranslatedTitle(
+      int chapterId, String translatedTitle) async {
     await db.chaptersDao.updateTranslatedTitle(chapterId, translatedTitle);
     AppLogger().d('Updated translated title for chapter $chapterId');
   }
@@ -215,13 +223,32 @@ class TranslationRepository {
   /// Delete book (cascade delete chapters, batches, junctions)
   Future<void> deleteBook(String bookId) async {
     try {
-      await db.booksDao.deleteBook(bookId);
-      // Also delete from old metadata table if it still exists
+      // Delete in order to avoid foreign key constraint violations
+      // 1. Delete chapter-batch junctions first
+      await db.chapterBatchJunctionDao.deleteJunctionsByBook(bookId);
+
+      // 2. Delete translated chapters
+      await db.chapterDao.deleteTranslatedChaptersForBook(bookId);
+
+      // 3. Delete chapter summaries
+      await db.chapterDao.deleteSummariesForBook(bookId);
+
+      // 4. Delete chapters
+      await db.chaptersDao.deleteChaptersByBook(bookId);
+
+      // 5. Delete batches
+      await db.batchesDao.deleteBatchesByBook(bookId);
+
+      // 6. Delete book metadata
       try {
         await db.metadataDao.deleteBook(bookId);
       } catch (e) {
         // Ignore if old table doesn't exist
       }
+
+      // 7. Finally delete the book itself
+      await db.booksDao.deleteBook(bookId);
+
       AppLogger().d('Deleted book $bookId and all related data');
     } catch (e) {
       AppLogger().e('Error deleting book $bookId: $e');
@@ -232,7 +259,8 @@ class TranslationRepository {
   // ========== Legacy Methods (kept for compatibility during transition) ==========
 
   /// Save a translated chapter to the database (DEPRECATED - use new schema methods)
-  @Deprecated('Use saveBook, saveChapter, saveBatch, and linkChapterToBatch instead')
+  @Deprecated(
+      'Use saveBook, saveChapter, saveBatch, and linkChapterToBatch instead')
   Future<void> saveTranslatedChapter({
     required String bookId,
     required int chapterIndex,
@@ -255,11 +283,13 @@ class TranslationRepository {
 
     // Use upsert by (bookId, chapterIndex) to avoid UNIQUE constraint errors
     await db.chapterDao.upsertTranslatedChapterByBookAndIndex(chapter);
-    AppLogger().d('Saved translated chapter $chapterIndex: "$chapterTitle" to database');
+    AppLogger().d(
+        'Saved translated chapter $chapterIndex: "$chapterTitle" to database');
   }
 
   /// Save an original chapter to the database (on load, before translation) (DEPRECATED)
-  @Deprecated('Use saveBook, saveChapter, saveBatch, and linkChapterToBatch instead')
+  @Deprecated(
+      'Use saveBook, saveChapter, saveBatch, and linkChapterToBatch instead')
   Future<void> saveOriginalChapter({
     required String bookId,
     required int chapterIndex,
@@ -290,7 +320,8 @@ class TranslationRepository {
 
     // Use upsert by (bookId, chapterIndex) to avoid UNIQUE constraint errors
     await db.chapterDao.upsertTranslatedChapterByBookAndIndex(chapter);
-    AppLogger().d('Saved original chapter $chapterIndex: "$chapterTitle" to database');
+    AppLogger()
+        .d('Saved original chapter $chapterIndex: "$chapterTitle" to database');
   }
 
   /// Get a translated chapter by book ID and chapter index (DEPRECATED)
@@ -367,7 +398,8 @@ class TranslationRepository {
 
     // Use upsert by (bookId, chapterIndex) to avoid UNIQUE constraint errors
     await db.chapterDao.upsertChapterSummaryByBookAndIndex(chapterSummary);
-    AppLogger().d('Saved chapter summary for chapter $chapterIndex: "$chapterTitle"');
+    AppLogger()
+        .d('Saved chapter summary for chapter $chapterIndex: "$chapterTitle"');
   }
 
   /// Get all chapter summaries for a book
@@ -411,7 +443,8 @@ class TranslationRepository {
     );
 
     await db.metadataDao.upsertBookMetadata(book);
-    AppLogger().d('Saved book metadata: "$title" by $author ($totalChapters chapters)');
+    AppLogger().d(
+        'Saved book metadata: "$title" by $author ($totalChapters chapters)');
   }
 
   /// Get book metadata by ID (old schema)
@@ -421,9 +454,11 @@ class TranslationRepository {
 
   /// Mark chapters as exported (DEPRECATED)
   @Deprecated('Use markBatchesAsExported instead')
-  Future<void> markChaptersAsExported(String bookId, List<int> chapterIndices) async {
+  Future<void> markChaptersAsExported(
+      String bookId, List<int> chapterIndices) async {
     await db.chapterDao.markChaptersAsExported(bookId, chapterIndices);
-    AppLogger().d('Marked ${chapterIndices.length} chapters as exported for book $bookId');
+    AppLogger().d(
+        'Marked ${chapterIndices.length} chapters as exported for book $bookId');
   }
 
   /// Get list of all books with translation progress
@@ -463,7 +498,8 @@ class TranslationRepository {
           'total_chapters': totalChapters,
           'completed_chapters': completedChapters,
           'percentage': percentage,
-          'is_complete': totalChapters > 0 && completedChapters == totalChapters,
+          'is_complete':
+              totalChapters > 0 && completedChapters == totalChapters,
         },
       });
     }
@@ -488,7 +524,8 @@ class TranslationRepository {
     if (batches.isNotEmpty) {
       return batches.fold<int>(
         0,
-        (sum, batch) => sum + (batch.isTranslated ? batch.translatedText.length : 0),
+        (sum, batch) =>
+            sum + (batch.isTranslated ? batch.translatedText.length : 0),
       );
     }
 
@@ -527,7 +564,8 @@ class TranslationRepository {
     final translatedChapters = <Chapter>[];
 
     for (final chapter in allChapters) {
-      final isFullyTranslated = await db.chapterBatchJunctionDao.isChapterFullyTranslated(chapter.id);
+      final isFullyTranslated =
+          await db.chapterBatchJunctionDao.isChapterFullyTranslated(chapter.id);
       if (isFullyTranslated) {
         translatedChapters.add(chapter);
       }

@@ -7,10 +7,10 @@ import 'features/translation/presentation/screens/translation_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   // Initialize SharedPreferences
   final prefs = await SharedPreferences.getInstance();
-  
+
   runApp(
     ProviderScope(
       overrides: [
@@ -33,7 +33,7 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
   void initState() {
     super.initState();
   }
-  
+
   @override
   Widget build(BuildContext context) {
     // Initialize settings
@@ -43,13 +43,13 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     ref.watch(sourceLanguageInitializerProvider);
     ref.watch(targetLanguageInitializerProvider);
     ref.watch(filePathInitializerProvider);
-    
+
     // Auto-fetch and validate models on startup
     ref.watch(modelsAutoFetchProvider);
-    
+
     // Initialize settings auto-save
     ref.watch(settingsAutoSaveProvider);
-    
+
     return MaterialApp(
       title: 'AI Novel Translator',
       theme: ThemeData(

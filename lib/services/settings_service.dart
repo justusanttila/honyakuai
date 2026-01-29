@@ -32,7 +32,8 @@ class SettingsService {
     if (encrypted == null || encrypted.isEmpty) return null;
     try {
       final encrypter = encrypt.Encrypter(encrypt.AES(_key));
-      final decrypted = encrypter.decrypt64(encrypted, iv: encrypt.IV.fromLength(16));
+      final decrypted =
+          encrypter.decrypt64(encrypted, iv: encrypt.IV.fromLength(16));
       return decrypted;
     } catch (_) {
       return null;
@@ -42,11 +43,13 @@ class SettingsService {
   Future<void> clearApiKey() => _prefs.remove(_apiKeyKey);
 
   // Provider preference
-  Future<void> setProvider(String provider) => _prefs.setString(_providerKey, provider);
+  Future<void> setProvider(String provider) =>
+      _prefs.setString(_providerKey, provider);
   String? getProvider() => _prefs.getString(_providerKey);
 
   // Model preference
-  Future<void> setSelectedModel(String model) => _prefs.setString(_modelKey, model);
+  Future<void> setSelectedModel(String model) =>
+      _prefs.setString(_modelKey, model);
   String? getSelectedModel() => _prefs.getString(_modelKey);
 
   // Clear all settings

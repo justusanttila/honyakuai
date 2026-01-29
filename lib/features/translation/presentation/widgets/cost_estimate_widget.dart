@@ -15,10 +15,12 @@ class CostEstimateWidget extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedModel = ref.watch(selectedModelProvider);
-    
+
     // Calculate cost synchronously from the selected batches
-    final selectedChapters = selectedBatches.expand((batch) => batch.chapters).toList();
-    final totalChars = selectedChapters.fold<int>(0, (sum, chapter) => sum + chapter.htmlContent.length);
+    final selectedChapters =
+        selectedBatches.expand((batch) => batch.chapters).toList();
+    final totalChars = selectedChapters.fold<int>(
+        0, (sum, chapter) => sum + chapter.htmlContent.length);
     final chapterCount = selectedChapters.length;
     final (cost, tokens) = CostEstimator.estimateCost(
       model: selectedModel,
@@ -51,7 +53,6 @@ class CostEstimateWidget extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 16),
-
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
@@ -75,20 +76,23 @@ class CostEstimateWidget extends ConsumerWidget {
                 ),
               ],
             ),
-
             Text(
               'Model: $selectedModel',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSecondaryContainer.withAlpha((0.7 * 255).round()),
-              ),
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onSecondaryContainer
+                        .withAlpha((0.7 * 255).round()),
+                  ),
             ),
           ],
         ),
       ),
     );
   }
-  
-  Widget _buildStat(BuildContext context, String label, String value, IconData icon) {
+
+  Widget _buildStat(
+      BuildContext context, String label, String value, IconData icon) {
     return Column(
       children: [
         Icon(
@@ -105,16 +109,19 @@ class CostEstimateWidget extends ConsumerWidget {
             color: Theme.of(context).colorScheme.onSecondaryContainer,
           ),
         ),
-            Text(
+        Text(
           label,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSecondaryContainer.withAlpha((0.7 * 255).round()),
-          ),
+                color: Theme.of(context)
+                    .colorScheme
+                    .onSecondaryContainer
+                    .withAlpha((0.7 * 255).round()),
+              ),
         ),
       ],
     );
   }
-  
+
   String _formatNumber(int number) {
     if (number >= 1000000) {
       return '${(number / 1000000).toStringAsFixed(1)}M';

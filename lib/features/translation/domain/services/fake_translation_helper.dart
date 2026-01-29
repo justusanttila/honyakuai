@@ -42,7 +42,7 @@ class FakeTranslationHelper {
       'Resolution',
       'Epilogue',
     ];
-    
+
     final index = (chapterNumber - 1) % titles.length;
     return 'Chapter $chapterNumber: ${titles[index]}';
   }
@@ -61,24 +61,33 @@ class FakeTranslationHelper {
 
   /// Generate a random fake title
   static String _generateFakeTitle() {
-    final adjectives = ['Mysterious', 'Dangerous', 'Hidden', 'Ancient', 'Forbidden'];
+    final adjectives = [
+      'Mysterious',
+      'Dangerous',
+      'Hidden',
+      'Ancient',
+      'Forbidden'
+    ];
     final nouns = ['Secret', 'Path', 'Journey', 'Discovery', 'Truth'];
     final random = Random();
-    
+
     return '${adjectives[random.nextInt(adjectives.length)]} '
-           '${nouns[random.nextInt(nouns.length)]}';
+        '${nouns[random.nextInt(nouns.length)]}';
   }
 
   /// Generate fake translated HTML content
   static String generateFakeHtmlTranslation(String htmlContent) {
     // Replace Japanese-looking characters with English equivalents
     var translated = htmlContent;
-    
+
     // Simple pattern replacement for demonstration
-    translated = translated.replaceAll(RegExp(r'[\u3040-\u309F]'), 'a'); // Hiragana
-    translated = translated.replaceAll(RegExp(r'[\u30A0-\u30FF]'), 'ka'); // Katakana
-    translated = translated.replaceAll(RegExp(r'[\u4E00-\u9FFF]'), 'X'); // Kanji
-    
+    translated =
+        translated.replaceAll(RegExp(r'[\u3040-\u309F]'), 'a'); // Hiragana
+    translated =
+        translated.replaceAll(RegExp(r'[\u30A0-\u30FF]'), 'ka'); // Katakana
+    translated =
+        translated.replaceAll(RegExp(r'[\u4E00-\u9FFF]'), 'X'); // Kanji
+
     return '[FAKE TRANSLATION]\n$translated\n[/FAKE TRANSLATION]';
   }
 

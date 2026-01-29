@@ -1,5 +1,5 @@
 class GlossaryEntry {
-  final int? id;  // Database ID (null for new entries)
+  final int? id; // Database ID (null for new entries)
   final String term;
   final String? reading;
   final String? partOfSpeech;
@@ -51,18 +51,21 @@ class GlossaryEntry {
     }
 
     return GlossaryEntry(
-      term: term ?? '',  // Empty string for English-only entries
+      term: term ?? '', // Empty string for English-only entries
       reading: map['reading'] as String?,
       partOfSpeech: map['pos'] as String?,
       preferredEnglish: preferredEnglish,
       notes: map['notes'] as String?,
-      priority: map['priority'] is int ? map['priority'] as int : int.tryParse('${map['priority']}') ?? 0,
-      aliases: (map['aliases'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      priority: map['priority'] is int
+          ? map['priority'] as int
+          : int.tryParse('${map['priority']}') ?? 0,
+      aliases: (map['aliases'] as List?)?.map((e) => e.toString()).toList() ??
+          const [],
       lastSeenChapter: map['last_seen_chapter'] as String?,
       isSystem: map['is_system'] as bool? ?? false,
-      updatedAt: map['updated_at'] != null 
-        ? DateTime.parse(map['updated_at'] as String)
-        : DateTime.now(),
+      updatedAt: map['updated_at'] != null
+          ? DateTime.parse(map['updated_at'] as String)
+          : DateTime.now(),
     );
   }
 }

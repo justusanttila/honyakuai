@@ -41,14 +41,16 @@ class TranslationProgressTracker {
   }
 
   /// Get session metrics from database
-  Future<SessionMetrics> getSessionMetrics(dynamic translationRepository) async {
+  Future<SessionMetrics> getSessionMetrics(
+      dynamic translationRepository) async {
     if (_currentSession == null) {
       return SessionMetrics.empty();
     }
 
     try {
       // Get all chapters for the book and count fully translated ones
-      final chapters = await translationRepository.getChaptersByBook(_currentSession!.sessionId);
+      final chapters = await translationRepository
+          .getChaptersByBook(_currentSession!.sessionId);
       int completedChapters = 0;
       for (final chapter in chapters) {
         if (await translationRepository.isChapterFullyTranslated(chapter.id)) {

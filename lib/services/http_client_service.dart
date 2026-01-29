@@ -39,12 +39,12 @@ class HttpClientService {
     ProgressCallback? onReceiveProgress,
   }) async {
     return _withRetry(() => _dio.get<T>(
-      path,
-      queryParameters: queryParameters,
-      options: options,
-      cancelToken: cancelToken,
-      onReceiveProgress: onReceiveProgress,
-    ));
+          path,
+          queryParameters: queryParameters,
+          options: options,
+          cancelToken: cancelToken,
+          onReceiveProgress: onReceiveProgress,
+        ));
   }
 
   /// POST request with retry logic
@@ -58,14 +58,14 @@ class HttpClientService {
     ProgressCallback? onReceiveProgress,
   }) async {
     return _withRetry(() => _dio.post<T>(
-      path,
-      data: data,
-      queryParameters: queryParameters,
-      options: options,
-      cancelToken: cancelToken,
-      onSendProgress: onSendProgress,
-      onReceiveProgress: onReceiveProgress,
-    ));
+          path,
+          data: data,
+          queryParameters: queryParameters,
+          options: options,
+          cancelToken: cancelToken,
+          onSendProgress: onSendProgress,
+          onReceiveProgress: onReceiveProgress,
+        ));
   }
 
   /// PUT request with retry logic
@@ -79,14 +79,14 @@ class HttpClientService {
     ProgressCallback? onReceiveProgress,
   }) async {
     return _withRetry(() => _dio.put<T>(
-      path,
-      data: data,
-      queryParameters: queryParameters,
-      options: options,
-      cancelToken: cancelToken,
-      onSendProgress: onSendProgress,
-      onReceiveProgress: onReceiveProgress,
-    ));
+          path,
+          data: data,
+          queryParameters: queryParameters,
+          options: options,
+          cancelToken: cancelToken,
+          onSendProgress: onSendProgress,
+          onReceiveProgress: onReceiveProgress,
+        ));
   }
 
   /// DELETE request with retry logic
@@ -98,12 +98,12 @@ class HttpClientService {
     CancelToken? cancelToken,
   }) async {
     return _withRetry(() => _dio.delete<T>(
-      path,
-      data: data,
-      queryParameters: queryParameters,
-      options: options,
-      cancelToken: cancelToken,
-    ));
+          path,
+          data: data,
+          queryParameters: queryParameters,
+          options: options,
+          cancelToken: cancelToken,
+        ));
   }
 
   /// Stream request (for SSE/streaming responses)
@@ -118,11 +118,11 @@ class HttpClientService {
     );
 
     return _withRetry(() => _dio.get<ResponseBody>(
-      path,
-      queryParameters: queryParameters,
-      options: streamOptions,
-      cancelToken: cancelToken,
-    ));
+          path,
+          queryParameters: queryParameters,
+          options: streamOptions,
+          cancelToken: cancelToken,
+        ));
   }
 
   /// Execute request with retry logic
@@ -199,7 +199,8 @@ class _LoggingInterceptor extends Interceptor {
 
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
-    _logger.d('✅ HTTP Response: ${response.statusCode} ${response.requestOptions.uri}');
+    _logger.d(
+        '✅ HTTP Response: ${response.statusCode} ${response.requestOptions.uri}');
     if (response.data != null && response.data is! ResponseBody) {
       _logger.d('📥 Response Data: ${response.data}');
     }
@@ -210,7 +211,8 @@ class _LoggingInterceptor extends Interceptor {
   void onError(DioException err, ErrorInterceptorHandler handler) {
     _logger.e('❌ HTTP Error: ${err.type} - ${err.message}');
     if (err.response != null) {
-      _logger.e('📊 Error Response: ${err.response?.statusCode} ${err.response?.data}');
+      _logger.e(
+          '📊 Error Response: ${err.response?.statusCode} ${err.response?.data}');
     }
     handler.next(err);
   }

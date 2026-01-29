@@ -121,28 +121,28 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Create EPUB pipeline and get batches
       final pipeline = EpubPipelineRefactored(book: epubBook);
       final allChapters = await pipeline.extractChapters();
-      
+
       // Save all chapters to database on initial load and get chapter ID mapping
       final chapterIdMap = await orchestrator.saveChaptersToDatabase(
         bookId: bookId,
         chapters: allChapters,
         bookMetadata: metadata,
       );
-      
+
       final allBatches = await pipeline.batchBuilder
           .buildTranslationBatches(allPages: allChapters);
-      
+
       // Save batches to database with chapter mappings
       await orchestrator.saveBatchesToDatabase(
         bookId: bookId,
         batches: allBatches,
         chapterIdMap: chapterIdMap,
       );
-      
+
       // Group selected chapter indices into filtered batches
       final selectedBatches = <TranslationBatch>[];
       final chapterIndicesSet = selectedChapterIndices.toSet();
-      
+
       for (final batch in allBatches) {
         final filteredBatch = batch.filterByChapterIndices(chapterIndicesSet);
         if (filteredBatch.chapters.isNotEmpty) {
@@ -352,20 +352,21 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   Future<void> resetChapterTranslation(String bookId, int chapterIndex) async {
     try {
       final repository = ref.read(translationRepositoryProvider);
-      
+
       // Delete the translated chapter
+      // ignore: deprecated_member_use_from_same_package
       await repository.deleteTranslatedChapter(bookId, chapterIndex);
-      
+
       // Delete the chapter summary
       await repository.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
-      
+
       AppLogger().i('Reset translation for chapter $chapterIndex');
     } catch (e) {
       AppLogger().e('Failed to reset chapter translation', error: e);
       throw Exception('Failed to reset chapter: $e');
     }
   }
-  
+
   /// Reset translations for multiple chapters
   Future<void> resetChaptersTranslation(
       String bookId, List<int> chapterIndices) async {
@@ -373,8 +374,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       final repository = ref.read(translationRepositoryProvider);
 
       // Delete the translated chapters
+      // ignore: deprecated_member_use_from_same_package
       await repository.deleteTranslatedChapters(bookId, chapterIndices);
-      
+
       // Delete the chapter summaries
       await repository.deleteChapterSummariesByIndices(bookId, chapterIndices);
 
@@ -391,6 +393,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       final repository = ref.read(translationRepositoryProvider);
 
       // Delete all chapters and summaries
+      // ignore: deprecated_member_use_from_same_package
       await repository.deleteAllChaptersForBook(bookId);
       await repository.deleteSummariesForBook(bookId);
 

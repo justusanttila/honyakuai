@@ -6,7 +6,7 @@ part 'books_dao.g.dart';
 
 @DriftAccessor(tables: [Books])
 class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
-  BooksDao(AppDatabase db) : super(db);
+  BooksDao(super.db);
 
   /// Insert or update book
   Future<void> upsertBook(BooksCompanion book) async {

@@ -14,12 +14,14 @@ class EpubParser {
     try {
       final pkg = book.Schema?.Package;
       final manifestItems = pkg?.Manifest?.Items ?? [];
-      
+
       // Find the nav item
       final navItems = manifestItems.where(
-        (item) => item.MediaType == 'application/xhtml+xml' && item.Properties == 'nav',
+        (item) =>
+            item.MediaType == 'application/xhtml+xml' &&
+            item.Properties == 'nav',
       );
-      
+
       if (navItems.isEmpty) return tocTitles;
       final navItem = navItems.first;
 
@@ -28,13 +30,14 @@ class EpubParser {
 
       final navContent = navFile.Content ?? '';
       final navDir = p.dirname(navItem.Href!);
-      
+
       // Parse <a> tags in nav
-      final aRegex = RegExp(r'<a[^>]+href="([^"]+)"[^>]*>([^<]+)</a>', caseSensitive: false);
+      final aRegex = RegExp(r'<a[^>]+href="([^"]+)"[^>]*>([^<]+)</a>',
+          caseSensitive: false);
       for (final match in aRegex.allMatches(navContent)) {
         final href = match.group(1)?.split('#').first;
         final title = stripHtmlTags(match.group(2) ?? '').trim();
-        
+
         if (href != null && title.isNotEmpty) {
           final resolvedHref = p.normalize(p.join(navDir, href));
           tocTitles[href] = title;
@@ -111,10 +114,10 @@ class EpubParser {
       });
 
       // Extract title from TOC
-      String? title = tocTitles[href] ?? 
-                     tocTitles[p.normalize(href)] ?? 
-                     tocTitles[file.FileName];
-      
+      String? title = tocTitles[href] ??
+          tocTitles[p.normalize(href)] ??
+          tocTitles[file.FileName];
+
       if (title == null || title.isEmpty) {
         title = '';
       }
@@ -156,7 +159,7 @@ class EpubParser {
 
       final rawHtml = file.Content ?? '';
       final visibleLength = calculateVisibleTextLength(rawHtml);
-      
+
       if (visibleLength < 50) continue;
 
       final split = splitHtml(rawHtml);
@@ -213,7 +216,8 @@ class EpubParser {
       final htmlFiles = book.Content?.Html ?? {};
 
       for (final spineItem in spineItems) {
-        final href = spineItem.IdRef != null ? idToHref[spineItem.IdRef!] : null;
+        final href =
+            spineItem.IdRef != null ? idToHref[spineItem.IdRef!] : null;
         if (href == null || !htmlFiles.containsKey(href)) continue;
 
         final file = htmlFiles[href];
@@ -224,19 +228,19 @@ class EpubParser {
 
         // Identify front matter by epub:type attributes or content patterns
         final isFrontMatter = contentLower.contains('epub:type="toc"') ||
-                             contentLower.contains('epub:type="copyright-page"') ||
-                             contentLower.contains('epub:type="dedication"') ||
-                             contentLower.contains('epub:type="acknowledgments"') ||
-                             contentLower.contains('epub:type="foreword"') ||
-                             contentLower.contains('epub:type="preface"') ||
-                             contentLower.contains('epub:type="introduction"') ||
-                             contentLower.contains('epub:type="prologue"') ||
-                             contentLower.contains('epub:type="titlepage"') ||
-                             contentLower.contains('epub:type="cover"') ||
-                             // More restrictive fallback: only very short content that looks like TOC
-                             (contentLower.contains('table of contents') && 
-                              contentLower.contains('<h1') && 
-                              rawHtml.length < 5000);
+            contentLower.contains('epub:type="copyright-page"') ||
+            contentLower.contains('epub:type="dedication"') ||
+            contentLower.contains('epub:type="acknowledgments"') ||
+            contentLower.contains('epub:type="foreword"') ||
+            contentLower.contains('epub:type="preface"') ||
+            contentLower.contains('epub:type="introduction"') ||
+            contentLower.contains('epub:type="prologue"') ||
+            contentLower.contains('epub:type="titlepage"') ||
+            contentLower.contains('epub:type="cover"') ||
+            // More restrictive fallback: only very short content that looks like TOC
+            (contentLower.contains('table of contents') &&
+                contentLower.contains('<h1') &&
+                rawHtml.length < 5000);
 
         if (isFrontMatter) {
           frontHrefs.add(href);
@@ -264,7 +268,8 @@ class EpubParser {
       // Check first spine item
       if (spineItems.isNotEmpty) {
         final firstItem = spineItems.first;
-        final href = firstItem.IdRef != null ? idToHref[firstItem.IdRef!] : null;
+        final href =
+            firstItem.IdRef != null ? idToHref[firstItem.IdRef!] : null;
         if (href != null) {
           final file = book.Content?.Html?[href];
           if (file != null) {
@@ -324,24 +329,29 @@ class EpubParser {
 
   /// Remove title from content to avoid duplication
   static String removeTitleFromContent(String htmlContent, String title) {
-    final titleWords = title.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(r'\s+');
-    
+    final titleWords =
+        title.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(r'\s+');
+
     final patterns = [
-      RegExp(r'<h[1-6][^>]*>\s*' + titleWords + r'\s*</h[1-6]>', caseSensitive: false),
+      RegExp(r'<h[1-6][^>]*>\s*' + titleWords + r'\s*</h[1-6]>',
+          caseSensitive: false),
       RegExp(r'<p[^>]*>\s*' + titleWords + r'\s*</p>', caseSensitive: false),
-      RegExp(r'<div[^>]*>\s*' + titleWords + r'\s*</div>', caseSensitive: false),
-      RegExp(r'<span[^>]*>\s*' + titleWords + r'\s*</span>', caseSensitive: false),
-      RegExp(r'<strong[^>]*>\s*' + titleWords + r'\s*</strong>', caseSensitive: false),
+      RegExp(r'<div[^>]*>\s*' + titleWords + r'\s*</div>',
+          caseSensitive: false),
+      RegExp(r'<span[^>]*>\s*' + titleWords + r'\s*</span>',
+          caseSensitive: false),
+      RegExp(r'<strong[^>]*>\s*' + titleWords + r'\s*</strong>',
+          caseSensitive: false),
       RegExp(r'<b[^>]*>\s*' + titleWords + r'\s*</b>', caseSensitive: false),
     ];
-    
+
     for (final pattern in patterns) {
       final match = pattern.firstMatch(htmlContent);
       if (match != null) {
         return htmlContent.replaceFirst(pattern, '');
       }
     }
-    
+
     return htmlContent;
   }
 

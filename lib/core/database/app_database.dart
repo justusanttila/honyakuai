@@ -49,76 +49,78 @@ class AppDatabase extends _$AppDatabase {
 
   // Test-friendly constructor that allows injecting a direct DatabaseConnection (e.g., in-memory DB)
   AppDatabase.connect(super.connection) : super.connect();
-  
+
   @override
   int get schemaVersion => 6;
-  
+
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    // Run beforeOpen to detect stale columns that may remain even when
-    // the stored schema version matches the code's `schemaVersion`.
-    // This handles the case where a removed column (e.g. `tokens_used`)
-    // still exists and causes NOT NULL constraint failures on INSERT.
-    beforeOpen: (details) async {
-      try {
-        final existingColumns = await customSelect(
-          "PRAGMA table_info(translated_chapters)",
-        ).get();
+        // Run beforeOpen to detect stale columns that may remain even when
+        // the stored schema version matches the code's `schemaVersion`.
+        // This handles the case where a removed column (e.g. `tokens_used`)
+        // still exists and causes NOT NULL constraint failures on INSERT.
+        beforeOpen: (details) async {
+          try {
+            final existingColumns = await customSelect(
+              "PRAGMA table_info(translated_chapters)",
+            ).get();
 
-        final hasTokensUsed = existingColumns
-            .map((r) => r.data['name'] as String)
-            .contains('tokens_used');
+            final hasTokensUsed = existingColumns
+                .map((r) => r.data['name'] as String)
+                .contains('tokens_used');
 
-        if (hasTokensUsed) {
-          AppLogger().i('Detected removed column `tokens_used`. Recreating table.');
-          // Use a Migrator instance to recreate the table using existing helper.
-          final migrator = Migrator(this);
-          await _recreateTranslatedChaptersTable(migrator);
-        }
-      } catch (e) {
-        AppLogger().w('Error while checking for stale columns: $e');
-      }
-    },
-    onCreate: (Migrator m) async {
-      await m.createAll();
-      await _seedSystemHonorifics();
-    },
-    onUpgrade: (Migrator m, int from, int to) async {
-      // Migration to version 6: New normalized schema
-      if (from < 6 && to >= 6) {
-        await _migrateToNormalizedSchema(m);
-      }
-      
-      // Clean slate migration: recreate table if schema has changed significantly
-      if (from < 5) {
-        await _recreateTranslatedChaptersTable(m);
-      } else if (from < 6) {
-        // For version 5 to 6, use the column-based approach for old tables
-        await _ensureAllColumnsExist(m);
-      }
-      
-      // Migrate data if needed
-      if (from < 4) {
-        await _migrateLegacyData();
-      }
-    },
-  );
-  
+            if (hasTokensUsed) {
+              AppLogger().i(
+                  'Detected removed column `tokens_used`. Recreating table.');
+              // Use a Migrator instance to recreate the table using existing helper.
+              final migrator = Migrator(this);
+              await _recreateTranslatedChaptersTable(migrator);
+            }
+          } catch (e) {
+            AppLogger().w('Error while checking for stale columns: $e');
+          }
+        },
+        onCreate: (Migrator m) async {
+          await m.createAll();
+          await _seedSystemHonorifics();
+        },
+        onUpgrade: (Migrator m, int from, int to) async {
+          // Migration to version 6: New normalized schema
+          if (from < 6 && to >= 6) {
+            await _migrateToNormalizedSchema(m);
+          }
+
+          // Clean slate migration: recreate table if schema has changed significantly
+          if (from < 5) {
+            await _recreateTranslatedChaptersTable(m);
+          } else if (from < 6) {
+            // For version 5 to 6, use the column-based approach for old tables
+            await _ensureAllColumnsExist(m);
+          }
+
+          // Migrate data if needed
+          if (from < 4) {
+            await _migrateLegacyData();
+          }
+        },
+      );
+
   /// Recreate the translated_chapters table to ensure clean schema
   Future<void> _recreateTranslatedChaptersTable(Migrator m) async {
     // Check if table exists and has old schema
     final tableExists = await customSelect(
       "SELECT name FROM sqlite_master WHERE type='table' AND name='translated_chapters'",
     ).get();
-    
+
     if (tableExists.isNotEmpty) {
       // Backup existing data
-      final existingData = await customSelect('SELECT * FROM translated_chapters').get();
-      
+      final existingData =
+          await customSelect('SELECT * FROM translated_chapters').get();
+
       // Drop and recreate table
       await customUpdate('DROP TABLE translated_chapters');
       await m.createTable(translatedChapters);
-      
+
       // Restore data if possible (only for columns that still exist)
       if (existingData.isNotEmpty) {
         await _restoreCompatibleData(existingData);
@@ -128,7 +130,7 @@ class AppDatabase extends _$AppDatabase {
       await m.createTable(translatedChapters);
     }
   }
-  
+
   /// Restore data from backup, only for columns that still exist
   Future<void> _restoreCompatibleData(List<QueryRow> existingData) async {
     for (final row in existingData) {
@@ -139,16 +141,17 @@ class AppDatabase extends _$AppDatabase {
           chapterTitle: Value(row.data['chapter_title'] as String),
           translatedTitle: Value(row.data['translated_title'] as String? ?? ''),
           originalContent: Value(row.data['original_content'] as String),
-          translatedContent: Value(row.data['translated_content'] as String? ?? ''),
+          translatedContent:
+              Value(row.data['translated_content'] as String? ?? ''),
           isTranslated: Value(row.data['is_translated'] as int == 1),
           imageRefs: Value(row.data['image_refs'] as String? ?? '[]'),
           htmlPrefix: Value(row.data['html_prefix'] as String? ?? ''),
           htmlSuffix: Value(row.data['html_suffix'] as String? ?? ''),
           sourceHref: Value(row.data['source_href'] as String? ?? ''),
           originalFilename: Value(row.data['original_filename'] as String?),
-          translatedAt: Value((row.data['translated_at'] as String?) != null 
-            ? DateTime.parse(row.data['translated_at'] as String) 
-            : DateTime.now()),
+          translatedAt: Value((row.data['translated_at'] as String?) != null
+              ? DateTime.parse(row.data['translated_at'] as String)
+              : DateTime.now()),
           isExported: Value((row.data['is_exported'] as int?) == 1),
         ));
       } catch (e) {
@@ -157,7 +160,7 @@ class AppDatabase extends _$AppDatabase {
       }
     }
   }
-  
+
   /// Ensure all required columns exist in the translated_chapters table
   Future<void> _ensureAllColumnsExist(Migrator m) async {
     // If the table does not exist at all, create it instead of trying
@@ -167,7 +170,8 @@ class AppDatabase extends _$AppDatabase {
     ).get();
 
     if (tableExists.isEmpty) {
-      AppLogger().i('`translated_chapters` table missing; creating full table.');
+      AppLogger()
+          .i('`translated_chapters` table missing; creating full table.');
       await m.createTable(translatedChapters);
       return;
     }
@@ -175,7 +179,8 @@ class AppDatabase extends _$AppDatabase {
     final existingColumns = await customSelect(
       'PRAGMA table_info(translated_chapters)',
     ).get();
-    final columnNames = existingColumns.map((row) => row.data['name'] as String).toSet();
+    final columnNames =
+        existingColumns.map((row) => row.data['name'] as String).toSet();
 
     // List of all required columns and their corresponding table references
     final requiredColumns = {
@@ -196,7 +201,7 @@ class AppDatabase extends _$AppDatabase {
       }
     }
   }
-  
+
   /// Migrate legacy data from older schema versions
   Future<void> _migrateLegacyData() async {
     // Set is_translated = true for existing translated chapters
@@ -204,13 +209,13 @@ class AppDatabase extends _$AppDatabase {
       "UPDATE translated_chapters SET is_translated = 1 WHERE translated_content IS NOT NULL AND translated_content != ''",
     );
   }
-  
+
   /// Seed system honorifics into the database
   Future<void> _seedSystemHonorifics() async {
     final systemEntries = _buildSystemHonorificEntries();
     await glossaryDao.batchInsertEntries(systemEntries);
   }
-  
+
   /// Build system honorific entries
   List<GlossaryEntriesCompanion> _buildSystemHonorificEntries() {
     final honorifics = {
@@ -233,73 +238,77 @@ class AppDatabase extends _$AppDatabase {
       'どの': 'dono',
       '氏': 'shi',
     };
-    
-    return honorifics.entries.map((e) => GlossaryEntriesCompanion.insert(
-      term: e.key,
-      preferredEn: e.value,
-      reading: const Value(null),
-      pos: const Value('particle'),
-      notes: const Value('System honorific; always preserved'),
-      priority: const Value(100),
-      aliases: [],
-      lastSeenChapter: const Value(null),
-      isSystem: const Value(true),
-      updatedAt: DateTime.now(),
-    )).toList();
+
+    return honorifics.entries
+        .map((e) => GlossaryEntriesCompanion.insert(
+              term: e.key,
+              preferredEn: e.value,
+              reading: const Value(null),
+              pos: const Value('particle'),
+              notes: const Value('System honorific; always preserved'),
+              priority: const Value(100),
+              aliases: [],
+              lastSeenChapter: const Value(null),
+              isSystem: const Value(true),
+              updatedAt: DateTime.now(),
+            ))
+        .toList();
   }
-  
+
   /// Migrate from old schema (TranslatedChapters) to new normalized schema (Books, Chapters, Batches)
   Future<void> _migrateToNormalizedSchema(Migrator m) async {
     AppLogger().i('Starting migration to normalized schema (version 6)');
-    
+
     try {
       // Create new tables
       await m.createTable(books);
       await m.createTable(chapters);
       await m.createTable(batches);
       await m.createTable(chapterBatchJunction);
-      
+
       AppLogger().i('New tables created successfully');
-      
+
       // Check if old table exists
       final tableExists = await customSelect(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='translated_chapters'",
       ).get();
-      
+
       if (tableExists.isEmpty) {
         AppLogger().i('No old data to migrate');
         return;
       }
-      
+
       // Read all data from old table
-      final oldData = await customSelect('SELECT * FROM translated_chapters').get();
+      final oldData =
+          await customSelect('SELECT * FROM translated_chapters').get();
       AppLogger().i('Found ${oldData.length} rows in old table');
-      
+
       if (oldData.isEmpty) {
         AppLogger().i('No data to migrate, dropping old table');
         await customUpdate('DROP TABLE translated_chapters');
         return;
       }
-      
+
       // Group data by bookId
       final bookDataMap = <String, List<QueryRow>>{};
       for (final row in oldData) {
         final bookId = row.data['book_id'] as String;
         bookDataMap.putIfAbsent(bookId, () => []).add(row);
       }
-      
+
       AppLogger().i('Migrating data for ${bookDataMap.length} books');
-      
+
       // Process each book
       for (final entry in bookDataMap.entries) {
         final bookId = entry.key;
         final bookRows = entry.value;
-        
+
         try {
           // Create book entry
           await into(books).insert(BooksCompanion.insert(
             id: bookId,
-            title: bookId, // Use bookId as title since we don't have a separate title field
+            title:
+                bookId, // Use bookId as title since we don't have a separate title field
             language: 'ja', // Default to Japanese
             author: const Value(null),
             epubPath: const Value(null),
@@ -307,28 +316,28 @@ class AppDatabase extends _$AppDatabase {
             createdAt: DateTime.now(),
             lastAccessedAt: DateTime.now(),
           ));
-          
+
           // Track chapter index duplicates
           final seenIndices = <int>{};
           int duplicateCount = 0;
-          
+
           // Process each chapter
           for (final row in bookRows) {
             final chapterIndex = row.data['chapter_index'] as int;
-            
+
             // Warn about duplicates (data loss scenario from original bug)
             if (seenIndices.contains(chapterIndex)) {
               duplicateCount++;
               AppLogger().w(
-                'Duplicate chapter_index=$chapterIndex found for bookId=$bookId. '
-                'This indicates data was overwritten in the old schema.'
-              );
+                  'Duplicate chapter_index=$chapterIndex found for bookId=$bookId. '
+                  'This indicates data was overwritten in the old schema.');
               continue; // Skip duplicate, keep the first occurrence
             }
             seenIndices.add(chapterIndex);
-            
+
             // Insert chapter
-            final chapterId = await into(chapters).insert(ChaptersCompanion.insert(
+            final chapterId =
+                await into(chapters).insert(ChaptersCompanion.insert(
               bookId: bookId,
               chapterIndex: chapterIndex,
               title: row.data['chapter_title'] as String,
@@ -339,59 +348,67 @@ class AppDatabase extends _$AppDatabase {
               originalFilename: Value(row.data['original_filename'] as String?),
               imageRefs: row.data['image_refs'] as String? ?? '[]',
             ));
-            
+
             // Insert batch (1:1 mapping initially)
             final batchId = await into(batches).insert(BatchesCompanion.insert(
               bookId: bookId,
-              batchIndex: chapterIndex, // Use chapter index as batch index for 1:1 mapping
+              batchIndex:
+                  chapterIndex, // Use chapter index as batch index for 1:1 mapping
               batchType: 'content',
               originalText: row.data['original_content'] as String,
               translatedText: row.data['translated_content'] as String? ?? '',
               isTranslated: Value(row.data['is_translated'] as int == 1),
-              translatedAt: Value((row.data['translated_at'] as String?) != null 
-                ? DateTime.parse(row.data['translated_at'] as String) 
-                : null),
+              translatedAt: Value((row.data['translated_at'] as String?) != null
+                  ? DateTime.parse(row.data['translated_at'] as String)
+                  : null),
               isExported: Value((row.data['is_exported'] as int?) == 1),
             ));
-            
+
             // Link chapter to batch
-            await into(chapterBatchJunction).insert(ChapterBatchJunctionCompanion.insert(
+            await into(chapterBatchJunction)
+                .insert(ChapterBatchJunctionCompanion.insert(
               chapterId: chapterId,
               batchId: batchId,
               sequenceOrder: 0, // Single chapter per batch
               partNumber: const Value(null), // Not split
             ));
           }
-          
+
           if (duplicateCount > 0) {
             AppLogger().w(
-              'Skipped $duplicateCount duplicate chapters for bookId=$bookId due to old schema bug'
-            );
+                'Skipped $duplicateCount duplicate chapters for bookId=$bookId due to old schema bug');
           }
-          
-          AppLogger().i('Migrated ${seenIndices.length} chapters for bookId=$bookId');
+
+          AppLogger()
+              .i('Migrated ${seenIndices.length} chapters for bookId=$bookId');
         } catch (e) {
           AppLogger().e('Error migrating book $bookId: $e');
           // Continue with other books
         }
       }
-      
+
       // Verify data integrity
-      final newBooksCount = await customSelect('SELECT COUNT(*) as count FROM books').getSingle();
-      final newChaptersCount = await customSelect('SELECT COUNT(*) as count FROM chapters').getSingle();
-      final newBatchesCount = await customSelect('SELECT COUNT(*) as count FROM batches').getSingle();
-      final newJunctionsCount = await customSelect('SELECT COUNT(*) as count FROM chapter_batch_junction').getSingle();
-      
+      final newBooksCount =
+          await customSelect('SELECT COUNT(*) as count FROM books').getSingle();
+      final newChaptersCount =
+          await customSelect('SELECT COUNT(*) as count FROM chapters')
+              .getSingle();
+      final newBatchesCount =
+          await customSelect('SELECT COUNT(*) as count FROM batches')
+              .getSingle();
+      final newJunctionsCount = await customSelect(
+              'SELECT COUNT(*) as count FROM chapter_batch_junction')
+          .getSingle();
+
       AppLogger().i('Migration complete:');
       AppLogger().i('  Books: ${newBooksCount.data['count']}');
       AppLogger().i('  Chapters: ${newChaptersCount.data['count']}');
       AppLogger().i('  Batches: ${newBatchesCount.data['count']}');
       AppLogger().i('  Junctions: ${newJunctionsCount.data['count']}');
-      
+
       // Drop old table
       AppLogger().i('Dropping old translated_chapters table');
       await customUpdate('DROP TABLE translated_chapters');
-      
     } catch (e) {
       AppLogger().e('Fatal error during schema migration: $e');
       rethrow;

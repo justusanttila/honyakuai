@@ -18,7 +18,7 @@ String _generateBookId(String path) {
 
 class FileInputSection extends HookConsumerWidget {
   const FileInputSection({super.key});
-  
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final epubPath = ref.watch(epubPathProvider);
@@ -39,28 +39,26 @@ class FileInputSection extends HookConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-            
+
             // EPUB File Picker
             ListTile(
               leading: const Icon(Icons.book),
               title: Text(
-                epubPath == null 
-                  ? 'Select EPUB File' 
-                  : _getFileName(epubPath),
+                epubPath == null ? 'Select EPUB File' : _getFileName(epubPath),
                 style: TextStyle(
                   color: epubPath != null && !epubPathValid ? Colors.red : null,
                 ),
               ),
-              subtitle: epubPath != null 
-                ? Text(
-                    epubPath,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: !epubPathValid ? Colors.red : null,
-                    ),
-                  )
-                : null,
+              subtitle: epubPath != null
+                  ? Text(
+                      epubPath,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: !epubPathValid ? Colors.red : null,
+                      ),
+                    )
+                  : null,
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -77,36 +75,37 @@ class FileInputSection extends HookConsumerWidget {
                   type: FileType.custom,
                   allowedExtensions: ['epub'],
                 );
-                
+
                 if (result != null && result.files.single.path != null) {
-                  ref.read(epubPathProvider.notifier).state = result.files.single.path;
+                  ref.read(epubPathProvider.notifier).state =
+                      result.files.single.path;
                   ref.read(epubPathValidProvider.notifier).state = true;
                 }
               },
             ),
             const Divider(),
-            
+
             // YAML File Picker (Optional)
             ListTile(
               leading: const Icon(Icons.description),
               title: Text(
-                yamlPath == null 
-                  ? 'Select Glossary YAML (Optional)' 
-                  : _getFileName(yamlPath),
+                yamlPath == null
+                    ? 'Select Glossary YAML (Optional)'
+                    : _getFileName(yamlPath),
                 style: TextStyle(
                   color: yamlPath != null && !yamlPathValid ? Colors.red : null,
                 ),
               ),
-              subtitle: yamlPath != null 
-                ? Text(
-                    yamlPath,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: !yamlPathValid ? Colors.red : null,
-                    ),
-                  )
-                : const Text('Load existing glossary'),
+              subtitle: yamlPath != null
+                  ? Text(
+                      yamlPath,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: !yamlPathValid ? Colors.red : null,
+                      ),
+                    )
+                  : const Text('Load existing glossary'),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -123,9 +122,10 @@ class FileInputSection extends HookConsumerWidget {
                   type: FileType.custom,
                   allowedExtensions: ['yaml', 'yml'],
                 );
-                
+
                 if (result != null && result.files.single.path != null) {
-                  ref.read(yamlPathProvider.notifier).state = result.files.single.path;
+                  ref.read(yamlPathProvider.notifier).state =
+                      result.files.single.path;
                   ref.read(yamlPathValidProvider.notifier).state = true;
                 }
               },
@@ -140,14 +140,14 @@ class FileInputSection extends HookConsumerWidget {
     final epubPath = ref.read(epubPathProvider);
     if (epubPath != null) {
       // Keep database alive during the operation to prevent isolate issues
-      final db = ref.read(databaseProvider);
+      ref.read(databaseProvider);
       try {
         final bookId = _generateBookId(epubPath);
         await ref.read(translationRepositoryProvider).deleteBook(bookId);
         await ref.read(settingsServiceProvider).clearEpubPath();
         ref.read(epubPathProvider.notifier).state = null;
         ref.read(epubPathValidProvider.notifier).state = true;
-        
+
         // Show confirmation snackbar
         if (ref.context.mounted) {
           ScaffoldMessenger.of(ref.context).showSnackBar(
@@ -169,12 +169,12 @@ class FileInputSection extends HookConsumerWidget {
 
   Future<void> _deleteYamlData(WidgetRef ref) async {
     // Keep database alive during the operation to prevent isolate issues
-    final db = ref.read(databaseProvider);
+    ref.read(databaseProvider);
     await ref.read(glossaryDaoProvider).deleteAllUserEntries();
     await ref.read(settingsServiceProvider).clearYamlPath();
     ref.read(yamlPathProvider.notifier).state = null;
     ref.read(yamlPathValidProvider.notifier).state = true;
-    
+
     // Show confirmation snackbar
     if (ref.context.mounted) {
       ScaffoldMessenger.of(ref.context).showSnackBar(

@@ -16,7 +16,8 @@ final translationRepositoryProvider = Provider<TranslationRepository>((ref) {
 });
 
 /// Provider for TranslationOrchestrator
-final translationOrchestratorProvider = Provider.autoDispose<TranslationOrchestrator>((ref) {
+final translationOrchestratorProvider =
+    Provider.autoDispose<TranslationOrchestrator>((ref) {
   return TranslationOrchestrator(
     aiService: ref.watch(aiServiceProvider),
     translationRepository: ref.watch(translationRepositoryProvider),
@@ -25,12 +26,14 @@ final translationOrchestratorProvider = Provider.autoDispose<TranslationOrchestr
 });
 
 /// Provider for TranslationProgressTracker
-final translationProgressTrackerProvider = Provider.autoDispose<TranslationProgressTracker>((ref) {
+final translationProgressTrackerProvider =
+    Provider.autoDispose<TranslationProgressTracker>((ref) {
   return TranslationProgressTracker();
 });
 
 /// Provider for StartTranslationUsecase
-final startTranslationUsecaseProvider = Provider<StartTranslationUsecase>((ref) {
+final startTranslationUsecaseProvider =
+    Provider<StartTranslationUsecase>((ref) {
   final repository = ref.watch(translationRepositoryProvider);
   final aiService = ref.watch(aiServiceProvider);
   return StartTranslationUsecase(
@@ -40,13 +43,15 @@ final startTranslationUsecaseProvider = Provider<StartTranslationUsecase>((ref) 
 });
 
 /// Provider for PauseTranslationUsecase
-final pauseTranslationUsecaseProvider = Provider<PauseTranslationUsecase>((ref) {
+final pauseTranslationUsecaseProvider =
+    Provider<PauseTranslationUsecase>((ref) {
   final repository = ref.watch(translationRepositoryProvider);
   return PauseTranslationUsecase(repository: repository);
 });
 
 /// Provider for ExportTranslationUsecase
-final exportTranslationUsecaseProvider = Provider<ExportTranslationUsecase>((ref) {
+final exportTranslationUsecaseProvider =
+    Provider<ExportTranslationUsecase>((ref) {
   final repository = ref.watch(translationRepositoryProvider);
   return ExportTranslationUsecase(repository: repository);
 });

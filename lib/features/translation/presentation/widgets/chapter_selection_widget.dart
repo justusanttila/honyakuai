@@ -37,15 +37,56 @@ class BatchSelectionWidget extends HookConsumerWidget {
         ref.watch(translatedChaptersProvider(bookId));
 
     // Watch translated batches from database
-    final translatedBatchesAsync =
-        ref.watch(translatedBatchesProvider(bookId));
+    final translatedBatchesAsync = ref.watch(translatedBatchesProvider(bookId));
 
     Future<void> loadBatches() async {
       final orchestrator = ref.watch(translationOrchestratorProvider);
       isLoading.value = true;
       errorMessage.value = null;
       try {
+        // First check if book data already exists in database
+        final existingBook =
+            await orchestrator.translationRepository.getBook(bookId);
+        final existingChapters = existingBook != null
+            ? await orchestrator.translationRepository.getChaptersByBook(bookId)
+            : [];
+
+        if (existingChapters.isNotEmpty) {
+          // Book already loaded in database, use existing data
+          AppLogger().i(
+              'Book $bookId already loaded in database, using existing data');
+
+          // Get existing batches
+          final existingBatches = await orchestrator.translationRepository
+              .getBatchesForBook(bookId);
+          final createdBatches = existingBatches.map((batch) {
+            // Convert Batch to TranslationBatch (simplified mapping)
+            return TranslationBatch(
+              id: batch.batchIndex,
+              label: 'Batch ${batch.batchIndex} (${batch.batchType})',
+              pageIds: [], // Not needed for display
+              chapters: [], // Not needed for display
+              pageCount: 1, // Not accurate but not used
+              approxContentLength: batch.originalText.length,
+              batchType: batch.batchType,
+            );
+          }).toList();
+
+          batches.value = createdBatches;
+          onBatchesLoaded?.call(createdBatches);
+          return;
+        }
+
+        // No existing data in database, need to extract from EPUB file
+        AppLogger().i('No existing data found, extracting from EPUB file');
         final file = File(epubPath);
+
+        // Check if file exists before trying to read it
+        if (!await file.exists()) {
+          throw Exception(
+              'EPUB file not found: $epubPath. Please ensure the file exists or load a different book.');
+        }
+
         final bytes = await file.readAsBytes();
         final book = await EpubReader.readBook(bytes).timeout(
           const Duration(seconds: 30),
@@ -58,64 +99,31 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   throw TimeoutException('Chapter extraction timed out'),
             );
 
-        // Check if book is already loaded
-        final existingBook = await orchestrator.translationRepository.getBook(bookId);
-        final existingChapters = existingBook != null 
-            ? await orchestrator.translationRepository.getChaptersByBook(bookId)
-            : [];
-        
-        Map<int, int> chapterIdMap;
-        List<TranslationBatch> createdBatches;
-        
-        if (existingChapters.isNotEmpty) {
-          // Book already loaded, just get existing data
-          AppLogger().i('Book $bookId already loaded, using existing data');
-          chapterIdMap = {
-            for (final chapter in existingChapters)
-              chapter.chapterIndex: chapter.id
-          };
-          
-          // Get existing batches
-          final existingBatches = await orchestrator.translationRepository.getBatchesForBook(bookId);
-          createdBatches = existingBatches.map((batch) {
-            // Convert Batch to TranslationBatch (simplified mapping)
-            return TranslationBatch(
-              id: batch.batchIndex,
-              label: 'Batch ${batch.batchIndex} (${batch.batchType})',
-              pageIds: [], // Not needed for display
-              chapters: [], // Not needed for display
-              pageCount: 1, // Not accurate but not used
-              approxContentLength: batch.originalText.length,
-              batchType: batch.batchType,
-            );
-          }).toList();
-        } else {
-          // Extract metadata
-          final metadata = orchestrator.extractMetadata(book);
+        // Extract metadata
+        final metadata = orchestrator.extractMetadata(book);
 
-          // Save chapters to database on initial load
-          chapterIdMap = await orchestrator.saveChaptersToDatabase(
-            bookId: bookId,
-            chapters: extractedChapters,
-            bookMetadata: metadata,
-          );
+        // Save chapters to database on initial load
+        final chapterIdMap = await orchestrator.saveChaptersToDatabase(
+          bookId: bookId,
+          chapters: extractedChapters,
+          bookMetadata: metadata,
+        );
 
-          // Create intelligent batches
-          final batchBuilder = pipeline.batchBuilder;
-          createdBatches = await batchBuilder.buildTranslationBatches(
-            allPages: extractedChapters,
-            maxBatchSizeBytes: 12000,
-            minBatchSizeBytes: 2000,
-            titleBatchSizeBytes: 3000,
-          );
+        // Create intelligent batches
+        final batchBuilder = pipeline.batchBuilder;
+        final createdBatches = await batchBuilder.buildTranslationBatches(
+          allPages: extractedChapters,
+          maxBatchSizeBytes: 12000,
+          minBatchSizeBytes: 2000,
+          titleBatchSizeBytes: 3000,
+        );
 
-          // Save batches to database with chapter mappings
-          await orchestrator.saveBatchesToDatabase(
-            bookId: bookId,
-            batches: createdBatches,
-            chapterIdMap: chapterIdMap,
-          );
-        }
+        // Save batches to database with chapter mappings
+        await orchestrator.saveBatchesToDatabase(
+          bookId: bookId,
+          batches: createdBatches,
+          chapterIdMap: chapterIdMap,
+        );
 
         batches.value = createdBatches;
         onBatchesLoaded?.call(createdBatches);
@@ -258,13 +266,16 @@ class BatchSelectionWidget extends HookConsumerWidget {
             else if (batches.value.isNotEmpty)
               translatedChaptersAsync.when(
                 data: (translatedChapters) => translatedBatchesAsync.when(
-                  data: (translatedBatches) => _buildChapterList(
-                      context, ref, batches.value, translatedChapters, translatedBatches),
-                  loading: () => const Center(child: CircularProgressIndicator()),
+                  data: (translatedBatches) => _buildChapterList(context, ref,
+                      batches.value, translatedChapters, translatedBatches),
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
                   error: (err, stack) {
-                    AppLogger().e('Error loading batch translation status: $err');
+                    AppLogger()
+                        .e('Error loading batch translation status: $err');
                     return Center(
-                      child: Text('Error loading batch translation status: $err'),
+                      child:
+                          Text('Error loading batch translation status: $err'),
                     );
                   },
                 ),
@@ -322,8 +333,12 @@ class BatchSelectionWidget extends HookConsumerWidget {
     );
   }
 
-  Widget _buildChapterList(BuildContext context, WidgetRef ref,
-      List<TranslationBatch> batches, Set<int> translatedChapters, Set<int> translatedBatches) {
+  Widget _buildChapterList(
+      BuildContext context,
+      WidgetRef ref,
+      List<TranslationBatch> batches,
+      Set<int> translatedChapters,
+      Set<int> translatedBatches) {
     // Analyze structure: determine if we should show batches or chapters
     final items = _groupItemsForDisplay(batches, translatedChapters);
 
@@ -332,10 +347,12 @@ class BatchSelectionWidget extends HookConsumerWidget {
       children: items.map((item) {
         if (item.isBatchLevel) {
           // Display batch-level item (when batch has multiple chapters)
-          return _buildBatchItem(context, ref, item, translatedChapters, translatedBatches);
+          return _buildBatchItem(
+              context, ref, item, translatedChapters, translatedBatches);
         } else {
           // Display chapter-level item (when chapter spans multiple batches)
-          return _buildChapterItem(context, ref, item, translatedChapters, translatedBatches);
+          return _buildChapterItem(
+              context, ref, item, translatedChapters, translatedBatches);
         }
       }).toList(),
     );
@@ -428,7 +445,8 @@ class BatchSelectionWidget extends HookConsumerWidget {
   Widget _buildBatchItem(BuildContext context, WidgetRef ref, _DisplayItem item,
       Set<int> translatedChapters, Set<int> translatedBatches) {
     // Check if all chapters in batch are translated
-    final allTranslated = item.chapterIndices.every(translatedChapters.contains);
+    final allTranslated =
+        item.chapterIndices.every(translatedChapters.contains);
     final anyTranslated = item.chapterIndices.any(translatedChapters.contains);
     final allSelected =
         item.chapterIndices.every(selectedChapters.value.contains);
@@ -459,8 +477,10 @@ class BatchSelectionWidget extends HookConsumerWidget {
                 Text('${item.label} (${item.chapterIndices.length} chapters)'),
             selected: allSelected,
             selectedColor: allTranslated ? Colors.green : backgroundColor,
-            backgroundColor: anyTranslated ? backgroundColor?.withOpacity(0.2) : null,
-            disabledColor: backgroundColor?.withOpacity(0.3),
+            backgroundColor: anyTranslated
+                ? backgroundColor?.withAlpha((0.2 * 255).round())
+                : null,
+            disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
             onSelected: allTranslated
                 ? null
                 : (selected) {
@@ -486,8 +506,8 @@ class BatchSelectionWidget extends HookConsumerWidget {
               tooltip: 'Reset batch translations',
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-              onPressed: () => _showResetBatchDialog(
-                  context, ref, item.label, item.chapterIndices, translatedChapters),
+              onPressed: () => _showResetBatchDialog(context, ref, item.label,
+                  item.chapterIndices, translatedChapters),
               color: Colors.red,
             ),
           ],
@@ -496,15 +516,20 @@ class BatchSelectionWidget extends HookConsumerWidget {
     );
   }
 
-  Widget _buildChapterItem(BuildContext context, WidgetRef ref,
-      _DisplayItem item, Set<int> translatedChapters, Set<int> translatedBatches) {
+  Widget _buildChapterItem(
+      BuildContext context,
+      WidgetRef ref,
+      _DisplayItem item,
+      Set<int> translatedChapters,
+      Set<int> translatedBatches) {
     final chapterIndex = item.chapterIndices.first;
     final isTranslated = translatedChapters.contains(chapterIndex);
     final isSelected = selectedChapters.value.contains(chapterIndex);
 
     // Check if any batches for this chapter are translated
     final chapterBatchIndices = item.batches.map((b) => b.id).toSet();
-    final translatedChapterBatches = chapterBatchIndices.intersection(translatedBatches);
+    final translatedChapterBatches =
+        chapterBatchIndices.intersection(translatedBatches);
     final anyBatchTranslated = translatedChapterBatches.isNotEmpty;
 
     // Determine color based on translation status
@@ -534,8 +559,10 @@ class BatchSelectionWidget extends HookConsumerWidget {
                 : item.label),
             selected: isSelected,
             selectedColor: isTranslated ? Colors.green : backgroundColor,
-            backgroundColor: anyBatchTranslated ? backgroundColor?.withOpacity(0.2) : null,
-            disabledColor: backgroundColor?.withOpacity(0.3),
+            backgroundColor: anyBatchTranslated
+                ? backgroundColor?.withAlpha((0.2 * 255).round())
+                : null,
+            disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
             onSelected: isTranslated
                 ? null
                 : (selected) {

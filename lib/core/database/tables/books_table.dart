@@ -5,25 +5,25 @@ import 'package:drift/drift.dart';
 class Books extends Table {
   /// Unique book identifier
   TextColumn get id => text()();
-  
+
   /// Book title
   TextColumn get title => text()();
-  
+
   /// Book author (nullable)
   TextColumn get author => text().nullable()();
-  
+
   /// Source language
   TextColumn get language => text()();
-  
+
   /// Path to original EPUB file (nullable)
   TextColumn get epubPath => text().nullable()();
-  
+
   /// Path to glossary YAML (nullable)
   TextColumn get yamlPath => text().nullable()();
-  
+
   /// Creation timestamp
   DateTimeColumn get createdAt => dateTime()();
-  
+
   /// Last access timestamp
   DateTimeColumn get lastAccessedAt => dateTime()();
 

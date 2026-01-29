@@ -43,8 +43,9 @@ class TranslationOrchestrator {
     required List<dynamic> chapters,
     required Map<String, String> bookMetadata,
   }) async {
-    AppLogger().i('Saving ${chapters.length} chapters to database for book: ${bookMetadata['title']}');
-    
+    AppLogger().i(
+        'Saving ${chapters.length} chapters to database for book: ${bookMetadata['title']}');
+
     // First, save book metadata (upsert is safe)
     await translationRepository.saveBook(
       bookId: bookId,
@@ -54,10 +55,10 @@ class TranslationOrchestrator {
       epubPath: null, // Will be set by caller if needed
       yamlPath: null,
     );
-    
+
     // Map of chapterIndex -> chapterId
     final chapterIdMap = <int, int>{};
-    
+
     for (int i = 0; i < chapters.length; i++) {
       final chapter = chapters[i];
 
@@ -84,10 +85,10 @@ class TranslationOrchestrator {
         originalFilename: originalFilename,
         imageRefs: imageRefs,
       );
-      
+
       chapterIdMap[chapterIndex] = chapterId;
     }
-    
+
     AppLogger().i('Successfully saved ${chapters.length} chapters to database');
     return chapterIdMap;
   }
@@ -98,45 +99,51 @@ class TranslationOrchestrator {
     required List<TranslationBatch> batches,
     required Map<int, int> chapterIdMap,
   }) async {
-    AppLogger().i('Saving ${batches.length} batches to database for book: $bookId');
-    
+    AppLogger()
+        .i('Saving ${batches.length} batches to database for book: $bookId');
+
     // Check if batches already exist for this book
-    final existingBatches = await translationRepository.getBatchesForBook(bookId);
+    final existingBatches =
+        await translationRepository.getBatchesForBook(bookId);
     if (existingBatches.isNotEmpty) {
-      AppLogger().i('Batches for book $bookId already exist, skipping batch save');
+      AppLogger()
+          .i('Batches for book $bookId already exist, skipping batch save');
       return;
     }
-    
+
     for (int batchIdx = 0; batchIdx < batches.length; batchIdx++) {
       final batch = batches[batchIdx];
-      
+
       // Combine all chapter contents in the batch into originalText
-      final originalText = batch.chapters.map((c) => c.htmlContent).join('\n\n');
-      
+      final originalText =
+          batch.chapters.map((c) => c.htmlContent).join('\n\n');
+
       // Save batch and get the batch ID
       final batchId = await translationRepository.saveBatch(
         bookId: bookId,
         batchIndex: batchIdx,
-        batchType: 'content', // Could be 'metadata' or 'content' based on batch type
+        batchType:
+            'content', // Could be 'metadata' or 'content' based on batch type
         originalText: originalText,
         translatedText: '',
         isTranslated: false,
       );
-      
+
       // Link each chapter in the batch to the batch
       for (int seqIdx = 0; seqIdx < batch.chapters.length; seqIdx++) {
         final chapterInBatch = batch.chapters[seqIdx];
-        
+
         // Parse chapter index and part number from chapter ID
         final (chapterIndex, partNumber) = _parseChapterPart(chapterInBatch.id);
-        
+
         // Get the chapter ID from our map
         final chapterId = chapterIdMap[chapterIndex];
         if (chapterId == null) {
-          AppLogger().w('Could not find chapter ID for chapter index $chapterIndex');
+          AppLogger()
+              .w('Could not find chapter ID for chapter index $chapterIndex');
           continue;
         }
-        
+
         // Link chapter to batch
         await translationRepository.linkChapterToBatch(
           chapterId,
@@ -146,7 +153,7 @@ class TranslationOrchestrator {
         );
       }
     }
-    
+
     AppLogger().i('Successfully saved ${batches.length} batches to database');
   }
 
@@ -230,7 +237,7 @@ class TranslationOrchestrator {
     // Combine all translated chapter results for the batch
     final translatedTextParts = <String>[];
     final chapterResults = <ChapterTranslationResult>[];
-    
+
     for (int i = 0; i < batchChapters.length; i++) {
       final originalChapter = batchChapters[i];
       final translationResult = i < translationResults.length
@@ -253,8 +260,8 @@ class TranslationOrchestrator {
       final (chapterIndex, partNumber) = _parseChapterPart(originalChapter.id);
 
       // Get stored chapter metadata to retrieve htmlPrefix/htmlSuffix
-      final storedChapter = await translationRepository.getChapterByBookAndIndex(
-          bookId, chapterIndex);
+      final storedChapter = await translationRepository
+          .getChapterByBookAndIndex(bookId, chapterIndex);
 
       // Merge translated body with htmlPrefix/htmlSuffix and inject translated title
       final mergedHtml = storedChapter != null
@@ -298,13 +305,16 @@ class TranslationOrchestrator {
 
     // Combine all translated texts and save to batch
     final combinedTranslatedText = translatedTextParts.join('\n\n');
-    
+
     // Get the batch from database by bookId and batch.id (which is the batchIndex)
-    final dbBatch = await translationRepository.getBatchByBookAndIndex(bookId, batch.id);
+    final dbBatch =
+        await translationRepository.getBatchByBookAndIndex(bookId, batch.id);
     if (dbBatch != null) {
-      await translationRepository.saveTranslatedBatch(dbBatch.id, combinedTranslatedText);
+      await translationRepository.saveTranslatedBatch(
+          dbBatch.id, combinedTranslatedText);
     } else {
-      AppLogger().w('Could not find batch in database: bookId=$bookId, batchIndex=${batch.id}');
+      AppLogger().w(
+          'Could not find batch in database: bookId=$bookId, batchIndex=${batch.id}');
     }
 
     return BatchTranslationResult(
@@ -334,11 +344,7 @@ class TranslationOrchestrator {
     return text.split(RegExp(r'\s+')).where((word) => word.isNotEmpty).length;
   }
 
-  /// Parse chapter index from chapter id (e.g., "chapter-1" -> 1)
-  int _parseChapterIndex(String chapterId) {
-    final match = RegExp(r'(\d+)$').firstMatch(chapterId);
-    return match != null ? int.parse(match.group(1)!) : 0;
-  }
+  // Removed unused helper `_parseChapterIndex` to satisfy analyzer/lints.
 
   /// Parse chapter index and part number from chapter id
   /// Examples:
@@ -349,7 +355,8 @@ class TranslationOrchestrator {
   /// - "chapter-5_part_2" -> (5, 2)
   (int, int?) _parseChapterPart(String chapterId) {
     // Check if it's a part
-    final partMatch = RegExp(r'(?:ch_|chapter-)(\d+)_part_(\d+)').firstMatch(chapterId);
+    final partMatch =
+        RegExp(r'(?:ch_|chapter-)(\d+)_part_(\d+)').firstMatch(chapterId);
     if (partMatch != null) {
       final chapterIndex = int.parse(partMatch.group(1)!);
       final partNumber = int.parse(partMatch.group(2)!);

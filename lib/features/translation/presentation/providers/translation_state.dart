@@ -5,11 +5,11 @@ part 'translation_state.freezed.dart';
 @freezed
 class TranslationState with _$TranslationState {
   const factory TranslationState.idle() = _Idle;
-  
+
   const factory TranslationState.loading({
     required String message,
   }) = _Loading;
-  
+
   const factory TranslationState.translating({
     required int current,
     required int total,
@@ -17,19 +17,19 @@ class TranslationState with _$TranslationState {
     required double progressPercent,
     required Duration elapsedTime,
   }) = _Translating;
-  
+
   const factory TranslationState.paused({
     required int current,
     required int total,
     required String lastChapter,
     required Duration elapsedTime,
   }) = _Paused;
-  
+
   const factory TranslationState.completed({
     required int totalChapters,
     required Duration totalTime,
   }) = _Completed;
-  
+
   const factory TranslationState.error({
     required String message,
     String? details,
@@ -45,11 +45,12 @@ abstract class TranslationProgress with _$TranslationProgress {
     required DateTime startTime,
     DateTime? pauseTime,
   }) = _TranslationProgress;
-  
+
   const TranslationProgress._();
-  
-  double get progressPercent => totalChapters > 0 ? (completedChapters / totalChapters) * 100 : 0.0;
-  
+
+  double get progressPercent =>
+      totalChapters > 0 ? (completedChapters / totalChapters) * 100 : 0.0;
+
   Duration get elapsedTime {
     final endTime = pauseTime ?? DateTime.now();
     return endTime.difference(startTime);

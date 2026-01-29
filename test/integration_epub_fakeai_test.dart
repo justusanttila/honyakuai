@@ -8,11 +8,14 @@ import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 
 void main() {
   group('End-to-end EPUB translation using FakeAI (DB-free)', () {
-    test('loads EPUB, builds batches, and translates first batch with FakeAI', () async {
+    test('loads EPUB, builds batches, and translates first batch with FakeAI',
+        () async {
       final epubPath = '新妹魔王の契約者 III.epub';
-      expect(File(epubPath).existsSync(), isTrue, reason: 'Test EPUB must exist at project root');
+      expect(File(epubPath).existsSync(), isTrue,
+          reason: 'Test EPUB must exist at project root');
 
-      final aiService = AIService(apiKey: '', provider: AIProvider.fakeai, model: 'fakeai-fast');
+      final aiService = AIService(
+          apiKey: '', provider: AIProvider.fakeai, model: 'fakeai-fast');
 
       final epubBytes = await File(epubPath).readAsBytes();
       final book = await EpubReader.readBook(epubBytes);
@@ -24,7 +27,8 @@ void main() {
       final firstBatch = batches.first;
 
       final allChapters = await pipeline.extractChapters();
-      final batchChapters = allChapters.where((c) => firstBatch.pageIds.contains(c.id)).toList();
+      final batchChapters =
+          allChapters.where((c) => firstBatch.pageIds.contains(c.id)).toList();
       expect(batchChapters, isNotEmpty);
 
       final response = await TranslationEngine.translateChapters(

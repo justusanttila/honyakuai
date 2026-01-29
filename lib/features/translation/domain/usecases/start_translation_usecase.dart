@@ -49,7 +49,7 @@ class StartTranslationUsecase {
     if (metadata == null) return null;
 
     final progress = await repository.getTranslationProgress(bookId);
-    
+
     return TranslationSession(
       sessionId: bookId,
       totalChapters: progress['total_chapters'] ?? 0,

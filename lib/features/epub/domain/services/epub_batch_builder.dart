@@ -10,7 +10,7 @@ class EpubBatchBuilder {
   Future<List<TranslationBatch>> buildTranslationBatches({
     required List<TranslatableChapter> allPages,
     int maxBatchSizeBytes = 12000, // Conservative limit for content batches
-    int minBatchSizeBytes = 2000,  // Minimum size before combining
+    int minBatchSizeBytes = 2000, // Minimum size before combining
     int titleBatchSizeBytes = 3000, // Size limit for title batch
   }) async {
     if (allPages.isEmpty) {
@@ -40,11 +40,13 @@ class EpubBatchBuilder {
     if (metadataPages.isNotEmpty) {
       final metadataSubPages = <TranslatableChapter>[];
       for (final page in metadataPages) {
-        metadataSubPages.addAll(_splitPageByDoubleNewlines(page, titleBatchSizeBytes));
+        metadataSubPages
+            .addAll(_splitPageByDoubleNewlines(page, titleBatchSizeBytes));
       }
 
       // Group metadata into batches
-      final metadataBatches = _createBatchesFromPages(metadataSubPages, titleBatchSizeBytes, 'metadata', 0);
+      final metadataBatches = _createBatchesFromPages(
+          metadataSubPages, titleBatchSizeBytes, 'metadata', 0);
       batches.addAll(metadataBatches);
     }
 
@@ -56,19 +58,22 @@ class EpubBatchBuilder {
         contentSubPages.add(page);
       } else {
         // Split large pages at double newlines
-        contentSubPages.addAll(_splitPageByDoubleNewlines(page, maxBatchSizeBytes));
+        contentSubPages
+            .addAll(_splitPageByDoubleNewlines(page, maxBatchSizeBytes));
       }
     }
 
     // Create content batches with combining logic
-    final contentBatches = _createBatchesFromPages(contentSubPages, maxBatchSizeBytes, 'content', batches.length);
+    final contentBatches = _createBatchesFromPages(
+        contentSubPages, maxBatchSizeBytes, 'content', batches.length);
     batches.addAll(contentBatches);
 
     return batches;
   }
 
   /// Split a page by double newlines after reaching character threshold
-  List<TranslatableChapter> _splitPageByDoubleNewlines(TranslatableChapter page, int maxSize) {
+  List<TranslatableChapter> _splitPageByDoubleNewlines(
+      TranslatableChapter page, int maxSize) {
     if (page.htmlContent.length <= maxSize) {
       return [page];
     }
@@ -82,9 +87,11 @@ class EpubBatchBuilder {
       if (('$currentPart$line\n').length > maxSize && currentPart.isNotEmpty) {
         // Look for double newline to split nicely
         final doubleNewlineIndex = currentPart.lastIndexOf('\n\n');
-        if (doubleNewlineIndex > maxSize * 0.3) { // Only split if we have reasonable content
+        if (doubleNewlineIndex > maxSize * 0.3) {
+          // Only split if we have reasonable content
           final beforeSplit = currentPart.substring(0, doubleNewlineIndex);
-          final afterSplit = '${currentPart.substring(doubleNewlineIndex)}$line\n';
+          final afterSplit =
+              '${currentPart.substring(doubleNewlineIndex)}$line\n';
 
           if (beforeSplit.isNotEmpty) {
             parts.add(beforeSplit);
@@ -111,7 +118,8 @@ class EpubBatchBuilder {
     for (int i = 0; i < parts.length; i++) {
       final content = parts[i];
       final subId = parts.length > 1 ? '${page.id}_part_${i + 1}' : page.id;
-      final subTitle = parts.length > 1 ? '${page.title} (Part ${i + 1})' : page.title;
+      final subTitle =
+          parts.length > 1 ? '${page.title} (Part ${i + 1})' : page.title;
 
       subPages.add(TranslatableChapter(
         id: subId,
@@ -177,8 +185,10 @@ class EpubBatchBuilder {
   }
 
   /// Helper: create a batch from a list of pages
-  TranslationBatch _createBatch(int id, List<TranslatableChapter> pages, String batchType) {
-    final contentLength = pages.fold<int>(0, (sum, p) => sum + p.htmlContent.length);
+  TranslationBatch _createBatch(
+      int id, List<TranslatableChapter> pages, String batchType) {
+    final contentLength =
+        pages.fold<int>(0, (sum, p) => sum + p.htmlContent.length);
     final label = pages.length == 1
         ? pages.first.title
         : '${pages.first.title}...${pages.last.title}';

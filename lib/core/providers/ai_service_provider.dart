@@ -54,7 +54,9 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
     final apiKey = ref.read(apiKeyProvider) ?? '';
     final provider = ref.read(aiProviderProvider);
 
-    if (apiKey.isEmpty && provider != AIProviderType.kobolcpp && provider != AIProviderType.fakeai) {
+    if (apiKey.isEmpty &&
+        provider != AIProviderType.kobolcpp &&
+        provider != AIProviderType.fakeai) {
       state = const AsyncValue.data([]);
       return;
     }
@@ -73,11 +75,11 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
   }
 
   Future<void> fetchAndValidateModels() async {
-
     await fetchModels();
 
     if (state.hasError) {
-      AppLogger().w('Model fetch failed, keeping saved model', error: state.error);
+      AppLogger()
+          .w('Model fetch failed, keeping saved model', error: state.error);
       return;
     }
 
@@ -91,14 +93,16 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
 
     if (!models.contains(savedModel)) {
       final firstModel = models.first;
-      AppLogger().i('Saved model "$savedModel" not found in available models, auto-selecting "$firstModel"');
+      AppLogger().i(
+          'Saved model "$savedModel" not found in available models, auto-selecting "$firstModel"');
       ref.read(selectedModelProvider.notifier).state = firstModel;
     }
   }
 }
 
 /// Provider for available models with manual fetching
-final availableModelsProvider = StateNotifierProvider<ModelsNotifier, AsyncValue<List<String>>>((ref) {
+final availableModelsProvider =
+    StateNotifierProvider<ModelsNotifier, AsyncValue<List<String>>>((ref) {
   return ModelsNotifier(ref);
 });
 

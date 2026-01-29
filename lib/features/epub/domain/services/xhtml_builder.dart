@@ -117,7 +117,16 @@ class XhtmlBuilder {
   static String normalizeCss(String html, String cssHref) {
     // Remove existing stylesheet links and their surrounding whitespace to avoid mismatched filenames
     var cleaned = html.replaceAll(
-        RegExp(r'<link[^>]+rel=["' "'" r'][^"' "'" r']*stylesheet[^"' "'" r']*["' "'" r'][^>]*>\s*',
+        RegExp(
+            r'<link[^>]+rel=["'
+            "'"
+            r'][^"'
+            "'"
+            r']*stylesheet[^"'
+            "'"
+            r']*["'
+            "'"
+            r'][^>]*>\s*',
             caseSensitive: false),
         '');
     // Insert our stylesheet before </head>, cleaning up excess whitespace

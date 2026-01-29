@@ -186,10 +186,10 @@ class EpubExporterRefactored {
     final navItems = chapters.asMap().entries.map((e) {
       final i = e.key;
       final ch = e.value;
-      final baseName = (ch.originalFilename != null &&
-              ch.originalFilename!.isNotEmpty)
-          ? path.basename(ch.originalFilename!)
-          : 'chapter-${(i + 1).toString().padLeft(3, '0')}.xhtml';
+      final baseName =
+          (ch.originalFilename != null && ch.originalFilename!.isNotEmpty)
+              ? path.basename(ch.originalFilename!)
+              : 'chapter-${(i + 1).toString().padLeft(3, '0')}.xhtml';
       final href = path.posix.join('xhtml', baseName);
       return NavItem(title: ch.title, href: href);
     }).toList();
@@ -201,8 +201,7 @@ class EpubExporterRefactored {
       ..FileName = navHref
       ..Content = navXhtml
       ..ContentMimeType = 'application/xhtml+xml';
-    content.Html![navHref] =
-        content.AllFiles![navHref]! as EpubTextContentFile;
+    content.Html![navHref] = content.AllFiles![navHref]! as EpubTextContentFile;
 
     pkg.Manifest!.Items!.add(EpubManifestItem()
       ..Id = 'nav'
@@ -221,10 +220,10 @@ class EpubExporterRefactored {
   }) {
     for (var i = 0; i < chapters.length; i++) {
       final ch = chapters[i];
-      final baseName = (ch.originalFilename != null &&
-              ch.originalFilename!.isNotEmpty)
-          ? path.basename(ch.originalFilename!)
-          : 'chapter-${(i + 1).toString().padLeft(3, '0')}.xhtml';
+      final baseName =
+          (ch.originalFilename != null && ch.originalFilename!.isNotEmpty)
+              ? path.basename(ch.originalFilename!)
+              : 'chapter-${(i + 1).toString().padLeft(3, '0')}.xhtml';
       final href = path.posix.join('xhtml', baseName);
       final id = 'chapter-$i';
 
@@ -295,10 +294,10 @@ class EpubExporterRefactored {
     final navItems = chapters.asMap().entries.map((e) {
       final i = e.key;
       final ch = e.value;
-      final baseName = (ch.originalFilename != null &&
-              ch.originalFilename!.isNotEmpty)
-          ? path.basename(ch.originalFilename!)
-          : 'chapter-${(i + 1).toString().padLeft(3, '0')}.xhtml';
+      final baseName =
+          (ch.originalFilename != null && ch.originalFilename!.isNotEmpty)
+              ? path.basename(ch.originalFilename!)
+              : 'chapter-${(i + 1).toString().padLeft(3, '0')}.xhtml';
       final href = path.posix.join('xhtml', baseName);
       return NavItem(title: ch.title, href: href);
     }).toList();

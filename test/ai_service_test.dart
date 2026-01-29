@@ -43,7 +43,9 @@ void main() {
         'https://api.openai.com/v1/chat/completions',
         data: {
           'model': 'gpt-4',
-          'messages': [{'role': 'user', 'content': 'Hello'}],
+          'messages': [
+            {'role': 'user', 'content': 'Hello'}
+          ],
           'max_tokens': 100,
           'temperature': 0.7,
         },
@@ -51,7 +53,9 @@ void main() {
       )).thenAnswer((_) async => mockResponse);
 
       final result = await aiService.generateCompletion(
-        messages: [{'role': 'user', 'content': 'Hello'}],
+        messages: [
+          {'role': 'user', 'content': 'Hello'}
+        ],
         maxTokens: 100,
       );
 
@@ -60,7 +64,9 @@ void main() {
         'https://api.openai.com/v1/chat/completions',
         data: {
           'model': 'gpt-4',
-          'messages': [{'role': 'user', 'content': 'Hello'}],
+          'messages': [
+            {'role': 'user', 'content': 'Hello'}
+          ],
           'max_tokens': 100,
           'temperature': 0.7,
         },
@@ -70,19 +76,25 @@ void main() {
 
     test('generateCompletion handles API errors gracefully', () async {
       // Mock API error response
-      when(mockHttpClient.post(any, data: anyNamed('data'), options: anyNamed('options')))
+      when(mockHttpClient.post(any,
+              data: anyNamed('data'), options: anyNamed('options')))
           .thenThrow(DioException(
-            requestOptions: RequestOptions(path: 'https://api.openai.com/v1/chat/completions'),
-            response: Response(
-              statusCode: 429,
-              data: {'error': {'message': 'Rate limit exceeded'}},
-              requestOptions: RequestOptions(path: ''),
-            ),
-          ));
+        requestOptions:
+            RequestOptions(path: 'https://api.openai.com/v1/chat/completions'),
+        response: Response(
+          statusCode: 429,
+          data: {
+            'error': {'message': 'Rate limit exceeded'}
+          },
+          requestOptions: RequestOptions(path: ''),
+        ),
+      ));
 
       expect(
         () => aiService.generateCompletion(
-          messages: [{'role': 'user', 'content': 'Hello'}],
+          messages: [
+            {'role': 'user', 'content': 'Hello'}
+          ],
           maxTokens: 100,
         ),
         throwsA(isA<DioException>()),
@@ -97,12 +109,15 @@ void main() {
         requestOptions: RequestOptions(path: ''),
       );
 
-      when(mockHttpClient.post(any, data: anyNamed('data'), options: anyNamed('options')))
+      when(mockHttpClient.post(any,
+              data: anyNamed('data'), options: anyNamed('options')))
           .thenAnswer((_) async => mockResponse);
 
       expect(
         () => aiService.generateCompletion(
-          messages: [{'role': 'user', 'content': 'Hello'}],
+          messages: [
+            {'role': 'user', 'content': 'Hello'}
+          ],
           maxTokens: 100,
         ),
         throwsA(isA<Exception>().having(
@@ -120,12 +135,14 @@ void main() {
     });
 
     test('fetchModels returns static models for Anthropic', () async {
-      final models = await AIService.fetchModels(AIProvider.anthropic, 'test-key');
+      final models =
+          await AIService.fetchModels(AIProvider.anthropic, 'test-key');
       expect(models, contains('claude-3-5-sonnet-20241022'));
       expect(models, contains('claude-3-5-haiku-20241022'));
     });
 
-    test('generateCompletion returns properly formatted responses for fakeai', () async {
+    test('generateCompletion returns properly formatted responses for fakeai',
+        () async {
       final fakeAiService = AIService(
         apiKey: '', // No API key needed for fakeai
         provider: AIProvider.fakeai,
@@ -134,7 +151,9 @@ void main() {
       );
 
       final result = await fakeAiService.generateCompletion(
-        messages: [{'role': 'user', 'content': 'translate 2 pages of content'}],
+        messages: [
+          {'role': 'user', 'content': 'translate 2 pages of content'}
+        ],
         maxTokens: 100,
       );
 
@@ -165,12 +184,15 @@ void main() {
 
       // Ensure no HTTP calls are made
       await fakeAiService.generateCompletion(
-        messages: [{'role': 'user', 'content': 'test'}],
+        messages: [
+          {'role': 'user', 'content': 'test'}
+        ],
         maxTokens: 100,
       );
 
       // Verify no interactions with the mock HTTP client
-      verifyNever(mockHttpClient.post(any, data: anyNamed('data'), options: anyNamed('options')));
+      verifyNever(mockHttpClient.post(any,
+          data: anyNamed('data'), options: anyNamed('options')));
       verifyNever(mockHttpClient.get(any, options: anyNamed('options')));
     });
   });

@@ -38,14 +38,16 @@ class GlossaryYaml {
     // Convert YamlMap to regular Map
     final map = _yamlToMap(doc);
 
-    final summary = glossary_models.BookSummary.fromMap(_yamlToMap(map['summary']));
+    final summary =
+        glossary_models.BookSummary.fromMap(_yamlToMap(map['summary']));
     final entries = (map['glossary'] as List?)
             ?.map((e) {
               try {
                 return glossary_models.GlossaryEntry.fromMap(_yamlToMap(e));
               } catch (error) {
                 // Skip invalid entries (e.g., missing required fields)
-                AppLogger().w('Warning: Skipping invalid glossary entry: $error');
+                AppLogger()
+                    .w('Warning: Skipping invalid glossary entry: $error');
                 return null;
               }
             })

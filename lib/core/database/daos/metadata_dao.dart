@@ -5,43 +5,41 @@ import '../tables/book_metadata_table.dart';
 part 'metadata_dao.g.dart';
 
 @DriftAccessor(tables: [BookMetadata])
-class MetadataDao extends DatabaseAccessor<AppDatabase> with _$MetadataDaoMixin {
+class MetadataDao extends DatabaseAccessor<AppDatabase>
+    with _$MetadataDaoMixin {
   MetadataDao(super.db);
-  
+
   /// Insert or update book metadata
   Future<void> upsertBookMetadata(BookMetadataCompanion metadata) =>
-    into(bookMetadata).insertOnConflictUpdate(metadata);
-  
+      into(bookMetadata).insertOnConflictUpdate(metadata);
+
   /// Get all books
-  Future<List<BookMetadataData>> getAllBooks() =>
-    (select(bookMetadata)
-      ..orderBy([(t) => OrderingTerm.desc(t.lastAccessedAt)]))
-    .get();
-  
+  Future<List<BookMetadataData>> getAllBooks() => (select(bookMetadata)
+        ..orderBy([(t) => OrderingTerm.desc(t.lastAccessedAt)]))
+      .get();
+
   /// Get a specific book by ID
   Future<BookMetadataData?> getBook(String bookId) =>
-    (select(bookMetadata)..where((t) => t.id.equals(bookId))).getSingleOrNull();
-  
+      (select(bookMetadata)..where((t) => t.id.equals(bookId)))
+          .getSingleOrNull();
+
   /// Delete a book
   Future<void> deleteBook(String bookId) =>
-    (delete(bookMetadata)..where((t) => t.id.equals(bookId))).go();
-  
+      (delete(bookMetadata)..where((t) => t.id.equals(bookId))).go();
+
   /// Update last accessed time
   Future<void> updateLastAccessedTime(String bookId) =>
-    (update(bookMetadata)..where((t) => t.id.equals(bookId)))
-    .write(BookMetadataCompanion(
-      lastAccessedAt: Value(DateTime.now()),
-    ));
-  
+      (update(bookMetadata)..where((t) => t.id.equals(bookId)))
+          .write(BookMetadataCompanion(
+        lastAccessedAt: Value(DateTime.now()),
+      ));
+
   /// Watch all books
-  Stream<List<BookMetadataData>> watchAllBooks() =>
-    (select(bookMetadata)
-      ..orderBy([(t) => OrderingTerm.desc(t.lastAccessedAt)]))
-    .watch();
-  
+  Stream<List<BookMetadataData>> watchAllBooks() => (select(bookMetadata)
+        ..orderBy([(t) => OrderingTerm.desc(t.lastAccessedAt)]))
+      .watch();
+
   /// Search books by title
   Future<List<BookMetadataData>> searchBooksByTitle(String title) =>
-    (select(bookMetadata)
-      ..where((t) => t.title.like('%$title%')))
-    .get();
+      (select(bookMetadata)..where((t) => t.title.like('%$title%'))).get();
 }

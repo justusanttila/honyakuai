@@ -24,15 +24,22 @@ String _generateBookId(String path) {
 }
 
 void main() {
-  group('TranslationStateNotifier startTranslation flow (select batches + start)', () {
-    test('select batches then start translation persists summaries & chapters without UNIQUE errors', () async {
+  group(
+      'TranslationStateNotifier startTranslation flow (select batches + start)',
+      () {
+    test(
+        'select batches then start translation persists summaries & chapters without UNIQUE errors',
+        () async {
       final epubPath = '新妹魔王の契約者 III.epub';
-      expect(File(epubPath).existsSync(), isTrue, reason: 'Test EPUB must exist at project root');
+      expect(File(epubPath).existsSync(), isTrue,
+          reason: 'Test EPUB must exist at project root');
 
       // In-memory DB for isolation
-      final inMemoryDb = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
+      final inMemoryDb =
+          AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
 
-      final fakeAiService = AIService(apiKey: '', provider: AIProvider.fakeai, model: 'fakeai-fast');
+      final fakeAiService = AIService(
+          apiKey: '', provider: AIProvider.fakeai, model: 'fakeai-fast');
 
       // Mock SharedPreferences
       SharedPreferences.setMockInitialValues({});
@@ -40,9 +47,9 @@ void main() {
       final container = ProviderContainer(overrides: [
         databaseProvider.overrideWithValue(inMemoryDb),
         aiServiceProvider.overrideWithValue(fakeAiService),
-        sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+        sharedPreferencesProvider
+            .overrideWithValue(await SharedPreferences.getInstance()),
       ]);
-
 
       addTearDown(() async {
         container.dispose();
@@ -83,12 +90,15 @@ void main() {
       final dbBatches = await repo.getBatchesForBook(bookId);
       final translatedBatches = dbBatches.where((b) => b.isTranslated).toList();
 
-      expect(translatedBatches.length, greaterThan(0), reason: 'At least one batch should be marked as translated');
+      expect(translatedBatches.length, greaterThan(0),
+          reason: 'At least one batch should be marked as translated');
 
       // Optionally verify junctions exist for translated batches
       for (final batch in translatedBatches) {
         final junctions = await repo.getJunctionsForBatch(batch.id);
-        expect(junctions.length, greaterThan(0), reason: 'Translated batch ${batch.id} should have chapter junctions');
+        expect(junctions.length, greaterThan(0),
+            reason:
+                'Translated batch ${batch.id} should have chapter junctions');
       }
     }, timeout: Timeout(Duration(minutes: 3)));
   });

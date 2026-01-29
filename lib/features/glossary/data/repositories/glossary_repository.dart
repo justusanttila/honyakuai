@@ -24,20 +24,22 @@ class GlossaryRepository {
     final bundle = yaml.parse(content);
 
     // Convert entries to Drift companions and insert
-    final companions = bundle.entries.map((entry) => 
-      GlossaryEntriesCompanion.insert(
-        term: entry.term,
-        preferredEn: entry.preferredEnglish,
-        reading: drift.Value(entry.reading),
-        pos: drift.Value(entry.partOfSpeech),
-        notes: drift.Value(entry.notes),
-        priority: drift.Value(entry.priority),
-        aliases: List<String>.from(entry.aliases),
-        lastSeenChapter: drift.Value(entry.lastSeenChapter),
-        isSystem: drift.Value(entry.isSystem),
-        updatedAt: entry.updatedAt,
-      ),
-    ).toList();
+    final companions = bundle.entries
+        .map(
+          (entry) => GlossaryEntriesCompanion.insert(
+            term: entry.term,
+            preferredEn: entry.preferredEnglish,
+            reading: drift.Value(entry.reading),
+            pos: drift.Value(entry.partOfSpeech),
+            notes: drift.Value(entry.notes),
+            priority: drift.Value(entry.priority),
+            aliases: List<String>.from(entry.aliases),
+            lastSeenChapter: drift.Value(entry.lastSeenChapter),
+            isSystem: drift.Value(entry.isSystem),
+            updatedAt: entry.updatedAt,
+          ),
+        )
+        .toList();
 
     await database.glossaryDao.batchInsertEntries(companions);
   }
@@ -48,20 +50,22 @@ class GlossaryRepository {
     final dbEntries = await database.glossaryDao.getUserEntries();
 
     // Convert Drift entries to model entries
-    final entries = dbEntries.map((dbEntry) => 
-      GlossaryEntry(
-        term: dbEntry.term,
-        preferredEnglish: dbEntry.preferredEn,
-        reading: dbEntry.reading,
-        partOfSpeech: dbEntry.pos,
-        notes: dbEntry.notes,
-        priority: dbEntry.priority,
-        aliases: dbEntry.aliases,
-        lastSeenChapter: dbEntry.lastSeenChapter,
-        isSystem: dbEntry.isSystem,
-        updatedAt: dbEntry.updatedAt,
-      ),
-    ).toList();
+    final entries = dbEntries
+        .map(
+          (dbEntry) => GlossaryEntry(
+            term: dbEntry.term,
+            preferredEnglish: dbEntry.preferredEn,
+            reading: dbEntry.reading,
+            partOfSpeech: dbEntry.pos,
+            notes: dbEntry.notes,
+            priority: dbEntry.priority,
+            aliases: dbEntry.aliases,
+            lastSeenChapter: dbEntry.lastSeenChapter,
+            isSystem: dbEntry.isSystem,
+            updatedAt: dbEntry.updatedAt,
+          ),
+        )
+        .toList();
 
     final yamlMap = yaml.toYamlMap(
       title: 'Exported Glossary',
@@ -78,40 +82,44 @@ class GlossaryRepository {
   /// Fetch all glossary entries
   Future<List<GlossaryEntry>> fetchGlossary() async {
     final dbEntries = await database.glossaryDao.getAllEntries();
-    
-    return dbEntries.map((dbEntry) => 
-      GlossaryEntry(
-        term: dbEntry.term,
-        preferredEnglish: dbEntry.preferredEn,
-        reading: dbEntry.reading,
-        partOfSpeech: dbEntry.pos,
-        notes: dbEntry.notes,
-        priority: dbEntry.priority,
-        aliases: dbEntry.aliases,
-        lastSeenChapter: dbEntry.lastSeenChapter,
-        isSystem: dbEntry.isSystem,
-        updatedAt: dbEntry.updatedAt,
-      ),
-    ).toList();
+
+    return dbEntries
+        .map(
+          (dbEntry) => GlossaryEntry(
+            term: dbEntry.term,
+            preferredEnglish: dbEntry.preferredEn,
+            reading: dbEntry.reading,
+            partOfSpeech: dbEntry.pos,
+            notes: dbEntry.notes,
+            priority: dbEntry.priority,
+            aliases: dbEntry.aliases,
+            lastSeenChapter: dbEntry.lastSeenChapter,
+            isSystem: dbEntry.isSystem,
+            updatedAt: dbEntry.updatedAt,
+          ),
+        )
+        .toList();
   }
 
   /// Fetch glossary entries ordered by priority
   Future<List<GlossaryEntry>> fetchGlossaryByPriority() async {
     final dbEntries = await database.glossaryDao.getEntriesByPriority();
-    
-    return dbEntries.map((dbEntry) => 
-      GlossaryEntry(
-        term: dbEntry.term,
-        preferredEnglish: dbEntry.preferredEn,
-        reading: dbEntry.reading,
-        partOfSpeech: dbEntry.pos,
-        notes: dbEntry.notes,
-        priority: dbEntry.priority,
-        aliases: dbEntry.aliases,
-        lastSeenChapter: dbEntry.lastSeenChapter,
-        isSystem: dbEntry.isSystem,
-        updatedAt: dbEntry.updatedAt,
-      ),
-    ).toList();
+
+    return dbEntries
+        .map(
+          (dbEntry) => GlossaryEntry(
+            term: dbEntry.term,
+            preferredEnglish: dbEntry.preferredEn,
+            reading: dbEntry.reading,
+            partOfSpeech: dbEntry.pos,
+            notes: dbEntry.notes,
+            priority: dbEntry.priority,
+            aliases: dbEntry.aliases,
+            lastSeenChapter: dbEntry.lastSeenChapter,
+            isSystem: dbEntry.isSystem,
+            updatedAt: dbEntry.updatedAt,
+          ),
+        )
+        .toList();
   }
 }

@@ -19,20 +19,22 @@ class FakeAIGenerator {
 
   /// Generates text with random English letters (not words)
   static String _generateMixedText(int length) {
-    final englishLetters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
-    
+    final englishLetters =
+        'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
     final buffer = StringBuffer();
     for (int i = 0; i < length; i++) {
       buffer.write(englishLetters[_random.nextInt(englishLetters.length)]);
     }
-    
+
     return buffer.toString();
   }
 
   /// Generates text by replacing Japanese characters with random English letters
   static String _replaceJapaneseWithEnglish(String text) {
-    final englishLetters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
-    
+    final englishLetters =
+        'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
     // First replace punctuation
     String result = text
         .replaceAll('。', '.')
@@ -44,13 +46,13 @@ class FakeAIGenerator {
         .replaceAll('…', '...')
         .replaceAll('！', '!')
         .replaceAll('？', '?');
-    
+
     // Then replace Japanese characters with random English letters
     result = result.replaceAllMapped(
       RegExp(r'[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]'),
       (match) => englishLetters[_random.nextInt(englishLetters.length)],
     );
-    
+
     return result;
   }
 
@@ -89,7 +91,7 @@ class FakeAIGenerator {
   /// Generates fake translation JSON response, replacing Japanese characters with English
   static String _generateFakeTranslationJson(String prompt) {
     final pagesData = _parsePagesFromPrompt(prompt);
-    
+
     if (pagesData.isEmpty) {
       // Fallback for test prompts without JSON
       final pageCount = _extractPageCount(prompt);
@@ -117,11 +119,13 @@ class FakeAIGenerator {
         });
       }
 
-      final glossaryEntries = List.generate(5, (index) => {
-        'term': _generateMixedText(8),
-        'translation': _generateMixedText(12),
-        'reading': _generateMixedText(6),
-      });
+      final glossaryEntries = List.generate(
+          5,
+          (index) => {
+                'term': _generateMixedText(8),
+                'translation': _generateMixedText(12),
+                'reading': _generateMixedText(6),
+              });
 
       return jsonEncode({
         'pages': pages,
@@ -150,11 +154,13 @@ class FakeAIGenerator {
       });
     }
 
-    final glossaryEntries = List.generate(5, (index) => {
-      'term': _generateMixedText(40),
-      'translation': _generateMixedText(60),
-      'reading': _generateMixedText(30),
-    });
+    final glossaryEntries = List.generate(
+        5,
+        (index) => {
+              'term': _generateMixedText(40),
+              'translation': _generateMixedText(60),
+              'reading': _generateMixedText(30),
+            });
 
     return jsonEncode({
       'pages': pages,
@@ -164,7 +170,8 @@ class FakeAIGenerator {
 
   /// Extracts page count from prompt (default to 3 if not found)
   static int _extractPageCount(String prompt) {
-    final pageMatch = RegExp(r'(\d+)\s*pages?').firstMatch(prompt.toLowerCase());
+    final pageMatch =
+        RegExp(r'(\d+)\s*pages?').firstMatch(prompt.toLowerCase());
     if (pageMatch != null) {
       final count = int.tryParse(pageMatch.group(1) ?? '3');
       return count ?? 3;

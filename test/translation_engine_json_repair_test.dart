@@ -74,7 +74,9 @@ void main() {
       expect(result.summary, 'A test summary');
     });
 
-    test('parseResponse falls back to treating response as plain text when no valid JSON found', () {
+    test(
+        'parseResponse falls back to treating response as plain text when no valid JSON found',
+        () {
       const invalidJson = '';
 
       final results = TranslationEngine.parseResponse(invalidJson);
@@ -118,7 +120,8 @@ void main() {
     });
 
     test('stripRubyMarkup handles multiple ruby tags', () {
-      const htmlWithMultipleRuby = '<p><ruby>日本語<rt>にほんご</rt></ruby>は<ruby>難しい<rt>むずかしい</rt></ruby>です。</p>';
+      const htmlWithMultipleRuby =
+          '<p><ruby>日本語<rt>にほんご</rt></ruby>は<ruby>難しい<rt>むずかしい</rt></ruby>です。</p>';
       final result = TranslationEngine.stripRubyMarkup(htmlWithMultipleRuby);
       expect(result, '<p>日本語は難しいです。</p>');
     });
@@ -130,7 +133,8 @@ void main() {
     });
 
     test('stripRubyMarkup handles complex ruby structures', () {
-      const htmlWithComplexRuby = '<p><ruby>東<rp>(</rp><rt>ひがし</rt><rp>)</rp></ruby>京</p>';
+      const htmlWithComplexRuby =
+          '<p><ruby>東<rp>(</rp><rt>ひがし</rt><rp>)</rp></ruby>京</p>';
       final result = TranslationEngine.stripRubyMarkup(htmlWithComplexRuby);
       expect(result, '<p>東京</p>');
     });

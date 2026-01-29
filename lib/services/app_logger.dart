@@ -49,9 +49,8 @@ class AppLogger {
 
   /// Log method entry
   void logMethodEntry(String methodName, [List<dynamic>? args]) {
-    final argsStr = args != null && args.isNotEmpty
-        ? ' with args: ${args.join(', ')}'
-        : '';
+    final argsStr =
+        args != null && args.isNotEmpty ? ' with args: ${args.join(', ')}' : '';
     _logger.d('➡️ Entering method: $methodName$argsStr');
   }
 
@@ -62,7 +61,8 @@ class AppLogger {
   }
 
   /// Log API request
-  void logApiRequest(String method, String url, {Map<String, dynamic>? headers, dynamic body}) {
+  void logApiRequest(String method, String url,
+      {Map<String, dynamic>? headers, dynamic body}) {
     _logger.d('🌐 API Request: $method $url');
     if (headers != null && headers.isNotEmpty) {
       _logger.d('📋 Headers: $headers');
@@ -73,7 +73,8 @@ class AppLogger {
   }
 
   /// Log API response
-  void logApiResponse(String method, String url, int statusCode, {dynamic data}) {
+  void logApiResponse(String method, String url, int statusCode,
+      {dynamic data}) {
     _logger.d('✅ API Response: $method $url - Status: $statusCode');
     if (data != null) {
       _logger.d('📥 Data: $data');
@@ -81,13 +82,15 @@ class AppLogger {
   }
 
   /// Log API error
-  void logApiError(String method, String url, dynamic error, {int? statusCode}) {
+  void logApiError(String method, String url, dynamic error,
+      {int? statusCode}) {
     final statusStr = statusCode != null ? ' (Status: $statusCode)' : '';
     _logger.e('❌ API Error: $method $url$statusStr', error: error);
   }
 
   /// Log database operation
-  void logDatabaseOperation(String operation, String table, {Map<String, dynamic>? data}) {
+  void logDatabaseOperation(String operation, String table,
+      {Map<String, dynamic>? data}) {
     _logger.d('💾 DB $operation: $table');
     if (data != null && data.isNotEmpty) {
       _logger.d('📊 Data: $data');

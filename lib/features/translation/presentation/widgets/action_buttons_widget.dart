@@ -8,12 +8,12 @@ import '../../../../core/providers/ai_service_provider.dart';
 
 class ActionButtonsWidget extends HookConsumerWidget {
   final ValueNotifier<Set<int>> selectedChapters;
-  
+
   const ActionButtonsWidget({
     super.key,
     required this.selectedChapters,
   });
-  
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final translationState = ref.watch(translationStateProvider);
@@ -22,18 +22,19 @@ class ActionButtonsWidget extends HookConsumerWidget {
     final availableModels = ref.watch(availableModelsProvider);
     final epubPath = ref.watch(epubPathProvider);
     final epubPathValid = ref.watch(epubPathValidProvider);
-    
-    final requiresApiKey = aiProvider != AIProviderType.kobolcpp && aiProvider != AIProviderType.fakeai;
+
+    final requiresApiKey = aiProvider != AIProviderType.kobolcpp &&
+        aiProvider != AIProviderType.fakeai;
     final hasModels = availableModels.maybeWhen(
       data: (models) => models.isNotEmpty,
       orElse: () => false,
     );
-    final canStart = epubPath != null && 
-                     epubPathValid &&
-                     selectedChapters.value.isNotEmpty &&
-                     (!requiresApiKey || (apiKey != null && apiKey.isNotEmpty)) &&
-                     hasModels;
-    
+    final canStart = epubPath != null &&
+        epubPathValid &&
+        selectedChapters.value.isNotEmpty &&
+        (!requiresApiKey || (apiKey != null && apiKey.isNotEmpty)) &&
+        hasModels;
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -51,7 +52,6 @@ class ActionButtonsWidget extends HookConsumerWidget {
                 ),
                 onPressed: canStart ? () => _startTranslation(ref) : null,
               ),
-              
               translating: (_, __, ___, ____, _____) => Row(
                 children: [
                   Expanded(
@@ -64,7 +64,9 @@ class ActionButtonsWidget extends HookConsumerWidget {
                         foregroundColor: Colors.white,
                       ),
                       onPressed: () {
-                        ref.read(translationStateProvider.notifier).pauseTranslation();
+                        ref
+                            .read(translationStateProvider.notifier)
+                            .pauseTranslation();
                       },
                     ),
                   ),
@@ -79,13 +81,14 @@ class ActionButtonsWidget extends HookConsumerWidget {
                         foregroundColor: Colors.white,
                       ),
                       onPressed: () {
-                        ref.read(translationStateProvider.notifier).cancelTranslation();
+                        ref
+                            .read(translationStateProvider.notifier)
+                            .cancelTranslation();
                       },
                     ),
                   ),
                 ],
               ),
-              
               paused: (_, __, ___, ____) => Row(
                 children: [
                   Expanded(
@@ -98,7 +101,9 @@ class ActionButtonsWidget extends HookConsumerWidget {
                         foregroundColor: Colors.white,
                       ),
                       onPressed: () {
-                        ref.read(translationStateProvider.notifier).resumeTranslation();
+                        ref
+                            .read(translationStateProvider.notifier)
+                            .resumeTranslation();
                       },
                     ),
                   ),
@@ -113,13 +118,14 @@ class ActionButtonsWidget extends HookConsumerWidget {
                         foregroundColor: Colors.white,
                       ),
                       onPressed: () {
-                        ref.read(translationStateProvider.notifier).cancelTranslation();
+                        ref
+                            .read(translationStateProvider.notifier)
+                            .cancelTranslation();
                       },
                     ),
                   ),
                 ],
               ),
-              
               completed: (_, __) => Column(
                 children: [
                   ElevatedButton.icon(
@@ -140,12 +146,13 @@ class ActionButtonsWidget extends HookConsumerWidget {
                       padding: const EdgeInsets.all(16),
                     ),
                     onPressed: () {
-                      ref.read(translationStateProvider.notifier).cancelTranslation();
+                      ref
+                          .read(translationStateProvider.notifier)
+                          .cancelTranslation();
                     },
                   ),
                 ],
               ),
-              
               orElse: () => ElevatedButton.icon(
                 icon: const Icon(Icons.play_arrow),
                 label: const Text('Start Translation'),
@@ -157,17 +164,17 @@ class ActionButtonsWidget extends HookConsumerWidget {
                 onPressed: canStart ? () => _startTranslation(ref) : null,
               ),
             ),
-            
-            if (!canStart && translationState.maybeWhen(
-              idle: () => true,
-              orElse: () => false,
-            )) ...[
+            if (!canStart &&
+                translationState.maybeWhen(
+                  idle: () => true,
+                  orElse: () => false,
+                )) ...[
               const SizedBox(height: 8),
               Text(
                 _getValidationMessage(ref),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Colors.red,
-                ),
+                      color: Colors.red,
+                    ),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -176,17 +183,17 @@ class ActionButtonsWidget extends HookConsumerWidget {
       ),
     );
   }
-  
+
   void _startTranslation(WidgetRef ref) {
     final epubPath = ref.read(epubPathProvider);
     final yamlPath = ref.read(yamlPathProvider);
     ref.read(translationStateProvider.notifier).startTranslation(
-      epubPath: epubPath!,
-      yamlPath: yamlPath,
-      selectedChapterIndices: selectedChapters.value.toList(),
-    );
+          epubPath: epubPath!,
+          yamlPath: yamlPath,
+          selectedChapterIndices: selectedChapters.value.toList(),
+        );
   }
-  
+
   void _exportEpub(BuildContext context, WidgetRef ref) async {
     try {
       // Pick save location
@@ -200,8 +207,8 @@ class ActionButtonsWidget extends HookConsumerWidget {
       if (result != null) {
         // Call export method
         await ref.read(translationStateProvider.notifier).exportTranslation(
-          outputPath: result,
-        );
+              outputPath: result,
+            );
 
         // Show success message
         if (context.mounted) {
@@ -218,7 +225,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
       }
     }
   }
-  
+
   String _getValidationMessage(WidgetRef ref) {
     final epubPath = ref.watch(epubPathProvider);
     final epubPathValid = ref.watch(epubPathValidProvider);

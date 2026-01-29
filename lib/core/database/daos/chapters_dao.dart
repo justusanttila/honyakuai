@@ -1,13 +1,13 @@
 import 'package:drift/drift.dart';
 import '../app_database.dart';
-import '../tables/books_table.dart';
 import '../tables/chapters_table.dart';
 
 part 'chapters_dao.g.dart';
 
 @DriftAccessor(tables: [Chapters])
-class ChaptersDao extends DatabaseAccessor<AppDatabase> with _$ChaptersDaoMixin {
-  ChaptersDao(AppDatabase db) : super(db);
+class ChaptersDao extends DatabaseAccessor<AppDatabase>
+    with _$ChaptersDaoMixin {
+  ChaptersDao(super.db);
 
   /// Insert new chapter
   Future<int> insertChapter(ChaptersCompanion chapter) async {
@@ -21,7 +21,8 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase> with _$ChaptersDaoMixin 
 
   /// Get chapter by ID
   Future<Chapter?> getChapter(int chapterId) async {
-    return (select(chapters)..where((c) => c.id.equals(chapterId))).getSingleOrNull();
+    return (select(chapters)..where((c) => c.id.equals(chapterId)))
+        .getSingleOrNull();
   }
 
   /// Get all chapters for a book
@@ -33,9 +34,11 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase> with _$ChaptersDaoMixin 
   }
 
   /// Get specific chapter by book and index
-  Future<Chapter?> getChapterByBookAndIndex(String bookId, int chapterIndex) async {
+  Future<Chapter?> getChapterByBookAndIndex(
+      String bookId, int chapterIndex) async {
     return (select(chapters)
-          ..where((c) => c.bookId.equals(bookId) & c.chapterIndex.equals(chapterIndex)))
+          ..where((c) =>
+              c.bookId.equals(bookId) & c.chapterIndex.equals(chapterIndex)))
         .getSingleOrNull();
   }
 
@@ -50,7 +53,8 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase> with _$ChaptersDaoMixin 
   }
 
   /// Update chapter translated title
-  Future<void> updateTranslatedTitle(int chapterId, String translatedTitle) async {
+  Future<void> updateTranslatedTitle(
+      int chapterId, String translatedTitle) async {
     await (update(chapters)..where((c) => c.id.equals(chapterId)))
         .write(ChaptersCompanion(translatedTitle: Value(translatedTitle)));
   }

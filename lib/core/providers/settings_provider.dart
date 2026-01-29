@@ -7,7 +7,8 @@ import '../../services/app_logger.dart';
 
 /// Provides SharedPreferences instance
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
-  throw UnimplementedError('SharedPreferences must be overridden at app startup');
+  throw UnimplementedError(
+      'SharedPreferences must be overridden at app startup');
 });
 
 /// Provides FlutterSecureStorage instance
@@ -35,14 +36,16 @@ final apiKeyInitializerProvider = FutureProvider<void>((ref) async {
   try {
     final prefs = ref.watch(sharedPreferencesProvider);
     final secureStorage = ref.watch(secureStorageProvider);
-    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final settings =
+        SettingsService(prefs: prefs, secureStorage: secureStorage);
     final apiKey = await settings.getApiKey();
     if (apiKey != null) {
       Future.microtask(() {
         try {
           ref.read(apiKeyProvider.notifier).state = apiKey;
         } catch (e, st) {
-          AppLogger().e('Failed to set API key in microtask', error: e, stackTrace: st);
+          AppLogger().e('Failed to set API key in microtask',
+              error: e, stackTrace: st);
         }
       });
     }
@@ -52,7 +55,15 @@ final apiKeyInitializerProvider = FutureProvider<void>((ref) async {
 });
 
 /// AI Provider type selection
-enum AIProviderType { openai, anthropic, venice, openrouter, grok, kobolcpp, fakeai }
+enum AIProviderType {
+  openai,
+  anthropic,
+  venice,
+  openrouter,
+  grok,
+  kobolcpp,
+  fakeai
+}
 
 /// AI Provider selection provider
 final aiProviderProvider = StateProvider<AIProviderType>((ref) {
@@ -64,9 +75,10 @@ final aiProviderInitializerProvider = FutureProvider<void>((ref) async {
   try {
     final prefs = ref.watch(sharedPreferencesProvider);
     final secureStorage = ref.watch(secureStorageProvider);
-    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final settings =
+        SettingsService(prefs: prefs, secureStorage: secureStorage);
     final savedProvider = settings.getProvider();
-    
+
     if (savedProvider != null) {
       try {
         final providerType = AIProviderType.values.firstWhere(
@@ -77,7 +89,8 @@ final aiProviderInitializerProvider = FutureProvider<void>((ref) async {
           try {
             ref.read(aiProviderProvider.notifier).state = providerType;
           } catch (e, st) {
-            AppLogger().e('Failed to set AI provider in microtask', error: e, stackTrace: st);
+            AppLogger().e('Failed to set AI provider in microtask',
+                error: e, stackTrace: st);
           }
         });
       } catch (_) {
@@ -99,14 +112,16 @@ final selectedModelInitializerProvider = FutureProvider<void>((ref) async {
   try {
     final prefs = ref.watch(sharedPreferencesProvider);
     final secureStorage = ref.watch(secureStorageProvider);
-    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final settings =
+        SettingsService(prefs: prefs, secureStorage: secureStorage);
     final savedModel = settings.getSelectedModel();
     if (savedModel != null) {
       Future.microtask(() {
         try {
           ref.read(selectedModelProvider.notifier).state = savedModel;
         } catch (e, st) {
-          AppLogger().e('Failed to set selected model in microtask', error: e, stackTrace: st);
+          AppLogger().e('Failed to set selected model in microtask',
+              error: e, stackTrace: st);
         }
       });
     }
@@ -125,14 +140,16 @@ final sourceLanguageInitializerProvider = FutureProvider<void>((ref) async {
   try {
     final prefs = ref.watch(sharedPreferencesProvider);
     final secureStorage = ref.watch(secureStorageProvider);
-    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final settings =
+        SettingsService(prefs: prefs, secureStorage: secureStorage);
     final savedLanguage = settings.getSourceLanguage();
     if (savedLanguage != null) {
       Future.microtask(() {
         try {
           ref.read(sourceLanguageProvider.notifier).state = savedLanguage;
         } catch (e, st) {
-          AppLogger().e('Failed to set source language in microtask', error: e, stackTrace: st);
+          AppLogger().e('Failed to set source language in microtask',
+              error: e, stackTrace: st);
         }
       });
     }
@@ -151,14 +168,16 @@ final targetLanguageInitializerProvider = FutureProvider<void>((ref) async {
   try {
     final prefs = ref.watch(sharedPreferencesProvider);
     final secureStorage = ref.watch(secureStorageProvider);
-    final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final settings =
+        SettingsService(prefs: prefs, secureStorage: secureStorage);
     final savedLanguage = settings.getTargetLanguage();
     if (savedLanguage != null) {
       Future.microtask(() {
         try {
           ref.read(targetLanguageProvider.notifier).state = savedLanguage;
         } catch (e, st) {
-          AppLogger().e('Failed to set target language in microtask', error: e, stackTrace: st);
+          AppLogger().e('Failed to set target language in microtask',
+              error: e, stackTrace: st);
         }
       });
     }
@@ -201,7 +220,8 @@ final filePathInitializerProvider = FutureProvider<void>((ref) async {
           ref.read(epubPathProvider.notifier).state = epubPath;
           ref.read(epubPathValidProvider.notifier).state = epubExists;
         } catch (e, st) {
-          AppLogger().e('Failed to set EPUB path in microtask', error: e, stackTrace: st);
+          AppLogger().e('Failed to set EPUB path in microtask',
+              error: e, stackTrace: st);
         }
       });
     }
@@ -213,7 +233,8 @@ final filePathInitializerProvider = FutureProvider<void>((ref) async {
           ref.read(yamlPathProvider.notifier).state = yamlPath;
           ref.read(yamlPathValidProvider.notifier).state = yamlExists;
         } catch (e, st) {
-          AppLogger().e('Failed to set YAML path in microtask', error: e, stackTrace: st);
+          AppLogger().e('Failed to set YAML path in microtask',
+              error: e, stackTrace: st);
         }
       });
     }
@@ -225,21 +246,21 @@ final filePathInitializerProvider = FutureProvider<void>((ref) async {
 /// Watch for changes and auto-save settings
 final settingsAutoSaveProvider = Provider<void>((ref) {
   final settings = ref.watch(settingsServiceProvider);
-  
+
   // Watch API key changes
   ref.listen<String?>(apiKeyProvider, (previous, next) async {
     if (next != null && next != previous) {
       await settings.setApiKey(next);
     }
   });
-  
+
   // Watch provider changes
   ref.listen<AIProviderType>(aiProviderProvider, (previous, next) async {
     if (previous != next) {
       await settings.setProvider(next.name);
     }
   });
-  
+
   // Watch model changes
   ref.listen<String>(selectedModelProvider, (previous, next) async {
     if (previous != next) {

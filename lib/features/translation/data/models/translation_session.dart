@@ -8,30 +8,31 @@ class TranslationSession {
   int totalChapters = 0;
   bool isPaused = false;
   bool isCancelled = false;
-  
+
   Map<String, String> translatedChapters = {}; // chapterId -> html
   Map<String, String> chapterSummaries = {}; // chapterId -> summary
   List<dynamic> glossaryEntries = [];
-  
+
   Duration get elapsedTime {
     if (pauseTime != null) {
       return pauseTime!.difference(startTime);
     }
     return DateTime.now().difference(startTime);
   }
-  
-  double get progressRatio => totalChapters > 0 ? completedChapters / totalChapters : 0.0;
-  
+
+  double get progressRatio =>
+      totalChapters > 0 ? completedChapters / totalChapters : 0.0;
+
   TranslationSession({
     required this.sessionId,
     required this.totalChapters,
   }) : startTime = DateTime.now();
-  
+
   void pause() {
     isPaused = true;
     pauseTime = DateTime.now();
   }
-  
+
   void resume() {
     if (isPaused && pauseTime != null) {
       resumeTime = DateTime.now();
@@ -39,7 +40,7 @@ class TranslationSession {
       // Don't reset pauseTime; keep for stats
     }
   }
-  
+
   void cancel() {
     isCancelled = true;
   }
@@ -54,7 +55,7 @@ class TranslationJob {
   TranslationSession? session;
   bool isCompleted = false;
   String? error;
-  
+
   TranslationJob({
     required this.jobId,
     required this.epubPath,

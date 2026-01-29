@@ -2,8 +2,8 @@
 // Based on Claude's token counting (roughly 4 chars per token)
 class CostEstimator {
   // Default token prices ($ per 1M tokens)
-  static const double defaultInputTokenPrice = 0.2;   // $ per 1M input tokens
-  static const double defaultOutputTokenPrice = 0.5;  // $ per 1M output tokens
+  static const double defaultInputTokenPrice = 0.2; // $ per 1M input tokens
+  static const double defaultOutputTokenPrice = 0.5; // $ per 1M output tokens
 
   static const Map<String, double> pricesPerMTok = {
     // Claude Sonnet (price per 1M tokens)
@@ -40,20 +40,20 @@ class CostEstimator {
   }) {
     final inputPrice = inputTokenPricePerMillion ?? defaultInputTokenPrice;
     final outputPrice = outputTokenPricePerMillion ?? defaultOutputTokenPrice;
-    
+
     final avgChapterChars = totalChars ~/ (chapterCount > 0 ? chapterCount : 1);
     final tokensPerChapter = estimateChapterTokens('x' * avgChapterChars);
-    
+
     // Rough split: input ~60% of tokens, output ~40%
     final totalTokens = tokensPerChapter * chapterCount;
     final inputTokens = (totalTokens * 0.6).toInt();
     final outputTokens = (totalTokens * 0.4).toInt();
-    
+
     // Calculate cost: input_cost + output_cost (prices are already per 1M tokens)
     final inputCost = (inputTokens / 1000000.0) * inputPrice;
     final outputCost = (outputTokens / 1000000.0) * outputPrice;
     final cost = inputCost + outputCost;
-    
+
     return (cost, totalTokens);
   }
 

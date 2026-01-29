@@ -26,7 +26,7 @@ class ExportTranslationUsecase {
     // Try new schema first
     final book = await repository.getBook(bookId);
     final metadata = await repository.getBookMetadata(bookId);
-    
+
     if (book == null && metadata == null) {
       throw Exception('Book not found');
     }
@@ -38,6 +38,7 @@ class ExportTranslationUsecase {
     final chapters = await repository.getChaptersByBook(bookId);
     if (chapters.isEmpty) {
       // Fallback to old schema
+      // ignore: deprecated_member_use_from_same_package
       final oldChapters = await repository.getTranslatedChaptersForBook(bookId);
       if (oldChapters.isEmpty) {
         throw Exception('No chapters found');
@@ -107,7 +108,7 @@ class ExportTranslationUsecase {
     // Get all translated chapters using batch reconstructor
     final exportDataList = <ChapterExportData>[];
     final exportedBatchIds = <int>[];
-    
+
     for (final chapter in chapters) {
       try {
         final exportData = await reconstructor.getChapterForExport(
@@ -115,7 +116,7 @@ class ExportTranslationUsecase {
           bookId: bookId,
         );
         exportDataList.add(exportData);
-        
+
         // Collect batch IDs for marking as exported
         final junctions = await repository.getJunctionsForChapter(chapter.id);
         exportedBatchIds.addAll(junctions.map((j) => j.batchId));
@@ -405,7 +406,9 @@ class ExportTranslationUsecase {
     await file.writeAsBytes(epubBytes);
 
     // Mark chapters as exported (old schema)
-    final chapterIndices = chapters.map((ch) => ch.chapterIndex).cast<int>().toList();
+    final chapterIndices =
+        chapters.map((ch) => ch.chapterIndex).cast<int>().toList();
+    // ignore: deprecated_member_use_from_same_package
     await repository.markChaptersAsExported(bookId, chapterIndices);
 
     return file;
@@ -419,7 +422,7 @@ class ExportTranslationUsecase {
     // Try new schema first
     final book = await repository.getBook(bookId);
     final metadata = await repository.getBookMetadata(bookId);
-    
+
     if (book == null && metadata == null) {
       throw Exception('Book not found');
     }
@@ -437,19 +440,19 @@ class ExportTranslationUsecase {
     if (chapters.isNotEmpty) {
       // Use new schema
       final exportedBatchIds = <int>[];
-      
+
       for (final chapter in chapters) {
         try {
           final exportData = await reconstructor.getChapterForExport(
             chapterId: chapter.id,
             bookId: bookId,
           );
-          
+
           buffer
             ..writeln('=== ${exportData.title} ===')
             ..writeln(XhtmlBuilder.stripHtml(exportData.translatedBody))
             ..writeln('');
-          
+
           // Collect batch IDs for marking as exported
           final junctions = await repository.getJunctionsForChapter(chapter.id);
           exportedBatchIds.addAll(junctions.map((j) => j.batchId));
@@ -470,9 +473,11 @@ class ExportTranslationUsecase {
     }
 
     // Fallback to old schema
+    // ignore: deprecated_member_use_from_same_package
     final allChapters = await repository.getTranslatedChaptersForBook(bookId);
-    final translatedChapters = allChapters.where((ch) => ch.isTranslated).toList();
-    
+    final translatedChapters =
+        allChapters.where((ch) => ch.isTranslated).toList();
+
     if (translatedChapters.isEmpty) {
       throw Exception('No translated chapters found');
     }
@@ -488,7 +493,9 @@ class ExportTranslationUsecase {
     await file.writeAsString(buffer.toString());
 
     // Mark chapters as exported (old schema)
-    final chapterIndices = translatedChapters.map((ch) => ch.chapterIndex).toList();
+    final chapterIndices =
+        translatedChapters.map((ch) => ch.chapterIndex).toList();
+    // ignore: deprecated_member_use_from_same_package
     await repository.markChaptersAsExported(bookId, chapterIndices);
 
     return file;

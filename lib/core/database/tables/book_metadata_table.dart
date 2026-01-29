@@ -11,7 +11,7 @@ class BookMetadata extends Table {
   TextColumn get yamlPath => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get lastAccessedAt => dateTime()();
-  
+
   @override
   Set<Column> get primaryKey => {id};
 }

@@ -76,15 +76,17 @@ class TranslationEngine {
     required List<String> priorChapterSummaries,
   }) {
     final regularEntries = glossary.where((g) => g.term.isNotEmpty).toList();
-    final englishOnlySuggestions = glossary.where((g) => g.term.isEmpty).toList();
+    final englishOnlySuggestions =
+        glossary.where((g) => g.term.isEmpty).toList();
 
     final glossaryLines = regularEntries
-        .map((g) => '${g.term} → ${g.preferredEnglish}${g.notes != null ? ' (${g.notes})' : ''}')
+        .map((g) =>
+            '${g.term} → ${g.preferredEnglish}${g.notes != null ? ' (${g.notes})' : ''}')
         .join('\n');
 
     final englishSuggestions = englishOnlySuggestions.isNotEmpty
         ? '\n\nSuggested English names (PRESERVE EXACTLY as-is): ${englishOnlySuggestions.map((g) => g.preferredEnglish).join(', ')}\n'
-          'IMPORTANT: These English names should appear in the translation EXACTLY as specified above. Do not modify, shorten, or alter them. If you use a different English name form, that is an error.'
+            'IMPORTANT: These English names should appear in the translation EXACTLY as specified above. Do not modify, shorten, or alter them. If you use a different English name form, that is an error.'
         : '';
 
     final priorSummariesText = priorChapterSummaries.isEmpty
@@ -148,7 +150,8 @@ TASK: Translate chapter XHTML to JSON:
     List<GlossaryEntry> glossary = const [],
   }) {
     // Strip out <think></think> tags and their content from thinking models
-    response = response.replaceAll(RegExp(r'<think>[\s\S]*?</think>', multiLine: true), '');
+    response = response.replaceAll(
+        RegExp(r'<think>[\s\S]*?</think>', multiLine: true), '');
 
     try {
       final jsonMatch = RegExp(r'\{[\s\S]*\}').firstMatch(response);
@@ -157,21 +160,23 @@ TASK: Translate chapter XHTML to JSON:
       }
 
       final jsonStr = jsonMatch.group(0)!;
-      
+
       // Try direct JSON parsing first
       Map<String, dynamic> parsed;
       try {
         parsed = jsonDecode(jsonStr) as Map<String, dynamic>;
       } catch (e) {
         // If direct parsing fails, attempt JSON repair
-        AppLogger().d('DEBUG: Direct JSON parsing failed, attempting repair: $e');
+        AppLogger()
+            .d('DEBUG: Direct JSON parsing failed, attempting repair: $e');
         try {
           final repairedData = repairJson(jsonStr);
           if (repairedData is Map<String, dynamic>) {
             parsed = repairedData;
             AppLogger().d('DEBUG: JSON repair successful');
           } else {
-            throw Exception('JSON repair returned unexpected type: ${repairedData.runtimeType}');
+            throw Exception(
+                'JSON repair returned unexpected type: ${repairedData.runtimeType}');
           }
         } catch (repairError) {
           AppLogger().d('DEBUG: JSON repair also failed: $repairError');
@@ -210,13 +215,16 @@ TASK: Translate chapter XHTML to JSON:
               var notes = entry['notes'] as String?;
               if (term != null && preferredEn != null) {
                 // Handle case where AI embeds notes in preferred_en with parentheses
-                final parenMatch = RegExp(r'(.+)\s*\((.+)\)$').firstMatch(preferredEn);
+                final parenMatch =
+                    RegExp(r'(.+)\s*\((.+)\)$').firstMatch(preferredEn);
                 if (parenMatch != null) {
                   preferredEn = parenMatch.group(1)!.trim();
                   final extractedNotes = parenMatch.group(2)!.trim();
-                  notes = notes?.isNotEmpty == true ? '$notes; $extractedNotes' : extractedNotes;
+                  notes = notes?.isNotEmpty == true
+                      ? '$notes; $extractedNotes'
+                      : extractedNotes;
                 }
-                
+
                 glossaryEntries.add(GlossaryEntry(
                   term: term,
                   reading: entry['reading'] as String?,
@@ -234,8 +242,8 @@ TASK: Translate chapter XHTML to JSON:
         if (processedHtml != null) {
           processedHtml = _normalizeQuotes(processedHtml);
           if (glossary.isNotEmpty) {
-            processedHtml =
-                GlossaryMatcher.fixCapitalizationInTranslation(processedHtml, glossary);
+            processedHtml = GlossaryMatcher.fixCapitalizationInTranslation(
+                processedHtml, glossary);
           }
         }
 
@@ -255,13 +263,15 @@ TASK: Translate chapter XHTML to JSON:
       return results;
     } catch (e) {
       // Fallback: return a single result with the raw response
-      return [TranslationResult(
-        translatedHtml: response,
-        footnotes: const {},
-        summary: response,
-        glossaryEntries: const [],
-        untranslatedSpans: const [],
-      )];
+      return [
+        TranslationResult(
+          translatedHtml: response,
+          footnotes: const {},
+          summary: response,
+          glossaryEntries: const [],
+          untranslatedSpans: const [],
+        )
+      ];
     }
   }
 
@@ -299,21 +309,24 @@ Original Author: $originalAuthor''';
         parsed = jsonDecode(jsonMatch.group(0)!) as Map<String, dynamic>;
       } catch (e) {
         // If direct parsing fails, attempt JSON repair
-        AppLogger().d('DEBUG: Direct JSON parsing failed for metadata, attempting repair: $e');
+        AppLogger().d(
+            'DEBUG: Direct JSON parsing failed for metadata, attempting repair: $e');
         try {
           final repairedData = repairJson(jsonMatch.group(0)!);
           if (repairedData is Map<String, dynamic>) {
             parsed = repairedData;
             AppLogger().d('DEBUG: JSON repair successful for metadata');
           } else {
-            throw Exception('JSON repair returned unexpected type: ${repairedData.runtimeType}');
+            throw Exception(
+                'JSON repair returned unexpected type: ${repairedData.runtimeType}');
           }
         } catch (repairError) {
-          AppLogger().d('DEBUG: JSON repair also failed for metadata: $repairError');
+          AppLogger()
+              .d('DEBUG: JSON repair also failed for metadata: $repairError');
           return {'title': originalTitle, 'author': originalAuthor};
         }
       }
-      
+
       return {
         'title': (parsed['title'] as String?) ?? originalTitle,
         'author': (parsed['author'] as String?) ?? originalAuthor,
@@ -360,7 +373,8 @@ Chapter Title: $originalTitle''';
   static String stripRubyMarkup(String html) {
     // Remove ruby tags and their contents, keeping only the base text
     // Matches <ruby>base<rt>reading</rt></ruby> and similar patterns
-    final rubyPattern = RegExp(r'<ruby[^>]*>(.*?)</ruby>', caseSensitive: false);
+    final rubyPattern =
+        RegExp(r'<ruby[^>]*>(.*?)</ruby>', caseSensitive: false);
     return html.replaceAllMapped(rubyPattern, (match) {
       final content = match.group(1)!;
       // Remove <rt> and <rp> tags and their contents, keeping only the base text
@@ -433,34 +447,36 @@ Chapter Title: $originalTitle''';
       final english = entry.key;
 
       // Use word boundaries to avoid replacing parts of other words
-      final pattern = RegExp(r'\b' + RegExp.escape(english) + r'\b', caseSensitive: false);
+      final pattern =
+          RegExp(r'\b' + RegExp.escape(english) + r'\b', caseSensitive: false);
       result = result.replaceAllMapped(pattern, (match) {
         final matchText = match.group(0)!;
         final japanese = honorificReplacements[english]!;
         final start = match.start;
-        
+
         // Check context first
         bool inNameContext = false;
-        
+
         if (start > 0 && result[start - 1] == ' ') {
           // Look for a capital letter in the preceding word
           final beforeSpace = result.substring(0, start - 1);
           final lastSpace = beforeSpace.lastIndexOf(' ');
-          final precedingWord = lastSpace >= 0 
-            ? beforeSpace.substring(lastSpace + 1)
-            : beforeSpace;
-          
+          final precedingWord = lastSpace >= 0
+              ? beforeSpace.substring(lastSpace + 1)
+              : beforeSpace;
+
           // If the preceding word starts with a capital letter, likely a name
-          if (precedingWord.isNotEmpty && precedingWord[0].toUpperCase() == precedingWord[0]) {
+          if (precedingWord.isNotEmpty &&
+              precedingWord[0].toUpperCase() == precedingWord[0]) {
             inNameContext = true;
           }
         }
-        
+
         // Replace if in name context, or if title case (but not in generic contexts)
         if (inNameContext) {
-          return matchText[0].toUpperCase() == matchText[0] 
-            ? japanese[0].toUpperCase() + japanese.substring(1)
-            : japanese;
+          return matchText[0].toUpperCase() == matchText[0]
+              ? japanese[0].toUpperCase() + japanese.substring(1)
+              : japanese;
         } else if (matchText[0].toUpperCase() == matchText[0]) {
           // Title case but not in obvious name context - be more conservative
           // Only replace if it doesn't look like a generic title (preceded by article)
@@ -477,7 +493,7 @@ Chapter Title: $originalTitle''';
           }
           return japanese[0].toUpperCase() + japanese.substring(1);
         }
-        
+
         return matchText;
       });
     }
@@ -486,12 +502,16 @@ Chapter Title: $originalTitle''';
   }
 
   /// Find Japanese spans and include a small context for logging/re-translation
-  static List<Map<String, String>> findJapaneseSpans(String text, {int context = 25}) {
-    final jp = RegExp(r'[\u3000-\u303f\u3040-\u30ff\uff66-\uff9f\u3400-\u4dbf\u4e00-\u9fff]+');
+  static List<Map<String, String>> findJapaneseSpans(String text,
+      {int context = 25}) {
+    final jp = RegExp(
+        r'[\u3000-\u303f\u3040-\u30ff\uff66-\uff9f\u3400-\u4dbf\u4e00-\u9fff]+');
     final results = <Map<String, String>>[];
     for (final match in jp.allMatches(text)) {
       final start = (match.start - context) < 0 ? 0 : match.start - context;
-      final end = (match.end + context) > text.length ? text.length : match.end + context;
+      final end = (match.end + context) > text.length
+          ? text.length
+          : match.end + context;
       final ctx = text.substring(start, end);
       results.add({
         'span': match.group(0) ?? '',
@@ -569,7 +589,10 @@ Chapter Title: $originalTitle''';
       };
     }).toList();
 
-    final userPrompt = 'Translate the following chapters to English. Return ONLY valid JSON:\n\n${jsonEncode({'pages': pagesJson})}';
+    final userPrompt =
+        'Translate the following chapters to English. Return ONLY valid JSON:\n\n${jsonEncode({
+          'pages': pagesJson
+        })}';
 
     final response = await aiService.generateCompletion(
       messages: [
