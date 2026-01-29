@@ -22,7 +22,6 @@ class ChapterDao extends DatabaseAccessor<AppDatabase> with _$ChapterDaoMixin {
     final bookId = summary.bookId.value;
     final chapterIndex = summary.chapterIndex.value;
 
-
     final existing = await getChapterSummary(bookId, chapterIndex);
     if (existing != null) {
       await (update(chapterSummaries)
@@ -53,9 +52,10 @@ class ChapterDao extends DatabaseAccessor<AppDatabase> with _$ChapterDaoMixin {
   /// Delete summaries for a book
   Future<void> deleteSummariesForBook(String bookId) =>
       (delete(chapterSummaries)..where((t) => t.bookId.equals(bookId))).go();
-  
+
   /// Delete multiple chapter summaries by indices
-  Future<void> deleteChapterSummariesByIndices(String bookId, List<int> chapterIndices) async {
+  Future<void> deleteChapterSummariesByIndices(
+      String bookId, List<int> chapterIndices) async {
     await batch((batch) {
       for (final index in chapterIndices) {
         batch.deleteWhere<$ChapterSummariesTable, ChapterSummaryData>(
@@ -79,7 +79,6 @@ class ChapterDao extends DatabaseAccessor<AppDatabase> with _$ChapterDaoMixin {
       TranslatedChaptersCompanion chapter) async {
     final bookId = chapter.bookId.value;
     final chapterIndex = chapter.chapterIndex.value;
-
 
     final existing = await getTranslatedChapter(bookId, chapterIndex);
     if (existing != null) {
@@ -170,23 +169,37 @@ class ChapterDao extends DatabaseAccessor<AppDatabase> with _$ChapterDaoMixin {
             ..orderBy([(t) => OrderingTerm.asc(t.chapterIndex)]))
           .watch();
 
-  /// Get total cost for a book
-  Future<double> getTotalCostForBook(String bookId) async {
-    final query = selectOnly(translatedChapters)
-      ..addColumns([translatedChapters.costUsd.sum()])
-      ..where(translatedChapters.bookId.equals(bookId));
-
-    final result = await query.getSingleOrNull();
-    return result?.read(translatedChapters.costUsd.sum()) ?? 0.0;
+  /// Mark a chapter as translated
+  Future<void> markChapterAsTranslated(String bookId, int chapterIndex) async {
+    await (update(translatedChapters)
+          ..where((t) =>
+              t.bookId.equals(bookId) & t.chapterIndex.equals(chapterIndex)))
+        .write(const TranslatedChaptersCompanion(isTranslated: Value(true)));
   }
 
-  /// Get total tokens used for a book
-  Future<int> getTotalTokensForBook(String bookId) async {
-    final query = selectOnly(translatedChapters)
-      ..addColumns([translatedChapters.tokensUsed.sum()])
-      ..where(translatedChapters.bookId.equals(bookId));
+  /// Get untranslated chapters for a book
+  Future<List<TranslatedChapterData>> getUntranslatedChapters(String bookId) =>
+      (select(translatedChapters)
+            ..where(
+                (t) => t.bookId.equals(bookId) & t.isTranslated.equals(false))
+            ..orderBy([(t) => OrderingTerm.asc(t.chapterIndex)]))
+          .get();
 
-    final result = await query.getSingleOrNull();
-    return result?.read(translatedChapters.tokensUsed.sum()) ?? 0;
-  }
+  /// Get translated chapters for a book (only where is_translated = true)
+  Future<List<TranslatedChapterData>> getTranslatedChaptersTranslatedOnly(
+          String bookId) =>
+      (select(translatedChapters)
+            ..where(
+                (t) => t.bookId.equals(bookId) & t.isTranslated.equals(true))
+            ..orderBy([(t) => OrderingTerm.asc(t.chapterIndex)]))
+          .get();
+
+  /// Watch translated chapters for a book (only where is_translated = true)
+  Stream<List<TranslatedChapterData>> watchTranslatedChaptersTranslatedOnly(
+          String bookId) =>
+      (select(translatedChapters)
+            ..where(
+                (t) => t.bookId.equals(bookId) & t.isTranslated.equals(true))
+            ..orderBy([(t) => OrderingTerm.asc(t.chapterIndex)]))
+          .watch();
 }

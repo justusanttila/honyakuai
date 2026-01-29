@@ -73,7 +73,6 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
   }
 
   Future<void> fetchAndValidateModels() async {
-    AppLogger().d('Starting automatic model fetch and validation');
 
     await fetchModels();
 
@@ -85,8 +84,6 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
     final models = state.value ?? [];
     final savedModel = ref.read(selectedModelProvider);
 
-    AppLogger().d('Saved model: $savedModel, Available models: ${models.length}');
-
     if (models.isEmpty) {
       AppLogger().w('No models available, keeping saved model');
       return;
@@ -96,8 +93,6 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
       final firstModel = models.first;
       AppLogger().i('Saved model "$savedModel" not found in available models, auto-selecting "$firstModel"');
       ref.read(selectedModelProvider.notifier).state = firstModel;
-    } else {
-      AppLogger().d('Saved model "$savedModel" is valid');
     }
   }
 }

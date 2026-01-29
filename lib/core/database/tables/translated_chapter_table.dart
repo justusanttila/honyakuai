@@ -6,19 +6,23 @@ class TranslatedChapters extends Table {
   TextColumn get bookId => text()();
   IntColumn get chapterIndex => integer()();
   TextColumn get chapterTitle => text()();
+  TextColumn get translatedTitle => text().withDefault(const Constant(''))();
   TextColumn get originalContent => text()();
   TextColumn get translatedContent => text()();
-  IntColumn get tokensUsed => integer()();
-  RealColumn get costUsd => real()();
-  TextColumn get aiModel => text()();
+  BoolColumn get isTranslated => boolean().withDefault(const Constant(false))();
+  TextColumn get imageRefs => text().withDefault(const Constant('[]'))();
+  TextColumn get htmlPrefix => text().withDefault(const Constant(''))();
+  TextColumn get htmlSuffix => text().withDefault(const Constant(''))();
+  TextColumn get sourceHref => text().withDefault(const Constant(''))();
+  TextColumn get originalFilename => text().nullable()();
   DateTimeColumn get translatedAt => dateTime()();
   BoolColumn get isExported => boolean().withDefault(const Constant(false))();
-  
+
   @override
   Set<Column> get primaryKey => {id};
-  
+
   @override
   List<Set<Column>> get uniqueKeys => [
-    {bookId, chapterIndex}
-  ];
+        {bookId, chapterIndex}
+      ];
 }

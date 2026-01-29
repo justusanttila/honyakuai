@@ -1,0 +1,57 @@
+import 'package:drift/drift.dart';
+import '../app_database.dart';
+import '../tables/books_table.dart';
+import '../tables/chapters_table.dart';
+
+part 'chapters_dao.g.dart';
+
+@DriftAccessor(tables: [Chapters])
+class ChaptersDao extends DatabaseAccessor<AppDatabase> with _$ChaptersDaoMixin {
+  ChaptersDao(AppDatabase db) : super(db);
+
+  /// Insert new chapter
+  Future<int> insertChapter(ChaptersCompanion chapter) async {
+    return await into(chapters).insert(chapter);
+  }
+
+  /// Update existing chapter
+  Future<void> updateChapter(ChaptersCompanion chapter) async {
+    await update(chapters).replace(chapter);
+  }
+
+  /// Get chapter by ID
+  Future<Chapter?> getChapter(int chapterId) async {
+    return (select(chapters)..where((c) => c.id.equals(chapterId))).getSingleOrNull();
+  }
+
+  /// Get all chapters for a book
+  Future<List<Chapter>> getChaptersByBook(String bookId) async {
+    return (select(chapters)
+          ..where((c) => c.bookId.equals(bookId))
+          ..orderBy([(c) => OrderingTerm.asc(c.chapterIndex)]))
+        .get();
+  }
+
+  /// Get specific chapter by book and index
+  Future<Chapter?> getChapterByBookAndIndex(String bookId, int chapterIndex) async {
+    return (select(chapters)
+          ..where((c) => c.bookId.equals(bookId) & c.chapterIndex.equals(chapterIndex)))
+        .getSingleOrNull();
+  }
+
+  /// Delete chapter
+  Future<void> deleteChapter(int chapterId) async {
+    await (delete(chapters)..where((c) => c.id.equals(chapterId))).go();
+  }
+
+  /// Delete all chapters for a book
+  Future<void> deleteChaptersByBook(String bookId) async {
+    await (delete(chapters)..where((c) => c.bookId.equals(bookId))).go();
+  }
+
+  /// Update chapter translated title
+  Future<void> updateTranslatedTitle(int chapterId, String translatedTitle) async {
+    await (update(chapters)..where((c) => c.id.equals(chapterId)))
+        .write(ChaptersCompanion(translatedTitle: Value(translatedTitle)));
+  }
+}

@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/providers/database_provider.dart';
+import '../../../../services/app_logger.dart';
 
 /// Generates a deterministic hash from a string path
 String _generateBookId(String path) {
@@ -138,17 +139,28 @@ class FileInputSection extends HookConsumerWidget {
   Future<void> _deleteEpubData(WidgetRef ref) async {
     final epubPath = ref.read(epubPathProvider);
     if (epubPath != null) {
-      final bookId = _generateBookId(epubPath);
-      await ref.read(translationRepositoryProvider).deleteBook(bookId);
-      await ref.read(settingsServiceProvider).clearEpubPath();
-      ref.read(epubPathProvider.notifier).state = null;
-      ref.read(epubPathValidProvider.notifier).state = true;
-      
-      // Show confirmation snackbar
-      if (ref.context.mounted) {
-        ScaffoldMessenger.of(ref.context).showSnackBar(
-          const SnackBar(content: Text('EPUB data deleted successfully')),
-        );
+      try {
+        final bookId = _generateBookId(epubPath);
+        await ref.read(translationRepositoryProvider).deleteBook(bookId);
+        await ref.read(settingsServiceProvider).clearEpubPath();
+        ref.read(epubPathProvider.notifier).state = null;
+        ref.read(epubPathValidProvider.notifier).state = true;
+        
+        // Show confirmation snackbar
+        if (ref.context.mounted) {
+          ScaffoldMessenger.of(ref.context).showSnackBar(
+            const SnackBar(content: Text('EPUB data deleted successfully')),
+          );
+        }
+      } catch (e) {
+        AppLogger().e('Error deleting EPUB data: $e');
+        // Show error snackbar
+        if (ref.context.mounted) {
+          ScaffoldMessenger.of(ref.context).showSnackBar(
+            SnackBar(content: Text('Error deleting EPUB data: $e')),
+          );
+        }
+        rethrow;
       }
     }
   }

@@ -181,9 +181,7 @@ extension TranslationStatePatterns on TranslationState {
     TResult Function(
             int current, int total, String lastChapter, Duration elapsedTime)?
         paused,
-    TResult Function(int totalChapters, Duration totalTime, int totalTokens,
-            double totalCost)?
-        completed,
+    TResult Function(int totalChapters, Duration totalTime)? completed,
     TResult Function(String message, String? details)? error,
     required TResult orElse(),
   }) {
@@ -200,8 +198,7 @@ extension TranslationStatePatterns on TranslationState {
         return paused(
             _that.current, _that.total, _that.lastChapter, _that.elapsedTime);
       case _Completed() when completed != null:
-        return completed(_that.totalChapters, _that.totalTime,
-            _that.totalTokens, _that.totalCost);
+        return completed(_that.totalChapters, _that.totalTime);
       case _Error() when error != null:
         return error(_that.message, _that.details);
       case _:
@@ -232,9 +229,7 @@ extension TranslationStatePatterns on TranslationState {
     required TResult Function(
             int current, int total, String lastChapter, Duration elapsedTime)
         paused,
-    required TResult Function(int totalChapters, Duration totalTime,
-            int totalTokens, double totalCost)
-        completed,
+    required TResult Function(int totalChapters, Duration totalTime) completed,
     required TResult Function(String message, String? details) error,
   }) {
     final _that = this;
@@ -250,8 +245,7 @@ extension TranslationStatePatterns on TranslationState {
         return paused(
             _that.current, _that.total, _that.lastChapter, _that.elapsedTime);
       case _Completed():
-        return completed(_that.totalChapters, _that.totalTime,
-            _that.totalTokens, _that.totalCost);
+        return completed(_that.totalChapters, _that.totalTime);
       case _Error():
         return error(_that.message, _that.details);
       case _:
@@ -281,9 +275,7 @@ extension TranslationStatePatterns on TranslationState {
     TResult? Function(
             int current, int total, String lastChapter, Duration elapsedTime)?
         paused,
-    TResult? Function(int totalChapters, Duration totalTime, int totalTokens,
-            double totalCost)?
-        completed,
+    TResult? Function(int totalChapters, Duration totalTime)? completed,
     TResult? Function(String message, String? details)? error,
   }) {
     final _that = this;
@@ -299,8 +291,7 @@ extension TranslationStatePatterns on TranslationState {
         return paused(
             _that.current, _that.total, _that.lastChapter, _that.elapsedTime);
       case _Completed() when completed != null:
-        return completed(_that.totalChapters, _that.totalTime,
-            _that.totalTokens, _that.totalCost);
+        return completed(_that.totalChapters, _that.totalTime);
       case _Error() when error != null:
         return error(_that.message, _that.details);
       case _:
@@ -589,16 +580,10 @@ class __$PausedCopyWithImpl<$Res> implements _$PausedCopyWith<$Res> {
 /// @nodoc
 
 class _Completed implements TranslationState {
-  const _Completed(
-      {required this.totalChapters,
-      required this.totalTime,
-      required this.totalTokens,
-      required this.totalCost});
+  const _Completed({required this.totalChapters, required this.totalTime});
 
   final int totalChapters;
   final Duration totalTime;
-  final int totalTokens;
-  final double totalCost;
 
   /// Create a copy of TranslationState
   /// with the given fields replaced by the non-null parameter values.
@@ -615,20 +600,15 @@ class _Completed implements TranslationState {
             (identical(other.totalChapters, totalChapters) ||
                 other.totalChapters == totalChapters) &&
             (identical(other.totalTime, totalTime) ||
-                other.totalTime == totalTime) &&
-            (identical(other.totalTokens, totalTokens) ||
-                other.totalTokens == totalTokens) &&
-            (identical(other.totalCost, totalCost) ||
-                other.totalCost == totalCost));
+                other.totalTime == totalTime));
   }
 
   @override
-  int get hashCode => Object.hash(
-      runtimeType, totalChapters, totalTime, totalTokens, totalCost);
+  int get hashCode => Object.hash(runtimeType, totalChapters, totalTime);
 
   @override
   String toString() {
-    return 'TranslationState.completed(totalChapters: $totalChapters, totalTime: $totalTime, totalTokens: $totalTokens, totalCost: $totalCost)';
+    return 'TranslationState.completed(totalChapters: $totalChapters, totalTime: $totalTime)';
   }
 }
 
@@ -639,11 +619,7 @@ abstract mixin class _$CompletedCopyWith<$Res>
           _Completed value, $Res Function(_Completed) _then) =
       __$CompletedCopyWithImpl;
   @useResult
-  $Res call(
-      {int totalChapters,
-      Duration totalTime,
-      int totalTokens,
-      double totalCost});
+  $Res call({int totalChapters, Duration totalTime});
 }
 
 /// @nodoc
@@ -659,8 +635,6 @@ class __$CompletedCopyWithImpl<$Res> implements _$CompletedCopyWith<$Res> {
   $Res call({
     Object? totalChapters = null,
     Object? totalTime = null,
-    Object? totalTokens = null,
-    Object? totalCost = null,
   }) {
     return _then(_Completed(
       totalChapters: null == totalChapters
@@ -671,14 +645,6 @@ class __$CompletedCopyWithImpl<$Res> implements _$CompletedCopyWith<$Res> {
           ? _self.totalTime
           : totalTime // ignore: cast_nullable_to_non_nullable
               as Duration,
-      totalTokens: null == totalTokens
-          ? _self.totalTokens
-          : totalTokens // ignore: cast_nullable_to_non_nullable
-              as int,
-      totalCost: null == totalCost
-          ? _self.totalCost
-          : totalCost // ignore: cast_nullable_to_non_nullable
-              as double,
     ));
   }
 }
@@ -757,8 +723,6 @@ mixin _$TranslationProgress {
   int get completedChapters;
   int get totalChapters;
   String? get currentChapter;
-  int get totalTokensUsed;
-  double get totalCostUsd;
   DateTime get startTime;
   DateTime? get pauseTime;
 
@@ -781,10 +745,6 @@ mixin _$TranslationProgress {
                 other.totalChapters == totalChapters) &&
             (identical(other.currentChapter, currentChapter) ||
                 other.currentChapter == currentChapter) &&
-            (identical(other.totalTokensUsed, totalTokensUsed) ||
-                other.totalTokensUsed == totalTokensUsed) &&
-            (identical(other.totalCostUsd, totalCostUsd) ||
-                other.totalCostUsd == totalCostUsd) &&
             (identical(other.startTime, startTime) ||
                 other.startTime == startTime) &&
             (identical(other.pauseTime, pauseTime) ||
@@ -793,11 +753,11 @@ mixin _$TranslationProgress {
 
   @override
   int get hashCode => Object.hash(runtimeType, completedChapters, totalChapters,
-      currentChapter, totalTokensUsed, totalCostUsd, startTime, pauseTime);
+      currentChapter, startTime, pauseTime);
 
   @override
   String toString() {
-    return 'TranslationProgress(completedChapters: $completedChapters, totalChapters: $totalChapters, currentChapter: $currentChapter, totalTokensUsed: $totalTokensUsed, totalCostUsd: $totalCostUsd, startTime: $startTime, pauseTime: $pauseTime)';
+    return 'TranslationProgress(completedChapters: $completedChapters, totalChapters: $totalChapters, currentChapter: $currentChapter, startTime: $startTime, pauseTime: $pauseTime)';
   }
 }
 
@@ -811,8 +771,6 @@ abstract mixin class $TranslationProgressCopyWith<$Res> {
       {int completedChapters,
       int totalChapters,
       String? currentChapter,
-      int totalTokensUsed,
-      double totalCostUsd,
       DateTime startTime,
       DateTime? pauseTime});
 }
@@ -833,8 +791,6 @@ class _$TranslationProgressCopyWithImpl<$Res>
     Object? completedChapters = null,
     Object? totalChapters = null,
     Object? currentChapter = freezed,
-    Object? totalTokensUsed = null,
-    Object? totalCostUsd = null,
     Object? startTime = null,
     Object? pauseTime = freezed,
   }) {
@@ -851,14 +807,6 @@ class _$TranslationProgressCopyWithImpl<$Res>
           ? _self.currentChapter
           : currentChapter // ignore: cast_nullable_to_non_nullable
               as String?,
-      totalTokensUsed: null == totalTokensUsed
-          ? _self.totalTokensUsed
-          : totalTokensUsed // ignore: cast_nullable_to_non_nullable
-              as int,
-      totalCostUsd: null == totalCostUsd
-          ? _self.totalCostUsd
-          : totalCostUsd // ignore: cast_nullable_to_non_nullable
-              as double,
       startTime: null == startTime
           ? _self.startTime
           : startTime // ignore: cast_nullable_to_non_nullable
@@ -964,28 +912,16 @@ extension TranslationProgressPatterns on TranslationProgress {
 
   @optionalTypeArgs
   TResult maybeWhen<TResult extends Object?>(
-    TResult Function(
-            int completedChapters,
-            int totalChapters,
-            String? currentChapter,
-            int totalTokensUsed,
-            double totalCostUsd,
-            DateTime startTime,
-            DateTime? pauseTime)?
+    TResult Function(int completedChapters, int totalChapters,
+            String? currentChapter, DateTime startTime, DateTime? pauseTime)?
         $default, {
     required TResult orElse(),
   }) {
     final _that = this;
     switch (_that) {
       case _TranslationProgress() when $default != null:
-        return $default(
-            _that.completedChapters,
-            _that.totalChapters,
-            _that.currentChapter,
-            _that.totalTokensUsed,
-            _that.totalCostUsd,
-            _that.startTime,
-            _that.pauseTime);
+        return $default(_that.completedChapters, _that.totalChapters,
+            _that.currentChapter, _that.startTime, _that.pauseTime);
       case _:
         return orElse();
     }
@@ -1006,27 +942,15 @@ extension TranslationProgressPatterns on TranslationProgress {
 
   @optionalTypeArgs
   TResult when<TResult extends Object?>(
-    TResult Function(
-            int completedChapters,
-            int totalChapters,
-            String? currentChapter,
-            int totalTokensUsed,
-            double totalCostUsd,
-            DateTime startTime,
-            DateTime? pauseTime)
+    TResult Function(int completedChapters, int totalChapters,
+            String? currentChapter, DateTime startTime, DateTime? pauseTime)
         $default,
   ) {
     final _that = this;
     switch (_that) {
       case _TranslationProgress():
-        return $default(
-            _that.completedChapters,
-            _that.totalChapters,
-            _that.currentChapter,
-            _that.totalTokensUsed,
-            _that.totalCostUsd,
-            _that.startTime,
-            _that.pauseTime);
+        return $default(_that.completedChapters, _that.totalChapters,
+            _that.currentChapter, _that.startTime, _that.pauseTime);
       case _:
         throw StateError('Unexpected subclass');
     }
@@ -1046,27 +970,15 @@ extension TranslationProgressPatterns on TranslationProgress {
 
   @optionalTypeArgs
   TResult? whenOrNull<TResult extends Object?>(
-    TResult? Function(
-            int completedChapters,
-            int totalChapters,
-            String? currentChapter,
-            int totalTokensUsed,
-            double totalCostUsd,
-            DateTime startTime,
-            DateTime? pauseTime)?
+    TResult? Function(int completedChapters, int totalChapters,
+            String? currentChapter, DateTime startTime, DateTime? pauseTime)?
         $default,
   ) {
     final _that = this;
     switch (_that) {
       case _TranslationProgress() when $default != null:
-        return $default(
-            _that.completedChapters,
-            _that.totalChapters,
-            _that.currentChapter,
-            _that.totalTokensUsed,
-            _that.totalCostUsd,
-            _that.startTime,
-            _that.pauseTime);
+        return $default(_that.completedChapters, _that.totalChapters,
+            _that.currentChapter, _that.startTime, _that.pauseTime);
       case _:
         return null;
     }
@@ -1080,8 +992,6 @@ class _TranslationProgress extends TranslationProgress {
       {required this.completedChapters,
       required this.totalChapters,
       required this.currentChapter,
-      required this.totalTokensUsed,
-      required this.totalCostUsd,
       required this.startTime,
       this.pauseTime})
       : super._();
@@ -1092,10 +1002,6 @@ class _TranslationProgress extends TranslationProgress {
   final int totalChapters;
   @override
   final String? currentChapter;
-  @override
-  final int totalTokensUsed;
-  @override
-  final double totalCostUsd;
   @override
   final DateTime startTime;
   @override
@@ -1121,10 +1027,6 @@ class _TranslationProgress extends TranslationProgress {
                 other.totalChapters == totalChapters) &&
             (identical(other.currentChapter, currentChapter) ||
                 other.currentChapter == currentChapter) &&
-            (identical(other.totalTokensUsed, totalTokensUsed) ||
-                other.totalTokensUsed == totalTokensUsed) &&
-            (identical(other.totalCostUsd, totalCostUsd) ||
-                other.totalCostUsd == totalCostUsd) &&
             (identical(other.startTime, startTime) ||
                 other.startTime == startTime) &&
             (identical(other.pauseTime, pauseTime) ||
@@ -1133,11 +1035,11 @@ class _TranslationProgress extends TranslationProgress {
 
   @override
   int get hashCode => Object.hash(runtimeType, completedChapters, totalChapters,
-      currentChapter, totalTokensUsed, totalCostUsd, startTime, pauseTime);
+      currentChapter, startTime, pauseTime);
 
   @override
   String toString() {
-    return 'TranslationProgress(completedChapters: $completedChapters, totalChapters: $totalChapters, currentChapter: $currentChapter, totalTokensUsed: $totalTokensUsed, totalCostUsd: $totalCostUsd, startTime: $startTime, pauseTime: $pauseTime)';
+    return 'TranslationProgress(completedChapters: $completedChapters, totalChapters: $totalChapters, currentChapter: $currentChapter, startTime: $startTime, pauseTime: $pauseTime)';
   }
 }
 
@@ -1153,8 +1055,6 @@ abstract mixin class _$TranslationProgressCopyWith<$Res>
       {int completedChapters,
       int totalChapters,
       String? currentChapter,
-      int totalTokensUsed,
-      double totalCostUsd,
       DateTime startTime,
       DateTime? pauseTime});
 }
@@ -1175,8 +1075,6 @@ class __$TranslationProgressCopyWithImpl<$Res>
     Object? completedChapters = null,
     Object? totalChapters = null,
     Object? currentChapter = freezed,
-    Object? totalTokensUsed = null,
-    Object? totalCostUsd = null,
     Object? startTime = null,
     Object? pauseTime = freezed,
   }) {
@@ -1193,14 +1091,6 @@ class __$TranslationProgressCopyWithImpl<$Res>
           ? _self.currentChapter
           : currentChapter // ignore: cast_nullable_to_non_nullable
               as String?,
-      totalTokensUsed: null == totalTokensUsed
-          ? _self.totalTokensUsed
-          : totalTokensUsed // ignore: cast_nullable_to_non_nullable
-              as int,
-      totalCostUsd: null == totalCostUsd
-          ? _self.totalCostUsd
-          : totalCostUsd // ignore: cast_nullable_to_non_nullable
-              as double,
       startTime: null == startTime
           ? _self.startTime
           : startTime // ignore: cast_nullable_to_non_nullable

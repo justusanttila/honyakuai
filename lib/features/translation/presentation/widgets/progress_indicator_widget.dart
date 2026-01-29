@@ -115,7 +115,7 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
         ),
       ),
       
-      completed: (totalChapters, totalTime, totalTokens, totalCost) => Card(
+      completed: (totalChapters, totalTime) => Card(
         color: Colors.green.shade50,
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -138,8 +138,7 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
               const SizedBox(height: 16),
               Text('Chapters translated: $totalChapters'),
               Text('Total time: ${_formatDuration(totalTime)}'),
-              Text('Tokens used: $totalTokens'),
-              Text('Total cost: \$${totalCost.toStringAsFixed(4)}'),
+              // Cost and token tracking removed; show summary only
             ],
           ),
         ),

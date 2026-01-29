@@ -3,6 +3,8 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
+import '../../../../core/providers/database_provider.dart';
+import '../../../../core/database/app_database.dart' show AppDatabase;
 import '../widgets/file_input_section.dart';
 import '../widgets/chapter_selection_widget.dart';
 import '../widgets/cost_estimate_widget.dart';
@@ -278,7 +280,58 @@ class TranslationScreen extends HookConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Settings'),
-        content: const Text('Settings dialog coming soon...'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Settings dialog coming soon...'),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.delete_forever),
+              label: const Text('Reset database (wipe all data)'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent,
+              ),
+              onPressed: () async {
+                // Confirm destructive action
+                final confirm = await showDialog<bool>(
+                  context: context,
+                  builder: (c) => AlertDialog(
+                    title: const Text('Confirm Reset'),
+                    content: const Text('This will delete all application data and cannot be undone. Continue?'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Cancel')),
+                      TextButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('Delete', style: TextStyle(color: Colors.red))),
+                    ],
+                  ),
+                );
+
+                if (confirm != true) return;
+
+                try {
+                  // Close current DB instance if any
+                  final db = ref.read(databaseProvider);
+                  await db.close();
+
+                  // Delete file
+                  await AppDatabase.deleteDatabaseFile();
+
+                  // Invalidate provider so a new DB will be created on next read
+                  ref.invalidate(databaseProvider);
+
+                  if (context.mounted) {
+                    Navigator.of(context).pop(); // close settings dialog
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Database reset completed')));
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to reset database: $e')));
+                  }
+                }
+              },
+            ),
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),

@@ -47,24 +47,27 @@ class TranslationProgressTracker {
     }
 
     try {
-      // Get totals from database
-      final totalTokens = await translationRepository.getTotalTokensForBook(_currentSession!.sessionId);
-      final totalCost = await translationRepository.getTotalCostForBook(_currentSession!.sessionId);
+      // Get all chapters for the book and count fully translated ones
+      final chapters = await translationRepository.getChaptersByBook(_currentSession!.sessionId);
+      int completedChapters = 0;
+      for (final chapter in chapters) {
+        if (await translationRepository.isChapterFullyTranslated(chapter.id)) {
+          completedChapters++;
+        }
+      }
 
       return SessionMetrics(
         totalChapters: _currentSession!.totalChapters,
+        completedChapters: completedChapters,
         totalTime: _currentSession!.elapsedTime,
-        totalTokens: totalTokens,
-        totalCost: totalCost,
       );
     } catch (e) {
       AppLogger().w('Failed to get session metrics from database', error: e);
       // Fallback to session data
       return SessionMetrics(
         totalChapters: _currentSession!.totalChapters,
+        completedChapters: 0,
         totalTime: _currentSession!.elapsedTime,
-        totalTokens: 0,
-        totalCost: 0.0,
       );
     }
   }
@@ -111,23 +114,20 @@ class TranslationProgressTracker {
 /// Metrics for a translation session
 class SessionMetrics {
   final int totalChapters;
+  final int completedChapters;
   final Duration totalTime;
-  final int totalTokens;
-  final double totalCost;
 
   SessionMetrics({
     required this.totalChapters,
+    required this.completedChapters,
     required this.totalTime,
-    required this.totalTokens,
-    required this.totalCost,
   });
 
   factory SessionMetrics.empty() {
     return SessionMetrics(
       totalChapters: 0,
+      completedChapters: 0,
       totalTime: Duration.zero,
-      totalTokens: 0,
-      totalCost: 0.0,
     );
   }
 }

@@ -1,0 +1,96 @@
+import 'package:drift/drift.dart';
+import '../app_database.dart';
+import '../tables/books_table.dart';
+import '../tables/batches_table.dart';
+
+part 'batches_dao.g.dart';
+
+@DriftAccessor(tables: [Batches])
+class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
+  BatchesDao(AppDatabase db) : super(db);
+
+  /// Insert new batch
+  Future<int> insertBatch(BatchesCompanion batch) async {
+    return await into(batches).insert(batch);
+  }
+
+  /// Update existing batch
+  Future<void> updateBatch(BatchesCompanion batch) async {
+    await update(batches).replace(batch);
+  }
+
+  /// Get batch by ID
+  Future<TranslationBatch?> getBatch(int batchId) async {
+    return (select(batches)..where((b) => b.id.equals(batchId))).getSingleOrNull();
+  }
+
+  /// Get all batches for a book
+  Future<List<TranslationBatch>> getBatchesByBook(String bookId) async {
+    return (select(batches)
+          ..where((b) => b.bookId.equals(bookId))
+          ..orderBy([(b) => OrderingTerm.asc(b.batchIndex)]))
+        .get();
+  }
+
+  /// Get specific batch by book and index
+  Future<TranslationBatch?> getBatchByBookAndIndex(String bookId, int batchIndex) async {
+    return (select(batches)
+          ..where((b) => b.bookId.equals(bookId) & b.batchIndex.equals(batchIndex)))
+        .getSingleOrNull();
+  }
+
+  /// Mark batch as translated
+  Future<void> markBatchAsTranslated(int batchId, String translatedText) async {
+    await (update(batches)..where((b) => b.id.equals(batchId))).write(
+      BatchesCompanion(
+        translatedText: Value(translatedText),
+        isTranslated: const Value(true),
+        translatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// Mark batches as exported
+  Future<void> markBatchesAsExported(List<int> batchIds) async {
+    for (final batchId in batchIds) {
+      await (update(batches)..where((b) => b.id.equals(batchId)))
+          .write(const BatchesCompanion(isExported: Value(true)));
+    }
+  }
+
+  /// Get untranslated batches for a book
+  Future<List<TranslationBatch>> getUntranslatedBatches(String bookId) async {
+    return (select(batches)
+          ..where((b) => b.bookId.equals(bookId) & b.isTranslated.equals(false))
+          ..orderBy([(b) => OrderingTerm.asc(b.batchIndex)]))
+        .get();
+  }
+
+  /// Delete batch
+  Future<void> deleteBatch(int batchId) async {
+    await (delete(batches)..where((b) => b.id.equals(batchId))).go();
+  }
+
+  /// Delete all batches for a book
+  Future<void> deleteBatchesByBook(String bookId) async {
+    await (delete(batches)..where((b) => b.bookId.equals(bookId))).go();
+  }
+
+  /// Get translation progress (count of translated batches)
+  Future<int> getTranslatedBatchCount(String bookId) async {
+    final result = await (selectOnly(batches)
+          ..addColumns([batches.id.count()])
+          ..where(batches.bookId.equals(bookId) & batches.isTranslated.equals(true)))
+        .getSingle();
+    return result.read(batches.id.count()) ?? 0;
+  }
+
+  /// Get total batch count for a book
+  Future<int> getTotalBatchCount(String bookId) async {
+    final result = await (selectOnly(batches)
+          ..addColumns([batches.id.count()])
+          ..where(batches.bookId.equals(bookId)))
+        .getSingle();
+    return result.read(batches.id.count()) ?? 0;
+  }
+}

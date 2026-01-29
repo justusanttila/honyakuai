@@ -28,7 +28,7 @@ void main() {
       expect(File(epubPath).existsSync(), isTrue, reason: 'Test EPUB must exist at project root');
 
       // In-memory DB for isolation
-      final inMemoryDb = AppDatabase.connect(DatabaseConnection.fromExecutor(NativeDatabase.memory()));
+      final inMemoryDb = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
 
       final fakeAiService = AIService(apiKey: '', provider: AIProvider.fakeai, model: 'fakeai-fast');
 
@@ -70,15 +70,20 @@ void main() {
         selectedChapterIndices: selectedChapterIndices,
       );
 
-      // After completion, ensure database has summaries and translated chapters
+      // After completion, ensure database has translated batches
       final repo = container.read(translationRepositoryProvider);
       final bookId = _generateBookId(epubPath);
 
-      final summaries = await repo.getChapterSummaries(bookId);
-      final translated = await repo.getTranslatedChaptersForBook(bookId);
+      final dbBatches = await repo.getBatchesForBook(bookId);
+      final translatedBatches = dbBatches.where((b) => b.isTranslated).toList();
 
-      expect(summaries.length, greaterThan(0));
-      expect(translated.length, greaterThan(0));
+      expect(translatedBatches.length, greaterThan(0), reason: 'At least one batch should be marked as translated');
+
+      // Optionally verify junctions exist for translated batches
+      for (final batch in translatedBatches) {
+        final junctions = await repo.getJunctionsForBatch(batch.id);
+        expect(junctions.length, greaterThan(0), reason: 'Translated batch ${batch.id} should have chapter junctions');
+      }
     }, timeout: Timeout(Duration(minutes: 3)));
   });
 }

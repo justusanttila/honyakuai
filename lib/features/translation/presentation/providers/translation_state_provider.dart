@@ -121,8 +121,23 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Create EPUB pipeline and get batches
       final pipeline = EpubPipelineRefactored(book: epubBook);
       final allChapters = await pipeline.extractChapters();
+      
+      // Save all chapters to database on initial load and get chapter ID mapping
+      final chapterIdMap = await orchestrator.saveChaptersToDatabase(
+        bookId: bookId,
+        chapters: allChapters,
+        bookMetadata: metadata,
+      );
+      
       final allBatches = await pipeline.batchBuilder
           .buildTranslationBatches(allPages: allChapters);
+      
+      // Save batches to database with chapter mappings
+      await orchestrator.saveBatchesToDatabase(
+        bookId: bookId,
+        batches: allBatches,
+        chapterIdMap: chapterIdMap,
+      );
       
       // Group selected chapter indices into filtered batches
       final selectedBatches = <TranslationBatch>[];
@@ -182,8 +197,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         state = TranslationState.completed(
           totalChapters: metrics.totalChapters,
           totalTime: metrics.totalTime,
-          totalTokens: metrics.totalTokens,
-          totalCost: metrics.totalCost,
         );
       }
     } catch (e) {
@@ -321,8 +334,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         state = TranslationState.completed(
           totalChapters: metrics.totalChapters,
           totalTime: metrics.totalTime,
-          totalTokens: metrics.totalTokens,
-          totalCost: metrics.totalCost,
         );
       }
     } catch (e) {

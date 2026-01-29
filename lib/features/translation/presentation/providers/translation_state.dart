@@ -28,8 +28,6 @@ class TranslationState with _$TranslationState {
   const factory TranslationState.completed({
     required int totalChapters,
     required Duration totalTime,
-    required int totalTokens,
-    required double totalCost,
   }) = _Completed;
   
   const factory TranslationState.error({
@@ -44,8 +42,6 @@ abstract class TranslationProgress with _$TranslationProgress {
     required int completedChapters,
     required int totalChapters,
     required String? currentChapter,
-    required int totalTokensUsed,
-    required double totalCostUsd,
     required DateTime startTime,
     DateTime? pauseTime,
   }) = _TranslationProgress;

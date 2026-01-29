@@ -120,7 +120,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
                 ],
               ),
               
-              completed: (_, __, ___, ____) => Column(
+              completed: (_, __) => Column(
                 children: [
                   ElevatedButton.icon(
                     icon: const Icon(Icons.file_download),

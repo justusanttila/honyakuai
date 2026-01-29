@@ -9,6 +9,7 @@ import '../../../../services/app_logger.dart';
 import '../../../translation/data/models/translation_batch.dart';
 import '../providers/chapter_status_provider.dart';
 import '../providers/translation_state_provider.dart';
+import '../../../../core/providers/translation_providers.dart';
 
 class BatchSelectionWidget extends HookConsumerWidget {
   final String epubPath;
@@ -36,6 +37,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
         ref.watch(translatedChaptersProvider(bookId));
 
     Future<void> loadBatches() async {
+      final orchestrator = ref.watch(translationOrchestratorProvider);
       isLoading.value = true;
       errorMessage.value = null;
       try {
@@ -52,22 +54,65 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   throw TimeoutException('Chapter extraction timed out'),
             );
 
-        AppLogger().d(
-            'EPUB parsing successful: found ${extractedChapters.length} chapters');
-        AppLogger().d(
-            'EPUB spine items: ${book.Schema?.Package?.Spine?.Items?.length ?? 0}');
-        AppLogger().d('EPUB HTML files: ${book.Content?.Html?.length ?? 0}');
+        // Check if book is already loaded
+        final existingBook = await orchestrator.translationRepository.getBook(bookId);
+        final existingChapters = existingBook != null 
+            ? await orchestrator.translationRepository.getChaptersByBook(bookId)
+            : [];
+        
+        Map<int, int> chapterIdMap;
+        List<TranslationBatch> createdBatches;
+        
+        if (existingChapters.isNotEmpty) {
+          // Book already loaded, just get existing data
+          AppLogger().i('Book $bookId already loaded, using existing data');
+          chapterIdMap = {
+            for (final chapter in existingChapters)
+              chapter.chapterIndex: chapter.id
+          };
+          
+          // Get existing batches
+          final existingBatches = await orchestrator.translationRepository.getBatchesForBook(bookId);
+          createdBatches = existingBatches.map((batch) {
+            // Convert Batch to TranslationBatch (simplified mapping)
+            return TranslationBatch(
+              id: batch.batchIndex,
+              label: 'Batch ${batch.batchIndex} (${batch.batchType})',
+              pageIds: [], // Not needed for display
+              chapters: [], // Not needed for display
+              pageCount: 1, // Not accurate but not used
+              approxContentLength: batch.originalText.length,
+              batchType: batch.batchType,
+            );
+          }).toList();
+        } else {
+          // Extract metadata
+          final metadata = orchestrator.extractMetadata(book);
 
-        // Create intelligent batches
-        final batchBuilder = pipeline.batchBuilder;
-        final createdBatches = await batchBuilder.buildTranslationBatches(
-          allPages: extractedChapters,
-          maxBatchSizeBytes: 12000,
-          minBatchSizeBytes: 2000,
-          titleBatchSizeBytes: 3000,
-        );
+          // Save chapters to database on initial load
+          chapterIdMap = await orchestrator.saveChaptersToDatabase(
+            bookId: bookId,
+            chapters: extractedChapters,
+            bookMetadata: metadata,
+          );
 
-        AppLogger().d('Created ${createdBatches.length} batches');
+          // Create intelligent batches
+          final batchBuilder = pipeline.batchBuilder;
+          createdBatches = await batchBuilder.buildTranslationBatches(
+            allPages: extractedChapters,
+            maxBatchSizeBytes: 12000,
+            minBatchSizeBytes: 2000,
+            titleBatchSizeBytes: 3000,
+          );
+
+          // Save batches to database with chapter mappings
+          await orchestrator.saveBatchesToDatabase(
+            bookId: bookId,
+            batches: createdBatches,
+            chapterIdMap: chapterIdMap,
+          );
+        }
+
         batches.value = createdBatches;
         onBatchesLoaded?.call(createdBatches);
       } catch (e) {
@@ -211,9 +256,12 @@ class BatchSelectionWidget extends HookConsumerWidget {
                 data: (translatedSet) => _buildChapterList(
                     context, ref, batches.value, translatedSet),
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (err, stack) => Center(
-                  child: Text('Error loading translation status: $err'),
-                ),
+                error: (err, stack) {
+                  AppLogger().e('Error loading translation status: $err');
+                  return Center(
+                    child: Text('Error loading translation status: $err'),
+                  );
+                },
               )
             else
               Center(
