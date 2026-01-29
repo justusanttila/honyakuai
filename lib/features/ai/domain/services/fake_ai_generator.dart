@@ -59,10 +59,51 @@ class FakeAIGenerator {
     return buffer.toString().trim();
   }
 
+  /// Generates text by replacing Japanese characters with random English letters
+  static String _replaceJapaneseWithEnglish(String text) {
+    final englishLetters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    
+    // First replace punctuation
+    String result = text
+        .replaceAll('。', '.')
+        .replaceAll('、', ',')
+        .replaceAll('「', '"')
+        .replaceAll('」', '"')
+        .replaceAll('『', '"')
+        .replaceAll('』', '"')
+        .replaceAll('…', '...')
+        .replaceAll('！', '!')
+        .replaceAll('？', '?');
+    
+    // Then replace Japanese characters with random English letters
+    result = result.replaceAllMapped(
+      RegExp(r'[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]'),
+      (match) => englishLetters[_random.nextInt(englishLetters.length)],
+    );
+    
+    return result;
+  }
+
+  /// Parses the prompt to extract pages and their character counts per <p>
+  static List<Map<String, dynamic>> _parsePagesFromPrompt(String prompt) {
+    // Extract the JSON part from the prompt
+    final jsonStart = prompt.indexOf('{');
+    if (jsonStart == -1) return [];
+
+    final jsonString = prompt.substring(jsonStart);
+    try {
+      final data = jsonDecode(jsonString);
+      final pages = data['pages'] as List<dynamic>? ?? [];
+      return pages.map((page) => page as Map<String, dynamic>).toList();
+    } catch (e) {
+      return [];
+    }
+  }
+
   /// Generates fake metadata JSON
   static String _generateFakeMetadataJson() {
-    final title = _generateMixedText(20);
-    final author = _generateMixedText(15);
+    final title = _generateMixedText(100); // Approximate character count
+    final author = _generateMixedText(75);
 
     return jsonEncode({
       'title': title,
@@ -72,30 +113,67 @@ class FakeAIGenerator {
 
   /// Generates a fake chapter title
   static String _generateFakeChapterTitle() {
-    return _generateMixedText(15);
+    return _generateMixedText(75);
   }
 
-  /// Generates fake translation JSON response
+  /// Generates fake translation JSON response, replacing Japanese characters with English
   static String _generateFakeTranslationJson(String prompt) {
-    final pageCount = _extractPageCount(prompt);
-    final pages = <Map<String, dynamic>>[];
+    final pagesData = _parsePagesFromPrompt(prompt);
+    
+    if (pagesData.isEmpty) {
+      // Fallback for test prompts without JSON
+      final pageCount = _extractPageCount(prompt);
+      final pages = <Map<String, dynamic>>[];
 
-    for (int i = 1; i <= pageCount; i++) {
-      final translatedHtml = '''
+      for (int i = 1; i <= pageCount; i++) {
+        final translatedHtml = '''
         <p>${_generateMixedText(50)}</p>
         <p>${_generateMixedText(45)}</p>
         <p>${_generateMixedText(40)}</p>
       ''';
 
+        final footnotes = [
+          {'id': '1', 'content': _generateMixedText(25)},
+          {'id': '2', 'content': _generateMixedText(20)},
+        ];
+
+        final summary = _generateMixedText(30);
+
+        pages.add({
+          'id': i.toString(),
+          'translated_html': translatedHtml,
+          'footnotes': footnotes,
+          'summary': summary,
+        });
+      }
+
+      final glossaryEntries = List.generate(5, (index) => {
+        'term': _generateMixedText(8),
+        'translation': _generateMixedText(12),
+        'reading': _generateMixedText(6),
+      });
+
+      return jsonEncode({
+        'pages': pages,
+        'glossary_entries': glossaryEntries,
+      });
+    }
+
+    final pages = <Map<String, dynamic>>[];
+
+    for (final pageData in pagesData) {
+      final content = pageData['content'] as String? ?? '';
+      final translatedHtml = _replaceJapaneseWithEnglish(content);
+
       final footnotes = [
-        {'id': '1', 'content': _generateMixedText(25)},
-        {'id': '2', 'content': _generateMixedText(20)},
+        {'id': '1', 'content': _generateMixedText(125)},
+        {'id': '2', 'content': _generateMixedText(100)},
       ];
 
-      final summary = _generateMixedText(30);
+      final summary = _generateMixedText(150);
 
       pages.add({
-        'id': i.toString(),
+        'id': pageData['id'],
         'translated_html': translatedHtml,
         'footnotes': footnotes,
         'summary': summary,
@@ -103,9 +181,9 @@ class FakeAIGenerator {
     }
 
     final glossaryEntries = List.generate(5, (index) => {
-      'term': _generateMixedText(8),
-      'translation': _generateMixedText(12),
-      'reading': _generateMixedText(6),
+      'term': _generateMixedText(40),
+      'translation': _generateMixedText(60),
+      'reading': _generateMixedText(30),
     });
 
     return jsonEncode({

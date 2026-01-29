@@ -7,6 +7,8 @@ class SettingsService {
   static const String _apiKeyKey = 'api_key';
   static const String _sourceLanguageKey = 'source_language';
   static const String _targetLanguageKey = 'target_language';
+  static const String _epubPathKey = 'epub_path';
+  static const String _yamlPathKey = 'yaml_path';
 
   final SharedPreferences prefs;
   final FlutterSecureStorage secureStorage;
@@ -39,6 +41,9 @@ class SettingsService {
   // Model preference (stored in SharedPreferences)
   Future<void> setSelectedModel(String model) => prefs.setString(_modelKey, model);
   
+  /// Returns the last saved selected model.
+  /// Note: The model is automatically validated against available models on startup.
+  /// If the saved model is not available, it will be automatically replaced with the first available model.
   String? getSelectedModel() => prefs.getString(_modelKey);
 
   // Language preferences (stored in SharedPreferences)
@@ -49,6 +54,19 @@ class SettingsService {
   Future<void> setTargetLanguage(String language) => prefs.setString(_targetLanguageKey, language);
   
   String? getTargetLanguage() => prefs.getString(_targetLanguageKey);
+
+  // File path preferences (stored in SharedPreferences)
+  Future<void> setEpubPath(String path) => prefs.setString(_epubPathKey, path);
+  
+  String? getEpubPath() => prefs.getString(_epubPathKey);
+
+  Future<void> setYamlPath(String path) => prefs.setString(_yamlPathKey, path);
+  
+  String? getYamlPath() => prefs.getString(_yamlPathKey);
+
+  Future<void> clearEpubPath() => prefs.remove(_epubPathKey);
+
+  Future<void> clearYamlPath() => prefs.remove(_yamlPathKey);
 
   // Clear all settings
   Future<void> clearAll() async {

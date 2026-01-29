@@ -16,8 +16,6 @@ class TranslationScreen extends HookConsumerWidget {
   
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final epubPath = useState<String?>(null);
-    final yamlPath = useState<String?>(null);
     final selectedChapters = useState<Set<int>>({});
     final batches = useState<List<TranslationBatch>>([]);
     final selectedBatchesList = useMemoized(() => batches.value.where((b) => selectedChapters.value.contains(b.id)).toList(), [batches.value, selectedChapters.value]);
@@ -77,19 +75,22 @@ class TranslationScreen extends HookConsumerWidget {
             const SizedBox(height: 16),
             
             // File Input Section
-            FileInputSection(
-              epubPath: epubPath,
-              yamlPath: yamlPath,
-            ),
+            const FileInputSection(),
             const SizedBox(height: 16),
             
             // Batch Selection
-            if (epubPath.value != null)
-              BatchSelectionWidget(
-                epubPath: epubPath.value!,
-                selectedBatches: selectedChapters,
-                onBatchesLoaded: (loadedBatches) => batches.value = loadedBatches,
-              ),
+            Consumer(
+              builder: (context, ref, child) {
+                final epubPath = ref.watch(epubPathProvider);
+                return epubPath != null
+                  ? BatchSelectionWidget(
+                      epubPath: epubPath,
+                      selectedBatches: selectedChapters,
+                      onBatchesLoaded: (loadedBatches) => batches.value = loadedBatches,
+                    )
+                  : const SizedBox.shrink();
+              },
+            ),
             const SizedBox(height: 16),
             
             // Cost Estimate
@@ -105,8 +106,6 @@ class TranslationScreen extends HookConsumerWidget {
             
             // Action Buttons
             ActionButtonsWidget(
-              epubPath: epubPath,
-              yamlPath: yamlPath,
               selectedChapters: selectedChapters,
             ),
           ],
@@ -140,7 +139,7 @@ class TranslationScreen extends HookConsumerWidget {
     final selectedProvider = ref.watch(aiProviderProvider);
     
     return DropdownButtonFormField<AIProviderType>(
-      value: selectedProvider,
+      initialValue: selectedProvider,
       decoration: const InputDecoration(
         labelText: 'AI Provider',
         border: OutlineInputBorder(),
@@ -199,7 +198,7 @@ class TranslationScreen extends HookConsumerWidget {
           children: [
             Expanded(
               child: DropdownButtonFormField<String>(
-                value: models.contains(selectedModel) ? selectedModel : models.first,
+                initialValue: models.contains(selectedModel) ? selectedModel : models.first,
                 decoration: const InputDecoration(
                   labelText: 'Model',
                   border: OutlineInputBorder(),

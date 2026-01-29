@@ -1,20 +1,29 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
+import '../../../../core/providers/settings_provider.dart';
+import '../../../../core/providers/translation_providers.dart';
+import '../../../../core/providers/database_provider.dart';
 
-class FileInputSection extends HookWidget {
-  final ValueNotifier<String?> epubPath;
-  final ValueNotifier<String?> yamlPath;
-  
-  const FileInputSection({
-    super.key,
-    required this.epubPath,
-    required this.yamlPath,
-  });
+/// Generates a deterministic hash from a string path
+String _generateBookId(String path) {
+  var hash = 5381;
+  for (var i = 0; i < path.length; i++) {
+    hash = ((hash << 5) + hash) + path.codeUnitAt(i); // hash * 33 + c
+  }
+  return hash.abs().toString();
+}
+
+class FileInputSection extends HookConsumerWidget {
+  const FileInputSection({super.key});
   
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final epubPath = ref.watch(epubPathProvider);
+    final yamlPath = ref.watch(yamlPathProvider);
+    final epubPathValid = ref.watch(epubPathValidProvider);
+    final yamlPathValid = ref.watch(yamlPathValidProvider);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -34,18 +43,34 @@ class FileInputSection extends HookWidget {
             ListTile(
               leading: const Icon(Icons.book),
               title: Text(
-                epubPath.value == null 
+                epubPath == null 
                   ? 'Select EPUB File' 
-                  : _getFileName(epubPath.value!),
+                  : _getFileName(epubPath),
+                style: TextStyle(
+                  color: epubPath != null && !epubPathValid ? Colors.red : null,
+                ),
               ),
-              subtitle: epubPath.value != null 
+              subtitle: epubPath != null 
                 ? Text(
-                    epubPath.value!,
+                    epubPath,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: !epubPathValid ? Colors.red : null,
+                    ),
                   )
                 : null,
-              trailing: const Icon(Icons.folder_open),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (epubPath != null)
+                    IconButton(
+                      icon: const Icon(Icons.delete),
+                      onPressed: () => _deleteEpubData(ref),
+                    ),
+                  const Icon(Icons.folder_open),
+                ],
+              ),
               onTap: () async {
                 final result = await FilePicker.platform.pickFiles(
                   type: FileType.custom,
@@ -53,7 +78,8 @@ class FileInputSection extends HookWidget {
                 );
                 
                 if (result != null && result.files.single.path != null) {
-                  epubPath.value = result.files.single.path;
+                  ref.read(epubPathProvider.notifier).state = result.files.single.path;
+                  ref.read(epubPathValidProvider.notifier).state = true;
                 }
               },
             ),
@@ -63,26 +89,30 @@ class FileInputSection extends HookWidget {
             ListTile(
               leading: const Icon(Icons.description),
               title: Text(
-                yamlPath.value == null 
+                yamlPath == null 
                   ? 'Select Glossary YAML (Optional)' 
-                  : _getFileName(yamlPath.value!),
+                  : _getFileName(yamlPath),
+                style: TextStyle(
+                  color: yamlPath != null && !yamlPathValid ? Colors.red : null,
+                ),
               ),
-              subtitle: yamlPath.value != null 
+              subtitle: yamlPath != null 
                 ? Text(
-                    yamlPath.value!,
+                    yamlPath,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: !yamlPathValid ? Colors.red : null,
+                    ),
                   )
                 : const Text('Load existing glossary'),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (yamlPath.value != null)
+                  if (yamlPath != null)
                     IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        yamlPath.value = null;
-                      },
+                      icon: const Icon(Icons.delete),
+                      onPressed: () => _deleteYamlData(ref),
                     ),
                   const Icon(Icons.folder_open),
                 ],
@@ -94,7 +124,8 @@ class FileInputSection extends HookWidget {
                 );
                 
                 if (result != null && result.files.single.path != null) {
-                  yamlPath.value = result.files.single.path;
+                  ref.read(yamlPathProvider.notifier).state = result.files.single.path;
+                  ref.read(yamlPathValidProvider.notifier).state = true;
                 }
               },
             ),
@@ -103,7 +134,39 @@ class FileInputSection extends HookWidget {
       ),
     );
   }
-  
+
+  Future<void> _deleteEpubData(WidgetRef ref) async {
+    final epubPath = ref.read(epubPathProvider);
+    if (epubPath != null) {
+      final bookId = _generateBookId(epubPath);
+      await ref.read(translationRepositoryProvider).deleteBook(bookId);
+      await ref.read(settingsServiceProvider).clearEpubPath();
+      ref.read(epubPathProvider.notifier).state = null;
+      ref.read(epubPathValidProvider.notifier).state = true;
+      
+      // Show confirmation snackbar
+      if (ref.context.mounted) {
+        ScaffoldMessenger.of(ref.context).showSnackBar(
+          const SnackBar(content: Text('EPUB data deleted successfully')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteYamlData(WidgetRef ref) async {
+    await ref.read(glossaryDaoProvider).deleteAllUserEntries();
+    await ref.read(settingsServiceProvider).clearYamlPath();
+    ref.read(yamlPathProvider.notifier).state = null;
+    ref.read(yamlPathValidProvider.notifier).state = true;
+    
+    // Show confirmation snackbar
+    if (ref.context.mounted) {
+      ScaffoldMessenger.of(ref.context).showSnackBar(
+        const SnackBar(content: Text('Glossary data deleted successfully')),
+      );
+    }
+  }
+
   String _getFileName(String path) {
     return path.split(Platform.isWindows ? '\\' : '/').last;
   }

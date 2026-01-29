@@ -21,7 +21,7 @@ class ChapterDao extends DatabaseAccessor<AppDatabase> with _$ChapterDaoMixin {
     final bookId = summary.bookId.value;
     final chapterIndex = summary.chapterIndex.value;
 
-    if (bookId == null || chapterIndex == null) {
+    if (chapterIndex == null) {
       return upsertChapterSummary(summary);
     }
 
@@ -66,7 +66,7 @@ class ChapterDao extends DatabaseAccessor<AppDatabase> with _$ChapterDaoMixin {
     final bookId = chapter.bookId.value;
     final chapterIndex = chapter.chapterIndex.value;
 
-    if (bookId == null || chapterIndex == null) {
+    if (chapterIndex == null) {
       // Fallback to default upsert behaviour if required fields are missing
       return upsertTranslatedChapter(chapter);
     }

@@ -357,6 +357,21 @@ Chapter Title: $originalTitle''';
         .replaceAll('』', '’');
   }
 
+  /// Strip ruby markup from HTML content before translation
+  static String stripRubyMarkup(String html) {
+    // Remove ruby tags and their contents, keeping only the base text
+    // Matches <ruby>base<rt>reading</rt></ruby> and similar patterns
+    final rubyPattern = RegExp(r'<ruby[^>]*>(.*?)</ruby>', caseSensitive: false);
+    return html.replaceAllMapped(rubyPattern, (match) {
+      final content = match.group(1)!;
+      // Remove <rt> and <rp> tags and their contents, keeping only the base text
+      final cleanContent = content
+          .replaceAll(RegExp(r'<rt[^>]*>.*?</rt>', caseSensitive: false), '')
+          .replaceAll(RegExp(r'<rp[^>]*>.*?</rp>', caseSensitive: false), '');
+      return cleanContent.trim();
+    });
+  }
+
   /// Enforce honorific preservation by replacing common English translations back to Japanese honorifics
   /// This is a safety net when AI doesn't follow the instruction to preserve honorifics
   static String enforceHonorifics(String translatedText) {
@@ -546,10 +561,12 @@ Chapter Title: $originalTitle''';
 
     // Build the user prompt with chapter content
     final pagesJson = chapters.map((chapter) {
+      // Strip ruby markup from HTML content before translation
+      final cleanHtmlContent = stripRubyMarkup(chapter.htmlContent);
       return {
         'id': chapter.id,
         'title': chapter.title,
-        'content': chapter.htmlContent,
+        'content': cleanHtmlContent,
       };
     }).toList();
 

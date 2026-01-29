@@ -7,11 +7,19 @@ import 'package:drift/native.dart';
 import 'package:honyakuai/core/providers/translation_providers.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/database/app_database.dart';
-import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/epub/domain/services/epub_pipeline_refactored.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
+
+/// Generates a deterministic hash from a string path
+String _generateBookId(String path) {
+  var hash = 5381;
+  for (var i = 0; i < path.length; i++) {
+    hash = ((hash << 5) + hash) + path.codeUnitAt(i); // hash * 33 + c
+  }
+  return hash.abs().toString();
+}
 
 void main() {
   group('TranslationStateNotifier startTranslation flow (select batches + start)', () {
@@ -58,7 +66,7 @@ void main() {
 
       // After completion, ensure database has summaries and translated chapters
       final repo = container.read(translationRepositoryProvider);
-      final bookId = epubPath.hashCode.toString();
+      final bookId = _generateBookId(epubPath);
 
       final summaries = await repo.getChapterSummaries(bookId);
       final translated = await repo.getTranslatedChaptersForBook(bookId);

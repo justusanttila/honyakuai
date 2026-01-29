@@ -5,12 +5,20 @@ import '../../../epub/domain/services/epub_pipeline_refactored.dart';
 import '../../domain/services/translation_orchestrator.dart';
 import '../../domain/services/translation_progress_tracker.dart';
 import '../../../../core/providers/translation_providers.dart';
-import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../services/app_logger.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import 'translation_state.dart';
+
+/// Generates a deterministic hash from a string path
+String _generateBookId(String path) {
+  var hash = 5381;
+  for (var i = 0; i < path.length; i++) {
+    hash = ((hash << 5) + hash) + path.codeUnitAt(i); // hash * 33 + c
+  }
+  return hash.abs().toString();
+}
 
 /// Provider for the current translation session
 final translationSessionProvider = StateProvider<TranslationSession?>((ref) => null);
@@ -66,8 +74,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       final bookTitle = metadata['title']!;
       final author = metadata['author']!;
 
-      // Generate book ID from epub path
-      final bookId = epubPath.hashCode.toString();
+      // Save EPUB path to settings
+      await ref.read(settingsServiceProvider).setEpubPath(epubPath);
+
+      // Generate book ID from epub path (deterministic hash)
+      final bookId = _generateBookId(epubPath);
 
       // Use the StartTranslationUsecase
       final startUsecase = ref.read(startTranslationUsecaseProvider);
@@ -93,6 +104,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           await ref.read(glossaryManagerProvider.notifier).importFromYaml(yamlPath);
           final glossaryRepo = ref.read(glossaryRepositoryProvider);
           glossary.addAll(await glossaryRepo.fetchGlossary());
+          
+          // Save YAML path to settings after successful import
+          await ref.read(settingsServiceProvider).setYamlPath(yamlPath);
         } catch (e) {
           AppLogger().w('Failed to load glossary from $yamlPath', error: e);
         }

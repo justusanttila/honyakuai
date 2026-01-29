@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'dart:io';
 import '../../features/settings/domain/services/settings_service.dart';
 import '../../services/app_logger.dart';
 
@@ -141,6 +142,53 @@ final targetLanguageInitializerProvider = FutureProvider<void>((ref) async {
   }
 });
 
+/// EPUB path provider
+final epubPathProvider = StateProvider<String?>((ref) {
+  return null;
+});
+
+/// YAML path provider
+final yamlPathProvider = StateProvider<String?>((ref) {
+  return null;
+});
+
+/// EPUB path validation provider
+final epubPathValidProvider = StateProvider<bool>((ref) {
+  return true;
+});
+
+/// YAML path validation provider
+final yamlPathValidProvider = StateProvider<bool>((ref) {
+  return true;
+});
+
+/// Provider to initialize file paths from settings and validate existence
+final filePathInitializerProvider = FutureProvider<void>((ref) async {
+  try {
+    final settings = ref.watch(settingsServiceProvider);
+    final epubPath = settings.getEpubPath();
+    final yamlPath = settings.getYamlPath();
+
+    if (epubPath != null) {
+      final epubExists = await File(epubPath).exists();
+      Future.microtask(() {
+        ref.read(epubPathProvider.notifier).state = epubPath;
+        ref.read(epubPathValidProvider.notifier).state = epubExists;
+      }).catchError((e, st) => AppLogger().e('Failed to set EPUB path in microtask', error: e, stackTrace: st));
+    }
+
+    if (yamlPath != null) {
+      final yamlExists = await File(yamlPath).exists();
+      Future.microtask(() {
+        ref.read(yamlPathProvider.notifier).state = yamlPath;
+        ref.read(yamlPathValidProvider.notifier).state = yamlExists;
+      }).catchError((e, st) => AppLogger().e('Failed to set YAML path in microtask', error: e, stackTrace: st));
+    }
+  } catch (e) {
+    AppLogger().e('Failed to initialize file paths', error: e);
+  }
+});
+
 /// Watch for changes and auto-save settings
 final settingsAutoSaveProvider = Provider<void>((ref) {
   final settings = ref.watch(settingsServiceProvider);
@@ -176,6 +224,19 @@ final settingsAutoSaveProvider = Provider<void>((ref) {
   ref.listen<String>(targetLanguageProvider, (previous, next) async {
     if (previous != next) {
       await settings.setTargetLanguage(next);
+    }
+  });
+
+  // Watch file path changes
+  ref.listen<String?>(epubPathProvider, (previous, next) async {
+    if (next != null && next != previous) {
+      await settings.setEpubPath(next);
+    }
+  });
+
+  ref.listen<String?>(yamlPathProvider, (previous, next) async {
+    if (next != null && next != previous) {
+      await settings.setYamlPath(next);
     }
   });
 });

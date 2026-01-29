@@ -7,14 +7,10 @@ import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 
 class ActionButtonsWidget extends HookConsumerWidget {
-  final ValueNotifier<String?> epubPath;
-  final ValueNotifier<String?> yamlPath;
   final ValueNotifier<Set<int>> selectedChapters;
   
   const ActionButtonsWidget({
     super.key,
-    required this.epubPath,
-    required this.yamlPath,
     required this.selectedChapters,
   });
   
@@ -24,13 +20,16 @@ class ActionButtonsWidget extends HookConsumerWidget {
     final apiKey = ref.watch(apiKeyProvider);
     final aiProvider = ref.watch(aiProviderProvider);
     final availableModels = ref.watch(availableModelsProvider);
+    final epubPath = ref.watch(epubPathProvider);
+    final epubPathValid = ref.watch(epubPathValidProvider);
     
     final requiresApiKey = aiProvider != AIProviderType.kobolcpp && aiProvider != AIProviderType.fakeai;
     final hasModels = availableModels.maybeWhen(
       data: (models) => models.isNotEmpty,
       orElse: () => false,
     );
-    final canStart = epubPath.value != null && 
+    final canStart = epubPath != null && 
+                     epubPathValid &&
                      selectedChapters.value.isNotEmpty &&
                      (!requiresApiKey || (apiKey != null && apiKey.isNotEmpty)) &&
                      hasModels;
@@ -165,7 +164,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
             )) ...[
               const SizedBox(height: 8),
               Text(
-                _getValidationMessage(),
+                _getValidationMessage(ref),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Colors.red,
                 ),
@@ -179,9 +178,11 @@ class ActionButtonsWidget extends HookConsumerWidget {
   }
   
   void _startTranslation(WidgetRef ref) {
+    final epubPath = ref.read(epubPathProvider);
+    final yamlPath = ref.read(yamlPathProvider);
     ref.read(translationStateProvider.notifier).startTranslation(
-      epubPath: epubPath.value!,
-      yamlPath: yamlPath.value,
+      epubPath: epubPath!,
+      yamlPath: yamlPath,
       selectedBatchIds: selectedChapters.value.toList(),
     );
   }
@@ -218,9 +219,14 @@ class ActionButtonsWidget extends HookConsumerWidget {
     }
   }
   
-  String _getValidationMessage() {
-    if (epubPath.value == null) {
+  String _getValidationMessage(WidgetRef ref) {
+    final epubPath = ref.watch(epubPathProvider);
+    final epubPathValid = ref.watch(epubPathValidProvider);
+    if (epubPath == null) {
       return 'Please select an EPUB file';
+    }
+    if (!epubPathValid) {
+      return 'EPUB file not found. Please reselect the EPUB file';
     }
     if (selectedChapters.value.isEmpty) {
       return 'Please select at least one chapter';

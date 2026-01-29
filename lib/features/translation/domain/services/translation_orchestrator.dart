@@ -6,7 +6,6 @@ import '../../../glossary/data/models/glossary.dart';
 import '../../../../services/cost_estimator.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../data/repositories/translation_repository.dart';
-import '../../data/models/translatable_chapter.dart';
 import '../../data/models/translation_batch.dart';
 
 /// Service responsible for coordinating the translation workflow

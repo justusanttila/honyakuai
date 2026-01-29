@@ -401,7 +401,7 @@ class AIService {
           return m.toString();
         }).toList();
       } else if (data is List) {
-        models = (data as List<dynamic>).map((m) => m.toString()).toList();
+        models = (data).map((m) => m.toString()).toList();
       }
 
       if (filter != null) {
@@ -435,7 +435,7 @@ class AIService {
           return m.toString();
         }).toList();
       } else if (data is List) {
-        models = (data as List<dynamic>).map((m) => m.toString()).toList();
+        models = (data).map((m) => m.toString()).toList();
       }
 
       if (filter != null) {
