@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/translation_session.dart';
 import '../../../epub/domain/services/epub_pipeline_refactored.dart';
+import '../../data/models/translation_batch.dart';
 
 import '../../domain/services/translation_orchestrator.dart';
 import '../../domain/services/translation_progress_tracker.dart';
@@ -21,7 +22,8 @@ String _generateBookId(String path) {
 }
 
 /// Provider for the current translation session
-final translationSessionProvider = StateProvider<TranslationSession?>((ref) => null);
+final translationSessionProvider =
+    StateProvider<TranslationSession?>((ref) => null);
 
 /// Provider for is translating flag
 final isTranslatingProvider = StateProvider<bool>((ref) => false);
@@ -34,7 +36,8 @@ final isTranslatingProvider = StateProvider<bool>((ref) => false);
 /// changes.
 
 /// Provider for translation state
-final translationStateProvider = StateNotifierProvider.autoDispose<TranslationStateNotifier, TranslationState>((ref) {
+final translationStateProvider = StateNotifierProvider.autoDispose<
+    TranslationStateNotifier, TranslationState>((ref) {
   return TranslationStateNotifier(
     ref: ref,
     orchestrator: ref.watch(translationOrchestratorProvider),
@@ -57,13 +60,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   Future<void> startTranslation({
     required String epubPath,
     required String? yamlPath,
-    required List<int> selectedBatchIds,
+    required List<int> selectedChapterIndices,
   }) async {
     try {
       // Log the AI provider being used
       final aiProvider = ref.read(aiProviderProvider);
       final selectedModel = ref.read(selectedModelProvider);
-      AppLogger().i('Starting translation with AI provider: ${aiProvider.name.toUpperCase()}, model: $selectedModel');
+      AppLogger().i(
+          'Starting translation with AI provider: ${aiProvider.name.toUpperCase()}, model: $selectedModel');
 
       state = const TranslationState.loading(message: 'Loading EPUB...');
       ref.read(isTranslatingProvider.notifier).state = true;
@@ -91,7 +95,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         epubPath: epubPath,
         sourceLanguage: sourceLanguage,
         targetLanguage: targetLanguage,
-        selectedChapterIndices: selectedBatchIds,
+        selectedChapterIndices: selectedChapterIndices,
       );
 
       progressTracker.setSession(session);
@@ -101,10 +105,12 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       final glossary = <GlossaryEntry>[];
       if (yamlPath != null) {
         try {
-          await ref.read(glossaryManagerProvider.notifier).importFromYaml(yamlPath);
+          await ref
+              .read(glossaryManagerProvider.notifier)
+              .importFromYaml(yamlPath);
           final glossaryRepo = ref.read(glossaryRepositoryProvider);
           glossary.addAll(await glossaryRepo.fetchGlossary());
-          
+
           // Save YAML path to settings after successful import
           await ref.read(settingsServiceProvider).setYamlPath(yamlPath);
         } catch (e) {
@@ -115,8 +121,19 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Create EPUB pipeline and get batches
       final pipeline = EpubPipelineRefactored(book: epubBook);
       final allChapters = await pipeline.extractChapters();
-      final allBatches = await pipeline.batchBuilder.buildTranslationBatches(allPages: allChapters);
-      final selectedBatches = allBatches.where((batch) => selectedBatchIds.contains(batch.id)).toList();
+      final allBatches = await pipeline.batchBuilder
+          .buildTranslationBatches(allPages: allChapters);
+      
+      // Group selected chapter indices into filtered batches
+      final selectedBatches = <TranslationBatch>[];
+      final chapterIndicesSet = selectedChapterIndices.toSet();
+      
+      for (final batch in allBatches) {
+        final filteredBatch = batch.filterByChapterIndices(chapterIndicesSet);
+        if (filteredBatch.chapters.isNotEmpty) {
+          selectedBatches.add(filteredBatch);
+        }
+      }
 
       // Translate each batch
       for (final batch in selectedBatches) {
@@ -158,7 +175,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       }
 
       // Get final metrics
-      final metrics = await progressTracker.getSessionMetrics(ref.read(translationRepositoryProvider));
+      final metrics = await progressTracker
+          .getSessionMetrics(ref.read(translationRepositoryProvider));
       ref.read(isTranslatingProvider.notifier).state = false;
       if (mounted) {
         state = TranslationState.completed(
@@ -168,7 +186,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           totalCost: metrics.totalCost,
         );
       }
-
     } catch (e) {
       AppLogger().e('Failed to start translation', error: e);
       ref.read(isTranslatingProvider.notifier).state = false;
@@ -221,10 +238,12 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   /// Resume the paused translation
   Future<void> resumeTranslation() async {
     try {
-      state = const TranslationState.loading(message: 'Resuming translation...');
+      state =
+          const TranslationState.loading(message: 'Resuming translation...');
 
       final startUsecase = ref.read(startTranslationUsecaseProvider);
-      final resumedSession = await startUsecase.resume(progressTracker.currentSession!.sessionId);
+      final resumedSession =
+          await startUsecase.resume(progressTracker.currentSession!.sessionId);
 
       if (resumedSession != null) {
         progressTracker.setSession(resumedSession);
@@ -245,7 +264,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         AppLogger().e('Failed to resume translation: session not found');
         ref.read(isTranslatingProvider.notifier).state = false;
         if (mounted) {
-          state = const TranslationState.error(message: 'Failed to resume translation');
+          state = const TranslationState.error(
+              message: 'Failed to resume translation');
         }
       }
     } catch (e) {
@@ -278,12 +298,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     if (progressTracker.currentSession == null) return;
 
     try {
-      state = const TranslationState.loading(message: 'Exporting translation...');
+      state =
+          const TranslationState.loading(message: 'Exporting translation...');
 
       final exportUsecase = ref.read(exportTranslationUsecaseProvider);
       final repository = ref.read(translationRepositoryProvider);
-      final metadata = await repository.getBookMetadata(progressTracker.currentSession!.sessionId);
-      
+      final metadata = await repository
+          .getBookMetadata(progressTracker.currentSession!.sessionId);
+
       if (metadata?.epubPath == null) {
         throw Exception('EPUB path not found in metadata');
       }
@@ -312,6 +334,59 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           details: e.toString(),
         );
       }
+    }
+  }
+
+  /// Reset translation for a single chapter
+  Future<void> resetChapterTranslation(String bookId, int chapterIndex) async {
+    try {
+      final repository = ref.read(translationRepositoryProvider);
+      
+      // Delete the translated chapter
+      await repository.deleteTranslatedChapter(bookId, chapterIndex);
+      
+      // Delete the chapter summary
+      await repository.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
+      
+      AppLogger().i('Reset translation for chapter $chapterIndex');
+    } catch (e) {
+      AppLogger().e('Failed to reset chapter translation', error: e);
+      throw Exception('Failed to reset chapter: $e');
+    }
+  }
+  
+  /// Reset translations for multiple chapters
+  Future<void> resetChaptersTranslation(
+      String bookId, List<int> chapterIndices) async {
+    try {
+      final repository = ref.read(translationRepositoryProvider);
+
+      // Delete the translated chapters
+      await repository.deleteTranslatedChapters(bookId, chapterIndices);
+      
+      // Delete the chapter summaries
+      await repository.deleteChapterSummariesByIndices(bookId, chapterIndices);
+
+      AppLogger().i('Reset translations for ${chapterIndices.length} chapters');
+    } catch (e) {
+      AppLogger().e('Failed to reset chapters translation', error: e);
+      throw Exception('Failed to reset chapters: $e');
+    }
+  }
+
+  /// Reset all translations for a book
+  Future<void> resetAllTranslations(String bookId) async {
+    try {
+      final repository = ref.read(translationRepositoryProvider);
+
+      // Delete all chapters and summaries
+      await repository.deleteAllChaptersForBook(bookId);
+      await repository.deleteSummariesForBook(bookId);
+
+      AppLogger().i('Reset all translations for book $bookId');
+    } catch (e) {
+      AppLogger().e('Failed to reset all translations', error: e);
+      throw Exception('Failed to reset all translations: $e');
     }
   }
 }

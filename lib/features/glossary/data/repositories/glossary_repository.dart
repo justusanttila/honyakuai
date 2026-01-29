@@ -32,7 +32,7 @@ class GlossaryRepository {
         pos: drift.Value(entry.partOfSpeech),
         notes: drift.Value(entry.notes),
         priority: drift.Value(entry.priority),
-        aliases: List<String>.from(entry.aliases!),
+        aliases: List<String>.from(entry.aliases),
         lastSeenChapter: drift.Value(entry.lastSeenChapter),
         isSystem: drift.Value(entry.isSystem),
         updatedAt: entry.updatedAt,

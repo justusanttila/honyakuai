@@ -1,31 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:epubx/epubx.dart';
 import 'dart:io';
 import 'dart:async';
 import '../../../epub/domain/services/epub_pipeline_refactored.dart';
 import '../../../../services/app_logger.dart';
-// translatable_chapter is not used directly here
 import '../../../translation/data/models/translation_batch.dart';
+import '../providers/chapter_status_provider.dart';
+import '../providers/translation_state_provider.dart';
 
-class BatchSelectionWidget extends HookWidget {
+class BatchSelectionWidget extends HookConsumerWidget {
   final String epubPath;
-  final ValueNotifier<Set<int>> selectedBatches;
+  final ValueNotifier<Set<int>> selectedChapters;
   final ValueChanged<List<TranslationBatch>>? onBatchesLoaded;
+  final String bookId;
 
   const BatchSelectionWidget({
     super.key,
     required this.epubPath,
-    required this.selectedBatches,
+    required this.selectedChapters,
     this.onBatchesLoaded,
+    required this.bookId,
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final batches = useState<List<TranslationBatch>>([]);
     final selectAll = useState<bool>(false);
     final isLoading = useState<bool>(true);
     final errorMessage = useState<String?>(null);
+
+    // Watch translated chapters from database
+    final translatedChaptersAsync =
+        ref.watch(translatedChaptersProvider(bookId));
 
     Future<void> loadBatches() async {
       isLoading.value = true;
@@ -39,12 +47,15 @@ class BatchSelectionWidget extends HookWidget {
         );
         final pipeline = EpubPipelineRefactored(book: book);
         final extractedChapters = await pipeline.extractChapters().timeout(
-          const Duration(seconds: 30),
-          onTimeout: () => throw TimeoutException('Chapter extraction timed out'),
-        );
+              const Duration(seconds: 30),
+              onTimeout: () =>
+                  throw TimeoutException('Chapter extraction timed out'),
+            );
 
-        AppLogger().d('EPUB parsing successful: found ${extractedChapters.length} chapters');
-        AppLogger().d('EPUB spine items: ${book.Schema?.Package?.Spine?.Items?.length ?? 0}');
+        AppLogger().d(
+            'EPUB parsing successful: found ${extractedChapters.length} chapters');
+        AppLogger().d(
+            'EPUB spine items: ${book.Schema?.Package?.Spine?.Items?.length ?? 0}');
         AppLogger().d('EPUB HTML files: ${book.Content?.Html?.length ?? 0}');
 
         // Create intelligent batches
@@ -79,12 +90,29 @@ class BatchSelectionWidget extends HookWidget {
         isLoading.value = false;
       }
     }
-    
+
     useEffect(() {
       loadBatches();
       return null;
     }, [epubPath]);
-    
+
+    // Get all chapters across all batches
+    final allChapters = useMemoized(() {
+      return batches.value
+          .expand((batch) =>
+              batch.chapters.map((ch) => (batch: batch, chapter: ch)))
+          .toList();
+    }, [batches.value]);
+
+    // Count untranslated chapters
+    final untranslatedCount = translatedChaptersAsync.maybeWhen(
+      data: (translatedSet) => allChapters.where((item) {
+        final chapterIndex = _parseChapterIndex(item.chapter.id);
+        return chapterIndex != null && !translatedSet.contains(chapterIndex);
+      }).length,
+      orElse: () => allChapters.length,
+    );
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -95,30 +123,61 @@ class BatchSelectionWidget extends HookWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text(
-                  'Batch Selection',
+                  'Chapter Selection',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                TextButton.icon(
-                  icon: Icon(selectAll.value ? Icons.deselect : Icons.select_all),
-                  label: Text(selectAll.value ? 'Deselect All' : 'Select All'),
-                  onPressed: () {
-                    if (selectAll.value) {
-                      selectedBatches.value = {};
-                    } else {
-                      selectedBatches.value = Set.from(
-                        batches.value.map((batch) => batch.id),
-                      );
-                    }
-                    selectAll.value = !selectAll.value;
-                  },
+                Row(
+                  children: [
+                    // Reset All button (only show if there are translated chapters)
+                    translatedChaptersAsync.maybeWhen(
+                      data: (translatedSet) => translatedSet.isNotEmpty
+                          ? TextButton.icon(
+                              icon: const Icon(Icons.delete_sweep, size: 18),
+                              label: const Text('Reset All'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: Colors.red,
+                              ),
+                              onPressed: () => _showResetAllDialog(
+                                  context, ref, translatedSet.length),
+                            )
+                          : const SizedBox.shrink(),
+                      orElse: () => const SizedBox.shrink(),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      icon: Icon(
+                          selectAll.value ? Icons.deselect : Icons.select_all),
+                      label:
+                          Text(selectAll.value ? 'Deselect All' : 'Select All'),
+                      onPressed: () {
+                        translatedChaptersAsync.whenData((translatedSet) {
+                          if (selectAll.value) {
+                            selectedChapters.value = {};
+                          } else {
+                            // Select all untranslated chapters
+                            final untranslatedIndices = <int>{};
+                            for (final item in allChapters) {
+                              final chapterIndex =
+                                  _parseChapterIndex(item.chapter.id);
+                              if (chapterIndex != null &&
+                                  !translatedSet.contains(chapterIndex)) {
+                                untranslatedIndices.add(chapterIndex);
+                              }
+                            }
+                            selectedChapters.value = untranslatedIndices;
+                          }
+                          selectAll.value = !selectAll.value;
+                        });
+                      },
+                    ),
+                  ],
                 ),
               ],
             ),
             const SizedBox(height: 16),
-            
             if (isLoading.value)
               const Center(
                 child: CircularProgressIndicator(),
@@ -148,34 +207,13 @@ class BatchSelectionWidget extends HookWidget {
                 ),
               )
             else if (batches.value.isNotEmpty)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: List.generate(batches.value.length, (index) {
-                  final batch = batches.value[index];
-                  final isSelected = selectedBatches.value.contains(batch.id);
-                  
-                  // Show batch type indicator
-                  final typeIcon = batch.batchType == 'metadata' 
-                    ? Icons.title 
-                    : Icons.article;
-                  
-                  return FilterChip(
-                    avatar: Icon(typeIcon, size: 16),
-                    label: Text(batch.label),
-                    selected: isSelected,
-                    onSelected: (selected) {
-                      final newSelection = Set<int>.from(selectedBatches.value);
-                      if (selected) {
-                        newSelection.add(batch.id);
-                      } else {
-                        newSelection.remove(batch.id);
-                      }
-                      selectedBatches.value = newSelection;
-                      selectAll.value = newSelection.length == batches.value.length;
-                    },
-                  );
-                }),
+              translatedChaptersAsync.when(
+                data: (translatedSet) => _buildChapterList(
+                    context, ref, batches.value, translatedSet),
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (err, stack) => Center(
+                  child: Text('Error loading translation status: $err'),
+                ),
               )
             else
               Center(
@@ -185,7 +223,8 @@ class BatchSelectionWidget extends HookWidget {
                     const SizedBox(height: 8),
                     const Text(
                       'No chapters found',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 4),
                     const Text(
@@ -201,17 +240,416 @@ class BatchSelectionWidget extends HookWidget {
                   ],
                 ),
               ),
-            
             const SizedBox(height: 8),
-            Text(
-              batches.value.isNotEmpty
-                ? '${selectedBatches.value.length} of ${batches.value.length} batches selected'
-                : 'No batches available',
-              style: Theme.of(context).textTheme.bodySmall,
+            translatedChaptersAsync.maybeWhen(
+              data: (translatedSet) => Text(
+                allChapters.isNotEmpty
+                    ? '${selectedChapters.value.length} of $untranslatedCount untranslated chapters selected (${translatedSet.length} already translated)'
+                    : 'No chapters available',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              orElse: () => Text(
+                allChapters.isNotEmpty
+                    ? '${selectedChapters.value.length} chapters selected'
+                    : 'No chapters available',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ),
           ],
         ),
       ),
     );
   }
+
+  Widget _buildChapterList(BuildContext context, WidgetRef ref,
+      List<TranslationBatch> batches, Set<int> translatedSet) {
+    // Analyze structure: determine if we should show batches or chapters
+    final items = _groupItemsForDisplay(batches, translatedSet);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: items.map((item) {
+        if (item.isBatchLevel) {
+          // Display batch-level item (when batch has multiple chapters)
+          return _buildBatchItem(context, ref, item, translatedSet);
+        } else {
+          // Display chapter-level item (when chapter spans multiple batches)
+          return _buildChapterItem(context, ref, item, translatedSet);
+        }
+      }).toList(),
+    );
+  }
+
+  /// Group items for display based on structure
+  List<_DisplayItem> _groupItemsForDisplay(
+      List<TranslationBatch> batches, Set<int> translatedSet) {
+    final items = <_DisplayItem>[];
+
+    // First, collect all chapter indices and check for splits
+    final chapterToBatches = <int, List<TranslationBatch>>{};
+    final batchToChapters = <TranslationBatch, List<int>>{};
+
+    for (final batch in batches) {
+      final chapterIndices = <int>[];
+      for (final chapter in batch.chapters) {
+        final index = _parseChapterIndex(chapter.id);
+        if (index != null) {
+          chapterIndices.add(index);
+          chapterToBatches.putIfAbsent(index, () => []).add(batch);
+        }
+      }
+      batchToChapters[batch] = chapterIndices.toSet().toList();
+    }
+
+    final processedChapters = <int>{};
+    final processedBatches = <TranslationBatch>{};
+
+    for (final batch in batches) {
+      if (processedBatches.contains(batch)) continue;
+
+      final chapterIndices = batchToChapters[batch] ?? [];
+
+      // Case 1: Batch has multiple chapters → show as batch
+      if (chapterIndices.length > 1) {
+        items.add(_DisplayItem(
+          isBatchLevel: true,
+          label: batch.label,
+          batch: batch,
+          chapterIndices: chapterIndices,
+        ));
+        processedBatches.add(batch);
+        processedChapters.addAll(chapterIndices);
+      }
+      // Case 2: Batch has one chapter → check if chapter spans multiple batches
+      else if (chapterIndices.length == 1) {
+        final chapterIndex = chapterIndices.first;
+
+        if (processedChapters.contains(chapterIndex)) continue;
+
+        final batchesForChapter = chapterToBatches[chapterIndex] ?? [];
+
+        // Chapter spans multiple batches → show as chapter
+        if (batchesForChapter.length > 1) {
+          // Get the chapter title from first batch
+          final firstChapter = batch.chapters.firstWhere(
+            (ch) => _parseChapterIndex(ch.id) == chapterIndex,
+          );
+
+          items.add(_DisplayItem(
+            isBatchLevel: false,
+            label: firstChapter.title,
+            chapterIndices: [chapterIndex],
+            batches: batchesForChapter,
+          ));
+
+          processedChapters.add(chapterIndex);
+          processedBatches.addAll(batchesForChapter);
+        }
+        // Single chapter in single batch → show as chapter
+        else {
+          final chapter = batch.chapters.first;
+          items.add(_DisplayItem(
+            isBatchLevel: false,
+            label: chapter.title,
+            chapterIndices: [chapterIndex],
+            batches: [batch],
+          ));
+
+          processedChapters.add(chapterIndex);
+          processedBatches.add(batch);
+        }
+      }
+    }
+
+    return items;
+  }
+
+  Widget _buildBatchItem(BuildContext context, WidgetRef ref, _DisplayItem item,
+      Set<int> translatedSet) {
+    // Check if all chapters in batch are translated
+    final allTranslated = item.chapterIndices.every(translatedSet.contains);
+    final anyTranslated = item.chapterIndices.any(translatedSet.contains);
+    final allSelected =
+        item.chapterIndices.every(selectedChapters.value.contains);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FilterChip(
+            avatar: Icon(
+              allTranslated ? Icons.check_circle : Icons.folder,
+              size: 16,
+              color: allTranslated ? Colors.white : null,
+            ),
+            label:
+                Text('${item.label} (${item.chapterIndices.length} chapters)'),
+            selected: allSelected,
+            selectedColor: allTranslated ? Colors.green : null,
+            backgroundColor: anyTranslated ? Colors.green.shade100 : null,
+            disabledColor: Colors.green.shade200,
+            onSelected: allTranslated
+                ? null
+                : (selected) {
+                    final newSelection = Set<int>.from(selectedChapters.value);
+                    if (selected) {
+                      // Select all untranslated chapters in batch
+                      for (final idx in item.chapterIndices) {
+                        if (!translatedSet.contains(idx)) {
+                          newSelection.add(idx);
+                        }
+                      }
+                    } else {
+                      // Deselect all chapters in batch
+                      newSelection.removeAll(item.chapterIndices);
+                    }
+                    selectedChapters.value = newSelection;
+                  },
+          ),
+          if (anyTranslated) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              icon: const Icon(Icons.refresh, size: 16),
+              tooltip: 'Reset batch translations',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              onPressed: () => _showResetBatchDialog(
+                  context, ref, item.label, item.chapterIndices, translatedSet),
+              color: Colors.red,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChapterItem(BuildContext context, WidgetRef ref,
+      _DisplayItem item, Set<int> translatedSet) {
+    final chapterIndex = item.chapterIndices.first;
+    final isTranslated = translatedSet.contains(chapterIndex);
+    final isSelected = selectedChapters.value.contains(chapterIndex);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FilterChip(
+            avatar: Icon(
+              isTranslated ? Icons.check_circle : Icons.article,
+              size: 16,
+              color: isTranslated ? Colors.white : null,
+            ),
+            label: Text(item.batches.length > 1
+                ? '${item.label} (${item.batches.length} parts)'
+                : item.label),
+            selected: isSelected,
+            selectedColor: isTranslated ? Colors.green : null,
+            backgroundColor: isTranslated ? Colors.green.shade200 : null,
+            disabledColor: Colors.green.shade200,
+            onSelected: isTranslated
+                ? null
+                : (selected) {
+                    final newSelection = Set<int>.from(selectedChapters.value);
+                    if (selected) {
+                      newSelection.add(chapterIndex);
+                    } else {
+                      newSelection.remove(chapterIndex);
+                    }
+                    selectedChapters.value = newSelection;
+                  },
+          ),
+          if (isTranslated) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              icon: const Icon(Icons.refresh, size: 16),
+              tooltip: 'Reset translation',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              onPressed: () => _showResetChapterDialog(
+                  context, ref, item.label, chapterIndex),
+              color: Colors.red,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Parse chapter index from chapter ID
+  /// Handles formats: ch_000, front_000, ch_000_part_1, chapter_X, page_X
+  int? _parseChapterIndex(String chapterId) {
+    try {
+      // Remove _part_X suffix if present
+      String cleanId = chapterId.split('_part_').first;
+
+      // Extract numeric portion using regex
+      // Matches: ch_123, front_456, chapter_789, page_012, or just numbers
+      final match =
+          RegExp(r'(?:ch_|front_|chapter_|page_)?(\d+)').firstMatch(cleanId);
+      if (match != null && match.group(1) != null) {
+        return int.parse(match.group(1)!);
+      }
+
+      // Try direct integer parse as fallback
+      return int.tryParse(cleanId);
+    } catch (e) {
+      AppLogger().w('Failed to parse chapter index from ID: $chapterId');
+      return null;
+    }
+  }
+
+  void _showResetChapterDialog(BuildContext context, WidgetRef ref,
+      String chapterTitle, int chapterIndex) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset Translation'),
+        content: Text(
+            'Are you sure you want to reset the translation for "$chapterTitle"? This action cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              try {
+                await ref
+                    .read(translationStateProvider.notifier)
+                    .resetChapterTranslation(bookId, chapterIndex);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                        content: Text('Reset translation for "$chapterTitle"')),
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                        content: Text('Failed to reset: $e'),
+                        backgroundColor: Colors.red),
+                  );
+                }
+              }
+            },
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showResetAllDialog(
+      BuildContext context, WidgetRef ref, int translatedCount) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset All Translations'),
+        content: Text(
+            'Are you sure you want to reset all $translatedCount translated chapters? This action cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              try {
+                await ref
+                    .read(translationStateProvider.notifier)
+                    .resetAllTranslations(bookId);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Reset all translations')),
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                        content: Text('Failed to reset: $e'),
+                        backgroundColor: Colors.red),
+                  );
+                }
+              }
+            },
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Reset All'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showResetBatchDialog(BuildContext context, WidgetRef ref,
+      String batchLabel, List<int> chapterIndices, Set<int> translatedSet) {
+    final translatedInBatch =
+        chapterIndices.where(translatedSet.contains).toList();
+    if (translatedInBatch.isEmpty) return;
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset Batch Translations'),
+        content: Text(
+            'Are you sure you want to reset ${translatedInBatch.length} translated chapters in "$batchLabel"? This action cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              try {
+                await ref
+                    .read(translationStateProvider.notifier)
+                    .resetChaptersTranslation(bookId, translatedInBatch);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                        content: Text(
+                            'Reset ${translatedInBatch.length} translations')),
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                        content: Text('Failed to reset: $e'),
+                        backgroundColor: Colors.red),
+                  );
+                }
+              }
+            },
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Helper class to represent a display item (batch or chapter)
+class _DisplayItem {
+  final bool isBatchLevel;
+  final String label;
+  final TranslationBatch? batch;
+  final List<TranslationBatch> batches;
+  final List<int> chapterIndices;
+
+  _DisplayItem({
+    required this.isBatchLevel,
+    required this.label,
+    this.batch,
+    this.batches = const [],
+    required this.chapterIndices,
+  });
 }

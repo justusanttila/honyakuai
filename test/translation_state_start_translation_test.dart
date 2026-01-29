@@ -53,6 +53,12 @@ void main() {
 
       // Simulate selecting first 2 batches (as the user would in UI)
       final selectedBatchIds = batches.take(2).map((b) => b.id).toList();
+      // Convert batch IDs to chapter indices for the new API
+      final selectedChapterIndices = <int>[];
+      for (final batchId in selectedBatchIds) {
+        final batch = batches.firstWhere((b) => b.id == batchId);
+        selectedChapterIndices.addAll(batch.getChapterIndices());
+      }
 
       // Now start translation via the TranslationStateNotifier (simulates pressing Start)
       final notifier = container.read(translationStateProvider.notifier);
@@ -61,7 +67,7 @@ void main() {
       await notifier.startTranslation(
         epubPath: epubPath,
         yamlPath: null,
-        selectedBatchIds: selectedBatchIds,
+        selectedChapterIndices: selectedChapterIndices,
       );
 
       // After completion, ensure database has summaries and translated chapters

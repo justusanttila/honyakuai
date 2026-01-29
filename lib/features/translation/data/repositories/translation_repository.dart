@@ -36,12 +36,14 @@ class TranslationRepository {
   }
 
   /// Get a translated chapter by book ID and chapter index
-  Future<TranslatedChapterData?> getTranslatedChapter(String bookId, int chapterIndex) async {
+  Future<TranslatedChapterData?> getTranslatedChapter(
+      String bookId, int chapterIndex) async {
     return await db.chapterDao.getTranslatedChapter(bookId, chapterIndex);
   }
 
   /// Get all translated chapters for a book
-  Future<List<TranslatedChapterData>> getTranslatedChaptersForBook(String bookId) async {
+  Future<List<TranslatedChapterData>> getTranslatedChaptersForBook(
+      String bookId) async {
     return await db.chapterDao.getTranslatedChaptersForBook(bookId);
   }
 
@@ -119,6 +121,31 @@ class TranslationRepository {
     await db.chapterDao.deleteTranslatedChaptersForBook(bookId);
   }
 
+  /// Delete a single translated chapter
+  Future<void> deleteTranslatedChapter(String bookId, int chapterIndex) async {
+    await db.chapterDao.deleteTranslatedChapter(bookId, chapterIndex);
+  }
+
+  /// Delete multiple translated chapters by indices
+  Future<void> deleteTranslatedChapters(
+      String bookId, List<int> chapterIndices) async {
+    await db.chapterDao
+        .deleteTranslatedChaptersByIndices(bookId, chapterIndices);
+  }
+
+  /// Get translated chapter indices for a book
+  Future<Set<int>> getTranslatedChapterIndices(String bookId) async {
+    final chapters = await db.chapterDao.getTranslatedChaptersForBook(bookId);
+    return chapters.map((ch) => ch.chapterIndex).toSet();
+  }
+
+  /// Check if a specific chapter index is translated
+  Future<bool> isChapterIndexTranslated(String bookId, int chapterIndex) async {
+    final chapter =
+        await db.chapterDao.getTranslatedChapter(bookId, chapterIndex);
+    return chapter != null;
+  }
+
   /// Delete book and all its chapters
   Future<void> deleteBook(String bookId) async {
     await db.metadataDao.deleteBook(bookId);
@@ -126,11 +153,20 @@ class TranslationRepository {
     await db.chapterDao.deleteSummariesForBook(bookId);
   }
 
+  /// Delete summaries for a book
+  Future<void> deleteSummariesForBook(String bookId) async {
+    await db.chapterDao.deleteSummariesForBook(bookId);
+  }
+  
+  /// Delete multiple chapter summaries by indices
+  Future<void> deleteChapterSummariesByIndices(String bookId, List<int> chapterIndices) async {
+    await db.chapterDao.deleteChapterSummariesByIndices(bookId, chapterIndices);
+  }
+
   /// Get translation progress for a book
   Future<Map<String, dynamic>> getTranslationProgress(String bookId) async {
     final summaries = await db.chapterDao.getSummariesForBook(bookId);
-    final translated =
-        await db.chapterDao.getTranslatedChaptersForBook(bookId);
+    final translated = await db.chapterDao.getTranslatedChaptersForBook(bookId);
 
     final totalChapters = summaries.length;
     final completedChapters = translated.length;

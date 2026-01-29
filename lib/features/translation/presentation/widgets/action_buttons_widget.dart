@@ -183,7 +183,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
     ref.read(translationStateProvider.notifier).startTranslation(
       epubPath: epubPath!,
       yamlPath: yamlPath,
-      selectedBatchIds: selectedChapters.value.toList(),
+      selectedChapterIndices: selectedChapters.value.toList(),
     );
   }
   

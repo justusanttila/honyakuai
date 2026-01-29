@@ -38,8 +38,13 @@ final apiKeyInitializerProvider = FutureProvider<void>((ref) async {
     final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
     final apiKey = await settings.getApiKey();
     if (apiKey != null) {
-      Future.microtask(() => ref.read(apiKeyProvider.notifier).state = apiKey)
-          .catchError((e, st) => AppLogger().e('Failed to set API key in microtask', error: e, stackTrace: st));
+      Future.microtask(() {
+        try {
+          ref.read(apiKeyProvider.notifier).state = apiKey;
+        } catch (e, st) {
+          AppLogger().e('Failed to set API key in microtask', error: e, stackTrace: st);
+        }
+      });
     }
   } catch (e) {
     AppLogger().e('Failed to initialize API key', error: e);
@@ -68,8 +73,13 @@ final aiProviderInitializerProvider = FutureProvider<void>((ref) async {
           (e) => e.name == savedProvider,
           orElse: () => AIProviderType.anthropic,
         );
-        Future.microtask(() => ref.read(aiProviderProvider.notifier).state = providerType)
-            .catchError((e, st) => AppLogger().e('Failed to set AI provider in microtask', error: e, stackTrace: st));
+        Future.microtask(() {
+          try {
+            ref.read(aiProviderProvider.notifier).state = providerType;
+          } catch (e, st) {
+            AppLogger().e('Failed to set AI provider in microtask', error: e, stackTrace: st);
+          }
+        });
       } catch (_) {
         // Keep default
       }
@@ -92,8 +102,13 @@ final selectedModelInitializerProvider = FutureProvider<void>((ref) async {
     final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
     final savedModel = settings.getSelectedModel();
     if (savedModel != null) {
-      Future.microtask(() => ref.read(selectedModelProvider.notifier).state = savedModel)
-          .catchError((e, st) => AppLogger().e('Failed to set selected model in microtask', error: e, stackTrace: st));
+      Future.microtask(() {
+        try {
+          ref.read(selectedModelProvider.notifier).state = savedModel;
+        } catch (e, st) {
+          AppLogger().e('Failed to set selected model in microtask', error: e, stackTrace: st);
+        }
+      });
     }
   } catch (e) {
     AppLogger().e('Failed to initialize selected model', error: e);
@@ -113,8 +128,13 @@ final sourceLanguageInitializerProvider = FutureProvider<void>((ref) async {
     final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
     final savedLanguage = settings.getSourceLanguage();
     if (savedLanguage != null) {
-      Future.microtask(() => ref.read(sourceLanguageProvider.notifier).state = savedLanguage)
-          .catchError((e, st) => AppLogger().e('Failed to set source language in microtask', error: e, stackTrace: st));
+      Future.microtask(() {
+        try {
+          ref.read(sourceLanguageProvider.notifier).state = savedLanguage;
+        } catch (e, st) {
+          AppLogger().e('Failed to set source language in microtask', error: e, stackTrace: st);
+        }
+      });
     }
   } catch (e) {
     AppLogger().e('Failed to initialize source language', error: e);
@@ -134,8 +154,13 @@ final targetLanguageInitializerProvider = FutureProvider<void>((ref) async {
     final settings = SettingsService(prefs: prefs, secureStorage: secureStorage);
     final savedLanguage = settings.getTargetLanguage();
     if (savedLanguage != null) {
-      Future.microtask(() => ref.read(targetLanguageProvider.notifier).state = savedLanguage)
-          .catchError((e, st) => AppLogger().e('Failed to set target language in microtask', error: e, stackTrace: st));
+      Future.microtask(() {
+        try {
+          ref.read(targetLanguageProvider.notifier).state = savedLanguage;
+        } catch (e, st) {
+          AppLogger().e('Failed to set target language in microtask', error: e, stackTrace: st);
+        }
+      });
     }
   } catch (e) {
     AppLogger().e('Failed to initialize target language', error: e);
@@ -172,17 +197,25 @@ final filePathInitializerProvider = FutureProvider<void>((ref) async {
     if (epubPath != null) {
       final epubExists = await File(epubPath).exists();
       Future.microtask(() {
-        ref.read(epubPathProvider.notifier).state = epubPath;
-        ref.read(epubPathValidProvider.notifier).state = epubExists;
-      }).catchError((e, st) => AppLogger().e('Failed to set EPUB path in microtask', error: e, stackTrace: st));
+        try {
+          ref.read(epubPathProvider.notifier).state = epubPath;
+          ref.read(epubPathValidProvider.notifier).state = epubExists;
+        } catch (e, st) {
+          AppLogger().e('Failed to set EPUB path in microtask', error: e, stackTrace: st);
+        }
+      });
     }
 
     if (yamlPath != null) {
       final yamlExists = await File(yamlPath).exists();
       Future.microtask(() {
-        ref.read(yamlPathProvider.notifier).state = yamlPath;
-        ref.read(yamlPathValidProvider.notifier).state = yamlExists;
-      }).catchError((e, st) => AppLogger().e('Failed to set YAML path in microtask', error: e, stackTrace: st));
+        try {
+          ref.read(yamlPathProvider.notifier).state = yamlPath;
+          ref.read(yamlPathValidProvider.notifier).state = yamlExists;
+        } catch (e, st) {
+          AppLogger().e('Failed to set YAML path in microtask', error: e, stackTrace: st);
+        }
+      });
     }
   } catch (e) {
     AppLogger().e('Failed to initialize file paths', error: e);

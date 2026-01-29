@@ -11,15 +11,28 @@ import '../widgets/action_buttons_widget.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../data/models/translation_batch.dart';
 
+/// Generates a deterministic hash from a string path
+String _generateBookId(String path) {
+  var hash = 5381;
+  for (var i = 0; i < path.length; i++) {
+    hash = ((hash << 5) + hash) + path.codeUnitAt(i); // hash * 33 + c
+  }
+  return hash.abs().toString();
+}
+
 class TranslationScreen extends HookConsumerWidget {
   const TranslationScreen({super.key});
-  
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedChapters = useState<Set<int>>({});
     final batches = useState<List<TranslationBatch>>([]);
-    final selectedBatchesList = useMemoized(() => batches.value.where((b) => selectedChapters.value.contains(b.id)).toList(), [batches.value, selectedChapters.value]);
-    
+
+    // Group selected chapters back into batches for cost estimation
+    final selectedBatchesList = useMemoized(() {
+      return _groupChaptersByBatch(selectedChapters.value, batches.value);
+    }, [batches.value, selectedChapters.value]);
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('AI Novel Translator'),
@@ -73,37 +86,39 @@ class TranslationScreen extends HookConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-            
+
             // File Input Section
             const FileInputSection(),
             const SizedBox(height: 16),
-            
+
             // Batch Selection
             Consumer(
               builder: (context, ref, child) {
                 final epubPath = ref.watch(epubPathProvider);
                 return epubPath != null
-                  ? BatchSelectionWidget(
-                      epubPath: epubPath,
-                      selectedBatches: selectedChapters,
-                      onBatchesLoaded: (loadedBatches) => batches.value = loadedBatches,
-                    )
-                  : const SizedBox.shrink();
+                    ? BatchSelectionWidget(
+                        epubPath: epubPath,
+                        selectedChapters: selectedChapters,
+                        bookId: _generateBookId(epubPath),
+                        onBatchesLoaded: (loadedBatches) =>
+                            batches.value = loadedBatches,
+                      )
+                    : const SizedBox.shrink();
               },
             ),
             const SizedBox(height: 16),
-            
+
             // Cost Estimate
             if (selectedChapters.value.isNotEmpty)
               CostEstimateWidget(
                 selectedBatches: selectedBatchesList,
               ),
             const SizedBox(height: 16),
-            
+
             // Progress Indicator
             const ProgressIndicatorWidget(),
             const SizedBox(height: 16),
-            
+
             // Action Buttons
             ActionButtonsWidget(
               selectedChapters: selectedChapters,
@@ -113,12 +128,13 @@ class TranslationScreen extends HookConsumerWidget {
       ),
     );
   }
-  
+
   Widget _buildApiKeyField(WidgetRef ref) {
     final apiKey = ref.watch(apiKeyProvider);
     final aiProvider = ref.watch(aiProviderProvider);
-    final isLocalProvider = aiProvider == AIProviderType.kobolcpp || aiProvider == AIProviderType.fakeai;
-    
+    final isLocalProvider = aiProvider == AIProviderType.kobolcpp ||
+        aiProvider == AIProviderType.fakeai;
+
     return TextField(
       decoration: InputDecoration(
         labelText: 'API Key',
@@ -134,10 +150,10 @@ class TranslationScreen extends HookConsumerWidget {
       },
     );
   }
-  
+
   Widget _buildProviderSelector(WidgetRef ref) {
     final selectedProvider = ref.watch(aiProviderProvider);
-    
+
     return DropdownButtonFormField<AIProviderType>(
       initialValue: selectedProvider,
       decoration: const InputDecoration(
@@ -158,12 +174,12 @@ class TranslationScreen extends HookConsumerWidget {
       },
     );
   }
-  
+
   Widget _buildModelSelector(WidgetRef ref) {
     final selectedModel = ref.watch(selectedModelProvider);
     final availableModels = ref.watch(availableModelsProvider);
     final modelsNotifier = ref.read(availableModelsProvider.notifier);
-    
+
     return availableModels.when(
       data: (models) {
         if (models.isEmpty) {
@@ -188,17 +204,20 @@ class TranslationScreen extends HookConsumerWidget {
             ],
           );
         }
-        
+
         // Update selectedModel if it's not in the available models
         if (!models.contains(selectedModel)) {
-          Future(() => ref.read(selectedModelProvider.notifier).state = models.first);
+          Future(() =>
+              ref.read(selectedModelProvider.notifier).state = models.first);
         }
-        
+
         return Row(
           children: [
             Expanded(
               child: DropdownButtonFormField<String>(
-                initialValue: models.contains(selectedModel) ? selectedModel : models.first,
+                initialValue: models.contains(selectedModel)
+                    ? selectedModel
+                    : models.first,
                 decoration: const InputDecoration(
                   labelText: 'Model',
                   border: OutlineInputBorder(),
@@ -253,7 +272,7 @@ class TranslationScreen extends HookConsumerWidget {
       ),
     );
   }
-  
+
   void _showSettingsDialog(BuildContext context, WidgetRef ref) {
     showDialog(
       context: context,
@@ -268,5 +287,60 @@ class TranslationScreen extends HookConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// Group selected chapter indices into batches containing only those chapters
+  List<TranslationBatch> _groupChaptersByBatch(
+      Set<int> chapterIndices, List<TranslationBatch> allBatches) {
+    if (chapterIndices.isEmpty) return [];
+
+    final result = <TranslationBatch>[];
+
+    for (final batch in allBatches) {
+      final selectedChaptersInBatch = batch.chapters.where((ch) {
+        final chapterIndex = _parseChapterIndex(ch.id);
+        return chapterIndex != null && chapterIndices.contains(chapterIndex);
+      }).toList();
+
+      if (selectedChaptersInBatch.isNotEmpty) {
+        // Create a new batch with only selected chapters
+        result.add(TranslationBatch(
+          id: batch.id,
+          label: batch.label,
+          pageIds: selectedChaptersInBatch.map((ch) => ch.id).toList(),
+          chapters: selectedChaptersInBatch,
+          pageCount: selectedChaptersInBatch.length,
+          approxContentLength: selectedChaptersInBatch.fold<int>(
+            0,
+            (sum, ch) => sum + ch.htmlContent.length,
+          ),
+          batchType: batch.batchType,
+        ));
+      }
+    }
+
+    return result;
+  }
+
+  /// Parse chapter index from chapter ID
+  /// Handles formats: ch_000, front_000, ch_000_part_1, chapter_X, page_X
+  int? _parseChapterIndex(String chapterId) {
+    try {
+      // Remove _part_X suffix if present
+      String cleanId = chapterId.split('_part_').first;
+
+      // Extract numeric portion using regex
+      // Matches: ch_123, front_456, chapter_789, page_012, or just numbers
+      final match =
+          RegExp(r'(?:ch_|front_|chapter_|page_)?(\d+)').firstMatch(cleanId);
+      if (match != null && match.group(1) != null) {
+        return int.parse(match.group(1)!);
+      }
+
+      // Try direct integer parse as fallback
+      return int.tryParse(cleanId);
+    } catch (e) {
+      return null;
+    }
   }
 }

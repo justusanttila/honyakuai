@@ -188,7 +188,6 @@ TASK: Translate chapter XHTML to JSON:
       for (final pageData in pages) {
         if (pageData is! Map) continue;
 
-        final id = pageData['id'] as String?;
         final translatedHtml = pageData['translated_html'] as String?;
         final footnotes = <int, String>{};
         if (pageData['footnotes'] is Map) {
