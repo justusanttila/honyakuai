@@ -26,7 +26,7 @@ class TranslationState with _$TranslationState {
   }) = _Paused;
 
   const factory TranslationState.completed({
-    required int totalChapters,
+    required int totalBatches,
     required Duration totalTime,
   }) = _Completed;
 

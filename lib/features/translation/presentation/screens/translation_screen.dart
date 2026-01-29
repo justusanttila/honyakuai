@@ -317,14 +317,11 @@ class TranslationScreen extends HookConsumerWidget {
                 if (confirm != true) return;
 
                 try {
-                  // Close current DB instance if any
+                  // Clear all data from database instead of deleting file
                   final db = ref.read(databaseProvider);
-                  await db.close();
+                  await db.clearAllData();
 
-                  // Delete file
-                  await AppDatabase.deleteDatabaseFile();
-
-                  // Invalidate provider so a new DB will be created on next read
+                  // Invalidate provider to ensure fresh state
                   ref.invalidate(databaseProvider);
 
                   if (context.mounted) {

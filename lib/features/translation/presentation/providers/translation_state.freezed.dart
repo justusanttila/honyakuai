@@ -181,7 +181,7 @@ extension TranslationStatePatterns on TranslationState {
     TResult Function(
             int current, int total, String lastChapter, Duration elapsedTime)?
         paused,
-    TResult Function(int totalChapters, Duration totalTime)? completed,
+    TResult Function(int totalBatches, Duration totalTime)? completed,
     TResult Function(String message, String? details)? error,
     required TResult orElse(),
   }) {
@@ -198,7 +198,7 @@ extension TranslationStatePatterns on TranslationState {
         return paused(
             _that.current, _that.total, _that.lastChapter, _that.elapsedTime);
       case _Completed() when completed != null:
-        return completed(_that.totalChapters, _that.totalTime);
+        return completed(_that.totalBatches, _that.totalTime);
       case _Error() when error != null:
         return error(_that.message, _that.details);
       case _:
@@ -229,7 +229,7 @@ extension TranslationStatePatterns on TranslationState {
     required TResult Function(
             int current, int total, String lastChapter, Duration elapsedTime)
         paused,
-    required TResult Function(int totalChapters, Duration totalTime) completed,
+    required TResult Function(int totalBatches, Duration totalTime) completed,
     required TResult Function(String message, String? details) error,
   }) {
     final _that = this;
@@ -245,7 +245,7 @@ extension TranslationStatePatterns on TranslationState {
         return paused(
             _that.current, _that.total, _that.lastChapter, _that.elapsedTime);
       case _Completed():
-        return completed(_that.totalChapters, _that.totalTime);
+        return completed(_that.totalBatches, _that.totalTime);
       case _Error():
         return error(_that.message, _that.details);
       case _:
@@ -275,7 +275,7 @@ extension TranslationStatePatterns on TranslationState {
     TResult? Function(
             int current, int total, String lastChapter, Duration elapsedTime)?
         paused,
-    TResult? Function(int totalChapters, Duration totalTime)? completed,
+    TResult? Function(int totalBatches, Duration totalTime)? completed,
     TResult? Function(String message, String? details)? error,
   }) {
     final _that = this;
@@ -291,7 +291,7 @@ extension TranslationStatePatterns on TranslationState {
         return paused(
             _that.current, _that.total, _that.lastChapter, _that.elapsedTime);
       case _Completed() when completed != null:
-        return completed(_that.totalChapters, _that.totalTime);
+        return completed(_that.totalBatches, _that.totalTime);
       case _Error() when error != null:
         return error(_that.message, _that.details);
       case _:
@@ -580,9 +580,9 @@ class __$PausedCopyWithImpl<$Res> implements _$PausedCopyWith<$Res> {
 /// @nodoc
 
 class _Completed implements TranslationState {
-  const _Completed({required this.totalChapters, required this.totalTime});
+  const _Completed({required this.totalBatches, required this.totalTime});
 
-  final int totalChapters;
+  final int totalBatches;
   final Duration totalTime;
 
   /// Create a copy of TranslationState
@@ -597,18 +597,18 @@ class _Completed implements TranslationState {
     return identical(this, other) ||
         (other.runtimeType == runtimeType &&
             other is _Completed &&
-            (identical(other.totalChapters, totalChapters) ||
-                other.totalChapters == totalChapters) &&
+            (identical(other.totalBatches, totalBatches) ||
+                other.totalBatches == totalBatches) &&
             (identical(other.totalTime, totalTime) ||
                 other.totalTime == totalTime));
   }
 
   @override
-  int get hashCode => Object.hash(runtimeType, totalChapters, totalTime);
+  int get hashCode => Object.hash(runtimeType, totalBatches, totalTime);
 
   @override
   String toString() {
-    return 'TranslationState.completed(totalChapters: $totalChapters, totalTime: $totalTime)';
+    return 'TranslationState.completed(totalBatches: $totalBatches, totalTime: $totalTime)';
   }
 }
 
@@ -619,7 +619,7 @@ abstract mixin class _$CompletedCopyWith<$Res>
           _Completed value, $Res Function(_Completed) _then) =
       __$CompletedCopyWithImpl;
   @useResult
-  $Res call({int totalChapters, Duration totalTime});
+  $Res call({int totalBatches, Duration totalTime});
 }
 
 /// @nodoc
@@ -633,13 +633,13 @@ class __$CompletedCopyWithImpl<$Res> implements _$CompletedCopyWith<$Res> {
   /// with the given fields replaced by the non-null parameter values.
   @pragma('vm:prefer-inline')
   $Res call({
-    Object? totalChapters = null,
+    Object? totalBatches = null,
     Object? totalTime = null,
   }) {
     return _then(_Completed(
-      totalChapters: null == totalChapters
-          ? _self.totalChapters
-          : totalChapters // ignore: cast_nullable_to_non_nullable
+      totalBatches: null == totalBatches
+          ? _self.totalBatches
+          : totalBatches // ignore: cast_nullable_to_non_nullable
               as int,
       totalTime: null == totalTime
           ? _self.totalTime

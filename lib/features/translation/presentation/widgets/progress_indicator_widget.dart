@@ -49,7 +49,7 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                '$current of $total chapters completed (${progressPercent.toStringAsFixed(1)}%)',
+                '$current of $total batches completed (${progressPercent.toStringAsFixed(1)}%)',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
               const SizedBox(height: 16),
@@ -103,14 +103,14 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                 ],
               ),
               const SizedBox(height: 16),
-              Text('$current of $total chapters completed'),
-              Text('Last chapter: $lastChapter'),
+              Text('$current of $total batches completed'),
+              Text('Last batch: $lastChapter'),
               Text('Elapsed time: ${_formatDuration(elapsedTime)}'),
             ],
           ),
         ),
       ),
-      completed: (totalChapters, totalTime) => Card(
+      completed: (totalBatches, totalTime) => Card(
         color: Colors.green.shade50,
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -131,7 +131,7 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                 ],
               ),
               const SizedBox(height: 16),
-              Text('Chapters translated: $totalChapters'),
+              Text('Batches translated: $totalBatches'),
               Text('Total time: ${_formatDuration(totalTime)}'),
               // Cost and token tracking removed; show summary only
             ],

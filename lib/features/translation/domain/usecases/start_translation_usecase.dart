@@ -39,7 +39,7 @@ class StartTranslationUsecase {
 
     return TranslationSession(
       sessionId: bookId,
-      totalChapters: selectedChapterIndices?.length ?? 0,
+      totalBatches: selectedChapterIndices?.length ?? 0, // This will be updated with actual batch count
     );
   }
 
@@ -52,7 +52,7 @@ class StartTranslationUsecase {
 
     return TranslationSession(
       sessionId: bookId,
-      totalChapters: progress['total_chapters'] ?? 0,
+      totalBatches: progress['total_batches'] ?? 0,
     );
   }
 }

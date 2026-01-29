@@ -415,6 +415,31 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  /// Clear all data from the database without deleting the file.
+  /// This is safer than deleting the file as it ensures proper cleanup.
+  Future<void> clearAllData() async {
+    try {
+      AppLogger().i('Clearing all data from database');
+      
+      // Delete all data from all tables
+      await batch((batch) {
+        batch.deleteAll(glossaryEntries);
+        batch.deleteAll(chapterSummaries);
+        batch.deleteAll(bookMetadata);
+        batch.deleteAll(translatedChapters);
+        batch.deleteAll(books);
+        batch.deleteAll(chapters);
+        batch.deleteAll(batches);
+        batch.deleteAll(chapterBatchJunction);
+      });
+      
+      AppLogger().i('All data cleared from database');
+    } catch (e) {
+      AppLogger().e('Failed to clear database data: $e');
+      rethrow;
+    }
+  }
+
   /// Delete the on-disk sqlite database file used by the app.
   ///
   /// Use this after closing any open `AppDatabase` instances to fully reset

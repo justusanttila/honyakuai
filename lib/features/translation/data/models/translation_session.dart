@@ -4,8 +4,8 @@ class TranslationSession {
   final DateTime startTime;
   DateTime? pauseTime;
   DateTime? resumeTime;
-  int completedChapters = 0;
-  int totalChapters = 0;
+  int completedBatches = 0;
+  int totalBatches = 0;
   bool isPaused = false;
   bool isCancelled = false;
 
@@ -21,11 +21,11 @@ class TranslationSession {
   }
 
   double get progressRatio =>
-      totalChapters > 0 ? completedChapters / totalChapters : 0.0;
+      totalBatches > 0 ? completedBatches / totalBatches : 0.0;
 
   TranslationSession({
     required this.sessionId,
-    required this.totalChapters,
+    required this.totalBatches,
   }) : startTime = DateTime.now();
 
   void pause() {

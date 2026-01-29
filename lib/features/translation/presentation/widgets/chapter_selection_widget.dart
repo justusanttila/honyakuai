@@ -12,6 +12,7 @@ import '../../../translation/data/models/translatable_chapter.dart';
 import '../providers/chapter_status_provider.dart';
 import '../providers/translation_state_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
+import '../../../../core/providers/database_provider.dart';
 
 class BatchSelectionWidget extends HookConsumerWidget {
   final String epubPath;
@@ -170,6 +171,25 @@ class BatchSelectionWidget extends HookConsumerWidget {
         onBatchesLoaded?.call(createdBatches);
       } catch (e) {
         AppLogger().e('Error loading batches: $e');
+        
+        // If database connection error, try to refresh the database provider
+        if (e.toString().contains('Can\'t re-open a database after closing it') ||
+            e.toString().contains('database connection') ||
+            e.toString().contains('Bad state')) {
+          AppLogger().i('Database connection issue detected, invalidating database provider');
+          ref.invalidate(databaseProvider);
+          // Wait a bit for provider to refresh
+          await Future.delayed(const Duration(milliseconds: 100));
+          
+          // Try to reload with fresh database connection
+          try {
+            await loadBatches();
+            return;
+          } catch (retryError) {
+            AppLogger().e('Retry also failed: $retryError');
+          }
+        }
+        
         errorMessage.value = e.toString();
         // On error, create fallback batch
         batches.value = [
@@ -367,7 +387,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
             translatedChaptersAsync.maybeWhen(
               data: (translatedSet) => Text(
                 allChapters.isNotEmpty
-                    ? '${selectedBatchCount} of $untranslatedCount untranslated batches selected (${translatedSet.length} already translated)'
+                    ? '$selectedBatchCount of $untranslatedCount untranslated batches selected (${translatedSet.length} already translated)'
                     : 'No chapters available',
                 style: Theme.of(context).textTheme.bodySmall,
               ),

@@ -150,6 +150,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         }
       }
 
+      // Update session with correct total batches
+      session.totalBatches = selectedBatches.length;
+
       // Translate each batch
       for (final batch in selectedBatches) {
         if (progressTracker.isCancelled) {
@@ -159,8 +162,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
         if (progressTracker.isPaused) {
           state = TranslationState.paused(
-            current: progressTracker.completedChapters,
-            total: session.totalChapters,
+            current: progressTracker.completedBatches,
+            total: session.totalBatches,
             lastChapter: batch.label,
             elapsedTime: session.elapsedTime,
           );
@@ -171,8 +174,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         progressTracker.updateProgress(batch.id, batch.label);
         if (mounted) {
           state = TranslationState.translating(
-            current: progressTracker.completedChapters,
-            total: session.totalChapters,
+            current: progressTracker.completedBatches,
+            total: session.totalBatches,
             currentChapter: batch.label,
             progressPercent: progressTracker.progressRatio,
             elapsedTime: session.elapsedTime,
@@ -187,6 +190,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           bookId,
           epubPath,
         );
+
+        // Increment completed batches
+        session.completedBatches++;
       }
 
       // Get final metrics
@@ -195,7 +201,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       ref.read(isTranslatingProvider.notifier).state = false;
       if (mounted) {
         state = TranslationState.completed(
-          totalChapters: metrics.totalChapters,
+          totalBatches: metrics.totalBatches,
           totalTime: metrics.totalTime,
         );
       }
@@ -229,8 +235,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       if (mounted) {
         state = TranslationState.paused(
-          current: progressTracker.completedChapters,
-          total: progressTracker.currentSession!.totalChapters,
+          current: progressTracker.completedBatches,
+          total: progressTracker.currentSession!.totalBatches,
           lastChapter: chapterName,
           elapsedTime: progressTracker.currentSession!.elapsedTime,
         );
@@ -265,8 +271,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
         if (mounted) {
           state = TranslationState.translating(
-            current: progressTracker.completedChapters,
-            total: progressTracker.currentSession!.totalChapters,
+            current: progressTracker.completedBatches,
+            total: progressTracker.currentSession!.totalBatches,
             currentChapter: progressTracker.getCurrentChapterName(),
             progressPercent: progressTracker.progressRatio,
             elapsedTime: progressTracker.currentSession!.elapsedTime,
@@ -332,7 +338,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       final metrics = await progressTracker.getSessionMetrics(repository);
       if (mounted) {
         state = TranslationState.completed(
-          totalChapters: metrics.totalChapters,
+          totalBatches: metrics.totalBatches,
           totalTime: metrics.totalTime,
         );
       }

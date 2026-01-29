@@ -47,31 +47,12 @@ class TranslationProgressTracker {
       return SessionMetrics.empty();
     }
 
-    try {
-      // Get all chapters for the book and count fully translated ones
-      final chapters = await translationRepository
-          .getChaptersByBook(_currentSession!.sessionId);
-      int completedChapters = 0;
-      for (final chapter in chapters) {
-        if (await translationRepository.isChapterFullyTranslated(chapter.id)) {
-          completedChapters++;
-        }
-      }
-
-      return SessionMetrics(
-        totalChapters: _currentSession!.totalChapters,
-        completedChapters: completedChapters,
-        totalTime: _currentSession!.elapsedTime,
-      );
-    } catch (e) {
-      AppLogger().w('Failed to get session metrics from database', error: e);
-      // Fallback to session data
-      return SessionMetrics(
-        totalChapters: _currentSession!.totalChapters,
-        completedChapters: 0,
-        totalTime: _currentSession!.elapsedTime,
-      );
-    }
+    // Return session batch metrics
+    return SessionMetrics(
+      totalBatches: _currentSession!.totalBatches,
+      completedBatches: _currentSession!.completedBatches,
+      totalTime: _currentSession!.elapsedTime,
+    );
   }
 
   /// Check if translation is paused
@@ -83,8 +64,8 @@ class TranslationProgressTracker {
   /// Get current progress ratio
   double get progressRatio => _currentSession?.progressRatio ?? 0.0;
 
-  /// Get completed chapters count
-  int get completedChapters => _currentSession?.completedChapters ?? 0;
+  /// Get completed batches count
+  int get completedBatches => _currentSession?.completedBatches ?? 0;
 
   /// Pause the session
   void pause() {
@@ -115,20 +96,20 @@ class TranslationProgressTracker {
 
 /// Metrics for a translation session
 class SessionMetrics {
-  final int totalChapters;
-  final int completedChapters;
+  final int totalBatches;
+  final int completedBatches;
   final Duration totalTime;
 
   SessionMetrics({
-    required this.totalChapters,
-    required this.completedChapters,
+    required this.totalBatches,
+    required this.completedBatches,
     required this.totalTime,
   });
 
   factory SessionMetrics.empty() {
     return SessionMetrics(
-      totalChapters: 0,
-      completedChapters: 0,
+      totalBatches: 0,
+      completedBatches: 0,
       totalTime: Duration.zero,
     );
   }
