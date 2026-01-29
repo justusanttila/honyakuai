@@ -9,9 +9,11 @@ import '../../../../services/app_logger.dart';
 
 /// Generates a deterministic hash from a string path
 String _generateBookId(String path) {
+  // Normalize path to lowercase for case-insensitive file systems (Windows)
+  final normalizedPath = path.toLowerCase();
   var hash = 5381;
-  for (var i = 0; i < path.length; i++) {
-    hash = ((hash << 5) + hash) + path.codeUnitAt(i); // hash * 33 + c
+  for (var i = 0; i < normalizedPath.length; i++) {
+    hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i); // hash * 33 + c
   }
   return hash.abs().toString();
 }
