@@ -7,7 +7,11 @@
         {
             "name": "honyakuai",
             "request": "launch",
-            "type": "dart"
+            "type": "dart",
+            "exceptionOptions": {
+                "uncaught": false,
+                "caught": false
+            }
         },
         {
             "name": "honyakuai (profile mode)",

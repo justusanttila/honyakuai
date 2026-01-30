@@ -122,7 +122,13 @@ class BatchSelectionWidget extends HookConsumerWidget {
 
             batches.value = createdBatches;
             onBatchesLoaded?.call(createdBatches);
-            return;
+
+            // If no chapters were loaded from database, fall back to EPUB extraction
+            if (createdBatches.every((batch) => batch.chapters.isEmpty)) {
+              AppLogger().w('No chapters loaded from database for existing batches, falling back to EPUB extraction');
+            } else {
+              return;
+            }
           } else {
             // Chapters exist but no batches yet - load chapters from DB and build batches
             final dbTranslatedChapters = await orchestrator.translationRepository
