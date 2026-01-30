@@ -1,8 +1,8 @@
 import 'package:epubx/epubx.dart';
 import 'dart:io';
+import 'package:dio/dio.dart';
 import '../../../epub/domain/services/epub_pipeline_refactored.dart';
 import '../services/translation_engine.dart';
-import '../services/html_processor.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../../services/cost_estimator.dart';
 import '../../../ai/domain/services/ai_service.dart';
@@ -78,6 +78,7 @@ class TranslationOrchestrator {
         chapterIndex: effectiveChapterIndex,
         title: title,
         translatedTitle: '',
+        originalContent: chapter.htmlContent,
         htmlPrefix: htmlPrefix,
         htmlSuffix: htmlSuffix,
         sourceHref: sourceHref,
@@ -194,7 +195,19 @@ class TranslationOrchestrator {
     List<GlossaryEntry> glossary,
     String bookId,
     String epubPath,
+    CancelToken? cancelToken,
   ) async {
+    // Check if this batch is already translated in the database
+    final dbBatch = await translationRepository.getBatchByBookAndIndex(bookId, batch.id);
+    if (dbBatch != null && dbBatch.isTranslated) {
+      AppLogger().i('Batch ${batch.label} is already translated, skipping.');
+      // Return an empty result since the batch is already done
+      return BatchTranslationResult(
+        batchId: batch.id,
+        chapterResults: [],
+      );
+    }
+
     // Load chapter summaries from database
     final existingSummaries =
         await translationRepository.getChapterSummaries(bookId);
@@ -217,31 +230,44 @@ class TranslationOrchestrator {
     // Call translation engine
     final response = await TranslationEngine.translateChapters(
       aiService: aiService,
-      chapters: batchChapters,
+      originalText: dbBatch!.originalText,
       glossary: glossary,
       overallSummary: overallSummary,
       priorChapterSummaries: priorChapterSummaries,
+      cancelToken: cancelToken,
     );
 
     // Parse the response
     final translationResults =
         TranslationEngine.parseResponse(response, glossary: glossary);
 
+    // Since we now send combined content, we get one result for the entire batch
+    // Split it back into individual chapter results
+    final batchTranslationResult = translationResults.isNotEmpty ? translationResults[0] : null;
+    if (batchTranslationResult == null) {
+      throw Exception('No translation result received');
+    }
+
+    // Split the translated content back into individual chapters
+    // The original content was joined with '\n\n', so split on that
+    final translatedParts = batchTranslationResult.translatedHtml.split('\n\n');
+    
     // Combine all translated chapter results for the batch
     final translatedTextParts = <String>[];
     final chapterResults = <ChapterTranslationResult>[];
 
     for (int i = 0; i < batchChapters.length; i++) {
       final originalChapter = batchChapters[i];
-      final translationResult = i < translationResults.length
-          ? translationResults[i]
-          : TranslationResult(
-              translatedHtml: '',
-              footnotes: const {},
-              summary: '',
-              glossaryEntries: const [],
-              untranslatedSpans: const [],
-            );
+      final translatedHtml = i < translatedParts.length ? translatedParts[i] : '';
+
+      // Create a translation result for this chapter
+      final translationResult = TranslationResult(
+        translatedHtml: translatedHtml,
+        footnotes: batchTranslationResult.footnotes,
+        summary: '', // Individual chapter summaries not supported in combined mode
+        glossaryEntries: batchTranslationResult.glossaryEntries,
+        untranslatedSpans: batchTranslationResult.untranslatedSpans,
+      );
 
       // Parse chapter index and part number
       final (chapterIndex, partNumber) = _parseChapterPart(originalChapter.id);
@@ -257,6 +283,7 @@ class TranslationOrchestrator {
           final translatedTitle = await TranslationEngine.translateChapterTitle(
             aiService: aiService,
             originalTitle: storedChapter.title,
+            cancelToken: cancelToken,
           );
 
           // Update chapter's translated title
@@ -292,11 +319,11 @@ class TranslationOrchestrator {
     final combinedTranslatedText = translatedTextParts.join('\n\n');
 
     // Get the batch from database by bookId and batch.id (which is the batchIndex)
-    final dbBatch =
+    final batchToUpdate =
         await translationRepository.getBatchByBookAndIndex(bookId, batch.id);
-    if (dbBatch != null) {
+    if (batchToUpdate != null) {
       await translationRepository.saveTranslatedBatch(
-          dbBatch.id, combinedTranslatedText);
+          batchToUpdate.id, combinedTranslatedText);
     } else {
       AppLogger().w(
           'Could not find batch in database: bookId=$bookId, batchIndex=${batch.id}');

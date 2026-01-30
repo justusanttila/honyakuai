@@ -170,13 +170,21 @@ class ExportTranslationUsecase {
       // Detect if translatedBody already has full HTML structure (old format)
       final hasHtmlStructure = _hasFullHtmlStructure(exportData.translatedBody);
 
+      // Restore image placeholders to actual img tags before merging
+      final imageRefs = jsonDecode(exportData.imageRefs) as List<dynamic>;
+      final restoredTranslatedBody = EpubParser.restoreImages(
+        exportData.translatedBody,
+        imageRefs.cast<String>(),
+        rebaseRelative: true,
+      );
+
       // Merge translated body with original HTML structure if needed
       final mergedHtml = hasHtmlStructure 
-          ? exportData.translatedBody  // Old format - already merged
+          ? restoredTranslatedBody  // Old format - already merged, but restore images
           : HtmlProcessor.mergeTranslatedHtml(  // New format - needs merging
               htmlPrefix: exportData.htmlPrefix,
               htmlSuffix: exportData.htmlSuffix,
-              translatedBody: exportData.translatedBody,
+              translatedBody: restoredTranslatedBody,
               bookTitle: bookTitle,
               translatedChapterTitle: displayTitle,
               pageType: 'chapter',

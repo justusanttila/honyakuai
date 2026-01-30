@@ -174,6 +174,7 @@ class BatchReconstructor {
       htmlSuffix: chapter.htmlSuffix,
       sourceHref: chapter.sourceHref,
       originalFilename: chapter.originalFilename,
+      imageRefs: chapter.imageRefs,
     );
   }
 }
@@ -188,6 +189,7 @@ class ChapterExportData {
   final String htmlSuffix;
   final String sourceHref;
   final String? originalFilename;
+  final String imageRefs;
 
   ChapterExportData({
     required this.chapterIndex,
@@ -198,5 +200,6 @@ class ChapterExportData {
     required this.htmlSuffix,
     required this.sourceHref,
     this.originalFilename,
+    required this.imageRefs,
   });
 }

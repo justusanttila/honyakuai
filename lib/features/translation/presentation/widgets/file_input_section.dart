@@ -6,6 +6,8 @@ import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../services/app_logger.dart';
+import '../providers/translation_state_provider.dart';
+import '../providers/chapter_status_provider.dart';
 
 /// Generates a deterministic hash from a string path
 String _generateBookId(String path) {
@@ -149,6 +151,13 @@ class FileInputSection extends HookConsumerWidget {
         await ref.read(settingsServiceProvider).clearEpubPath();
         ref.read(epubPathProvider.notifier).state = null;
         ref.read(epubPathValidProvider.notifier).state = true;
+
+        // Invalidate chapter status providers
+        ref.invalidate(translatedChaptersProvider(bookId));
+        ref.invalidate(translatedBatchesProvider(bookId));
+
+        // Reset translation state to idle
+        ref.read(translationStateProvider.notifier).cancelTranslation();
 
         // Show confirmation snackbar
         if (ref.context.mounted) {

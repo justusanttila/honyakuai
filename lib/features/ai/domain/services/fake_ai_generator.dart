@@ -56,19 +56,26 @@ class FakeAIGenerator {
     return result;
   }
 
-  /// Parses the prompt to extract pages and their character counts per <p>
-  static List<Map<String, dynamic>> _parsePagesFromPrompt(String prompt) {
+  /// Parses the prompt to extract content or pages
+  static dynamic _parseContentFromPrompt(String prompt) {
     // Extract the JSON part from the prompt
     final jsonStart = prompt.indexOf('{');
-    if (jsonStart == -1) return [];
+    if (jsonStart == -1) return null;
 
     final jsonString = prompt.substring(jsonStart);
     try {
       final data = jsonDecode(jsonString);
+      
+      // Check if it's the new format with single content
+      if (data['content'] != null) {
+        return data['content'] as String;
+      }
+      
+      // Fall back to old format with pages
       final pages = data['pages'] as List<dynamic>? ?? [];
       return pages.map((page) => page as Map<String, dynamic>).toList();
     } catch (e) {
-      return [];
+      return null;
     }
   }
 
@@ -90,7 +97,30 @@ class FakeAIGenerator {
 
   /// Generates fake translation JSON response, replacing Japanese characters with English
   static String _generateFakeTranslationJson(String prompt) {
-    final pagesData = _parsePagesFromPrompt(prompt);
+    final parsedData = _parseContentFromPrompt(prompt);
+
+    // Handle new format with single content
+    if (parsedData is String) {
+      final content = parsedData;
+      final translatedContent = _replaceJapaneseWithEnglish(content);
+
+      final glossaryEntries = List.generate(
+          5,
+          (index) => {
+                'term': _generateMixedText(8),
+                'preferred_en': _generateMixedText(12),
+                'reading': _generateMixedText(6),
+                'pos': 'noun',
+              });
+
+      return jsonEncode({
+        'content': translatedContent,
+        'glossary_entries': glossaryEntries,
+      });
+    }
+
+    // Handle old format with pages array
+    final pagesData = parsedData as List<Map<String, dynamic>>? ?? [];
 
     if (pagesData.isEmpty) {
       // Fallback for test prompts without JSON

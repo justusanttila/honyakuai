@@ -7,7 +7,7 @@ class TranslatedChapters extends Table {
   IntColumn get chapterIndex => integer()();
   TextColumn get chapterTitle => text()();
   TextColumn get translatedTitle => text().withDefault(const Constant(''))();
-  TextColumn get originalContent => text()();
+  TextColumn get originalContent => text().withDefault(const Constant(''))();
   TextColumn get translatedContent => text()();
   BoolColumn get isTranslated => boolean().withDefault(const Constant(false))();
   TextColumn get imageRefs => text().withDefault(const Constant('[]'))();

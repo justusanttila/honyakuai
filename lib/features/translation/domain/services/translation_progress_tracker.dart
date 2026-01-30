@@ -1,5 +1,4 @@
 import '../../data/models/translation_session.dart';
-import '../../../../services/app_logger.dart';
 
 /// Service for tracking translation progress and session state
 class TranslationProgressTracker {

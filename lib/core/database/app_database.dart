@@ -45,7 +45,16 @@ part 'app_database.g.dart';
   ],
 )
 class AppDatabase extends _$AppDatabase {
-  AppDatabase() : super(_openConnection());
+  // Singleton instance
+  static AppDatabase? _instance;
+
+  // Factory constructor for singleton
+  factory AppDatabase() {
+    _instance ??= AppDatabase._internal();
+    return _instance!;
+  }
+
+  AppDatabase._internal() : super(_openConnection());
 
   // Test-friendly constructor that allows injecting a direct DatabaseConnection (e.g., in-memory DB)
   AppDatabase.connect(super.connection) : super.connect();

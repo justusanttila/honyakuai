@@ -1,7 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart';
+import 'dart:convert';
 import '../../data/models/translation_session.dart';
 import '../../../epub/domain/services/epub_pipeline_refactored.dart';
 import '../../data/models/translation_batch.dart';
+import '../../data/models/translatable_chapter.dart';
+import '../../data/repositories/translation_repository.dart';
 
 import '../../domain/services/translation_orchestrator.dart';
 import '../../domain/services/translation_progress_tracker.dart';
@@ -53,11 +57,71 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   final TranslationOrchestrator orchestrator;
   final TranslationProgressTracker progressTracker;
 
+  // Store cancel tokens for in-flight batches
+  final Map<String, CancelToken> _cancelTokens = {};
+
   TranslationStateNotifier({
     required this.ref,
     required this.orchestrator,
     required this.progressTracker,
   }) : super(const TranslationState.idle());
+
+  /// Reconstruct TranslationBatch objects from database structure but with EPUB content
+  Future<List<TranslationBatch>> _reconstructBatchesFromDatabase(
+    String bookId,
+    List<TranslatableChapter> allChapters,
+    TranslationRepository translationRepo,
+  ) async {
+    final batches = await translationRepo.getBatchesForBook(bookId);
+    final reconstructedBatches = <TranslationBatch>[];
+
+    // Create a map of chapter index to chapter for quick lookup
+    final chapterMap = <int, TranslatableChapter>{};
+    for (final chapter in allChapters) {
+      final index = _parseChapterIndex(chapter.id);
+      if (index != null) {
+        chapterMap[index] = chapter;
+      }
+    }
+
+    for (final batch in batches) {
+      // Get chapters for this batch from database
+      final dbChapters = await translationRepo.getChaptersForBatch(batch.id);
+      
+      // Match DB chapters with loaded content by chapter index
+      final batchChapters = <TranslatableChapter>[];
+      for (final dbChapter in dbChapters) {
+        final chapter = chapterMap[dbChapter.chapterIndex];
+        if (chapter != null) {
+          batchChapters.add(chapter);
+        }
+      }
+
+      // Create reconstructed batch
+      final reconstructedBatch = TranslationBatch(
+        id: batch.batchIndex,
+        label: 'Batch ${batch.batchIndex + 1}', // Generate label from batchIndex
+        pageIds: batchChapters.map((ch) => ch.id).toList(),
+        chapters: batchChapters,
+        pageCount: batchChapters.length,
+        approxContentLength: batchChapters.fold<int>(
+          0, 
+          (sum, ch) => sum + ch.htmlContent.length
+        ),
+        batchType: batch.batchType,
+      );
+      
+      reconstructedBatches.add(reconstructedBatch);
+    }
+
+    return reconstructedBatches;
+  }
+
+  /// Parse chapter index from chapter ID (e.g., "chapter_5" or "ch_5" -> 5)
+  int? _parseChapterIndex(String chapterId) {
+    final match = RegExp(r'(?:ch_|chapter_)(\d+)').firstMatch(chapterId);
+    return match != null ? int.tryParse(match.group(1) ?? '') : null;
+  }
 
   /// Start a new translation
   Future<void> startTranslation({
@@ -66,10 +130,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     required List<int> selectedChapterIndices,
   }) async {
     try {
-      // Log the AI provider being used
-      final aiProvider = ref.read(aiProviderProvider);
-      final selectedModel = ref.read(selectedModelProvider);
-
       state = const TranslationState.loading(message: 'Loading EPUB...');
       ref.read(isTranslatingProvider.notifier).state = true;
 
@@ -119,26 +179,92 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         }
       }
 
-      // Create EPUB pipeline and get batches
-      final pipeline = EpubPipelineRefactored(book: epubBook);
-      final allChapters = await pipeline.extractChapters();
+      // Check if book already has chapters/batches in database
+      final translationRepo = ref.read(translationRepositoryProvider);
+      final existingBatches = await translationRepo.getBatchesForBook(bookId);
+      
+      List<TranslatableChapter> allChapters;
+      Map<int, int> chapterIdMap;
+      List<TranslationBatch> allBatches;
 
-      // Save all chapters to database on initial load and get chapter ID mapping
-      final chapterIdMap = await orchestrator.saveChaptersToDatabase(
-        bookId: bookId,
-        chapters: allChapters,
-        bookMetadata: metadata,
-      );
+      if (existingBatches.isEmpty) {
+        // Book not parsed yet - parse EPUB and save to database
+        AppLogger().i('Book not found in database, parsing EPUB...');
+        
+        // Create EPUB pipeline and get batches
+        final pipeline = EpubPipelineRefactored(book: epubBook);
+        allChapters = await pipeline.extractChapters();
 
-      final allBatches = await pipeline.batchBuilder
-          .buildTranslationBatches(allPages: allChapters);
+        // Save all chapters to database on initial load and get chapter ID mapping
+        chapterIdMap = await orchestrator.saveChaptersToDatabase(
+          bookId: bookId,
+          chapters: allChapters,
+          bookMetadata: metadata,
+        );
 
-      // Save batches to database with chapter mappings
-      await orchestrator.saveBatchesToDatabase(
-        bookId: bookId,
-        batches: allBatches,
-        chapterIdMap: chapterIdMap,
-      );
+        allBatches = await pipeline.batchBuilder
+            .buildTranslationBatches(allPages: allChapters);
+
+        // Save batches to database with chapter mappings
+        await orchestrator.saveBatchesToDatabase(
+          bookId: bookId,
+          batches: allBatches,
+          chapterIdMap: chapterIdMap,
+        );
+
+        // Reload chapters from database to ensure single source of truth
+        final dbChapters = await translationRepo.getTranslatedChaptersForBook(bookId);
+        allChapters = dbChapters.map((dbChapter) {
+          List<String> imageRefs = [];
+          try {
+            imageRefs = List<String>.from(jsonDecode(dbChapter.imageRefs));
+          } catch (e) {
+            AppLogger().w('Failed to parse imageRefs for chapter ${dbChapter.id}: $e');
+          }
+          return TranslatableChapter(
+            id: 'chapter_${dbChapter.chapterIndex}',
+            title: dbChapter.chapterTitle,
+            htmlContent: dbChapter.originalContent,
+            htmlPrefix: dbChapter.htmlPrefix,
+            htmlSuffix: dbChapter.htmlSuffix,
+            imageRefs: imageRefs,
+            originalFilename: dbChapter.originalFilename,
+            pageType: 'chapter',
+            sourceHref: dbChapter.sourceHref,
+          );
+        }).toList();
+        
+        // Reconstruct batches using DB structure
+        allBatches = await _reconstructBatchesFromDatabase(bookId, allChapters, translationRepo);
+      } else {
+        // Book already parsed - load batches and chapters from database
+        AppLogger().i('Book found in database, loading existing batches...');
+        
+        // Load chapters from database
+        final dbChapters = await translationRepo.getTranslatedChaptersForBook(bookId);
+        allChapters = dbChapters.map((dbChapter) {
+          List<String> imageRefs = [];
+          try {
+            imageRefs = List<String>.from(jsonDecode(dbChapter.imageRefs));
+          } catch (e) {
+            AppLogger().w('Failed to parse imageRefs for chapter ${dbChapter.id}: $e');
+          }
+          return TranslatableChapter(
+            id: 'chapter_${dbChapter.chapterIndex}',
+            title: dbChapter.chapterTitle,
+            htmlContent: dbChapter.originalContent,
+            htmlPrefix: dbChapter.htmlPrefix,
+            htmlSuffix: dbChapter.htmlSuffix,
+            imageRefs: imageRefs,
+            originalFilename: dbChapter.originalFilename,
+            pageType: 'chapter',
+            sourceHref: dbChapter.sourceHref,
+          );
+        }).toList();
+        
+        // Reconstruct batches using DB structure
+        allBatches = await _reconstructBatchesFromDatabase(bookId, allChapters, translationRepo);
+      }
 
       // Group selected chapter indices into filtered batches
       final selectedBatches = <TranslationBatch>[];
@@ -171,6 +297,15 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           return;
         }
 
+        // Check if batch is already translated in the database
+        final translationRepo = ref.read(translationRepositoryProvider);
+        final dbBatch = await translationRepo.getBatchByBookAndIndex(bookId, batch.id);
+        if (dbBatch != null && dbBatch.isTranslated) {
+          AppLogger().i('Skipping already translated batch: ${batch.label}');
+          session.completedBatches++;
+          continue;
+        }
+
         // Update progress
         progressTracker.updateProgress(batch.id, batch.label);
         if (mounted) {
@@ -183,6 +318,10 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           );
         }
 
+        // Create cancel token for this batch
+        final cancelToken = CancelToken();
+        _cancelTokens[batch.id.toString()] = cancelToken;
+
         // Translate batch using orchestrator
         await orchestrator.translateBatch(
           epubBook,
@@ -190,7 +329,15 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           glossary,
           bookId,
           epubPath,
+          cancelToken,
         );
+
+        // Clean up cancel token after completion
+        _cancelTokens.remove(batch.id.toString());
+
+        // Invalidate providers so chapter_selection_widget immediately reflects the status change
+        ref.invalidate(translatedChaptersProvider(bookId));
+        ref.invalidate(translatedBatchesProvider(bookId));
 
         // Increment completed batches
         session.completedBatches++;
@@ -302,6 +449,12 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   /// Cancel the current translation
   void cancelTranslation() {
+    // Cancel all in-flight AI requests
+    for (final token in _cancelTokens.values) {
+      token.cancel('user cancelled');
+    }
+    _cancelTokens.clear();
+
     progressTracker.cancel();
     progressTracker.clearSession();
     ref.read(translationSessionProvider.notifier).state = null;

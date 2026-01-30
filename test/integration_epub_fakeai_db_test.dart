@@ -83,6 +83,7 @@ void main() {
         [],
         'db-test-book',
         epubPath,
+        null,
       );
 
       expect(result.chapterResults.length, greaterThan(0));

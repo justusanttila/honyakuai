@@ -4,12 +4,12 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/database_provider.dart';
-import '../../../../core/database/app_database.dart' show AppDatabase;
 import '../widgets/file_input_section.dart';
 import '../widgets/chapter_selection_widget.dart';
 import '../widgets/cost_estimate_widget.dart';
 import '../widgets/progress_indicator_widget.dart';
 import '../widgets/action_buttons_widget.dart';
+import '../providers/translation_state_provider.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../data/models/translation_batch.dart';
 
@@ -31,6 +31,16 @@ class TranslationScreen extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedChapters = useState<Set<int>>({});
     final batches = useState<List<TranslationBatch>>([]);
+
+    // Watch epubPath and reset selection when book changes
+    final epubPath = ref.watch(epubPathProvider);
+    useEffect(() {
+      selectedChapters.value = {};
+      batches.value = [];
+      // Reset translation state when book changes
+      ref.invalidate(translationStateProvider);
+      return null;
+    }, [epubPath]);
 
     // Group selected chapters back into batches for cost estimation
     final selectedBatchesList = useMemoized(() {

@@ -146,6 +146,10 @@ class HttpClientService {
   /// Determine if an error should trigger a retry
   bool _shouldRetry(dynamic error) {
     if (error is DioException) {
+      // Don't retry if the request was cancelled
+      if (error.type == DioExceptionType.cancel) {
+        return false;
+      }
       switch (error.type) {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.sendTimeout:
@@ -176,20 +180,6 @@ class _LoggingInterceptor extends Interceptor {
       _logger.d('📤 Request Data: ${options.data}');
     }
     handler.next(options);
-  }
-
-  /// Redact sensitive headers before logging
-  Map<String, dynamic> _redactSensitiveHeaders(Map<String, dynamic> headers) {
-    final redacted = Map<String, dynamic>.from(headers);
-    const sensitiveHeaders = ['authorization', 'x-api-key'];
-    for (final header in sensitiveHeaders) {
-      for (final key in redacted.keys.toList()) {
-        if (key.toLowerCase() == header) {
-          redacted[key] = '***';
-        }
-      }
-    }
-    return redacted;
   }
 
   @override

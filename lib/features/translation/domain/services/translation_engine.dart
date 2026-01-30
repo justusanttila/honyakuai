@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'package:json_repair_flutter/json_repair_flutter.dart';
+import 'package:dio/dio.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../ai/domain/services/ai_service.dart';
-import '../../data/models/translatable_chapter.dart';
 import '../../../../services/glossary_matcher.dart';
 import '../../../../services/app_logger.dart';
 
@@ -121,16 +121,10 @@ $overallSummary
 
 $priorSummariesText
 
-TASK: Translate chapter XHTML to JSON:
+TASK: Translate the provided XHTML content to English. Preserve chapter separators (double newlines) between chapters. Return ONLY valid JSON:
+
 {
-  "pages": [
-    {
-      "id": "page_id",
-      "translated_html": "<p>...translated XHTML...</p>",
-      "footnotes": {"1": "explanation"},
-      "summary": "2-3 sentence summary"
-    }
-  ],
+  "content": "translated XHTML content with \\n\\n between chapters",
   "glossary_entries": [
     {
       "term": "jp",
@@ -184,83 +178,64 @@ TASK: Translate chapter XHTML to JSON:
         }
       }
 
-      final pages = parsed['pages'] as List?;
-      if (pages == null) {
-        throw Exception('No pages array found in response');
+      final content = parsed['content'] as String?;
+      if (content == null) {
+        throw Exception('No content field found in response');
       }
 
-      final results = <TranslationResult>[];
-      for (final pageData in pages) {
-        if (pageData is! Map) continue;
-
-        final translatedHtml = pageData['translated_html'] as String?;
-        final footnotes = <int, String>{};
-        if (pageData['footnotes'] is Map) {
-          final footnotesMap = pageData['footnotes'] as Map;
-          for (final entry in footnotesMap.entries) {
-            final footnoteId = int.tryParse(entry.key.toString()) ?? 0;
-            if (footnoteId > 0) {
-              footnotes[footnoteId] = entry.value.toString();
-            }
-          }
-        }
-        final summary = pageData['summary'] as String? ?? '';
-
-        final glossaryEntries = <GlossaryEntry>[];
-        if (parsed['glossary_entries'] is List) {
-          for (final entry in parsed['glossary_entries'] as List) {
-            if (entry is Map) {
-              final term = entry['term'] as String?;
-              var preferredEn = entry['preferred_en'] as String?;
-              var notes = entry['notes'] as String?;
-              if (term != null && preferredEn != null) {
-                // Handle case where AI embeds notes in preferred_en with parentheses
-                final parenMatch =
-                    RegExp(r'(.+)\s*\((.+)\)$').firstMatch(preferredEn);
-                if (parenMatch != null) {
-                  preferredEn = parenMatch.group(1)!.trim();
-                  final extractedNotes = parenMatch.group(2)!.trim();
-                  notes = notes?.isNotEmpty == true
-                      ? '$notes; $extractedNotes'
-                      : extractedNotes;
-                }
-
-                glossaryEntries.add(GlossaryEntry(
-                  term: term,
-                  reading: entry['reading'] as String?,
-                  partOfSpeech: entry['pos'] as String?,
-                  preferredEnglish: preferredEn,
-                  notes: notes,
-                  priority: 50,
-                ));
+      // Process the translated content
+      var processedHtml = _normalizeQuotes(content);
+      
+      final glossaryEntries = <GlossaryEntry>[];
+      if (parsed['glossary_entries'] is List) {
+        for (final entry in parsed['glossary_entries'] as List) {
+          if (entry is Map) {
+            final term = entry['term'] as String?;
+            var preferredEn = entry['preferred_en'] as String?;
+            var notes = entry['notes'] as String?;
+            if (term != null && preferredEn != null) {
+              // Handle case where AI embeds notes in preferred_en with parentheses
+              final parenMatch =
+                  RegExp(r'(.+)\s*\((.+)\)$').firstMatch(preferredEn);
+              if (parenMatch != null) {
+                preferredEn = parenMatch.group(1)!.trim();
+                final extractedNotes = parenMatch.group(2)!.trim();
+                notes = notes?.isNotEmpty == true
+                    ? '$notes; $extractedNotes'
+                    : extractedNotes;
               }
+
+              glossaryEntries.add(GlossaryEntry(
+                term: term,
+                reading: entry['reading'] as String?,
+                partOfSpeech: entry['pos'] as String?,
+                preferredEnglish: preferredEn,
+                notes: notes,
+                priority: 50,
+              ));
             }
           }
         }
+      }
 
-        var processedHtml = translatedHtml;
-        if (processedHtml != null) {
-          processedHtml = _normalizeQuotes(processedHtml);
-          if (glossary.isNotEmpty) {
-            processedHtml = GlossaryMatcher.fixCapitalizationInTranslation(
-                processedHtml, glossary);
-          }
-        }
+      if (glossary.isNotEmpty) {
+        processedHtml = GlossaryMatcher.fixCapitalizationInTranslation(
+            processedHtml, glossary);
+      }
 
-        final untranslatedSpans = <Map<String, String>>[];
-        untranslatedSpans.addAll(findJapaneseSpans(processedHtml ?? ''));
-        untranslatedSpans.addAll(findJapaneseSpans(summary));
+      final untranslatedSpans = <Map<String, String>>[];
+      untranslatedSpans.addAll(findJapaneseSpans(processedHtml));
 
-        results.add(TranslationResult(
-          translatedHtml: processedHtml ?? '',
-          footnotes: footnotes,
-          summary: summary,
+      // Return a single result with the translated content
+      return [
+        TranslationResult(
+          translatedHtml: processedHtml,
+          footnotes: const {},
+          summary: '',
           glossaryEntries: glossaryEntries,
           untranslatedSpans: untranslatedSpans,
-        ));
-      }
-
-      return results;
+        )
+      ];
     } catch (e) {
       // Fallback: return a single result with the raw response
       return [
@@ -337,6 +312,7 @@ Original Author: $originalAuthor''';
   static Future<String> translateChapterTitle({
     required AIService aiService,
     required String originalTitle,
+    CancelToken? cancelToken,
   }) async {
     final prompt = '''Translate this Japanese chapter title to English.
 Return ONLY the translated title, no JSON, no extra text.
@@ -350,6 +326,7 @@ Chapter Title: $originalTitle''';
         ],
         maxTokens: 100,
         temperature: 0.3,
+        cancelToken: cancelToken,
       );
       return response.trim();
     } catch (_) {
@@ -564,10 +541,11 @@ Chapter Title: $originalTitle''';
   /// Translate a batch of chapters
   static Future<String> translateChapters({
     required AIService aiService,
-    required List<TranslatableChapter> chapters,
+    required String originalText,
     required List<GlossaryEntry> glossary,
     required String overallSummary,
     required List<String> priorChapterSummaries,
+    CancelToken? cancelToken,
   }) async {
     final systemPrompt = TranslationEngine.buildSystemPrompt(
       glossary: glossary,
@@ -575,20 +553,12 @@ Chapter Title: $originalTitle''';
       priorChapterSummaries: priorChapterSummaries,
     );
 
-    // Build the user prompt with chapter content
-    final pagesJson = chapters.map((chapter) {
-      // Strip ruby markup from HTML content before translation
-      final cleanHtmlContent = stripRubyMarkup(chapter.htmlContent);
-      return {
-        'id': chapter.id,
-        'title': chapter.title,
-        'content': cleanHtmlContent,
-      };
-    }).toList();
+    // Strip ruby markup from HTML content before translation
+    final cleanContent = stripRubyMarkup(originalText);
 
     final userPrompt =
-        'Translate the following chapters to English. Return ONLY valid JSON:\n\n${jsonEncode({
-          'pages': pagesJson
+        'Translate the following content to English. Return ONLY valid JSON:\n\n${jsonEncode({
+          'content': cleanContent
         })}';
 
     final response = await aiService.generateCompletion(
@@ -598,6 +568,7 @@ Chapter Title: $originalTitle''';
       ],
       maxTokens: 8000, // Adjust based on content size
       temperature: 0.3,
+      cancelToken: cancelToken,
     );
 
     return response;

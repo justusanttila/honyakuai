@@ -1539,7 +1539,9 @@ class $TranslatedChaptersTable extends TranslatedChapters
   @override
   late final GeneratedColumn<String> originalContent = GeneratedColumn<String>(
       'original_content', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
   static const VerificationMeta _translatedContentMeta =
       const VerificationMeta('translatedContent');
   @override
@@ -1675,8 +1677,6 @@ class $TranslatedChaptersTable extends TranslatedChapters
           _originalContentMeta,
           originalContent.isAcceptableOrUnknown(
               data['original_content']!, _originalContentMeta));
-    } else if (isInserting) {
-      context.missing(_originalContentMeta);
     }
     if (data.containsKey('translated_content')) {
       context.handle(
@@ -2082,7 +2082,7 @@ class TranslatedChaptersCompanion
     required int chapterIndex,
     required String chapterTitle,
     this.translatedTitle = const Value.absent(),
-    required String originalContent,
+    this.originalContent = const Value.absent(),
     required String translatedContent,
     this.isTranslated = const Value.absent(),
     this.imageRefs = const Value.absent(),
@@ -2095,7 +2095,6 @@ class TranslatedChaptersCompanion
   })  : bookId = Value(bookId),
         chapterIndex = Value(chapterIndex),
         chapterTitle = Value(chapterTitle),
-        originalContent = Value(originalContent),
         translatedContent = Value(translatedContent),
         translatedAt = Value(translatedAt);
   static Insertable<TranslatedChapterData> custom({
@@ -4894,7 +4893,7 @@ typedef $$TranslatedChaptersTableCreateCompanionBuilder
   required int chapterIndex,
   required String chapterTitle,
   Value<String> translatedTitle,
-  required String originalContent,
+  Value<String> originalContent,
   required String translatedContent,
   Value<bool> isTranslated,
   Value<String> imageRefs,
@@ -5169,7 +5168,7 @@ class $$TranslatedChaptersTableTableManager extends RootTableManager<
             required int chapterIndex,
             required String chapterTitle,
             Value<String> translatedTitle = const Value.absent(),
-            required String originalContent,
+            Value<String> originalContent = const Value.absent(),
             required String translatedContent,
             Value<bool> isTranslated = const Value.absent(),
             Value<String> imageRefs = const Value.absent(),

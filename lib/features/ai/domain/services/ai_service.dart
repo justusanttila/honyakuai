@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:honyakuai/services/http_client_service.dart';
+import 'package:honyakuai/services/app_logger.dart';
 import 'fake_ai_generator.dart';
 
 enum AIProvider {
@@ -31,6 +32,7 @@ class AIService {
     required List<Map<String, String>> messages,
     required int maxTokens,
     double temperature = 0.7,
+    CancelToken? cancelToken,
   }) async {
     switch (provider) {
       case AIProvider.openai:
@@ -38,11 +40,11 @@ class AIService {
       case AIProvider.openrouter:
       case AIProvider.grok:
       case AIProvider.kobolcpp:
-        return _generateOpenAICompatible(messages, maxTokens, temperature);
+        return _generateOpenAICompatible(messages, maxTokens, temperature, cancelToken);
       case AIProvider.fakeai:
         return _generateFakeAI(messages, maxTokens, temperature);
       case AIProvider.anthropic:
-        return _generateAnthropic(messages, maxTokens, temperature);
+        return _generateAnthropic(messages, maxTokens, temperature, cancelToken);
     }
   }
 
@@ -50,6 +52,7 @@ class AIService {
     required List<Map<String, String>> messages,
     required int maxTokens,
     double temperature = 0.7,
+    CancelToken? cancelToken,
   }) {
     switch (provider) {
       case AIProvider.openai:
@@ -58,11 +61,11 @@ class AIService {
       case AIProvider.grok:
       case AIProvider.kobolcpp:
         return _generateOpenAICompatibleStream(
-            messages, maxTokens, temperature);
+            messages, maxTokens, temperature, cancelToken);
       case AIProvider.fakeai:
         return _generateFakeAIStream(messages, maxTokens, temperature);
       case AIProvider.anthropic:
-        return _generateAnthropicStream(messages, maxTokens, temperature);
+        return _generateAnthropicStream(messages, maxTokens, temperature, cancelToken);
     }
   }
 
@@ -167,21 +170,27 @@ class AIService {
     List<Map<String, String>> messages,
     int maxTokens,
     double temperature,
+    CancelToken? cancelToken,
   ) async {
     final endpoint = _getEndpoint();
+    final requestData = {
+      'model': model,
+      'messages': messages,
+      'max_tokens': maxTokens,
+      'temperature': temperature,
+    };
+
+    AppLogger().d('API CALL: ${jsonEncode(requestData).substring(0, min(500, jsonEncode(requestData).length))}');
 
     final response = await _httpClient.post(
       endpoint,
-      data: {
-        'model': model,
-        'messages': messages,
-        'max_tokens': maxTokens,
-        'temperature': temperature,
-      },
+      data: requestData,
       options: Options(headers: _getHeaders()),
+      cancelToken: cancelToken,
     );
 
     final data = response.data;
+    AppLogger().d('API RESPONSE: ${jsonEncode(data).substring(0, min(500, jsonEncode(data).length))}');
 
     // Check for error in response body (some APIs return 200 with error)
     if (data['error'] != null) {
@@ -217,23 +226,30 @@ class AIService {
     List<Map<String, String>> messages,
     int maxTokens,
     double temperature,
+    CancelToken? cancelToken,
   ) async* {
     final endpoint = _getEndpoint();
+    final requestData = {
+      'model': model,
+      'messages': messages,
+      'max_tokens': maxTokens,
+      'temperature': temperature,
+      'stream': true,
+    };
+
+    AppLogger().d('API STREAM CALL: ${jsonEncode(requestData).substring(0, min(500, jsonEncode(requestData).length))}');
 
     final response = await _httpClient.post<ResponseBody>(
       endpoint,
-      data: {
-        'model': model,
-        'messages': messages,
-        'max_tokens': maxTokens,
-        'temperature': temperature,
-        'stream': true,
-      },
+      data: requestData,
       options: Options(
         headers: _getHeaders(),
         responseType: ResponseType.stream,
       ),
+      cancelToken: cancelToken,
     );
+
+    AppLogger().d('API STREAM RESPONSE STARTED');
 
     final stream = response.data!.stream;
     await for (var bytes in stream) {
@@ -300,17 +316,23 @@ class AIService {
     List<Map<String, String>> messages,
     int maxTokens,
     double temperature,
+    CancelToken? cancelToken,
   ) async {
     final endpoint = _getEndpoint();
     final body = _prepareAnthropicBody(messages, maxTokens, temperature);
+
+    AppLogger().d('API CALL: ${jsonEncode(body).substring(0, min(500, jsonEncode(body).length))}');
 
     final response = await _httpClient.post(
       endpoint,
       data: body,
       options: Options(headers: _getHeaders()),
+      cancelToken: cancelToken,
     );
 
     final data = response.data;
+    AppLogger().d('API RESPONSE: ${jsonEncode(data).substring(0, min(500, jsonEncode(data).length))}');
+
     return data['content'][0]['text'];
   }
 
@@ -318,10 +340,13 @@ class AIService {
     List<Map<String, String>> messages,
     int maxTokens,
     double temperature,
+    CancelToken? cancelToken,
   ) async* {
     final endpoint = _getEndpoint();
     final body =
         _prepareAnthropicBody(messages, maxTokens, temperature, stream: true);
+
+    AppLogger().d('API STREAM CALL: ${jsonEncode(body).substring(0, min(500, jsonEncode(body).length))}');
 
     final response = await _httpClient.post<ResponseBody>(
       endpoint,
@@ -330,7 +355,10 @@ class AIService {
         headers: _getHeaders(),
         responseType: ResponseType.stream,
       ),
+      cancelToken: cancelToken,
     );
+
+    AppLogger().d('API STREAM RESPONSE STARTED');
 
     final stream = response.data!.stream;
     await for (var bytes in stream) {
@@ -369,7 +397,10 @@ class AIService {
     double temperature,
   ) async {
     final prompt = messages.isNotEmpty ? messages.last['content'] ?? '' : '';
-    return FakeAIGenerator.generateFakeTranslation(prompt);
+    AppLogger().d('FAKE AI CALL: ${prompt.substring(0, min(500, prompt.length))}');
+    final result = await FakeAIGenerator.generateFakeTranslation(prompt);
+    AppLogger().d('FAKE AI RESPONSE: ${result.substring(0, min(500, result.length))}');
+    return result;
   }
 
   Stream<String> _generateFakeAIStream(
@@ -377,10 +408,12 @@ class AIService {
     int maxTokens,
     double temperature,
   ) async* {
+    AppLogger().d('FAKE AI STREAM CALL: Starting stream processing');
     await FakeAIGenerator.simulateDelay();
 
     final prompt = messages.isNotEmpty ? messages.last['content'] ?? '' : '';
     final fullResponse = await FakeAIGenerator.generateFakeTranslation(prompt);
+    AppLogger().d('FAKE AI STREAM RESPONSE: ${fullResponse.substring(0, min(500, fullResponse.length))}');
 
     // Split response into chunks
     final random = Random();
@@ -408,6 +441,8 @@ class AIService {
   }) async {
     final httpClient = HttpClientService();
 
+    AppLogger().d('API MODELS CALL: GET $endpoint');
+
     try {
       final response = await httpClient.get(
         endpoint,
@@ -415,6 +450,8 @@ class AIService {
       );
 
       final data = response.data;
+      AppLogger().d('API MODELS RESPONSE: ${jsonEncode(data).substring(0, min(500, jsonEncode(data).length))}');
+
       var models = <String>[];
 
       if (data is Map && data['data'] is List) {

@@ -12,7 +12,6 @@ import '../../../translation/data/models/translatable_chapter.dart';
 import '../providers/chapter_status_provider.dart';
 import '../providers/translation_state_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
-import '../../../../core/providers/database_provider.dart';
 
 class BatchSelectionWidget extends HookConsumerWidget {
   final String epubPath;
@@ -78,51 +77,105 @@ class BatchSelectionWidget extends HookConsumerWidget {
           final existingBatches = await orchestrator.translationRepository
               .getBatchesForBook(bookId);
 
-          // Convert database batches to model batches with chapters populated
-          final createdBatches = <TranslationBatch>[];
-          for (final dbBatch in existingBatches) {
-            // Get chapters for this batch
-            final dbChapters = await orchestrator.translationRepository
-                .getChaptersForBatch(dbBatch.id);
+          if (existingBatches.isNotEmpty) {
+            // Convert database batches to model batches with chapters populated
+            final createdBatches = <TranslationBatch>[];
+            for (final dbBatch in existingBatches) {
+              // Get chapters for this batch
+              final dbChapters = await orchestrator.translationRepository
+                  .getTranslatedChaptersForBatch(dbBatch.id);
+              
+              // Convert database chapters to model chapters
+              final modelChapters = dbChapters.map((dbChapter) {
+                List<String> imageRefs = [];
+                try {
+                  imageRefs = List<String>.from(jsonDecode(dbChapter.imageRefs));
+                } catch (e) {
+                  // If parsing fails, use empty list
+                  AppLogger().w('Failed to parse imageRefs for chapter ${dbChapter.chapterIndex}: $e');
+                }
+
+                return TranslatableChapter(
+                  id: 'chapter_${dbChapter.chapterIndex}',
+                  title: dbChapter.chapterTitle,
+                  htmlContent: dbChapter.originalContent,
+                  htmlPrefix: dbChapter.htmlPrefix,
+                  htmlSuffix: dbChapter.htmlSuffix,
+                  imageRefs: imageRefs,
+                  originalFilename: dbChapter.originalFilename,
+                  pageType: 'chapter', // Default
+                  sourceHref: dbChapter.sourceHref,
+                );
+              }).toList();
+
+              final modelBatch = TranslationBatch(
+                id: dbBatch.batchIndex,
+                label: 'Batch ${dbBatch.batchIndex}',
+                pageIds: modelChapters.map((ch) => ch.id).toList(),
+                chapters: modelChapters,
+                pageCount: modelChapters.length,
+                approxContentLength: dbBatch.originalText.length,
+                batchType: dbBatch.batchType,
+              );
+              createdBatches.add(modelBatch);
+            }
+
+            batches.value = createdBatches;
+            onBatchesLoaded?.call(createdBatches);
+            return;
+          } else {
+            // Chapters exist but no batches yet - load chapters from DB and build batches
+            final dbTranslatedChapters = await orchestrator.translationRepository
+                .getTranslatedChaptersForBook(bookId);
             
-            // Convert database chapters to model chapters
-            final modelChapters = dbChapters.map((dbChapter) {
-              List<String> imageRefs = [];
-              try {
-                imageRefs = List<String>.from(jsonDecode(dbChapter.imageRefs));
-              } catch (e) {
-                // If parsing fails, use empty list
-                AppLogger().w('Failed to parse imageRefs for chapter ${dbChapter.id}: $e');
+            if (dbTranslatedChapters.isNotEmpty) {
+              // Convert to TranslatableChapter objects
+              final translatableChapters = dbTranslatedChapters.map((dbChapter) {
+                List<String> imageRefs = [];
+                try {
+                  imageRefs = List<String>.from(jsonDecode(dbChapter.imageRefs));
+                } catch (e) {
+                  // If parsing fails, use empty list
+                  AppLogger().w('Failed to parse imageRefs for chapter ${dbChapter.chapterIndex}: $e');
+                }
+
+                return TranslatableChapter(
+                  id: 'chapter_${dbChapter.chapterIndex}',
+                  title: dbChapter.chapterTitle,
+                  htmlContent: dbChapter.originalContent,
+                  htmlPrefix: dbChapter.htmlPrefix,
+                  htmlSuffix: dbChapter.htmlSuffix,
+                  imageRefs: imageRefs,
+                  originalFilename: dbChapter.originalFilename,
+                  pageType: 'chapter',
+                  sourceHref: dbChapter.sourceHref,
+                );
+              }).toList();
+
+              // Create a simple batch with all chapters (for restart scenario)
+              final createdBatches = <TranslationBatch>[];
+              if (translatableChapters.isNotEmpty) {
+                final batch = TranslationBatch(
+                  id: 0,
+                  label: 'All Chapters',
+                  pageIds: translatableChapters.map((ch) => ch.id).toList(),
+                  chapters: translatableChapters,
+                  pageCount: translatableChapters.length,
+                  approxContentLength: translatableChapters.fold<int>(
+                    0, 
+                    (sum, ch) => sum + ch.htmlContent.length
+                  ),
+                  batchType: 'content',
+                );
+                createdBatches.add(batch);
               }
 
-              return TranslatableChapter(
-                id: 'chapter_${dbChapter.chapterIndex}',
-                title: dbChapter.title,
-                htmlContent: '', // Not stored in database, not needed for display
-                htmlPrefix: dbChapter.htmlPrefix,
-                htmlSuffix: dbChapter.htmlSuffix,
-                imageRefs: imageRefs,
-                originalFilename: dbChapter.originalFilename,
-                pageType: 'chapter', // Default
-                sourceHref: dbChapter.sourceHref,
-              );
-            }).toList();
-
-            final modelBatch = TranslationBatch(
-              id: dbBatch.batchIndex,
-              label: 'Batch ${dbBatch.batchIndex}',
-              pageIds: modelChapters.map((ch) => ch.id).toList(),
-              chapters: modelChapters,
-              pageCount: modelChapters.length,
-              approxContentLength: dbBatch.originalText.length,
-              batchType: dbBatch.batchType,
-            );
-            createdBatches.add(modelBatch);
+              batches.value = createdBatches;
+              onBatchesLoaded?.call(createdBatches);
+              return;
+            }
           }
-
-          batches.value = createdBatches;
-          onBatchesLoaded?.call(createdBatches);
-          return;
+          // If we get here, fall through to EPUB parsing
         }
 
         // No existing data in database, need to extract from EPUB file
@@ -177,16 +230,15 @@ class BatchSelectionWidget extends HookConsumerWidget {
       } catch (e) {
         AppLogger().e('Error loading batches: $e');
         
-        // If database connection error, try to refresh the database provider
+        // If database connection error, retry on the same instance
         if (e.toString().contains('Can\'t re-open a database after closing it') ||
             e.toString().contains('database connection') ||
             e.toString().contains('Bad state')) {
-          AppLogger().i('Database connection issue detected, invalidating database provider');
-          ref.invalidate(databaseProvider);
-          // Wait a bit for provider to refresh
+          AppLogger().i('Database connection issue detected, retrying on same instance');
+          // Wait a bit before retry
           await Future.delayed(const Duration(milliseconds: 100));
           
-          // Try to reload with fresh database connection
+          // Try to reload with same database instance
           try {
             await loadBatches();
             return;

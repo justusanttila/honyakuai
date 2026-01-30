@@ -2,6 +2,8 @@ import 'package:drift/drift.dart';
 import 'dart:convert';
 import '../../../../core/database/app_database.dart';
 import '../../../../services/app_logger.dart';
+import '../models/translatable_chapter.dart';
+import '../models/translation_batch.dart' as model;
 
 /// Repository for managing translated chapters in the database
 class TranslationRepository {
@@ -40,6 +42,7 @@ class TranslationRepository {
     required int chapterIndex,
     required String title,
     String translatedTitle = '',
+    required String originalContent,
     required String htmlPrefix,
     required String htmlSuffix,
     required String sourceHref,
@@ -67,7 +70,54 @@ class TranslationRepository {
     );
 
     final chapterId = await db.chaptersDao.insertChapter(chapter);
+
+    // Also save original content to translated_chapters table
+    await _saveOriginalContentToTranslatedChapters(
+      bookId: bookId,
+      chapterIndex: chapterIndex,
+      chapterTitle: title,
+      originalContent: originalContent,
+      imageRefs: imageRefs,
+      htmlPrefix: htmlPrefix,
+      htmlSuffix: htmlSuffix,
+      sourceHref: sourceHref,
+      originalFilename: originalFilename,
+    );
+
     return chapterId;
+  }
+
+  /// Save original content to translated_chapters table (internal helper)
+  Future<void> _saveOriginalContentToTranslatedChapters({
+    required String bookId,
+    required int chapterIndex,
+    required String chapterTitle,
+    required String originalContent,
+    required List<String> imageRefs,
+    required String htmlPrefix,
+    required String htmlSuffix,
+    required String sourceHref,
+    String? originalFilename,
+  }) async {
+    final translatedChapter = TranslatedChaptersCompanion.insert(
+      bookId: bookId,
+      chapterIndex: chapterIndex,
+      chapterTitle: chapterTitle,
+      translatedTitle: const Value(''),
+      originalContent: Value(originalContent),
+      translatedContent: '',
+      isTranslated: const Value(false),
+      imageRefs: Value(jsonEncode(imageRefs)),
+      htmlPrefix: Value(htmlPrefix),
+      htmlSuffix: Value(htmlSuffix),
+      sourceHref: Value(sourceHref),
+      originalFilename: Value(originalFilename),
+      translatedAt: DateTime.now(),
+      isExported: const Value(false),
+    );
+
+    // Use upsert to avoid UNIQUE constraint errors
+    await db.chapterDao.upsertTranslatedChapterByBookAndIndex(translatedChapter);
   }
 
   /// Save batch with original text and return the batch ID
@@ -120,6 +170,69 @@ class TranslationRepository {
     return await db.batchesDao.getBatchesByBook(bookId);
   }
 
+  /// Get all batches for a book with full chapter data reconstructed from database
+  Future<List<model.TranslationBatch>> getBatchesForBookWithChapters(String bookId) async {
+    final batches = await getBatchesForBook(bookId);
+    final fullBatches = <model.TranslationBatch>[];
+
+    for (final batch in batches) {
+      // Get junction entries for this batch to get chapter order
+      final junctions = await getJunctionsForBatch(batch.id);
+      
+      // Get chapters for this batch
+      final dbChapters = await getChaptersForBatch(batch.id);
+      
+      // Create a map of chapterId to Chapter for quick lookup
+      final chapterMap = {for (final ch in dbChapters) ch.id: ch};
+      
+      // Convert to TranslatableChapter objects, sorted by sequence order
+      final translatableChapters = <TranslatableChapter>[];
+      for (final junction in junctions) {
+        final dbChapter = chapterMap[junction.chapterId];
+        if (dbChapter != null) {
+          // Parse imageRefs JSON
+          List<String> imageRefs = [];
+          try {
+            imageRefs = List<String>.from(jsonDecode(dbChapter.imageRefs));
+          } catch (e) {
+            // If parsing fails, use empty list
+          }
+
+          final translatableChapter = TranslatableChapter(
+            id: 'chapter_${dbChapter.chapterIndex}',
+            title: dbChapter.title,
+            htmlContent: '', // Not stored in DB for reconstruction, will be filled during translation
+            htmlPrefix: dbChapter.htmlPrefix,
+            htmlSuffix: dbChapter.htmlSuffix,
+            imageRefs: imageRefs,
+            originalFilename: dbChapter.originalFilename,
+            pageType: 'chapter',
+            sourceHref: dbChapter.sourceHref,
+          );
+          translatableChapters.add(translatableChapter);
+        }
+      }
+
+      // Create full TranslationBatch with chapters
+      final fullBatch = model.TranslationBatch(
+        id: batch.batchIndex, // Use batchIndex as id for consistency
+        label: 'Batch ${batch.batchIndex + 1}', // Generate label from index
+        pageIds: translatableChapters.map((ch) => ch.id).toList(),
+        chapters: translatableChapters,
+        pageCount: translatableChapters.length,
+        approxContentLength: translatableChapters.fold<int>(
+          0, 
+          (sum, ch) => sum + ch.htmlContent.length
+        ),
+        batchType: batch.batchType,
+      );
+      
+      fullBatches.add(fullBatch);
+    }
+
+    return fullBatches;
+  }
+
   /// Get specific batch by book ID and batch index
   Future<TranslationBatch?> getBatchByBookAndIndex(
       String bookId, int batchIndex) async {
@@ -134,6 +247,21 @@ class TranslationRepository {
   /// Get chapters in a batch via junction
   Future<List<Chapter>> getChaptersForBatch(int batchId) async {
     return await db.chapterBatchJunctionDao.getChaptersForBatch(batchId);
+  }
+
+  /// Get translated chapters in a batch via junction
+  Future<List<TranslatedChapterData>> getTranslatedChaptersForBatch(int batchId) async {
+    final chapters = await getChaptersForBatch(batchId);
+    final translatedChapters = <TranslatedChapterData>[];
+    
+    for (final chapter in chapters) {
+      final translatedChapter = await db.chapterDao.getTranslatedChapter(chapter.bookId, chapter.chapterIndex);
+      if (translatedChapter != null) {
+        translatedChapters.add(translatedChapter);
+      }
+    }
+    
+    return translatedChapters;
   }
 
   /// Get batches for a chapter via junction
@@ -258,7 +386,7 @@ class TranslationRepository {
       chapterIndex: chapterIndex,
       chapterTitle: chapterTitle,
       translatedTitle: Value(translatedTitle),
-      originalContent: originalContent,
+      originalContent: Value(originalContent),
       translatedContent: translatedContent,
       isTranslated: const Value(true),
       translatedAt: DateTime.now(),
@@ -288,7 +416,7 @@ class TranslationRepository {
       chapterIndex: chapterIndex,
       chapterTitle: chapterTitle,
       translatedTitle: const Value(''),
-      originalContent: originalContent,
+      originalContent: Value(originalContent),
       translatedContent: '',
       isTranslated: const Value(false),
       imageRefs: Value(jsonEncode(imageRefs)),
@@ -311,8 +439,7 @@ class TranslationRepository {
     return await db.chapterDao.getTranslatedChapter(bookId, chapterIndex);
   }
 
-  /// Get all translated chapters for a book (DEPRECATED)
-  @Deprecated('Use getChaptersByBook instead')
+  /// Get all translated chapters for a book
   Future<List<TranslatedChapterData>> getTranslatedChaptersForBook(
       String bookId) async {
     return await db.chapterDao.getTranslatedChaptersForBook(bookId);

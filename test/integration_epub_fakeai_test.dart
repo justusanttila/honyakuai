@@ -31,9 +31,12 @@ void main() {
           allChapters.where((c) => firstBatch.pageIds.contains(c.id)).toList();
       expect(batchChapters, isNotEmpty);
 
+      // Create originalText by combining chapter contents (like the orchestrator does)
+      final originalText = batchChapters.map((c) => c.htmlContent).join('\n\n');
+
       final response = await TranslationEngine.translateChapters(
         aiService: aiService,
-        chapters: batchChapters,
+        originalText: originalText,
         glossary: [],
         overallSummary: 'Test run: fakeai translation',
         priorChapterSummaries: [],
