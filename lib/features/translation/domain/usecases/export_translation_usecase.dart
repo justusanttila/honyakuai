@@ -168,8 +168,7 @@ class ExportTranslationUsecase {
           : exportData.title;
 
       // Detect if translatedBody already has full HTML structure (old format)
-      final hasHtmlStructure = exportData.translatedBody.toLowerCase().contains('<html') 
-          && exportData.translatedBody.toLowerCase().contains('</html>');
+      final hasHtmlStructure = _hasFullHtmlStructure(exportData.translatedBody);
 
       // Merge translated body with original HTML structure if needed
       final mergedHtml = hasHtmlStructure 
@@ -183,7 +182,7 @@ class ExportTranslationUsecase {
               pageType: 'chapter',
             );
 
-      // Then wrap/normalize with proper XHTML structure
+      // Normalize the XHTML structure (for old format) or wrap with XHTML (for new format)
       final chapterXhtml = XhtmlBuilder.wrapChapterXhtml(
         bookTitle,
         displayTitle,
@@ -250,6 +249,13 @@ class ExportTranslationUsecase {
     await repository.markBatchesAsExported(uniqueBatchIds);
 
     return file;
+  }
+
+  /// Helper method to detect if content already has full HTML structure
+  /// Returns true if content contains opening and closing HTML tags
+  bool _hasFullHtmlStructure(String content) {
+    return RegExp(r'<html[\s>]', caseSensitive: false).hasMatch(content) &&
+        RegExp(r'</html>', caseSensitive: false).hasMatch(content);
   }
 
   /// Export using old schema (for backward compatibility)
@@ -363,8 +369,7 @@ class ExportTranslationUsecase {
           : chapter.chapterTitle;
 
       // Detect if translatedContent already has full HTML structure (old format)
-      final hasHtmlStructure = restoredHtml.toLowerCase().contains('<html') 
-          && restoredHtml.toLowerCase().contains('</html>');
+      final hasHtmlStructure = _hasFullHtmlStructure(restoredHtml);
 
       // Merge translated body with original HTML structure if needed
       final mergedHtml = hasHtmlStructure 
