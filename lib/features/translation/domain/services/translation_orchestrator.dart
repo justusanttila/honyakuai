@@ -245,7 +245,7 @@ class TranslationOrchestrator {
     }
 
     // Mark metadata batch as translated
-    final dbBatch = await translationRepository.getBatchByBookAndIndex(bookId, batch.id);
+    final dbBatch = await translationRepository.getBatchByBookAndIndex(bookId, batch.batchIndex!);
     if (dbBatch != null) {
       await translationRepository.markBatchAsTranslated(
         dbBatch.id,
@@ -275,7 +275,7 @@ class TranslationOrchestrator {
     }
 
     // Check if this batch is already translated in the database
-    final dbBatch = await translationRepository.getBatchByBookAndIndex(bookId, batch.id);
+    final dbBatch = await translationRepository.getBatchByBookAndIndex(bookId, batch.batchIndex!);
     if (dbBatch != null && dbBatch.isTranslated) {
       AppLogger().i('Batch ${batch.label} is already translated, skipping.');
       // Return an empty result since the batch is already done
@@ -377,15 +377,15 @@ class TranslationOrchestrator {
     // Combine all translated texts and save to batch
     final combinedTranslatedText = translatedTextParts.join('\n\n');
 
-    // Get the batch from database by bookId and batch.id (which is the batchIndex)
+    // Get the batch from database by bookId and batch.batchIndex
     final batchToUpdate =
-        await translationRepository.getBatchByBookAndIndex(bookId, batch.id);
+        await translationRepository.getBatchByBookAndIndex(bookId, batch.batchIndex!);
     if (batchToUpdate != null) {
       await translationRepository.saveTranslatedBatch(
           batchToUpdate.id, combinedTranslatedText);
     } else {
       AppLogger().w(
-          'Could not find batch in database: bookId=$bookId, batchIndex=${batch.id}');
+          'Could not find batch in database: bookId=$bookId, batchIndex=${batch.batchIndex}');
     }
 
     return BatchTranslationResult(

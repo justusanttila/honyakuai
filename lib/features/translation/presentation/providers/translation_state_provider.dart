@@ -109,6 +109,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           (sum, ch) => sum + ch.htmlContent.length
         ),
         batchType: batch.batchType,
+        batchIndex: batch.batchIndex,
+        dbId: batch.id,
       );
       
       reconstructedBatches.add(reconstructedBatch);
@@ -311,9 +313,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
         // Check if batch is already translated in the database
         final translationRepo = ref.read(translationRepositoryProvider);
-        final dbBatch = await translationRepo.getBatchByBookAndIndex(bookId, batch.id);
+        final dbBatch = await translationRepo.getBatchByBookAndIndex(bookId, batch.batchIndex!);
         if (dbBatch != null && dbBatch.isTranslated) {
-          AppLogger().i('Skipping already translated batch: ${batch.label} (batchIndex: ${batch.id}, isTranslated: ${dbBatch.isTranslated})');
+          AppLogger().i('Skipping already translated batch: ${batch.label} (batchIndex: ${batch.batchIndex}, isTranslated: ${dbBatch.isTranslated})');
           session.completedBatches++;
           continue;
         }

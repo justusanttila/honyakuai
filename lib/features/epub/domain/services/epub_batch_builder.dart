@@ -45,6 +45,8 @@ class EpubBatchBuilder {
       pageCount: 1,
       approxContentLength: metadataChapter.htmlContent.length,
       batchType: 'metadata',
+      batchIndex: 0,
+      dbId: null,
     );
   }
 
@@ -256,6 +258,8 @@ class EpubBatchBuilder {
       pageCount: pages.length,
       approxContentLength: contentLength,
       batchType: batchType,
+      batchIndex: id,
+      dbId: null,
     );
   }
 }

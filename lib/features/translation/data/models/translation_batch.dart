@@ -10,6 +10,8 @@ class TranslationBatch {
   final int
       approxContentLength; // Sum of htmlContent lengths for cost estimation
   final String batchType; // 'metadata' or 'content'
+  final int? batchIndex; // Persisted batch index from database
+  final int? dbId; // Database primary key
 
   const TranslationBatch({
     required this.id,
@@ -19,6 +21,8 @@ class TranslationBatch {
     required this.pageCount,
     required this.approxContentLength,
     this.batchType = 'content',
+    this.batchIndex,
+    this.dbId,
   });
 
   @override
@@ -52,6 +56,8 @@ class TranslationBatch {
         (sum, ch) => sum + ch.htmlContent.length,
       ),
       batchType: batchType,
+      batchIndex: batchIndex,
+      dbId: dbId,
     );
   }
 
