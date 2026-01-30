@@ -250,29 +250,43 @@ TASK: Translate the provided XHTML content to English. Preserve chapter separato
     }
   }
 
-  static Future<Map<String, String>> translateMetadata({
+  static Future<Map<String, dynamic>> translateMetadata({
     required AIService aiService,
     required String originalTitle,
     required String originalAuthor,
+    required List<String> chapterTitles,
   }) async {
-    final prompt = '''Translate the following Japanese book metadata to English.
+    // Build the prompt with book metadata and all chapter titles
+    final chapterTitlesText = chapterTitles.isNotEmpty 
+        ? '\n\nChapter Titles:\n${chapterTitles.map((title) => 'Chapter: $title').join('\n')}'
+        : '';
+
+    final prompt = '''Translate the following Japanese book metadata and chapter titles to English.
 Return ONLY a JSON object (no markdown, no code blocks) with exactly these fields:
-{"title": "<translated title>", "author": "<translated author name>"}
+{
+  "title": "<translated title>",
+  "author": "<translated author name>",
+  "chapters": ["<translated chapter 1>", "<translated chapter 2>", ...]
+}
 
 Original Title: $originalTitle
-Original Author: $originalAuthor''';
+Original Author: $originalAuthor$chapterTitlesText''';
 
     final response = await aiService.generateCompletion(
       messages: [
         {'role': 'user', 'content': prompt},
       ],
-      maxTokens: 500,
+      maxTokens: 1000, // Increased for chapter titles
       temperature: 0.3,
     );
 
     final jsonMatch = RegExp(r'\{[\s\S]*\}').firstMatch(response);
     if (jsonMatch == null) {
-      return {'title': originalTitle, 'author': originalAuthor};
+      return {
+        'title': originalTitle, 
+        'author': originalAuthor,
+        'chapters': chapterTitles, // Return originals if parsing fails
+      };
     }
 
     try {
@@ -296,16 +310,28 @@ Original Author: $originalAuthor''';
         } catch (repairError) {
           AppLogger()
               .d('DEBUG: JSON repair also failed for metadata: $repairError');
-          return {'title': originalTitle, 'author': originalAuthor};
+          return {
+            'title': originalTitle, 
+            'author': originalAuthor,
+            'chapters': chapterTitles,
+          };
         }
       }
+
+      // Extract chapters array, fallback to original titles if not provided
+      final chapters = (parsed['chapters'] as List<dynamic>?)?.cast<String>() ?? chapterTitles;
 
       return {
         'title': (parsed['title'] as String?) ?? originalTitle,
         'author': (parsed['author'] as String?) ?? originalAuthor,
+        'chapters': chapters,
       };
     } catch (_) {
-      return {'title': originalTitle, 'author': originalAuthor};
+      return {
+        'title': originalTitle, 
+        'author': originalAuthor,
+        'chapters': chapterTitles,
+      };
     }
   }
 

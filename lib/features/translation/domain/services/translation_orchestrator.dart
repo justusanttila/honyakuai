@@ -118,7 +118,7 @@ class TranslationOrchestrator {
         bookId: bookId,
         batchIndex: batchIdx,
         batchType:
-            'content', // Could be 'metadata' or 'content' based on batch type
+            batch.batchType, // Use batch.batchType instead of hardcoded 'content'
         originalText: originalText,
         translatedText: '',
         isTranslated: false,
@@ -188,6 +188,74 @@ class TranslationOrchestrator {
     );
   }
 
+  /// Translate metadata batch (book title, author, and all chapter titles)
+  Future<void> translateMetadataBatch(
+    TranslationBatch batch,
+    String bookId,
+    EpubBook epubBook,
+    CancelToken? cancelToken,
+  ) async {
+    AppLogger().i('Translating metadata batch for book $bookId');
+
+    // Extract metadata from EPUB
+    final metadata = extractMetadata(epubBook);
+    final originalTitle = metadata['title']!;
+    final originalAuthor = metadata['author']!;
+
+    // Extract chapter titles from the EPUB book directly
+    final chapterTitles = <String>[];
+    final pipeline = epubPipelineFactory(epubBook);
+    final allChapters = await pipeline.extractChapters();
+    for (final chapter in allChapters) {
+      if (chapter.pageType == 'chapter') {
+        chapterTitles.add(chapter.title);
+      }
+    }
+
+    // Translate metadata and chapter titles
+    final translatedMetadata = await TranslationEngine.translateMetadata(
+      aiService: aiService,
+      originalTitle: originalTitle,
+      originalAuthor: originalAuthor,
+      chapterTitles: chapterTitles,
+    );
+
+    // Save translated book metadata to database
+    await translationRepository.updateTranslatedMetadata(
+      bookId,
+      translatedMetadata['title']!,
+      translatedMetadata['author']!,
+    );
+
+    // Save translated chapter titles to database
+    final translatedChapters = translatedMetadata['chapters'] as List<String>;
+    for (int i = 0; i < chapterTitles.length && i < translatedChapters.length; i++) {
+      // Find the chapter by title to get its ID
+      final chapters = await translationRepository.getChaptersByBook(bookId);
+      final chapter = chapters.firstWhere(
+        (ch) => ch.title == chapterTitles[i],
+        orElse: () => throw Exception('Chapter not found: ${chapterTitles[i]}'),
+      );
+      
+      // Update the translated title
+      await translationRepository.updateChapterTranslatedTitle(
+        chapter.id,
+        translatedChapters[i],
+      );
+    }
+
+    // Mark metadata batch as translated
+    final dbBatch = await translationRepository.getBatchByBookAndIndex(bookId, batch.id);
+    if (dbBatch != null) {
+      await translationRepository.markBatchAsTranslated(
+        dbBatch.id,
+        'Translated: ${translatedMetadata['title']} by ${translatedMetadata['author']} (${translatedChapters.length} chapters)',
+      );
+    }
+
+    AppLogger().i('Metadata translation completed');
+  }
+
   /// Translate a single batch with proper context
   Future<BatchTranslationResult> translateBatch(
     EpubBook epubBook,
@@ -197,6 +265,15 @@ class TranslationOrchestrator {
     String epubPath,
     CancelToken? cancelToken,
   ) async {
+    // Check if this is the synthetic book-metadata batch and route accordingly
+    if (batch.id == 0 && batch.batchType == 'metadata') {
+      await translateMetadataBatch(batch, bookId, epubBook, cancelToken);
+      return BatchTranslationResult(
+        batchId: batch.id,
+        chapterResults: [],
+      );
+    }
+
     // Check if this batch is already translated in the database
     final dbBatch = await translationRepository.getBatchByBookAndIndex(bookId, batch.id);
     if (dbBatch != null && dbBatch.isTranslated) {
@@ -272,37 +349,19 @@ class TranslationOrchestrator {
       // Parse chapter index and part number
       final (chapterIndex, partNumber) = _parseChapterPart(originalChapter.id);
 
-      // Only proceed with title translation and summary saving for valid chapters
+      // Compute word count from translated content (strip HTML)
+      final wordCount = _computeWordCount(translationResult.translatedHtml);
+
+      // Save chapter summary for future context (skip title translation since it's done in metadata batch)
       if (chapterIndex != null && originalChapter.pageType == 'chapter') {
-        // Fetch the source title from database
-        final storedChapter = await translationRepository
-            .getChapterByBookAndIndex(bookId, chapterIndex);
-
-        if (storedChapter != null && storedChapter.title.isNotEmpty) {
-          // Translate chapter title
-          final translatedTitle = await TranslationEngine.translateChapterTitle(
-            aiService: aiService,
-            originalTitle: storedChapter.title,
-            cancelToken: cancelToken,
-          );
-
-          // Update chapter's translated title
-          await translationRepository.updateChapterTranslatedTitle(
-              storedChapter.id, translatedTitle);
-
-          // Compute word count from translated content (strip HTML)
-          final wordCount = _computeWordCount(translationResult.translatedHtml);
-
-          // Save chapter summary for future context
-          await translationRepository.saveChapterSummary(
-            bookId: bookId,
-            chapterIndex: chapterIndex,
-            chapterTitle: originalChapter.title,
-            summary: translationResult.summary,
-            wordCount: wordCount,
-            estimatedTokens: 0,
-          );
-        }
+        await translationRepository.saveChapterSummary(
+          bookId: bookId,
+          chapterIndex: chapterIndex,
+          chapterTitle: originalChapter.title,
+          summary: translationResult.summary,
+          wordCount: wordCount,
+          estimatedTokens: 0,
+        );
       }
 
       // Store only the translated body content, without HTML structure
@@ -389,6 +448,11 @@ class TranslationOrchestrator {
 
     // Non-chapter ids (e.g., starting with front_)
     if (chapterId.startsWith('front_')) {
+      final frontMatch = RegExp(r'front_(\d+)').firstMatch(chapterId);
+      if (frontMatch != null) {
+        // Use negative indices for front matter
+        return (-int.parse(frontMatch.group(1)!), null);
+      }
       return (null, null);
     }
 

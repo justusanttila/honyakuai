@@ -32,8 +32,16 @@ class ExportTranslationUsecase {
       throw Exception('Book not found');
     }
 
-    final bookTitle = book?.title ?? metadata?.title ?? 'Unknown';
-    final bookAuthor = book?.author ?? metadata?.author ?? 'Unknown';
+    // Get translated metadata if available
+    final translatedMetadata = await repository.getTranslatedMetadata(bookId);
+    
+    // Use translated metadata if available, otherwise fall back to original
+    final bookTitle = (translatedMetadata != null && translatedMetadata['title']!.isNotEmpty)
+        ? translatedMetadata['title']!
+        : (book?.title ?? metadata?.title ?? 'Unknown');
+    final bookAuthor = (translatedMetadata != null && translatedMetadata['author']!.isNotEmpty)
+        ? translatedMetadata['author']!
+        : (book?.author ?? metadata?.author ?? 'Unknown');
 
     // Get all chapters for the book (new schema)
     final chapters = await repository.getChaptersByBook(bookId);
@@ -89,10 +97,11 @@ class ExportTranslationUsecase {
     // Add cover if exists
     final coverHref = XhtmlBuilder.findSourceCoverHref(sourceBook);
     if (coverHref != null) {
+      final coverImageHref = XhtmlBuilder.extractCoverImageHref(sourceBook, coverHref);
       final coverXhtml = XhtmlBuilder.buildCoverXhtml(
         bookTitle,
         cssHref,
-        null,
+        coverImageHref,
       );
       content.AllFiles!['cover.xhtml'] = EpubTextContentFile()
         ..FileName = 'cover.xhtml'
@@ -104,6 +113,21 @@ class ExportTranslationUsecase {
         ..MediaType = 'application/xhtml+xml'
         ..Properties = 'cover');
       pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'cover');
+
+      // Add cover image to manifest if it exists
+      if (coverImageHref != null) {
+        final sourceImages = sourceBook.Content?.Images ?? {};
+        final coverImage = sourceImages[coverImageHref];
+        if (coverImage != null) {
+          content.Images![coverImageHref] = coverImage;
+          content.AllFiles![coverImageHref] = coverImage;
+          String mediaType = XhtmlBuilder.guessMediaType(coverImageHref);
+          pkg.Manifest!.Items!.add(EpubManifestItem()
+            ..Id = 'cover_img'
+            ..Href = coverImageHref
+            ..MediaType = mediaType);
+        }
+      }
     }
 
     // Get all translated chapters using batch reconstructor
@@ -314,10 +338,11 @@ class ExportTranslationUsecase {
     // Add cover if exists
     final coverHref = XhtmlBuilder.findSourceCoverHref(sourceBook);
     if (coverHref != null) {
+      final coverImageHref = XhtmlBuilder.extractCoverImageHref(sourceBook, coverHref);
       final coverXhtml = XhtmlBuilder.buildCoverXhtml(
         metadata.title,
         cssHref,
-        null,
+        coverImageHref,
       );
       content.AllFiles!['cover.xhtml'] = EpubTextContentFile()
         ..FileName = 'cover.xhtml'
@@ -329,6 +354,21 @@ class ExportTranslationUsecase {
         ..MediaType = 'application/xhtml+xml'
         ..Properties = 'cover');
       pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'cover');
+
+      // Add cover image to manifest if it exists
+      if (coverImageHref != null) {
+        final sourceImages = sourceBook.Content?.Images ?? {};
+        final coverImage = sourceImages[coverImageHref];
+        if (coverImage != null) {
+          content.Images![coverImageHref] = coverImage;
+          content.AllFiles![coverImageHref] = coverImage;
+          String mediaType = XhtmlBuilder.guessMediaType(coverImageHref);
+          pkg.Manifest!.Items!.add(EpubManifestItem()
+            ..Id = 'cover_img'
+            ..Href = coverImageHref
+            ..MediaType = mediaType);
+        }
+      }
     }
 
     // Build navigation items

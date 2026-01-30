@@ -3,6 +3,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import '../providers/translation_state_provider.dart';
 import '../providers/translation_state.dart';
+import '../providers/chapter_status_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 
@@ -22,6 +23,25 @@ class ActionButtonsWidget extends HookConsumerWidget {
     final availableModels = ref.watch(availableModelsProvider);
     final epubPath = ref.watch(epubPathProvider);
     final epubPathValid = ref.watch(epubPathValidProvider);
+
+    // Compute book ID from epub path for checking translated chapters
+    String? bookId;
+    if (epubPath != null) {
+      final normalizedPath = epubPath.toLowerCase();
+      var hash = 5381;
+      for (var i = 0; i < normalizedPath.length; i++) {
+        hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i);
+      }
+      bookId = hash.abs().toString();
+    }
+
+    // Check if any translated chapters exist
+    final hasTranslatedChapters = bookId != null
+        ? ref.watch(hasTranslatedChaptersProvider(bookId)).maybeWhen(
+            data: (hasChapters) => hasChapters,
+            orElse: () => false,
+          )
+        : false;
 
     final requiresApiKey = aiProvider != AIProviderType.kobolcpp &&
         aiProvider != AIProviderType.fakeai;
@@ -52,78 +72,112 @@ class ActionButtonsWidget extends HookConsumerWidget {
                 ),
                 onPressed: canStart ? () => _startTranslation(ref) : null,
               ),
-              translating: (_, __, ___, ____, _____) => Row(
+              translating: (_, __, ___, ____, _____) => Column(
                 children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.pause),
-                      label: const Text('Pause'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          icon: const Icon(Icons.pause),
+                          label: const Text('Pause'),
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.all(16),
+                            backgroundColor: Colors.orange,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () {
+                            ref
+                                .read(translationStateProvider.notifier)
+                                .pauseTranslation();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          icon: const Icon(Icons.stop),
+                          label: const Text('Cancel'),
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.all(16),
+                            backgroundColor: Colors.red,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () {
+                            ref
+                                .read(translationStateProvider.notifier)
+                                .cancelTranslation();
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (hasTranslatedChapters) ...[
+                    const SizedBox(height: 8),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.file_download),
+                      label: const Text('Export Partial Translation'),
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.all(16),
-                        backgroundColor: Colors.orange,
+                        backgroundColor: Colors.blue,
                         foregroundColor: Colors.white,
                       ),
-                      onPressed: () {
-                        ref
-                            .read(translationStateProvider.notifier)
-                            .pauseTranslation();
-                      },
+                      onPressed: () => _exportEpub(context, ref),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.stop),
-                      label: const Text('Cancel'),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.all(16),
-                        backgroundColor: Colors.red,
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () {
-                        ref
-                            .read(translationStateProvider.notifier)
-                            .cancelTranslation();
-                      },
-                    ),
-                  ),
+                  ],
                 ],
               ),
-              paused: (_, __, ___, ____) => Row(
+              paused: (_, __, ___, ____) => Column(
                 children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.play_arrow),
-                      label: const Text('Resume'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          icon: const Icon(Icons.play_arrow),
+                          label: const Text('Resume'),
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.all(16),
+                            backgroundColor: Colors.green,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () {
+                            ref
+                                .read(translationStateProvider.notifier)
+                                .resumeTranslation();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          icon: const Icon(Icons.stop),
+                          label: const Text('Cancel'),
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.all(16),
+                            backgroundColor: Colors.red,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () {
+                            ref
+                                .read(translationStateProvider.notifier)
+                                .cancelTranslation();
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (hasTranslatedChapters) ...[
+                    const SizedBox(height: 8),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.file_download),
+                      label: const Text('Export Partial Translation'),
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.all(16),
-                        backgroundColor: Colors.green,
+                        backgroundColor: Colors.blue,
                         foregroundColor: Colors.white,
                       ),
-                      onPressed: () {
-                        ref
-                            .read(translationStateProvider.notifier)
-                            .resumeTranslation();
-                      },
+                      onPressed: () => _exportEpub(context, ref),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.stop),
-                      label: const Text('Cancel'),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.all(16),
-                        backgroundColor: Colors.red,
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () {
-                        ref
-                            .read(translationStateProvider.notifier)
-                            .cancelTranslation();
-                      },
-                    ),
-                  ),
+                  ],
                 ],
               ),
               completed: (_, __) => Column(
@@ -153,15 +207,32 @@ class ActionButtonsWidget extends HookConsumerWidget {
                   ),
                 ],
               ),
-              orElse: () => ElevatedButton.icon(
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('Start Translation'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.all(16),
-                  backgroundColor: Colors.green,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: canStart ? () => _startTranslation(ref) : null,
+              orElse: () => Column(
+                children: [
+                  ElevatedButton.icon(
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('Start Translation'),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.all(16),
+                      backgroundColor: Colors.green,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: canStart ? () => _startTranslation(ref) : null,
+                  ),
+                  if (hasTranslatedChapters) ...[
+                    const SizedBox(height: 8),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.file_download),
+                      label: const Text('Export Partial Translation'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.all(16),
+                        backgroundColor: Colors.blue,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () => _exportEpub(context, ref),
+                    ),
+                  ],
+                ],
               ),
             ),
             if (!canStart &&

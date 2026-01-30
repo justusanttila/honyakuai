@@ -1,4 +1,5 @@
 import 'package:epubx/epubx.dart';
+import 'package:path/path.dart' as p;
 
 /// Builds XHTML content for EPUB files
 class XhtmlBuilder {
@@ -198,6 +199,30 @@ class XhtmlBuilder {
         if (nameLower.contains('cover')) return href;
         if (contentLower.contains('epub:type="cover"')) return href;
         if (contentLower.contains('class="p-cover"')) return href;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Extract cover image href from cover HTML content
+  static String? extractCoverImageHref(EpubBook sourceBook, String coverHref) {
+    try {
+      final htmlFiles = sourceBook.Content?.Html ?? {};
+      final coverFile = htmlFiles[coverHref];
+      if (coverFile == null) return null;
+
+      final content = coverFile.Content ?? '';
+      // Look for img src in the cover content
+      final imgRegex = RegExp(r'<img[^>]+src="([^"]+)"', caseSensitive: false);
+      final match = imgRegex.firstMatch(content);
+      if (match != null) {
+        final imgSrc = match.group(1);
+        if (imgSrc != null && imgSrc.isNotEmpty) {
+          // Resolve relative path if needed
+          final coverDir = p.dirname(coverHref);
+          final resolvedHref = p.normalize(p.join(coverDir, imgSrc));
+          return resolvedHref;
+        }
       }
     } catch (_) {}
     return null;

@@ -334,6 +334,29 @@ class TranslationRepository {
     return await db.booksDao.getAllBooks();
   }
 
+  /// Update translated metadata for a book
+  Future<void> updateTranslatedMetadata(
+    String bookId,
+    String translatedTitle,
+    String translatedAuthor,
+  ) async {
+    await db.booksDao.updateTranslatedMetadata(
+      bookId,
+      translatedTitle,
+      translatedAuthor,
+    );
+  }
+
+  /// Get translated metadata for a book
+  Future<Map<String, String>?> getTranslatedMetadata(String bookId) async {
+    return await db.booksDao.getTranslatedMetadata(bookId);
+  }
+
+  /// Mark batch as translated (wrapper for convenience)
+  Future<void> markBatchAsTranslated(int batchId, String translatedText) async {
+    await db.batchesDao.markBatchAsTranslated(batchId, translatedText);
+  }
+
   /// Delete book (cascade delete chapters, batches, junctions)
   Future<void> deleteBook(String bookId) async {
     try {

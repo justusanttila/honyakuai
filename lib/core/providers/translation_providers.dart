@@ -9,7 +9,8 @@ import 'package:honyakuai/features/translation/domain/services/translation_orche
 import 'package:honyakuai/features/translation/domain/services/translation_progress_tracker.dart';
 import 'package:honyakuai/features/epub/domain/services/epub_pipeline_refactored.dart';
 
-/// Provider for TranslationRepository
+// Re-export translation state provider
+export 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 final translationRepositoryProvider = Provider<TranslationRepository>((ref) {
   final db = ref.watch(databaseProvider);
   return TranslationRepository(db: db);

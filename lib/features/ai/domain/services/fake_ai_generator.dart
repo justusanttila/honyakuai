@@ -9,7 +9,7 @@ class FakeAIGenerator {
     await simulateDelay();
 
     if (prompt.contains('metadata')) {
-      return _generateFakeMetadataJson();
+      return _generateFakeMetadataJson(prompt);
     } else if (prompt.contains('chapter title')) {
       return _generateFakeChapterTitle();
     } else {
@@ -80,13 +80,22 @@ class FakeAIGenerator {
   }
 
   /// Generates fake metadata JSON
-  static String _generateFakeMetadataJson() {
-    final title = _generateMixedText(100); // Approximate character count
-    final author = _generateMixedText(75);
+  static String _generateFakeMetadataJson(String prompt) {
+    // Extract all chapter entries, including empty ones
+    final chapterMatches = RegExp(r'Chapter: (.*)').allMatches(prompt);
+    
+    // Generate chapters: keep empty ones empty, fake translate non-empty ones
+    final chapters = <String>[];
+    for (int i = 0; i < chapterMatches.length; i++) {
+      final match = chapterMatches.elementAt(i);
+      final chapterText = match.group(1)?.trim() ?? '';
+      chapters.add(chapterText.isEmpty ? '' : 'Chapter ${i + 1}');
+    }
 
     return jsonEncode({
-      'title': title,
-      'author': author,
+      'title': 'Fake Title',
+      'author': 'Fake Author',
+      'chapters': chapters,
     });
   }
 

@@ -55,11 +55,13 @@ void main() {
 
       final pipeline = EpubPipelineRefactored(book: epubBook);
       final allChapters = await pipeline.extractChapters();
+      final frontMatter = await pipeline.extractFrontMatter();
+      final allPages = [...frontMatter, ...allChapters];
 
       // Save chapters to database
       final chapterIdMap = await orchestrator.saveChaptersToDatabase(
         bookId: 'db-test-book',
-        chapters: allChapters,
+        chapters: allPages,
         bookMetadata: metadata,
       );
 
@@ -74,7 +76,10 @@ void main() {
         chapterIdMap: chapterIdMap,
       );
 
-      final firstBatch = batches.first;
+      final firstBatch = batches.firstWhere(
+        (batch) => batch.batchType == 'content',
+        orElse: () => batches.first,
+      );
 
       // Run translation which should save to batches table
       final result = await orchestrator.translateBatch(

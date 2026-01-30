@@ -24,3 +24,15 @@ final translatedBatchesProvider =
     return batches.map((b) => b.batchIndex).toSet();
   });
 });
+
+/// Provider to check if any translated content chapters exist for a book (reactive)
+/// Filters out metadata batches and only counts content batches
+final hasTranslatedChaptersProvider =
+    StreamProvider.family<bool, String>((ref, bookId) {
+  final repository = ref.watch(translationRepositoryProvider);
+
+  // Watch translated batches and filter for content batches only
+  return repository.watchTranslatedBatches(bookId).map((batches) {
+    return batches.any((batch) => batch.batchType == 'content' && batch.isTranslated);
+  });
+});

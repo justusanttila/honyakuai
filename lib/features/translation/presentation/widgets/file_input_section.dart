@@ -6,7 +6,6 @@ import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../services/app_logger.dart';
-import '../providers/translation_state_provider.dart';
 import '../providers/chapter_status_provider.dart';
 
 /// Generates a deterministic hash from a string path

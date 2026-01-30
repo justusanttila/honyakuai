@@ -451,30 +451,44 @@ class AppDatabase extends _$AppDatabase {
 
   /// Delete the on-disk sqlite database file used by the app.
   ///
-  /// Use this after closing any open `AppDatabase` instances to fully reset
-  /// the persistent store. This does not recreate a new database instance;
-  /// callers should recreate the provider or instantiate a new `AppDatabase`.
+  /// Note: This may fail if the database file is currently locked by the running app.
+  /// In that case, the user should restart the app to complete the reset.
   static Future<void> deleteDatabaseFile() async {
     try {
+      AppLogger().i('Attempting to delete database file...');
+      
       final dbFolder = await getApplicationDocumentsDirectory();
       final file = File(p.join(dbFolder.path, 'app_database.sqlite'));
+      
       if (await file.exists()) {
+        AppLogger().i('Deleting database file: ${file.path}');
         await file.delete();
+        AppLogger().i('Database file deleted successfully');
+        
+        // Reset the singleton instance so next access creates fresh database
+        _instance = null;
+      } else {
+        AppLogger().i('Database file does not exist');
       }
+      
       // Also delete any -wal and -shm files that might exist
       final walFile = File(p.join(dbFolder.path, 'app_database.sqlite-wal'));
       final shmFile = File(p.join(dbFolder.path, 'app_database.sqlite-shm'));
       if (await walFile.exists()) {
         await walFile.delete();
+        AppLogger().i('WAL file deleted');
       }
       if (await shmFile.exists()) {
         await shmFile.delete();
+        AppLogger().i('SHM file deleted');
       }
+      
+      AppLogger().i('Database file deletion completed');
     } catch (e) {
       // Silently ignore errors in test environments where path_provider might not be available
       if (!e.toString().contains('MissingPluginException') &&
           !e.toString().contains('Binding has not yet been initialized')) {
-        AppLogger().w('Failed to delete database file: $e');
+        AppLogger().e('Failed to delete database file: $e');
         rethrow;
       }
     }

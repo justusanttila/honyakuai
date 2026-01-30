@@ -59,10 +59,13 @@ void main() {
         aiService: aiService,
         originalTitle: '原題',
         originalAuthor: '原作者',
+        chapterTitles: ['第一章', '第二章'],
       );
 
       expect(translated['title']?.isNotEmpty, isTrue);
       expect(translated['author']?.isNotEmpty, isTrue);
+      expect(translated['chapters'], isA<List<String>>());
+      expect((translated['chapters'] as List).length, greaterThanOrEqualTo(2));
     });
   });
 }

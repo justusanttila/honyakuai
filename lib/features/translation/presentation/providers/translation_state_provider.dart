@@ -203,7 +203,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         );
 
         allBatches = await pipeline.batchBuilder
-            .buildTranslationBatches(allPages: allChapters);
+            .buildTranslationBatches(
+              allPages: allChapters,
+              bookTitle: bookTitle,
+              bookAuthor: author,
+            );
 
         // Save batches to database with chapter mappings
         await orchestrator.saveBatchesToDatabase(
@@ -270,7 +274,15 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       final selectedBatches = <TranslationBatch>[];
       final chapterIndicesSet = selectedChapterIndices.toSet();
 
+      // First, add the metadata batch if it exists (always translate metadata first)
+      final metadataBatch = allBatches.where((batch) => batch.batchType == 'metadata').firstOrNull;
+      if (metadataBatch != null) {
+        selectedBatches.add(metadataBatch);
+      }
+
+      // Then add filtered content batches
       for (final batch in allBatches) {
+        if (batch.batchType == 'metadata') continue; // Skip metadata, already added
         final filteredBatch = batch.filterByChapterIndices(chapterIndicesSet);
         if (filteredBatch.chapters.isNotEmpty) {
           selectedBatches.add(filteredBatch);

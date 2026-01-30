@@ -2280,6 +2280,18 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
   late final GeneratedColumn<String> yamlPath = GeneratedColumn<String>(
       'yaml_path', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _translatedTitleMeta =
+      const VerificationMeta('translatedTitle');
+  @override
+  late final GeneratedColumn<String> translatedTitle = GeneratedColumn<String>(
+      'translated_title', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _translatedAuthorMeta =
+      const VerificationMeta('translatedAuthor');
+  @override
+  late final GeneratedColumn<String> translatedAuthor = GeneratedColumn<String>(
+      'translated_author', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -2300,6 +2312,8 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         language,
         epubPath,
         yamlPath,
+        translatedTitle,
+        translatedAuthor,
         createdAt,
         lastAccessedAt
       ];
@@ -2342,6 +2356,18 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
       context.handle(_yamlPathMeta,
           yamlPath.isAcceptableOrUnknown(data['yaml_path']!, _yamlPathMeta));
     }
+    if (data.containsKey('translated_title')) {
+      context.handle(
+          _translatedTitleMeta,
+          translatedTitle.isAcceptableOrUnknown(
+              data['translated_title']!, _translatedTitleMeta));
+    }
+    if (data.containsKey('translated_author')) {
+      context.handle(
+          _translatedAuthorMeta,
+          translatedAuthor.isAcceptableOrUnknown(
+              data['translated_author']!, _translatedAuthorMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -2377,6 +2403,10 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
           .read(DriftSqlType.string, data['${effectivePrefix}epub_path']),
       yamlPath: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}yaml_path']),
+      translatedTitle: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}translated_title']),
+      translatedAuthor: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}translated_author']),
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
       lastAccessedAt: attachedDatabase.typeMapping.read(
@@ -2409,6 +2439,12 @@ class Book extends DataClass implements Insertable<Book> {
   /// Path to glossary YAML (nullable)
   final String? yamlPath;
 
+  /// Translated book title (nullable)
+  final String? translatedTitle;
+
+  /// Translated book author (nullable)
+  final String? translatedAuthor;
+
   /// Creation timestamp
   final DateTime createdAt;
 
@@ -2421,6 +2457,8 @@ class Book extends DataClass implements Insertable<Book> {
       required this.language,
       this.epubPath,
       this.yamlPath,
+      this.translatedTitle,
+      this.translatedAuthor,
       required this.createdAt,
       required this.lastAccessedAt});
   @override
@@ -2437,6 +2475,12 @@ class Book extends DataClass implements Insertable<Book> {
     }
     if (!nullToAbsent || yamlPath != null) {
       map['yaml_path'] = Variable<String>(yamlPath);
+    }
+    if (!nullToAbsent || translatedTitle != null) {
+      map['translated_title'] = Variable<String>(translatedTitle);
+    }
+    if (!nullToAbsent || translatedAuthor != null) {
+      map['translated_author'] = Variable<String>(translatedAuthor);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt);
@@ -2456,6 +2500,12 @@ class Book extends DataClass implements Insertable<Book> {
       yamlPath: yamlPath == null && nullToAbsent
           ? const Value.absent()
           : Value(yamlPath),
+      translatedTitle: translatedTitle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(translatedTitle),
+      translatedAuthor: translatedAuthor == null && nullToAbsent
+          ? const Value.absent()
+          : Value(translatedAuthor),
       createdAt: Value(createdAt),
       lastAccessedAt: Value(lastAccessedAt),
     );
@@ -2471,6 +2521,8 @@ class Book extends DataClass implements Insertable<Book> {
       language: serializer.fromJson<String>(json['language']),
       epubPath: serializer.fromJson<String?>(json['epubPath']),
       yamlPath: serializer.fromJson<String?>(json['yamlPath']),
+      translatedTitle: serializer.fromJson<String?>(json['translatedTitle']),
+      translatedAuthor: serializer.fromJson<String?>(json['translatedAuthor']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       lastAccessedAt: serializer.fromJson<DateTime>(json['lastAccessedAt']),
     );
@@ -2485,6 +2537,8 @@ class Book extends DataClass implements Insertable<Book> {
       'language': serializer.toJson<String>(language),
       'epubPath': serializer.toJson<String?>(epubPath),
       'yamlPath': serializer.toJson<String?>(yamlPath),
+      'translatedTitle': serializer.toJson<String?>(translatedTitle),
+      'translatedAuthor': serializer.toJson<String?>(translatedAuthor),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'lastAccessedAt': serializer.toJson<DateTime>(lastAccessedAt),
     };
@@ -2497,6 +2551,8 @@ class Book extends DataClass implements Insertable<Book> {
           String? language,
           Value<String?> epubPath = const Value.absent(),
           Value<String?> yamlPath = const Value.absent(),
+          Value<String?> translatedTitle = const Value.absent(),
+          Value<String?> translatedAuthor = const Value.absent(),
           DateTime? createdAt,
           DateTime? lastAccessedAt}) =>
       Book(
@@ -2506,6 +2562,12 @@ class Book extends DataClass implements Insertable<Book> {
         language: language ?? this.language,
         epubPath: epubPath.present ? epubPath.value : this.epubPath,
         yamlPath: yamlPath.present ? yamlPath.value : this.yamlPath,
+        translatedTitle: translatedTitle.present
+            ? translatedTitle.value
+            : this.translatedTitle,
+        translatedAuthor: translatedAuthor.present
+            ? translatedAuthor.value
+            : this.translatedAuthor,
         createdAt: createdAt ?? this.createdAt,
         lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
       );
@@ -2517,6 +2579,12 @@ class Book extends DataClass implements Insertable<Book> {
       language: data.language.present ? data.language.value : this.language,
       epubPath: data.epubPath.present ? data.epubPath.value : this.epubPath,
       yamlPath: data.yamlPath.present ? data.yamlPath.value : this.yamlPath,
+      translatedTitle: data.translatedTitle.present
+          ? data.translatedTitle.value
+          : this.translatedTitle,
+      translatedAuthor: data.translatedAuthor.present
+          ? data.translatedAuthor.value
+          : this.translatedAuthor,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       lastAccessedAt: data.lastAccessedAt.present
           ? data.lastAccessedAt.value
@@ -2533,6 +2601,8 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('language: $language, ')
           ..write('epubPath: $epubPath, ')
           ..write('yamlPath: $yamlPath, ')
+          ..write('translatedTitle: $translatedTitle, ')
+          ..write('translatedAuthor: $translatedAuthor, ')
           ..write('createdAt: $createdAt, ')
           ..write('lastAccessedAt: $lastAccessedAt')
           ..write(')'))
@@ -2541,7 +2611,7 @@ class Book extends DataClass implements Insertable<Book> {
 
   @override
   int get hashCode => Object.hash(id, title, author, language, epubPath,
-      yamlPath, createdAt, lastAccessedAt);
+      yamlPath, translatedTitle, translatedAuthor, createdAt, lastAccessedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2552,6 +2622,8 @@ class Book extends DataClass implements Insertable<Book> {
           other.language == this.language &&
           other.epubPath == this.epubPath &&
           other.yamlPath == this.yamlPath &&
+          other.translatedTitle == this.translatedTitle &&
+          other.translatedAuthor == this.translatedAuthor &&
           other.createdAt == this.createdAt &&
           other.lastAccessedAt == this.lastAccessedAt);
 }
@@ -2563,6 +2635,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<String> language;
   final Value<String?> epubPath;
   final Value<String?> yamlPath;
+  final Value<String?> translatedTitle;
+  final Value<String?> translatedAuthor;
   final Value<DateTime> createdAt;
   final Value<DateTime> lastAccessedAt;
   final Value<int> rowid;
@@ -2573,6 +2647,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.language = const Value.absent(),
     this.epubPath = const Value.absent(),
     this.yamlPath = const Value.absent(),
+    this.translatedTitle = const Value.absent(),
+    this.translatedAuthor = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.lastAccessedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -2584,6 +2660,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     required String language,
     this.epubPath = const Value.absent(),
     this.yamlPath = const Value.absent(),
+    this.translatedTitle = const Value.absent(),
+    this.translatedAuthor = const Value.absent(),
     required DateTime createdAt,
     required DateTime lastAccessedAt,
     this.rowid = const Value.absent(),
@@ -2599,6 +2677,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<String>? language,
     Expression<String>? epubPath,
     Expression<String>? yamlPath,
+    Expression<String>? translatedTitle,
+    Expression<String>? translatedAuthor,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? lastAccessedAt,
     Expression<int>? rowid,
@@ -2610,6 +2690,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (language != null) 'language': language,
       if (epubPath != null) 'epub_path': epubPath,
       if (yamlPath != null) 'yaml_path': yamlPath,
+      if (translatedTitle != null) 'translated_title': translatedTitle,
+      if (translatedAuthor != null) 'translated_author': translatedAuthor,
       if (createdAt != null) 'created_at': createdAt,
       if (lastAccessedAt != null) 'last_accessed_at': lastAccessedAt,
       if (rowid != null) 'rowid': rowid,
@@ -2623,6 +2705,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
       Value<String>? language,
       Value<String?>? epubPath,
       Value<String?>? yamlPath,
+      Value<String?>? translatedTitle,
+      Value<String?>? translatedAuthor,
       Value<DateTime>? createdAt,
       Value<DateTime>? lastAccessedAt,
       Value<int>? rowid}) {
@@ -2633,6 +2717,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
       language: language ?? this.language,
       epubPath: epubPath ?? this.epubPath,
       yamlPath: yamlPath ?? this.yamlPath,
+      translatedTitle: translatedTitle ?? this.translatedTitle,
+      translatedAuthor: translatedAuthor ?? this.translatedAuthor,
       createdAt: createdAt ?? this.createdAt,
       lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
       rowid: rowid ?? this.rowid,
@@ -2660,6 +2746,12 @@ class BooksCompanion extends UpdateCompanion<Book> {
     if (yamlPath.present) {
       map['yaml_path'] = Variable<String>(yamlPath.value);
     }
+    if (translatedTitle.present) {
+      map['translated_title'] = Variable<String>(translatedTitle.value);
+    }
+    if (translatedAuthor.present) {
+      map['translated_author'] = Variable<String>(translatedAuthor.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -2681,6 +2773,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('language: $language, ')
           ..write('epubPath: $epubPath, ')
           ..write('yamlPath: $yamlPath, ')
+          ..write('translatedTitle: $translatedTitle, ')
+          ..write('translatedAuthor: $translatedAuthor, ')
           ..write('createdAt: $createdAt, ')
           ..write('lastAccessedAt: $lastAccessedAt, ')
           ..write('rowid: $rowid')
@@ -5226,6 +5320,8 @@ typedef $$BooksTableCreateCompanionBuilder = BooksCompanion Function({
   required String language,
   Value<String?> epubPath,
   Value<String?> yamlPath,
+  Value<String?> translatedTitle,
+  Value<String?> translatedAuthor,
   required DateTime createdAt,
   required DateTime lastAccessedAt,
   Value<int> rowid,
@@ -5237,6 +5333,8 @@ typedef $$BooksTableUpdateCompanionBuilder = BooksCompanion Function({
   Value<String> language,
   Value<String?> epubPath,
   Value<String?> yamlPath,
+  Value<String?> translatedTitle,
+  Value<String?> translatedAuthor,
   Value<DateTime> createdAt,
   Value<DateTime> lastAccessedAt,
   Value<int> rowid,
@@ -5300,6 +5398,14 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
 
   ColumnFilters<String> get yamlPath => $composableBuilder(
       column: $table.yamlPath, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get translatedTitle => $composableBuilder(
+      column: $table.translatedTitle,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get translatedAuthor => $composableBuilder(
+      column: $table.translatedAuthor,
+      builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnFilters(column));
@@ -5378,6 +5484,14 @@ class $$BooksTableOrderingComposer
   ColumnOrderings<String> get yamlPath => $composableBuilder(
       column: $table.yamlPath, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get translatedTitle => $composableBuilder(
+      column: $table.translatedTitle,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get translatedAuthor => $composableBuilder(
+      column: $table.translatedAuthor,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
@@ -5412,6 +5526,12 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<String> get yamlPath =>
       $composableBuilder(column: $table.yamlPath, builder: (column) => column);
+
+  GeneratedColumn<String> get translatedTitle => $composableBuilder(
+      column: $table.translatedTitle, builder: (column) => column);
+
+  GeneratedColumn<String> get translatedAuthor => $composableBuilder(
+      column: $table.translatedAuthor, builder: (column) => column);
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -5491,6 +5611,8 @@ class $$BooksTableTableManager extends RootTableManager<
             Value<String> language = const Value.absent(),
             Value<String?> epubPath = const Value.absent(),
             Value<String?> yamlPath = const Value.absent(),
+            Value<String?> translatedTitle = const Value.absent(),
+            Value<String?> translatedAuthor = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> lastAccessedAt = const Value.absent(),
             Value<int> rowid = const Value.absent(),
@@ -5502,6 +5624,8 @@ class $$BooksTableTableManager extends RootTableManager<
             language: language,
             epubPath: epubPath,
             yamlPath: yamlPath,
+            translatedTitle: translatedTitle,
+            translatedAuthor: translatedAuthor,
             createdAt: createdAt,
             lastAccessedAt: lastAccessedAt,
             rowid: rowid,
@@ -5513,6 +5637,8 @@ class $$BooksTableTableManager extends RootTableManager<
             required String language,
             Value<String?> epubPath = const Value.absent(),
             Value<String?> yamlPath = const Value.absent(),
+            Value<String?> translatedTitle = const Value.absent(),
+            Value<String?> translatedAuthor = const Value.absent(),
             required DateTime createdAt,
             required DateTime lastAccessedAt,
             Value<int> rowid = const Value.absent(),
@@ -5524,6 +5650,8 @@ class $$BooksTableTableManager extends RootTableManager<
             language: language,
             epubPath: epubPath,
             yamlPath: yamlPath,
+            translatedTitle: translatedTitle,
+            translatedAuthor: translatedAuthor,
             createdAt: createdAt,
             lastAccessedAt: lastAccessedAt,
             rowid: rowid,

@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/database_provider.dart';
+import '../../../../core/database/app_database.dart';
 import '../widgets/file_input_section.dart';
 import '../widgets/chapter_selection_widget.dart';
 import '../widgets/cost_estimate_widget.dart';
@@ -11,7 +12,7 @@ import '../widgets/progress_indicator_widget.dart';
 import '../widgets/action_buttons_widget.dart';
 import '../providers/translation_state_provider.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
-import '../../data/models/translation_batch.dart';
+import '../../data/models/translation_batch.dart' as models;
 
 /// Generates a deterministic hash from a string path
 String _generateBookId(String path) {
@@ -30,7 +31,7 @@ class TranslationScreen extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedChapters = useState<Set<int>>({});
-    final batches = useState<List<TranslationBatch>>([]);
+    final batches = useState<List<models.TranslationBatch>>([]);
 
     // Watch epubPath and reset selection when book changes
     final epubPath = ref.watch(epubPathProvider);
@@ -327,11 +328,10 @@ class TranslationScreen extends HookConsumerWidget {
                 if (confirm != true) return;
 
                 try {
-                  // Clear all data from database instead of deleting file
-                  final db = ref.read(databaseProvider);
-                  await db.clearAllData();
+                  // Delete the database file entirely to ensure clean reset
+                  await AppDatabase.deleteDatabaseFile();
 
-                  // Invalidate provider to ensure fresh state
+                  // Invalidate provider to ensure fresh database instance
                   ref.invalidate(databaseProvider);
 
                   if (context.mounted) {
@@ -340,9 +340,19 @@ class TranslationScreen extends HookConsumerWidget {
                         content: Text('Database reset completed')));
                   }
                 } catch (e) {
+                  final errorMessage = e.toString();
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text('Failed to reset database: $e')));
+                    Navigator.of(context).pop(); // close settings dialog
+                    
+                    if (errorMessage.contains('being used by another process') || 
+                        errorMessage.contains('errno = 32')) {
+                      // File is locked - show message to restart app
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                          content: Text('Database file is in use. Please restart the app to complete the reset.')));
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text('Failed to reset database: $e')));
+                    }
                   }
                 }
               },
@@ -360,11 +370,11 @@ class TranslationScreen extends HookConsumerWidget {
   }
 
   /// Group selected chapter indices into batches containing only those chapters
-  List<TranslationBatch> _groupChaptersByBatch(
-      Set<int> chapterIndices, List<TranslationBatch> allBatches) {
+  List<models.TranslationBatch> _groupChaptersByBatch(
+      Set<int> chapterIndices, List<models.TranslationBatch> allBatches) {
     if (chapterIndices.isEmpty) return [];
 
-    final result = <TranslationBatch>[];
+    final result = <models.TranslationBatch>[];
 
     for (final batch in allBatches) {
       final selectedChaptersInBatch = batch.chapters.where((ch) {
@@ -374,7 +384,7 @@ class TranslationScreen extends HookConsumerWidget {
 
       if (selectedChaptersInBatch.isNotEmpty) {
         // Create a new batch with only selected chapters
-        result.add(TranslationBatch(
+        result.add(models.TranslationBatch(
           id: batch.id,
           label: batch.label,
           pageIds: selectedChaptersInBatch.map((ch) => ch.id).toList(),

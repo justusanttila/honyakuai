@@ -21,6 +21,12 @@ class Books extends Table {
   /// Path to glossary YAML (nullable)
   TextColumn get yamlPath => text().nullable()();
 
+  /// Translated book title (nullable)
+  TextColumn get translatedTitle => text().nullable()();
+
+  /// Translated book author (nullable)
+  TextColumn get translatedAuthor => text().nullable()();
+
   /// Creation timestamp
   DateTimeColumn get createdAt => dateTime()();
 

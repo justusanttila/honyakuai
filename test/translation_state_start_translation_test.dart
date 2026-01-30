@@ -9,7 +9,6 @@ import 'package:honyakuai/core/providers/translation_providers.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/epub/domain/services/epub_pipeline_refactored.dart';
-import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
@@ -97,12 +96,13 @@ void main() {
       expect(translatedBatches.length, greaterThan(0),
           reason: 'At least one batch should be marked as translated');
 
-      // Optionally verify junctions exist for translated batches
+      // Optionally verify junctions exist for translated content batches (skip metadata batch)
       for (final batch in translatedBatches) {
+        if (batch.batchType == 'metadata') continue; // Metadata batch doesn't have real chapter junctions
         final junctions = await repo.getJunctionsForBatch(batch.id);
         expect(junctions.length, greaterThan(0),
             reason:
-                'Translated batch ${batch.id} should have chapter junctions');
+                'Translated content batch ${batch.id} should have chapter junctions');
       }
     }, timeout: Timeout(Duration(minutes: 3)));
   });

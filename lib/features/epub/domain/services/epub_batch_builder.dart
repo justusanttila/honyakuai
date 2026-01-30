@@ -3,18 +3,80 @@ import '../../../translation/data/models/translation_batch.dart';
 
 /// Builds translation batches from translatable chapters
 class EpubBatchBuilder {
+  /// Build a metadata-only batch for book title, author, and all chapter titles translation
+  TranslationBatch buildMetadataBatch({
+    required String bookTitle,
+    required String bookAuthor,
+    required List<TranslatableChapter> allChapters,
+  }) {
+    // Build content with book metadata and all chapter titles
+    final lines = <String>[];
+    lines.add('Title: $bookTitle');
+    lines.add('Author: $bookAuthor');
+    lines.add(''); // Empty line separator
+    
+    // Add all chapter titles
+    for (final chapter in allChapters) {
+      if (chapter.pageType == 'chapter') {
+        lines.add('Chapter: ${chapter.title}');
+      }
+    }
+    
+    final metadataContent = lines.join('\n');
+
+    // Create a synthetic chapter for metadata
+    final metadataChapter = TranslatableChapter(
+      id: 'metadata_0',
+      title: 'Book Metadata',
+      htmlContent: metadataContent,
+      htmlPrefix: '',
+      htmlSuffix: '',
+      imageRefs: [],
+      pageType: 'metadata',
+      sourceHref: '',
+      originalFilename: '',
+    );
+
+    return TranslationBatch(
+      id: 0,
+      label: 'Book Metadata',
+      pageIds: ['metadata_0'],
+      chapters: [metadataChapter],
+      pageCount: 1,
+      approxContentLength: metadataChapter.htmlContent.length,
+      batchType: 'metadata',
+    );
+  }
+
   /// Build translation batches based on intelligent content splitting
   /// - Small chapters are combined
   /// - Large chapters are split on double newlines after character threshold
   /// - Metadata/titles are handled as separate batch at start
   Future<List<TranslationBatch>> buildTranslationBatches({
     required List<TranslatableChapter> allPages,
+    String? bookTitle,
+    String? bookAuthor,
     int maxBatchSizeBytes = 12000, // Conservative limit for content batches
     int minBatchSizeBytes = 2000, // Minimum size before combining
     int titleBatchSizeBytes = 3000, // Size limit for title batch
   }) async {
-    if (allPages.isEmpty) {
+    if (allPages.isEmpty && bookTitle == null) {
       return [];
+    }
+
+    final batches = <TranslationBatch>[];
+
+    // Create metadata batch first if metadata is provided
+    if (bookTitle != null && bookAuthor != null) {
+      batches.add(buildMetadataBatch(
+        bookTitle: bookTitle,
+        bookAuthor: bookAuthor,
+        allChapters: allPages,
+      ));
+    }
+
+    if (allPages.isEmpty) {
+      return batches;
     }
 
     // Separate metadata (titles) from content
@@ -22,21 +84,14 @@ class EpubBatchBuilder {
     final contentPages = <TranslatableChapter>[];
 
     for (final page in allPages) {
-      // Consider pages with very short content or title-like content as metadata
-      if (page.pageType == 'metadata' ||
-          page.htmlContent.length < 500 ||
-          page.title.toLowerCase().contains('title') ||
-          page.title.toLowerCase().contains('copyright') ||
-          page.title.toLowerCase().contains('dedication')) {
+      if (page.pageType == 'metadata') {
         metadataPages.add(page);
       } else {
         contentPages.add(page);
       }
     }
 
-    final batches = <TranslationBatch>[];
-
-    // Create metadata/title batch first
+    // Create metadata/title batch if any exist (after book metadata batch)
     if (metadataPages.isNotEmpty) {
       final metadataSubPages = <TranslatableChapter>[];
       for (final page in metadataPages) {
@@ -44,9 +99,9 @@ class EpubBatchBuilder {
             .addAll(_splitPageByDoubleNewlines(page, titleBatchSizeBytes));
       }
 
-      // Group metadata into batches
+      // Group metadata into batches, starting after the book metadata batch
       final metadataBatches = _createBatchesFromPages(
-          metadataSubPages, titleBatchSizeBytes, 'metadata', 0);
+          metadataSubPages, titleBatchSizeBytes, 'metadata', batches.length);
       batches.addAll(metadataBatches);
     }
 

@@ -10,7 +10,6 @@ import '../../../../services/app_logger.dart';
 import '../../../translation/data/models/translation_batch.dart';
 import '../../../translation/data/models/translatable_chapter.dart';
 import '../providers/chapter_status_provider.dart';
-import '../providers/translation_state_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 
 class BatchSelectionWidget extends HookConsumerWidget {
@@ -77,6 +76,15 @@ class BatchSelectionWidget extends HookConsumerWidget {
           final existingBatches = await orchestrator.translationRepository
               .getBatchesForBook(bookId);
 
+          // Get chapters with translated titles
+          final allChapters = await orchestrator.translationRepository.getChaptersByBook(bookId);
+          final chapterTranslatedTitles = <int, String>{};
+          for (final chapter in allChapters) {
+            if (chapter.translatedTitle.isNotEmpty) {
+              chapterTranslatedTitles[chapter.chapterIndex] = chapter.translatedTitle;
+            }
+          }
+
           if (existingBatches.isNotEmpty) {
             // Convert database batches to model batches with chapters populated
             final createdBatches = <TranslationBatch>[];
@@ -95,9 +103,12 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   AppLogger().w('Failed to parse imageRefs for chapter ${dbChapter.chapterIndex}: $e');
                 }
 
+                // Use translated title if available
+                final title = chapterTranslatedTitles[dbChapter.chapterIndex] ?? dbChapter.chapterTitle;
+
                 return TranslatableChapter(
                   id: 'chapter_${dbChapter.chapterIndex}',
-                  title: dbChapter.chapterTitle,
+                  title: title,
                   htmlContent: dbChapter.originalContent,
                   htmlPrefix: dbChapter.htmlPrefix,
                   htmlSuffix: dbChapter.htmlSuffix,
@@ -145,9 +156,12 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   AppLogger().w('Failed to parse imageRefs for chapter ${dbChapter.chapterIndex}: $e');
                 }
 
+                // Use translated title if available
+                final title = chapterTranslatedTitles[dbChapter.chapterIndex] ?? dbChapter.chapterTitle;
+
                 return TranslatableChapter(
                   id: 'chapter_${dbChapter.chapterIndex}',
-                  title: dbChapter.chapterTitle,
+                  title: title,
                   htmlContent: dbChapter.originalContent,
                   htmlPrefix: dbChapter.htmlPrefix,
                   htmlSuffix: dbChapter.htmlSuffix,
@@ -219,6 +233,8 @@ class BatchSelectionWidget extends HookConsumerWidget {
         final batchBuilder = pipeline.batchBuilder;
         final createdBatches = await batchBuilder.buildTranslationBatches(
           allPages: extractedChapters,
+          bookTitle: metadata['title'],
+          bookAuthor: metadata['author'],
           maxBatchSizeBytes: 12000,
           minBatchSizeBytes: 2000,
           titleBatchSizeBytes: 3000,

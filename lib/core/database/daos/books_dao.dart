@@ -33,4 +33,28 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
     await (update(books)..where((b) => b.id.equals(bookId)))
         .write(BooksCompanion(lastAccessedAt: Value(timestamp)));
   }
+
+  /// Update translated metadata
+  Future<void> updateTranslatedMetadata(
+    String bookId,
+    String translatedTitle,
+    String translatedAuthor,
+  ) async {
+    await (update(books)..where((b) => b.id.equals(bookId))).write(
+      BooksCompanion(
+        translatedTitle: Value(translatedTitle),
+        translatedAuthor: Value(translatedAuthor),
+      ),
+    );
+  }
+
+  /// Get translated metadata
+  Future<Map<String, String>?> getTranslatedMetadata(String bookId) async {
+    final book = await getBook(bookId);
+    if (book == null) return null;
+    return {
+      'title': book.translatedTitle ?? '',
+      'author': book.translatedAuthor ?? '',
+    };
+  }
 }
