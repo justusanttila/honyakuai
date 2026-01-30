@@ -256,20 +256,9 @@ class TranslationOrchestrator {
       final storedChapter = await translationRepository
           .getChapterByBookAndIndex(bookId, chapterIndex);
 
-      // Merge translated body with htmlPrefix/htmlSuffix and inject translated title
-      final mergedHtml = storedChapter != null
-          ? HtmlProcessor.mergeTranslatedHtml(
-              htmlPrefix: storedChapter.htmlPrefix,
-              htmlSuffix: storedChapter.htmlSuffix,
-              translatedBody: translationResult.translatedHtml,
-              bookTitle: metadata['title']!,
-              translatedChapterTitle: translatedTitle,
-              pageType: 'chapter',
-            )
-          : translationResult.translatedHtml;
-
-      // Add to combined translated text for the batch
-      translatedTextParts.add(mergedHtml);
+      // Store only the translated body content, without HTML structure
+      // HTML wrapping will be done during export to avoid double-nesting
+      translatedTextParts.add(translationResult.translatedHtml);
 
       // Update chapter's translated title
       if (storedChapter != null) {

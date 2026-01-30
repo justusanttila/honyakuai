@@ -7,6 +7,7 @@ import '../../../epub/domain/services/xhtml_builder.dart';
 import '../../../epub/domain/services/epub_zip_builder.dart';
 import '../../../epub/domain/services/epub_parser.dart';
 import '../services/batch_reconstructor.dart';
+import '../services/html_processor.dart';
 
 /// Use case for exporting translated books
 class ExportTranslationUsecase {
@@ -160,17 +161,34 @@ class ExportTranslationUsecase {
           '${chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.xhtml';
       final href = path.posix.join('xhtml', baseName);
 
-      // The translatedBody from reconstructor already contains the merged content
-      // Just need to wrap it with proper XHTML structure
+      // The translatedBody from reconstructor contains plain body content (new format)
+      // or may contain full HTML structure (old format for backward compatibility)
       final displayTitle = exportData.translatedTitle.isNotEmpty
           ? exportData.translatedTitle
           : exportData.title;
 
+      // Detect if translatedBody already has full HTML structure (old format)
+      final hasHtmlStructure = exportData.translatedBody.toLowerCase().contains('<html') 
+          && exportData.translatedBody.toLowerCase().contains('</html>');
+
+      // Merge translated body with original HTML structure if needed
+      final mergedHtml = hasHtmlStructure 
+          ? exportData.translatedBody  // Old format - already merged
+          : HtmlProcessor.mergeTranslatedHtml(  // New format - needs merging
+              htmlPrefix: exportData.htmlPrefix,
+              htmlSuffix: exportData.htmlSuffix,
+              translatedBody: exportData.translatedBody,
+              bookTitle: bookTitle,
+              translatedChapterTitle: displayTitle,
+              pageType: 'chapter',
+            );
+
+      // Then wrap/normalize with proper XHTML structure
       final chapterXhtml = XhtmlBuilder.wrapChapterXhtml(
         bookTitle,
         displayTitle,
         '../$cssHref',
-        exportData.translatedBody,
+        mergedHtml,
       );
 
       content.AllFiles![href] = EpubTextContentFile()
@@ -344,11 +362,27 @@ class ExportTranslationUsecase {
           ? chapter.translatedTitle
           : chapter.chapterTitle;
 
+      // Detect if translatedContent already has full HTML structure (old format)
+      final hasHtmlStructure = restoredHtml.toLowerCase().contains('<html') 
+          && restoredHtml.toLowerCase().contains('</html>');
+
+      // Merge translated body with original HTML structure if needed
+      final mergedHtml = hasHtmlStructure 
+          ? restoredHtml  // Old format - already merged
+          : HtmlProcessor.mergeTranslatedHtml(  // New format - needs merging
+              htmlPrefix: chapter.htmlPrefix,
+              htmlSuffix: chapter.htmlSuffix,
+              translatedBody: restoredHtml,
+              bookTitle: metadata.title,
+              translatedChapterTitle: displayTitle,
+              pageType: 'chapter',
+            );
+
       final chapterXhtml = XhtmlBuilder.wrapChapterXhtml(
         metadata.title,
         displayTitle,
         '../$cssHref',
-        restoredHtml,
+        mergedHtml,
       );
 
       content.AllFiles![href] = EpubTextContentFile()
