@@ -70,11 +70,12 @@ class TranslationOrchestrator {
 
       // Parse the actual chapter index from the chapter ID
       final (chapterIndex, _) = _parseChapterPart(chapter.id);
+      final effectiveChapterIndex = chapterIndex ?? 0;
 
       // Save chapter metadata and get the chapter ID
       final chapterId = await translationRepository.saveChapter(
         bookId: bookId,
-        chapterIndex: chapterIndex,
+        chapterIndex: effectiveChapterIndex,
         title: title,
         translatedTitle: '',
         htmlPrefix: htmlPrefix,
@@ -84,7 +85,7 @@ class TranslationOrchestrator {
         imageRefs: imageRefs,
       );
 
-      chapterIdMap[chapterIndex] = chapterId;
+      chapterIdMap[effectiveChapterIndex] = chapterId;
     }
 
     return chapterIdMap;
@@ -101,8 +102,6 @@ class TranslationOrchestrator {
     final existingBatches =
         await translationRepository.getBatchesForBook(bookId);
     if (existingBatches.isNotEmpty) {
-      AppLogger()
-          .i('Batches for book $bookId already exist, skipping batch save');
       return;
     }
 
@@ -130,6 +129,7 @@ class TranslationOrchestrator {
 
         // Parse chapter index and part number from chapter ID
         final (chapterIndex, partNumber) = _parseChapterPart(chapterInBatch.id);
+        if (chapterIndex == null) continue;
 
         // Get the chapter ID from our map
         final chapterId = chapterIdMap[chapterIndex];
@@ -243,44 +243,47 @@ class TranslationOrchestrator {
               untranslatedSpans: const [],
             );
 
-      // Translate chapter title
-      final translatedTitle = await TranslationEngine.translateChapterTitle(
-        aiService: aiService,
-        originalTitle: originalChapter.title,
-      );
-
       // Parse chapter index and part number
       final (chapterIndex, partNumber) = _parseChapterPart(originalChapter.id);
 
-      // Get stored chapter metadata to retrieve htmlPrefix/htmlSuffix
-      final storedChapter = await translationRepository
-          .getChapterByBookAndIndex(bookId, chapterIndex);
+      // Only proceed with title translation and summary saving for valid chapters
+      if (chapterIndex != null && originalChapter.pageType == 'chapter') {
+        // Fetch the source title from database
+        final storedChapter = await translationRepository
+            .getChapterByBookAndIndex(bookId, chapterIndex);
+
+        if (storedChapter != null && storedChapter.title.isNotEmpty) {
+          // Translate chapter title
+          final translatedTitle = await TranslationEngine.translateChapterTitle(
+            aiService: aiService,
+            originalTitle: storedChapter.title,
+          );
+
+          // Update chapter's translated title
+          await translationRepository.updateChapterTranslatedTitle(
+              storedChapter.id, translatedTitle);
+
+          // Compute word count from translated content (strip HTML)
+          final wordCount = _computeWordCount(translationResult.translatedHtml);
+
+          // Save chapter summary for future context
+          await translationRepository.saveChapterSummary(
+            bookId: bookId,
+            chapterIndex: chapterIndex,
+            chapterTitle: originalChapter.title,
+            summary: translationResult.summary,
+            wordCount: wordCount,
+            estimatedTokens: 0,
+          );
+        }
+      }
 
       // Store only the translated body content, without HTML structure
       // HTML wrapping will be done during export to avoid double-nesting
       translatedTextParts.add(translationResult.translatedHtml);
 
-      // Update chapter's translated title
-      if (storedChapter != null) {
-        await translationRepository.updateChapterTranslatedTitle(
-            storedChapter.id, translatedTitle);
-      }
-
-      // Compute word count from translated content (strip HTML)
-      final wordCount = _computeWordCount(translationResult.translatedHtml);
-
-      // Save chapter summary for future context
-      await translationRepository.saveChapterSummary(
-        bookId: bookId,
-        chapterIndex: chapterIndex,
-        chapterTitle: originalChapter.title,
-        summary: translationResult.summary,
-        wordCount: wordCount,
-        estimatedTokens: 0,
-      );
-
       chapterResults.add(ChapterTranslationResult(
-        chapterIndex: chapterIndex,
+        chapterIndex: chapterIndex ?? 0,
         title: originalChapter.title,
       ));
     }
@@ -335,7 +338,7 @@ class TranslationOrchestrator {
   /// - "ch_005_part_2" -> (5, 2)
   /// - "chapter-1" -> (1, null)
   /// - "chapter-5_part_2" -> (5, 2)
-  (int, int?) _parseChapterPart(String chapterId) {
+  (int?, int?) _parseChapterPart(String chapterId) {
     // Check if it's a part
     final partMatch =
         RegExp(r'(?:ch_|chapter-)(\d+)_part_(\d+)').firstMatch(chapterId);
@@ -357,8 +360,13 @@ class TranslationOrchestrator {
       return (int.parse(chapterMatch.group(1)!), null);
     }
 
-    // Fallback
-    return (0, null);
+    // Non-chapter ids (e.g., starting with front_)
+    if (chapterId.startsWith('front_')) {
+      return (null, null);
+    }
+
+    // Fallback for no match
+    return (null, null);
   }
 }
 

@@ -106,11 +106,11 @@ class EpubParser {
       // Replace images with placeholders
       final imageRefs = <String>[];
       final imagePattern = RegExp(r'<img[^>]+src="([^"]+)"[^>]*>');
-      int imageIndex = 0;
       htmlContent = htmlContent.replaceAllMapped(imagePattern, (match) {
         final src = match.group(1) ?? '';
+        final idx = imageRefs.length;
         imageRefs.add(src);
-        return '{{IMG:${imageIndex++}}}';
+        return '{{IMG:$idx}}';
       });
 
       // Extract title from TOC
@@ -175,11 +175,11 @@ class EpubParser {
       // Replace images with placeholders
       final imageRefs = <String>[];
       final imagePattern = RegExp(r'<img[^>]+src="([^"]+)"[^>]*>');
-      int imageIndex = 0;
       htmlContent = htmlContent.replaceAllMapped(imagePattern, (match) {
         final src = match.group(1) ?? '';
+        final idx = imageRefs.length;
         imageRefs.add(src);
-        return '{{IMG:${imageIndex++}}}';
+        return '{{IMG:$idx}}';
       });
 
       frontMatterPages.add(TranslatableChapter(

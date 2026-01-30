@@ -42,12 +42,27 @@ class BatchSelectionWidget extends HookConsumerWidget {
     // Watch translated batches from database
     final translatedBatchesAsync = ref.watch(translatedBatchesProvider(bookId));
 
+    // Automatically deselect chapters that become translated
+    useEffect(() {
+      translatedChaptersAsync.whenData((translatedSet) {
+        // Remove any translated chapters from selection
+        final currentSelection = selectedChapters.value;
+        final updatedSelection = currentSelection.difference(translatedSet);
+        if (updatedSelection.length != currentSelection.length) {
+          // Defer the update to avoid calling setState during build
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            selectedChapters.value = updatedSelection;
+          });
+        }
+      });
+      return null; // No cleanup needed
+    }, [translatedChaptersAsync]);
+
     Future<void> loadBatches() async {
       final orchestrator = ref.watch(translationOrchestratorProvider);
       isLoading.value = true;
       errorMessage.value = null;
       try {
-        AppLogger().i('loadBatches called with epubPath: $epubPath, bookId: $bookId');
 
         // First check if book data already exists in database
         final existingBook =
@@ -56,17 +71,12 @@ class BatchSelectionWidget extends HookConsumerWidget {
             ? await orchestrator.translationRepository.getChaptersByBook(bookId)
             : [];
 
-        AppLogger().i('Existing book: $existingBook, existing chapters count: ${existingChapters.length}');
-
         if (existingChapters.isNotEmpty) {
           // Book already loaded in database, use existing data
-          AppLogger().i(
-              'Book $bookId already loaded in database, using existing data');
 
           // Get existing batches
           final existingBatches = await orchestrator.translationRepository
               .getBatchesForBook(bookId);
-          AppLogger().i('Found ${existingBatches.length} existing batches');
 
           // Convert database batches to model batches with chapters populated
           final createdBatches = <TranslationBatch>[];
@@ -111,16 +121,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
           }
 
           batches.value = createdBatches;
-          AppLogger().i('Created ${createdBatches.length} batches with chapters populated');
-          for (final batch in createdBatches) {
-            AppLogger().i('Batch ${batch.id}: ${batch.chapters.length} chapters');
-          }
           onBatchesLoaded?.call(createdBatches);
           return;
         }
 
         // No existing data in database, need to extract from EPUB file
-        AppLogger().i('No existing data found, extracting from EPUB file');
         final file = File(epubPath);
 
         // Check if file exists before trying to read it
@@ -222,18 +227,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
           .toList();
     }, [batches.value]);
 
-    // Count untranslated batches (batches that contain at least one untranslated chapter)
-    final untranslatedCount = translatedChaptersAsync.maybeWhen(
-      data: (translatedSet) => batches.value.where((batch) {
-        final batchChapterIndices = batch.getChapterIndices();
-        return batchChapterIndices.any((index) => !translatedSet.contains(index));
-      }).length,
-      orElse: () => batches.value.length,
-    );
-
     // Count selected batches (a batch is considered selected if any of its chapters
     // are present in `selectedChapters`). This keeps the left-hand number in the
-    // UI consistent with the total `untranslatedCount` which is measured in
+    // UI consistent with the total batch count which is measured in
     // batches rather than individual chapters.
     final selectedBatchCount = batches.value.where((batch) {
       final batchChapterIndices = batch.getChapterIndices();
@@ -388,19 +384,19 @@ class BatchSelectionWidget extends HookConsumerWidget {
               data: (translatedChapters) => translatedBatchesAsync.when(
                 data: (translatedBatches) => Text(
                   allChapters.isNotEmpty
-                      ? '$selectedBatchCount of $untranslatedCount untranslated batches selected (${translatedBatches.length} already translated)'
+                      ? '$selectedBatchCount of ${batches.value.length} batches selected (${translatedBatches.length} already translated)'
                       : 'No chapters available',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 loading: () => Text(
                   allChapters.isNotEmpty
-                      ? '$selectedBatchCount of $untranslatedCount untranslated batches selected (loading...)'
+                      ? '$selectedBatchCount of ${batches.value.length} batches selected (loading...)'
                       : 'No chapters available',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 error: (err, stack) => Text(
                   allChapters.isNotEmpty
-                      ? '$selectedBatchCount of $untranslatedCount untranslated batches selected (error loading status)'
+                      ? '$selectedBatchCount of ${batches.value.length} batches selected (error loading status)'
                       : 'No chapters available',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
