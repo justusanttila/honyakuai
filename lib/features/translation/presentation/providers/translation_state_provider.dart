@@ -313,7 +313,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         final translationRepo = ref.read(translationRepositoryProvider);
         final dbBatch = await translationRepo.getBatchByBookAndIndex(bookId, batch.id);
         if (dbBatch != null && dbBatch.isTranslated) {
-          AppLogger().i('Skipping already translated batch: ${batch.label}');
+          AppLogger().i('Skipping already translated batch: ${batch.label} (batchIndex: ${batch.id}, isTranslated: ${dbBatch.isTranslated})');
           session.completedBatches++;
           continue;
         }

@@ -103,8 +103,12 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   AppLogger().w('Failed to parse imageRefs for chapter ${dbChapter.chapterIndex}: $e');
                 }
 
-                // Use translated title if available
-                final title = chapterTranslatedTitles[dbChapter.chapterIndex] ?? dbChapter.chapterTitle;
+                // Use translated title only if original title appears in content
+                final translatedTitle = chapterTranslatedTitles[dbChapter.chapterIndex];
+                final title = (translatedTitle != null && 
+                             dbChapter.originalContent.contains(dbChapter.chapterTitle))
+                    ? translatedTitle
+                    : dbChapter.chapterTitle;
 
                 return TranslatableChapter(
                   id: 'chapter_${dbChapter.chapterIndex}',
@@ -156,8 +160,12 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   AppLogger().w('Failed to parse imageRefs for chapter ${dbChapter.chapterIndex}: $e');
                 }
 
-                // Use translated title if available
-                final title = chapterTranslatedTitles[dbChapter.chapterIndex] ?? dbChapter.chapterTitle;
+                // Use translated title only if original title appears in content
+                final translatedTitle = chapterTranslatedTitles[dbChapter.chapterIndex];
+                final title = (translatedTitle != null && 
+                             dbChapter.originalContent.contains(dbChapter.chapterTitle))
+                    ? translatedTitle
+                    : dbChapter.chapterTitle;
 
                 return TranslatableChapter(
                   id: 'chapter_${dbChapter.chapterIndex}',

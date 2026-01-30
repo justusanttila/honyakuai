@@ -9,6 +9,7 @@ class BookMetadata extends Table {
   IntColumn get totalChapters => integer()();
   TextColumn get epubPath => text().nullable()();
   TextColumn get yamlPath => text().nullable()();
+  TextColumn get selectedChapters => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get lastAccessedAt => dateTime()();
 

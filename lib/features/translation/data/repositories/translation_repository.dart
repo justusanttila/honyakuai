@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'dart:convert';
+import 'package:async/async.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../services/app_logger.dart';
 import '../models/translatable_chapter.dart';
@@ -563,10 +564,13 @@ class TranslationRepository {
         await db.batchesDao.resetBatchTranslation(batch.id);
       }
 
-      // (4) clear the chapter's translatedTitle via chaptersDao.updateTranslatedTitle
+      // (4) also reset the metadata batch since chapter resets can affect metadata
+      await resetMetadataBatch(bookId);
+
+      // (5) clear the chapter's translatedTitle via chaptersDao.updateTranslatedTitle
       await db.chaptersDao.updateTranslatedTitle(chapter.id, '');
 
-      // (5) delete summaries via chapterDao.deleteChapterSummariesByIndices
+      // (6) delete summaries via chapterDao.deleteChapterSummariesByIndices
       await db.chapterDao.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
     });
   }
@@ -593,6 +597,9 @@ class TranslationRepository {
         // (5) delete summaries via chapterDao.deleteChapterSummariesByIndices
         await db.chapterDao.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
       }
+
+      // (6) also reset the metadata batch since chapter resets can affect metadata
+      await resetMetadataBatch(bookId);
     });
   }
 
@@ -610,7 +617,18 @@ class TranslationRepository {
 
       // Delete all summaries
       await db.chapterDao.deleteSummariesForBook(bookId);
+
+      // Also reset the metadata batch
+      await resetMetadataBatch(bookId);
     });
+  }
+
+  /// Reset the metadata batch (batchIndex 0) for a book
+  Future<void> resetMetadataBatch(String bookId) async {
+    final metadataBatch = await getBatchByBookAndIndex(bookId, 0);
+    if (metadataBatch != null && metadataBatch.batchType == 'metadata') {
+      await db.batchesDao.resetBatchTranslation(metadataBatch.id);
+    }
   }
 
   // ========== Book Metadata Methods (still valid for old schema) ==========
@@ -735,11 +753,9 @@ class TranslationRepository {
     final chaptersStream = db.chaptersDao.watchChaptersByBook(bookId);
     final batchesStream = db.batchesDao.watchAllBatches();
 
-    await for (final _ in chaptersStream) {
-      yield await getFullyTranslatedChapters(bookId);
-    }
+    final mergedStream = StreamGroup.merge([chaptersStream, batchesStream]);
 
-    await for (final _ in batchesStream) {
+    await for (final _ in mergedStream) {
       yield await getFullyTranslatedChapters(bookId);
     }
   }

@@ -62,16 +62,46 @@ class ActionButtonsWidget extends HookConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             translationState.maybeWhen(
-              idle: () => ElevatedButton.icon(
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('Start Translation'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.all(16),
-                  backgroundColor: Colors.green,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: canStart ? () => _startTranslation(ref) : null,
-              ),
+              idle: () => hasTranslatedChapters
+                  ? Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            icon: const Icon(Icons.play_arrow),
+                            label: const Text('Start Translation'),
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.all(16),
+                              backgroundColor: Colors.green,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: canStart ? () => _startTranslation(ref) : null,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            icon: const Icon(Icons.file_download),
+                            label: const Text('Export Partial'),
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.all(16),
+                              backgroundColor: Colors.blue,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () => _exportEpub(context, ref),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ElevatedButton.icon(
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('Start Translation'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.all(16),
+                        backgroundColor: Colors.green,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: canStart ? () => _startTranslation(ref) : null,
+                    ),
               translating: (_, __, ___, ____, _____) => Column(
                 children: [
                   Row(
