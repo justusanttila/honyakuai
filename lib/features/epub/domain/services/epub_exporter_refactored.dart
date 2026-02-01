@@ -7,7 +7,7 @@ import 'epub_zip_builder.dart';
 /// Coordinator for EPUB export that delegates to specialized builders
 class EpubExporterRefactored {
   /// Build a minimal, valid EPUB from translated chapters
-  static List<int>? buildFromScratch({
+  static Future<List<int>?> buildFromScratch({
     required String title,
     required String author,
     required String language,
@@ -75,7 +75,7 @@ class EpubExporterRefactored {
     }
 
     // Add CSS
-    _addStylesheet(content: content, pkg: pkg, cssHref: cssHref);
+    await _addStylesheet(content: content, pkg: pkg, cssHref: cssHref);
 
     // Add NCX for compatibility
     _addNcxDocument(
@@ -267,12 +267,12 @@ class EpubExporterRefactored {
     }
   }
 
-  static void _addStylesheet({
+  static Future<void> _addStylesheet({
     required EpubContent content,
     required EpubPackage pkg,
     required String cssHref,
-  }) {
-    final cssContent = XhtmlBuilder.getDefaultCss();
+  }) async {
+    final cssContent = await XhtmlBuilder.getDefaultCss();
     content.AllFiles![cssHref] = EpubTextContentFile()
       ..FileName = cssHref
       ..Content = cssContent

@@ -70,8 +70,8 @@ class ExportTranslationUsecase {
     pkg.Guide = EpubGuide()..Items = [];
 
     // Add CSS
-    const cssHref = 'stylesheet.css';
-    final cssContent = XhtmlBuilder.getDefaultCss();
+    const cssHref = 'style/book.css';
+    final cssContent = await XhtmlBuilder.getDefaultCss();
     content.AllFiles![cssHref] = EpubTextContentFile()
       ..FileName = cssHref
       ..Content = cssContent

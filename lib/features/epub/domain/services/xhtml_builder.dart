@@ -1,5 +1,6 @@
 import 'package:epubx/epubx.dart';
 import 'package:path/path.dart' as p;
+import 'package:flutter/services.dart' as services;
 
 /// Builds XHTML content for EPUB files
 class XhtmlBuilder {
@@ -258,8 +259,12 @@ class XhtmlBuilder {
   }
 
   /// Get default CSS content
-  static String getDefaultCss() {
-    return '''/* Default styles for translated EPUB */
+  static Future<String> getDefaultCss() async {
+    try {
+      return await services.rootBundle.loadString('assets/book.css');
+    } catch (e) {
+      // Fallback to hardcoded CSS if asset not found
+      return '''/* Default styles for translated EPUB */
 body {
   font-family: Georgia, serif;
   line-height: 1.6;
@@ -372,6 +377,7 @@ img {
   max-width: 100%;
 }
 ''';
+    }
   }
 }
 
