@@ -631,6 +631,19 @@ class TranslationRepository {
     }
   }
 
+  Future<void> resetMetadataTranslation(String bookId) async {
+    await db.transaction(() async {
+      // Reset the metadata batch
+      await resetMetadataBatch(bookId);
+
+      // Clear translated titles for all chapters in this book
+      final chapters = await db.chaptersDao.getChaptersByBook(bookId);
+      for (final chapter in chapters) {
+        await db.chaptersDao.updateTranslatedTitle(chapter.id, '');
+      }
+    });
+  }
+
   // ========== Book Metadata Methods (still valid for old schema) ==========
 
   /// Save book metadata (old schema)

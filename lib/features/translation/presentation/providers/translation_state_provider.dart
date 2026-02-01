@@ -130,6 +130,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     required String epubPath,
     required String? yamlPath,
     required List<int> selectedChapterIndices,
+    required bool translateMetadata,
   }) async {
     try {
       state = const TranslationState.loading(message: 'Loading EPUB...');
@@ -276,15 +277,22 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       final selectedBatches = <TranslationBatch>[];
       final chapterIndicesSet = selectedChapterIndices.toSet();
 
-      // First, add the metadata batch if it exists (always translate metadata first)
-      final metadataBatch = allBatches.where((batch) => batch.batchType == 'metadata').firstOrNull;
-      if (metadataBatch != null) {
-        selectedBatches.add(metadataBatch);
+      // First, add the metadata batch if requested and not already translated
+      if (translateMetadata) {
+        final metadataBatch = allBatches.where((batch) => batch.batchType == 'metadata').firstOrNull;
+        if (metadataBatch != null) {
+          // Check if metadata batch is already translated
+          final translationRepo = ref.read(translationRepositoryProvider);
+          final dbMetadataBatch = await translationRepo.getBatchByBookAndIndex(bookId, metadataBatch.batchIndex!);
+          if (dbMetadataBatch == null || !dbMetadataBatch.isTranslated) {
+            selectedBatches.add(metadataBatch);
+          }
+        }
       }
 
       // Then add filtered content batches
       for (final batch in allBatches) {
-        if (batch.batchType == 'metadata') continue; // Skip metadata, already added
+        if (batch.batchType == 'metadata') continue; // Skip metadata, already handled
         final filteredBatch = batch.filterByChapterIndices(chapterIndicesSet);
         if (filteredBatch.chapters.isNotEmpty) {
           selectedBatches.add(filteredBatch);
@@ -548,6 +556,27 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     } catch (e) {
       AppLogger().e('Failed to reset chapter translation', error: e);
       throw Exception('Failed to reset chapter: $e');
+    }
+  }
+
+  Future<void> resetMetadataTranslation(String bookId) async {
+    try {
+      final repository = ref.read(translationRepositoryProvider);
+
+      // Reset metadata translation
+      await repository.resetMetadataTranslation(bookId);
+
+      // Reset translation state to idle
+      state = const TranslationState.idle();
+
+      // Invalidate providers so chapter_selection_widget immediately reflects the status change
+      ref.invalidate(translatedChaptersProvider(bookId));
+      ref.invalidate(translatedBatchesProvider(bookId));
+
+      AppLogger().i('Reset metadata translation for book $bookId');
+    } catch (e) {
+      AppLogger().e('Failed to reset metadata translation', error: e);
+      throw Exception('Failed to reset metadata: $e');
     }
   }
 

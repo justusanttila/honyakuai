@@ -9,10 +9,12 @@ import '../../../../core/providers/ai_service_provider.dart';
 
 class ActionButtonsWidget extends HookConsumerWidget {
   final ValueNotifier<Set<int>> selectedChapters;
+  final ValueNotifier<bool> selectedMetadata;
 
   const ActionButtonsWidget({
     super.key,
     required this.selectedChapters,
+    required this.selectedMetadata,
   });
 
   @override
@@ -51,7 +53,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
     );
     final canStart = epubPath != null &&
         epubPathValid &&
-        selectedChapters.value.isNotEmpty &&
+        (selectedChapters.value.isNotEmpty || selectedMetadata.value) &&
         (!requiresApiKey || (apiKey != null && apiKey.isNotEmpty)) &&
         hasModels;
 
@@ -292,6 +294,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
           epubPath: epubPath!,
           yamlPath: yamlPath,
           selectedChapterIndices: selectedChapters.value.toList(),
+          translateMetadata: selectedMetadata.value,
         );
   }
 

@@ -15,6 +15,7 @@ import '../../../../core/providers/translation_providers.dart';
 class BatchSelectionWidget extends HookConsumerWidget {
   final String epubPath;
   final ValueNotifier<Set<int>> selectedChapters;
+  final ValueNotifier<bool> selectedMetadata;
   final ValueChanged<List<TranslationBatch>>? onBatchesLoaded;
   final String bookId;
 
@@ -22,6 +23,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
     super.key,
     required this.epubPath,
     required this.selectedChapters,
+    required this.selectedMetadata,
     this.onBatchesLoaded,
     required this.bookId,
   });
@@ -55,6 +57,28 @@ class BatchSelectionWidget extends HookConsumerWidget {
       });
       return null; // No cleanup needed
     }, [translatedChaptersAsync]);
+
+    // Automatically deselect metadata when it becomes translated
+    final previousMetadataTranslated = useRef<bool>(false);
+    useEffect(() {
+      translatedBatchesAsync.whenData((translatedBatchSet) {
+        // Check if metadata batch is translated
+        final metadataBatch = batches.value.where((batch) => batch.batchType == 'metadata').firstOrNull;
+        final isMetadataTranslated = metadataBatch != null && translatedBatchSet.contains(metadataBatch.id);
+        
+        // Only deselect if metadata just became translated (not if it was already translated)
+        if (isMetadataTranslated && !previousMetadataTranslated.value && selectedMetadata.value) {
+          // Defer the update to avoid calling setState during build
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            selectedMetadata.value = false;
+          });
+        }
+        
+        // Update previous state
+        previousMetadataTranslated.value = isMetadataTranslated;
+      });
+      return null; // No cleanup needed
+    }, [translatedBatchesAsync, batches.value]);
 
     Future<void> loadBatches() async {
       final orchestrator = ref.watch(translationOrchestratorProvider);
@@ -513,17 +537,23 @@ class BatchSelectionWidget extends HookConsumerWidget {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: items.map((item) {
-        if (item.isBatchLevel) {
-          // Display batch-level item (when batch has multiple chapters)
-          return _buildBatchItem(
-              context, ref, item, translatedChapters, translatedBatches);
-        } else {
-          // Display chapter-level item (when chapter spans multiple batches)
-          return _buildChapterItem(
-              context, ref, item, translatedChapters, translatedBatches);
-        }
-      }).toList(),
+      children: [
+        // Chapter/batch items
+        ...items.map((item) {
+          if (item.isBatchLevel) {
+            // Display batch-level item (when batch has multiple chapters)
+            return _buildBatchItem(
+                context, ref, item, translatedChapters, translatedBatches);
+          } else if (item.isMetadata) {
+            // Display metadata item
+            return _buildMetadataItem(context, ref, item, translatedBatches);
+          } else {
+            // Display chapter-level item (when chapter spans multiple batches)
+            return _buildChapterItem(
+                context, ref, item, translatedChapters, translatedBatches);
+          }
+        }).toList(),
+      ],
     );
   }
 
@@ -550,6 +580,20 @@ class BatchSelectionWidget extends HookConsumerWidget {
 
     final processedChapters = <int>{};
     final processedBatches = <TranslationBatch>{};
+
+    // First, add metadata batches
+    for (final batch in batches) {
+      if (batch.batchType == 'metadata') {
+        items.add(_DisplayItem(
+          isBatchLevel: false,
+          isMetadata: true,
+          label: batch.label,
+          batch: batch,
+          chapterIndices: [], // Metadata doesn't have chapter indices
+        ));
+        processedBatches.add(batch);
+      }
+    }
 
     for (final batch in batches) {
       if (processedBatches.contains(batch)) continue;
@@ -677,7 +721,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
               constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
               onPressed: () => _showResetBatchDialog(context, ref, item.label,
                   item.chapterIndices, translatedChapters),
-              color: Colors.red,
+              color: Colors.white,
             ),
           ],
         ],
@@ -753,7 +797,53 @@ class BatchSelectionWidget extends HookConsumerWidget {
               constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
               onPressed: () => _showResetChapterDialog(
                   context, ref, item.label, chapterIndex),
-              color: Colors.red,
+              color: Colors.white,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMetadataItem(BuildContext context, WidgetRef ref, _DisplayItem item,
+      Set<int> translatedBatches) {
+    final batch = item.batch!;
+    final isTranslated = translatedBatches.contains(batch.id);
+    final isSelected = selectedMetadata.value;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FilterChip(
+            avatar: Icon(
+              isTranslated ? Icons.check_circle : Icons.info,
+              size: 16,
+              color: isTranslated ? Colors.white : null,
+            ),
+            label: const Text('Book Metadata (title, author, chapter titles)'),
+            selected: isSelected,
+            selectedColor: isTranslated ? Colors.green : null,
+            backgroundColor: isTranslated
+                ? Colors.green.withAlpha((0.2 * 255).round())
+                : null,
+            disabledColor: Colors.green.withAlpha((0.3 * 255).round()),
+            onSelected: isTranslated
+                ? null
+                : (selected) {
+                    selectedMetadata.value = selected;
+                  },
+          ),
+          if (isTranslated) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              icon: const Icon(Icons.refresh, size: 16),
+              tooltip: 'Reset metadata translation',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              onPressed: () => _showResetMetadataDialog(context, ref),
+              color: Colors.white,
             ),
           ],
         ],
@@ -815,6 +905,49 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                         content: Text('Failed to reset: $e'),
+                        backgroundColor: Colors.red),
+                  );
+                }
+              }
+            },
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showResetMetadataDialog(BuildContext context, WidgetRef ref) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset Metadata Translation'),
+        content: const Text(
+            'Are you sure you want to reset the translation for book metadata (title, author, chapter titles)? This action cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              try {
+                await ref
+                    .read(translationStateProvider.notifier)
+                    .resetMetadataTranslation(bookId);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                        content: Text('Reset metadata translation')),
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                        content: Text('Failed to reset metadata: $e'),
                         backgroundColor: Colors.red),
                   );
                 }
@@ -924,6 +1057,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
 /// Helper class to represent a display item (batch or chapter)
 class _DisplayItem {
   final bool isBatchLevel;
+  final bool isMetadata;
   final String label;
   final TranslationBatch? batch;
   final List<TranslationBatch> batches;
@@ -931,6 +1065,7 @@ class _DisplayItem {
 
   _DisplayItem({
     required this.isBatchLevel,
+    this.isMetadata = false,
     required this.label,
     this.batch,
     this.batches = const [],

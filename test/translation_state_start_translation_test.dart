@@ -84,6 +84,7 @@ void main() {
         epubPath: epubPath,
         yamlPath: null,
         selectedChapterIndices: selectedChapterIndices,
+        translateMetadata: false,
       );
 
       // After completion, ensure database has translated batches

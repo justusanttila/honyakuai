@@ -31,12 +31,14 @@ class TranslationScreen extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedChapters = useState<Set<int>>({});
+    final selectedMetadata = useState<bool>(false);
     final batches = useState<List<models.TranslationBatch>>([]);
 
     // Watch epubPath and reset selection when book changes
     final epubPath = ref.watch(epubPathProvider);
     useEffect(() {
       selectedChapters.value = {};
+      selectedMetadata.value = false;
       batches.value = [];
       // Reset translation state when book changes
       ref.invalidate(translationStateProvider);
@@ -45,8 +47,8 @@ class TranslationScreen extends HookConsumerWidget {
 
     // Group selected chapters back into batches for cost estimation
     final selectedBatchesList = useMemoized(() {
-      return _groupChaptersByBatch(selectedChapters.value, batches.value);
-    }, [batches.value, selectedChapters.value]);
+      return _groupChaptersByBatch(selectedChapters.value, batches.value, selectedMetadata.value);
+    }, [batches.value, selectedChapters.value, selectedMetadata.value]);
 
     return Scaffold(
       appBar: AppBar(
@@ -114,6 +116,7 @@ class TranslationScreen extends HookConsumerWidget {
                     ? BatchSelectionWidget(
                         epubPath: epubPath,
                         selectedChapters: selectedChapters,
+                        selectedMetadata: selectedMetadata,
                         bookId: _generateBookId(epubPath),
                         onBatchesLoaded: (loadedBatches) =>
                             batches.value = loadedBatches,
@@ -137,6 +140,7 @@ class TranslationScreen extends HookConsumerWidget {
             // Action Buttons
             ActionButtonsWidget(
               selectedChapters: selectedChapters,
+              selectedMetadata: selectedMetadata,
             ),
           ],
         ),
@@ -369,33 +373,42 @@ class TranslationScreen extends HookConsumerWidget {
     );
   }
 
-  /// Group selected chapter indices into batches containing only those chapters
   List<models.TranslationBatch> _groupChaptersByBatch(
-      Set<int> chapterIndices, List<models.TranslationBatch> allBatches) {
-    if (chapterIndices.isEmpty) return [];
-
+      Set<int> chapterIndices, List<models.TranslationBatch> allBatches, bool translateMetadata) {
     final result = <models.TranslationBatch>[];
 
-    for (final batch in allBatches) {
-      final selectedChaptersInBatch = batch.chapters.where((ch) {
-        final chapterIndex = _parseChapterIndex(ch.id);
-        return chapterIndex != null && chapterIndices.contains(chapterIndex);
-      }).toList();
+    // First, add metadata batch if requested
+    if (translateMetadata) {
+      final metadataBatch = allBatches.where((batch) => batch.batchType == 'metadata').firstOrNull;
+      if (metadataBatch != null) {
+        result.add(metadataBatch);
+      }
+    }
 
-      if (selectedChaptersInBatch.isNotEmpty) {
-        // Create a new batch with only selected chapters
-        result.add(models.TranslationBatch(
-          id: batch.id,
-          label: batch.label,
-          pageIds: selectedChaptersInBatch.map((ch) => ch.id).toList(),
-          chapters: selectedChaptersInBatch,
-          pageCount: selectedChaptersInBatch.length,
-          approxContentLength: selectedChaptersInBatch.fold<int>(
-            0,
-            (sum, ch) => sum + ch.htmlContent.length,
-          ),
-          batchType: batch.batchType,
-        ));
+    // Then add content batches with selected chapters
+    if (chapterIndices.isNotEmpty) {
+      for (final batch in allBatches) {
+        if (batch.batchType == 'metadata') continue; // Skip metadata, already handled
+        final selectedChaptersInBatch = batch.chapters.where((ch) {
+          final chapterIndex = _parseChapterIndex(ch.id);
+          return chapterIndex != null && chapterIndices.contains(chapterIndex);
+        }).toList();
+
+        if (selectedChaptersInBatch.isNotEmpty) {
+          // Create a new batch with only selected chapters
+          result.add(models.TranslationBatch(
+            id: batch.id,
+            label: batch.label,
+            pageIds: selectedChaptersInBatch.map((ch) => ch.id).toList(),
+            chapters: selectedChaptersInBatch,
+            pageCount: selectedChaptersInBatch.length,
+            approxContentLength: selectedChaptersInBatch.fold<int>(
+              0,
+              (sum, ch) => sum + ch.htmlContent.length,
+            ),
+            batchType: batch.batchType,
+          ));
+        }
       }
     }
 
