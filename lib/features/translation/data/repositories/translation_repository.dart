@@ -399,13 +399,7 @@ class TranslationRepository {
         await db.batchesDao.resetBatchTranslation(batch.id);
       }
 
-      // (4) also reset the metadata batch since chapter resets can affect metadata
-      await resetMetadataBatch(bookId);
-
-      // (5) clear the chapter's translatedTitle via chaptersDao.updateTranslatedTitle
-      await db.chaptersDao.updateTranslatedTitle(chapter.id, '');
-
-      // (6) delete summaries via chapterDao.deleteChapterSummariesByIndices
+      // (4) delete summaries via chapterDao.deleteChapterSummariesByIndices
       await db.chapterDao.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
     });
   }
@@ -426,15 +420,9 @@ class TranslationRepository {
           await db.batchesDao.resetBatchTranslation(batch.id);
         }
 
-        // (4) clear the chapter's translatedTitle via chaptersDao.updateTranslatedTitle
-        await db.chaptersDao.updateTranslatedTitle(chapter.id, '');
-
-        // (5) delete summaries via chapterDao.deleteChapterSummariesByIndices
+        // (4) delete summaries via chapterDao.deleteChapterSummariesByIndices
         await db.chapterDao.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
       }
-
-      // (6) also reset the metadata batch since chapter resets can affect metadata
-      await resetMetadataBatch(bookId);
     });
   }
 

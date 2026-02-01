@@ -333,10 +333,13 @@ class BatchSelectionWidget extends HookConsumerWidget {
     }, [batches.value]);
 
     // Count selected batches (a batch is considered selected if any of its chapters
-    // are present in `selectedChapters`). This keeps the left-hand number in the
-    // UI consistent with the total batch count which is measured in
+    // are present in `selectedChapters`, or if it's a metadata batch and selectedMetadata is true).
+    // This keeps the left-hand number in the UI consistent with the total batch count which is measured in
     // batches rather than individual chapters.
     final selectedBatchCount = batches.value.where((batch) {
+      if (batch.batchType == 'metadata') {
+        return selectedMetadata.value;
+      }
       final batchChapterIndices = batch.getChapterIndices();
       return batchChapterIndices
           .any((index) => selectedChapters.value.contains(index));
@@ -384,7 +387,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
                       onPressed: () {
                         translatedChaptersAsync.whenData((translatedSet) {
                           if (selectAll.value) {
+                            // Deselect all chapters and metadata
                             selectedChapters.value = {};
+                            selectedMetadata.value = false;
                           } else {
                             // Select all untranslated chapters
                             final untranslatedIndices = <int>{};
@@ -397,6 +402,19 @@ class BatchSelectionWidget extends HookConsumerWidget {
                               }
                             }
                             selectedChapters.value = untranslatedIndices;
+
+                            // Select metadata if it's not translated
+                            final metadataBatch = batches.value
+                                .where((batch) => batch.batchType == 'metadata')
+                                .firstOrNull;
+                            if (metadataBatch != null &&
+                                !translatedBatchesAsync.maybeWhen(
+                                  data: (translatedBatches) =>
+                                      translatedBatches.contains(metadataBatch.id),
+                                  orElse: () => false,
+                                )) {
+                              selectedMetadata.value = true;
+                            }
                           }
                           selectAll.value = !selectAll.value;
                         });
