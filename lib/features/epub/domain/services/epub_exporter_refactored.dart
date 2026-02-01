@@ -14,7 +14,7 @@ class EpubExporterRefactored {
     required List<TranslatedChapterLite> chapters,
     String? coverImageHref,
     EpubBook? sourceBook,
-  }) {
+  }) async {
     if (chapters.isEmpty) return null;
 
     final book = EpubBook()
