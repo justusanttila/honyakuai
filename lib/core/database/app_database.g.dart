@@ -1063,6 +1063,12 @@ class $BookMetadataTable extends BookMetadata
   late final GeneratedColumn<String> yamlPath = GeneratedColumn<String>(
       'yaml_path', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _selectedChaptersMeta =
+      const VerificationMeta('selectedChapters');
+  @override
+  late final GeneratedColumn<String> selectedChapters = GeneratedColumn<String>(
+      'selected_chapters', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -1084,6 +1090,7 @@ class $BookMetadataTable extends BookMetadata
         totalChapters,
         epubPath,
         yamlPath,
+        selectedChapters,
         createdAt,
         lastAccessedAt
       ];
@@ -1134,6 +1141,12 @@ class $BookMetadataTable extends BookMetadata
       context.handle(_yamlPathMeta,
           yamlPath.isAcceptableOrUnknown(data['yaml_path']!, _yamlPathMeta));
     }
+    if (data.containsKey('selected_chapters')) {
+      context.handle(
+          _selectedChaptersMeta,
+          selectedChapters.isAcceptableOrUnknown(
+              data['selected_chapters']!, _selectedChaptersMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -1171,6 +1184,8 @@ class $BookMetadataTable extends BookMetadata
           .read(DriftSqlType.string, data['${effectivePrefix}epub_path']),
       yamlPath: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}yaml_path']),
+      selectedChapters: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}selected_chapters']),
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
       lastAccessedAt: attachedDatabase.typeMapping.read(
@@ -1193,6 +1208,7 @@ class BookMetadataData extends DataClass
   final int totalChapters;
   final String? epubPath;
   final String? yamlPath;
+  final String? selectedChapters;
   final DateTime createdAt;
   final DateTime lastAccessedAt;
   const BookMetadataData(
@@ -1203,6 +1219,7 @@ class BookMetadataData extends DataClass
       required this.totalChapters,
       this.epubPath,
       this.yamlPath,
+      this.selectedChapters,
       required this.createdAt,
       required this.lastAccessedAt});
   @override
@@ -1220,6 +1237,9 @@ class BookMetadataData extends DataClass
     }
     if (!nullToAbsent || yamlPath != null) {
       map['yaml_path'] = Variable<String>(yamlPath);
+    }
+    if (!nullToAbsent || selectedChapters != null) {
+      map['selected_chapters'] = Variable<String>(selectedChapters);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt);
@@ -1240,6 +1260,9 @@ class BookMetadataData extends DataClass
       yamlPath: yamlPath == null && nullToAbsent
           ? const Value.absent()
           : Value(yamlPath),
+      selectedChapters: selectedChapters == null && nullToAbsent
+          ? const Value.absent()
+          : Value(selectedChapters),
       createdAt: Value(createdAt),
       lastAccessedAt: Value(lastAccessedAt),
     );
@@ -1256,6 +1279,7 @@ class BookMetadataData extends DataClass
       totalChapters: serializer.fromJson<int>(json['totalChapters']),
       epubPath: serializer.fromJson<String?>(json['epubPath']),
       yamlPath: serializer.fromJson<String?>(json['yamlPath']),
+      selectedChapters: serializer.fromJson<String?>(json['selectedChapters']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       lastAccessedAt: serializer.fromJson<DateTime>(json['lastAccessedAt']),
     );
@@ -1271,6 +1295,7 @@ class BookMetadataData extends DataClass
       'totalChapters': serializer.toJson<int>(totalChapters),
       'epubPath': serializer.toJson<String?>(epubPath),
       'yamlPath': serializer.toJson<String?>(yamlPath),
+      'selectedChapters': serializer.toJson<String?>(selectedChapters),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'lastAccessedAt': serializer.toJson<DateTime>(lastAccessedAt),
     };
@@ -1284,6 +1309,7 @@ class BookMetadataData extends DataClass
           int? totalChapters,
           Value<String?> epubPath = const Value.absent(),
           Value<String?> yamlPath = const Value.absent(),
+          Value<String?> selectedChapters = const Value.absent(),
           DateTime? createdAt,
           DateTime? lastAccessedAt}) =>
       BookMetadataData(
@@ -1294,6 +1320,9 @@ class BookMetadataData extends DataClass
         totalChapters: totalChapters ?? this.totalChapters,
         epubPath: epubPath.present ? epubPath.value : this.epubPath,
         yamlPath: yamlPath.present ? yamlPath.value : this.yamlPath,
+        selectedChapters: selectedChapters.present
+            ? selectedChapters.value
+            : this.selectedChapters,
         createdAt: createdAt ?? this.createdAt,
         lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
       );
@@ -1308,6 +1337,9 @@ class BookMetadataData extends DataClass
           : this.totalChapters,
       epubPath: data.epubPath.present ? data.epubPath.value : this.epubPath,
       yamlPath: data.yamlPath.present ? data.yamlPath.value : this.yamlPath,
+      selectedChapters: data.selectedChapters.present
+          ? data.selectedChapters.value
+          : this.selectedChapters,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       lastAccessedAt: data.lastAccessedAt.present
           ? data.lastAccessedAt.value
@@ -1325,6 +1357,7 @@ class BookMetadataData extends DataClass
           ..write('totalChapters: $totalChapters, ')
           ..write('epubPath: $epubPath, ')
           ..write('yamlPath: $yamlPath, ')
+          ..write('selectedChapters: $selectedChapters, ')
           ..write('createdAt: $createdAt, ')
           ..write('lastAccessedAt: $lastAccessedAt')
           ..write(')'))
@@ -1333,7 +1366,7 @@ class BookMetadataData extends DataClass
 
   @override
   int get hashCode => Object.hash(id, title, author, language, totalChapters,
-      epubPath, yamlPath, createdAt, lastAccessedAt);
+      epubPath, yamlPath, selectedChapters, createdAt, lastAccessedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1345,6 +1378,7 @@ class BookMetadataData extends DataClass
           other.totalChapters == this.totalChapters &&
           other.epubPath == this.epubPath &&
           other.yamlPath == this.yamlPath &&
+          other.selectedChapters == this.selectedChapters &&
           other.createdAt == this.createdAt &&
           other.lastAccessedAt == this.lastAccessedAt);
 }
@@ -1357,6 +1391,7 @@ class BookMetadataCompanion extends UpdateCompanion<BookMetadataData> {
   final Value<int> totalChapters;
   final Value<String?> epubPath;
   final Value<String?> yamlPath;
+  final Value<String?> selectedChapters;
   final Value<DateTime> createdAt;
   final Value<DateTime> lastAccessedAt;
   final Value<int> rowid;
@@ -1368,6 +1403,7 @@ class BookMetadataCompanion extends UpdateCompanion<BookMetadataData> {
     this.totalChapters = const Value.absent(),
     this.epubPath = const Value.absent(),
     this.yamlPath = const Value.absent(),
+    this.selectedChapters = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.lastAccessedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -1380,6 +1416,7 @@ class BookMetadataCompanion extends UpdateCompanion<BookMetadataData> {
     required int totalChapters,
     this.epubPath = const Value.absent(),
     this.yamlPath = const Value.absent(),
+    this.selectedChapters = const Value.absent(),
     required DateTime createdAt,
     required DateTime lastAccessedAt,
     this.rowid = const Value.absent(),
@@ -1397,6 +1434,7 @@ class BookMetadataCompanion extends UpdateCompanion<BookMetadataData> {
     Expression<int>? totalChapters,
     Expression<String>? epubPath,
     Expression<String>? yamlPath,
+    Expression<String>? selectedChapters,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? lastAccessedAt,
     Expression<int>? rowid,
@@ -1409,6 +1447,7 @@ class BookMetadataCompanion extends UpdateCompanion<BookMetadataData> {
       if (totalChapters != null) 'total_chapters': totalChapters,
       if (epubPath != null) 'epub_path': epubPath,
       if (yamlPath != null) 'yaml_path': yamlPath,
+      if (selectedChapters != null) 'selected_chapters': selectedChapters,
       if (createdAt != null) 'created_at': createdAt,
       if (lastAccessedAt != null) 'last_accessed_at': lastAccessedAt,
       if (rowid != null) 'rowid': rowid,
@@ -1423,6 +1462,7 @@ class BookMetadataCompanion extends UpdateCompanion<BookMetadataData> {
       Value<int>? totalChapters,
       Value<String?>? epubPath,
       Value<String?>? yamlPath,
+      Value<String?>? selectedChapters,
       Value<DateTime>? createdAt,
       Value<DateTime>? lastAccessedAt,
       Value<int>? rowid}) {
@@ -1434,6 +1474,7 @@ class BookMetadataCompanion extends UpdateCompanion<BookMetadataData> {
       totalChapters: totalChapters ?? this.totalChapters,
       epubPath: epubPath ?? this.epubPath,
       yamlPath: yamlPath ?? this.yamlPath,
+      selectedChapters: selectedChapters ?? this.selectedChapters,
       createdAt: createdAt ?? this.createdAt,
       lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
       rowid: rowid ?? this.rowid,
@@ -1464,6 +1505,9 @@ class BookMetadataCompanion extends UpdateCompanion<BookMetadataData> {
     if (yamlPath.present) {
       map['yaml_path'] = Variable<String>(yamlPath.value);
     }
+    if (selectedChapters.present) {
+      map['selected_chapters'] = Variable<String>(selectedChapters.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -1486,757 +1530,10 @@ class BookMetadataCompanion extends UpdateCompanion<BookMetadataData> {
           ..write('totalChapters: $totalChapters, ')
           ..write('epubPath: $epubPath, ')
           ..write('yamlPath: $yamlPath, ')
+          ..write('selectedChapters: $selectedChapters, ')
           ..write('createdAt: $createdAt, ')
           ..write('lastAccessedAt: $lastAccessedAt, ')
           ..write('rowid: $rowid')
-          ..write(')'))
-        .toString();
-  }
-}
-
-class $TranslatedChaptersTable extends TranslatedChapters
-    with TableInfo<$TranslatedChaptersTable, TranslatedChapterData> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $TranslatedChaptersTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _idMeta = const VerificationMeta('id');
-  @override
-  late final GeneratedColumn<int> id = GeneratedColumn<int>(
-      'id', aliasedName, false,
-      hasAutoIncrement: true,
-      type: DriftSqlType.int,
-      requiredDuringInsert: false,
-      defaultConstraints:
-          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
-  static const VerificationMeta _bookIdMeta = const VerificationMeta('bookId');
-  @override
-  late final GeneratedColumn<String> bookId = GeneratedColumn<String>(
-      'book_id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _chapterIndexMeta =
-      const VerificationMeta('chapterIndex');
-  @override
-  late final GeneratedColumn<int> chapterIndex = GeneratedColumn<int>(
-      'chapter_index', aliasedName, false,
-      type: DriftSqlType.int, requiredDuringInsert: true);
-  static const VerificationMeta _chapterTitleMeta =
-      const VerificationMeta('chapterTitle');
-  @override
-  late final GeneratedColumn<String> chapterTitle = GeneratedColumn<String>(
-      'chapter_title', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _translatedTitleMeta =
-      const VerificationMeta('translatedTitle');
-  @override
-  late final GeneratedColumn<String> translatedTitle = GeneratedColumn<String>(
-      'translated_title', aliasedName, false,
-      type: DriftSqlType.string,
-      requiredDuringInsert: false,
-      defaultValue: const Constant(''));
-  static const VerificationMeta _originalContentMeta =
-      const VerificationMeta('originalContent');
-  @override
-  late final GeneratedColumn<String> originalContent = GeneratedColumn<String>(
-      'original_content', aliasedName, false,
-      type: DriftSqlType.string,
-      requiredDuringInsert: false,
-      defaultValue: const Constant(''));
-  static const VerificationMeta _translatedContentMeta =
-      const VerificationMeta('translatedContent');
-  @override
-  late final GeneratedColumn<String> translatedContent =
-      GeneratedColumn<String>('translated_content', aliasedName, false,
-          type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _isTranslatedMeta =
-      const VerificationMeta('isTranslated');
-  @override
-  late final GeneratedColumn<bool> isTranslated = GeneratedColumn<bool>(
-      'is_translated', aliasedName, false,
-      type: DriftSqlType.bool,
-      requiredDuringInsert: false,
-      defaultConstraints: GeneratedColumn.constraintIsAlways(
-          'CHECK ("is_translated" IN (0, 1))'),
-      defaultValue: const Constant(false));
-  static const VerificationMeta _imageRefsMeta =
-      const VerificationMeta('imageRefs');
-  @override
-  late final GeneratedColumn<String> imageRefs = GeneratedColumn<String>(
-      'image_refs', aliasedName, false,
-      type: DriftSqlType.string,
-      requiredDuringInsert: false,
-      defaultValue: const Constant('[]'));
-  static const VerificationMeta _htmlPrefixMeta =
-      const VerificationMeta('htmlPrefix');
-  @override
-  late final GeneratedColumn<String> htmlPrefix = GeneratedColumn<String>(
-      'html_prefix', aliasedName, false,
-      type: DriftSqlType.string,
-      requiredDuringInsert: false,
-      defaultValue: const Constant(''));
-  static const VerificationMeta _htmlSuffixMeta =
-      const VerificationMeta('htmlSuffix');
-  @override
-  late final GeneratedColumn<String> htmlSuffix = GeneratedColumn<String>(
-      'html_suffix', aliasedName, false,
-      type: DriftSqlType.string,
-      requiredDuringInsert: false,
-      defaultValue: const Constant(''));
-  static const VerificationMeta _sourceHrefMeta =
-      const VerificationMeta('sourceHref');
-  @override
-  late final GeneratedColumn<String> sourceHref = GeneratedColumn<String>(
-      'source_href', aliasedName, false,
-      type: DriftSqlType.string,
-      requiredDuringInsert: false,
-      defaultValue: const Constant(''));
-  static const VerificationMeta _originalFilenameMeta =
-      const VerificationMeta('originalFilename');
-  @override
-  late final GeneratedColumn<String> originalFilename = GeneratedColumn<String>(
-      'original_filename', aliasedName, true,
-      type: DriftSqlType.string, requiredDuringInsert: false);
-  static const VerificationMeta _translatedAtMeta =
-      const VerificationMeta('translatedAt');
-  @override
-  late final GeneratedColumn<DateTime> translatedAt = GeneratedColumn<DateTime>(
-      'translated_at', aliasedName, false,
-      type: DriftSqlType.dateTime, requiredDuringInsert: true);
-  static const VerificationMeta _isExportedMeta =
-      const VerificationMeta('isExported');
-  @override
-  late final GeneratedColumn<bool> isExported = GeneratedColumn<bool>(
-      'is_exported', aliasedName, false,
-      type: DriftSqlType.bool,
-      requiredDuringInsert: false,
-      defaultConstraints:
-          GeneratedColumn.constraintIsAlways('CHECK ("is_exported" IN (0, 1))'),
-      defaultValue: const Constant(false));
-  @override
-  List<GeneratedColumn> get $columns => [
-        id,
-        bookId,
-        chapterIndex,
-        chapterTitle,
-        translatedTitle,
-        originalContent,
-        translatedContent,
-        isTranslated,
-        imageRefs,
-        htmlPrefix,
-        htmlSuffix,
-        sourceHref,
-        originalFilename,
-        translatedAt,
-        isExported
-      ];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'translated_chapters';
-  @override
-  VerificationContext validateIntegrity(
-      Insertable<TranslatedChapterData> instance,
-      {bool isInserting = false}) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('id')) {
-      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    }
-    if (data.containsKey('book_id')) {
-      context.handle(_bookIdMeta,
-          bookId.isAcceptableOrUnknown(data['book_id']!, _bookIdMeta));
-    } else if (isInserting) {
-      context.missing(_bookIdMeta);
-    }
-    if (data.containsKey('chapter_index')) {
-      context.handle(
-          _chapterIndexMeta,
-          chapterIndex.isAcceptableOrUnknown(
-              data['chapter_index']!, _chapterIndexMeta));
-    } else if (isInserting) {
-      context.missing(_chapterIndexMeta);
-    }
-    if (data.containsKey('chapter_title')) {
-      context.handle(
-          _chapterTitleMeta,
-          chapterTitle.isAcceptableOrUnknown(
-              data['chapter_title']!, _chapterTitleMeta));
-    } else if (isInserting) {
-      context.missing(_chapterTitleMeta);
-    }
-    if (data.containsKey('translated_title')) {
-      context.handle(
-          _translatedTitleMeta,
-          translatedTitle.isAcceptableOrUnknown(
-              data['translated_title']!, _translatedTitleMeta));
-    }
-    if (data.containsKey('original_content')) {
-      context.handle(
-          _originalContentMeta,
-          originalContent.isAcceptableOrUnknown(
-              data['original_content']!, _originalContentMeta));
-    }
-    if (data.containsKey('translated_content')) {
-      context.handle(
-          _translatedContentMeta,
-          translatedContent.isAcceptableOrUnknown(
-              data['translated_content']!, _translatedContentMeta));
-    } else if (isInserting) {
-      context.missing(_translatedContentMeta);
-    }
-    if (data.containsKey('is_translated')) {
-      context.handle(
-          _isTranslatedMeta,
-          isTranslated.isAcceptableOrUnknown(
-              data['is_translated']!, _isTranslatedMeta));
-    }
-    if (data.containsKey('image_refs')) {
-      context.handle(_imageRefsMeta,
-          imageRefs.isAcceptableOrUnknown(data['image_refs']!, _imageRefsMeta));
-    }
-    if (data.containsKey('html_prefix')) {
-      context.handle(
-          _htmlPrefixMeta,
-          htmlPrefix.isAcceptableOrUnknown(
-              data['html_prefix']!, _htmlPrefixMeta));
-    }
-    if (data.containsKey('html_suffix')) {
-      context.handle(
-          _htmlSuffixMeta,
-          htmlSuffix.isAcceptableOrUnknown(
-              data['html_suffix']!, _htmlSuffixMeta));
-    }
-    if (data.containsKey('source_href')) {
-      context.handle(
-          _sourceHrefMeta,
-          sourceHref.isAcceptableOrUnknown(
-              data['source_href']!, _sourceHrefMeta));
-    }
-    if (data.containsKey('original_filename')) {
-      context.handle(
-          _originalFilenameMeta,
-          originalFilename.isAcceptableOrUnknown(
-              data['original_filename']!, _originalFilenameMeta));
-    }
-    if (data.containsKey('translated_at')) {
-      context.handle(
-          _translatedAtMeta,
-          translatedAt.isAcceptableOrUnknown(
-              data['translated_at']!, _translatedAtMeta));
-    } else if (isInserting) {
-      context.missing(_translatedAtMeta);
-    }
-    if (data.containsKey('is_exported')) {
-      context.handle(
-          _isExportedMeta,
-          isExported.isAcceptableOrUnknown(
-              data['is_exported']!, _isExportedMeta));
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {id};
-  @override
-  List<Set<GeneratedColumn>> get uniqueKeys => [
-        {bookId, chapterIndex},
-      ];
-  @override
-  TranslatedChapterData map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return TranslatedChapterData(
-      id: attachedDatabase.typeMapping
-          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
-      bookId: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}book_id'])!,
-      chapterIndex: attachedDatabase.typeMapping
-          .read(DriftSqlType.int, data['${effectivePrefix}chapter_index'])!,
-      chapterTitle: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}chapter_title'])!,
-      translatedTitle: attachedDatabase.typeMapping.read(
-          DriftSqlType.string, data['${effectivePrefix}translated_title'])!,
-      originalContent: attachedDatabase.typeMapping.read(
-          DriftSqlType.string, data['${effectivePrefix}original_content'])!,
-      translatedContent: attachedDatabase.typeMapping.read(
-          DriftSqlType.string, data['${effectivePrefix}translated_content'])!,
-      isTranslated: attachedDatabase.typeMapping
-          .read(DriftSqlType.bool, data['${effectivePrefix}is_translated'])!,
-      imageRefs: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}image_refs'])!,
-      htmlPrefix: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}html_prefix'])!,
-      htmlSuffix: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}html_suffix'])!,
-      sourceHref: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}source_href'])!,
-      originalFilename: attachedDatabase.typeMapping.read(
-          DriftSqlType.string, data['${effectivePrefix}original_filename']),
-      translatedAt: attachedDatabase.typeMapping.read(
-          DriftSqlType.dateTime, data['${effectivePrefix}translated_at'])!,
-      isExported: attachedDatabase.typeMapping
-          .read(DriftSqlType.bool, data['${effectivePrefix}is_exported'])!,
-    );
-  }
-
-  @override
-  $TranslatedChaptersTable createAlias(String alias) {
-    return $TranslatedChaptersTable(attachedDatabase, alias);
-  }
-}
-
-class TranslatedChapterData extends DataClass
-    implements Insertable<TranslatedChapterData> {
-  final int id;
-  final String bookId;
-  final int chapterIndex;
-  final String chapterTitle;
-  final String translatedTitle;
-  final String originalContent;
-  final String translatedContent;
-  final bool isTranslated;
-  final String imageRefs;
-  final String htmlPrefix;
-  final String htmlSuffix;
-  final String sourceHref;
-  final String? originalFilename;
-  final DateTime translatedAt;
-  final bool isExported;
-  const TranslatedChapterData(
-      {required this.id,
-      required this.bookId,
-      required this.chapterIndex,
-      required this.chapterTitle,
-      required this.translatedTitle,
-      required this.originalContent,
-      required this.translatedContent,
-      required this.isTranslated,
-      required this.imageRefs,
-      required this.htmlPrefix,
-      required this.htmlSuffix,
-      required this.sourceHref,
-      this.originalFilename,
-      required this.translatedAt,
-      required this.isExported});
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['id'] = Variable<int>(id);
-    map['book_id'] = Variable<String>(bookId);
-    map['chapter_index'] = Variable<int>(chapterIndex);
-    map['chapter_title'] = Variable<String>(chapterTitle);
-    map['translated_title'] = Variable<String>(translatedTitle);
-    map['original_content'] = Variable<String>(originalContent);
-    map['translated_content'] = Variable<String>(translatedContent);
-    map['is_translated'] = Variable<bool>(isTranslated);
-    map['image_refs'] = Variable<String>(imageRefs);
-    map['html_prefix'] = Variable<String>(htmlPrefix);
-    map['html_suffix'] = Variable<String>(htmlSuffix);
-    map['source_href'] = Variable<String>(sourceHref);
-    if (!nullToAbsent || originalFilename != null) {
-      map['original_filename'] = Variable<String>(originalFilename);
-    }
-    map['translated_at'] = Variable<DateTime>(translatedAt);
-    map['is_exported'] = Variable<bool>(isExported);
-    return map;
-  }
-
-  TranslatedChaptersCompanion toCompanion(bool nullToAbsent) {
-    return TranslatedChaptersCompanion(
-      id: Value(id),
-      bookId: Value(bookId),
-      chapterIndex: Value(chapterIndex),
-      chapterTitle: Value(chapterTitle),
-      translatedTitle: Value(translatedTitle),
-      originalContent: Value(originalContent),
-      translatedContent: Value(translatedContent),
-      isTranslated: Value(isTranslated),
-      imageRefs: Value(imageRefs),
-      htmlPrefix: Value(htmlPrefix),
-      htmlSuffix: Value(htmlSuffix),
-      sourceHref: Value(sourceHref),
-      originalFilename: originalFilename == null && nullToAbsent
-          ? const Value.absent()
-          : Value(originalFilename),
-      translatedAt: Value(translatedAt),
-      isExported: Value(isExported),
-    );
-  }
-
-  factory TranslatedChapterData.fromJson(Map<String, dynamic> json,
-      {ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return TranslatedChapterData(
-      id: serializer.fromJson<int>(json['id']),
-      bookId: serializer.fromJson<String>(json['bookId']),
-      chapterIndex: serializer.fromJson<int>(json['chapterIndex']),
-      chapterTitle: serializer.fromJson<String>(json['chapterTitle']),
-      translatedTitle: serializer.fromJson<String>(json['translatedTitle']),
-      originalContent: serializer.fromJson<String>(json['originalContent']),
-      translatedContent: serializer.fromJson<String>(json['translatedContent']),
-      isTranslated: serializer.fromJson<bool>(json['isTranslated']),
-      imageRefs: serializer.fromJson<String>(json['imageRefs']),
-      htmlPrefix: serializer.fromJson<String>(json['htmlPrefix']),
-      htmlSuffix: serializer.fromJson<String>(json['htmlSuffix']),
-      sourceHref: serializer.fromJson<String>(json['sourceHref']),
-      originalFilename: serializer.fromJson<String?>(json['originalFilename']),
-      translatedAt: serializer.fromJson<DateTime>(json['translatedAt']),
-      isExported: serializer.fromJson<bool>(json['isExported']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'id': serializer.toJson<int>(id),
-      'bookId': serializer.toJson<String>(bookId),
-      'chapterIndex': serializer.toJson<int>(chapterIndex),
-      'chapterTitle': serializer.toJson<String>(chapterTitle),
-      'translatedTitle': serializer.toJson<String>(translatedTitle),
-      'originalContent': serializer.toJson<String>(originalContent),
-      'translatedContent': serializer.toJson<String>(translatedContent),
-      'isTranslated': serializer.toJson<bool>(isTranslated),
-      'imageRefs': serializer.toJson<String>(imageRefs),
-      'htmlPrefix': serializer.toJson<String>(htmlPrefix),
-      'htmlSuffix': serializer.toJson<String>(htmlSuffix),
-      'sourceHref': serializer.toJson<String>(sourceHref),
-      'originalFilename': serializer.toJson<String?>(originalFilename),
-      'translatedAt': serializer.toJson<DateTime>(translatedAt),
-      'isExported': serializer.toJson<bool>(isExported),
-    };
-  }
-
-  TranslatedChapterData copyWith(
-          {int? id,
-          String? bookId,
-          int? chapterIndex,
-          String? chapterTitle,
-          String? translatedTitle,
-          String? originalContent,
-          String? translatedContent,
-          bool? isTranslated,
-          String? imageRefs,
-          String? htmlPrefix,
-          String? htmlSuffix,
-          String? sourceHref,
-          Value<String?> originalFilename = const Value.absent(),
-          DateTime? translatedAt,
-          bool? isExported}) =>
-      TranslatedChapterData(
-        id: id ?? this.id,
-        bookId: bookId ?? this.bookId,
-        chapterIndex: chapterIndex ?? this.chapterIndex,
-        chapterTitle: chapterTitle ?? this.chapterTitle,
-        translatedTitle: translatedTitle ?? this.translatedTitle,
-        originalContent: originalContent ?? this.originalContent,
-        translatedContent: translatedContent ?? this.translatedContent,
-        isTranslated: isTranslated ?? this.isTranslated,
-        imageRefs: imageRefs ?? this.imageRefs,
-        htmlPrefix: htmlPrefix ?? this.htmlPrefix,
-        htmlSuffix: htmlSuffix ?? this.htmlSuffix,
-        sourceHref: sourceHref ?? this.sourceHref,
-        originalFilename: originalFilename.present
-            ? originalFilename.value
-            : this.originalFilename,
-        translatedAt: translatedAt ?? this.translatedAt,
-        isExported: isExported ?? this.isExported,
-      );
-  TranslatedChapterData copyWithCompanion(TranslatedChaptersCompanion data) {
-    return TranslatedChapterData(
-      id: data.id.present ? data.id.value : this.id,
-      bookId: data.bookId.present ? data.bookId.value : this.bookId,
-      chapterIndex: data.chapterIndex.present
-          ? data.chapterIndex.value
-          : this.chapterIndex,
-      chapterTitle: data.chapterTitle.present
-          ? data.chapterTitle.value
-          : this.chapterTitle,
-      translatedTitle: data.translatedTitle.present
-          ? data.translatedTitle.value
-          : this.translatedTitle,
-      originalContent: data.originalContent.present
-          ? data.originalContent.value
-          : this.originalContent,
-      translatedContent: data.translatedContent.present
-          ? data.translatedContent.value
-          : this.translatedContent,
-      isTranslated: data.isTranslated.present
-          ? data.isTranslated.value
-          : this.isTranslated,
-      imageRefs: data.imageRefs.present ? data.imageRefs.value : this.imageRefs,
-      htmlPrefix:
-          data.htmlPrefix.present ? data.htmlPrefix.value : this.htmlPrefix,
-      htmlSuffix:
-          data.htmlSuffix.present ? data.htmlSuffix.value : this.htmlSuffix,
-      sourceHref:
-          data.sourceHref.present ? data.sourceHref.value : this.sourceHref,
-      originalFilename: data.originalFilename.present
-          ? data.originalFilename.value
-          : this.originalFilename,
-      translatedAt: data.translatedAt.present
-          ? data.translatedAt.value
-          : this.translatedAt,
-      isExported:
-          data.isExported.present ? data.isExported.value : this.isExported,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('TranslatedChapterData(')
-          ..write('id: $id, ')
-          ..write('bookId: $bookId, ')
-          ..write('chapterIndex: $chapterIndex, ')
-          ..write('chapterTitle: $chapterTitle, ')
-          ..write('translatedTitle: $translatedTitle, ')
-          ..write('originalContent: $originalContent, ')
-          ..write('translatedContent: $translatedContent, ')
-          ..write('isTranslated: $isTranslated, ')
-          ..write('imageRefs: $imageRefs, ')
-          ..write('htmlPrefix: $htmlPrefix, ')
-          ..write('htmlSuffix: $htmlSuffix, ')
-          ..write('sourceHref: $sourceHref, ')
-          ..write('originalFilename: $originalFilename, ')
-          ..write('translatedAt: $translatedAt, ')
-          ..write('isExported: $isExported')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hash(
-      id,
-      bookId,
-      chapterIndex,
-      chapterTitle,
-      translatedTitle,
-      originalContent,
-      translatedContent,
-      isTranslated,
-      imageRefs,
-      htmlPrefix,
-      htmlSuffix,
-      sourceHref,
-      originalFilename,
-      translatedAt,
-      isExported);
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is TranslatedChapterData &&
-          other.id == this.id &&
-          other.bookId == this.bookId &&
-          other.chapterIndex == this.chapterIndex &&
-          other.chapterTitle == this.chapterTitle &&
-          other.translatedTitle == this.translatedTitle &&
-          other.originalContent == this.originalContent &&
-          other.translatedContent == this.translatedContent &&
-          other.isTranslated == this.isTranslated &&
-          other.imageRefs == this.imageRefs &&
-          other.htmlPrefix == this.htmlPrefix &&
-          other.htmlSuffix == this.htmlSuffix &&
-          other.sourceHref == this.sourceHref &&
-          other.originalFilename == this.originalFilename &&
-          other.translatedAt == this.translatedAt &&
-          other.isExported == this.isExported);
-}
-
-class TranslatedChaptersCompanion
-    extends UpdateCompanion<TranslatedChapterData> {
-  final Value<int> id;
-  final Value<String> bookId;
-  final Value<int> chapterIndex;
-  final Value<String> chapterTitle;
-  final Value<String> translatedTitle;
-  final Value<String> originalContent;
-  final Value<String> translatedContent;
-  final Value<bool> isTranslated;
-  final Value<String> imageRefs;
-  final Value<String> htmlPrefix;
-  final Value<String> htmlSuffix;
-  final Value<String> sourceHref;
-  final Value<String?> originalFilename;
-  final Value<DateTime> translatedAt;
-  final Value<bool> isExported;
-  const TranslatedChaptersCompanion({
-    this.id = const Value.absent(),
-    this.bookId = const Value.absent(),
-    this.chapterIndex = const Value.absent(),
-    this.chapterTitle = const Value.absent(),
-    this.translatedTitle = const Value.absent(),
-    this.originalContent = const Value.absent(),
-    this.translatedContent = const Value.absent(),
-    this.isTranslated = const Value.absent(),
-    this.imageRefs = const Value.absent(),
-    this.htmlPrefix = const Value.absent(),
-    this.htmlSuffix = const Value.absent(),
-    this.sourceHref = const Value.absent(),
-    this.originalFilename = const Value.absent(),
-    this.translatedAt = const Value.absent(),
-    this.isExported = const Value.absent(),
-  });
-  TranslatedChaptersCompanion.insert({
-    this.id = const Value.absent(),
-    required String bookId,
-    required int chapterIndex,
-    required String chapterTitle,
-    this.translatedTitle = const Value.absent(),
-    this.originalContent = const Value.absent(),
-    required String translatedContent,
-    this.isTranslated = const Value.absent(),
-    this.imageRefs = const Value.absent(),
-    this.htmlPrefix = const Value.absent(),
-    this.htmlSuffix = const Value.absent(),
-    this.sourceHref = const Value.absent(),
-    this.originalFilename = const Value.absent(),
-    required DateTime translatedAt,
-    this.isExported = const Value.absent(),
-  })  : bookId = Value(bookId),
-        chapterIndex = Value(chapterIndex),
-        chapterTitle = Value(chapterTitle),
-        translatedContent = Value(translatedContent),
-        translatedAt = Value(translatedAt);
-  static Insertable<TranslatedChapterData> custom({
-    Expression<int>? id,
-    Expression<String>? bookId,
-    Expression<int>? chapterIndex,
-    Expression<String>? chapterTitle,
-    Expression<String>? translatedTitle,
-    Expression<String>? originalContent,
-    Expression<String>? translatedContent,
-    Expression<bool>? isTranslated,
-    Expression<String>? imageRefs,
-    Expression<String>? htmlPrefix,
-    Expression<String>? htmlSuffix,
-    Expression<String>? sourceHref,
-    Expression<String>? originalFilename,
-    Expression<DateTime>? translatedAt,
-    Expression<bool>? isExported,
-  }) {
-    return RawValuesInsertable({
-      if (id != null) 'id': id,
-      if (bookId != null) 'book_id': bookId,
-      if (chapterIndex != null) 'chapter_index': chapterIndex,
-      if (chapterTitle != null) 'chapter_title': chapterTitle,
-      if (translatedTitle != null) 'translated_title': translatedTitle,
-      if (originalContent != null) 'original_content': originalContent,
-      if (translatedContent != null) 'translated_content': translatedContent,
-      if (isTranslated != null) 'is_translated': isTranslated,
-      if (imageRefs != null) 'image_refs': imageRefs,
-      if (htmlPrefix != null) 'html_prefix': htmlPrefix,
-      if (htmlSuffix != null) 'html_suffix': htmlSuffix,
-      if (sourceHref != null) 'source_href': sourceHref,
-      if (originalFilename != null) 'original_filename': originalFilename,
-      if (translatedAt != null) 'translated_at': translatedAt,
-      if (isExported != null) 'is_exported': isExported,
-    });
-  }
-
-  TranslatedChaptersCompanion copyWith(
-      {Value<int>? id,
-      Value<String>? bookId,
-      Value<int>? chapterIndex,
-      Value<String>? chapterTitle,
-      Value<String>? translatedTitle,
-      Value<String>? originalContent,
-      Value<String>? translatedContent,
-      Value<bool>? isTranslated,
-      Value<String>? imageRefs,
-      Value<String>? htmlPrefix,
-      Value<String>? htmlSuffix,
-      Value<String>? sourceHref,
-      Value<String?>? originalFilename,
-      Value<DateTime>? translatedAt,
-      Value<bool>? isExported}) {
-    return TranslatedChaptersCompanion(
-      id: id ?? this.id,
-      bookId: bookId ?? this.bookId,
-      chapterIndex: chapterIndex ?? this.chapterIndex,
-      chapterTitle: chapterTitle ?? this.chapterTitle,
-      translatedTitle: translatedTitle ?? this.translatedTitle,
-      originalContent: originalContent ?? this.originalContent,
-      translatedContent: translatedContent ?? this.translatedContent,
-      isTranslated: isTranslated ?? this.isTranslated,
-      imageRefs: imageRefs ?? this.imageRefs,
-      htmlPrefix: htmlPrefix ?? this.htmlPrefix,
-      htmlSuffix: htmlSuffix ?? this.htmlSuffix,
-      sourceHref: sourceHref ?? this.sourceHref,
-      originalFilename: originalFilename ?? this.originalFilename,
-      translatedAt: translatedAt ?? this.translatedAt,
-      isExported: isExported ?? this.isExported,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (id.present) {
-      map['id'] = Variable<int>(id.value);
-    }
-    if (bookId.present) {
-      map['book_id'] = Variable<String>(bookId.value);
-    }
-    if (chapterIndex.present) {
-      map['chapter_index'] = Variable<int>(chapterIndex.value);
-    }
-    if (chapterTitle.present) {
-      map['chapter_title'] = Variable<String>(chapterTitle.value);
-    }
-    if (translatedTitle.present) {
-      map['translated_title'] = Variable<String>(translatedTitle.value);
-    }
-    if (originalContent.present) {
-      map['original_content'] = Variable<String>(originalContent.value);
-    }
-    if (translatedContent.present) {
-      map['translated_content'] = Variable<String>(translatedContent.value);
-    }
-    if (isTranslated.present) {
-      map['is_translated'] = Variable<bool>(isTranslated.value);
-    }
-    if (imageRefs.present) {
-      map['image_refs'] = Variable<String>(imageRefs.value);
-    }
-    if (htmlPrefix.present) {
-      map['html_prefix'] = Variable<String>(htmlPrefix.value);
-    }
-    if (htmlSuffix.present) {
-      map['html_suffix'] = Variable<String>(htmlSuffix.value);
-    }
-    if (sourceHref.present) {
-      map['source_href'] = Variable<String>(sourceHref.value);
-    }
-    if (originalFilename.present) {
-      map['original_filename'] = Variable<String>(originalFilename.value);
-    }
-    if (translatedAt.present) {
-      map['translated_at'] = Variable<DateTime>(translatedAt.value);
-    }
-    if (isExported.present) {
-      map['is_exported'] = Variable<bool>(isExported.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('TranslatedChaptersCompanion(')
-          ..write('id: $id, ')
-          ..write('bookId: $bookId, ')
-          ..write('chapterIndex: $chapterIndex, ')
-          ..write('chapterTitle: $chapterTitle, ')
-          ..write('translatedTitle: $translatedTitle, ')
-          ..write('originalContent: $originalContent, ')
-          ..write('translatedContent: $translatedContent, ')
-          ..write('isTranslated: $isTranslated, ')
-          ..write('imageRefs: $imageRefs, ')
-          ..write('htmlPrefix: $htmlPrefix, ')
-          ..write('htmlSuffix: $htmlSuffix, ')
-          ..write('sourceHref: $sourceHref, ')
-          ..write('originalFilename: $originalFilename, ')
-          ..write('translatedAt: $translatedAt, ')
-          ..write('isExported: $isExported')
           ..write(')'))
         .toString();
   }
@@ -4183,8 +3480,6 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ChapterSummariesTable chapterSummaries =
       $ChapterSummariesTable(this);
   late final $BookMetadataTable bookMetadata = $BookMetadataTable(this);
-  late final $TranslatedChaptersTable translatedChapters =
-      $TranslatedChaptersTable(this);
   late final $BooksTable books = $BooksTable(this);
   late final $ChaptersTable chapters = $ChaptersTable(this);
   late final $BatchesTable batches = $BatchesTable(this);
@@ -4206,7 +3501,6 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         glossaryEntries,
         chapterSummaries,
         bookMetadata,
-        translatedChapters,
         books,
         chapters,
         batches,
@@ -4753,6 +4047,7 @@ typedef $$BookMetadataTableCreateCompanionBuilder = BookMetadataCompanion
   required int totalChapters,
   Value<String?> epubPath,
   Value<String?> yamlPath,
+  Value<String?> selectedChapters,
   required DateTime createdAt,
   required DateTime lastAccessedAt,
   Value<int> rowid,
@@ -4766,6 +4061,7 @@ typedef $$BookMetadataTableUpdateCompanionBuilder = BookMetadataCompanion
   Value<int> totalChapters,
   Value<String?> epubPath,
   Value<String?> yamlPath,
+  Value<String?> selectedChapters,
   Value<DateTime> createdAt,
   Value<DateTime> lastAccessedAt,
   Value<int> rowid,
@@ -4800,6 +4096,10 @@ class $$BookMetadataTableFilterComposer
 
   ColumnFilters<String> get yamlPath => $composableBuilder(
       column: $table.yamlPath, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get selectedChapters => $composableBuilder(
+      column: $table.selectedChapters,
+      builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnFilters(column));
@@ -4840,6 +4140,10 @@ class $$BookMetadataTableOrderingComposer
   ColumnOrderings<String> get yamlPath => $composableBuilder(
       column: $table.yamlPath, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get selectedChapters => $composableBuilder(
+      column: $table.selectedChapters,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
@@ -4877,6 +4181,9 @@ class $$BookMetadataTableAnnotationComposer
 
   GeneratedColumn<String> get yamlPath =>
       $composableBuilder(column: $table.yamlPath, builder: (column) => column);
+
+  GeneratedColumn<String> get selectedChapters => $composableBuilder(
+      column: $table.selectedChapters, builder: (column) => column);
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -4918,6 +4225,7 @@ class $$BookMetadataTableTableManager extends RootTableManager<
             Value<int> totalChapters = const Value.absent(),
             Value<String?> epubPath = const Value.absent(),
             Value<String?> yamlPath = const Value.absent(),
+            Value<String?> selectedChapters = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> lastAccessedAt = const Value.absent(),
             Value<int> rowid = const Value.absent(),
@@ -4930,6 +4238,7 @@ class $$BookMetadataTableTableManager extends RootTableManager<
             totalChapters: totalChapters,
             epubPath: epubPath,
             yamlPath: yamlPath,
+            selectedChapters: selectedChapters,
             createdAt: createdAt,
             lastAccessedAt: lastAccessedAt,
             rowid: rowid,
@@ -4942,6 +4251,7 @@ class $$BookMetadataTableTableManager extends RootTableManager<
             required int totalChapters,
             Value<String?> epubPath = const Value.absent(),
             Value<String?> yamlPath = const Value.absent(),
+            Value<String?> selectedChapters = const Value.absent(),
             required DateTime createdAt,
             required DateTime lastAccessedAt,
             Value<int> rowid = const Value.absent(),
@@ -4954,6 +4264,7 @@ class $$BookMetadataTableTableManager extends RootTableManager<
             totalChapters: totalChapters,
             epubPath: epubPath,
             yamlPath: yamlPath,
+            selectedChapters: selectedChapters,
             createdAt: createdAt,
             lastAccessedAt: lastAccessedAt,
             rowid: rowid,
@@ -4979,339 +4290,6 @@ typedef $$BookMetadataTableProcessedTableManager = ProcessedTableManager<
       BaseReferences<_$AppDatabase, $BookMetadataTable, BookMetadataData>
     ),
     BookMetadataData,
-    PrefetchHooks Function()>;
-typedef $$TranslatedChaptersTableCreateCompanionBuilder
-    = TranslatedChaptersCompanion Function({
-  Value<int> id,
-  required String bookId,
-  required int chapterIndex,
-  required String chapterTitle,
-  Value<String> translatedTitle,
-  Value<String> originalContent,
-  required String translatedContent,
-  Value<bool> isTranslated,
-  Value<String> imageRefs,
-  Value<String> htmlPrefix,
-  Value<String> htmlSuffix,
-  Value<String> sourceHref,
-  Value<String?> originalFilename,
-  required DateTime translatedAt,
-  Value<bool> isExported,
-});
-typedef $$TranslatedChaptersTableUpdateCompanionBuilder
-    = TranslatedChaptersCompanion Function({
-  Value<int> id,
-  Value<String> bookId,
-  Value<int> chapterIndex,
-  Value<String> chapterTitle,
-  Value<String> translatedTitle,
-  Value<String> originalContent,
-  Value<String> translatedContent,
-  Value<bool> isTranslated,
-  Value<String> imageRefs,
-  Value<String> htmlPrefix,
-  Value<String> htmlSuffix,
-  Value<String> sourceHref,
-  Value<String?> originalFilename,
-  Value<DateTime> translatedAt,
-  Value<bool> isExported,
-});
-
-class $$TranslatedChaptersTableFilterComposer
-    extends Composer<_$AppDatabase, $TranslatedChaptersTable> {
-  $$TranslatedChaptersTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<int> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get bookId => $composableBuilder(
-      column: $table.bookId, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<int> get chapterIndex => $composableBuilder(
-      column: $table.chapterIndex, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get chapterTitle => $composableBuilder(
-      column: $table.chapterTitle, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get translatedTitle => $composableBuilder(
-      column: $table.translatedTitle,
-      builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get originalContent => $composableBuilder(
-      column: $table.originalContent,
-      builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get translatedContent => $composableBuilder(
-      column: $table.translatedContent,
-      builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<bool> get isTranslated => $composableBuilder(
-      column: $table.isTranslated, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get imageRefs => $composableBuilder(
-      column: $table.imageRefs, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get htmlPrefix => $composableBuilder(
-      column: $table.htmlPrefix, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get htmlSuffix => $composableBuilder(
-      column: $table.htmlSuffix, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get sourceHref => $composableBuilder(
-      column: $table.sourceHref, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get originalFilename => $composableBuilder(
-      column: $table.originalFilename,
-      builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get translatedAt => $composableBuilder(
-      column: $table.translatedAt, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<bool> get isExported => $composableBuilder(
-      column: $table.isExported, builder: (column) => ColumnFilters(column));
-}
-
-class $$TranslatedChaptersTableOrderingComposer
-    extends Composer<_$AppDatabase, $TranslatedChaptersTable> {
-  $$TranslatedChaptersTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<int> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get bookId => $composableBuilder(
-      column: $table.bookId, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<int> get chapterIndex => $composableBuilder(
-      column: $table.chapterIndex,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get chapterTitle => $composableBuilder(
-      column: $table.chapterTitle,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get translatedTitle => $composableBuilder(
-      column: $table.translatedTitle,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get originalContent => $composableBuilder(
-      column: $table.originalContent,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get translatedContent => $composableBuilder(
-      column: $table.translatedContent,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<bool> get isTranslated => $composableBuilder(
-      column: $table.isTranslated,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get imageRefs => $composableBuilder(
-      column: $table.imageRefs, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get htmlPrefix => $composableBuilder(
-      column: $table.htmlPrefix, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get htmlSuffix => $composableBuilder(
-      column: $table.htmlSuffix, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get sourceHref => $composableBuilder(
-      column: $table.sourceHref, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get originalFilename => $composableBuilder(
-      column: $table.originalFilename,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get translatedAt => $composableBuilder(
-      column: $table.translatedAt,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<bool> get isExported => $composableBuilder(
-      column: $table.isExported, builder: (column) => ColumnOrderings(column));
-}
-
-class $$TranslatedChaptersTableAnnotationComposer
-    extends Composer<_$AppDatabase, $TranslatedChaptersTable> {
-  $$TranslatedChaptersTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<int> get id =>
-      $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<String> get bookId =>
-      $composableBuilder(column: $table.bookId, builder: (column) => column);
-
-  GeneratedColumn<int> get chapterIndex => $composableBuilder(
-      column: $table.chapterIndex, builder: (column) => column);
-
-  GeneratedColumn<String> get chapterTitle => $composableBuilder(
-      column: $table.chapterTitle, builder: (column) => column);
-
-  GeneratedColumn<String> get translatedTitle => $composableBuilder(
-      column: $table.translatedTitle, builder: (column) => column);
-
-  GeneratedColumn<String> get originalContent => $composableBuilder(
-      column: $table.originalContent, builder: (column) => column);
-
-  GeneratedColumn<String> get translatedContent => $composableBuilder(
-      column: $table.translatedContent, builder: (column) => column);
-
-  GeneratedColumn<bool> get isTranslated => $composableBuilder(
-      column: $table.isTranslated, builder: (column) => column);
-
-  GeneratedColumn<String> get imageRefs =>
-      $composableBuilder(column: $table.imageRefs, builder: (column) => column);
-
-  GeneratedColumn<String> get htmlPrefix => $composableBuilder(
-      column: $table.htmlPrefix, builder: (column) => column);
-
-  GeneratedColumn<String> get htmlSuffix => $composableBuilder(
-      column: $table.htmlSuffix, builder: (column) => column);
-
-  GeneratedColumn<String> get sourceHref => $composableBuilder(
-      column: $table.sourceHref, builder: (column) => column);
-
-  GeneratedColumn<String> get originalFilename => $composableBuilder(
-      column: $table.originalFilename, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get translatedAt => $composableBuilder(
-      column: $table.translatedAt, builder: (column) => column);
-
-  GeneratedColumn<bool> get isExported => $composableBuilder(
-      column: $table.isExported, builder: (column) => column);
-}
-
-class $$TranslatedChaptersTableTableManager extends RootTableManager<
-    _$AppDatabase,
-    $TranslatedChaptersTable,
-    TranslatedChapterData,
-    $$TranslatedChaptersTableFilterComposer,
-    $$TranslatedChaptersTableOrderingComposer,
-    $$TranslatedChaptersTableAnnotationComposer,
-    $$TranslatedChaptersTableCreateCompanionBuilder,
-    $$TranslatedChaptersTableUpdateCompanionBuilder,
-    (
-      TranslatedChapterData,
-      BaseReferences<_$AppDatabase, $TranslatedChaptersTable,
-          TranslatedChapterData>
-    ),
-    TranslatedChapterData,
-    PrefetchHooks Function()> {
-  $$TranslatedChaptersTableTableManager(
-      _$AppDatabase db, $TranslatedChaptersTable table)
-      : super(TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$TranslatedChaptersTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$TranslatedChaptersTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$TranslatedChaptersTableAnnotationComposer(
-                  $db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            Value<String> bookId = const Value.absent(),
-            Value<int> chapterIndex = const Value.absent(),
-            Value<String> chapterTitle = const Value.absent(),
-            Value<String> translatedTitle = const Value.absent(),
-            Value<String> originalContent = const Value.absent(),
-            Value<String> translatedContent = const Value.absent(),
-            Value<bool> isTranslated = const Value.absent(),
-            Value<String> imageRefs = const Value.absent(),
-            Value<String> htmlPrefix = const Value.absent(),
-            Value<String> htmlSuffix = const Value.absent(),
-            Value<String> sourceHref = const Value.absent(),
-            Value<String?> originalFilename = const Value.absent(),
-            Value<DateTime> translatedAt = const Value.absent(),
-            Value<bool> isExported = const Value.absent(),
-          }) =>
-              TranslatedChaptersCompanion(
-            id: id,
-            bookId: bookId,
-            chapterIndex: chapterIndex,
-            chapterTitle: chapterTitle,
-            translatedTitle: translatedTitle,
-            originalContent: originalContent,
-            translatedContent: translatedContent,
-            isTranslated: isTranslated,
-            imageRefs: imageRefs,
-            htmlPrefix: htmlPrefix,
-            htmlSuffix: htmlSuffix,
-            sourceHref: sourceHref,
-            originalFilename: originalFilename,
-            translatedAt: translatedAt,
-            isExported: isExported,
-          ),
-          createCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            required String bookId,
-            required int chapterIndex,
-            required String chapterTitle,
-            Value<String> translatedTitle = const Value.absent(),
-            Value<String> originalContent = const Value.absent(),
-            required String translatedContent,
-            Value<bool> isTranslated = const Value.absent(),
-            Value<String> imageRefs = const Value.absent(),
-            Value<String> htmlPrefix = const Value.absent(),
-            Value<String> htmlSuffix = const Value.absent(),
-            Value<String> sourceHref = const Value.absent(),
-            Value<String?> originalFilename = const Value.absent(),
-            required DateTime translatedAt,
-            Value<bool> isExported = const Value.absent(),
-          }) =>
-              TranslatedChaptersCompanion.insert(
-            id: id,
-            bookId: bookId,
-            chapterIndex: chapterIndex,
-            chapterTitle: chapterTitle,
-            translatedTitle: translatedTitle,
-            originalContent: originalContent,
-            translatedContent: translatedContent,
-            isTranslated: isTranslated,
-            imageRefs: imageRefs,
-            htmlPrefix: htmlPrefix,
-            htmlSuffix: htmlSuffix,
-            sourceHref: sourceHref,
-            originalFilename: originalFilename,
-            translatedAt: translatedAt,
-            isExported: isExported,
-          ),
-          withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
-              .toList(),
-          prefetchHooksCallback: null,
-        ));
-}
-
-typedef $$TranslatedChaptersTableProcessedTableManager = ProcessedTableManager<
-    _$AppDatabase,
-    $TranslatedChaptersTable,
-    TranslatedChapterData,
-    $$TranslatedChaptersTableFilterComposer,
-    $$TranslatedChaptersTableOrderingComposer,
-    $$TranslatedChaptersTableAnnotationComposer,
-    $$TranslatedChaptersTableCreateCompanionBuilder,
-    $$TranslatedChaptersTableUpdateCompanionBuilder,
-    (
-      TranslatedChapterData,
-      BaseReferences<_$AppDatabase, $TranslatedChaptersTable,
-          TranslatedChapterData>
-    ),
-    TranslatedChapterData,
     PrefetchHooks Function()>;
 typedef $$BooksTableCreateCompanionBuilder = BooksCompanion Function({
   required String id,
@@ -6907,8 +5885,6 @@ class $AppDatabaseManager {
       $$ChapterSummariesTableTableManager(_db, _db.chapterSummaries);
   $$BookMetadataTableTableManager get bookMetadata =>
       $$BookMetadataTableTableManager(_db, _db.bookMetadata);
-  $$TranslatedChaptersTableTableManager get translatedChapters =>
-      $$TranslatedChaptersTableTableManager(_db, _db.translatedChapters);
   $$BooksTableTableManager get books =>
       $$BooksTableTableManager(_db, _db.books);
   $$ChaptersTableTableManager get chapters =>

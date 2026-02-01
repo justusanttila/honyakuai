@@ -8,7 +8,6 @@ import '../../services/app_logger.dart';
 import 'tables/glossary_table.dart';
 import 'tables/chapter_summary_table.dart';
 import 'tables/book_metadata_table.dart';
-import 'tables/translated_chapter_table.dart';
 import 'tables/books_table.dart';
 import 'tables/chapters_table.dart';
 import 'tables/batches_table.dart';
@@ -28,7 +27,6 @@ part 'app_database.g.dart';
     GlossaryEntries,
     ChapterSummaries,
     BookMetadata,
-    TranslatedChapters,
     Books,
     Chapters,
     Batches,
@@ -60,35 +58,10 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        // Run beforeOpen to detect stale columns that may remain even when
-        // the stored schema version matches the code's `schemaVersion`.
-        // This handles the case where a removed column (e.g. `tokens_used`)
-        // still exists and causes NOT NULL constraint failures on INSERT.
-        beforeOpen: (details) async {
-          try {
-            final existingColumns = await customSelect(
-              "PRAGMA table_info(translated_chapters)",
-            ).get();
-
-            final hasTokensUsed = existingColumns
-                .map((r) => r.data['name'] as String)
-                .contains('tokens_used');
-
-            if (hasTokensUsed) {
-              AppLogger().i(
-                  'Detected removed column `tokens_used`. Recreating table.');
-              // Use a Migrator instance to recreate the table using existing helper.
-              final migrator = Migrator(this);
-              await _recreateTranslatedChaptersTable(migrator);
-            }
-          } catch (e) {
-            AppLogger().w('Error while checking for stale columns: $e');
-          }
-        },
         onCreate: (Migrator m) async {
           await m.createAll();
           await _seedSystemHonorifics();
@@ -99,124 +72,33 @@ class AppDatabase extends _$AppDatabase {
             await _migrateToNormalizedSchema(m);
           }
 
-          // Clean slate migration: recreate table if schema has changed significantly
-          if (from < 5) {
-            await _recreateTranslatedChaptersTable(m);
-          } else if (from < 6) {
-            // For version 5 to 6, use the column-based approach for old tables
-            await _ensureAllColumnsExist(m);
-          }
-
-          // Migrate data if needed
-          if (from < 4) {
-            await _migrateLegacyData();
+          // Migration to version 7: Drop legacy translated_chapters table
+          if (from < 7 && to >= 7) {
+            await _dropLegacyTranslatedChaptersTable();
           }
         },
       );
 
-  /// Recreate the translated_chapters table to ensure clean schema
-  Future<void> _recreateTranslatedChaptersTable(Migrator m) async {
-    // Check if table exists and has old schema
-    final tableExists = await customSelect(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='translated_chapters'",
-    ).get();
+  /// Drop the legacy translated_chapters table if it exists
+  Future<void> _dropLegacyTranslatedChaptersTable() async {
+    AppLogger().i('Checking for legacy translated_chapters table');
 
-    if (tableExists.isNotEmpty) {
-      // Backup existing data
-      final existingData =
-          await customSelect('SELECT * FROM translated_chapters').get();
+    try {
+      final tableExists = await customSelect(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='translated_chapters'",
+      ).get();
 
-      // Drop and recreate table
-      await customUpdate('DROP TABLE translated_chapters');
-      await m.createTable(translatedChapters);
-
-      // Restore data if possible (only for columns that still exist)
-      if (existingData.isNotEmpty) {
-        await _restoreCompatibleData(existingData);
+      if (tableExists.isNotEmpty) {
+        AppLogger().i('Dropping legacy translated_chapters table');
+        await customUpdate('DROP TABLE translated_chapters');
+        AppLogger().i('Legacy table dropped successfully');
+      } else {
+        AppLogger().i('No legacy translated_chapters table found');
       }
-    } else {
-      // Table doesn't exist, just create it
-      await m.createTable(translatedChapters);
+    } catch (e) {
+      AppLogger().e('Error dropping legacy table: $e');
+      // Don't rethrow - this is not critical
     }
-  }
-
-  /// Restore data from backup, only for columns that still exist
-  Future<void> _restoreCompatibleData(List<QueryRow> existingData) async {
-    for (final row in existingData) {
-      try {
-        await into(translatedChapters).insert(TranslatedChaptersCompanion(
-          bookId: Value(row.data['book_id'] as String),
-          chapterIndex: Value(row.data['chapter_index'] as int),
-          chapterTitle: Value(row.data['chapter_title'] as String),
-          translatedTitle: Value(row.data['translated_title'] as String? ?? ''),
-          originalContent: Value(row.data['original_content'] as String),
-          translatedContent:
-              Value(row.data['translated_content'] as String? ?? ''),
-          isTranslated: Value(row.data['is_translated'] as int == 1),
-          imageRefs: Value(row.data['image_refs'] as String? ?? '[]'),
-          htmlPrefix: Value(row.data['html_prefix'] as String? ?? ''),
-          htmlSuffix: Value(row.data['html_suffix'] as String? ?? ''),
-          sourceHref: Value(row.data['source_href'] as String? ?? ''),
-          originalFilename: Value(row.data['original_filename'] as String?),
-          translatedAt: Value((row.data['translated_at'] as String?) != null
-              ? DateTime.parse(row.data['translated_at'] as String)
-              : DateTime.now()),
-          isExported: Value((row.data['is_exported'] as int?) == 1),
-        ));
-      } catch (e) {
-        // Skip rows that can't be restored due to schema changes
-        AppLogger().w('Could not restore row from backup: $e');
-      }
-    }
-  }
-
-  /// Ensure all required columns exist in the translated_chapters table
-  Future<void> _ensureAllColumnsExist(Migrator m) async {
-    // If the table does not exist at all, create it instead of trying
-    // to add columns (ALTER TABLE will fail on a missing table).
-    final tableExists = await customSelect(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='translated_chapters'",
-    ).get();
-
-    if (tableExists.isEmpty) {
-      AppLogger()
-          .i('`translated_chapters` table missing; creating full table.');
-      await m.createTable(translatedChapters);
-      return;
-    }
-
-    final existingColumns = await customSelect(
-      'PRAGMA table_info(translated_chapters)',
-    ).get();
-    final columnNames =
-        existingColumns.map((row) => row.data['name'] as String).toSet();
-
-    // List of all required columns and their corresponding table references
-    final requiredColumns = {
-      'is_translated': translatedChapters.isTranslated,
-      'image_refs': translatedChapters.imageRefs,
-      'html_prefix': translatedChapters.htmlPrefix,
-      'html_suffix': translatedChapters.htmlSuffix,
-      'source_href': translatedChapters.sourceHref,
-      'original_filename': translatedChapters.originalFilename,
-      'translated_title': translatedChapters.translatedTitle,
-      'is_exported': translatedChapters.isExported,
-    };
-
-    // Add any missing columns
-    for (final entry in requiredColumns.entries) {
-      if (!columnNames.contains(entry.key)) {
-        await m.addColumn(translatedChapters, entry.value);
-      }
-    }
-  }
-
-  /// Migrate legacy data from older schema versions
-  Future<void> _migrateLegacyData() async {
-    // Set is_translated = true for existing translated chapters
-    await customUpdate(
-      "UPDATE translated_chapters SET is_translated = 1 WHERE translated_content IS NOT NULL AND translated_content != ''",
-    );
   }
 
   /// Seed system honorifics into the database
@@ -415,9 +297,7 @@ class AppDatabase extends _$AppDatabase {
       AppLogger().i('  Batches: ${newBatchesCount.data['count']}');
       AppLogger().i('  Junctions: ${newJunctionsCount.data['count']}');
 
-      // Drop old table
-      AppLogger().i('Dropping old translated_chapters table');
-      await customUpdate('DROP TABLE translated_chapters');
+      AppLogger().i('Migration to version 6 complete (legacy table will be dropped in version 7)');
     } catch (e) {
       AppLogger().e('Fatal error during schema migration: $e');
       rethrow;
@@ -435,7 +315,6 @@ class AppDatabase extends _$AppDatabase {
         batch.deleteAll(glossaryEntries);
         batch.deleteAll(chapterSummaries);
         batch.deleteAll(bookMetadata);
-        batch.deleteAll(translatedChapters);
         batch.deleteAll(books);
         batch.deleteAll(chapters);
         batch.deleteAll(batches);

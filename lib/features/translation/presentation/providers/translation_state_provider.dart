@@ -220,7 +220,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         );
 
         // Reload chapters from database to ensure single source of truth
-        final dbChapters = await translationRepo.getTranslatedChaptersForBook(bookId);
+        final dbChapters = await translationRepo.getChaptersByBook(bookId);
         allChapters = dbChapters.map((dbChapter) {
           List<String> imageRefs = [];
           try {
@@ -230,8 +230,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           }
           return TranslatableChapter(
             id: 'chapter_${dbChapter.chapterIndex}',
-            title: dbChapter.chapterTitle,
-            htmlContent: dbChapter.originalContent,
+            title: dbChapter.title,
+            htmlContent: '', // Will be loaded from batches
             htmlPrefix: dbChapter.htmlPrefix,
             htmlSuffix: dbChapter.htmlSuffix,
             imageRefs: imageRefs,
@@ -248,7 +248,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         AppLogger().i('Book found in database, loading existing batches...');
         
         // Load chapters from database
-        final dbChapters = await translationRepo.getTranslatedChaptersForBook(bookId);
+        final dbChapters = await translationRepo.getChaptersByBook(bookId);
         allChapters = dbChapters.map((dbChapter) {
           List<String> imageRefs = [];
           try {
@@ -258,8 +258,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           }
           return TranslatableChapter(
             id: 'chapter_${dbChapter.chapterIndex}',
-            title: dbChapter.chapterTitle,
-            htmlContent: dbChapter.originalContent,
+            title: dbChapter.title,
+            htmlContent: '', // Will be loaded from batches
             htmlPrefix: dbChapter.htmlPrefix,
             htmlSuffix: dbChapter.htmlSuffix,
             imageRefs: imageRefs,
@@ -538,10 +538,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Reset the new schema
       await repository.resetChapterTranslation(bookId, chapterIndex);
 
-      // Keep legacy deleteTranslatedChapter call for backward compatibility
-      // ignore: deprecated_member_use_from_same_package
-      await repository.deleteTranslatedChapter(bookId, chapterIndex);
-
       // Delete the chapter summary (already done in resetChapterTranslation, but keeping for compatibility)
       await repository.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
 
@@ -589,10 +585,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Reset the new schema
       await repository.resetChaptersTranslation(bookId, chapterIndices);
 
-      // Keep legacy deleteTranslatedChapters call for backward compatibility
-      // ignore: deprecated_member_use_from_same_package
-      await repository.deleteTranslatedChapters(bookId, chapterIndices);
-
       // Delete the chapter summaries (already done in resetChaptersTranslation, but keeping for compatibility)
       await repository.deleteChapterSummariesByIndices(bookId, chapterIndices);
 
@@ -618,9 +610,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Reset the new schema
       await repository.resetAllTranslations(bookId);
 
-      // Keep legacy deleteAllChaptersForBook call for backward compatibility
-      // ignore: deprecated_member_use_from_same_package
-      await repository.deleteAllChaptersForBook(bookId);
       await repository.deleteSummariesForBook(bookId);
 
       // Reset translation state to idle

@@ -72,54 +72,10 @@ class TranslationRepository {
 
     final chapterId = await db.chaptersDao.insertChapter(chapter);
 
-    // Also save original content to translated_chapters table
-    await _saveOriginalContentToTranslatedChapters(
-      bookId: bookId,
-      chapterIndex: chapterIndex,
-      chapterTitle: title,
-      originalContent: originalContent,
-      imageRefs: imageRefs,
-      htmlPrefix: htmlPrefix,
-      htmlSuffix: htmlSuffix,
-      sourceHref: sourceHref,
-      originalFilename: originalFilename,
-    );
-
     return chapterId;
   }
 
-  /// Save original content to translated_chapters table (internal helper)
-  Future<void> _saveOriginalContentToTranslatedChapters({
-    required String bookId,
-    required int chapterIndex,
-    required String chapterTitle,
-    required String originalContent,
-    required List<String> imageRefs,
-    required String htmlPrefix,
-    required String htmlSuffix,
-    required String sourceHref,
-    String? originalFilename,
-  }) async {
-    final translatedChapter = TranslatedChaptersCompanion.insert(
-      bookId: bookId,
-      chapterIndex: chapterIndex,
-      chapterTitle: chapterTitle,
-      translatedTitle: const Value(''),
-      originalContent: Value(originalContent),
-      translatedContent: '',
-      isTranslated: const Value(false),
-      imageRefs: Value(jsonEncode(imageRefs)),
-      htmlPrefix: Value(htmlPrefix),
-      htmlSuffix: Value(htmlSuffix),
-      sourceHref: Value(sourceHref),
-      originalFilename: Value(originalFilename),
-      translatedAt: DateTime.now(),
-      isExported: const Value(false),
-    );
 
-    // Use upsert to avoid UNIQUE constraint errors
-    await db.chapterDao.upsertTranslatedChapterByBookAndIndex(translatedChapter);
-  }
 
   /// Save batch with original text and return the batch ID
   Future<int> saveBatch({
@@ -251,18 +207,8 @@ class TranslationRepository {
   }
 
   /// Get translated chapters in a batch via junction
-  Future<List<TranslatedChapterData>> getTranslatedChaptersForBatch(int batchId) async {
-    final chapters = await getChaptersForBatch(batchId);
-    final translatedChapters = <TranslatedChapterData>[];
-    
-    for (final chapter in chapters) {
-      final translatedChapter = await db.chapterDao.getTranslatedChapter(chapter.bookId, chapter.chapterIndex);
-      if (translatedChapter != null) {
-        translatedChapters.add(translatedChapter);
-      }
-    }
-    
-    return translatedChapters;
+  Future<List<Chapter>> getTranslatedChaptersForBatch(int batchId) async {
+    return await getChaptersForBatch(batchId);
   }
 
   /// Get batches for a chapter via junction
@@ -365,10 +311,7 @@ class TranslationRepository {
       // 1. Delete chapter-batch junctions first
       await db.chapterBatchJunctionDao.deleteJunctionsByBook(bookId);
 
-      // 2. Delete translated chapters
-      await db.chapterDao.deleteTranslatedChaptersForBook(bookId);
-
-      // 3. Delete chapter summaries
+      // 2. Delete chapter summaries
       await db.chapterDao.deleteSummariesForBook(bookId);
 
       // 4. Delete chapters
@@ -392,117 +335,9 @@ class TranslationRepository {
     }
   }
 
-  // ========== Legacy Methods (kept for compatibility during transition) ==========
-
-  /// Save a translated chapter to the database (DEPRECATED - use new schema methods)
-  @Deprecated(
-      'Use saveBook, saveChapter, saveBatch, and linkChapterToBatch instead')
-  Future<void> saveTranslatedChapter({
-    required String bookId,
-    required int chapterIndex,
-    required String chapterTitle,
-    String translatedTitle = '',
-    required String originalContent,
-    required String translatedContent,
-  }) async {
-    final chapter = TranslatedChaptersCompanion.insert(
-      bookId: bookId,
-      chapterIndex: chapterIndex,
-      chapterTitle: chapterTitle,
-      translatedTitle: Value(translatedTitle),
-      originalContent: Value(originalContent),
-      translatedContent: translatedContent,
-      isTranslated: const Value(true),
-      translatedAt: DateTime.now(),
-      isExported: const Value(false),
-    );
-
-    // Use upsert by (bookId, chapterIndex) to avoid UNIQUE constraint errors
-    await db.chapterDao.upsertTranslatedChapterByBookAndIndex(chapter);
-  }
-
-  /// Save an original chapter to the database (on load, before translation) (DEPRECATED)
-  @Deprecated(
-      'Use saveBook, saveChapter, saveBatch, and linkChapterToBatch instead')
-  Future<void> saveOriginalChapter({
-    required String bookId,
-    required int chapterIndex,
-    required String chapterTitle,
-    required String originalContent,
-    required List<String> imageRefs,
-    required String htmlPrefix,
-    required String htmlSuffix,
-    required String sourceHref,
-    required String originalFilename,
-  }) async {
-    final chapter = TranslatedChaptersCompanion.insert(
-      bookId: bookId,
-      chapterIndex: chapterIndex,
-      chapterTitle: chapterTitle,
-      translatedTitle: const Value(''),
-      originalContent: Value(originalContent),
-      translatedContent: '',
-      isTranslated: const Value(false),
-      imageRefs: Value(jsonEncode(imageRefs)),
-      htmlPrefix: Value(htmlPrefix),
-      htmlSuffix: Value(htmlSuffix),
-      sourceHref: Value(sourceHref),
-      originalFilename: Value(originalFilename),
-      translatedAt: DateTime.now(),
-      isExported: const Value(false),
-    );
-
-    // Use upsert by (bookId, chapterIndex) to avoid UNIQUE constraint errors
-    await db.chapterDao.upsertTranslatedChapterByBookAndIndex(chapter);
-  }
-
-  /// Get a translated chapter by book ID and chapter index (DEPRECATED)
-  @Deprecated('Use getChapterByBookAndIndex and getBatchesForChapter instead')
-  Future<TranslatedChapterData?> getTranslatedChapter(
-      String bookId, int chapterIndex) async {
-    return await db.chapterDao.getTranslatedChapter(bookId, chapterIndex);
-  }
-
   /// Get all translated chapters for a book
-  Future<List<TranslatedChapterData>> getTranslatedChaptersForBook(
-      String bookId) async {
-    return await db.chapterDao.getTranslatedChaptersForBook(bookId);
-  }
-
-  /// Delete all translated chapters for a book (DEPRECATED)
-  @Deprecated('Use deleteBook instead')
-  Future<void> deleteAllChaptersForBook(String bookId) async {
-    await db.chapterDao.deleteTranslatedChaptersForBook(bookId);
-  }
-
-  /// Delete a single translated chapter (DEPRECATED)
-  @Deprecated('Use new schema methods instead')
-  Future<void> deleteTranslatedChapter(String bookId, int chapterIndex) async {
-    await db.chapterDao.deleteTranslatedChapter(bookId, chapterIndex);
-  }
-
-  /// Delete multiple translated chapters by indices (DEPRECATED)
-  @Deprecated('Use new schema methods instead')
-  Future<void> deleteTranslatedChapters(
-      String bookId, List<int> chapterIndices) async {
-    await db.chapterDao
-        .deleteTranslatedChaptersByIndices(bookId, chapterIndices);
-  }
-
-  /// Get translated chapter indices for a book (DEPRECATED)
-  @Deprecated('Use getTranslationProgress instead')
-  Future<Set<int>> getTranslatedChapterIndices(String bookId) async {
-    final chapters =
-        await db.chapterDao.getTranslatedChaptersTranslatedOnly(bookId);
-    return chapters.map((ch) => ch.chapterIndex).toSet();
-  }
-
-  /// Check if a specific chapter index is translated (DEPRECATED)
-  @Deprecated('Use isChapterFullyTranslated instead')
-  Future<bool> isChapterIndexTranslated(String bookId, int chapterIndex) async {
-    final chapter =
-        await db.chapterDao.getTranslatedChapter(bookId, chapterIndex);
-    return chapter != null;
+  Future<List<Chapter>> getTranslatedChaptersForBook(String bookId) async {
+    return await getFullyTranslatedChapters(bookId);
   }
 
   // ========== Chapter Summary Methods (still valid) ==========
@@ -676,86 +511,27 @@ class TranslationRepository {
     return await db.metadataDao.getBook(bookId);
   }
 
-  /// Mark chapters as exported (DEPRECATED)
-  @Deprecated('Use markBatchesAsExported instead')
-  Future<void> markChaptersAsExported(
-      String bookId, List<int> chapterIndices) async {
-    await db.chapterDao.markChaptersAsExported(bookId, chapterIndices);
-  }
-
   /// Get list of all books with translation progress
   Future<List<Map<String, dynamic>>> getAllBooksWithProgress() async {
-    // Try new schema first
     final newBooks = await db.booksDao.getAllBooks();
-    if (newBooks.isNotEmpty) {
-      final result = <Map<String, dynamic>>[];
-      for (final book in newBooks) {
-        final progress = await getTranslationProgress(book.id);
-        result.add({
-          'book': book,
-          'progress': progress,
-        });
-      }
-      return result;
-    }
-
-    // Fall back to old schema
-    final books = await db.metadataDao.getAllBooks();
     final result = <Map<String, dynamic>>[];
-
-    for (final book in books) {
-      final summaries = await db.chapterDao.getSummariesForBook(book.id);
-      final translated =
-          await db.chapterDao.getTranslatedChaptersTranslatedOnly(book.id);
-
-      final totalChapters = summaries.length;
-      final completedChapters = translated.length;
-      final percentage = totalChapters > 0
-          ? (completedChapters / totalChapters * 100).toInt()
-          : 0;
-
+    for (final book in newBooks) {
+      final progress = await getTranslationProgress(book.id);
       result.add({
         'book': book,
-        'progress': {
-          'total_chapters': totalChapters,
-          'completed_chapters': completedChapters,
-          'percentage': percentage,
-          'is_complete':
-              totalChapters > 0 && completedChapters == totalChapters,
-        },
+        'progress': progress,
       });
     }
-
     return result;
-  }
-
-  /// Check if a chapter has been translated (DEPRECATED)
-  @Deprecated('Use isChapterFullyTranslated instead')
-  Future<bool> isChapterTranslated({
-    required String bookId,
-    required int chapterIndex,
-  }) async {
-    final chapter = await getTranslatedChapter(bookId, chapterIndex);
-    return chapter != null && chapter.isTranslated;
   }
 
   /// Get total character count for a book's translated chapters
   Future<int> getTranslatedCharacterCount(String bookId) async {
-    // Try new schema first
     final batches = await db.batchesDao.getBatchesByBook(bookId);
-    if (batches.isNotEmpty) {
-      return batches.fold<int>(
-        0,
-        (sum, batch) =>
-            sum + (batch.isTranslated ? batch.translatedText.length : 0),
-      );
-    }
-
-    // Fall back to old schema
-    final chapters = await db.chapterDao.getTranslatedChaptersForBook(bookId);
-    return chapters.fold<int>(
+    return batches.fold<int>(
       0,
-      (sum, ch) => sum + ch.translatedContent.length,
+      (sum, batch) =>
+          sum + (batch.isTranslated ? batch.translatedText.length : 0),
     );
   }
 
