@@ -144,7 +144,7 @@ class ExportTranslationUsecase {
 
     // Build navigation items
     final navItems = exportDataList.map((ch) {
-      final chapterId = 'chapter_${ch.chapterIndex}';
+      final chapterId = _getChapterId(ch);
       final chapterTitle =
           ch.translatedTitle.isNotEmpty ? ch.translatedTitle : ch.title;
       final baseName =
@@ -167,7 +167,7 @@ class ExportTranslationUsecase {
 
     // Add chapters
     for (final exportData in exportDataList) {
-      final chapterId = 'chapter_${exportData.chapterIndex}';
+      final chapterId = _getChapterId(exportData);
       final baseName =
           '${chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.xhtml';
       final href = path.posix.join('xhtml', baseName);
@@ -275,6 +275,19 @@ class ExportTranslationUsecase {
   bool _hasFullHtmlStructure(String content) {
     return RegExp(r'<html[\s>]', caseSensitive: false).hasMatch(content) &&
         RegExp(r'</html>', caseSensitive: false).hasMatch(content);
+  }
+
+  /// Helper method to get chapter ID from original filename or fallback to chapter index
+  String _getChapterId(ChapterExportData exportData) {
+    if (exportData.originalFilename != null && exportData.originalFilename!.isNotEmpty) {
+      // Use the original filename without extension as the chapter ID
+      final filename = path.basenameWithoutExtension(exportData.originalFilename!);
+      // Sanitize the filename to make it safe for use as an ID
+      return filename.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
+    } else {
+      // Fallback to chapter index
+      return 'chapter_${exportData.chapterIndex}';
+    }
   }
 
   /// Export using old schema (for backward compatibility)

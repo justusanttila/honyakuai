@@ -309,15 +309,21 @@ class ActionButtonsWidget extends HookConsumerWidget {
       );
 
       if (result != null) {
+        // Ensure the file has .epub extension
+        String outputPath = result;
+        if (!outputPath.toLowerCase().endsWith('.epub')) {
+          outputPath += '.epub';
+        }
+
         // Call export method
         await ref.read(translationStateProvider.notifier).exportTranslation(
-              outputPath: result,
+              outputPath: outputPath,
             );
 
         // Show success message
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('EPUB exported successfully to: $result')),
+            SnackBar(content: Text('EPUB exported successfully to: $outputPath')),
           );
         }
       }

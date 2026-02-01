@@ -490,7 +490,29 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   Future<void> exportTranslation({
     required String outputPath,
   }) async {
-    if (progressTracker.currentSession == null) return;
+    // Get book ID - either from current session or calculate from epub path
+    String? bookId;
+    String? epubPath;
+
+    if (progressTracker.currentSession != null) {
+      // Use session's book ID if available
+      bookId = progressTracker.currentSession!.sessionId;
+    } else {
+      // Calculate book ID from epub path for partial exports
+      epubPath = ref.read(epubPathProvider);
+      if (epubPath != null) {
+        final normalizedPath = epubPath.toLowerCase();
+        var hash = 5381;
+        for (var i = 0; i < normalizedPath.length; i++) {
+          hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i);
+        }
+        bookId = hash.abs().toString();
+      }
+    }
+
+    if (bookId == null) {
+      throw Exception('No book ID available for export');
+    }
 
     try {
       state =
@@ -498,25 +520,37 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       final exportUsecase = ref.read(exportTranslationUsecaseProvider);
       final repository = ref.read(translationRepositoryProvider);
-      final metadata = await repository
-          .getBookMetadata(progressTracker.currentSession!.sessionId);
 
-      if (metadata?.epubPath == null) {
-        throw Exception('EPUB path not found in metadata');
+      // Get epub path from metadata if not already available
+      if (epubPath == null) {
+        final metadata = await repository.getBookMetadata(bookId);
+        epubPath = metadata?.epubPath;
+      }
+
+      if (epubPath == null) {
+        throw Exception('EPUB path not found');
       }
 
       await exportUsecase.exportAsEpub(
-        bookId: progressTracker.currentSession!.sessionId,
+        bookId: bookId,
         outputPath: outputPath,
-        sourceBook: await orchestrator.loadEpubBook(metadata!.epubPath!),
+        sourceBook: await orchestrator.loadEpubBook(epubPath),
       );
 
-      final metrics = await progressTracker.getSessionMetrics(repository);
-      if (mounted) {
-        state = TranslationState.completed(
-          totalBatches: metrics.totalBatches,
-          totalTime: metrics.totalTime,
-        );
+      // Only show completion state if we had a session (full export)
+      // For partial exports, stay in idle state
+      if (progressTracker.currentSession != null) {
+        final metrics = await progressTracker.getSessionMetrics(repository);
+        if (mounted) {
+          state = TranslationState.completed(
+            totalBatches: metrics.totalBatches,
+            totalTime: metrics.totalTime,
+          );
+        }
+      } else {
+        if (mounted) {
+          state = const TranslationState.idle();
+        }
       }
     } catch (e) {
       AppLogger().e('Failed to export translation', error: e);
