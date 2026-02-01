@@ -141,6 +141,16 @@ class HtmlProcessor {
     return html.replaceAll(RegExp(r'<[^>]*>'), '');
   }
 
+  /// Check if HTML content contains only images and no meaningful text
+  static bool isImageOnlyContent(String html) {
+    // Remove img tags completely (including their content)
+    var withoutImages = html.replaceAll(RegExp(r'<img[^>]*>', caseSensitive: false), '');
+    // Strip all remaining HTML tags
+    var textOnly = stripHtmlTags(withoutImages);
+    // Check if only whitespace remains
+    return textOnly.trim().isEmpty;
+  }
+
   /// Split HTML into prefix (before body), body content, and suffix (after body)
   static Map<String, String> splitHtml(String html) {
     final bodyStartRegex = RegExp(r'<body[^>]*>', caseSensitive: false);
@@ -180,7 +190,8 @@ class HtmlProcessor {
     // Inject translated title for chapters (not front matter)
     if (translatedChapterTitle != null &&
         translatedChapterTitle.isNotEmpty &&
-        pageType == 'chapter') {
+        pageType == 'chapter' &&
+        !isImageOnlyContent(body)) {
       body = '<h1>${escape(translatedChapterTitle)}</h1>\n$body';
     }
 
