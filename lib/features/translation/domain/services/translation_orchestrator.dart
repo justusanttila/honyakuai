@@ -274,6 +274,13 @@ class TranslationOrchestrator {
       );
     }
 
+    if (cancelToken?.isCancelled ?? false) {
+      throw DioException(
+        requestOptions: RequestOptions(path: ''),
+        type: DioExceptionType.cancel,
+      );
+    }
+
     // Check if this batch is already translated in the database
     final dbBatch = await translationRepository.getBatchByBookAndIndex(bookId, batch.batchIndex!);
     if (dbBatch != null && dbBatch.isTranslated) {

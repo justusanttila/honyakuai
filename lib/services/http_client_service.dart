@@ -11,9 +11,9 @@ class HttpClientService {
     _logger = AppLogger();
 
     _dio = Dio(BaseOptions(
-      connectTimeout: Duration(seconds: 30),
-      receiveTimeout: Duration(seconds: 30),
-      sendTimeout: Duration(seconds: 30),
+      connectTimeout: Duration(seconds: 300),
+      receiveTimeout: Duration(seconds: 300),
+      sendTimeout: Duration(seconds: 300),
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',

@@ -42,7 +42,7 @@ class AIService {
       case AIProvider.kobolcpp:
         return _generateOpenAICompatible(messages, maxTokens, temperature, cancelToken);
       case AIProvider.fakeai:
-        return _generateFakeAI(messages, maxTokens, temperature);
+        return _generateFakeAI(messages, maxTokens, temperature, cancelToken);
       case AIProvider.anthropic:
         return _generateAnthropic(messages, maxTokens, temperature, cancelToken);
     }
@@ -63,7 +63,7 @@ class AIService {
         return _generateOpenAICompatibleStream(
             messages, maxTokens, temperature, cancelToken);
       case AIProvider.fakeai:
-        return _generateFakeAIStream(messages, maxTokens, temperature);
+        return _generateFakeAIStream(messages, maxTokens, temperature, cancelToken);
       case AIProvider.anthropic:
         return _generateAnthropicStream(messages, maxTokens, temperature, cancelToken);
     }
@@ -150,7 +150,7 @@ class AIService {
         break;
       case AIProvider.openrouter:
         headers['Authorization'] = 'Bearer $apiKey';
-        headers['HTTP-Referer'] = 'https://github.com/ai-story-writer';
+        headers['HTTP-Referer'] = 'https://github.com/honyakuai';
         headers['X-Title'] = 'AI Story Writer';
         break;
       case AIProvider.kobolcpp:
@@ -395,7 +395,14 @@ class AIService {
     List<Map<String, String>> messages,
     int maxTokens,
     double temperature,
+    CancelToken? cancelToken,
   ) async {
+    if (cancelToken?.isCancelled ?? false) {
+      throw DioException(
+        requestOptions: RequestOptions(path: ''),
+        type: DioExceptionType.cancel,
+      );
+    }
     final prompt = messages.isNotEmpty ? messages.last['content'] ?? '' : '';
     AppLogger().d('FAKE AI CALL: ${prompt.substring(0, min(500, prompt.length))}');
     final result = await FakeAIGenerator.generateFakeTranslation(prompt);
@@ -407,7 +414,14 @@ class AIService {
     List<Map<String, String>> messages,
     int maxTokens,
     double temperature,
+    CancelToken? cancelToken,
   ) async* {
+    if (cancelToken?.isCancelled ?? false) {
+      throw DioException(
+        requestOptions: RequestOptions(path: ''),
+        type: DioExceptionType.cancel,
+      );
+    }
     AppLogger().d('FAKE AI STREAM CALL: Starting stream processing');
     await FakeAIGenerator.simulateDelay();
 
@@ -427,6 +441,12 @@ class AIService {
     }
 
     for (final chunk in chunks) {
+      if (cancelToken?.isCancelled ?? false) {
+        throw DioException(
+          requestOptions: RequestOptions(path: ''),
+          type: DioExceptionType.cancel,
+        );
+      }
       yield chunk;
       // Small delay between chunks (50-100ms)
       await Future.delayed(Duration(milliseconds: 50 + random.nextInt(51)));

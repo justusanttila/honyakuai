@@ -573,6 +573,13 @@ Chapter Title: $originalTitle''';
     required List<String> priorChapterSummaries,
     CancelToken? cancelToken,
   }) async {
+    if (cancelToken?.isCancelled ?? false) {
+      throw DioException(
+        requestOptions: RequestOptions(path: ''),
+        type: DioExceptionType.cancel,
+      );
+    }
+
     final systemPrompt = TranslationEngine.buildSystemPrompt(
       glossary: glossary,
       overallSummary: overallSummary,
@@ -587,7 +594,7 @@ Chapter Title: $originalTitle''';
           'content': cleanContent
         })}';
 
-    final response = await aiService.generateCompletion(
+    final stream = aiService.generateCompletionStream(
       messages: [
         {'role': 'system', 'content': systemPrompt},
         {'role': 'user', 'content': userPrompt},
@@ -597,6 +604,17 @@ Chapter Title: $originalTitle''';
       cancelToken: cancelToken,
     );
 
-    return response;
+    final buffer = StringBuffer();
+    await for (final chunk in stream) {
+      if (cancelToken?.isCancelled ?? false) {
+        throw DioException(
+          requestOptions: RequestOptions(path: ''),
+          type: DioExceptionType.cancel,
+        );
+      }
+      buffer.write(chunk);
+    }
+
+    return buffer.toString();
   }
 }
