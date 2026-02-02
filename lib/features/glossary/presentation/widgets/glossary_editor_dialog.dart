@@ -119,13 +119,24 @@ class GlossaryEditorDialog extends HookConsumerWidget {
       builder: (context) => _GlossaryEntryForm(
         existingEntry: existingEntry,
         onSave: (entry) async {
-          if (existingEntry != null && existingEntry.id != null) {
-            await ref.read(glossaryManagerProvider.notifier).updateEntry(
-                  existingEntry.id!,
-                  entry,
-                );
-          } else {
-            await ref.read(glossaryManagerProvider.notifier).addEntry(entry);
+          try {
+            if (existingEntry != null && existingEntry.id != null) {
+              await ref.read(glossaryManagerProvider.notifier).updateEntry(
+                    existingEntry.id!,
+                    entry,
+                  );
+            } else {
+              await ref.read(glossaryManagerProvider.notifier).addEntry(entry);
+            }
+            if (context.mounted) {
+              Navigator.of(context).pop();
+            }
+          } catch (e) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Error saving entry: $e')),
+              );
+            }
           }
         },
       ),
@@ -166,6 +177,7 @@ class _GlossaryEntryForm extends HookWidget {
     final priorityController = useTextEditingController(
       text: existingEntry?.priority?.toString() ?? '0',
     );
+    final isLoading = useState(false);
 
     return AlertDialog(
       title: Text(existingEntry == null ? 'Add Entry' : 'Edit Entry'),
@@ -176,64 +188,102 @@ class _GlossaryEntryForm extends HookWidget {
             TextField(
               controller: termController,
               decoration: const InputDecoration(labelText: 'Term (Japanese)'),
+              enabled: !isLoading.value,
             ),
             const SizedBox(height: 8),
             TextField(
               controller: preferredEnController,
               decoration:
                   const InputDecoration(labelText: 'Preferred English*'),
+              enabled: !isLoading.value,
             ),
             const SizedBox(height: 8),
             TextField(
               controller: readingController,
               decoration: const InputDecoration(labelText: 'Reading'),
+              enabled: !isLoading.value,
             ),
             const SizedBox(height: 8),
             TextField(
               controller: posController,
               decoration: const InputDecoration(labelText: 'Part of Speech'),
+              enabled: !isLoading.value,
             ),
             const SizedBox(height: 8),
             TextField(
               controller: notesController,
               decoration: const InputDecoration(labelText: 'Notes'),
               maxLines: 3,
+              enabled: !isLoading.value,
             ),
             const SizedBox(height: 8),
             TextField(
               controller: priorityController,
               decoration: const InputDecoration(labelText: 'Priority'),
               keyboardType: TextInputType.number,
+              enabled: !isLoading.value,
             ),
           ],
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: isLoading.value ? null : () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
         ElevatedButton(
-          onPressed: () async {
-            final entry = GlossaryEntry(
-              term: termController.text,
-              preferredEnglish: preferredEnController.text,
-              reading: readingController.text.isEmpty
-                  ? null
-                  : readingController.text,
-              partOfSpeech:
-                  posController.text.isEmpty ? null : posController.text,
-              notes: notesController.text.isEmpty ? null : notesController.text,
-              priority: int.tryParse(priorityController.text) ?? 0,
-              updatedAt: DateTime.now(),
-            );
+          onPressed: isLoading.value
+              ? null
+              : () async {
+                  // Validate required fields
+                  if (preferredEnController.text.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                          content:
+                              Text('Preferred English is required')),
+                    );
+                    return;
+                  }
 
-            await onSave(entry);
-            if (context.mounted) {
-              Navigator.of(context).pop();
-            }
-          },
-          child: const Text('Save'),
+                  isLoading.value = true;
+                  try {
+                    final entry = GlossaryEntry(
+                      term: termController.text,
+                      preferredEnglish: preferredEnController.text,
+                      reading: readingController.text.isEmpty
+                          ? null
+                          : readingController.text,
+                      partOfSpeech:
+                          posController.text.isEmpty ? null : posController.text,
+                      notes: notesController.text.isEmpty
+                          ? null
+                          : notesController.text,
+                      priority: int.tryParse(priorityController.text) ?? 0,
+                      updatedAt: DateTime.now(),
+                    );
+
+                    await onSave(entry);
+                    if (context.mounted) {
+                      Navigator.of(context).pop();
+                    }
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                            content: Text('Error saving entry: $e')),
+                      );
+                    }
+                  } finally {
+                    isLoading.value = false;
+                  }
+                },
+          child: isLoading.value
+              ? const SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Save'),
         ),
       ],
     );

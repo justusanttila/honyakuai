@@ -352,6 +352,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           bookId,
           epubPath,
           cancelToken,
+          ref,
         );
 
         // Clean up cancel token after completion

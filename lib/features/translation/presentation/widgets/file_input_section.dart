@@ -148,8 +148,11 @@ class FileInputSection extends HookConsumerWidget {
         final bookId = _generateBookId(epubPath);
         await ref.read(translationRepositoryProvider).deleteBook(bookId);
         await ref.read(settingsServiceProvider).clearEpubPath();
+        await ref.read(settingsServiceProvider).clearYamlPath();
         ref.read(epubPathProvider.notifier).state = null;
+        ref.read(yamlPathProvider.notifier).state = null;
         ref.read(epubPathValidProvider.notifier).state = true;
+        ref.read(yamlPathValidProvider.notifier).state = true;
 
         // Invalidate chapter status providers
         ref.invalidate(translatedChaptersProvider(bookId));
@@ -182,8 +185,11 @@ class FileInputSection extends HookConsumerWidget {
     ref.read(databaseProvider);
     await ref.read(glossaryDaoProvider).deleteAllUserEntries();
     await ref.read(settingsServiceProvider).clearYamlPath();
+    await ref.read(settingsServiceProvider).clearEpubPath();
     ref.read(yamlPathProvider.notifier).state = null;
+    ref.read(epubPathProvider.notifier).state = null;
     ref.read(yamlPathValidProvider.notifier).state = true;
+    ref.read(epubPathValidProvider.notifier).state = true;
 
     // Show confirmation snackbar
     if (ref.context.mounted) {

@@ -1,9 +1,11 @@
 import 'package:epubx/epubx.dart';
 import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../epub/domain/services/epub_pipeline_refactored.dart';
 import '../services/translation_engine.dart';
 import '../../../glossary/data/models/glossary.dart';
+import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../../services/cost_estimator.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../data/repositories/translation_repository.dart';
@@ -264,6 +266,7 @@ class TranslationOrchestrator {
     String bookId,
     String epubPath,
     CancelToken? cancelToken,
+    Ref ref,
   ) async {
     // Check if this is the synthetic book-metadata batch and route accordingly
     if (batch.id == 0 && batch.batchType == 'metadata') {
@@ -393,6 +396,20 @@ class TranslationOrchestrator {
     } else {
       AppLogger().w(
           'Could not find batch in database: bookId=$bookId, batchIndex=${batch.batchIndex}');
+    }
+
+    // Save AI-generated glossary entries to database
+    if (batchTranslationResult.glossaryEntries.isNotEmpty) {
+      try {
+        final glossaryManager = ref.read(glossaryManagerProvider.notifier);
+        for (final entry in batchTranslationResult.glossaryEntries) {
+          await glossaryManager.addEntry(entry);
+        }
+        AppLogger().i('Saved ${batchTranslationResult.glossaryEntries.length} AI-generated glossary entries');
+      } catch (e) {
+        AppLogger().e('Failed to save AI-generated glossary entries', error: e);
+        // Don't fail the entire translation if glossary saving fails
+      }
     }
 
     return BatchTranslationResult(

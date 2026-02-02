@@ -615,6 +615,9 @@ Chapter Title: $originalTitle''';
       buffer.write(chunk);
     }
 
-    return buffer.toString();
+    final completeResponse = buffer.toString();
+    AppLogger().d('COMPLETE AI RESPONSE: $completeResponse');
+
+    return completeResponse;
   }
 }

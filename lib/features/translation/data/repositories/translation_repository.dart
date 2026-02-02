@@ -329,6 +329,9 @@ class TranslationRepository {
 
       // 7. Finally delete the book itself
       await db.booksDao.deleteBook(bookId);
+
+      // 8. Delete all user glossary entries (created during translation)
+      await db.glossaryDao.deleteAllUserEntries();
     } catch (e) {
       AppLogger().e('Error deleting book $bookId: $e');
       rethrow;

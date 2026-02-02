@@ -190,7 +190,7 @@ class AIService {
     );
 
     final data = response.data;
-    AppLogger().d('API RESPONSE: ${jsonEncode(data).substring(0, min(500, jsonEncode(data).length))}');
+    AppLogger().d('API RESPONSE: ${jsonEncode(data)}');
 
     // Check for error in response body (some APIs return 200 with error)
     if (data['error'] != null) {
@@ -236,8 +236,6 @@ class AIService {
       'temperature': temperature,
       'stream': true,
     };
-
-    AppLogger().d('API STREAM CALL: ${jsonEncode(requestData).substring(0, min(500, jsonEncode(requestData).length))}');
 
     final response = await _httpClient.post<ResponseBody>(
       endpoint,
@@ -331,7 +329,7 @@ class AIService {
     );
 
     final data = response.data;
-    AppLogger().d('API RESPONSE: ${jsonEncode(data).substring(0, min(500, jsonEncode(data).length))}');
+    AppLogger().d('API RESPONSE: ${jsonEncode(data)}');
 
     return data['content'][0]['text'];
   }
@@ -345,8 +343,6 @@ class AIService {
     final endpoint = _getEndpoint();
     final body =
         _prepareAnthropicBody(messages, maxTokens, temperature, stream: true);
-
-    AppLogger().d('API STREAM CALL: ${jsonEncode(body).substring(0, min(500, jsonEncode(body).length))}');
 
     final response = await _httpClient.post<ResponseBody>(
       endpoint,
@@ -404,9 +400,7 @@ class AIService {
       );
     }
     final prompt = messages.isNotEmpty ? messages.last['content'] ?? '' : '';
-    AppLogger().d('FAKE AI CALL: ${prompt.substring(0, min(500, prompt.length))}');
     final result = await FakeAIGenerator.generateFakeTranslation(prompt);
-    AppLogger().d('FAKE AI RESPONSE: ${result.substring(0, min(500, result.length))}');
     return result;
   }
 
@@ -422,12 +416,10 @@ class AIService {
         type: DioExceptionType.cancel,
       );
     }
-    AppLogger().d('FAKE AI STREAM CALL: Starting stream processing');
     await FakeAIGenerator.simulateDelay();
 
     final prompt = messages.isNotEmpty ? messages.last['content'] ?? '' : '';
     final fullResponse = await FakeAIGenerator.generateFakeTranslation(prompt);
-    AppLogger().d('FAKE AI STREAM RESPONSE: ${fullResponse.substring(0, min(500, fullResponse.length))}');
 
     // Split response into chunks
     final random = Random();
@@ -470,7 +462,7 @@ class AIService {
       );
 
       final data = response.data;
-      AppLogger().d('API MODELS RESPONSE: ${jsonEncode(data).substring(0, min(500, jsonEncode(data).length))}');
+      AppLogger().d('API MODELS RESPONSE: ${jsonEncode(data)}');
 
       var models = <String>[];
 
