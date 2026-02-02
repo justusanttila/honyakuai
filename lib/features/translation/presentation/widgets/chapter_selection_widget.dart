@@ -357,8 +357,8 @@ class BatchSelectionWidget extends HookConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
                   'Chapter Selection',
@@ -367,7 +367,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                Row(
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     // Reset All button (only show if there are translated batches)
                     translatedBatchesAsync.maybeWhen(
@@ -384,7 +388,6 @@ class BatchSelectionWidget extends HookConsumerWidget {
                           : const SizedBox.shrink(),
                       orElse: () => const SizedBox.shrink(),
                     ),
-                    const SizedBox(width: 8),
                     TextButton.icon(
                       icon: Icon(
                           selectAll.value ? Icons.deselect : Icons.select_all),
@@ -701,42 +704,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          FilterChip(
-            avatar: Icon(
-              allTranslated ? Icons.check_circle : Icons.folder,
-              size: 16,
-              color: chipColor,
-            ),
-            label:
-                Text('${item.label} (${item.chapterIndices.length} chapters)'),
-            selected: allSelected,
-            selectedColor: allTranslated ? Colors.green : backgroundColor,
-            backgroundColor: anyTranslated
-                ? backgroundColor?.withAlpha((0.2 * 255).round())
-                : null,
-            disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
-            onSelected: allTranslated
-                ? null
-                : (selected) {
-                    final newSelection = Set<int>.from(selectedChapters.value);
-                    if (selected) {
-                      // Select all untranslated chapters in batch
-                      for (final idx in item.chapterIndices) {
-                        if (!translatedChapters.contains(idx)) {
-                          newSelection.add(idx);
-                        }
-                      }
-                    } else {
-                      // Deselect all chapters in batch
-                      newSelection.removeAll(item.chapterIndices);
-                    }
-                    selectedChapters.value = newSelection;
-                  },
-          ),
-          if (anyTranslated) ...[
-            const SizedBox(width: 4),
+          if (anyTranslated)
             IconButton(
               icon: const Icon(Icons.refresh, size: 16),
               tooltip: 'Reset batch translations',
@@ -746,7 +716,43 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   item.chapterIndices, translatedChapters),
               color: Colors.white,
             ),
-          ],
+          const SizedBox(width: 8),
+          Flexible(
+            child: FilterChip(
+              avatar: Icon(
+                allTranslated ? Icons.check_circle : Icons.folder,
+                size: 16,
+                color: chipColor,
+              ),
+              label: _buildChipLabel(
+                context,
+                '(${item.chapterIndices.length} chapters) ${item.label}',
+              ),
+              selected: allSelected,
+              selectedColor: allTranslated ? Colors.green : backgroundColor,
+              backgroundColor: anyTranslated
+                  ? backgroundColor?.withAlpha((0.2 * 255).round())
+                  : null,
+              disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
+              onSelected: allTranslated
+                  ? null
+                  : (selected) {
+                      final newSelection = Set<int>.from(selectedChapters.value);
+                      if (selected) {
+                        // Select all untranslated chapters in batch
+                        for (final idx in item.chapterIndices) {
+                          if (!translatedChapters.contains(idx)) {
+                            newSelection.add(idx);
+                          }
+                        }
+                      } else {
+                        // Deselect all chapters in batch
+                        newSelection.removeAll(item.chapterIndices);
+                      }
+                      selectedChapters.value = newSelection;
+                    },
+            ),
+          ),
         ],
       ),
     );
@@ -782,37 +788,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          FilterChip(
-            avatar: Icon(
-              isTranslated ? Icons.check_circle : Icons.article,
-              size: 16,
-              color: chipColor,
-            ),
-            label: Text(item.batches.length > 1
-                ? '${item.label} (${item.batches.length} parts)'
-                : item.label),
-            selected: isSelected,
-            selectedColor: isTranslated ? Colors.green : backgroundColor,
-            backgroundColor: anyBatchTranslated
-                ? backgroundColor?.withAlpha((0.2 * 255).round())
-                : null,
-            disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
-            onSelected: isTranslated
-                ? null
-                : (selected) {
-                    final newSelection = Set<int>.from(selectedChapters.value);
-                    if (selected) {
-                      newSelection.add(chapterIndex);
-                    } else {
-                      newSelection.remove(chapterIndex);
-                    }
-                    selectedChapters.value = newSelection;
-                  },
-          ),
-          if (anyBatchTranslated) ...[
-            const SizedBox(width: 4),
+          if (anyBatchTranslated)
             IconButton(
               icon: const Icon(Icons.refresh, size: 16),
               tooltip: 'Reset translation',
@@ -822,7 +800,39 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   context, ref, item.label, chapterIndex),
               color: Colors.white,
             ),
-          ],
+          const SizedBox(width: 8),
+          Flexible(
+            child: FilterChip(
+              avatar: Icon(
+                isTranslated ? Icons.check_circle : Icons.article,
+                size: 16,
+                color: chipColor,
+              ),
+              label: _buildChipLabel(
+                context,
+                item.batches.length > 1
+                    ? '(${item.batches.length} parts) ${item.label}'
+                    : item.label,
+              ),
+              selected: isSelected,
+              selectedColor: isTranslated ? Colors.green : backgroundColor,
+              backgroundColor: anyBatchTranslated
+                  ? backgroundColor?.withAlpha((0.2 * 255).round())
+                  : null,
+              disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
+              onSelected: isTranslated
+                  ? null
+                  : (selected) {
+                      final newSelection = Set<int>.from(selectedChapters.value);
+                      if (selected) {
+                        newSelection.add(chapterIndex);
+                      } else {
+                        newSelection.remove(chapterIndex);
+                      }
+                      selectedChapters.value = newSelection;
+                    },
+            ),
+          ),
         ],
       ),
     );
@@ -837,29 +847,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          FilterChip(
-            avatar: Icon(
-              isTranslated ? Icons.check_circle : Icons.info,
-              size: 16,
-              color: isTranslated ? Colors.white : null,
-            ),
-            label: const Text('Book Metadata (title, author, chapter titles)'),
-            selected: isSelected,
-            selectedColor: isTranslated ? Colors.green : null,
-            backgroundColor: isTranslated
-                ? Colors.green.withAlpha((0.2 * 255).round())
-                : null,
-            disabledColor: Colors.green.withAlpha((0.3 * 255).round()),
-            onSelected: isTranslated
-                ? null
-                : (selected) {
-                    selectedMetadata.value = selected;
-                  },
-          ),
-          if (isTranslated) ...[
-            const SizedBox(width: 4),
+          if (isTranslated)
             IconButton(
               icon: const Icon(Icons.refresh, size: 16),
               tooltip: 'Reset metadata translation',
@@ -868,7 +858,31 @@ class BatchSelectionWidget extends HookConsumerWidget {
               onPressed: () => _showResetMetadataDialog(context, ref),
               color: Colors.white,
             ),
-          ],
+          const SizedBox(width: 8),
+          Flexible(
+            child: FilterChip(
+              avatar: Icon(
+                isTranslated ? Icons.check_circle : Icons.info,
+                size: 16,
+                color: isTranslated ? Colors.white : null,
+              ),
+              label: _buildChipLabel(
+                context,
+                'Book Metadata (title, author, chapter titles)',
+              ),
+              selected: isSelected,
+              selectedColor: isTranslated ? Colors.green : null,
+              backgroundColor: isTranslated
+                  ? Colors.green.withAlpha((0.2 * 255).round())
+                  : null,
+              disabledColor: Colors.green.withAlpha((0.3 * 255).round()),
+              onSelected: isTranslated
+                  ? null
+                  : (selected) {
+                      selectedMetadata.value = selected;
+                    },
+            ),
+          ),
         ],
       ),
     );
@@ -895,6 +909,16 @@ class BatchSelectionWidget extends HookConsumerWidget {
       AppLogger().w('Failed to parse chapter index from ID: $chapterId');
       return null;
     }
+  }
+
+  /// Build a chip label that does not wrap.
+  Widget _buildChipLabel(BuildContext context, String text) {
+    return Text(
+      text,
+      softWrap: false,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
   }
 
   void _showResetChapterDialog(BuildContext context, WidgetRef ref,

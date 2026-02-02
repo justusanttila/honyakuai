@@ -199,26 +199,33 @@ class TranslationScreen extends HookConsumerWidget {
     final availableModels = ref.watch(availableModelsProvider);
     final modelsNotifier = ref.read(availableModelsProvider.notifier);
 
+    Widget buildReloadButton({String tooltip = 'Reload models'}) {
+      return IconButton(
+        icon: const Icon(Icons.refresh),
+        onPressed: () => modelsNotifier.fetchModels(),
+        tooltip: tooltip,
+      );
+    }
+
     return availableModels.when(
       data: (models) {
         if (models.isEmpty) {
-          return Row(
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: TextField(
-                  decoration: const InputDecoration(
-                    labelText: 'Model',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.psychology),
-                    helperText: 'Click load button to fetch models',
-                  ),
-                  enabled: false,
+              TextField(
+                decoration: const InputDecoration(
+                  labelText: 'Model',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.psychology),
+                  helperText: 'Click load button to fetch models',
                 ),
+                enabled: false,
               ),
-              IconButton(
-                icon: const Icon(Icons.refresh),
-                onPressed: () => modelsNotifier.fetchModels(),
-                tooltip: 'Load models',
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: buildReloadButton(tooltip: 'Load models'),
               ),
             ],
           );
@@ -230,62 +237,62 @@ class TranslationScreen extends HookConsumerWidget {
               ref.read(selectedModelProvider.notifier).state = models.first);
         }
 
-        return Row(
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                initialValue: models.contains(selectedModel)
-                    ? selectedModel
-                    : models.first,
-                decoration: const InputDecoration(
-                  labelText: 'Model',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.psychology),
-                ),
-                items: models.map((model) {
-                  return DropdownMenuItem(
-                    value: model,
-                    child: Text(model),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  if (value != null) {
-                    ref.read(selectedModelProvider.notifier).state = value;
-                  }
-                },
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: models.contains(selectedModel)
+                  ? selectedModel
+                  : models.first,
+              decoration: const InputDecoration(
+                labelText: 'Model',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.psychology),
               ),
+              items: models.map((model) {
+                return DropdownMenuItem(
+                  value: model,
+                  child: Text(model),
+                );
+              }).toList(),
+              onChanged: (value) {
+                if (value != null) {
+                  ref.read(selectedModelProvider.notifier).state = value;
+                }
+              },
             ),
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              onPressed: () => modelsNotifier.fetchModels(),
-              tooltip: 'Reload models',
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: buildReloadButton(),
             ),
           ],
         );
       },
-      loading: () => const Row(
-        children: [
-          Expanded(child: LinearProgressIndicator()),
-          SizedBox(width: 48), // Space for button
+      loading: () => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: const [
+          LinearProgressIndicator(),
+          SizedBox(height: 8),
         ],
       ),
-      error: (error, stack) => Row(
+      error: (error, stack) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: TextField(
-              decoration: InputDecoration(
-                labelText: 'Model',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.psychology),
-                errorText: 'Failed to load models: ${error.toString()}',
-              ),
-              enabled: false,
+          TextField(
+            decoration: InputDecoration(
+              labelText: 'Model',
+              border: const OutlineInputBorder(),
+              prefixIcon: const Icon(Icons.psychology),
+              errorText: 'Failed to load models: ${error.toString()}',
             ),
+            enabled: false,
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () => modelsNotifier.fetchModels(),
-            tooltip: 'Retry loading models',
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: buildReloadButton(tooltip: 'Retry loading models'),
           ),
         ],
       ),
