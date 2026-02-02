@@ -5,6 +5,7 @@ import '../../../glossary/data/models/glossary.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../../services/glossary_matcher.dart';
 import '../../../../services/app_logger.dart';
+import 'constants.dart';
 
 class TranslationChunk {
   final String id;
@@ -85,57 +86,18 @@ class TranslationEngine {
         .join('\n');
 
     final englishSuggestions = englishOnlySuggestions.isNotEmpty
-        ? '\n\nSuggested English names (PRESERVE EXACTLY as-is): ${englishOnlySuggestions.map((g) => g.preferredEnglish).join(', ')}\n'
-            'IMPORTANT: These English names should appear in the translation EXACTLY as specified above. Do not modify, shorten, or alter them. If you use a different English name form, that is an error.'
+        ? englishSuggestionsTemplate.replaceFirst('\$englishOnlySuggestions', englishOnlySuggestions.map((g) => g.preferredEnglish).join(', '))
         : '';
 
     final priorSummariesText = priorChapterSummaries.isEmpty
         ? ''
-        : 'Previous chapters:\n${priorChapterSummaries.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join('\n')}';
+        : priorSummariesTemplate.replaceFirst('\$summaries', priorChapterSummaries.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join('\n'));
 
-    return '''You are a JP→EN translator for light novels. Preserve literal meaning and natural readability. Respond ONLY with valid JSON.
-
-TRANSLATION RULES:
-1. Honorifics: Preserve ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
-2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → ().
-3. Use glossary exactly; add new terms to glossary_entries.
-4. Maintain HTML structure and line breaks.
-
-LIGHT NOVEL CONVENTIONS:
-- System messages [Skill Activated] → keep brackets, translate.
-- Inner thoughts → <em>italics</em>.
-- Skills/techniques → Title Case.
-- Status screens → preserve formatting.
-- Onomatopoeia/sound effects: Translate to English (e.g., あん → 'ahn', ん → 'mm', ぴくん → 'twitch', つ → 'tsu'). Never leave untranslated.
-
-HTML: Use <p>, <em>, <strong>, <sup>, <br>. No <ruby>. Preserve structure.
-
-FOOTNOTES: For untranslatable terms, use <sup>n</sup> with numbered explanations.
-
-GLOSSARY: Mandatory. Use exactly as provided. Add new entries if encountered.
-
-$glossaryLines$englishSuggestions
-
-CONTEXT:
-$overallSummary
-
-$priorSummariesText
-
-TASK: Translate the provided XHTML content to English. Preserve chapter separators (double newlines) between chapters. Return ONLY valid JSON:
-
-{
-  "content": "translated XHTML content with \\n\\n between chapters",
-  "glossary_entries": [
-    {
-      "term": "jp",
-      "reading": "reading", 
-      "preferred_en": "en",
-      "pos": "part of speech",
-      "notes": "optional"
-    }
-  ]
-}
-''';
+    return translationSystemPromptTemplate
+        .replaceFirst('\$glossaryLines', glossaryLines)
+        .replaceFirst('\$englishSuggestions', englishSuggestions)
+        .replaceFirst('\$overallSummary', overallSummary)
+        .replaceFirst('\$priorSummariesText', priorSummariesText);
   }
 
   /// Parse the translation response JSON, including new glossary entries
@@ -145,10 +107,10 @@ TASK: Translate the provided XHTML content to English. Preserve chapter separato
   }) {
     // Strip out <think></think> tags and their content from thinking models
     response = response.replaceAll(
-        RegExp(r'<think>[\s\S]*?</think>', multiLine: true), '');
+        RegExp(thinkTagPattern, multiLine: true), '');
 
     try {
-      final jsonMatch = RegExp(r'\{[\s\S]*\}').firstMatch(response);
+      final jsonMatch = RegExp(jsonExtractPattern).firstMatch(response);
       if (jsonMatch == null) {
         throw Exception('No JSON found in response');
       }
@@ -196,7 +158,7 @@ TASK: Translate the provided XHTML content to English. Preserve chapter separato
             if (term != null && preferredEn != null) {
               // Handle case where AI embeds notes in preferred_en with parentheses
               final parenMatch =
-                  RegExp(r'(.+)\s*\((.+)\)$').firstMatch(preferredEn);
+                  RegExp(notesExtractPattern).firstMatch(preferredEn);
               if (parenMatch != null) {
                 preferredEn = parenMatch.group(1)!.trim();
                 final extractedNotes = parenMatch.group(2)!.trim();
@@ -211,7 +173,7 @@ TASK: Translate the provided XHTML content to English. Preserve chapter separato
                 partOfSpeech: entry['pos'] as String?,
                 preferredEnglish: preferredEn,
                 notes: notes,
-                priority: 50,
+                priority: defaultGlossaryPriority,
               ));
             }
           }
@@ -258,26 +220,20 @@ TASK: Translate the provided XHTML content to English. Preserve chapter separato
   }) async {
     // Build the prompt with book metadata and all chapter titles
     final chapterTitlesText = chapterTitles.isNotEmpty 
-        ? '\n\nChapter Titles:\n${chapterTitles.map((title) => 'Chapter: $title').join('\n')}'
+        ? chapterTitlesTextTemplate.replaceFirst('\$chapterTitles', chapterTitles.map((title) => 'Chapter: $title').join('\n'))
         : '';
 
-    final prompt = '''Translate the following Japanese book metadata and chapter titles to English.
-Return ONLY a JSON object (no markdown, no code blocks) with exactly these fields:
-{
-  "title": "<translated title>",
-  "author": "<translated author name>",
-  "chapters": ["<translated chapter 1>", "<translated chapter 2>", ...]
-}
-
-Original Title: $originalTitle
-Original Author: $originalAuthor$chapterTitlesText''';
+    final prompt = metadataTranslationPromptTemplate
+        .replaceFirst('\$originalTitle', originalTitle)
+        .replaceFirst('\$originalAuthor', originalAuthor)
+        .replaceFirst('\$chapterTitlesText', chapterTitlesText);
 
     final response = await aiService.generateCompletion(
       messages: [
         {'role': 'user', 'content': prompt},
       ],
-      maxTokens: 1000, // Increased for chapter titles
-      temperature: 0.3,
+      maxTokens: metadataMaxTokens, // Increased for chapter titles
+      temperature: translationTemperature,
     );
 
     final jsonMatch = RegExp(r'\{[\s\S]*\}').firstMatch(response);
@@ -340,18 +296,15 @@ Original Author: $originalAuthor$chapterTitlesText''';
     required String originalTitle,
     CancelToken? cancelToken,
   }) async {
-    final prompt = '''Translate this Japanese chapter title to English.
-Return ONLY the translated title, no JSON, no extra text.
-
-Chapter Title: $originalTitle''';
+    final prompt = chapterTitleTranslationPrompt.replaceFirst('\$originalTitle', originalTitle);
 
     try {
       final response = await aiService.generateCompletion(
         messages: [
           {'role': 'user', 'content': prompt},
         ],
-        maxTokens: 100,
-        temperature: 0.3,
+        maxTokens: chapterTitleMaxTokens,
+        temperature: translationTemperature,
         cancelToken: cancelToken,
       );
       return response.trim();
@@ -362,11 +315,11 @@ Chapter Title: $originalTitle''';
 
   /// Replace Japanese-style quotes with English quotes in translated HTML
   static String _normalizeQuotes(String text) {
-    return text
-        .replaceAll('「', '“')
-        .replaceAll('」', '”')
-        .replaceAll('『', '‘')
-        .replaceAll('』', '’');
+    var result = text;
+    for (final entry in quoteReplacements.entries) {
+      result = result.replaceAll(entry.key, entry.value);
+    }
+    return result;
   }
 
   /// Strip ruby markup from HTML content before translation
@@ -374,13 +327,13 @@ Chapter Title: $originalTitle''';
     // Remove ruby tags and their contents, keeping only the base text
     // Matches <ruby>base<rt>reading</rt></ruby> and similar patterns
     final rubyPattern =
-        RegExp(r'<ruby[^>]*>(.*?)</ruby>', caseSensitive: false);
+        RegExp(rubyTagPattern, caseSensitive: false);
     return html.replaceAllMapped(rubyPattern, (match) {
       final content = match.group(1)!;
       // Remove <rt> and <rp> tags and their contents, keeping only the base text
       final cleanContent = content
-          .replaceAll(RegExp(r'<rt[^>]*>.*?</rt>', caseSensitive: false), '')
-          .replaceAll(RegExp(r'<rp[^>]*>.*?</rp>', caseSensitive: false), '');
+          .replaceAll(RegExp(rtTagPattern, caseSensitive: false), '')
+          .replaceAll(RegExp(rpTagPattern, caseSensitive: false), '');
       return cleanContent.trim();
     });
   }
@@ -389,55 +342,6 @@ Chapter Title: $originalTitle''';
   /// This is a safety net when AI doesn't follow the instruction to preserve honorifics
   static String enforceHonorifics(String translatedText) {
     // Common honorific translations that should be reverted
-    final honorificReplacements = {
-      // Case variations first (to avoid conflicts)
-      'Lord': 'Sama',
-      'Lady': 'Sama',
-      'Master': 'Sama',
-      'Mistress': 'Sama',
-      'Sir': 'Sama',
-      'Madam': 'Sama',
-      'Miss': 'San',
-      'Mr': 'San',
-      'Mrs': 'San',
-      'Ms': 'San',
-      'Young Master': 'Sama',
-      'Young Lady': 'Sama',
-      'Young Miss': 'Sama',
-      'Teacher': 'Sensei',
-      'Doctor': 'Sensei',
-      'Professor': 'Sensei',
-
-      // Direct translations
-      'lord': 'sama',
-      'lady': 'sama',
-      'master': 'sama',
-      'mistress': 'sama',
-      'sir': 'sama',
-      'madam': 'sama',
-      'miss': 'san',
-      'mr': 'san',
-      'mrs': 'san',
-      'ms': 'san',
-      'young master': 'sama',
-      'young lady': 'sama',
-      'young miss': 'sama',
-
-      // Other common honorific translations
-      'teacher': 'sensei',
-      'doctor': 'sensei',
-      'professor': 'sensei',
-      'big brother': 'onii-san',
-      'big sister': 'onee-san',
-      'little brother': 'otouto',
-      'little sister': 'imouto',
-      'grandfather': 'ojii-san',
-      'grandmother': 'obaa-san',
-      'father': 'otou-san',
-      'mother': 'oka-san',
-      'aunt': 'oba-san',
-      'uncle': 'oji-san',
-    };
 
     var result = translatedText;
 
@@ -503,9 +407,8 @@ Chapter Title: $originalTitle''';
 
   /// Find Japanese spans and include a small context for logging/re-translation
   static List<Map<String, String>> findJapaneseSpans(String text,
-      {int context = 25}) {
-    final jp = RegExp(
-        r'[\u3000-\u303f\u3040-\u30ff\uff66-\uff9f\u3400-\u4dbf\u4e00-\u9fff]+');
+      {int context = japaneseSpanContext}) {
+    final jp = RegExp(japaneseRegexPattern);
     final results = <Map<String, String>>[];
     for (final match in jp.allMatches(text)) {
       final start = (match.start - context) < 0 ? 0 : match.start - context;
@@ -526,7 +429,7 @@ Chapter Title: $originalTitle''';
   static List<List<String>> batchSmallPages(
     List<String> pageIds,
     Map<String, int> pageSizes, {
-    int maxBatchSize = 50000, // ~50KB per batch
+    int maxBatchSize = maxBatchSize, // ~50KB per batch
   }) {
     final batches = <List<String>>[];
     var currentBatch = <String>[];
@@ -599,8 +502,8 @@ Chapter Title: $originalTitle''';
         {'role': 'system', 'content': systemPrompt},
         {'role': 'user', 'content': userPrompt},
       ],
-      maxTokens: 8000, // Adjust based on content size
-      temperature: 0.3,
+      maxTokens: translationMaxTokens, // Adjust based on content size
+      temperature: translationTemperature,
       cancelToken: cancelToken,
     );
 
