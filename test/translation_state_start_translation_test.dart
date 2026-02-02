@@ -61,7 +61,8 @@ void main() {
 
       // Get orchestrator and build batches to simulate user selecting them
       final orchestrator = container.read(translationOrchestratorProvider);
-      final epubBook = await orchestrator.loadEpubBook(epubPath);
+      assert(orchestrator != null, 'Orchestrator should not be null in test');
+      final epubBook = await orchestrator!.loadEpubBook(epubPath);
       final pipeline = EpubPipelineRefactored(book: epubBook);
       final batches = await pipeline.buildTranslationBatches();
 

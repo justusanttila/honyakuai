@@ -5,10 +5,15 @@ import 'service_providers.dart';
 import '../../services/app_logger.dart';
 
 /// Provides the AIService configured with current settings
-final aiServiceProvider = Provider.autoDispose<AIService>((ref) {
+final aiServiceProvider = Provider.autoDispose<AIService?>((ref) {
   final apiKey = ref.watch(apiKeyProvider) ?? '';
   final provider = ref.watch(aiProviderProvider);
   final model = ref.watch(selectedModelProvider);
+  
+  if (model.isEmpty) {
+    return null;
+  }
+
   final httpClient = ref.watch(httpClientServiceProvider);
 
   return AIService(
@@ -53,13 +58,6 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
   Future<void> fetchModels() async {
     final apiKey = ref.read(apiKeyProvider) ?? '';
     final provider = ref.read(aiProviderProvider);
-
-    if (apiKey.isEmpty &&
-        provider != AIProviderType.kobolcpp &&
-        provider != AIProviderType.fakeai) {
-      state = const AsyncValue.data([]);
-      return;
-    }
 
     state = const AsyncValue.loading();
 

@@ -54,7 +54,7 @@ final translationStateProvider = StateNotifierProvider.autoDispose<
 
 class TranslationStateNotifier extends StateNotifier<TranslationState> {
   final Ref ref;
-  final TranslationOrchestrator orchestrator;
+  final TranslationOrchestrator? orchestrator;
   final TranslationProgressTracker progressTracker;
 
   // Store cancel tokens for in-flight batches
@@ -132,13 +132,18 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     required List<int> selectedChapterIndices,
     required bool translateMetadata,
   }) async {
+    if (orchestrator == null) {
+      state = const TranslationState.error(message: 'No AI model selected. Please select a model before starting translation.');
+      return;
+    }
+    
     try {
       state = const TranslationState.loading(message: 'Loading EPUB...');
       ref.read(isTranslatingProvider.notifier).state = true;
 
       // Load EPUB and extract metadata using orchestrator
-      final epubBook = await orchestrator.loadEpubBook(epubPath);
-      final metadata = orchestrator.extractMetadata(epubBook);
+      final epubBook = await orchestrator!.loadEpubBook(epubPath);
+      final metadata = orchestrator!.extractMetadata(epubBook);
       final bookTitle = metadata['title']!;
       final author = metadata['author']!;
 
@@ -150,6 +155,10 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Use the StartTranslationUsecase
       final startUsecase = ref.read(startTranslationUsecaseProvider);
+      if (startUsecase == null) {
+        state = const TranslationState.error(message: 'No AI model selected. Please select a model before starting translation.');
+        return;
+      }
       final sourceLanguage = ref.read(sourceLanguageProvider);
       final targetLanguage = ref.read(targetLanguageProvider);
       final session = await startUsecase.execute(
@@ -199,7 +208,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         allChapters = await pipeline.extractChapters();
 
         // Save all chapters to database on initial load and get chapter ID mapping
-        chapterIdMap = await orchestrator.saveChaptersToDatabase(
+        chapterIdMap = await orchestrator!.saveChaptersToDatabase(
           bookId: bookId,
           chapters: allChapters,
           bookMetadata: metadata,
@@ -213,7 +222,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             );
 
         // Save batches to database with chapter mappings
-        await orchestrator.saveBatchesToDatabase(
+        await orchestrator!.saveBatchesToDatabase(
           bookId: bookId,
           batches: allBatches,
           chapterIdMap: chapterIdMap,
@@ -345,7 +354,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         _cancelTokens[batch.id.toString()] = cancelToken;
 
         // Translate batch using orchestrator
-        await orchestrator.translateBatch(
+        await orchestrator!.translateBatch(
           epubBook,
           batch,
           glossary,
@@ -436,11 +445,21 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   /// Resume the paused translation
   Future<void> resumeTranslation() async {
+    if (orchestrator == null) {
+      state = const TranslationState.error(message: 'No AI model selected. Please select a model before resuming translation.');
+      return;
+    }
+    
     try {
       state =
           const TranslationState.loading(message: 'Resuming translation...');
 
       final startUsecase = ref.read(startTranslationUsecaseProvider);
+      if (startUsecase == null) {
+        state = const TranslationState.error(message: 'No AI model selected. Please select a model before resuming translation.');
+        return;
+      }
+      
       final resumedSession =
           await startUsecase.resume(progressTracker.currentSession!.sessionId);
 
@@ -500,6 +519,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   Future<void> exportTranslation({
     required String outputPath,
   }) async {
+    if (orchestrator == null) {
+      state = const TranslationState.error(message: 'No AI model selected. Please select a model before exporting.');
+      return;
+    }
+    
     // Get book ID - either from current session or calculate from epub path
     String? bookId;
     String? epubPath;
@@ -544,7 +568,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       await exportUsecase.exportAsEpub(
         bookId: bookId,
         outputPath: outputPath,
-        sourceBook: await orchestrator.loadEpubBook(epubPath),
+        sourceBook: await orchestrator!.loadEpubBook(epubPath),
       );
 
       // Only show completion state if we had a session (full export)

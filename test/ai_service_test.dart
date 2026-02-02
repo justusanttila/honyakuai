@@ -97,7 +97,7 @@ void main() {
           ],
           maxTokens: 100,
         ),
-        throwsA(isA<DioException>()),
+        throwsA(isA<Exception>()),
       );
     });
 
@@ -128,10 +128,30 @@ void main() {
       );
     });
 
-    test('fetchModels returns correct models for OpenAI', () async {
-      final models = await AIService.fetchModels(AIProvider.openai, 'test-key');
-      expect(models, contains('gpt-4'));
-      expect(models, contains('gpt-4o'));
+    test('fetchModels throws when API call fails for OpenAI', () async {
+      expect(
+        () => AIService.fetchModels(AIProvider.openai, 'invalid-key'),
+        throwsA(isA<Exception>()),
+      );
+    });
+
+    test('fetchModels throws for empty API key for OpenAI', () async {
+      expect(
+        () => AIService.fetchModels(AIProvider.openai, ''),
+        throwsA(isA<Exception>().having(
+          (e) => e.toString(),
+          'message',
+          contains('API key is required'),
+        )),
+      );
+    });
+
+    test('fetchModels allows empty API key for kobolcpp', () async {
+      // This should not throw since kobolcpp doesn't require API key
+      expect(
+        () => AIService.fetchModels(AIProvider.kobolcpp, ''),
+        returnsNormally,
+      );
     });
 
     test('fetchModels returns static models for Anthropic', () async {

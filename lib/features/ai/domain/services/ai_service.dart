@@ -24,9 +24,13 @@ class AIService {
   AIService({
     required this.apiKey,
     required this.provider,
-    this.model = 'claude-3-5-sonnet-20241022',
+    required this.model,
     HttpClientService? httpClient,
-  }) : _httpClient = httpClient ?? HttpClientService();
+  }) : _httpClient = httpClient ?? HttpClientService() {
+    if (model.isEmpty) {
+      throw ArgumentError('Model cannot be empty');
+    }
+  }
 
   Future<String> generateCompletion({
     required List<Map<String, String>> messages,
@@ -34,17 +38,31 @@ class AIService {
     double temperature = 0.7,
     CancelToken? cancelToken,
   }) async {
-    switch (provider) {
-      case AIProvider.openai:
-      case AIProvider.venice:
-      case AIProvider.openrouter:
-      case AIProvider.grok:
-      case AIProvider.kobolcpp:
-        return _generateOpenAICompatible(messages, maxTokens, temperature, cancelToken);
-      case AIProvider.fakeai:
-        return _generateFakeAI(messages, maxTokens, temperature, cancelToken);
-      case AIProvider.anthropic:
-        return _generateAnthropic(messages, maxTokens, temperature, cancelToken);
+    // Check for empty API key for providers that require it
+    if (apiKey.isEmpty &&
+        provider != AIProvider.kobolcpp &&
+        provider != AIProvider.fakeai) {
+      throw Exception('API key is required for ${provider.name} provider');
+    }
+
+    try {
+      switch (provider) {
+        case AIProvider.openai:
+        case AIProvider.venice:
+        case AIProvider.openrouter:
+        case AIProvider.grok:
+        case AIProvider.kobolcpp:
+          return await _generateOpenAICompatible(messages, maxTokens, temperature, cancelToken);
+        case AIProvider.fakeai:
+          return _generateFakeAI(messages, maxTokens, temperature, cancelToken);
+        case AIProvider.anthropic:
+          return await _generateAnthropic(messages, maxTokens, temperature, cancelToken);
+      }
+    } catch (e) {
+      if (e is DioException) {
+        throw _handleApiError(e, provider);
+      }
+      rethrow;
     }
   }
 
@@ -54,68 +72,87 @@ class AIService {
     double temperature = 0.7,
     CancelToken? cancelToken,
   }) {
-    switch (provider) {
-      case AIProvider.openai:
-      case AIProvider.venice:
-      case AIProvider.openrouter:
-      case AIProvider.grok:
-      case AIProvider.kobolcpp:
-        return _generateOpenAICompatibleStream(
-            messages, maxTokens, temperature, cancelToken);
-      case AIProvider.fakeai:
-        return _generateFakeAIStream(messages, maxTokens, temperature, cancelToken);
-      case AIProvider.anthropic:
-        return _generateAnthropicStream(messages, maxTokens, temperature, cancelToken);
+    // Check for empty API key for providers that require it
+    if (apiKey.isEmpty &&
+        provider != AIProvider.kobolcpp &&
+        provider != AIProvider.fakeai) {
+      throw Exception('API key is required for ${provider.name} provider');
+    }
+
+    try {
+      switch (provider) {
+        case AIProvider.openai:
+        case AIProvider.venice:
+        case AIProvider.openrouter:
+        case AIProvider.grok:
+        case AIProvider.kobolcpp:
+          return _generateOpenAICompatibleStream(
+              messages, maxTokens, temperature, cancelToken);
+        case AIProvider.fakeai:
+          return _generateFakeAIStream(messages, maxTokens, temperature, cancelToken);
+        case AIProvider.anthropic:
+          return _generateAnthropicStream(messages, maxTokens, temperature, cancelToken);
+      }
+    } catch (e) {
+      if (e is DioException) {
+        throw _handleApiError(e, provider);
+      }
+      rethrow;
     }
   }
 
   static Future<List<String>> fetchModels(
       AIProvider provider, String apiKey) async {
-    switch (provider) {
-      case AIProvider.openai:
-        return _fetchModelsFromEndpoint(
-          'https://api.openai.com/v1/models',
-          apiKey,
-          defaultModels: ['gpt-4', 'gpt-4o', 'gpt-4.1'],
-          filter: (id) => id.contains('gpt'),
-        );
-      case AIProvider.venice:
-        return _fetchModelsFromEndpoint(
-          'https://api.venice.ai/api/v1/models',
-          apiKey,
-          defaultModels: ['llama-3.3-70b'],
-        );
-      case AIProvider.openrouter:
-        return _fetchModelsFromEndpoint(
-          'https://openrouter.ai/api/v1/models',
-          apiKey,
-          defaultModels: ['openai/gpt-4o', 'anthropic/claude-3.5-sonnet'],
-        );
-      case AIProvider.grok:
-        return _fetchModelsFromEndpoint(
-          'https://api.x.ai/v1/models',
-          apiKey,
-          defaultModels: [
-            'grok-4',
-            'grok-4-1-fast-reasoning',
-            'grok-4-1-fast-non-reasoning'
-          ],
-        );
-      case AIProvider.kobolcpp:
-        return _fetchModelsFromLocalEndpoint(
-          'http://localhost:5001/v1/models',
-          defaultModels: ['kobolcpp-1.0'],
-        );
-      case AIProvider.fakeai:
-        return ['fakeai-fast', 'fakeai-quality', 'fakeai-creative'];
-      case AIProvider.anthropic:
-        return [
-          'claude-3-5-sonnet-20241022',
-          'claude-3-5-haiku-20241022',
-          'claude-3-opus-20240229',
-          'claude-3-sonnet-20240229',
-          'claude-3-haiku-20240307',
-        ];
+    // Check for empty API key for providers that require it
+    if (apiKey.isEmpty &&
+        provider != AIProvider.kobolcpp &&
+        provider != AIProvider.fakeai) {
+      throw Exception('API key is required for ${provider.name} provider');
+    }
+
+    try {
+      switch (provider) {
+        case AIProvider.openai:
+          return await _fetchModelsFromEndpoint(
+            'https://api.openai.com/v1/models',
+            apiKey,
+            filter: (id) => id.contains('gpt'),
+          );
+        case AIProvider.venice:
+          return await _fetchModelsFromEndpoint(
+            'https://api.venice.ai/api/v1/models',
+            apiKey,
+          );
+        case AIProvider.openrouter:
+          return await _fetchModelsFromEndpoint(
+            'https://openrouter.ai/api/v1/models',
+            apiKey,
+          );
+        case AIProvider.grok:
+          return await _fetchModelsFromEndpoint(
+            'https://api.x.ai/v1/models',
+            apiKey,
+          );
+        case AIProvider.kobolcpp:
+          return await _fetchModelsFromLocalEndpoint(
+            'http://localhost:5001/v1/models',
+          );
+        case AIProvider.fakeai:
+          return ['fakeai-fast', 'fakeai-quality', 'fakeai-creative'];
+        case AIProvider.anthropic:
+          return [
+            'claude-3-5-sonnet-20241022',
+            'claude-3-5-haiku-20241022',
+            'claude-3-opus-20240229',
+            'claude-3-sonnet-20240229',
+            'claude-3-haiku-20240307',
+          ];
+      }
+    } catch (e) {
+      if (e is DioException) {
+        throw _handleApiError(e, provider);
+      }
+      rethrow;
     }
   }
 
@@ -448,76 +485,102 @@ class AIService {
   static Future<List<String>> _fetchModelsFromEndpoint(
     String endpoint,
     String apiKey, {
-    required List<String> defaultModels,
     bool Function(String)? filter,
   }) async {
     final httpClient = HttpClientService();
 
     AppLogger().d('API MODELS CALL: GET $endpoint');
 
-    try {
-      final response = await httpClient.get(
-        endpoint,
-        options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
-      );
+    final response = await httpClient.get(
+      endpoint,
+      options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
+    );
 
-      final data = response.data;
-      AppLogger().d('API MODELS RESPONSE: ${jsonEncode(data)}');
+    final data = response.data;
+    AppLogger().d('API MODELS RESPONSE: ${jsonEncode(data)}');
 
-      var models = <String>[];
+    var models = <String>[];
 
-      if (data is Map && data['data'] is List) {
-        models = (data['data'] as List<dynamic>).map((m) {
-          if (m is Map && m['id'] != null) return m['id'].toString();
-          return m.toString();
-        }).toList();
-      } else if (data is List) {
-        models = (data).map((m) => m.toString()).toList();
-      }
-
-      if (filter != null) {
-        models = models.where(filter).toList();
-      }
-
-      models.sort();
-      return models;
-    } catch (_) {
-      // Fallback to default models
+    if (data is Map && data['data'] is List) {
+      models = (data['data'] as List<dynamic>).map((m) {
+        if (m is Map && m['id'] != null) return m['id'].toString();
+        return m.toString();
+      }).toList();
+    } else if (data is List) {
+      models = (data).map((m) => m.toString()).toList();
     }
-    return defaultModels;
+
+    if (filter != null) {
+      models = models.where(filter).toList();
+    }
+
+    models.sort();
+    return models;
   }
 
   static Future<List<String>> _fetchModelsFromLocalEndpoint(
     String endpoint, {
-    required List<String> defaultModels,
     bool Function(String)? filter,
   }) async {
     final httpClient = HttpClientService();
 
-    try {
-      final response = await httpClient.get(endpoint);
+    final response = await httpClient.get(endpoint);
 
-      final data = response.data;
-      var models = <String>[];
+    final data = response.data;
+    var models = <String>[];
 
-      if (data is Map && data['data'] is List) {
-        models = (data['data'] as List<dynamic>).map((m) {
-          if (m is Map && m['id'] != null) return m['id'].toString();
-          return m.toString();
-        }).toList();
-      } else if (data is List) {
-        models = (data).map((m) => m.toString()).toList();
-      }
-
-      if (filter != null) {
-        models = models.where(filter).toList();
-      }
-
-      models.sort();
-      return models;
-    } catch (_) {
-      // Fallback to default models
+    if (data is Map && data['data'] is List) {
+      models = (data['data'] as List<dynamic>).map((m) {
+        if (m is Map && m['id'] != null) return m['id'].toString();
+        return m.toString();
+      }).toList();
+    } else if (data is List) {
+      models = (data).map((m) => m.toString()).toList();
     }
-    return defaultModels;
+
+    if (filter != null) {
+      models = models.where(filter).toList();
+    }
+
+    models.sort();
+    return models;
+  }
+
+  static Exception _handleApiError(DioException e, AIProvider provider) {
+    if (e.response?.statusCode == 400 || e.response?.statusCode == 401) {
+      final responseData = e.response?.data;
+      if (responseData is Map) {
+        final error = responseData['error'];
+        if (error is Map && error['message'] != null) {
+          final message = error['message'].toString();
+          if (message.contains('API key') ||
+              message.contains('api key') ||
+              message.contains('authentication') ||
+              message.contains('unauthorized')) {
+            return Exception('Invalid API key for ${provider.name}. Please check your API key in settings.');
+          }
+        } else if (error is String) {
+          if (error.contains('API key') ||
+              error.contains('api key') ||
+              error.contains('authentication') ||
+              error.contains('unauthorized')) {
+            return Exception('Invalid API key for ${provider.name}. Please check your API key in settings.');
+          }
+        }
+      }
+      return Exception('Authentication failed for ${provider.name}. Please check your API key in settings.');
+    } else if (e.response?.statusCode == 403) {
+      return Exception('Access forbidden for ${provider.name}. Please check your API key permissions.');
+    } else if (e.response?.statusCode == 429) {
+      return Exception('Rate limit exceeded for ${provider.name}. Please try again later.');
+    } else if (e.type == DioExceptionType.connectionTimeout ||
+               e.type == DioExceptionType.receiveTimeout ||
+               e.type == DioExceptionType.sendTimeout) {
+      return Exception('Connection timeout for ${provider.name}. Please check your internet connection.');
+    } else if (e.type == DioExceptionType.connectionError) {
+      return Exception('Connection error for ${provider.name}. Please check your internet connection.');
+    }
+
+    return Exception('Failed to fetch models from ${provider.name}: ${e.message}');
   }
 }

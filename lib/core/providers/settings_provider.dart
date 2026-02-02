@@ -104,7 +104,7 @@ final aiProviderInitializerProvider = FutureProvider<void>((ref) async {
 
 /// Selected model provider
 final selectedModelProvider = StateProvider<String>((ref) {
-  return 'claude-3-5-sonnet-20241022'; // Default value
+  return ''; // No default model
 });
 
 /// Provider to initialize selected model from settings

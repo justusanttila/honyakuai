@@ -82,6 +82,12 @@ class BatchSelectionWidget extends HookConsumerWidget {
 
     Future<void> loadBatches() async {
       final orchestrator = ref.watch(translationOrchestratorProvider);
+      if (orchestrator == null) {
+        errorMessage.value = 'No AI model selected';
+        isLoading.value = false;
+        return;
+      }
+      
       isLoading.value = true;
       errorMessage.value = null;
       try {

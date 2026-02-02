@@ -18,9 +18,12 @@ final translationRepositoryProvider = Provider<TranslationRepository>((ref) {
 
 /// Provider for TranslationOrchestrator
 final translationOrchestratorProvider =
-    Provider.autoDispose<TranslationOrchestrator>((ref) {
+    Provider.autoDispose<TranslationOrchestrator?>((ref) {
+  final aiService = ref.watch(aiServiceProvider);
+  if (aiService == null) return null;
+  
   return TranslationOrchestrator(
-    aiService: ref.watch(aiServiceProvider),
+    aiService: aiService,
     translationRepository: ref.watch(translationRepositoryProvider),
     epubPipelineFactory: (book) => EpubPipelineRefactored(book: book),
   );
@@ -34,9 +37,11 @@ final translationProgressTrackerProvider =
 
 /// Provider for StartTranslationUsecase
 final startTranslationUsecaseProvider =
-    Provider<StartTranslationUsecase>((ref) {
-  final repository = ref.watch(translationRepositoryProvider);
+    Provider<StartTranslationUsecase?>((ref) {
   final aiService = ref.watch(aiServiceProvider);
+  if (aiService == null) return null;
+  
+  final repository = ref.watch(translationRepositoryProvider);
   return StartTranslationUsecase(
     repository: repository,
     aiService: aiService,
