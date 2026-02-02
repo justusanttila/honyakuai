@@ -1,5 +1,6 @@
 import 'package:epubx/epubx.dart';
 import 'dart:io';
+import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../epub/domain/services/epub_pipeline_refactored.dart';
@@ -12,6 +13,7 @@ import '../../data/repositories/translation_repository.dart';
 import '../../data/models/translation_batch.dart';
 import '../../data/models/translatable_chapter.dart';
 import '../../../../services/app_logger.dart';
+import '../../../../core/database/app_database.dart' as db;
 
 /// Service responsible for coordinating the translation workflow
 class TranslationOrchestrator {
@@ -295,17 +297,19 @@ class TranslationOrchestrator {
       );
     }
 
-    // Load chapter summaries from database
-    final existingSummaries =
-        await translationRepository.getChapterSummaries(bookId);
+    // Load translated batches for context (batch summaries)
+    final translatedBatchesDb =
+        await translationRepository.getBatchesForBook(bookId);
+    final priorBatchesDb = translatedBatchesDb
+        .where((b) => b.isTranslated && b.batchIndex < (batch.batchIndex ?? 9999))
+        .toList();
 
     // Generate overall summary
     final metadata = extractMetadata(epubBook);
-    final overallSummary = _buildOverallSummary(metadata, existingSummaries);
+    final overallSummary = _buildOverallSummaryFromBatches(metadata, priorBatchesDb);
 
-    // Build prior chapter summaries list
-    final priorChapterSummaries =
-        existingSummaries.map((s) => s.summary).toList();
+    // Build prior chapter summaries list from batch summaries
+    final priorChapterSummaries = await _buildPriorSummariesFromBatches(bookId, priorBatchesDb);
 
     // Get chapters for this batch
     final batchChapters = batch.chapters;
@@ -359,21 +363,6 @@ class TranslationOrchestrator {
       // Parse chapter index and part number
       final (chapterIndex, partNumber) = _parseChapterPart(originalChapter.id);
 
-      // Compute word count from translated content (strip HTML)
-      final wordCount = _computeWordCount(translationResult.translatedHtml);
-
-      // Save chapter summary for future context (skip title translation since it's done in metadata batch)
-      if (chapterIndex != null && originalChapter.pageType == 'chapter') {
-        await translationRepository.saveChapterSummary(
-          bookId: bookId,
-          chapterIndex: chapterIndex,
-          chapterTitle: originalChapter.title,
-          summary: translationResult.summary,
-          wordCount: wordCount,
-          estimatedTokens: 0,
-        );
-      }
-
       // Store only the translated body content, without HTML structure
       // HTML wrapping will be done during export to avoid double-nesting
       translatedTextParts.add(translationResult.translatedHtml);
@@ -387,12 +376,22 @@ class TranslationOrchestrator {
     // Combine all translated texts and save to batch
     final combinedTranslatedText = translatedTextParts.join('\n\n');
 
+    // Extract batch summary from the translation result
+    final batchSummary = batchTranslationResult.summary;
+
+    // Extract chapter titles for this batch
+    final chapterTitlesJson = jsonEncode(batchChapters.map((ch) => ch.title).toList());
+
     // Get the batch from database by bookId and batch.batchIndex
     final batchToUpdate =
         await translationRepository.getBatchByBookAndIndex(bookId, batch.batchIndex!);
     if (batchToUpdate != null) {
       await translationRepository.saveTranslatedBatch(
-          batchToUpdate.id, combinedTranslatedText);
+        batchToUpdate.id, 
+        combinedTranslatedText,
+        summary: batchSummary,
+        chapterTitles: chapterTitlesJson,
+      );
     } else {
       AppLogger().w(
           'Could not find batch in database: bookId=$bookId, batchIndex=${batch.batchIndex}');
@@ -418,28 +417,78 @@ class TranslationOrchestrator {
     );
   }
 
-  String _buildOverallSummary(
-      Map<String, String> metadata, List<dynamic> existingSummaries) {
+  /// Build overall summary from batch summaries
+  String _buildOverallSummaryFromBatches(
+      Map<String, String> metadata, List<db.TranslationBatch> priorBatches) {
     final title = metadata['title']!;
     final author = metadata['author']!;
 
-    if (existingSummaries.isEmpty) {
+    if (priorBatches.isEmpty) {
       return 'Novel: $title by $author. Chapter content for translation.';
     }
 
-    final summaryTexts = existingSummaries.map((s) => s.summary).join(' ');
-    return 'Novel: $title by $author. Previous chapters summary: $summaryTexts. Current chapter content for translation.';
+    final summaryTexts = priorBatches
+        .where((b) => b.summary.isNotEmpty)
+        .map((b) => b.summary)
+        .join(' ');
+    return 'Novel: $title by $author. Previous batches summary: $summaryTexts. Current batch content for translation.';
   }
 
-  /// Compute word count from HTML content by stripping tags
-  int _computeWordCount(String htmlContent) {
-    // Strip HTML tags
-    final text = htmlContent.replaceAll(RegExp(r'<[^>]*>'), '');
-    // Split by whitespace and count non-empty words
-    return text.split(RegExp(r'\s+')).where((word) => word.isNotEmpty).length;
+  /// Build prior summaries list from batch summaries with chapter titles
+  Future<List<String>> _buildPriorSummariesFromBatches(String bookId, List<db.TranslationBatch> priorBatches) async {
+    // Group batches by chapter for chapters that span multiple batches
+    final chapterBatchMap = <String, List<db.TranslationBatch>>{};
+    
+    for (final batch in priorBatches) {
+      if (batch.summary.isEmpty) continue;
+      
+      // Parse chapter titles from JSON
+      List<String> chapterTitles = [];
+      try {
+        final decoded = jsonDecode(batch.chapterTitles);
+        if (decoded is List) {
+          chapterTitles = List<String>.from(decoded);
+        }
+      } catch (e) {
+        AppLogger().w('Failed to parse chapter titles for batch ${batch.id}: $e');
+      }
+      
+      // For each chapter title in this batch, group by chapter
+      for (final originalTitle in chapterTitles) {
+        // Get the chapter to find translated title
+        final chapter = await translationRepository.getChapterByBookAndTitle(bookId, originalTitle);
+        final translatedTitle = chapter != null && chapter.translatedTitle.isNotEmpty
+            ? chapter.translatedTitle
+            : originalTitle;
+            
+        if (!chapterBatchMap.containsKey(translatedTitle)) {
+          chapterBatchMap[translatedTitle] = [];
+        }
+        chapterBatchMap[translatedTitle]!.add(batch);
+      }
+    }
+    
+    // Build summaries grouped by chapter
+    final summaries = <String>[];
+    for (final entry in chapterBatchMap.entries) {
+      final translatedTitle = entry.key;
+      final batchesForChapter = entry.value;
+      
+      if (batchesForChapter.length == 1) {
+        // Single batch for this chapter
+        summaries.add('$translatedTitle: ${batchesForChapter.first.summary}');
+      } else {
+        // Multiple batches for this chapter - combine summaries
+        final combinedSummary = batchesForChapter
+            .map((b) => b.summary)
+            .where((s) => s.isNotEmpty)
+            .join(' ');
+        summaries.add('$translatedTitle: $combinedSummary');
+      }
+    }
+    
+    return summaries;
   }
-
-  // Removed unused helper `_parseChapterIndex` to satisfy analyzer/lints.
 
   /// Parse chapter index and part number from chapter id
   /// Examples:

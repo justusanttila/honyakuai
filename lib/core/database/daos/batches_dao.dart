@@ -42,12 +42,14 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
   }
 
   /// Mark batch as translated
-  Future<void> markBatchAsTranslated(int batchId, String translatedText) async {
+  Future<void> markBatchAsTranslated(int batchId, String translatedText, {String summary = '', String chapterTitles = '[]'}) async {
     await (update(batches)..where((b) => b.id.equals(batchId))).write(
       BatchesCompanion(
         translatedText: Value(translatedText),
         isTranslated: const Value(true),
         translatedAt: Value(DateTime.now()),
+        summary: Value(summary),
+        chapterTitles: Value(chapterTitles),
       ),
     );
   }
@@ -60,7 +62,7 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
     }
   }
 
-  /// Reset batch translation (set isTranslated to false, clear translatedText, null translatedAt, reset isExported)
+  /// Reset batch translation (set isTranslated to false, clear translatedText, null translatedAt, reset isExported, clear summaries)
   Future<void> resetBatchTranslation(int batchId) async {
     await (update(batches)..where((b) => b.id.equals(batchId))).write(
       const BatchesCompanion(
@@ -68,6 +70,8 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
         translatedText: Value(''),
         translatedAt: Value(null),
         isExported: Value(false),
+        summary: Value(''),
+        chapterTitles: Value('[]'),
       ),
     );
   }
@@ -80,6 +84,8 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
         translatedText: Value(''),
         translatedAt: Value(null),
         isExported: Value(false),
+        summary: Value(''),
+        chapterTitles: Value('[]'),
       ),
     );
   }

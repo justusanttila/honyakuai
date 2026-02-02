@@ -545,479 +545,6 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
   }
 }
 
-class $ChapterSummariesTable extends ChapterSummaries
-    with TableInfo<$ChapterSummariesTable, ChapterSummaryData> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $ChapterSummariesTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _idMeta = const VerificationMeta('id');
-  @override
-  late final GeneratedColumn<int> id = GeneratedColumn<int>(
-      'id', aliasedName, false,
-      hasAutoIncrement: true,
-      type: DriftSqlType.int,
-      requiredDuringInsert: false,
-      defaultConstraints:
-          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
-  static const VerificationMeta _bookIdMeta = const VerificationMeta('bookId');
-  @override
-  late final GeneratedColumn<String> bookId = GeneratedColumn<String>(
-      'book_id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _chapterIndexMeta =
-      const VerificationMeta('chapterIndex');
-  @override
-  late final GeneratedColumn<int> chapterIndex = GeneratedColumn<int>(
-      'chapter_index', aliasedName, false,
-      type: DriftSqlType.int, requiredDuringInsert: true);
-  static const VerificationMeta _chapterTitleMeta =
-      const VerificationMeta('chapterTitle');
-  @override
-  late final GeneratedColumn<String> chapterTitle = GeneratedColumn<String>(
-      'chapter_title', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _summaryMeta =
-      const VerificationMeta('summary');
-  @override
-  late final GeneratedColumn<String> summary = GeneratedColumn<String>(
-      'summary', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _wordCountMeta =
-      const VerificationMeta('wordCount');
-  @override
-  late final GeneratedColumn<int> wordCount = GeneratedColumn<int>(
-      'word_count', aliasedName, false,
-      type: DriftSqlType.int, requiredDuringInsert: true);
-  static const VerificationMeta _estimatedTokensMeta =
-      const VerificationMeta('estimatedTokens');
-  @override
-  late final GeneratedColumn<int> estimatedTokens = GeneratedColumn<int>(
-      'estimated_tokens', aliasedName, false,
-      type: DriftSqlType.int, requiredDuringInsert: true);
-  static const VerificationMeta _createdAtMeta =
-      const VerificationMeta('createdAt');
-  @override
-  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
-      'created_at', aliasedName, false,
-      type: DriftSqlType.dateTime, requiredDuringInsert: true);
-  static const VerificationMeta _updatedAtMeta =
-      const VerificationMeta('updatedAt');
-  @override
-  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
-      'updated_at', aliasedName, false,
-      type: DriftSqlType.dateTime, requiredDuringInsert: true);
-  @override
-  List<GeneratedColumn> get $columns => [
-        id,
-        bookId,
-        chapterIndex,
-        chapterTitle,
-        summary,
-        wordCount,
-        estimatedTokens,
-        createdAt,
-        updatedAt
-      ];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'chapter_summaries';
-  @override
-  VerificationContext validateIntegrity(Insertable<ChapterSummaryData> instance,
-      {bool isInserting = false}) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('id')) {
-      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    }
-    if (data.containsKey('book_id')) {
-      context.handle(_bookIdMeta,
-          bookId.isAcceptableOrUnknown(data['book_id']!, _bookIdMeta));
-    } else if (isInserting) {
-      context.missing(_bookIdMeta);
-    }
-    if (data.containsKey('chapter_index')) {
-      context.handle(
-          _chapterIndexMeta,
-          chapterIndex.isAcceptableOrUnknown(
-              data['chapter_index']!, _chapterIndexMeta));
-    } else if (isInserting) {
-      context.missing(_chapterIndexMeta);
-    }
-    if (data.containsKey('chapter_title')) {
-      context.handle(
-          _chapterTitleMeta,
-          chapterTitle.isAcceptableOrUnknown(
-              data['chapter_title']!, _chapterTitleMeta));
-    } else if (isInserting) {
-      context.missing(_chapterTitleMeta);
-    }
-    if (data.containsKey('summary')) {
-      context.handle(_summaryMeta,
-          summary.isAcceptableOrUnknown(data['summary']!, _summaryMeta));
-    } else if (isInserting) {
-      context.missing(_summaryMeta);
-    }
-    if (data.containsKey('word_count')) {
-      context.handle(_wordCountMeta,
-          wordCount.isAcceptableOrUnknown(data['word_count']!, _wordCountMeta));
-    } else if (isInserting) {
-      context.missing(_wordCountMeta);
-    }
-    if (data.containsKey('estimated_tokens')) {
-      context.handle(
-          _estimatedTokensMeta,
-          estimatedTokens.isAcceptableOrUnknown(
-              data['estimated_tokens']!, _estimatedTokensMeta));
-    } else if (isInserting) {
-      context.missing(_estimatedTokensMeta);
-    }
-    if (data.containsKey('created_at')) {
-      context.handle(_createdAtMeta,
-          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
-    } else if (isInserting) {
-      context.missing(_createdAtMeta);
-    }
-    if (data.containsKey('updated_at')) {
-      context.handle(_updatedAtMeta,
-          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
-    } else if (isInserting) {
-      context.missing(_updatedAtMeta);
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {id};
-  @override
-  List<Set<GeneratedColumn>> get uniqueKeys => [
-        {bookId, chapterIndex},
-      ];
-  @override
-  ChapterSummaryData map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return ChapterSummaryData(
-      id: attachedDatabase.typeMapping
-          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
-      bookId: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}book_id'])!,
-      chapterIndex: attachedDatabase.typeMapping
-          .read(DriftSqlType.int, data['${effectivePrefix}chapter_index'])!,
-      chapterTitle: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}chapter_title'])!,
-      summary: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}summary'])!,
-      wordCount: attachedDatabase.typeMapping
-          .read(DriftSqlType.int, data['${effectivePrefix}word_count'])!,
-      estimatedTokens: attachedDatabase.typeMapping
-          .read(DriftSqlType.int, data['${effectivePrefix}estimated_tokens'])!,
-      createdAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
-      updatedAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at'])!,
-    );
-  }
-
-  @override
-  $ChapterSummariesTable createAlias(String alias) {
-    return $ChapterSummariesTable(attachedDatabase, alias);
-  }
-}
-
-class ChapterSummaryData extends DataClass
-    implements Insertable<ChapterSummaryData> {
-  final int id;
-  final String bookId;
-  final int chapterIndex;
-  final String chapterTitle;
-  final String summary;
-  final int wordCount;
-  final int estimatedTokens;
-  final DateTime createdAt;
-  final DateTime updatedAt;
-  const ChapterSummaryData(
-      {required this.id,
-      required this.bookId,
-      required this.chapterIndex,
-      required this.chapterTitle,
-      required this.summary,
-      required this.wordCount,
-      required this.estimatedTokens,
-      required this.createdAt,
-      required this.updatedAt});
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['id'] = Variable<int>(id);
-    map['book_id'] = Variable<String>(bookId);
-    map['chapter_index'] = Variable<int>(chapterIndex);
-    map['chapter_title'] = Variable<String>(chapterTitle);
-    map['summary'] = Variable<String>(summary);
-    map['word_count'] = Variable<int>(wordCount);
-    map['estimated_tokens'] = Variable<int>(estimatedTokens);
-    map['created_at'] = Variable<DateTime>(createdAt);
-    map['updated_at'] = Variable<DateTime>(updatedAt);
-    return map;
-  }
-
-  ChapterSummariesCompanion toCompanion(bool nullToAbsent) {
-    return ChapterSummariesCompanion(
-      id: Value(id),
-      bookId: Value(bookId),
-      chapterIndex: Value(chapterIndex),
-      chapterTitle: Value(chapterTitle),
-      summary: Value(summary),
-      wordCount: Value(wordCount),
-      estimatedTokens: Value(estimatedTokens),
-      createdAt: Value(createdAt),
-      updatedAt: Value(updatedAt),
-    );
-  }
-
-  factory ChapterSummaryData.fromJson(Map<String, dynamic> json,
-      {ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return ChapterSummaryData(
-      id: serializer.fromJson<int>(json['id']),
-      bookId: serializer.fromJson<String>(json['bookId']),
-      chapterIndex: serializer.fromJson<int>(json['chapterIndex']),
-      chapterTitle: serializer.fromJson<String>(json['chapterTitle']),
-      summary: serializer.fromJson<String>(json['summary']),
-      wordCount: serializer.fromJson<int>(json['wordCount']),
-      estimatedTokens: serializer.fromJson<int>(json['estimatedTokens']),
-      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
-      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'id': serializer.toJson<int>(id),
-      'bookId': serializer.toJson<String>(bookId),
-      'chapterIndex': serializer.toJson<int>(chapterIndex),
-      'chapterTitle': serializer.toJson<String>(chapterTitle),
-      'summary': serializer.toJson<String>(summary),
-      'wordCount': serializer.toJson<int>(wordCount),
-      'estimatedTokens': serializer.toJson<int>(estimatedTokens),
-      'createdAt': serializer.toJson<DateTime>(createdAt),
-      'updatedAt': serializer.toJson<DateTime>(updatedAt),
-    };
-  }
-
-  ChapterSummaryData copyWith(
-          {int? id,
-          String? bookId,
-          int? chapterIndex,
-          String? chapterTitle,
-          String? summary,
-          int? wordCount,
-          int? estimatedTokens,
-          DateTime? createdAt,
-          DateTime? updatedAt}) =>
-      ChapterSummaryData(
-        id: id ?? this.id,
-        bookId: bookId ?? this.bookId,
-        chapterIndex: chapterIndex ?? this.chapterIndex,
-        chapterTitle: chapterTitle ?? this.chapterTitle,
-        summary: summary ?? this.summary,
-        wordCount: wordCount ?? this.wordCount,
-        estimatedTokens: estimatedTokens ?? this.estimatedTokens,
-        createdAt: createdAt ?? this.createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-      );
-  ChapterSummaryData copyWithCompanion(ChapterSummariesCompanion data) {
-    return ChapterSummaryData(
-      id: data.id.present ? data.id.value : this.id,
-      bookId: data.bookId.present ? data.bookId.value : this.bookId,
-      chapterIndex: data.chapterIndex.present
-          ? data.chapterIndex.value
-          : this.chapterIndex,
-      chapterTitle: data.chapterTitle.present
-          ? data.chapterTitle.value
-          : this.chapterTitle,
-      summary: data.summary.present ? data.summary.value : this.summary,
-      wordCount: data.wordCount.present ? data.wordCount.value : this.wordCount,
-      estimatedTokens: data.estimatedTokens.present
-          ? data.estimatedTokens.value
-          : this.estimatedTokens,
-      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
-      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('ChapterSummaryData(')
-          ..write('id: $id, ')
-          ..write('bookId: $bookId, ')
-          ..write('chapterIndex: $chapterIndex, ')
-          ..write('chapterTitle: $chapterTitle, ')
-          ..write('summary: $summary, ')
-          ..write('wordCount: $wordCount, ')
-          ..write('estimatedTokens: $estimatedTokens, ')
-          ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hash(id, bookId, chapterIndex, chapterTitle,
-      summary, wordCount, estimatedTokens, createdAt, updatedAt);
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is ChapterSummaryData &&
-          other.id == this.id &&
-          other.bookId == this.bookId &&
-          other.chapterIndex == this.chapterIndex &&
-          other.chapterTitle == this.chapterTitle &&
-          other.summary == this.summary &&
-          other.wordCount == this.wordCount &&
-          other.estimatedTokens == this.estimatedTokens &&
-          other.createdAt == this.createdAt &&
-          other.updatedAt == this.updatedAt);
-}
-
-class ChapterSummariesCompanion extends UpdateCompanion<ChapterSummaryData> {
-  final Value<int> id;
-  final Value<String> bookId;
-  final Value<int> chapterIndex;
-  final Value<String> chapterTitle;
-  final Value<String> summary;
-  final Value<int> wordCount;
-  final Value<int> estimatedTokens;
-  final Value<DateTime> createdAt;
-  final Value<DateTime> updatedAt;
-  const ChapterSummariesCompanion({
-    this.id = const Value.absent(),
-    this.bookId = const Value.absent(),
-    this.chapterIndex = const Value.absent(),
-    this.chapterTitle = const Value.absent(),
-    this.summary = const Value.absent(),
-    this.wordCount = const Value.absent(),
-    this.estimatedTokens = const Value.absent(),
-    this.createdAt = const Value.absent(),
-    this.updatedAt = const Value.absent(),
-  });
-  ChapterSummariesCompanion.insert({
-    this.id = const Value.absent(),
-    required String bookId,
-    required int chapterIndex,
-    required String chapterTitle,
-    required String summary,
-    required int wordCount,
-    required int estimatedTokens,
-    required DateTime createdAt,
-    required DateTime updatedAt,
-  })  : bookId = Value(bookId),
-        chapterIndex = Value(chapterIndex),
-        chapterTitle = Value(chapterTitle),
-        summary = Value(summary),
-        wordCount = Value(wordCount),
-        estimatedTokens = Value(estimatedTokens),
-        createdAt = Value(createdAt),
-        updatedAt = Value(updatedAt);
-  static Insertable<ChapterSummaryData> custom({
-    Expression<int>? id,
-    Expression<String>? bookId,
-    Expression<int>? chapterIndex,
-    Expression<String>? chapterTitle,
-    Expression<String>? summary,
-    Expression<int>? wordCount,
-    Expression<int>? estimatedTokens,
-    Expression<DateTime>? createdAt,
-    Expression<DateTime>? updatedAt,
-  }) {
-    return RawValuesInsertable({
-      if (id != null) 'id': id,
-      if (bookId != null) 'book_id': bookId,
-      if (chapterIndex != null) 'chapter_index': chapterIndex,
-      if (chapterTitle != null) 'chapter_title': chapterTitle,
-      if (summary != null) 'summary': summary,
-      if (wordCount != null) 'word_count': wordCount,
-      if (estimatedTokens != null) 'estimated_tokens': estimatedTokens,
-      if (createdAt != null) 'created_at': createdAt,
-      if (updatedAt != null) 'updated_at': updatedAt,
-    });
-  }
-
-  ChapterSummariesCompanion copyWith(
-      {Value<int>? id,
-      Value<String>? bookId,
-      Value<int>? chapterIndex,
-      Value<String>? chapterTitle,
-      Value<String>? summary,
-      Value<int>? wordCount,
-      Value<int>? estimatedTokens,
-      Value<DateTime>? createdAt,
-      Value<DateTime>? updatedAt}) {
-    return ChapterSummariesCompanion(
-      id: id ?? this.id,
-      bookId: bookId ?? this.bookId,
-      chapterIndex: chapterIndex ?? this.chapterIndex,
-      chapterTitle: chapterTitle ?? this.chapterTitle,
-      summary: summary ?? this.summary,
-      wordCount: wordCount ?? this.wordCount,
-      estimatedTokens: estimatedTokens ?? this.estimatedTokens,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (id.present) {
-      map['id'] = Variable<int>(id.value);
-    }
-    if (bookId.present) {
-      map['book_id'] = Variable<String>(bookId.value);
-    }
-    if (chapterIndex.present) {
-      map['chapter_index'] = Variable<int>(chapterIndex.value);
-    }
-    if (chapterTitle.present) {
-      map['chapter_title'] = Variable<String>(chapterTitle.value);
-    }
-    if (summary.present) {
-      map['summary'] = Variable<String>(summary.value);
-    }
-    if (wordCount.present) {
-      map['word_count'] = Variable<int>(wordCount.value);
-    }
-    if (estimatedTokens.present) {
-      map['estimated_tokens'] = Variable<int>(estimatedTokens.value);
-    }
-    if (createdAt.present) {
-      map['created_at'] = Variable<DateTime>(createdAt.value);
-    }
-    if (updatedAt.present) {
-      map['updated_at'] = Variable<DateTime>(updatedAt.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('ChapterSummariesCompanion(')
-          ..write('id: $id, ')
-          ..write('bookId: $bookId, ')
-          ..write('chapterIndex: $chapterIndex, ')
-          ..write('chapterTitle: $chapterTitle, ')
-          ..write('summary: $summary, ')
-          ..write('wordCount: $wordCount, ')
-          ..write('estimatedTokens: $estimatedTokens, ')
-          ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt')
-          ..write(')'))
-        .toString();
-  }
-}
-
 class $BookMetadataTable extends BookMetadata
     with TableInfo<$BookMetadataTable, BookMetadataData> {
   @override
@@ -2704,6 +2231,22 @@ class $BatchesTable extends Batches
       defaultConstraints:
           GeneratedColumn.constraintIsAlways('CHECK ("is_exported" IN (0, 1))'),
       defaultValue: const Constant(false));
+  static const VerificationMeta _summaryMeta =
+      const VerificationMeta('summary');
+  @override
+  late final GeneratedColumn<String> summary = GeneratedColumn<String>(
+      'summary', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _chapterTitlesMeta =
+      const VerificationMeta('chapterTitles');
+  @override
+  late final GeneratedColumn<String> chapterTitles = GeneratedColumn<String>(
+      'chapter_titles', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('[]'));
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -2714,7 +2257,9 @@ class $BatchesTable extends Batches
         translatedText,
         isTranslated,
         translatedAt,
-        isExported
+        isExported,
+        summary,
+        chapterTitles
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2783,6 +2328,16 @@ class $BatchesTable extends Batches
           isExported.isAcceptableOrUnknown(
               data['is_exported']!, _isExportedMeta));
     }
+    if (data.containsKey('summary')) {
+      context.handle(_summaryMeta,
+          summary.isAcceptableOrUnknown(data['summary']!, _summaryMeta));
+    }
+    if (data.containsKey('chapter_titles')) {
+      context.handle(
+          _chapterTitlesMeta,
+          chapterTitles.isAcceptableOrUnknown(
+              data['chapter_titles']!, _chapterTitlesMeta));
+    }
     return context;
   }
 
@@ -2814,6 +2369,10 @@ class $BatchesTable extends Batches
           .read(DriftSqlType.dateTime, data['${effectivePrefix}translated_at']),
       isExported: attachedDatabase.typeMapping
           .read(DriftSqlType.bool, data['${effectivePrefix}is_exported'])!,
+      summary: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}summary'])!,
+      chapterTitles: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}chapter_titles'])!,
     );
   }
 
@@ -2851,6 +2410,12 @@ class TranslationBatch extends DataClass
 
   /// Export status
   final bool isExported;
+
+  /// Batch summary (2-3 sentence summary of the batch content)
+  final String summary;
+
+  /// Chapter titles included in this batch (JSON array)
+  final String chapterTitles;
   const TranslationBatch(
       {required this.id,
       required this.bookId,
@@ -2860,7 +2425,9 @@ class TranslationBatch extends DataClass
       required this.translatedText,
       required this.isTranslated,
       this.translatedAt,
-      required this.isExported});
+      required this.isExported,
+      required this.summary,
+      required this.chapterTitles});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -2875,6 +2442,8 @@ class TranslationBatch extends DataClass
       map['translated_at'] = Variable<DateTime>(translatedAt);
     }
     map['is_exported'] = Variable<bool>(isExported);
+    map['summary'] = Variable<String>(summary);
+    map['chapter_titles'] = Variable<String>(chapterTitles);
     return map;
   }
 
@@ -2891,6 +2460,8 @@ class TranslationBatch extends DataClass
           ? const Value.absent()
           : Value(translatedAt),
       isExported: Value(isExported),
+      summary: Value(summary),
+      chapterTitles: Value(chapterTitles),
     );
   }
 
@@ -2907,6 +2478,8 @@ class TranslationBatch extends DataClass
       isTranslated: serializer.fromJson<bool>(json['isTranslated']),
       translatedAt: serializer.fromJson<DateTime?>(json['translatedAt']),
       isExported: serializer.fromJson<bool>(json['isExported']),
+      summary: serializer.fromJson<String>(json['summary']),
+      chapterTitles: serializer.fromJson<String>(json['chapterTitles']),
     );
   }
   @override
@@ -2922,6 +2495,8 @@ class TranslationBatch extends DataClass
       'isTranslated': serializer.toJson<bool>(isTranslated),
       'translatedAt': serializer.toJson<DateTime?>(translatedAt),
       'isExported': serializer.toJson<bool>(isExported),
+      'summary': serializer.toJson<String>(summary),
+      'chapterTitles': serializer.toJson<String>(chapterTitles),
     };
   }
 
@@ -2934,7 +2509,9 @@ class TranslationBatch extends DataClass
           String? translatedText,
           bool? isTranslated,
           Value<DateTime?> translatedAt = const Value.absent(),
-          bool? isExported}) =>
+          bool? isExported,
+          String? summary,
+          String? chapterTitles}) =>
       TranslationBatch(
         id: id ?? this.id,
         bookId: bookId ?? this.bookId,
@@ -2946,6 +2523,8 @@ class TranslationBatch extends DataClass
         translatedAt:
             translatedAt.present ? translatedAt.value : this.translatedAt,
         isExported: isExported ?? this.isExported,
+        summary: summary ?? this.summary,
+        chapterTitles: chapterTitles ?? this.chapterTitles,
       );
   TranslationBatch copyWithCompanion(BatchesCompanion data) {
     return TranslationBatch(
@@ -2968,6 +2547,10 @@ class TranslationBatch extends DataClass
           : this.translatedAt,
       isExported:
           data.isExported.present ? data.isExported.value : this.isExported,
+      summary: data.summary.present ? data.summary.value : this.summary,
+      chapterTitles: data.chapterTitles.present
+          ? data.chapterTitles.value
+          : this.chapterTitles,
     );
   }
 
@@ -2982,14 +2565,26 @@ class TranslationBatch extends DataClass
           ..write('translatedText: $translatedText, ')
           ..write('isTranslated: $isTranslated, ')
           ..write('translatedAt: $translatedAt, ')
-          ..write('isExported: $isExported')
+          ..write('isExported: $isExported, ')
+          ..write('summary: $summary, ')
+          ..write('chapterTitles: $chapterTitles')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, bookId, batchIndex, batchType,
-      originalText, translatedText, isTranslated, translatedAt, isExported);
+  int get hashCode => Object.hash(
+      id,
+      bookId,
+      batchIndex,
+      batchType,
+      originalText,
+      translatedText,
+      isTranslated,
+      translatedAt,
+      isExported,
+      summary,
+      chapterTitles);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3002,7 +2597,9 @@ class TranslationBatch extends DataClass
           other.translatedText == this.translatedText &&
           other.isTranslated == this.isTranslated &&
           other.translatedAt == this.translatedAt &&
-          other.isExported == this.isExported);
+          other.isExported == this.isExported &&
+          other.summary == this.summary &&
+          other.chapterTitles == this.chapterTitles);
 }
 
 class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
@@ -3015,6 +2612,8 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
   final Value<bool> isTranslated;
   final Value<DateTime?> translatedAt;
   final Value<bool> isExported;
+  final Value<String> summary;
+  final Value<String> chapterTitles;
   const BatchesCompanion({
     this.id = const Value.absent(),
     this.bookId = const Value.absent(),
@@ -3025,6 +2624,8 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
     this.isTranslated = const Value.absent(),
     this.translatedAt = const Value.absent(),
     this.isExported = const Value.absent(),
+    this.summary = const Value.absent(),
+    this.chapterTitles = const Value.absent(),
   });
   BatchesCompanion.insert({
     this.id = const Value.absent(),
@@ -3036,6 +2637,8 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
     this.isTranslated = const Value.absent(),
     this.translatedAt = const Value.absent(),
     this.isExported = const Value.absent(),
+    this.summary = const Value.absent(),
+    this.chapterTitles = const Value.absent(),
   })  : bookId = Value(bookId),
         batchIndex = Value(batchIndex),
         batchType = Value(batchType),
@@ -3051,6 +2654,8 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
     Expression<bool>? isTranslated,
     Expression<DateTime>? translatedAt,
     Expression<bool>? isExported,
+    Expression<String>? summary,
+    Expression<String>? chapterTitles,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3062,6 +2667,8 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
       if (isTranslated != null) 'is_translated': isTranslated,
       if (translatedAt != null) 'translated_at': translatedAt,
       if (isExported != null) 'is_exported': isExported,
+      if (summary != null) 'summary': summary,
+      if (chapterTitles != null) 'chapter_titles': chapterTitles,
     });
   }
 
@@ -3074,7 +2681,9 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
       Value<String>? translatedText,
       Value<bool>? isTranslated,
       Value<DateTime?>? translatedAt,
-      Value<bool>? isExported}) {
+      Value<bool>? isExported,
+      Value<String>? summary,
+      Value<String>? chapterTitles}) {
     return BatchesCompanion(
       id: id ?? this.id,
       bookId: bookId ?? this.bookId,
@@ -3085,6 +2694,8 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
       isTranslated: isTranslated ?? this.isTranslated,
       translatedAt: translatedAt ?? this.translatedAt,
       isExported: isExported ?? this.isExported,
+      summary: summary ?? this.summary,
+      chapterTitles: chapterTitles ?? this.chapterTitles,
     );
   }
 
@@ -3118,6 +2729,12 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
     if (isExported.present) {
       map['is_exported'] = Variable<bool>(isExported.value);
     }
+    if (summary.present) {
+      map['summary'] = Variable<String>(summary.value);
+    }
+    if (chapterTitles.present) {
+      map['chapter_titles'] = Variable<String>(chapterTitles.value);
+    }
     return map;
   }
 
@@ -3132,7 +2749,9 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
           ..write('translatedText: $translatedText, ')
           ..write('isTranslated: $isTranslated, ')
           ..write('translatedAt: $translatedAt, ')
-          ..write('isExported: $isExported')
+          ..write('isExported: $isExported, ')
+          ..write('summary: $summary, ')
+          ..write('chapterTitles: $chapterTitles')
           ..write(')'))
         .toString();
   }
@@ -3477,8 +3096,6 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $GlossaryEntriesTable glossaryEntries =
       $GlossaryEntriesTable(this);
-  late final $ChapterSummariesTable chapterSummaries =
-      $ChapterSummariesTable(this);
   late final $BookMetadataTable bookMetadata = $BookMetadataTable(this);
   late final $BooksTable books = $BooksTable(this);
   late final $ChaptersTable chapters = $ChaptersTable(this);
@@ -3486,7 +3103,6 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ChapterBatchJunctionTable chapterBatchJunction =
       $ChapterBatchJunctionTable(this);
   late final GlossaryDao glossaryDao = GlossaryDao(this as AppDatabase);
-  late final ChapterDao chapterDao = ChapterDao(this as AppDatabase);
   late final MetadataDao metadataDao = MetadataDao(this as AppDatabase);
   late final BooksDao booksDao = BooksDao(this as AppDatabase);
   late final ChaptersDao chaptersDao = ChaptersDao(this as AppDatabase);
@@ -3499,7 +3115,6 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   @override
   List<DatabaseSchemaEntity> get allSchemaEntities => [
         glossaryEntries,
-        chapterSummaries,
         bookMetadata,
         books,
         chapters,
@@ -3805,238 +3420,6 @@ typedef $$GlossaryEntriesTableProcessedTableManager = ProcessedTableManager<
       BaseReferences<_$AppDatabase, $GlossaryEntriesTable, GlossaryEntryData>
     ),
     GlossaryEntryData,
-    PrefetchHooks Function()>;
-typedef $$ChapterSummariesTableCreateCompanionBuilder
-    = ChapterSummariesCompanion Function({
-  Value<int> id,
-  required String bookId,
-  required int chapterIndex,
-  required String chapterTitle,
-  required String summary,
-  required int wordCount,
-  required int estimatedTokens,
-  required DateTime createdAt,
-  required DateTime updatedAt,
-});
-typedef $$ChapterSummariesTableUpdateCompanionBuilder
-    = ChapterSummariesCompanion Function({
-  Value<int> id,
-  Value<String> bookId,
-  Value<int> chapterIndex,
-  Value<String> chapterTitle,
-  Value<String> summary,
-  Value<int> wordCount,
-  Value<int> estimatedTokens,
-  Value<DateTime> createdAt,
-  Value<DateTime> updatedAt,
-});
-
-class $$ChapterSummariesTableFilterComposer
-    extends Composer<_$AppDatabase, $ChapterSummariesTable> {
-  $$ChapterSummariesTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<int> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get bookId => $composableBuilder(
-      column: $table.bookId, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<int> get chapterIndex => $composableBuilder(
-      column: $table.chapterIndex, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get chapterTitle => $composableBuilder(
-      column: $table.chapterTitle, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get summary => $composableBuilder(
-      column: $table.summary, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<int> get wordCount => $composableBuilder(
-      column: $table.wordCount, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<int> get estimatedTokens => $composableBuilder(
-      column: $table.estimatedTokens,
-      builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
-}
-
-class $$ChapterSummariesTableOrderingComposer
-    extends Composer<_$AppDatabase, $ChapterSummariesTable> {
-  $$ChapterSummariesTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<int> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get bookId => $composableBuilder(
-      column: $table.bookId, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<int> get chapterIndex => $composableBuilder(
-      column: $table.chapterIndex,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get chapterTitle => $composableBuilder(
-      column: $table.chapterTitle,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get summary => $composableBuilder(
-      column: $table.summary, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<int> get wordCount => $composableBuilder(
-      column: $table.wordCount, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<int> get estimatedTokens => $composableBuilder(
-      column: $table.estimatedTokens,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
-}
-
-class $$ChapterSummariesTableAnnotationComposer
-    extends Composer<_$AppDatabase, $ChapterSummariesTable> {
-  $$ChapterSummariesTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<int> get id =>
-      $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<String> get bookId =>
-      $composableBuilder(column: $table.bookId, builder: (column) => column);
-
-  GeneratedColumn<int> get chapterIndex => $composableBuilder(
-      column: $table.chapterIndex, builder: (column) => column);
-
-  GeneratedColumn<String> get chapterTitle => $composableBuilder(
-      column: $table.chapterTitle, builder: (column) => column);
-
-  GeneratedColumn<String> get summary =>
-      $composableBuilder(column: $table.summary, builder: (column) => column);
-
-  GeneratedColumn<int> get wordCount =>
-      $composableBuilder(column: $table.wordCount, builder: (column) => column);
-
-  GeneratedColumn<int> get estimatedTokens => $composableBuilder(
-      column: $table.estimatedTokens, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get createdAt =>
-      $composableBuilder(column: $table.createdAt, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get updatedAt =>
-      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
-}
-
-class $$ChapterSummariesTableTableManager extends RootTableManager<
-    _$AppDatabase,
-    $ChapterSummariesTable,
-    ChapterSummaryData,
-    $$ChapterSummariesTableFilterComposer,
-    $$ChapterSummariesTableOrderingComposer,
-    $$ChapterSummariesTableAnnotationComposer,
-    $$ChapterSummariesTableCreateCompanionBuilder,
-    $$ChapterSummariesTableUpdateCompanionBuilder,
-    (
-      ChapterSummaryData,
-      BaseReferences<_$AppDatabase, $ChapterSummariesTable, ChapterSummaryData>
-    ),
-    ChapterSummaryData,
-    PrefetchHooks Function()> {
-  $$ChapterSummariesTableTableManager(
-      _$AppDatabase db, $ChapterSummariesTable table)
-      : super(TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$ChapterSummariesTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$ChapterSummariesTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$ChapterSummariesTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            Value<String> bookId = const Value.absent(),
-            Value<int> chapterIndex = const Value.absent(),
-            Value<String> chapterTitle = const Value.absent(),
-            Value<String> summary = const Value.absent(),
-            Value<int> wordCount = const Value.absent(),
-            Value<int> estimatedTokens = const Value.absent(),
-            Value<DateTime> createdAt = const Value.absent(),
-            Value<DateTime> updatedAt = const Value.absent(),
-          }) =>
-              ChapterSummariesCompanion(
-            id: id,
-            bookId: bookId,
-            chapterIndex: chapterIndex,
-            chapterTitle: chapterTitle,
-            summary: summary,
-            wordCount: wordCount,
-            estimatedTokens: estimatedTokens,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-          ),
-          createCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            required String bookId,
-            required int chapterIndex,
-            required String chapterTitle,
-            required String summary,
-            required int wordCount,
-            required int estimatedTokens,
-            required DateTime createdAt,
-            required DateTime updatedAt,
-          }) =>
-              ChapterSummariesCompanion.insert(
-            id: id,
-            bookId: bookId,
-            chapterIndex: chapterIndex,
-            chapterTitle: chapterTitle,
-            summary: summary,
-            wordCount: wordCount,
-            estimatedTokens: estimatedTokens,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-          ),
-          withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
-              .toList(),
-          prefetchHooksCallback: null,
-        ));
-}
-
-typedef $$ChapterSummariesTableProcessedTableManager = ProcessedTableManager<
-    _$AppDatabase,
-    $ChapterSummariesTable,
-    ChapterSummaryData,
-    $$ChapterSummariesTableFilterComposer,
-    $$ChapterSummariesTableOrderingComposer,
-    $$ChapterSummariesTableAnnotationComposer,
-    $$ChapterSummariesTableCreateCompanionBuilder,
-    $$ChapterSummariesTableUpdateCompanionBuilder,
-    (
-      ChapterSummaryData,
-      BaseReferences<_$AppDatabase, $ChapterSummariesTable, ChapterSummaryData>
-    ),
-    ChapterSummaryData,
     PrefetchHooks Function()>;
 typedef $$BookMetadataTableCreateCompanionBuilder = BookMetadataCompanion
     Function({
@@ -5123,6 +4506,8 @@ typedef $$BatchesTableCreateCompanionBuilder = BatchesCompanion Function({
   Value<bool> isTranslated,
   Value<DateTime?> translatedAt,
   Value<bool> isExported,
+  Value<String> summary,
+  Value<String> chapterTitles,
 });
 typedef $$BatchesTableUpdateCompanionBuilder = BatchesCompanion Function({
   Value<int> id,
@@ -5134,6 +4519,8 @@ typedef $$BatchesTableUpdateCompanionBuilder = BatchesCompanion Function({
   Value<bool> isTranslated,
   Value<DateTime?> translatedAt,
   Value<bool> isExported,
+  Value<String> summary,
+  Value<String> chapterTitles,
 });
 
 final class $$BatchesTableReferences
@@ -5207,6 +4594,12 @@ class $$BatchesTableFilterComposer
 
   ColumnFilters<bool> get isExported => $composableBuilder(
       column: $table.isExported, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get summary => $composableBuilder(
+      column: $table.summary, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get chapterTitles => $composableBuilder(
+      column: $table.chapterTitles, builder: (column) => ColumnFilters(column));
 
   $$BooksTableFilterComposer get bookId {
     final $$BooksTableFilterComposer composer = $composerBuilder(
@@ -5288,6 +4681,13 @@ class $$BatchesTableOrderingComposer
   ColumnOrderings<bool> get isExported => $composableBuilder(
       column: $table.isExported, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get summary => $composableBuilder(
+      column: $table.summary, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get chapterTitles => $composableBuilder(
+      column: $table.chapterTitles,
+      builder: (column) => ColumnOrderings(column));
+
   $$BooksTableOrderingComposer get bookId {
     final $$BooksTableOrderingComposer composer = $composerBuilder(
         composer: this,
@@ -5341,6 +4741,12 @@ class $$BatchesTableAnnotationComposer
 
   GeneratedColumn<bool> get isExported => $composableBuilder(
       column: $table.isExported, builder: (column) => column);
+
+  GeneratedColumn<String> get summary =>
+      $composableBuilder(column: $table.summary, builder: (column) => column);
+
+  GeneratedColumn<String> get chapterTitles => $composableBuilder(
+      column: $table.chapterTitles, builder: (column) => column);
 
   $$BooksTableAnnotationComposer get bookId {
     final $$BooksTableAnnotationComposer composer = $composerBuilder(
@@ -5418,6 +4824,8 @@ class $$BatchesTableTableManager extends RootTableManager<
             Value<bool> isTranslated = const Value.absent(),
             Value<DateTime?> translatedAt = const Value.absent(),
             Value<bool> isExported = const Value.absent(),
+            Value<String> summary = const Value.absent(),
+            Value<String> chapterTitles = const Value.absent(),
           }) =>
               BatchesCompanion(
             id: id,
@@ -5429,6 +4837,8 @@ class $$BatchesTableTableManager extends RootTableManager<
             isTranslated: isTranslated,
             translatedAt: translatedAt,
             isExported: isExported,
+            summary: summary,
+            chapterTitles: chapterTitles,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -5440,6 +4850,8 @@ class $$BatchesTableTableManager extends RootTableManager<
             Value<bool> isTranslated = const Value.absent(),
             Value<DateTime?> translatedAt = const Value.absent(),
             Value<bool> isExported = const Value.absent(),
+            Value<String> summary = const Value.absent(),
+            Value<String> chapterTitles = const Value.absent(),
           }) =>
               BatchesCompanion.insert(
             id: id,
@@ -5451,6 +4863,8 @@ class $$BatchesTableTableManager extends RootTableManager<
             isTranslated: isTranslated,
             translatedAt: translatedAt,
             isExported: isExported,
+            summary: summary,
+            chapterTitles: chapterTitles,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) =>
@@ -5881,8 +5295,6 @@ class $AppDatabaseManager {
   $AppDatabaseManager(this._db);
   $$GlossaryEntriesTableTableManager get glossaryEntries =>
       $$GlossaryEntriesTableTableManager(_db, _db.glossaryEntries);
-  $$ChapterSummariesTableTableManager get chapterSummaries =>
-      $$ChapterSummariesTableTableManager(_db, _db.chapterSummaries);
   $$BookMetadataTableTableManager get bookMetadata =>
       $$BookMetadataTableTableManager(_db, _db.bookMetadata);
   $$BooksTableTableManager get books =>

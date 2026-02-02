@@ -32,6 +32,12 @@ class Batches extends Table {
   /// Export status
   BoolColumn get isExported => boolean().withDefault(const Constant(false))();
 
+  /// Batch summary (2-3 sentence summary of the batch content)
+  TextColumn get summary => text().withDefault(const Constant(''))();
+
+  /// Chapter titles included in this batch (JSON array)
+  TextColumn get chapterTitles => text().withDefault(const Constant('[]'))();
+
   @override
   List<Set<Column>> get uniqueKeys => [
         {bookId, batchIndex},

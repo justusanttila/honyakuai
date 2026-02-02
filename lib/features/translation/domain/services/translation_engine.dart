@@ -145,6 +145,9 @@ class TranslationEngine {
         throw Exception('No content field found in response');
       }
 
+      // Extract batch summary if present
+      final batchSummary = parsed['batch_summary'] as String? ?? '';
+
       // Process the translated content
       var processedHtml = _normalizeQuotes(content);
       
@@ -193,7 +196,7 @@ class TranslationEngine {
         TranslationResult(
           translatedHtml: processedHtml,
           footnotes: const {},
-          summary: '',
+          summary: batchSummary,
           glossaryEntries: glossaryEntries,
           untranslatedSpans: untranslatedSpans,
         )
@@ -204,7 +207,7 @@ class TranslationEngine {
         TranslationResult(
           translatedHtml: response,
           footnotes: const {},
-          summary: response,
+          summary: '',
           glossaryEntries: const [],
           untranslatedSpans: const [],
         )

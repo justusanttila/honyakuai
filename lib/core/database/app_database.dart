@@ -6,14 +6,12 @@ import 'package:path/path.dart' as p;
 
 import '../../services/app_logger.dart';
 import 'tables/glossary_table.dart';
-import 'tables/chapter_summary_table.dart';
 import 'tables/book_metadata_table.dart';
 import 'tables/books_table.dart';
 import 'tables/chapters_table.dart';
 import 'tables/batches_table.dart';
 import 'tables/chapter_batch_junction_table.dart';
 import 'daos/glossary_dao.dart';
-import 'daos/chapter_dao.dart';
 import 'daos/metadata_dao.dart';
 import 'daos/books_dao.dart';
 import 'daos/chapters_dao.dart';
@@ -25,7 +23,6 @@ part 'app_database.g.dart';
 @DriftDatabase(
   tables: [
     GlossaryEntries,
-    ChapterSummaries,
     BookMetadata,
     Books,
     Chapters,
@@ -34,7 +31,6 @@ part 'app_database.g.dart';
   ],
   daos: [
     GlossaryDao,
-    ChapterDao,
     MetadataDao,
     BooksDao,
     ChaptersDao,
@@ -58,7 +54,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -75,6 +71,22 @@ class AppDatabase extends _$AppDatabase {
           // Migration to version 7: Drop legacy translated_chapters table
           if (from < 7 && to >= 7) {
             await _dropLegacyTranslatedChaptersTable();
+          }
+
+          // Migration to version 8: Add summary and chapterTitles to Batches table
+          if (from < 8 && to >= 8) {
+            await m.addColumn(batches, batches.summary);
+            await m.addColumn(batches, batches.chapterTitles);
+          }
+
+          // Migration to version 9: Drop chapter_summaries table
+          if (from < 9 && to >= 9) {
+            await _dropChapterSummariesTable();
+          }
+
+          // Migration to version 10: Clean up duplicate batches
+          if (from < 10 && to >= 10) {
+            await _cleanupDuplicateBatches();
           }
         },
       );
@@ -98,6 +110,113 @@ class AppDatabase extends _$AppDatabase {
     } catch (e) {
       AppLogger().e('Error dropping legacy table: $e');
       // Don't rethrow - this is not critical
+    }
+  }
+
+  /// Drop the chapter_summaries table if it exists
+  Future<void> _dropChapterSummariesTable() async {
+    AppLogger().i('Checking for chapter_summaries table');
+
+    try {
+      final tableExists = await customSelect(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='chapter_summaries'",
+      ).get();
+
+      if (tableExists.isNotEmpty) {
+        AppLogger().i('Dropping chapter_summaries table');
+        await customUpdate('DROP TABLE chapter_summaries');
+        AppLogger().i('Chapter summaries table dropped successfully');
+      } else {
+        AppLogger().i('No chapter_summaries table found');
+      }
+    } catch (e) {
+      AppLogger().e('Error dropping chapter_summaries table: $e');
+      // Don't rethrow - this is not critical
+    }
+  }
+
+  /// Clean up duplicate batches that may have been created during migration
+  Future<void> _cleanupDuplicateBatches() async {
+    AppLogger().i('Cleaning up duplicate batches and junctions');
+
+    try {
+      // First, clean up duplicate junction entries
+      final duplicateJunctions = await customSelect('''
+        SELECT chapter_id, batch_id, part_number, COUNT(*) as count, GROUP_CONCAT(id) as ids
+        FROM chapter_batch_junction
+        GROUP BY chapter_id, batch_id, part_number
+        HAVING COUNT(*) > 1
+      ''').get();
+
+      if (duplicateJunctions.isNotEmpty) {
+        AppLogger().i('Found ${duplicateJunctions.length} sets of duplicate junction entries');
+
+        for (final duplicate in duplicateJunctions) {
+          final chapterId = duplicate.data['chapter_id'] as int;
+          final batchId = duplicate.data['batch_id'] as int;
+          final partNumber = duplicate.data['part_number'];
+          final ids = (duplicate.data['ids'] as String).split(',');
+          final count = duplicate.data['count'] as int;
+
+          AppLogger().i('Cleaning up $count duplicate junctions for chapter $chapterId, batch $batchId, part $partNumber');
+
+          // Keep the first junction, delete the rest
+          final idsToDelete = ids.sublist(1); // Skip the first one
+
+          for (final idToDelete in idsToDelete) {
+            await customUpdate(
+              'DELETE FROM chapter_batch_junction WHERE id = ?',
+              variables: [Variable(int.parse(idToDelete))],
+            );
+          }
+        }
+      }
+
+      // Then clean up duplicate batches
+      final duplicates = await customSelect('''
+        SELECT book_id, batch_index, COUNT(*) as count, GROUP_CONCAT(id) as ids
+        FROM batches
+        GROUP BY book_id, batch_index
+        HAVING COUNT(*) > 1
+      ''').get();
+
+      if (duplicates.isEmpty) {
+        AppLogger().i('No duplicate batches found');
+        return;
+      }
+
+      AppLogger().i('Found ${duplicates.length} sets of duplicate batches');
+
+      for (final duplicate in duplicates) {
+        final bookId = duplicate.data['book_id'] as String;
+        final batchIndex = duplicate.data['batch_index'] as int;
+        final ids = (duplicate.data['ids'] as String).split(',');
+        final count = duplicate.data['count'] as int;
+
+        AppLogger().i('Cleaning up $count duplicate batches for book $bookId, batch index $batchIndex');
+
+        // Keep the first batch (lowest ID), delete the rest
+        final idsToDelete = ids.sublist(1); // Skip the first one
+
+        for (final idToDelete in idsToDelete) {
+          // Delete junction entries first (due to foreign key constraints)
+          await customUpdate(
+            'DELETE FROM chapter_batch_junction WHERE batch_id = ?',
+            variables: [Variable(int.parse(idToDelete))],
+          );
+
+          // Then delete the batch
+          await customUpdate(
+            'DELETE FROM batches WHERE id = ?',
+            variables: [Variable(int.parse(idToDelete))],
+          );
+        }
+      }
+
+      AppLogger().i('Duplicate cleanup completed');
+    } catch (e) {
+      AppLogger().e('Error cleaning up duplicates: $e');
+      // Don't rethrow - this is not critical for app functionality
     }
   }
 
@@ -313,7 +432,6 @@ class AppDatabase extends _$AppDatabase {
       // Delete all data from all tables
       await batch((batch) {
         batch.deleteAll(glossaryEntries);
-        batch.deleteAll(chapterSummaries);
         batch.deleteAll(bookMetadata);
         batch.deleteAll(books);
         batch.deleteAll(chapters);
@@ -328,28 +446,66 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  /// Reset the database by closing any open connection, deleting on-disk files,
+  /// and creating a fresh database instance.
+  static Future<AppDatabase> resetDatabase() async {
+    AppLogger().i('Resetting database: closing, deleting, recreating');
+
+    // Ensure any existing connection is cleanly closed to release file locks.
+    await _closeExistingInstance();
+
+    // Remove on-disk database files.
+    await _deleteDatabaseFiles();
+
+    // Create a brand-new instance and warm it up so migrations/seeds run now.
+    final newDb = AppDatabase._internal();
+    _instance = newDb;
+    await newDb.customSelect('SELECT 1').get();
+
+    AppLogger().i('Database reset complete with fresh instance');
+    return newDb;
+  }
+
   /// Delete the on-disk sqlite database file used by the app.
   ///
   /// Note: This may fail if the database file is currently locked by the running app.
   /// In that case, the user should restart the app to complete the reset.
   static Future<void> deleteDatabaseFile() async {
+    await _closeExistingInstance();
+    await _deleteDatabaseFiles();
+  }
+
+  /// Close any existing database instance to release file locks.
+  static Future<void> _closeExistingInstance() async {
+    if (_instance == null) return;
+
+    try {
+      AppLogger().i('Closing existing database connection');
+      await _instance!.close();
+      AppLogger().i('Database connection closed');
+    } catch (e) {
+      AppLogger().w('Error while closing database connection: $e');
+    } finally {
+      _instance = null;
+    }
+  }
+
+  /// Delete the database files (main, WAL, SHM). Swallows plugin errors in test envs.
+  static Future<void> _deleteDatabaseFiles() async {
     try {
       AppLogger().i('Attempting to delete database file...');
-      
+
       final dbFolder = await getApplicationDocumentsDirectory();
       final file = File(p.join(dbFolder.path, 'app_database.sqlite'));
-      
+
       if (await file.exists()) {
         AppLogger().i('Deleting database file: ${file.path}');
         await file.delete();
         AppLogger().i('Database file deleted successfully');
-        
-        // Reset the singleton instance so next access creates fresh database
-        _instance = null;
       } else {
         AppLogger().i('Database file does not exist');
       }
-      
+
       // Also delete any -wal and -shm files that might exist
       final walFile = File(p.join(dbFolder.path, 'app_database.sqlite-wal'));
       final shmFile = File(p.join(dbFolder.path, 'app_database.sqlite-shm'));
@@ -361,7 +517,7 @@ class AppDatabase extends _$AppDatabase {
         await shmFile.delete();
         AppLogger().i('SHM file deleted');
       }
-      
+
       AppLogger().i('Database file deletion completed');
     } catch (e) {
       // Silently ignore errors in test environments where path_provider might not be available

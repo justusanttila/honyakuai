@@ -42,6 +42,18 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
         .getSingleOrNull();
   }
 
+  /// Get specific chapter by book and title
+  Future<Chapter?> getChapterByBookAndTitle(
+      String bookId, String title) async {
+      // Titles are not guaranteed to be unique within a book (e.g., multiple "Chapter" pages),
+      // so fetch the first match in chapter order instead of expecting a single row.
+      return (select(chapters)
+        ..where((c) => c.bookId.equals(bookId) & c.title.equals(title))
+        ..orderBy([(c) => OrderingTerm.asc(c.chapterIndex)])
+        ..limit(1))
+      .getSingleOrNull();
+  }
+
   /// Delete chapter
   Future<void> deleteChapter(int chapterId) async {
     await (delete(chapters)..where((c) => c.id.equals(chapterId))).go();

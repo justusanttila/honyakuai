@@ -31,6 +31,7 @@ TASK: Translate the provided XHTML content to English. Preserve chapter separato
 
 {
   "content": "translated XHTML content with \\\\n\\\\n between chapters",
+  "batch_summary": "2-3 sentence summary of the narrative arc in this batch",
   "glossary_entries": [
     {
       "term": "jp",

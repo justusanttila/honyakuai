@@ -118,8 +118,8 @@ class TranslationRepository {
     await db.chapterBatchJunctionDao.insertJunction(junction);
   }
 
-  Future<void> saveTranslatedBatch(int batchId, String translatedText) async {
-    await db.batchesDao.markBatchAsTranslated(batchId, translatedText);
+  Future<void> saveTranslatedBatch(int batchId, String translatedText, {String summary = '', String chapterTitles = '[]'}) async {
+    await db.batchesDao.markBatchAsTranslated(batchId, translatedText, summary: summary, chapterTitles: chapterTitles);
   }
 
   /// Get all batches for a book
@@ -259,10 +259,10 @@ class TranslationRepository {
     return await db.chaptersDao.getChaptersByBook(bookId);
   }
 
-  /// Get chapter by book and index
-  Future<Chapter?> getChapterByBookAndIndex(
-      String bookId, int chapterIndex) async {
-    return await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
+  /// Get chapter by book and title
+  Future<Chapter?> getChapterByBookAndTitle(
+      String bookId, String title) async {
+    return await db.chaptersDao.getChapterByBookAndTitle(bookId, title);
   }
 
   /// Update chapter translated title
@@ -311,13 +311,10 @@ class TranslationRepository {
       // 1. Delete chapter-batch junctions first
       await db.chapterBatchJunctionDao.deleteJunctionsByBook(bookId);
 
-      // 2. Delete chapter summaries
-      await db.chapterDao.deleteSummariesForBook(bookId);
-
-      // 4. Delete chapters
+      // 2. Delete chapters
       await db.chaptersDao.deleteChaptersByBook(bookId);
 
-      // 5. Delete batches
+      // 3. Delete batches
       await db.batchesDao.deleteBatchesByBook(bookId);
 
       // 6. Delete book metadata
@@ -343,48 +340,6 @@ class TranslationRepository {
     return await getFullyTranslatedChapters(bookId);
   }
 
-  // ========== Chapter Summary Methods (still valid) ==========
-
-  /// Save chapter summary (TOC entry)
-  Future<void> saveChapterSummary({
-    required String bookId,
-    required int chapterIndex,
-    required String chapterTitle,
-    required String summary,
-    required int wordCount,
-    required int estimatedTokens,
-  }) async {
-    final chapterSummary = ChapterSummariesCompanion.insert(
-      bookId: bookId,
-      chapterIndex: chapterIndex,
-      chapterTitle: chapterTitle,
-      summary: summary,
-      wordCount: wordCount,
-      estimatedTokens: estimatedTokens,
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
-    );
-
-    // Use upsert by (bookId, chapterIndex) to avoid UNIQUE constraint errors
-    await db.chapterDao.upsertChapterSummaryByBookAndIndex(chapterSummary);
-  }
-
-  /// Get all chapter summaries for a book
-  Future<List<ChapterSummaryData>> getChapterSummaries(String bookId) async {
-    return await db.chapterDao.getSummariesForBook(bookId);
-  }
-
-  /// Delete summaries for a book
-  Future<void> deleteSummariesForBook(String bookId) async {
-    await db.chapterDao.deleteSummariesForBook(bookId);
-  }
-
-  /// Delete multiple chapter summaries by indices
-  Future<void> deleteChapterSummariesByIndices(
-      String bookId, List<int> chapterIndices) async {
-    await db.chapterDao.deleteChapterSummariesByIndices(bookId, chapterIndices);
-  }
-
   // ========== Reset Methods for New Schema ==========
 
   /// Reset translation for a single chapter (new schema)
@@ -401,9 +356,6 @@ class TranslationRepository {
       for (final batch in batches) {
         await db.batchesDao.resetBatchTranslation(batch.id);
       }
-
-      // (4) delete summaries via chapterDao.deleteChapterSummariesByIndices
-      await db.chapterDao.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
     });
   }
 
@@ -422,9 +374,6 @@ class TranslationRepository {
         for (final batch in batches) {
           await db.batchesDao.resetBatchTranslation(batch.id);
         }
-
-        // (4) delete summaries via chapterDao.deleteChapterSummariesByIndices
-        await db.chapterDao.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
       }
     });
   }
@@ -440,9 +389,6 @@ class TranslationRepository {
       for (final chapter in chapters) {
         await db.chaptersDao.updateTranslatedTitle(chapter.id, '');
       }
-
-      // Delete all summaries
-      await db.chapterDao.deleteSummariesForBook(bookId);
 
       // Also reset the metadata batch
       await resetMetadataBatch(bookId);

@@ -332,11 +332,13 @@ class TranslationScreen extends HookConsumerWidget {
                 if (confirm != true) return;
 
                 try {
-                  // Delete the database file entirely to ensure clean reset
-                  await AppDatabase.deleteDatabaseFile();
+                  // Fully reset the database: close, delete, recreate
+                  await AppDatabase.resetDatabase();
 
                   // Invalidate provider to ensure fresh database instance
                   ref.invalidate(databaseProvider);
+                  // Re-read to eagerly open the new database now
+                  ref.read(databaseProvider);
 
                   if (context.mounted) {
                     Navigator.of(context).pop(); // close settings dialog

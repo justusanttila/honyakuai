@@ -606,9 +606,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Reset the new schema
       await repository.resetChapterTranslation(bookId, chapterIndex);
 
-      // Delete the chapter summary (already done in resetChapterTranslation, but keeping for compatibility)
-      await repository.deleteChapterSummariesByIndices(bookId, [chapterIndex]);
-
       // Reset translation state to idle
       state = const TranslationState.idle();
 
@@ -653,9 +650,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Reset the new schema
       await repository.resetChaptersTranslation(bookId, chapterIndices);
 
-      // Delete the chapter summaries (already done in resetChaptersTranslation, but keeping for compatibility)
-      await repository.deleteChapterSummariesByIndices(bookId, chapterIndices);
-
       // Reset translation state to idle
       state = const TranslationState.idle();
 
@@ -677,8 +671,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Reset the new schema
       await repository.resetAllTranslations(bookId);
-
-      await repository.deleteSummariesForBook(bookId);
 
       // Reset translation state to idle
       state = const TranslationState.idle();
