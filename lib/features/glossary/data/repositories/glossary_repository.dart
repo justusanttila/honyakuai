@@ -23,8 +23,17 @@ class GlossaryRepository {
     final content = await file.readAsString();
     final bundle = yaml.parse(content);
 
+    // Get existing terms to avoid duplicates
+    final existingEntries = await database.glossaryDao.getAllEntries();
+    final existingTerms = existingEntries.map((e) => e.term).toSet();
+
+    // Filter out entries with terms that already exist
+    final newEntries = bundle.entries
+        .where((entry) => !existingTerms.contains(entry.term))
+        .toList();
+
     // Convert entries to Drift companions and insert
-    final companions = bundle.entries
+    final companions = newEntries
         .map(
           (entry) => GlossaryEntriesCompanion.insert(
             term: entry.term,

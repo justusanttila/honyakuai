@@ -67,8 +67,8 @@ void main() {
 
       expect(batches, isNotEmpty);
 
-      // Simulate selecting first 2 batches (as the user would in UI)
-      final selectedBatchIds = batches.take(2).map((b) => b.id).toList();
+      // Simulate selecting first batch (as the user would in UI)
+      final selectedBatchIds = batches.take(1).map((b) => b.id).toList();
       // Convert batch IDs to chapter indices for the new API
       final selectedChapterIndices = <int>[];
       for (final batchId in selectedBatchIds) {

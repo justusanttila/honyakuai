@@ -172,15 +172,15 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           await ref
               .read(glossaryManagerProvider.notifier)
               .importFromYaml(yamlPath);
-          final glossaryRepo = ref.read(glossaryRepositoryProvider);
-          glossary.addAll(await glossaryRepo.fetchGlossary());
-
           // Save YAML path to settings after successful import
           await ref.read(settingsServiceProvider).setYamlPath(yamlPath);
         } catch (e) {
           AppLogger().w('Failed to load glossary from $yamlPath', error: e);
         }
       }
+      // Always fetch glossary entries from database (includes imported ones if yamlPath was provided)
+      final glossaryRepo = ref.read(glossaryRepositoryProvider);
+      glossary.addAll(await glossaryRepo.fetchGlossary());
 
       // Check if book already has chapters/batches in database
       final translationRepo = ref.read(translationRepositoryProvider);
@@ -376,13 +376,22 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         );
       }
     } catch (e) {
-      AppLogger().e('Failed to start translation', error: e);
-      ref.read(isTranslatingProvider.notifier).state = false;
-      if (mounted) {
-        state = TranslationState.error(
-          message: 'Failed to start translation',
-          details: e.toString(),
-        );
+      // Check if this is a cancellation
+      if (e is DioException && e.type == DioExceptionType.cancel) {
+        AppLogger().i('Translation cancelled by user');
+        ref.read(isTranslatingProvider.notifier).state = false;
+        if (mounted) {
+          state = const TranslationState.idle();
+        }
+      } else {
+        AppLogger().e('Failed to start translation', error: e);
+        ref.read(isTranslatingProvider.notifier).state = false;
+        if (mounted) {
+          state = TranslationState.error(
+            message: 'Failed to start translation',
+            details: e.toString(),
+          );
+        }
       }
     }
   }

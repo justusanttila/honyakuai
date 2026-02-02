@@ -152,13 +152,13 @@ class _GlossaryEntryForm extends HookWidget {
       text: existingEntry?.term ?? '',
     );
     final preferredEnController = useTextEditingController(
-      text: existingEntry?.preferredEn ?? '',
+      text: existingEntry?.preferredEnglish ?? '',
     );
     final readingController = useTextEditingController(
       text: existingEntry?.reading ?? '',
     );
     final posController = useTextEditingController(
-      text: existingEntry?.pos ?? '',
+      text: existingEntry?.partOfSpeech ?? '',
     );
     final notesController = useTextEditingController(
       text: existingEntry?.notes ?? '',
