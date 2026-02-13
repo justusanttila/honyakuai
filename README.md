@@ -50,4 +50,4 @@ flutter test
 ## Notes
 
 - `fakeai-*` models are useful for local UI/flow testing without API cost.
-- API keys are not required for `kobolcpp` and `fakeai` providers.
+- API keys are not required for `KoboldCPP` and `fakeai` providers.
