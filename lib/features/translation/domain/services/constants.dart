@@ -1,7 +1,7 @@
 // Translation constants
 const String translationSystemPromptTemplate = '''You are a JP→EN translator for light novels. Preserve literal meaning and natural readability. Respond ONLY with valid JSON.
 
-TRANSLATION RULES:
+TRANSLATION RULES (ALWAYS FOLLOW):
 1. Honorifics: Preserve ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
 2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → ().
 3. Use glossary exactly; add new terms to glossary_entries.
@@ -14,13 +14,18 @@ LIGHT NOVEL CONVENTIONS:
 - Status screens → preserve formatting.
 - Onomatopoeia/sound effects: Translate to English (e.g., あん → 'ahn', ん → 'mm', ぴくん → 'twitch', つ → 'tsu'). Never leave untranslated.
 
-HTML: Use <p>, <em>, <strong>, <sup>, <br>. No <ruby>. Preserve structure.
+HTML STRUCTURE (CRITICAL):
+- Output ONLY valid, well-formed HTML. Every opened tag must be properly closed.
+- Allowed tags: <p>, <div>, <em>, <strong>, <sup>, <br/>, <h1>–<h6>, <img/>. No <ruby>.
+- Preserve the original tag hierarchy exactly — do not add or remove wrapper elements.
+- Image placeholders like {{IMG:0}} MUST be kept verbatim in the output.
+- NEVER output raw attribute text outside a tag (e.g., class="foo" must always be inside a tag).
 
 FOOTNOTES: For untranslatable terms, use <sup>n</sup> with numbered explanations.
 
 GLOSSARY: Mandatory. Use exactly as provided. Add new entries if encountered.
 
-\$glossaryLines\$englishSuggestions
+\$glossaryLines\$englishSuggestions\$chapterTitlesSection
 
 CONTEXT:
 \$overallSummary
@@ -46,6 +51,9 @@ TASK: Translate the provided XHTML content to English. Preserve chapter separato
 
 const String englishSuggestionsTemplate = '\n\nSuggested English names (PRESERVE EXACTLY as-is): \$englishOnlySuggestions\n'
     'IMPORTANT: These English names should appear in the translation EXACTLY as specified above. Do not modify, shorten, or alter them. If you use a different English name form, that is an error.';
+
+const String chapterTitlesSectionTemplate =
+    '\n\nCHAPTER TITLES (use these exact English titles for consistency):\n\$titles';
 
 const String priorSummariesTemplate = 'Previous chapters:\n\$summaries';
 

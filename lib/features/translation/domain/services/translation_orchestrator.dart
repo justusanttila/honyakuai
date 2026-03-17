@@ -318,6 +318,13 @@ class TranslationOrchestrator {
       throw Exception('No chapters found for batch ${batch.id}');
     }
 
+    // Load translated chapter titles for translation consistency
+    final allChaptersDb = await translationRepository.getChaptersByBook(bookId);
+    final translatedChapterTitles = allChaptersDb
+        .where((ch) => ch.translatedTitle.isNotEmpty)
+        .map((ch) => ch.translatedTitle)
+        .toList();
+
     // Call translation engine
     final response = await TranslationEngine.translateChapters(
       aiService: aiService,
@@ -325,6 +332,7 @@ class TranslationOrchestrator {
       glossary: glossary,
       overallSummary: overallSummary,
       priorChapterSummaries: priorChapterSummaries,
+      chapterTitles: translatedChapterTitles,
       cancelToken: cancelToken,
     );
 

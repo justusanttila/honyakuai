@@ -75,6 +75,7 @@ class TranslationEngine {
     required List<GlossaryEntry> glossary,
     required String overallSummary,
     required List<String> priorChapterSummaries,
+    List<String> chapterTitles = const [],
   }) {
     final regularEntries = glossary.where((g) => g.term.isNotEmpty).toList();
     final englishOnlySuggestions =
@@ -89,6 +90,11 @@ class TranslationEngine {
         ? englishSuggestionsTemplate.replaceFirst('\$englishOnlySuggestions', englishOnlySuggestions.map((g) => g.preferredEnglish).join(', '))
         : '';
 
+    final chapterTitlesSection = chapterTitles.isNotEmpty
+        ? chapterTitlesSectionTemplate.replaceFirst(
+            '\$titles', chapterTitles.map((t) => '- $t').join('\n'))
+        : '';
+
     final priorSummariesText = priorChapterSummaries.isEmpty
         ? ''
         : priorSummariesTemplate.replaceFirst('\$summaries', priorChapterSummaries.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join('\n'));
@@ -96,6 +102,7 @@ class TranslationEngine {
     return translationSystemPromptTemplate
         .replaceFirst('\$glossaryLines', glossaryLines)
         .replaceFirst('\$englishSuggestions', englishSuggestions)
+        .replaceFirst('\$chapterTitlesSection', chapterTitlesSection)
         .replaceFirst('\$overallSummary', overallSummary)
         .replaceFirst('\$priorSummariesText', priorSummariesText);
   }
@@ -477,6 +484,7 @@ class TranslationEngine {
     required List<GlossaryEntry> glossary,
     required String overallSummary,
     required List<String> priorChapterSummaries,
+    List<String> chapterTitles = const [],
     CancelToken? cancelToken,
   }) async {
     if (cancelToken?.isCancelled ?? false) {
@@ -490,6 +498,7 @@ class TranslationEngine {
       glossary: glossary,
       overallSummary: overallSummary,
       priorChapterSummaries: priorChapterSummaries,
+      chapterTitles: chapterTitles,
     );
 
     // Strip ruby markup from HTML content before translation

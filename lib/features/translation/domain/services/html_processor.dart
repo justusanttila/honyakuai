@@ -1,3 +1,5 @@
+import 'package:html/parser.dart' as html_parser;
+
 /// HTML processing utilities for translation
 class HtmlProcessor {
   /// Strip XML prolog and DOCTYPE declarations from HTML
@@ -136,6 +138,66 @@ class HtmlProcessor {
     return updated;
   }
 
+  // XHTML void elements that must be self-closed (e.g. <br/> not <br>)
+  static const _xhtmlVoidElements = {
+    'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+    'link', 'meta', 'param', 'source', 'track', 'wbr',
+  };
+
+  /// Convert HTML5-serialised void elements to XHTML self-closing form.
+  /// html package's outerHtml emits <br>, <img ...>, etc.; EPUB needs <br/>, <img .../>
+  static String _selfCloseVoidElements(String html) {
+    final pattern = RegExp(
+      r'<(' + _xhtmlVoidElements.join('|') + r')(\s[^>]*)?>',
+      caseSensitive: false,
+    );
+    return html.replaceAllMapped(pattern, (m) {
+      final tag = m.group(1)!;
+      final attrs = (m.group(2) ?? '').trimRight();
+      if (attrs.endsWith('/')) return m.group(0)!; // already self-closed
+      return '<$tag$attrs/>';
+    });
+  }
+
+  /// Repair malformed HTML fragment using the html5 parser.
+  /// Fixes unclosed tags, stray attribute text, and other structural issues.
+  /// Output is normalised to XHTML (void elements self-closed).
+  static String repairBodyContent(String html) {
+    try {
+      var preprocessed = html;
+
+      // Remove orphaned attribute fragments that appear outside tags.
+      // e.g., class="main align-center"> on its own line (AI drops the opening <tag)
+      preprocessed = preprocessed.replaceAll(
+        RegExp(
+          r'^[ \t]*(?:[\w:.-]+\s*=\s*(?:"[^"]*"|' "'[^']*'" r')\s*)+>[ \t]*$',
+          multiLine: true,
+        ),
+        '',
+      );
+
+      // Remove lines that are nothing but a bare > (leftover closing angle bracket)
+      preprocessed = preprocessed.replaceAll(
+        RegExp(r'^[ \t]*>[ \t]*$', multiLine: true),
+        '',
+      );
+
+      final fragment = html_parser.parseFragment(preprocessed);
+      // html package serialises to HTML5; convert void elements to XHTML self-closing form
+      return _selfCloseVoidElements(fragment.outerHtml);
+    } catch (_) {
+      return html;
+    }
+  }
+
+  /// Repair garbled image placeholders produced by AI: {{:N}} → {{IMG:N}}
+  static String repairImagePlaceholders(String html) {
+    return html.replaceAllMapped(
+      RegExp(r'\{\{:(\d+)\}\}'),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+  }
+
   /// Strip HTML tags from text
   static String stripHtmlTags(String html) {
     return html.replaceAll(RegExp(r'<[^>]*>'), '');
@@ -183,6 +245,9 @@ class HtmlProcessor {
 
     // Extract body if translation includes full HTML
     String body = extractBody(sanitized);
+
+    // Repair malformed HTML from AI output
+    body = repairBodyContent(body);
 
     // Ensure paragraph line breaks
     body = ensureParagraphLineBreaks(body);

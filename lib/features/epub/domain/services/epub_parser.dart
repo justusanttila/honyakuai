@@ -361,7 +361,11 @@ class EpubParser {
     List<String> imageRefs, {
     bool rebaseRelative = false,
   }) {
-    String result = htmlContent;
+    // Repair garbled placeholders that AI may produce: {{:N}} -> {{IMG:N}}
+    String result = htmlContent.replaceAllMapped(
+      RegExp(r'\{\{:(\d+)\}\}'),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
     for (var i = 0; i < imageRefs.length; i++) {
       final placeholder = '{{IMG:$i}}';
       var src = imageRefs[i];
