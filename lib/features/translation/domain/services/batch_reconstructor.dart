@@ -1,5 +1,6 @@
 import '../../data/repositories/translation_repository.dart';
 import '../../../../services/app_logger.dart';
+import 'constants.dart';
 
 /// Utility class for reconstructing chapter content from batches
 class BatchReconstructor {
@@ -95,28 +96,22 @@ class BatchReconstructor {
   /// Helper method to split translated text into parts
   /// This is a heuristic approach - ideally the translation engine would mark boundaries
   List<String> _splitTranslatedText(String text, int numParts) {
-    // Try to split by double newlines first
-    var parts = text.split('\n\n\n'); // Triple newline as a strong separator
+    // 1. Try PAGE_SEPARATOR comment first (new format – most reliable)
+    if (batchPageSeparatorRegex.hasMatch(text)) {
+      final parts = text.split(batchPageSeparatorRegex);
+      if (parts.length >= numParts) {
+        return parts.take(numParts).toList();
+      }
+    }
+
+    // 2. Fallback: triple newline (old batches stored with \n\n\n between pages)
+    var parts = text.split('\n\n\n');
 
     if (parts.length >= numParts) {
       return parts.take(numParts).toList();
     }
 
-    // Fallback: split by double newlines
-    parts = text.split('\n\n');
-
-    if (parts.length >= numParts) {
-      // Group consecutive parts to match numParts
-      final groupSize = (parts.length / numParts).ceil();
-      final result = <String>[];
-      for (int i = 0; i < parts.length; i += groupSize) {
-        final end = (i + groupSize).clamp(0, parts.length);
-        result.add(parts.sublist(i, end).join('\n\n'));
-      }
-      return result.take(numParts).toList();
-    }
-
-    // Last resort: return the whole text for the first part
+    // 3. Last resort: return the whole text for the first part
     AppLogger().w(
       'Could not split batch text into $numParts parts. '
       'Returning whole text for first chapter.',

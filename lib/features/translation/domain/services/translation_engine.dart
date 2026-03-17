@@ -116,6 +116,14 @@ class TranslationEngine {
     response = response.replaceAll(
         RegExp(thinkTagPattern, multiLine: true), '');
 
+    // Pre-repair: fix a streaming artifact seen with some LLMs where the
+    // opening `"\` of the `"content":"\n` value is dropped during SSE,
+    // leaving `"content":n<...`.  Restore the missing opening quote + \n.
+    response = response.replaceFirst(
+      RegExp(r'"content"\s*:\s*n(?=<)'),
+      '"content": "\\n',
+    );
+
     try {
       final jsonMatch = RegExp(jsonExtractPattern).firstMatch(response);
       if (jsonMatch == null) {
@@ -137,6 +145,13 @@ class TranslationEngine {
           if (repairedData is Map<String, dynamic>) {
             parsed = repairedData;
             AppLogger().d('DEBUG: JSON repair successful');
+          } else if (repairedData is List<dynamic> &&
+              repairedData.isNotEmpty &&
+              repairedData.first is Map<String, dynamic>) {
+            // Some broken JSON causes the repair library to wrap the result in
+            // a list — unwrap it.
+            parsed = repairedData.first as Map<String, dynamic>;
+            AppLogger().d('DEBUG: JSON repair returned list, using first element');
           } else {
             throw Exception(
                 'JSON repair returned unexpected type: ${repairedData.runtimeType}');
@@ -504,8 +519,10 @@ class TranslationEngine {
       chapterTitles: chapterTitles,
     );
 
-    // Strip ruby markup from HTML content before translation
-    final cleanContent = stripRubyMarkup(originalText);
+    // Strip ruby markup from HTML content before translation.
+    // Also strip \r (carriage return) characters — raw CR in JSON strings can
+    // corrupt the AI's streaming output (e.g. "align-centern" artifacts).
+    final cleanContent = stripRubyMarkup(originalText.replaceAll('\r', ''));
 
     final userPrompt =
         'Translate the following content to English. Return ONLY valid JSON:\n\n${jsonEncode({

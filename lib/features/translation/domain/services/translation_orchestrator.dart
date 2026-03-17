@@ -14,6 +14,7 @@ import '../../data/models/translation_batch.dart';
 import '../../data/models/translatable_chapter.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../core/database/app_database.dart' as db;
+import 'constants.dart';
 
 /// Service responsible for coordinating the translation workflow
 class TranslationOrchestrator {
@@ -113,9 +114,11 @@ class TranslationOrchestrator {
     for (int batchIdx = 0; batchIdx < batches.length; batchIdx++) {
       final batch = batches[batchIdx];
 
-      // Combine all chapter contents in the batch into originalText
+      // Combine all chapter contents in the batch into originalText.
+      // Use PAGE_SEPARATOR as the boundary marker so pages can be reliably
+      // split back out after translation (plain \n\n also appears inside HTML).
       final originalText =
-          batch.chapters.map((c) => c.htmlContent).join('\n\n');
+          batch.chapters.map((c) => c.htmlContent).join(batchPageSeparator);
 
       // Save batch and get the batch ID
       final batchId = await translationRepository.saveBatch(
@@ -349,33 +352,29 @@ class TranslationOrchestrator {
       throw Exception('No translation result received');
     }
 
-    // Split the translated content back into individual chapters
-    // The original content was joined with '\n\n', so split on that
-    final translatedParts = batchTranslationResult.translatedHtml.split('\n\n');
-    
+    // Split the translated content back into individual chapters using the
+    // PAGE_SEPARATOR marker (falls back to triple-newline for robustness).
+    final rawTranslated = batchTranslationResult.translatedHtml;
+    final translatedParts = batchPageSeparatorRegex.hasMatch(rawTranslated)
+        ? rawTranslated.split(batchPageSeparatorRegex)
+        : rawTranslated.split('\n\n\n');
+
     // Combine all translated chapter results for the batch
     final translatedTextParts = <String>[];
     final chapterResults = <ChapterTranslationResult>[];
 
     for (int i = 0; i < batchChapters.length; i++) {
       final originalChapter = batchChapters[i];
-      final translatedHtml = i < translatedParts.length ? translatedParts[i] : '';
-
-      // Create a translation result for this chapter
-      final translationResult = TranslationResult(
-        translatedHtml: translatedHtml,
-        footnotes: batchTranslationResult.footnotes,
-        summary: '', // Individual chapter summaries not supported in combined mode
-        glossaryEntries: batchTranslationResult.glossaryEntries,
-        untranslatedSpans: batchTranslationResult.untranslatedSpans,
-      );
+      // If the AI preserved the separator we get exactly one part per page;
+      // if not AND there's only one chapter in the batch, use the whole text.
+      final translatedHtml = (translatedParts.length == 1 || batchChapters.length == 1)
+          ? rawTranslated
+          : (i < translatedParts.length ? translatedParts[i] : '');
 
       // Parse chapter index and part number
       final (chapterIndex, partNumber) = _parseChapterPart(originalChapter.id);
 
-      // Store only the translated body content, without HTML structure
-      // HTML wrapping will be done during export to avoid double-nesting
-      translatedTextParts.add(translationResult.translatedHtml);
+      translatedTextParts.add(translatedHtml);
 
       chapterResults.add(ChapterTranslationResult(
         chapterIndex: chapterIndex ?? 0,
@@ -383,8 +382,11 @@ class TranslationOrchestrator {
       ));
     }
 
-    // Combine all translated texts and save to batch
-    final combinedTranslatedText = translatedTextParts.join('\n\n');
+    // Combine all translated texts and save to batch.
+    // Re-join with PAGE_SEPARATOR so batch_reconstructor can split reliably.
+    final combinedTranslatedText = batchChapters.length == 1
+        ? translatedTextParts.first
+        : translatedTextParts.join(batchPageSeparator);
 
     // Extract batch summary from the translation result
     final batchSummary = batchTranslationResult.summary;

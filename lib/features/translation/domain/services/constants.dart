@@ -32,10 +32,10 @@ CONTEXT:
 
 \$priorSummariesText
 
-TASK: Translate the provided XHTML content to English. Preserve chapter separators (double newlines) between chapters. Return ONLY valid JSON:
+TASK: Translate the provided XHTML content to English. Preserve <!-- PAGE_SEPARATOR --> comments EXACTLY as-is wherever they appear — they mark boundaries between pages. Return ONLY valid JSON:
 
 {
-  "content": "translated XHTML content with \\\\n\\\\n between chapters",
+  "content": "translated XHTML content with <!-- PAGE_SEPARATOR --> markers preserved between pages",
   "batch_summary": "2-3 sentence summary of the narrative arc in this batch",
   "glossary_entries": [
     {
@@ -141,6 +141,16 @@ const String chapterTitleTranslationPrompt = '''Translate this Japanese chapter 
 Return ONLY the translated title, no JSON, no extra text.
 
 Chapter Title: \$originalTitle''';
+
+/// Unique HTML comment used to delimit page boundaries when multiple pages
+/// are combined into a single translation batch. HTML comments are preserved
+/// verbatim by LLMs that honour "keep original tag hierarchy", making this
+/// far more reliable than a plain `\n\n` which also appears inside HTML.
+const String batchPageSeparator = '\n\n<!-- PAGE_SEPARATOR -->\n\n';
+
+/// Regex that matches a PAGE_SEPARATOR comment, tolerating minor whitespace
+/// differences an LLM might introduce around the comment.
+final RegExp batchPageSeparatorRegex = RegExp(r'\n*<!--\s*PAGE_SEPARATOR\s*-->\n*');
 
 // Numeric constants
 const int defaultGlossaryPriority = 50;
