@@ -362,6 +362,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           epubPath,
           cancelToken,
           ref,
+          temperature: ref.read(aiTemperatureProvider),
         );
 
         // Clean up cancel token after completion

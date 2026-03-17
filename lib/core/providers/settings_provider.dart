@@ -293,4 +293,32 @@ final settingsAutoSaveProvider = Provider<void>((ref) {
       await settings.setYamlPath(next);
     }
   });
+
+  // Watch temperature changes
+  ref.listen<double>(aiTemperatureProvider, (previous, next) async {
+    if (previous != next) {
+      await settings.setTemperature(next);
+    }
+  });
+});
+
+/// AI temperature provider (0.0–1.0, default 0.3)
+final aiTemperatureProvider = StateProvider<double>((ref) => 0.3);
+
+/// Provider to initialize AI temperature from settings
+final aiTemperatureInitializerProvider = FutureProvider<void>((ref) async {
+  try {
+    final settings = ref.watch(settingsServiceProvider);
+    final savedTemperature = settings.getTemperature();
+    Future.microtask(() {
+      try {
+        ref.read(aiTemperatureProvider.notifier).state = savedTemperature;
+      } catch (e, st) {
+        AppLogger().e('Failed to set temperature in microtask',
+            error: e, stackTrace: st);
+      }
+    });
+  } catch (e) {
+    AppLogger().e('Failed to initialize temperature', error: e);
+  }
 });

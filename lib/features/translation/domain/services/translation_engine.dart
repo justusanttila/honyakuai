@@ -227,6 +227,7 @@ class TranslationEngine {
     required String originalTitle,
     required String originalAuthor,
     required List<String> chapterTitles,
+    double temperature = translationTemperature,
   }) async {
     // Build the prompt with book metadata and all chapter titles
     final chapterTitlesText = chapterTitles.isNotEmpty 
@@ -243,7 +244,7 @@ class TranslationEngine {
         {'role': 'user', 'content': prompt},
       ],
       maxTokens: metadataMaxTokens, // Increased for chapter titles
-      temperature: translationTemperature,
+      temperature: temperature,
     );
 
     final jsonMatch = RegExp(r'\{[\s\S]*\}').firstMatch(response);
@@ -305,6 +306,7 @@ class TranslationEngine {
     required AIService aiService,
     required String originalTitle,
     CancelToken? cancelToken,
+    double temperature = translationTemperature,
   }) async {
     final prompt = chapterTitleTranslationPrompt.replaceFirst('\$originalTitle', originalTitle);
 
@@ -314,7 +316,7 @@ class TranslationEngine {
           {'role': 'user', 'content': prompt},
         ],
         maxTokens: chapterTitleMaxTokens,
-        temperature: translationTemperature,
+        temperature: temperature,
         cancelToken: cancelToken,
       );
       return response.trim();
@@ -486,6 +488,7 @@ class TranslationEngine {
     required List<String> priorChapterSummaries,
     List<String> chapterTitles = const [],
     CancelToken? cancelToken,
+    double temperature = translationTemperature,
   }) async {
     if (cancelToken?.isCancelled ?? false) {
       throw DioException(
@@ -515,7 +518,7 @@ class TranslationEngine {
         {'role': 'user', 'content': userPrompt},
       ],
       maxTokens: translationMaxTokens, // Adjust based on content size
-      temperature: translationTemperature,
+      temperature: temperature,
       cancelToken: cancelToken,
     );
 

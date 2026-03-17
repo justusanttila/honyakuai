@@ -706,17 +706,6 @@ class BatchSelectionWidget extends HookConsumerWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (anyTranslated)
-            IconButton(
-              icon: const Icon(Icons.refresh, size: 16),
-              tooltip: 'Reset batch translations',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-              onPressed: () => _showResetBatchDialog(context, ref, item.label,
-                  item.chapterIndices, translatedChapters),
-              color: Colors.white,
-            ),
-          const SizedBox(width: 8),
           Flexible(
             child: FilterChip(
               avatar: Icon(
@@ -753,6 +742,17 @@ class BatchSelectionWidget extends HookConsumerWidget {
                     },
             ),
           ),
+          if (anyTranslated) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              icon: const Icon(Icons.refresh, size: 16),
+              tooltip: 'Reset batch translations',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              onPressed: () => _showResetBatchDialog(context, ref, item.label,
+                  item.chapterIndices, translatedChapters),
+            ),
+          ],
         ],
       ),
     );
@@ -790,17 +790,6 @@ class BatchSelectionWidget extends HookConsumerWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (anyBatchTranslated)
-            IconButton(
-              icon: const Icon(Icons.refresh, size: 16),
-              tooltip: 'Reset translation',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-              onPressed: () => _showResetChapterDialog(
-                  context, ref, item.label, chapterIndex),
-              color: Colors.white,
-            ),
-          const SizedBox(width: 8),
           Flexible(
             child: FilterChip(
               avatar: Icon(
@@ -833,6 +822,17 @@ class BatchSelectionWidget extends HookConsumerWidget {
                     },
             ),
           ),
+          if (anyBatchTranslated) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              icon: const Icon(Icons.refresh, size: 16),
+              tooltip: 'Reset translation',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              onPressed: () => _showResetChapterDialog(
+                  context, ref, item.label, chapterIndex),
+            ),
+          ],
         ],
       ),
     );
@@ -849,16 +849,6 @@ class BatchSelectionWidget extends HookConsumerWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (isTranslated)
-            IconButton(
-              icon: const Icon(Icons.refresh, size: 16),
-              tooltip: 'Reset metadata translation',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-              onPressed: () => _showResetMetadataDialog(context, ref),
-              color: Colors.white,
-            ),
-          const SizedBox(width: 8),
           Flexible(
             child: FilterChip(
               avatar: Icon(
@@ -883,6 +873,16 @@ class BatchSelectionWidget extends HookConsumerWidget {
                     },
             ),
           ),
+          if (isTranslated) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              icon: const Icon(Icons.refresh, size: 16),
+              tooltip: 'Reset metadata translation',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              onPressed: () => _showResetMetadataDialog(context, ref),
+            ),
+          ],
         ],
       ),
     );

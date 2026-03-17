@@ -198,7 +198,7 @@ class TranslationOrchestrator {
     String bookId,
     EpubBook epubBook,
     CancelToken? cancelToken,
-  ) async {
+    {double temperature = 0.3}) async {
     AppLogger().i('Translating metadata batch for book $bookId');
 
     // Extract metadata from EPUB
@@ -222,6 +222,7 @@ class TranslationOrchestrator {
       originalTitle: originalTitle,
       originalAuthor: originalAuthor,
       chapterTitles: chapterTitles,
+      temperature: temperature,
     );
 
     // Save translated book metadata to database
@@ -269,10 +270,10 @@ class TranslationOrchestrator {
     String epubPath,
     CancelToken? cancelToken,
     Ref ref,
-  ) async {
+    {double temperature = 0.3}) async {
     // Check if this is the synthetic book-metadata batch and route accordingly
     if (batch.id == 0 && batch.batchType == 'metadata') {
-      await translateMetadataBatch(batch, bookId, epubBook, cancelToken);
+      await translateMetadataBatch(batch, bookId, epubBook, cancelToken, temperature: temperature);
       return BatchTranslationResult(
         batchId: batch.id,
         chapterResults: [],
@@ -334,6 +335,7 @@ class TranslationOrchestrator {
       priorChapterSummaries: priorChapterSummaries,
       chapterTitles: translatedChapterTitles,
       cancelToken: cancelToken,
+      temperature: temperature,
     );
 
     // Parse the response

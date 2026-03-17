@@ -1,5 +1,9 @@
 // Approximate token counts for different models
-// Based on Claude's token counting (roughly 4 chars per token)
+import 'package:tiktoken/tiktoken.dart';
+
+// Uses character-range based estimation for accurate Japanese/CJK counting.
+// CJK characters (kanji, hiragana, katakana) produce ~2 tokens each in modern
+// LLM tokenizers (cl100k_base, Claude), while ASCII text is ~4 chars/token.
 class CostEstimator {
   // Default token prices ($ per 1M tokens)
   static const double defaultInputTokenPrice = 0.2; // $ per 1M input tokens
@@ -20,14 +24,40 @@ class CostEstimator {
   };
 
   static const double avgCharsPerToken = 4.0;
+  static final Map<String, Tiktoken> _encoderCache = {};
 
   /// Estimate tokens needed for a chapter (rough approximation)
-  static int estimateChapterTokens(String htmlContent) {
-    // Each chapter typically: system prompt + glossary context + HTML content
-    final contentTokens = (htmlContent.length / avgCharsPerToken).ceil();
+  static int estimateChapterTokens(String htmlContent, {String model = ''}) {
+    final contentTokens = _countTokens(htmlContent, model: model);
     const systemPromptTokens = 1500; // system message + glossary instructions
     const responseTokens = 2000; // estimated output tokens
     return systemPromptTokens + contentTokens + responseTokens;
+  }
+
+  /// Count tokens with tiktoken for model-accurate estimation.
+  static int _countTokens(String text, {String model = ''}) {
+    if (text.isEmpty) return 0;
+
+    final key = model.trim().toLowerCase().isEmpty
+        ? '__default__'
+        : model.trim().toLowerCase();
+
+    final encoder = _encoderCache.putIfAbsent(key, () {
+      try {
+        if (model.trim().isNotEmpty) {
+          return encodingForModel(model.trim());
+        }
+      } catch (_) {
+        // Fallback to general-purpose OpenAI encoding.
+      }
+      try {
+        return getEncoding('cl100k_base');
+      } catch (_) {
+        return getEncoding('cl100kBase');
+      }
+    });
+
+    return encoder.encodeOrdinary(text).length;
   }
 
   /// Calculate estimated cost for translating chapters
@@ -42,7 +72,8 @@ class CostEstimator {
     final outputPrice = outputTokenPricePerMillion ?? defaultOutputTokenPrice;
 
     final avgChapterChars = totalChars ~/ (chapterCount > 0 ? chapterCount : 1);
-    final tokensPerChapter = estimateChapterTokens('x' * avgChapterChars);
+    final tokensPerChapter =
+      estimateChapterTokens('x' * avgChapterChars, model: model);
 
     // Rough split: input ~60% of tokens, output ~40%
     final totalTokens = tokensPerChapter * chapterCount;

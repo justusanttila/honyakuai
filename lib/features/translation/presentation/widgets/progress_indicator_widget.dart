@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import '../providers/translation_state_provider.dart';
 import '../providers/translation_state.dart';
 
@@ -9,6 +11,20 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isTranslating = ref.watch(isTranslatingProvider);
+
+    // Independent rolling timer – ticks every second while translating
+    final elapsed = useState(Duration.zero);
+    useEffect(() {
+      if (!isTranslating) {
+        return null;
+      }
+      final start = DateTime.now();
+      final timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        elapsed.value = DateTime.now().difference(start);
+      });
+      return timer.cancel;
+    }, [isTranslating]);
+
     if (!isTranslating) return const SizedBox.shrink();
 
     final translationState = ref.watch(translationStateProvider);
@@ -73,7 +89,7 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                         'Elapsed Time:',
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
-                      Text(_formatDuration(elapsedTime)),
+                      Text(_formatDuration(elapsed.value)),
                     ],
                   ),
                 ],

@@ -43,6 +43,7 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     ref.watch(sourceLanguageInitializerProvider);
     ref.watch(targetLanguageInitializerProvider);
     ref.watch(filePathInitializerProvider);
+    ref.watch(aiTemperatureInitializerProvider);
 
     // Auto-fetch and validate models on startup
     ref.watch(modelsAutoFetchProvider);

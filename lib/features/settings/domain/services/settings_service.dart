@@ -9,6 +9,7 @@ class SettingsService {
   static const String _targetLanguageKey = 'target_language';
   static const String _epubPathKey = 'epub_path';
   static const String _yamlPathKey = 'yaml_path';
+  static const String _temperatureKey = 'ai_temperature';
 
   final SharedPreferences prefs;
   final FlutterSecureStorage secureStorage;
@@ -71,6 +72,13 @@ class SettingsService {
   Future<void> clearEpubPath() => prefs.remove(_epubPathKey);
 
   Future<void> clearYamlPath() => prefs.remove(_yamlPathKey);
+
+  // Clear all settings
+  // Temperature preference (stored in SharedPreferences)
+  Future<void> setTemperature(double temperature) =>
+      prefs.setDouble(_temperatureKey, temperature);
+
+  double getTemperature() => prefs.getDouble(_temperatureKey) ?? 0.3;
 
   // Clear all settings
   Future<void> clearAll() async {

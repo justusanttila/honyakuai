@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/providers/settings_provider.dart';
-import '../../../../core/providers/ai_service_provider.dart';
-import '../../../../core/providers/database_provider.dart';
-import '../../../../core/database/app_database.dart';
 import '../widgets/file_input_section.dart';
 import '../widgets/chapter_selection_widget.dart';
 import '../widgets/cost_estimate_widget.dart';
@@ -13,6 +10,7 @@ import '../widgets/action_buttons_widget.dart';
 import '../providers/translation_state_provider.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../data/models/translation_batch.dart' as models;
+import '../../../settings/presentation/screens/settings_screen.dart';
 
 /// Generates a deterministic hash from a string path
 String _generateBookId(String path) {
@@ -68,7 +66,11 @@ class TranslationScreen extends HookConsumerWidget {
             icon: const Icon(Icons.settings),
             tooltip: 'Settings',
             onPressed: () {
-              _showSettingsDialog(context, ref);
+               Navigator.of(context).push(
+                 MaterialPageRoute<void>(
+                   builder: (_) => const SettingsScreen(),
+                 ),
+               );
             },
           ),
         ],
@@ -78,32 +80,6 @@ class TranslationScreen extends HookConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // API Key Configuration Card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'AI Configuration',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildApiKeyField(ref),
-                    const SizedBox(height: 16),
-                    _buildProviderSelector(ref),
-                    const SizedBox(height: 16),
-                    _buildModelSelector(ref),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-
             // File Input Section
             const FileInputSection(),
             const SizedBox(height: 16),
@@ -144,240 +120,6 @@ class TranslationScreen extends HookConsumerWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildApiKeyField(WidgetRef ref) {
-    final apiKey = ref.watch(apiKeyProvider);
-    final aiProvider = ref.watch(aiProviderProvider);
-    final isLocalProvider = aiProvider == AIProviderType.kobolcpp ||
-        aiProvider == AIProviderType.fakeai;
-
-    return TextField(
-      decoration: InputDecoration(
-        labelText: 'API Key',
-        border: const OutlineInputBorder(),
-        prefixIcon: const Icon(Icons.key),
-        hintText: isLocalProvider ? 'Not required for local providers' : null,
-      ),
-      obscureText: true,
-      enabled: !isLocalProvider,
-      controller: TextEditingController(text: apiKey ?? ''),
-      onChanged: (value) {
-        ref.read(apiKeyProvider.notifier).state = value;
-      },
-    );
-  }
-
-  Widget _buildProviderSelector(WidgetRef ref) {
-    final selectedProvider = ref.watch(aiProviderProvider);
-
-    return DropdownButtonFormField<AIProviderType>(
-      initialValue: selectedProvider,
-      decoration: const InputDecoration(
-        labelText: 'AI Provider',
-        border: OutlineInputBorder(),
-        prefixIcon: Icon(Icons.cloud),
-      ),
-      items: AIProviderType.values.map((provider) {
-        return DropdownMenuItem(
-          value: provider,
-          child: Text(provider.name.toUpperCase()),
-        );
-      }).toList(),
-      onChanged: (value) {
-        if (value != null) {
-          ref.read(aiProviderProvider.notifier).state = value;
-        }
-      },
-    );
-  }
-
-  Widget _buildModelSelector(WidgetRef ref) {
-    final selectedModel = ref.watch(selectedModelProvider);
-    final availableModels = ref.watch(availableModelsProvider);
-    final modelsNotifier = ref.read(availableModelsProvider.notifier);
-
-    Widget buildReloadButton({String tooltip = 'Reload models'}) {
-      return IconButton(
-        icon: const Icon(Icons.refresh),
-        onPressed: () => modelsNotifier.fetchModels(),
-        tooltip: tooltip,
-      );
-    }
-
-    return availableModels.when(
-      data: (models) {
-        if (models.isEmpty) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                decoration: const InputDecoration(
-                  labelText: 'Model',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.psychology),
-                  helperText: 'Click load button to fetch models',
-                ),
-                enabled: false,
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: buildReloadButton(tooltip: 'Load models'),
-              ),
-            ],
-          );
-        }
-
-        // Update selectedModel if it's not in the available models
-        if (!models.contains(selectedModel)) {
-          Future(() =>
-              ref.read(selectedModelProvider.notifier).state = models.first);
-        }
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: models.contains(selectedModel)
-                  ? selectedModel
-                  : models.first,
-              decoration: const InputDecoration(
-                labelText: 'Model',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.psychology),
-              ),
-              items: models.map((model) {
-                return DropdownMenuItem(
-                  value: model,
-                  child: Text(model),
-                );
-              }).toList(),
-              onChanged: (value) {
-                if (value != null) {
-                  ref.read(selectedModelProvider.notifier).state = value;
-                }
-              },
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: buildReloadButton(),
-            ),
-          ],
-        );
-      },
-      loading: () => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: const [
-          LinearProgressIndicator(),
-          SizedBox(height: 8),
-        ],
-      ),
-      error: (error, stack) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            decoration: InputDecoration(
-              labelText: 'Model',
-              border: const OutlineInputBorder(),
-              prefixIcon: const Icon(Icons.psychology),
-              errorText: 'Failed to load models: ${error.toString()}',
-            ),
-            enabled: false,
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: buildReloadButton(tooltip: 'Retry loading models'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showSettingsDialog(BuildContext context, WidgetRef ref) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Settings'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Settings dialog coming soon...'),
-            const SizedBox(height: 12),
-            ElevatedButton.icon(
-              icon: const Icon(Icons.delete_forever),
-              label: const Text('Reset database (wipe all data)'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent,
-              ),
-              onPressed: () async {
-                // Confirm destructive action
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  builder: (c) => AlertDialog(
-                    title: const Text('Confirm Reset'),
-                    content: const Text(
-                        'This will delete all application data and cannot be undone. Continue?'),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.of(c).pop(false),
-                          child: const Text('Cancel')),
-                      TextButton(
-                          onPressed: () => Navigator.of(c).pop(true),
-                          child: const Text('Delete',
-                              style: TextStyle(color: Colors.red))),
-                    ],
-                  ),
-                );
-
-                if (confirm != true) return;
-
-                try {
-                  // Fully reset the database: close, delete, recreate
-                  await AppDatabase.resetDatabase();
-
-                  // Invalidate provider to ensure fresh database instance
-                  ref.invalidate(databaseProvider);
-                  // Re-read to eagerly open the new database now
-                  ref.read(databaseProvider);
-
-                  if (context.mounted) {
-                    Navigator.of(context).pop(); // close settings dialog
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text('Database reset completed')));
-                  }
-                } catch (e) {
-                  final errorMessage = e.toString();
-                  if (context.mounted) {
-                    Navigator.of(context).pop(); // close settings dialog
-                    
-                    if (errorMessage.contains('being used by another process') || 
-                        errorMessage.contains('errno = 32')) {
-                      // File is locked - show message to restart app
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                          content: Text('Database file is in use. Please restart the app to complete the reset.')));
-                    } else {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text('Failed to reset database: $e')));
-                    }
-                  }
-                }
-              },
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
   }
