@@ -329,26 +329,50 @@ class TranslationOrchestrator {
         .map((ch) => ch.translatedTitle)
         .toList();
 
-    // Call translation engine
-    final response = await TranslationEngine.translateChapters(
-      aiService: aiService,
-      originalText: dbBatch!.originalText,
-      glossary: glossary,
-      overallSummary: overallSummary,
-      priorChapterSummaries: priorChapterSummaries,
-      chapterTitles: translatedChapterTitles,
-      cancelToken: cancelToken,
-      temperature: temperature,
-    );
+    // Call the appropriate translation path based on provider.
+    TranslationResult batchTranslationResult;
 
-    // Parse the response
-    final translationResults =
-        TranslationEngine.parseResponse(response, glossary: glossary);
+    if (aiService.provider == AIProvider.grok) {
+      // Grok: paragraph-level structured output via function calling.
+      // Split the stored originalText back into per-chapter HTML segments.
+      final chapterHtmlList = batchPageSeparatorRegex
+              .hasMatch(dbBatch!.originalText)
+          ? dbBatch.originalText.split(batchPageSeparatorRegex)
+          : [dbBatch.originalText];
 
-    // Since we now send combined content, we get one result for the entire batch
-    // Split it back into individual chapter results
-    final batchTranslationResult = translationResults.isNotEmpty ? translationResults[0] : null;
-    if (batchTranslationResult == null) {
+      batchTranslationResult = await TranslationEngine.translateChaptersGrok(
+        aiService: aiService,
+        chapterHtmlList: chapterHtmlList,
+        glossary: glossary,
+        overallSummary: overallSummary,
+        priorChapterSummaries: priorChapterSummaries,
+        chapterTitles: translatedChapterTitles,
+        cancelToken: cancelToken,
+        temperature: temperature,
+      );
+    } else {
+      // Classic path: send raw HTML, expect JSON response.
+      final response = await TranslationEngine.translateChapters(
+        aiService: aiService,
+        originalText: dbBatch!.originalText,
+        glossary: glossary,
+        overallSummary: overallSummary,
+        priorChapterSummaries: priorChapterSummaries,
+        chapterTitles: translatedChapterTitles,
+        cancelToken: cancelToken,
+        temperature: temperature,
+      );
+
+      final translationResults =
+          TranslationEngine.parseResponse(response, glossary: glossary);
+
+      if (translationResults.isEmpty) {
+        throw Exception('No translation result received');
+      }
+      batchTranslationResult = translationResults[0];
+    }
+
+    if (batchTranslationResult.translatedHtml.isEmpty) {
       throw Exception('No translation result received');
     }
 
@@ -374,7 +398,7 @@ class TranslationOrchestrator {
           : (i < translatedParts.length ? translatedParts[i] : '');
 
       // Parse chapter index and part number
-      final (chapterIndex, partNumber) = _parseChapterPart(originalChapter.id);
+      final (chapterIndex, _) = _parseChapterPart(originalChapter.id);
 
       translatedTextParts.add(translatedHtml);
 
@@ -409,6 +433,22 @@ class TranslationOrchestrator {
     } else {
       AppLogger().w(
           'Could not find batch in database: bookId=$bookId, batchIndex=${batch.batchIndex}');
+    }
+
+    // For Grok: also persist each chapter's translated HTML directly on the
+    // chapter row.  This allows BatchReconstructor to retrieve it without
+    // re-splitting combined batch text.
+    if (aiService.provider == AIProvider.grok) {
+      for (int i = 0; i < batchChapters.length; i++) {
+        final (chIdx, _) = _parseChapterPart(batchChapters[i].id);
+        if (chIdx == null) continue;
+        final ch =
+            await translationRepository.getChapterByBookAndIndex(bookId, chIdx);
+        if (ch != null && i < translatedTextParts.length) {
+          await translationRepository.updateChapterTranslatedHtml(
+              ch.id, translatedTextParts[i]);
+        }
+      }
     }
 
     // Save AI-generated glossary entries to database

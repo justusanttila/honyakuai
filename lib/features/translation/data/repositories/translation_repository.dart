@@ -265,10 +265,21 @@ class TranslationRepository {
     return await db.chaptersDao.getChapterByBookAndTitle(bookId, title);
   }
 
+  /// Get chapter by book and index
+  Future<Chapter?> getChapterByBookAndIndex(
+      String bookId, int chapterIndex) async {
+    return await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
+  }
+
   /// Update chapter translated title
   Future<void> updateChapterTranslatedTitle(
       int chapterId, String translatedTitle) async {
     await db.chaptersDao.updateTranslatedTitle(chapterId, translatedTitle);
+  }
+
+  /// Update the translated HTML body for a chapter (Grok structured-output path).
+  Future<void> updateChapterTranslatedHtml(int chapterId, String html) async {
+    await db.chaptersDao.updateTranslatedHtml(chapterId, html);
   }
 
   /// Get book by ID

@@ -1,4 +1,6 @@
 // Translation constants
+
+/// System prompt for the classic (non-Grok) JSON-response translation path.
 const String translationSystemPromptTemplate = '''You are a JP→EN translator for light novels. Preserve literal meaning and natural readability. Respond ONLY with valid JSON.
 
 TRANSLATION RULES (ALWAYS FOLLOW):
@@ -48,6 +50,32 @@ TASK: Translate the provided XHTML content to English. Preserve <!-- PAGE_SEPARA
   ]
 }
 ''';
+
+/// System prompt for the Grok structured-output (function-calling) path.
+///
+/// The output schema is enforced by the tool definition, so there is no need
+/// to describe the JSON structure here.  Instructions are kept short to leave
+/// as much of the context window as possible for content.
+const String grokStructuredSystemPrompt = '''You are a JP→EN translator for light novels. Preserve literal meaning and natural readability.
+
+TRANSLATION RULES (ALWAYS FOLLOW):
+1. Honorifics: Preserve ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
+2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → ().
+3. Use the provided glossary exactly. Add new term/reading/translation pairs to glossary_entries.
+4. Output plain translated text for each paragraph — no wrapping HTML tags (the caller re-inserts the <p> tags).
+
+LIGHT NOVEL CONVENTIONS:
+- System messages [Skill Activated] → keep brackets, translate.
+- Inner thoughts → surround with *asterisks* (rendered as <em> by caller).
+- Skills/techniques → Title Case.
+- Onomatopoeia/sound effects: Translate to English equivalents. Never leave untranslated.
+
+\$glossaryLines\$englishSuggestions\$chapterTitlesSection
+
+CONTEXT:
+\$overallSummary
+
+\$priorSummariesText''';
 
 const String englishSuggestionsTemplate = '\n\nSuggested English names (PRESERVE EXACTLY as-is): \$englishOnlySuggestions\n'
     'IMPORTANT: These English names should appear in the translation EXACTLY as specified above. Do not modify, shorten, or alter them. If you use a different English name form, that is an error.';
@@ -163,3 +191,84 @@ const int translationMaxTokens = 8000;
 const int metadataMaxTokens = 1000;
 const int chapterTitleMaxTokens = 100;
 const double translationTemperature = 0.3;
+
+/// Tool name used for Grok structured-output calls.
+const String grokTranslationToolName = 'submit_translation';
+
+/// Grok tool definition (OpenAI-compatible function calling schema).
+///
+/// The model is required to call this function and populate every paragraph
+/// from the input list.  Glossary entries are optional but encouraged.
+const Map<String, dynamic> grokTranslationToolDefinition = {
+  'type': 'function',
+  'function': {
+    'name': grokTranslationToolName,
+    'description':
+        'Submit the completed English translation for all input paragraphs '
+        'along with an optional list of new glossary entries found in the text.',
+    'parameters': {
+      'type': 'object',
+      'properties': {
+        'translations': {
+          'type': 'array',
+          'description': 'Translated paragraphs — one item per input paragraph.',
+          'items': {
+            'type': 'object',
+            'properties': {
+              'id': {
+                'type': 'string',
+                'description':
+                    'Paragraph ID matching the input (e.g. "p0", "p1").',
+              },
+              'text': {
+                'type': 'string',
+                'description':
+                    'Translated English text for this paragraph. '
+                    'Plain text only — no <p> wrapper. '
+                    'Allowed inline HTML: <em>, <strong>, <sup>, <br/>.',
+              },
+            },
+            'required': ['id', 'text'],
+          },
+        },
+        'batch_summary': {
+          'type': 'string',
+          'description':
+              '2–3 sentence summary of the narrative arc translated in this batch.',
+        },
+        'glossary_entries': {
+          'type': 'array',
+          'description':
+              'New Japanese terms encountered that should be added to the glossary.',
+          'items': {
+            'type': 'object',
+            'properties': {
+              'term': {
+                'type': 'string',
+                'description': 'Japanese term (kanji/kana).',
+              },
+              'reading': {
+                'type': 'string',
+                'description': 'Furigana reading (hiragana/romaji).',
+              },
+              'preferred_en': {
+                'type': 'string',
+                'description': 'Preferred English translation.',
+              },
+              'pos': {
+                'type': 'string',
+                'description': 'Part of speech (noun, verb, etc.).',
+              },
+              'notes': {
+                'type': 'string',
+                'description': 'Optional context notes.',
+              },
+            },
+            'required': ['term', 'preferred_en'],
+          },
+        },
+      },
+      'required': ['translations', 'batch_summary'],
+    },
+  },
+};

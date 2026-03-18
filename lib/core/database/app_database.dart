@@ -54,7 +54,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -87,6 +87,11 @@ class AppDatabase extends _$AppDatabase {
           // Migration to version 10: Clean up duplicate batches
           if (from < 10 && to >= 10) {
             await _cleanupDuplicateBatches();
+          }
+
+          // Migration to version 11: Add translatedHtml column to chapters table
+          if (from < 11 && to >= 11) {
+            await m.addColumn(chapters, chapters.translatedHtml);
           }
         },
       );

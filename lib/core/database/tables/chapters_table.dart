@@ -35,6 +35,15 @@ class Chapters extends Table {
   /// JSON array of image references
   TextColumn get imageRefs => text()();
 
+  /// Translated chapter body HTML.
+  ///
+  /// Populated by the Grok structured-output path.  The classic batch path
+  /// stores translated content in [Batches.translatedText] and uses
+  /// [ChapterBatchJunction] to locate it; this column provides a simpler
+  /// chapter-scoped alternative.
+  TextColumn get translatedHtml =>
+      text().nullable().withDefault(const Constant(null))();
+
   @override
   List<Set<Column>> get uniqueKeys => [
         {bookId, chapterIndex},

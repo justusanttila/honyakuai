@@ -5,6 +5,8 @@ import '../../../glossary/data/models/glossary.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../../services/glossary_matcher.dart';
 import '../../../../services/app_logger.dart';
+import '../../data/models/paragraph_extractor.dart';
+import '../../data/models/paragraph_item.dart';
 import 'constants.dart';
 
 class TranslationChunk {
@@ -457,6 +459,227 @@ class TranslationEngine {
       });
     }
     return results;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Grok structured-output (function-calling) path
+  // ---------------------------------------------------------------------------
+
+  /// Build the system prompt for the Grok function-calling translation flow.
+  static String buildGrokSystemPrompt({
+    required List<GlossaryEntry> glossary,
+    required String overallSummary,
+    required List<String> priorChapterSummaries,
+    List<String> chapterTitles = const [],
+  }) {
+    final regularEntries = glossary.where((g) => g.term.isNotEmpty).toList();
+    final englishOnlySuggestions =
+        glossary.where((g) => g.term.isEmpty).toList();
+
+    final glossaryLines = regularEntries
+        .map((g) =>
+            '${g.term} → ${g.preferredEnglish}${g.notes != null ? ' (${g.notes})' : ''}')
+        .join('\n');
+
+    final englishSuggestions = englishOnlySuggestions.isNotEmpty
+        ? englishSuggestionsTemplate.replaceFirst('\$englishOnlySuggestions',
+            englishOnlySuggestions.map((g) => g.preferredEnglish).join(', '))
+        : '';
+
+    final chapterTitlesSection = chapterTitles.isNotEmpty
+        ? chapterTitlesSectionTemplate.replaceFirst(
+            '\$titles', chapterTitles.map((t) => '- $t').join('\n'))
+        : '';
+
+    final priorSummariesText = priorChapterSummaries.isEmpty
+        ? ''
+        : priorSummariesTemplate.replaceFirst('\$summaries',
+            priorChapterSummaries
+                .asMap()
+                .entries
+                .map((e) => '${e.key + 1}. ${e.value}')
+                .join('\n'));
+
+    return grokStructuredSystemPrompt
+        .replaceFirst('\$glossaryLines', glossaryLines)
+        .replaceFirst('\$englishSuggestions', englishSuggestions)
+        .replaceFirst('\$chapterTitlesSection', chapterTitlesSection)
+        .replaceFirst('\$overallSummary', overallSummary)
+        .replaceFirst('\$priorSummariesText', priorSummariesText);
+  }
+
+  /// Translate a batch of HTML chapters using Grok function calling.
+  ///
+  /// Steps:
+  ///  1. Strip ruby markup from each chapter's HTML.
+  ///  2. Extract `<p>` paragraphs into a flat list, skipping image-only `<p>`s.
+  ///  3. Call the Grok tool-use API with the paragraph list.
+  ///  4. Map the returned translations back to their source paragraph IDs.
+  ///  5. Inject translated text into each chapter's original HTML structure.
+  ///  6. Re-join chapters with PAGE_SEPARATOR (for backwards-compatible storage).
+  ///
+  /// Returns a [TranslationResult] whose [TranslationResult.translatedHtml]
+  /// contains the chapters joined by [batchPageSeparator], identical to what
+  /// [translateChapters] produces — so the rest of the pipeline is unchanged.
+  static Future<TranslationResult> translateChaptersGrok({
+    required AIService aiService,
+    required List<String> chapterHtmlList,
+    required List<GlossaryEntry> glossary,
+    required String overallSummary,
+    required List<String> priorChapterSummaries,
+    List<String> chapterTitles = const [],
+    CancelToken? cancelToken,
+    double temperature = translationTemperature,
+  }) async {
+    if (cancelToken?.isCancelled ?? false) {
+      throw DioException(
+        requestOptions: RequestOptions(path: ''),
+        type: DioExceptionType.cancel,
+      );
+    }
+
+    // 1. Clean input HTML (strip ruby, CR)
+    final cleanedHtmlList = chapterHtmlList
+        .map((h) => stripRubyMarkup(h.replaceAll('\r', '')))
+        .toList();
+
+    // 2. Extract paragraphs from all chapters.
+    //    Each chapter gets its own paragraph-ID namespace so we can inject
+    //    translations back after the API call.
+    //    We prefix chapter index to paragraph ids: "c0_p0", "c1_p0", etc.
+    final allParagraphs = <ParagraphItem>[];
+    for (int ci = 0; ci < cleanedHtmlList.length; ci++) {
+      final chapterParagraphs = ParagraphExtractor.extract(cleanedHtmlList[ci]);
+      for (final p in chapterParagraphs) {
+        allParagraphs
+            .add(ParagraphItem(id: 'c${ci}_${p.id}', text: p.text));
+      }
+    }
+
+    if (allParagraphs.isEmpty) {
+      // Nothing to translate (e.g. image-only chapter)
+      return TranslationResult(
+        translatedHtml: chapterHtmlList.join(batchPageSeparator),
+        footnotes: const {},
+        summary: '',
+        glossaryEntries: const [],
+        untranslatedSpans: const [],
+      );
+    }
+
+    // 3. Build system prompt and user message
+    final systemPrompt = buildGrokSystemPrompt(
+      glossary: glossary,
+      overallSummary: overallSummary,
+      priorChapterSummaries: priorChapterSummaries,
+      chapterTitles: chapterTitles,
+    );
+
+    final userMessage =
+        'Translate the following paragraphs from Japanese to English. '
+        'Each paragraph has a unique id. Return all ids in your response.\n\n'
+        '${jsonEncode(allParagraphs.map((p) => p.toJson()).toList())}';
+
+    // 4. Call Grok with function calling
+    final toolArgs = await aiService.generateWithToolCall(
+      messages: [
+        {'role': 'system', 'content': systemPrompt},
+        {'role': 'user', 'content': userMessage},
+      ],
+      toolDefinition: grokTranslationToolDefinition,
+      toolName: grokTranslationToolName,
+      maxTokens: translationMaxTokens,
+      temperature: temperature,
+      cancelToken: cancelToken,
+    );
+
+    AppLogger().d('GROK TOOL ARGS: ${jsonEncode(toolArgs)}');
+
+    // 5. Parse tool arguments
+    final rawTranslations = toolArgs['translations'] as List? ?? [];
+    final batchSummary = toolArgs['batch_summary'] as String? ?? '';
+
+    // Build id→text map
+    final translationMap = <String, String>{};
+    for (final item in rawTranslations) {
+      if (item is Map) {
+        final id = item['id'] as String?;
+        final text = item['text'] as String?;
+        if (id != null && text != null) {
+          translationMap[id] = _normalizeQuotes(text);
+        }
+      }
+    }
+
+    // Parse glossary entries
+    final glossaryEntries = <GlossaryEntry>[];
+    final rawGlossary = toolArgs['glossary_entries'] as List? ?? [];
+    for (final entry in rawGlossary) {
+      if (entry is Map) {
+        final term = entry['term'] as String?;
+        var preferredEn = entry['preferred_en'] as String?;
+        var notes = entry['notes'] as String?;
+        if (term != null && preferredEn != null) {
+          final parenMatch =
+              RegExp(notesExtractPattern).firstMatch(preferredEn);
+          if (parenMatch != null) {
+            preferredEn = parenMatch.group(1)!.trim();
+            final extractedNotes = parenMatch.group(2)!.trim();
+            notes = notes?.isNotEmpty == true
+                ? '$notes; $extractedNotes'
+                : extractedNotes;
+          }
+          glossaryEntries.add(GlossaryEntry(
+            term: term,
+            reading: entry['reading'] as String?,
+            partOfSpeech: entry['pos'] as String?,
+            preferredEnglish: preferredEn,
+            notes: notes,
+            priority: defaultGlossaryPriority,
+          ));
+        }
+      }
+    }
+
+    // 6. Per-chapter injection: translate the paragraph IDs back to per-chapter
+    //    namespaces and inject into the original HTML.
+    final translatedChapters = <String>[];
+    for (int ci = 0; ci < cleanedHtmlList.length; ci++) {
+      // Build a per-chapter translation map by stripping the "c{ci}_" prefix
+      final prefix = 'c${ci}_';
+      final chapterTranslations = <String, String>{};
+      for (final entry in translationMap.entries) {
+        if (entry.key.startsWith(prefix)) {
+          final localId = entry.key.substring(prefix.length);
+          chapterTranslations[localId] = entry.value;
+        }
+      }
+
+      final translatedHtml =
+          ParagraphExtractor.inject(cleanedHtmlList[ci], chapterTranslations);
+      translatedChapters.add(translatedHtml);
+    }
+
+    final combinedHtml = translatedChapters.length == 1
+        ? translatedChapters.first
+        : translatedChapters.join(batchPageSeparator);
+
+    // Post-process
+    var processedHtml = combinedHtml;
+    if (glossary.isNotEmpty) {
+      processedHtml =
+          GlossaryMatcher.fixCapitalizationInTranslation(processedHtml, glossary);
+    }
+
+    final untranslatedSpans = findJapaneseSpans(processedHtml);
+
+    return TranslationResult(
+      translatedHtml: processedHtml,
+      footnotes: const {},
+      summary: batchSummary,
+      glossaryEntries: glossaryEntries,
+      untranslatedSpans: untranslatedSpans,
+    );
   }
 
   /// Group small content pages together to reduce API calls
