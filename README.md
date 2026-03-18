@@ -1,81 +1,53 @@
-# AI Novel Translator
+# HonyakuAI
 
-Multiplatform Flutter app for translating Japanese EPUBs to English with a glossary and export pipeline.
+HonyakuAI is a Flutter desktop app for translating Japanese EPUB novels into English using LLM providers, with persistent translation progress, glossary tooling, and EPUB export.
 
-## Windows Setup
+## Current App State
 
-- Prerequisites:
-	- Install Flutter (stable) and run `flutter doctor`.
-	- Install Visual Studio (or Build Tools) with the "Desktop development with C++" workload.
-	- Enable Windows Developer Mode to allow plugin symlinks:
-		- Open Settings → For Developers → Turn on "Developer Mode".
-		- Or run `start ms-settings:developers` in PowerShell.
+The current app supports:
 
-- First-time project setup:
-	- From the project root, run:
+- Multi-provider AI translation (OpenAI, Anthropic, Venice, OpenRouter, Grok, KoboldCPP, FakeAI)
+- Streaming translation with pause/resume/cancel
+- Batch-based chapter translation with persisted progress in SQLite (Drift)
+- Optional metadata translation (book title, author, chapter titles)
+- Built-in glossary editor plus optional YAML glossary import
+- AI-suggested glossary entry capture during translation
+- Partial or full translated EPUB export
+- Chapter/batch reset controls for reruns
 
-		```powershell
-		flutter config --enable-windows-desktop
-		flutter create --platforms=windows .
-		flutter pub get
-		```
+For an implementation-level walkthrough, see [`technical_architecture.md`](technical_architecture.md).
 
-- Run the app on Windows:
+## Translation Workflow
 
-		```powershell
-		flutter run -d windows
-		```
-
-## Features
-
-- Glossary management backed by Hive (cross-platform).
-- Batch translation orchestration and cost estimation.
-- EPUB export with images, footnotes, and metadata.
-
-## AI Providers
-
-The app supports multiple AI providers for translation:
-
-- **OpenAI**: GPT-4, GPT-4o, GPT-4.1 models
-- **Anthropic**: Claude 3.5 Sonnet, Claude 3.5 Haiku, and other Claude models
-- **Venice.ai**: Various open-source models
-- **OpenRouter**: Access to multiple AI models through a single API
-- **Grok**: xAI's Grok models
-- **KoboldCPP**: Local AI models running on localhost:5001 (no API key required)
-- **FakeAI**: Mock provider for testing and development (no API key required)
-
-### FakeAI Provider
-
-The FakeAI provider is designed for testing and development purposes. It generates realistic-looking fake translations without making actual API calls or incurring costs.
-
-**Features:**
-- Generates mock translations using English words only
-- Supports metadata extraction, chapter titles, and full content translation
-- Simulates realistic API delays (500-2000ms)
-- Provides streaming responses with chunked output
-- No API key or internet connection required
-- Useful for UI testing, development, and demonstrations
-
-**Models available:**
-- `fakeai-fast`: Quick responses with shorter delays
-- `fakeai-quality`: Standard fake responses
-- `fakeai-creative`: More varied and creative fake content
+1. Configure AI provider, API key (if required), and model.
+2. Select an EPUB file and optionally a glossary YAML file.
+3. Choose metadata and/or content batches to translate.
+4. Start translation and monitor progress.
+5. Export translated output to EPUB.
 
 ## Development
 
-- Format, analyze, and test:
+### Prerequisites
 
-		```powershell
-		flutter format .
-		flutter analyze
-		flutter test
-		```
+- Flutter SDK (stable channel)
+- Platform toolchain for your target desktop OS
 
-- Format, analyze, and test:
+### Run
 
-		```powershell
-		flutter format .
-		flutter analyze
-		flutter test
-		```
+```bash
+flutter pub get
+flutter run -d linux
+# or: flutter run -d windows
+```
 
+### Quality checks
+
+```bash
+flutter analyze
+flutter test
+```
+
+## Notes
+
+- `fakeai-*` models are useful for local UI/flow testing without API cost.
+- API keys are not required for `KoboldCPP` and `fakeai` providers.
