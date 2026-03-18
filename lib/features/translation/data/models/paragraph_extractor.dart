@@ -54,7 +54,10 @@ class ParagraphExtractor {
       final attrs = match.group(1) ?? '';
       final inner = _innerHtml(full);
 
-      if (_isImageOnly(inner)) return full; // keep image paragraphs intact
+      // Mirror the EXACT same skip conditions as extract() so the counters
+      // stay in sync.  Any paragraph skipped here must also be skipped there.
+      if (_isImageOnly(inner)) return full; // image-only: not translated, not counted
+      if (_stripTags(inner).trim().isEmpty) return full; // spacer/empty: not translated, not counted
 
       final id = 'p$idCounter';
       idCounter++;

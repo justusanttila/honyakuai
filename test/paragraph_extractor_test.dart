@@ -116,6 +116,70 @@ void main() {
       expect(result, contains('<p>Second</p>'));
     });
 
+    test('inject skips empty spacer paragraphs — ids stay in sync with extract',
+        () {
+      // <p><br/></p> spacers are ubiquitous in Japanese EPUBs and must not
+      // consume an id slot in either extract or inject.
+      const html =
+          '<p><br/></p><p>First real text</p><p><br/></p><p>Second real text</p><p><br/></p>';
+      final items = ParagraphExtractor.extract(html);
+      expect(items.length, equals(2));
+      expect(items[0].id, equals('p0'));
+      expect(items[1].id, equals('p1'));
+
+      final translations = {'p0': 'First translated', 'p1': 'Second translated'};
+      final result = ParagraphExtractor.inject(html, translations);
+
+      // Spacers unchanged
+      expect(result, contains('<p><br/></p>'));
+      // Real paragraphs translated — NOT swapped or merged with spacers
+      expect(result, contains('<p>First translated</p>'));
+      expect(result, contains('<p>Second translated</p>'));
+      // No Japanese left in output
+      expect(result, isNot(contains('First real text')));
+      expect(result, isNot(contains('Second real text')));
+    });
+
+    test('inject skips whitespace-only paragraphs — ids stay in sync', () {
+      const html = '<p>   </p><p>Real content</p>';
+      final items = ParagraphExtractor.extract(html);
+      expect(items.length, equals(1));
+      expect(items[0].id, equals('p0'));
+      expect(items[0].text, equals('Real content'));
+
+      final result =
+          ParagraphExtractor.inject(html, {'p0': 'Translated content'});
+      expect(result, contains('<p>   </p>')); // whitespace-only untouched
+      expect(result, contains('<p>Translated content</p>'));
+    });
+
+    test(
+        'inject handles multiple spacers before content without id drift', () {
+      // Simulates a common light-novel EPUB pattern:
+      // section break spacers followed by actual prose.
+      const html = '<p><br/></p>'
+          '<p><br/></p>'
+          '<p>Chapter opening line.</p>'
+          '<p><br/></p>'
+          '<p>Second paragraph of prose.</p>'
+          '<p><br/></p>';
+
+      final items = ParagraphExtractor.extract(html);
+      expect(items.length, equals(2));
+
+      final translations = {
+        'p0': 'Translated opening line.',
+        'p1': 'Translated second paragraph.',
+      };
+      final result = ParagraphExtractor.inject(html, translations);
+
+      expect(result, contains('<p>Translated opening line.</p>'));
+      expect(result, contains('<p>Translated second paragraph.</p>'));
+      // Original Japanese text must not appear anywhere
+      expect(result, isNot(contains('Chapter opening line.')));
+      expect(result, isNot(contains('Second paragraph of prose.')));
+    });
+
     test('returns original html when translations map is empty', () {
       const html = '<p>First paragraph</p><p>Second paragraph</p>';
       final result = ParagraphExtractor.inject(html, {});
