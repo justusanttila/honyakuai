@@ -575,10 +575,15 @@ class TranslationEngine {
       chapterTitles: chapterTitles,
     );
 
+    final inputPayload = allParagraphs.map((p) => p.toJson()).toList(growable: false);
+
     final userMessage =
-        'Translate the following paragraphs from Japanese to English. '
-        'Each paragraph has a unique id. Return all ids in your response.\n\n'
-        '${jsonEncode(allParagraphs.map((p) => p.toJson()).toList())}';
+      'Translate the following paragraphs from Japanese to English. '
+      'Rules: keep a strict one-to-one mapping; never merge/split paragraphs; '
+      'never renumber ids; preserve the same output order as input; '
+      'each output item must contain only the translation of its matching input paragraph. '
+      'Return all ids in your response.\n\n'
+      '${jsonEncode(inputPayload)}';
 
     // 4. Call Grok with function calling
     final toolArgs = await aiService.generateWithToolCall(
@@ -609,6 +614,29 @@ class TranslationEngine {
           translationMap[id] = _normalizeQuotes(text);
         }
       }
+    }
+
+    // Missing paragraph IDs are left untouched during injection, which keeps
+    // the original paragraph content for those ids instead of fabricating or
+    // reassigning translations across paragraph boundaries.
+    final expectedIds = allParagraphs.map((p) => p.id).toList(growable: false);
+    final expectedIdSet = expectedIds.toSet();
+
+    final unexpectedIds =
+        translationMap.keys.where((id) => !expectedIdSet.contains(id)).toList();
+    if (unexpectedIds.isNotEmpty) {
+      AppLogger().w(
+          'Grok returned ${unexpectedIds.length} unexpected paragraph ids. '
+          'Examples: ${unexpectedIds.take(5).join(', ')}');
+    }
+
+    final missingIds =
+      expectedIds.where((id) => !translationMap.containsKey(id)).toList();
+    if (missingIds.isNotEmpty) {
+      AppLogger().w(
+          'Grok returned incomplete paragraph ids '
+          '(${translationMap.length}/${expectedIds.length}). '
+          'Leaving ${missingIds.length} original paragraphs unchanged.');
     }
 
     // Parse glossary entries

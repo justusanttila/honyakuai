@@ -62,7 +62,10 @@ TRANSLATION RULES (ALWAYS FOLLOW):
 1. Honorifics: Preserve ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
 2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → ().
 3. Use the provided glossary exactly. Add new term/reading/translation pairs to glossary_entries.
-4. Output plain translated text for each paragraph — no wrapping HTML tags (the caller re-inserts the <p> tags).
+4. Output plain translated text for each paragraph.
+5. STRICT PARAGRAPH MAPPING: every input id must map to exactly one output item with the same id.
+6. NEVER merge paragraphs, NEVER split paragraphs, NEVER renumber ids, NEVER reorder ids.
+7. ALWAYS include all given ids in the response.
 
 LIGHT NOVEL CONVENTIONS:
 - System messages [Skill Activated] → keep brackets, translate.
@@ -217,15 +220,11 @@ const Map<String, dynamic> grokTranslationToolDefinition = {
             'properties': {
               'id': {
                 'type': 'string',
-                'description':
-                    'Paragraph ID matching the input (e.g. "p0", "p1").',
+                'description': 'Paragraph ID matching the input exactly (e.g. "p0", "p1"). Never rename, renumber, reorder, merge, or split ids.',
               },
               'text': {
                 'type': 'string',
-                'description':
-                    'Translated English text for this paragraph. '
-                    'Plain text only — no <p> wrapper. '
-                    'Allowed inline HTML: <em>, <strong>, <sup>, <br/>.',
+                'description': 'Translated English text for this paragraph.',
               },
             },
             'required': ['id', 'text'],
