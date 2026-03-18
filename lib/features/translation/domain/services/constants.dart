@@ -148,9 +148,12 @@ Chapter Title: \$originalTitle''';
 /// far more reliable than a plain `\n\n` which also appears inside HTML.
 const String batchPageSeparator = '\n\n<!-- PAGE_SEPARATOR -->\n\n';
 
-/// Regex that matches a PAGE_SEPARATOR comment, tolerating minor whitespace
-/// differences an LLM might introduce around the comment.
-final RegExp batchPageSeparatorRegex = RegExp(r'\n*<!--\s*PAGE_SEPARATOR\s*-->\n*');
+/// Regex that matches a PAGE_SEPARATOR comment.
+/// Tolerates two AI corruption patterns:
+///   1. Minor whitespace changes around the comment (always seen)
+///   2. Dropping the opening `<!--` so only `PAGE_SEPARATOR -->` remains
+final RegExp batchPageSeparatorRegex =
+    RegExp(r'\n*[ \t]*(?:<!--\s*)?PAGE_SEPARATOR\s*-->[ \t]*\n*');
 
 // Numeric constants
 const int defaultGlossaryPriority = 50;

@@ -42,6 +42,21 @@ final isTranslatingProvider = StateProvider<bool>((ref) => false);
 /// avoid provider duplication and ensure reactivity when `aiServiceProvider`
 /// changes.
 
+/// Returns the translated book title (falls back to original title, then 'translated_book').
+/// Used by the export dialog to suggest a meaningful default filename.
+final translatedBookTitleProvider = FutureProvider<String>((ref) async {
+  final epubPath = ref.watch(epubPathProvider);
+  if (epubPath == null) return 'translated_book';
+  final bookId = _generateBookId(epubPath);
+  final repository = ref.read(translationRepositoryProvider);
+  final translated = await repository.getTranslatedMetadata(bookId);
+  if (translated != null && (translated['title'] ?? '').isNotEmpty) {
+    return translated['title']!;
+  }
+  final book = await repository.getBook(bookId);
+  return book?.title ?? 'translated_book';
+});
+
 /// Provider for translation state
 final translationStateProvider = StateNotifierProvider.autoDispose<
     TranslationStateNotifier, TranslationState>((ref) {

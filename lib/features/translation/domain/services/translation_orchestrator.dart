@@ -365,9 +365,11 @@ class TranslationOrchestrator {
 
     for (int i = 0; i < batchChapters.length; i++) {
       final originalChapter = batchChapters[i];
-      // If the AI preserved the separator we get exactly one part per page;
-      // if not AND there's only one chapter in the batch, use the whole text.
-      final translatedHtml = (translatedParts.length == 1 || batchChapters.length == 1)
+      // Single-chapter batch: always use the full translated text.
+      // Multi-chapter batch: use the matching split part. If the separator was
+      // completely lost (only 1 part for N chapters) only chapter[0] gets the
+      // full content; others get '' to avoid duplicating identical pages.
+      final translatedHtml = batchChapters.length == 1
           ? rawTranslated
           : (i < translatedParts.length ? translatedParts[i] : '');
 

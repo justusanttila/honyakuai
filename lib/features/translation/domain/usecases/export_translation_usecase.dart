@@ -178,6 +178,11 @@ class ExportTranslationUsecase {
           ? exportData.translatedTitle
           : exportData.title;
 
+      // Front matter chapters use negative chapterIndex (set in orchestrator).
+      // They should NOT get a <h1> heading injected — they already contain their
+      // own structure (copyright, TOC, dedication, etc.).
+      final isFrontMatter = exportData.chapterIndex < 0;
+
       // Detect if translatedBody already has full HTML structure (old format)
       final hasHtmlStructure = _hasFullHtmlStructure(exportData.translatedBody);
 
@@ -197,8 +202,9 @@ class ExportTranslationUsecase {
               htmlSuffix: exportData.htmlSuffix,
               translatedBody: restoredTranslatedBody,
               bookTitle: bookTitle,
-              translatedChapterTitle: displayTitle,
-              pageType: 'chapter',
+              // Suppress the <h1> heading for front matter pages
+              translatedChapterTitle: isFrontMatter ? null : displayTitle,
+              pageType: isFrontMatter ? 'frontmatter' : 'chapter',
             );
 
       // Normalize the XHTML structure (for old format) or wrap with XHTML (for new format)

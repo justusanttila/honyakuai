@@ -300,10 +300,18 @@ class ActionButtonsWidget extends HookConsumerWidget {
 
   void _exportEpub(BuildContext context, WidgetRef ref) async {
     try {
+      // Use the translated book title as the suggested file name, falling back
+      // to 'translated_book' if the title hasn't been translated yet.
+      final bookTitle = await ref.read(translatedBookTitleProvider.future);
+      final safeTitle = bookTitle
+          .replaceAll(RegExp(r'[<>:"/\\|?*]'), '_') // sanitize for filenames
+          .trim();
+      final defaultName = safeTitle.isEmpty ? 'translated_book' : safeTitle;
+
       // Pick save location
       final result = await FilePicker.platform.saveFile(
         dialogTitle: 'Save Translated EPUB',
-        fileName: 'translated_book.epub',
+        fileName: '$defaultName.epub',
         type: FileType.custom,
         allowedExtensions: ['epub'],
       );

@@ -162,10 +162,18 @@ class TranslationEngine {
         }
       }
 
-      final content = parsed['content'] as String?;
+      var content = parsed['content'] as String?;
       if (content == null) {
         throw Exception('No content field found in response');
       }
+
+      // Normalize broken PAGE_SEPARATOR markers: if the AI dropped the `<!--`
+      // prefix (emitting `PAGE_SEPARATOR -->` instead of `<!-- PAGE_SEPARATOR -->`),
+      // restore the canonical form so the split regex matches reliably.
+      content = content.replaceAll(
+        RegExp(r'(?:<!--\s*)?PAGE_SEPARATOR\s*-->'),
+        '<!-- PAGE_SEPARATOR -->',
+      );
 
       // Extract batch summary if present
       final batchSummary = parsed['batch_summary'] as String? ?? '';
