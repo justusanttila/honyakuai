@@ -3,7 +3,9 @@ import 'paragraph_item.dart';
 /// Extracts [ParagraphItem]s from chapter body HTML for structured translation.
 ///
 /// Only `<p>` elements are extracted, since those are the units of prose.
-/// All inline HTML tags (including `<span>`) are stripped, leaving plain text.
+/// Inline HTML tags are stripped, leaving plain text — except `<a href="…">`
+/// link elements, which are preserved so the AI can translate the link text
+/// while keeping the href intact in the final EPUB.
 /// Paragraphs that contain only image placeholders ({{IMG:N}}) are skipped —
 /// the app handles those internally.
 class ParagraphExtractor {
@@ -22,7 +24,7 @@ class ParagraphExtractor {
     for (final match in pTag.allMatches(html)) {
       final inner = _innerHtml(match.group(0)!);
       if (_isImageOnly(inner)) continue;
-      final text = _stripTags(inner).trim();
+      final text = _stripTagsPreserveLinks(inner).trim();
       if (text.isEmpty) continue;
       items.add(ParagraphItem(id: 'p$idCounter', text: text));
       idCounter++;
@@ -94,8 +96,21 @@ class ParagraphExtractor {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
+  /// Like [_stripTags] but preserves `<a href="…">…</a>` link elements intact
+  /// so that the AI can translate the link text and we can pass it through to
+  /// the final EPUB with the href unchanged.
+  static String _stripTagsPreserveLinks(String html) {
+    // Remove every tag except <a ...> and </a>.
+    var result = html.replaceAll(
+      RegExp(r'<(?!/?a\b)[^>]+>', caseSensitive: false),
+      '',
+    );
+    result = result.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return result;
+  }
+
   /// Remove tags not in the safe-list from translated text.
-  /// Allowed: em, strong, sup, br, i, b.
+  /// Allowed: a (href links), em, strong, sup, br, i, b.
   /// Span tags are unwrapped (keep inner content).
   static String _sanitizeTranslation(String text) {
     // Unwrap <span> — keep inner content
@@ -106,7 +121,7 @@ class ParagraphExtractor {
     // Strip any remaining disallowed tags
     result = result.replaceAll(
       RegExp(
-        r'<(?!/?(?:em|strong|sup|br|i|b)(?:\s[^>]*)?)(?:[^>]*)>',
+        r'<(?!/?(?:a|em|strong|sup|br|i|b)(?:\s[^>]*)?)(?:[^>]*)>',
         caseSensitive: false,
       ),
       '',

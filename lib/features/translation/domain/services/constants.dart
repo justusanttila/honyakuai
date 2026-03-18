@@ -60,18 +60,14 @@ const String grokStructuredSystemPrompt = '''You are a JP→EN translator for li
 
 TRANSLATION RULES (ALWAYS FOLLOW):
 1. Honorifics: Preserve ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
-2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → ().
-3. Use the provided glossary exactly. Add new term/reading/translation pairs to glossary_entries.
-4. Output plain translated text for each paragraph.
-5. STRICT PARAGRAPH MAPPING: every input id must map to exactly one output item with the same id.
-6. NEVER merge paragraphs, NEVER split paragraphs, NEVER renumber ids, NEVER reorder ids.
-7. ALWAYS include all given ids in the response.
-
-LIGHT NOVEL CONVENTIONS:
-- System messages [Skill Activated] → keep brackets, translate.
-- Inner thoughts → surround with *asterisks* (rendered as <em> by caller).
-- Skills/techniques → Title Case.
-- Onomatopoeia/sound effects: Translate to English equivalents. Never leave untranslated.
+2. Onomatopoeia/sound effects: Translate to English (e.g., あん → 'ahn', ん → 'mm', ぴくん → 'twitch', つ → 'tsu'). NEVER leave untranslated.
+3. Convert Japanese quotes: 「」 → "", 『』 → '', （） → (). NEVER leave untranslated.
+4. Use the provided glossary exactly. Add new term/reading/translation pairs to glossary_entries.
+5. Output plain translated text for each paragraph.
+6. STRICT PARAGRAPH MAPPING: every input id must map to exactly one output item with the same id.
+7. NEVER merge paragraphs, NEVER split paragraphs, NEVER renumber ids, NEVER reorder ids.
+8. ALWAYS include all given ids in the response.
+9. ALWAYS translate everything. DO NOT leave any kanji or hiragana in to the text.
 
 \$glossaryLines\$englishSuggestions\$chapterTitlesSection
 

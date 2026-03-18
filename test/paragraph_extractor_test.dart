@@ -80,6 +80,34 @@ void main() {
       expect(items[0].text, equals('彼女は微笑んだ。'));
       expect(items[1].text, equals('「おはよう」と彼女は言った。'));
     });
+
+    test('preserves <a href> links in extracted text', () {
+      const html = '<p>See <a href="chapter2.html">Chapter Two</a> for details.</p>';
+      final items = ParagraphExtractor.extract(html);
+      expect(items.length, equals(1));
+      expect(items[0].text, contains('<a href="chapter2.html">Chapter Two</a>'));
+      expect(items[0].text, contains('See'));
+      expect(items[0].text, contains('for details.'));
+    });
+
+    test('preserves multiple <a> links in one paragraph', () {
+      const html =
+          '<p><a href="#fn1">注1</a>と<a href="#fn2">注2</a>を参照。</p>';
+      final items = ParagraphExtractor.extract(html);
+      expect(items.length, equals(1));
+      expect(items[0].text, contains('<a href="#fn1">注1</a>'));
+      expect(items[0].text, contains('<a href="#fn2">注2</a>'));
+    });
+
+    test('strips non-anchor tags but keeps <a> links', () {
+      const html =
+          '<p><em>Bold</em> text with <a href="ch.html">link</a> and <span>span</span>.</p>';
+      final items = ParagraphExtractor.extract(html);
+      expect(items.length, equals(1));
+      expect(items[0].text, isNot(contains('<em>')));
+      expect(items[0].text, isNot(contains('<span>')));
+      expect(items[0].text, contains('<a href="ch.html">link</a>'));
+    });
   });
 
   group('ParagraphExtractor.inject', () {
@@ -199,6 +227,39 @@ void main() {
       final result = ParagraphExtractor.inject(html, translations);
       expect(result, isNot(contains('<span')));
       expect(result, contains('Clean text'));
+    });
+
+    test('preserves <a href> links in injected translation', () {
+      const html = '<p>Original text</p>';
+      final translations = {
+        'p0': 'Translated text <a href="chapter2.html">Chapter Two</a> here.',
+      };
+      final result = ParagraphExtractor.inject(html, translations);
+      expect(result, contains('<a href="chapter2.html">Chapter Two</a>'));
+    });
+
+    test('preserves <a> with fragment ids in injected translation', () {
+      const html = '<p>Original</p>';
+      final translations = {
+        'p0': '詳細は<a href="#footnote1">注釈1</a>を参照。',
+      };
+      final result = ParagraphExtractor.inject(html, translations);
+      expect(result, contains('<a href="#footnote1">注釈1</a>'));
+    });
+
+    test('href round-trip: extract preserves link, inject keeps it', () {
+      const html =
+          '<p>Visit <a href="ch2.html">next chapter</a> now.</p>';
+      final items = ParagraphExtractor.extract(html);
+      expect(items[0].text, contains('<a href="ch2.html">next chapter</a>'));
+
+      // Simulate AI returning translated text with href intact
+      final translations = {
+        'p0': '今すぐ<a href="ch2.html">次の章</a>を読む。',
+      };
+      final result = ParagraphExtractor.inject(html, translations);
+      expect(result, contains('<a href="ch2.html">次の章</a>'));
+      expect(result, isNot(contains('next chapter')));
     });
 
     test('round-trip: extract then inject restores structure with translations',
