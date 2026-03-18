@@ -598,8 +598,6 @@ class TranslationEngine {
       cancelToken: cancelToken,
     );
 
-    AppLogger().d('GROK TOOL ARGS: ${jsonEncode(toolArgs)}');
-
     // 5. Parse tool arguments
     final rawTranslations = toolArgs['translations'] as List? ?? [];
     final batchSummary = toolArgs['batch_summary'] as String? ?? '';

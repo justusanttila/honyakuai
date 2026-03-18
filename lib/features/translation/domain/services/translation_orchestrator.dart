@@ -474,74 +474,57 @@ class TranslationOrchestrator {
   /// Build overall summary from batch summaries
   String _buildOverallSummaryFromBatches(
       Map<String, String> metadata, List<db.TranslationBatch> priorBatches) {
-    final title = metadata['title']!;
-    final author = metadata['author']!;
-
-    if (priorBatches.isEmpty) {
-      return 'Novel: $title by $author. Chapter content for translation.';
-    }
-
-    final summaryTexts = priorBatches
-        .where((b) => b.summary.isNotEmpty)
-        .map((b) => b.summary)
-        .join(' ');
-    return 'Novel: $title by $author. Previous batches summary: $summaryTexts. Current batch content for translation.';
+    return '';
   }
 
-  /// Build prior summaries list from batch summaries with chapter titles
-  Future<List<String>> _buildPriorSummariesFromBatches(String bookId, List<db.TranslationBatch> priorBatches) async {
-    // Group batches by chapter for chapters that span multiple batches
-    final chapterBatchMap = <String, List<db.TranslationBatch>>{};
-    
-    for (final batch in priorBatches) {
-      if (batch.summary.isEmpty) continue;
-      
-      // Parse chapter titles from JSON
-      List<String> chapterTitles = [];
+  /// Build prior summaries list grouped by chapter label.
+  ///
+  /// If multiple prior batches belong to the same chapter, their summaries are
+  /// appended in batch order under a single chapter heading.
+  Future<List<String>> _buildPriorSummariesFromBatches(
+      String bookId, List<db.TranslationBatch> priorBatches) async {
+    final summariesByTitle = <String, List<String>>{};
+
+    final sortedBatches = priorBatches
+        .where((b) => b.summary.trim().isNotEmpty)
+        .toList()
+      ..sort((a, b) => a.batchIndex.compareTo(b.batchIndex));
+
+    for (final batch in sortedBatches) {
+      // Parse chapter titles from JSON and de-duplicate while preserving order.
+      final uniqueTitles = <String>{};
       try {
         final decoded = jsonDecode(batch.chapterTitles);
         if (decoded is List) {
-          chapterTitles = List<String>.from(decoded);
+          for (final rawTitle in decoded) {
+            if (rawTitle is! String) continue;
+            final originalTitle = rawTitle.trim();
+            if (originalTitle.isEmpty) continue;
+
+            final chapter = await translationRepository.getChapterByBookAndTitle(
+              bookId,
+              originalTitle,
+            );
+            final translatedTitle = chapter?.translatedTitle.trim() ?? '';
+
+            uniqueTitles
+                .add(translatedTitle.isNotEmpty ? translatedTitle : originalTitle);
+          }
         }
       } catch (e) {
         AppLogger().w('Failed to parse chapter titles for batch ${batch.id}: $e');
       }
-      
-      // For each chapter title in this batch, group by chapter
-      for (final originalTitle in chapterTitles) {
-        // Get the chapter to find translated title
-        final chapter = await translationRepository.getChapterByBookAndTitle(bookId, originalTitle);
-        final translatedTitle = chapter != null && chapter.translatedTitle.isNotEmpty
-            ? chapter.translatedTitle
-            : originalTitle;
-            
-        if (!chapterBatchMap.containsKey(translatedTitle)) {
-          chapterBatchMap[translatedTitle] = [];
-        }
-        chapterBatchMap[translatedTitle]!.add(batch);
-      }
+
+      final titleLabel = uniqueTitles.isEmpty
+          ? 'Batch ${batch.batchIndex + 1}'
+          : uniqueTitles.join(' / ');
+
+      summariesByTitle.putIfAbsent(titleLabel, () => <String>[]).add(batch.summary);
     }
-    
-    // Build summaries grouped by chapter
-    final summaries = <String>[];
-    for (final entry in chapterBatchMap.entries) {
-      final translatedTitle = entry.key;
-      final batchesForChapter = entry.value;
-      
-      if (batchesForChapter.length == 1) {
-        // Single batch for this chapter
-        summaries.add('$translatedTitle: ${batchesForChapter.first.summary}');
-      } else {
-        // Multiple batches for this chapter - combine summaries
-        final combinedSummary = batchesForChapter
-            .map((b) => b.summary)
-            .where((s) => s.isNotEmpty)
-            .join(' ');
-        summaries.add('$translatedTitle: $combinedSummary');
-      }
-    }
-    
-    return summaries;
+
+    return summariesByTitle.entries
+        .map((entry) => '${entry.key}: ${entry.value.join(' ')}')
+        .toList();
   }
 
   /// Parse chapter index and part number from chapter id

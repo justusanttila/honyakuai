@@ -74,7 +74,6 @@ class AIService {
     );
 
     final data = response.data;
-    AppLogger().d('TOOL CALL RESPONSE: ${jsonEncode(data)}');
 
     if (data['error'] != null) {
       throw Exception('Grok API error: ${data['error']}');
