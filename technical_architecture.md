@@ -66,15 +66,64 @@ This document describes the current internal architecture of HonyakuAI.
 6. Translate selected content batches
 7. Parse AI response and persist translated text, summaries, and glossary suggestions
 
-### Prompting and response handling
+### Structured Paragraph Extraction and Injection
 
-`TranslationEngine` handles:
+The core translation approach uses **paragraph-by-ID mapping** to maintain structural integrity:
 
-- System prompt construction with glossary + prior summaries
-- Content preprocessing (e.g., ruby stripping)
-- Streaming completion handling
-- JSON extraction/repair and structured result parsing
-- Honorific preservation helpers and untranslated-span detection
+**Extraction** (`ParagraphExtractor.extract`):
+- Regex-matches all `<p>` tags in chapter HTML
+- Skips image-only paragraphs (`{{IMG:N}}` placeholders) and spacer paragraphs (`<p><br/></p>`)
+- Strips HTML tags but preserves `<a href>` links for accurate translation
+- Assigns stable sequential IDs: `p0`, `p1`, etc.
+- For multi-chapter batches, prefixes chapter index: `c0_p0`, `c1_p0`, etc.
+
+**Translation via Structured Output**:
+- Combines all batch paragraphs into a single JSON payload
+- Uses Grok **function calling** with structured output schema
+- Each paragraph includes `id` and `text` (plain text with preserved links)
+- AI returns translations in same one-to-one mapping format
+
+**Injection** (`ParagraphExtractor.inject`):
+- Matches extracted translation IDs back to original `<p>` elements
+- Preserves all paragraph attributes (class, id, data-*)
+- Replaces inner text while keeping `<em>`, `<strong>`, `<sup>`, `<br/>`, `<i>`, `<b>` formatting
+- **Removes paragraphs with no translation** (instead of keeping originals) to handle merged-paragraph errors from AI
+- Returns fully reconstructed HTML with same structure as input
+
+### Glossary Filtering and Response Handling
+
+`TranslationEngine` handles batch-specific optimizations and response processing:
+
+**Pre-translation Glossary Filtering**:
+- Combines all Japanese text from paragraphs in the batch
+- Calls `filterRelevantGlossary()` to scan and match only terms actually present
+- Uses `GlossaryMatcher` for intelligent term matching (aliases, name components)
+- Keeps English-only suggestions (glossary entries with no Japanese term)
+- **Result**: Only relevant glossary entries are included in system prompt, reducing token usage and AI cognitive load
+
+**System Prompt Construction**:
+- Builds glossary table with filtered entries
+- Includes prior chapter summaries and overall story context
+- Embeds translation rules (honorific preservation, formatting specs, etc.)
+- Specifies strict one-to-one paragraph mapping requirement
+
+**Response Processing**:
+- Extracts JSON from Grok function call output
+- Attempts direct JSON parsing; if it fails, uses `json_repair_flutter` library
+- **Cleans malformed responses**: Removes stray JSON artifacts like `},{` and `}{` patterns that leak from streaming or repair attempts
+- Normalizes `PAGE_SEPARATOR` comment markers that may have been corrupted during streaming
+- Validates paragraph ID mapping and logs warnings for unexpected/missing IDs
+
+**Post-translation Glossary Integration**:
+- Extracts new glossary suggestions from AI response
+- Persists new entries for future reuse
+- Applies glossary-aware capitalization fixes to final translation output
+
+### Content Preprocessing
+
+- Strips ruby markup (`<ruby>base<rt>reading</rt></ruby>`) before translation, as it confuses AI
+- Removes carriage returns (`\r`) for consistent line handling
+- Preserves HTML structure comments like `<!-- PAGE_SEPARATOR -->` for batch boundary marking
 
 ## 5. AI Provider Layer
 
