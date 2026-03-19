@@ -1,12 +1,14 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../services/app_logger.dart';
 import '../providers/chapter_status_provider.dart';
+import '../../../glossary/presentation/providers/glossary_provider.dart';
 
 /// Generates a deterministic hash from a string path
 String _generateBookId(String path) {
@@ -28,6 +30,40 @@ class FileInputSection extends HookConsumerWidget {
     final yamlPath = ref.watch(yamlPathProvider);
     final epubPathValid = ref.watch(epubPathValidProvider);
     final yamlPathValid = ref.watch(yamlPathValidProvider);
+
+    // Auto-import glossary when YAML file is selected
+    useEffect(() {
+      if (yamlPath != null && yamlPathValid) {
+        Future.microtask(() async {
+          try {
+            await ref
+                .read(glossaryManagerProvider.notifier)
+                .importFromYaml(yamlPath);
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Glossary imported successfully'),
+                  duration: Duration(seconds: 2),
+                ),
+              );
+            }
+          } catch (e) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Failed to import glossary: $e'),
+                  backgroundColor: Colors.red,
+                  duration: const Duration(seconds: 3),
+                ),
+              );
+            }
+            AppLogger().w('Failed to import glossary from $yamlPath', error: e);
+          }
+        });
+      }
+      return null;
+    }, [yamlPath, yamlPathValid]);
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -130,6 +166,7 @@ class FileInputSection extends HookConsumerWidget {
                   ref.read(yamlPathProvider.notifier).state =
                       result.files.single.path;
                   ref.read(yamlPathValidProvider.notifier).state = true;
+                  // Glossary import will be triggered by the useEffect hook above
                 }
               },
             ),

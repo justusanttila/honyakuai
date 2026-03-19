@@ -127,41 +127,9 @@ class TranslationEngine {
     );
 
     try {
-      final jsonMatch = RegExp(jsonExtractPattern).firstMatch(response);
-      if (jsonMatch == null) {
-        throw Exception('No JSON found in response');
-      }
-
-      final jsonStr = jsonMatch.group(0)!;
-
-      // Try direct JSON parsing first
-      Map<String, dynamic> parsed;
-      try {
-        parsed = jsonDecode(jsonStr) as Map<String, dynamic>;
-      } catch (e) {
-        // If direct parsing fails, attempt JSON repair
-        AppLogger()
-            .d('DEBUG: Direct JSON parsing failed, attempting repair: $e');
-        try {
-          final repairedData = repairJson(jsonStr);
-          if (repairedData is Map<String, dynamic>) {
-            parsed = repairedData;
-            AppLogger().d('DEBUG: JSON repair successful');
-          } else if (repairedData is List<dynamic> &&
-              repairedData.isNotEmpty &&
-              repairedData.first is Map<String, dynamic>) {
-            // Some broken JSON causes the repair library to wrap the result in
-            // a list — unwrap it.
-            parsed = repairedData.first as Map<String, dynamic>;
-            AppLogger().d('DEBUG: JSON repair returned list, using first element');
-          } else {
-            throw Exception(
-                'JSON repair returned unexpected type: ${repairedData.runtimeType}');
-          }
-        } catch (repairError) {
-          AppLogger().d('DEBUG: JSON repair also failed: $repairError');
-          throw Exception('Failed to parse JSON even after repair attempt: $e');
-        }
+      final parsed = _extractBestResponseObject(response);
+      if (parsed == null) {
+        throw Exception('No valid JSON object with content found in response');
       }
 
       var content = parsed['content'] as String?;
@@ -252,6 +220,110 @@ class TranslationEngine {
         )
       ];
     }
+  }
+
+  /// Extract the best JSON object from an LLM response.
+  ///
+  /// Some models return multiple JSON snippets (for example, a draft object
+  /// followed by a corrected one). Greedy regex extraction can merge those
+  /// snippets into a single malformed object and produce duplicated content
+  /// after repair. This parser scans for balanced top-level JSON objects and
+  /// selects the last parseable object that contains a `content` field.
+  static Map<String, dynamic>? _extractBestResponseObject(String response) {
+    final candidates = _extractTopLevelJsonObjects(response);
+
+    // Prefer the most recent valid object that includes `content`.
+    for (final candidate in candidates.reversed) {
+      final parsed = _decodeJsonObject(candidate);
+      if (parsed != null && parsed['content'] is String) {
+        return parsed;
+      }
+    }
+
+    // Fallback: accept the most recent parseable JSON object.
+    for (final candidate in candidates.reversed) {
+      final parsed = _decodeJsonObject(candidate);
+      if (parsed != null) return parsed;
+    }
+
+    return null;
+  }
+
+  /// Decode a JSON object string, optionally repairing malformed JSON.
+  static Map<String, dynamic>? _decodeJsonObject(String jsonStr) {
+    try {
+      return jsonDecode(jsonStr) as Map<String, dynamic>;
+    } catch (e) {
+      AppLogger().d('DEBUG: Direct JSON parsing failed, attempting repair: $e');
+      try {
+        final repairedData = repairJson(jsonStr);
+        if (repairedData is Map<String, dynamic>) {
+          AppLogger().d('DEBUG: JSON repair successful');
+          return repairedData;
+        }
+        if (repairedData is List<dynamic> &&
+            repairedData.isNotEmpty &&
+            repairedData.first is Map<String, dynamic>) {
+          AppLogger().d('DEBUG: JSON repair returned list, using first element');
+          return repairedData.first as Map<String, dynamic>;
+        }
+        AppLogger().d(
+            'DEBUG: JSON repair returned unexpected type: ${repairedData.runtimeType}');
+      } catch (repairError) {
+        AppLogger().d('DEBUG: JSON repair also failed: $repairError');
+      }
+      return null;
+    }
+  }
+
+  /// Return every balanced top-level `{...}` JSON object candidate in [text].
+  static List<String> _extractTopLevelJsonObjects(String text) {
+    final objects = <String>[];
+    int depth = 0;
+    int start = -1;
+    bool inString = false;
+    bool escaped = false;
+
+    for (int i = 0; i < text.length; i++) {
+      final ch = text[i];
+
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+          continue;
+        }
+        if (ch == r'\\') {
+          escaped = true;
+          continue;
+        }
+        if (ch == '"') {
+          inString = false;
+        }
+        continue;
+      }
+
+      if (ch == '"') {
+        inString = true;
+        continue;
+      }
+
+      if (ch == '{') {
+        if (depth == 0) start = i;
+        depth++;
+        continue;
+      }
+
+      if (ch == '}') {
+        if (depth == 0) continue;
+        depth--;
+        if (depth == 0 && start >= 0) {
+          objects.add(text.substring(start, i + 1));
+          start = -1;
+        }
+      }
+    }
+
+    return objects;
   }
 
   static Future<Map<String, dynamic>> translateMetadata({

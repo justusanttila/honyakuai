@@ -86,6 +86,35 @@ void main() {
       expect(result.footnotes, isEmpty);
       expect(result.summary, '');
     });
+
+    test('parseResponse uses last valid JSON object when multiple are present', () {
+      const multiJsonResponse = '''
+      {"content":"<p>Draft output</p>","glossary_entries":[]}
+      Some model chatter...
+      {"content":"<p>Final output</p>","batch_summary":"final","glossary_entries":[]}
+      ''';
+
+      final results = TranslationEngine.parseResponse(multiJsonResponse);
+      expect(results.length, 1);
+      final result = results.first;
+
+      expect(result.translatedHtml, '<p>Final output</p>');
+      expect(result.summary, 'final');
+    });
+
+    test('parseResponse ignores braces inside strings when extracting JSON', () {
+      const response = '''
+      Prefix text
+      {"content":"<p>Literal braces: {example}</p>","glossary_entries":[]}
+      Suffix text
+      ''';
+
+      final results = TranslationEngine.parseResponse(response);
+      expect(results.length, 1);
+      final result = results.first;
+
+      expect(result.translatedHtml, '<p>Literal braces: {example}</p>');
+    });
   });
 
   group('Ruby Markup Stripping', () {

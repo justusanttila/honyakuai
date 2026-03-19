@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:file_picker/file_picker.dart';
 import '../providers/glossary_provider.dart';
 import '../../data/models/glossary.dart';
+import '../../../../features/translation/presentation/providers/translation_state_provider.dart';
 
 class GlossaryEditorDialog extends HookConsumerWidget {
   const GlossaryEditorDialog({super.key});
@@ -22,7 +24,13 @@ class GlossaryEditorDialog extends HookConsumerWidget {
               automaticallyImplyLeading: false,
               actions: [
                 IconButton(
+                  icon: const Icon(Icons.download),
+                  tooltip: 'Export Glossary',
+                  onPressed: () => _exportGlossary(context, ref),
+                ),
+                IconButton(
                   icon: const Icon(Icons.add),
+                  tooltip: 'Add Entry',
                   onPressed: () => _showAddEntryDialog(context, ref),
                 ),
                 IconButton(
@@ -145,6 +153,55 @@ class GlossaryEditorDialog extends HookConsumerWidget {
 
   void _deleteEntry(WidgetRef ref, int id) {
     ref.read(glossaryManagerProvider.notifier).deleteEntry(id);
+  }
+
+  Future<void> _exportGlossary(BuildContext context, WidgetRef ref) async {
+    try {
+      // Get the translated book title for the filename
+      String defaultFilename = 'glossary.yaml';
+      try {
+        final titleAsync = await ref.read(translatedBookTitleProvider.future);
+        if (titleAsync.isNotEmpty && titleAsync != 'translated_book') {
+          // Sanitize title for use as filename (remove invalid characters)
+          final sanitized = titleAsync.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
+          defaultFilename = '${sanitized}_glossary.yaml';
+        }
+      } catch (e) {
+        // Fall back to default if title fetch fails
+      }
+
+      final result = await FilePicker.platform.saveFile(
+        type: FileType.custom,
+        allowedExtensions: ['yaml'],
+        fileName: defaultFilename,
+      );
+
+      if (result != null) {
+        // Show loading indicator
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Exporting glossary...')),
+          );
+        }
+
+        // Export glossary to the selected path
+        await ref
+            .read(glossaryManagerProvider.notifier)
+            .exportToYaml(result);
+
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Glossary exported to: $result')),
+          );
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error exporting glossary: $e')),
+        );
+      }
+    }
   }
 }
 

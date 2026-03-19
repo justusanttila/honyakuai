@@ -208,6 +208,20 @@ class EpubBatchBuilder {
     for (final page in pages) {
       final pageSize = page.htmlContent.length;
 
+      // Keep split chapter fragments isolated so a chapter is either
+      // merged as a whole or split into explicit part batches, never both.
+      if (_isSplitPart(page.id)) {
+        if (currentBatch.isNotEmpty) {
+          batches.add(_createBatch(batchId, currentBatch, batchType));
+          batchId++;
+          currentBatch = [];
+          currentSize = 0;
+        }
+        batches.add(_createBatch(batchId, [page], batchType));
+        batchId++;
+        continue;
+      }
+
       // If single page exceeds limit, put it in its own batch
       if (pageSize > maxBatchSize) {
         if (currentBatch.isNotEmpty) {
@@ -239,6 +253,10 @@ class EpubBatchBuilder {
     }
 
     return batches;
+  }
+
+  static bool _isSplitPart(String pageId) {
+    return RegExp(r'_part_\d+$').hasMatch(pageId.trim());
   }
 
   /// Helper: create a batch from a list of pages

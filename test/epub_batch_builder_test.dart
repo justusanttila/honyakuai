@@ -1,0 +1,57 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/epub/domain/services/epub_batch_builder.dart';
+import 'package:honyakuai/features/translation/data/models/translatable_chapter.dart';
+
+TranslatableChapter _chapter({
+  required String id,
+  required String title,
+  required int size,
+}) {
+  return TranslatableChapter(
+    id: id,
+    title: title,
+    htmlContent: 'x' * size,
+    pageType: 'content',
+    sourceHref: '$id.xhtml',
+  );
+}
+
+void main() {
+  group('EpubBatchBuilder', () {
+    test('split chapter parts are isolated from combined chapter batches', () async {
+      final builder = EpubBatchBuilder();
+
+      final pages = [
+        _chapter(id: 'ch_000', title: 'Ch 0', size: 1200),
+        _chapter(id: 'ch_001_part_1', title: 'Ch 1 (Part 1)', size: 3000),
+        _chapter(id: 'ch_001_part_2', title: 'Ch 1 (Part 2)', size: 2800),
+        _chapter(id: 'ch_002', title: 'Ch 2', size: 1000),
+      ];
+
+      final batches = await builder.buildTranslationBatches(
+        allPages: pages,
+        maxBatchSizeBytes: 6000,
+        minBatchSizeBytes: 2000,
+      );
+
+      final contentBatches = batches.where((b) => b.batchType == 'content').toList();
+
+      expect(contentBatches.length, 4);
+      expect(contentBatches[0].pageIds, ['ch_000']);
+      expect(contentBatches[1].pageIds, ['ch_001_part_1']);
+      expect(contentBatches[2].pageIds, ['ch_001_part_2']);
+      expect(contentBatches[3].pageIds, ['ch_002']);
+
+      for (final batch in contentBatches) {
+        final hasSplit = batch.pageIds.any((id) => id.contains('_part_'));
+        final hasNonSplit = batch.pageIds.any((id) => !id.contains('_part_'));
+        expect(hasSplit && hasNonSplit, isFalse,
+            reason: 'Split parts must not share a batch with whole chapters');
+        if (hasSplit) {
+          expect(batch.pageIds.length, 1,
+              reason: 'Each split part should be translated in its own batch');
+        }
+      }
+    });
+  });
+}
