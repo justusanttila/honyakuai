@@ -199,25 +199,21 @@ class TranslationOrchestrator {
   Future<void> translateMetadataBatch(
     TranslationBatch batch,
     String bookId,
-    EpubBook epubBook,
+    Map<String, String> bookMetadata,
     CancelToken? cancelToken,
     {double temperature = 0.3}) async {
     AppLogger().i('Translating metadata batch for book $bookId');
 
-    // Extract metadata from EPUB
-    final metadata = extractMetadata(epubBook);
-    final originalTitle = metadata['title']!;
-    final originalAuthor = metadata['author']!;
+    // Use provided metadata (already persisted to DB at parse time)
+    final originalTitle = bookMetadata['title'] ?? 'Unknown Title';
+    final originalAuthor = bookMetadata['author'] ?? 'Unknown Author';
 
-    // Extract chapter titles from the EPUB book directly
-    final chapterTitles = <String>[];
-    final pipeline = epubPipelineFactory(epubBook);
-    final allChapters = await pipeline.extractChapters();
-    for (final chapter in allChapters) {
-      if (chapter.pageType == 'chapter') {
-        chapterTitles.add(chapter.title);
-      }
-    }
+    // Load chapter titles from database (source of truth after initial parse)
+    final dbChapters = await translationRepository.getChaptersByBook(bookId);
+    final chapterTitles = dbChapters
+        .where((ch) => ch.chapterIndex >= 0)
+        .map((ch) => ch.title)
+        .toList();
 
     // Translate metadata and chapter titles
     final translatedMetadata = await TranslationEngine.translateMetadata(
@@ -264,19 +260,23 @@ class TranslationOrchestrator {
     AppLogger().i('Metadata translation completed');
   }
 
-  /// Translate a single batch with proper context
+  /// Translate a single batch with proper context.
+  ///
+  /// [bookMetadata] is a map with `'title'` and `'author'` keys, used to give
+  /// the LLM context about the book.  This replaces the former `EpubBook`
+  /// parameter so that non-EPUB inputs (e.g. Syosetu HTML) are also supported.
   Future<BatchTranslationResult> translateBatch(
-    EpubBook epubBook,
+    Map<String, String> bookMetadata,
     TranslationBatch batch,
     List<GlossaryEntry> glossary,
     String bookId,
-    String epubPath,
+    String filePath,
     CancelToken? cancelToken,
     Ref ref,
     {double temperature = 0.3}) async {
     // Check if this is the synthetic book-metadata batch and route accordingly
     if (batch.id == 0 && batch.batchType == 'metadata') {
-      await translateMetadataBatch(batch, bookId, epubBook, cancelToken, temperature: temperature);
+      await translateMetadataBatch(batch, bookId, bookMetadata, cancelToken, temperature: temperature);
       return BatchTranslationResult(
         batchId: batch.id,
         chapterResults: [],
@@ -309,8 +309,7 @@ class TranslationOrchestrator {
         .toList();
 
     // Generate overall summary
-    final metadata = extractMetadata(epubBook);
-    final overallSummary = _buildOverallSummaryFromBatches(metadata, priorBatchesDb);
+    final overallSummary = _buildOverallSummaryFromBatches(bookMetadata, priorBatchesDb);
 
     // Build prior chapter summaries list from batch summaries
     final priorChapterSummaries = await _buildPriorSummariesFromBatches(bookId, priorBatchesDb);
@@ -537,7 +536,7 @@ class TranslationOrchestrator {
   (int?, int?) _parseChapterPart(String chapterId) {
     // Check if it's a part
     final partMatch =
-        RegExp(r'(?:ch_|chapter-)(\d+)_part_(\d+)').firstMatch(chapterId);
+        RegExp(r'(?:ch_|chapter[-_])(\d+)_part_(\d+)').firstMatch(chapterId);
     if (partMatch != null) {
       final chapterIndex = int.parse(partMatch.group(1)!);
       final partNumber = int.parse(partMatch.group(2)!);
@@ -550,8 +549,8 @@ class TranslationOrchestrator {
       return (int.parse(chMatch.group(1)!), null);
     }
 
-    // Regular chapter (chapter- format)
-    final chapterMatch = RegExp(r'chapter-(\d+)').firstMatch(chapterId);
+    // Regular chapter (chapter- or chapter_ format)
+    final chapterMatch = RegExp(r'chapter[-_](\d+)').firstMatch(chapterId);
     if (chapterMatch != null) {
       return (int.parse(chapterMatch.group(1)!), null);
     }

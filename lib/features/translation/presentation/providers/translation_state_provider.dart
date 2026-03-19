@@ -3,6 +3,8 @@ import 'package:dio/dio.dart';
 import 'dart:convert';
 import '../../data/models/translation_session.dart';
 import '../../../epub/domain/services/epub_pipeline_refactored.dart';
+import '../../../epub/domain/services/epub_batch_builder.dart';
+import '../../../input/domain/input_style_registry.dart';
 import '../../data/models/translation_batch.dart';
 import '../../data/models/translatable_chapter.dart';
 import '../../data/repositories/translation_repository.dart';
@@ -87,51 +89,64 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     List<TranslatableChapter> allChapters,
     TranslationRepository translationRepo,
   ) async {
-    final batches = await translationRepo.getBatchesForBook(bookId);
-    final reconstructedBatches = <TranslationBatch>[];
+    try {
+      final batches = await translationRepo.getBatchesForBook(bookId);
+      AppLogger().i('Found ${batches.length} batches in database for book $bookId');
+      final reconstructedBatches = <TranslationBatch>[];
 
-    // Create a map of chapter index to chapter for quick lookup
-    final chapterMap = <int, TranslatableChapter>{};
-    for (final chapter in allChapters) {
-      final index = _parseChapterIndex(chapter.id);
-      if (index != null) {
-        chapterMap[index] = chapter;
-      }
-    }
-
-    for (final batch in batches) {
-      // Get chapters for this batch from database
-      final dbChapters = await translationRepo.getChaptersForBatch(batch.id);
-      
-      // Match DB chapters with loaded content by chapter index
-      final batchChapters = <TranslatableChapter>[];
-      for (final dbChapter in dbChapters) {
-        final chapter = chapterMap[dbChapter.chapterIndex];
-        if (chapter != null) {
-          batchChapters.add(chapter);
+      // Create a map of chapter index to chapter for quick lookup
+      final chapterMap = <int, TranslatableChapter>{};
+      for (final chapter in allChapters) {
+        final index = _parseChapterIndex(chapter.id);
+        if (index != null) {
+          chapterMap[index] = chapter;
         }
       }
+      AppLogger().i('Built chapter map with ${chapterMap.length} entries');
 
-      // Create reconstructed batch
-      final reconstructedBatch = TranslationBatch(
-        id: batch.batchIndex,
-        label: 'Batch ${batch.batchIndex + 1}', // Generate label from batchIndex
-        pageIds: batchChapters.map((ch) => ch.id).toList(),
-        chapters: batchChapters,
-        pageCount: batchChapters.length,
-        approxContentLength: batchChapters.fold<int>(
-          0, 
-          (sum, ch) => sum + ch.htmlContent.length
-        ),
-        batchType: batch.batchType,
-        batchIndex: batch.batchIndex,
-        dbId: batch.id,
-      );
-      
-      reconstructedBatches.add(reconstructedBatch);
+      for (final batch in batches) {
+        AppLogger().i('Processing batch ${batch.id} (batchIndex: ${batch.batchIndex}, type: ${batch.batchType})');
+        // Get chapters for this batch from database
+        final dbChapters = await translationRepo.getChaptersForBatch(batch.id);
+        AppLogger().i('  Found ${dbChapters.length} database chapters for batch ${batch.id}');
+        
+        // Match DB chapters with loaded content by chapter index
+        final batchChapters = <TranslatableChapter>[];
+        for (final dbChapter in dbChapters) {
+          final chapter = chapterMap[dbChapter.chapterIndex];
+          if (chapter != null) {
+            batchChapters.add(chapter);
+          } else {
+            AppLogger().w('  Warning: Chapter index ${dbChapter.chapterIndex} not found in chapterMap');
+          }
+        }
+
+        // Create reconstructed batch
+        final reconstructedBatch = TranslationBatch(
+          id: batch.batchIndex,
+          label: 'Batch ${batch.batchIndex + 1}', // Generate label from batchIndex
+          pageIds: batchChapters.map((ch) => ch.id).toList(),
+          chapters: batchChapters,
+          pageCount: batchChapters.length,
+          approxContentLength: batchChapters.fold<int>(
+            0, 
+            (sum, ch) => sum + ch.htmlContent.length
+          ),
+          batchType: batch.batchType,
+          batchIndex: batch.batchIndex,
+          dbId: batch.id,
+        );
+        
+        reconstructedBatches.add(reconstructedBatch);
+        AppLogger().i('  Reconstructed batch with ${batchChapters.length} chapters');
+      }
+
+      AppLogger().i('Successfully reconstructed ${reconstructedBatches.length} batches');
+      return reconstructedBatches;
+    } catch (e, st) {
+      AppLogger().e('Error reconstructing batches from database', error: e, stackTrace: st);
+      rethrow;
     }
-
-    return reconstructedBatches;
   }
 
   /// Parse chapter index from chapter ID (e.g., "chapter_5" or "ch_5" -> 5)
@@ -153,14 +168,40 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     }
     
     try {
-      state = const TranslationState.loading(message: 'Loading EPUB...');
+      // Resolve the input parser for this file
+      final parser = InputStyleRegistry.findForFile(epubPath);
+      if (parser == null) {
+        state = const TranslationState.error(
+            message: 'Unsupported file format. '
+                'Please select an EPUB or Syosetu HTML file.');
+        ref.read(isTranslatingProvider.notifier).state = false;
+        return;
+      }
+
+      state = TranslationState.loading(
+          message: 'Loading ${parser.displayName}...');
       ref.read(isTranslatingProvider.notifier).state = true;
 
-      // Load EPUB and extract metadata using orchestrator
-      final epubBook = await orchestrator!.loadEpubBook(epubPath);
-      final metadata = orchestrator!.extractMetadata(epubBook);
-      final bookTitle = metadata['title']!;
-      final author = metadata['author']!;
+      // Load title and author.  For EPUB we use the orchestrator so we can
+      // also keep the EpubBook for pipeline use; for other formats we parse
+      // directly.
+      Map<String, String> bookMetadata;
+      EpubPipelineRefactored? epubPipeline;
+
+      if (parser.id == 'epub') {
+        final epubBook = await orchestrator!.loadEpubBook(epubPath);
+        bookMetadata = orchestrator!.extractMetadata(epubBook);
+        epubPipeline = EpubPipelineRefactored(book: epubBook);
+      } else {
+        final parseResult = await parser.parse(epubPath);
+        bookMetadata = {
+          'title': parseResult.title,
+          'author': parseResult.author,
+        };
+      }
+
+      final bookTitle = bookMetadata['title']!;
+      final author = bookMetadata['author']!;
 
       // Save EPUB path to settings
       await ref.read(settingsServiceProvider).setEpubPath(epubPath);
@@ -215,26 +256,30 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       List<TranslationBatch> allBatches;
 
       if (existingBatches.isEmpty) {
-        // Book not parsed yet - parse EPUB and save to database
-        AppLogger().i('Book not found in database, parsing EPUB...');
-        
-        // Create EPUB pipeline and get batches
-        final pipeline = EpubPipelineRefactored(book: epubBook);
-        allChapters = await pipeline.extractChapters();
+        // Book not parsed yet – parse the source file and save to database.
+        AppLogger().i('Book not found in database, parsing input file...');
+
+        if (epubPipeline != null) {
+          // EPUB path: use the pre-built pipeline
+          allChapters = await epubPipeline.extractChapters();
+        } else {
+          // Non-EPUB path: re-use the earlier parse (avoids double read)
+          final parseResult = await parser.parse(epubPath);
+          allChapters = parseResult.chapters;
+        }
 
         // Save all chapters to database on initial load and get chapter ID mapping
         chapterIdMap = await orchestrator!.saveChaptersToDatabase(
           bookId: bookId,
           chapters: allChapters,
-          bookMetadata: metadata,
+          bookMetadata: bookMetadata,
         );
 
-        allBatches = await pipeline.batchBuilder
-            .buildTranslationBatches(
-              allPages: allChapters,
-              bookTitle: bookTitle,
-              bookAuthor: author,
-            );
+        allBatches = await EpubBatchBuilder().buildTranslationBatches(
+          allPages: allChapters,
+          bookTitle: bookTitle,
+          bookAuthor: author,
+        );
 
         // Save batches to database with chapter mappings
         await orchestrator!.saveBatchesToDatabase(
@@ -273,6 +318,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         
         // Load chapters from database
         final dbChapters = await translationRepo.getChaptersByBook(bookId);
+        AppLogger().i('Loaded ${dbChapters.length} chapters from database');
         allChapters = dbChapters.map((dbChapter) {
           List<String> imageRefs = [];
           try {
@@ -295,11 +341,13 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         
         // Reconstruct batches using DB structure
         allBatches = await _reconstructBatchesFromDatabase(bookId, allChapters, translationRepo);
+        AppLogger().i('Reconstructed ${allBatches.length} batches from database');
       }
 
       // Group selected chapter indices into filtered batches
       final selectedBatches = <TranslationBatch>[];
       final chapterIndicesSet = selectedChapterIndices.toSet();
+      AppLogger().i('Grouping batches for ${chapterIndicesSet.length} selected chapters: $chapterIndicesSet');
 
       // First, add the metadata batch if requested and not already translated
       if (translateMetadata) {
@@ -310,6 +358,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           final dbMetadataBatch = await translationRepo.getBatchByBookAndIndex(bookId, metadataBatch.batchIndex!);
           if (dbMetadataBatch == null || !dbMetadataBatch.isTranslated) {
             selectedBatches.add(metadataBatch);
+            AppLogger().i('Added metadata batch to translation queue');
+          } else {
+            AppLogger().i('Skipping already translated metadata batch');
           }
         }
       }
@@ -320,11 +371,26 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         final filteredBatch = batch.filterByChapterIndices(chapterIndicesSet);
         if (filteredBatch.chapters.isNotEmpty) {
           selectedBatches.add(filteredBatch);
+          AppLogger().i('Added batch ${batch.label} with ${filteredBatch.chapters.length} chapters to translation queue');
         }
       }
 
+      AppLogger().i('Total batches to translate: ${selectedBatches.length}');
+
       // Update session with correct total batches
       session.totalBatches = selectedBatches.length;
+
+      if (selectedBatches.isEmpty) {
+        AppLogger().i('No batches selected for translation');
+        if (mounted) {
+          state = TranslationState.completed(
+            totalBatches: 0,
+            totalTime: session.elapsedTime,
+          );
+        }
+        ref.read(isTranslatingProvider.notifier).state = false;
+        return;
+      }
 
       // Translate each batch
       for (final batch in selectedBatches) {
@@ -370,7 +436,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
         // Translate batch using orchestrator
         await orchestrator!.translateBatch(
-          epubBook,
+          bookMetadata,
           batch,
           glossary,
           bookId,
@@ -577,14 +643,18 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         epubPath = metadata?.epubPath;
       }
 
-      if (epubPath == null) {
-        throw Exception('EPUB path not found');
-      }
+      // Load the original EPUB as source book only if the input was an EPUB
+      // (needed for cover/images).  Non-EPUB sources (e.g. Syosetu HTML)
+      // export without a source book.
+      final isEpubSource =
+          epubPath != null && epubPath.toLowerCase().endsWith('.epub');
+      final sourceBook =
+          isEpubSource ? await orchestrator!.loadEpubBook(epubPath) : null;
 
       await exportUsecase.exportAsEpub(
         bookId: bookId,
         outputPath: outputPath,
-        sourceBook: await orchestrator!.loadEpubBook(epubPath),
+        sourceBook: sourceBook,
       );
 
       // Only show completion state if we had a session (full export)

@@ -5,12 +5,13 @@ import 'package:epubx/epubx.dart';
 import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
-import '../../../epub/domain/services/epub_pipeline_refactored.dart';
 import '../../../../services/app_logger.dart';
 import '../../../translation/data/models/translation_batch.dart';
 import '../../../translation/data/models/translatable_chapter.dart';
 import '../providers/chapter_status_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
+import '../../../input/domain/input_style_registry.dart';
+import '../../../epub/domain/services/epub_batch_builder.dart';
 
 class BatchSelectionWidget extends HookConsumerWidget {
   final String epubPath;
@@ -235,29 +236,44 @@ class BatchSelectionWidget extends HookConsumerWidget {
           // If we get here, fall through to EPUB parsing
         }
 
-        // No existing data in database, need to extract from EPUB file
+        // No existing data in database, need to extract from input file
         final file = File(epubPath);
 
         // Check if file exists before trying to read it
         if (!await file.exists()) {
           throw Exception(
-              'EPUB file not found: $epubPath. Please ensure the file exists or load a different book.');
+              'Input file not found: $epubPath. Please ensure the file exists or load a different book.');
         }
 
-        final bytes = await file.readAsBytes();
-        final book = await EpubReader.readBook(bytes).timeout(
-          const Duration(seconds: 30),
-          onTimeout: () => throw TimeoutException('EPUB parsing timed out'),
-        );
-        final pipeline = EpubPipelineRefactored(book: book);
-        final extractedChapters = await pipeline.extractChapters().timeout(
-              const Duration(seconds: 30),
-              onTimeout: () =>
-                  throw TimeoutException('Chapter extraction timed out'),
-            );
+        // Find the appropriate parser for this file
+        final parser = InputStyleRegistry.findForFile(epubPath);
+        if (parser == null) {
+          throw Exception(
+              'Unsupported file format: $epubPath. Please select a supported input format.');
+        }
 
-        // Extract metadata
-        final metadata = orchestrator.extractMetadata(book);
+        // Parse the file and extract chapters
+        final parseResult = await parser.parse(epubPath).timeout(
+          const Duration(seconds: 30),
+          onTimeout: () => throw TimeoutException('File parsing timed out'),
+        );
+
+        final extractedChapters = parseResult.chapters;
+
+        // Build metadata map
+        final metadata = <String, String>{
+          'title': parseResult.title,
+          'author': 'Unknown',
+        };
+
+        // For EPUB files, also get metadata from the EPUB book if available
+        EpubBook? sourceBook;
+        if (parser.id == 'epub') {
+          final bytes = await file.readAsBytes();
+          sourceBook = await EpubReader.readBook(bytes);
+          final epubMetadata = orchestrator.extractMetadata(sourceBook);
+          metadata.addAll(epubMetadata);
+        }
 
         // Save chapters to database on initial load
         final chapterIdMap = await orchestrator.saveChaptersToDatabase(
@@ -267,14 +283,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
         );
 
         // Create intelligent batches
-        final batchBuilder = pipeline.batchBuilder;
+        final batchBuilder = EpubBatchBuilder();
         final createdBatches = await batchBuilder.buildTranslationBatches(
           allPages: extractedChapters,
-          bookTitle: metadata['title'],
-          bookAuthor: metadata['author'],
-          maxBatchSizeBytes: 12000,
-          minBatchSizeBytes: 2000,
-          titleBatchSizeBytes: 3000,
+          bookTitle: metadata['title'] ?? 'Unknown',
+          bookAuthor: metadata['author'] ?? 'Unknown',
         );
 
         // Save batches to database with chapter mappings

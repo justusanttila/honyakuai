@@ -10,6 +10,7 @@ class SettingsService {
   static const String _epubPathKey = 'epub_path';
   static const String _yamlPathKey = 'yaml_path';
   static const String _temperatureKey = 'ai_temperature';
+  static const String _inputStyleIdKey = 'input_style_id';
 
   final SharedPreferences prefs;
   final FlutterSecureStorage secureStorage;
@@ -72,6 +73,12 @@ class SettingsService {
   Future<void> clearEpubPath() => prefs.remove(_epubPathKey);
 
   Future<void> clearYamlPath() => prefs.remove(_yamlPathKey);
+
+  // Input style preference (stored in SharedPreferences)
+  Future<void> setInputStyleId(String id) =>
+      prefs.setString(_inputStyleIdKey, id);
+
+  String? getInputStyleId() => prefs.getString(_inputStyleIdKey);
 
   // Clear all settings
   // Temperature preference (stored in SharedPreferences)

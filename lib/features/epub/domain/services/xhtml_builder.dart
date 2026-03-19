@@ -42,11 +42,21 @@ class XhtmlBuilder {
     String chapterTitle,
     String cssHref,
     String htmlBody,
+    {String? tocHref}
   ) {
     // If the translated content already includes a full HTML document, normalize CSS link then return.
     final lower = htmlBody.toLowerCase();
     if (lower.contains('<html') && lower.contains('</html>')) {
-      return normalizeCss(htmlBody, cssHref);
+      var normalized = normalizeCss(htmlBody, cssHref);
+      if (tocHref != null && tocHref.isNotEmpty) {
+        normalized = _linkFirstHeadingToToc(normalized, tocHref, chapterTitle);
+      }
+      return normalized;
+    }
+
+    var body = htmlBody;
+    if (tocHref != null && tocHref.isNotEmpty) {
+      body = _linkFirstHeadingToToc(body, tocHref, chapterTitle);
     }
 
     return '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -58,7 +68,59 @@ class XhtmlBuilder {
         '<link rel="stylesheet" type="text/css" href="$cssHref"/>\n'
         '</head>\n'
         '<body>\n'
-        '$htmlBody\n'
+        '$body\n'
+        '</body>\n'
+        '</html>';
+  }
+
+  /// Build a generated title page with subtitle and TOC link.
+  static String buildTitlePageXhtml(
+    String title,
+    String subtitle,
+    String cssHref,
+    String tocHref,
+  ) {
+    return '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE html>\n'
+        '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="en">\n'
+        '<head>\n'
+        '<meta charset="UTF-8"/>\n'
+        '<title>${escape(title)}</title>\n'
+        '<link rel="stylesheet" type="text/css" href="$cssHref"/>\n'
+        '</head>\n'
+        '<body epub:type="titlepage">\n'
+        '<section style="text-align:center; margin-top:20%;">\n'
+        '<h1>${escape(title)}</h1>\n'
+        '<p style="font-size:1.1em; margin-top:1em;">${escape(subtitle)}</p>\n'
+        '<p style="margin-top:2em;"><a href="$tocHref">Table of Contents</a></p>\n'
+        '</section>\n'
+        '</body>\n'
+        '</html>';
+  }
+
+  /// Build a visible table-of-contents page.
+  static String buildTocPageXhtml(
+    String title,
+    List<NavItem> chapters,
+    String cssHref,
+  ) {
+    final items = chapters.map((ch) {
+      return '<li><a href="${ch.href}">${escape(ch.title)}</a></li>';
+    }).join('\n');
+
+    return '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE html>\n'
+        '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="en">\n'
+        '<head>\n'
+        '<meta charset="UTF-8"/>\n'
+        '<title>Table of Contents</title>\n'
+        '<link rel="stylesheet" type="text/css" href="$cssHref"/>\n'
+        '</head>\n'
+        '<body>\n'
+        '<nav epub:type="toc" id="toc">\n'
+        '<h1>${escape(title)}</h1>\n'
+        '<ul style="list-style-type:none;">\n$items\n</ul>\n'
+        '</nav>\n'
         '</body>\n'
         '</html>';
   }
@@ -159,6 +221,30 @@ class XhtmlBuilder {
       cleaned = cleaned.replaceRange(match.start, match.end, tag);
     }
     return cleaned;
+  }
+
+  static String _linkFirstHeadingToToc(
+    String html,
+    String tocHref,
+    String chapterTitle,
+  ) {
+    final heading = RegExp(r'<h1\b[^>]*>.*?</h1>', caseSensitive: false, dotAll: true);
+    final match = heading.firstMatch(html);
+
+    final replacement = '<h1><a href="$tocHref">${escape(chapterTitle)}</a></h1>';
+
+    if (match != null) {
+      return html.replaceRange(match.start, match.end, replacement);
+    }
+
+    final bodyOpen = RegExp(r'<body\b[^>]*>', caseSensitive: false);
+    final bodyMatch = bodyOpen.firstMatch(html);
+    if (bodyMatch != null) {
+      final insertAt = bodyMatch.end;
+      return html.replaceRange(insertAt, insertAt, '\n$replacement\n');
+    }
+
+    return '$replacement\n$html';
   }
 
   /// Compute a POSIX-style relative href for CSS from the directory of currentHref

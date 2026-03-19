@@ -1,0 +1,180 @@
+import 'dart:io';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
+import '../../translation/data/models/translatable_chapter.dart';
+import 'book_input_parser.dart';
+
+/// [BookInputParser] for the Syosetu / なろう series HTML export format.
+///
+/// The expected structure is a single HTML file produced by copy-pasting or
+/// scraping Syosetu novel pages.  The document looks like:
+///
+/// ```html
+/// <title>Novel Title</title>
+/// …
+/// <h1 class="p-novel__title p-novel__title--rensai">001　Chapter Title</h1>
+/// <div class="p-novel__body">
+///   <div class="js-novel-text p-novel__text p-novel__text--preface">…</div>
+///   <div class="js-novel-text p-novel__text">…main body…</div>
+///   <div class="js-novel-text p-novel__text p-novel__text--afterword">…</div>
+/// </div>
+/// ```
+///
+/// * The `<title>` element supplies the book title.
+/// * Every `<h1 class="p-novel__title…">` element marks a new chapter.
+/// * The following `<div class="p-novel__body">` contains the chapter content.
+/// * The main translatable text lives inside the sibling div that has the
+///   `p-novel__text` class but **not** the `--preface` or `--afterword`
+///   modifier.  The preface and afterword sections are included in the
+///   exported HTML so they can optionally be translated, but they are
+///   appended after the main body.
+class SyosetuHtmlParser extends BookInputParser {
+  @override
+  String get id => 'syosetu_html';
+
+  @override
+  String get displayName => 'Syosetu HTML';
+
+  @override
+  List<String> get supportedExtensions => const ['.html', '.txt'];
+
+  @override
+  Future<BookParseResult> parse(String filePath) async {
+    final raw = await File(filePath).readAsString();
+    return parseContent(raw);
+  }
+
+  String _normalizeDivToParagraph(dom.Element div) {
+    final paragraphNodes = div.querySelectorAll('p');
+
+    if (paragraphNodes.isEmpty) {
+      final fallback = div.innerHtml.trim();
+      if (fallback.isEmpty) return '';
+      return '<p>$fallback</p>';
+    }
+
+    final lines = <String>[];
+    final paragraphs = <String>[];
+
+    void flushParagraph() {
+      if (lines.isEmpty) return;
+      paragraphs.add('<p>${lines.join('<br>')}</p>');
+      lines.clear();
+    }
+
+    for (final p in paragraphNodes) {
+      final inner = p.innerHtml.trim();
+      if (inner.isEmpty) continue;
+
+      // Preserve paragraph IDs while flattening all lines in the same div
+      // into a single paragraph separated by <br>.
+      final normalizedBreakOnly =
+          inner == '<br>' || inner == '<br/>' || inner == '<br />';
+      if (normalizedBreakOnly) {
+        // In Syosetu exports, a standalone <br> line is a paragraph boundary.
+        flushParagraph();
+        continue;
+      }
+
+      final id = p.attributes['id'];
+      if (id != null && id.isNotEmpty) {
+        lines.add('<span id="$id">$inner</span>');
+      } else {
+        lines.add(inner);
+      }
+    }
+
+    flushParagraph();
+    if (paragraphs.isEmpty) return '';
+    return paragraphs.join();
+  }
+
+  /// Parse raw HTML [content] — extracted for unit-testability.
+  BookParseResult parseContent(String content) {
+    final doc = html_parser.parse(content);
+
+    // ── Book title ────────────────────────────────────────────────────────────
+    final titleEl = doc.querySelector('title');
+    final bookTitle = titleEl?.text.trim() ?? 'Unknown Title';
+
+    // ── Chapters ──────────────────────────────────────────────────────────────
+    final chapterHeadings =
+        doc.querySelectorAll('h1.p-novel__title--rensai');
+
+    final chapters = <TranslatableChapter>[];
+    int chapterIndex = 0;
+
+    for (final h1 in chapterHeadings) {
+      final chapterTitle = h1.text.trim();
+
+      // The chapter body is the next element sibling of the <h1>.
+      // Walk forward through siblings until we find a div.p-novel__body.
+      // Stop early if another chapter heading is encountered — the body
+      // belongs to that heading, not this one.
+      var sibling = h1.nextElementSibling;
+      while (sibling != null &&
+          !(sibling.localName == 'div' &&
+              sibling.classes.contains('p-novel__body'))) {
+        if (sibling.localName == 'h1' &&
+            sibling.classes.contains('p-novel__title--rensai')) {
+          sibling = null;
+          break;
+        }
+        sibling = sibling.nextElementSibling;
+      }
+
+      if (sibling == null) continue;
+      final bodyDiv = sibling;
+
+      // Collect content sections in order: main body, then preface, then
+      // afterword (afterword is appended last so the translator sees the story
+      // content first).
+      final mainDivs = bodyDiv
+          .querySelectorAll('div.js-novel-text.p-novel__text')
+          .where((el) =>
+              !el.classes.contains('p-novel__text--preface') &&
+              !el.classes.contains('p-novel__text--afterword'))
+          .toList();
+
+      final prefaceDivs = bodyDiv
+          .querySelectorAll('div.p-novel__text--preface')
+          .toList();
+
+      final afterwordDivs = bodyDiv
+          .querySelectorAll('div.p-novel__text--afterword')
+          .toList();
+
+      // Build combined inner HTML preserving paragraph IDs.
+      final htmlParts = <String>[];
+      for (final div in [...prefaceDivs, ...mainDivs, ...afterwordDivs]) {
+        final normalized = _normalizeDivToParagraph(div);
+        if (normalized.isNotEmpty) {
+          htmlParts.add(normalized);
+        }
+      }
+      final htmlContent = htmlParts.join('<br>');
+
+      if (htmlContent.isEmpty) continue;
+
+      chapters.add(TranslatableChapter(
+        id: 'chapter_$chapterIndex',
+        title: chapterTitle,
+        htmlContent: htmlContent,
+        htmlPrefix: '',
+        htmlSuffix: '',
+        imageRefs: const [],
+        originalFilename: 'chapter_$chapterIndex.xhtml',
+        pageType: 'chapter',
+        sourceHref: 'chapter_$chapterIndex.xhtml',
+      ));
+
+      chapterIndex++;
+    }
+
+    return BookParseResult(
+      title: bookTitle,
+      author: 'Unknown Author',
+      chapters: chapters,
+    );
+  }
+}

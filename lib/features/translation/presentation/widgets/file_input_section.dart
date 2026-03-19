@@ -9,6 +9,7 @@ import '../../../../core/providers/database_provider.dart';
 import '../../../../services/app_logger.dart';
 import '../providers/chapter_status_provider.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
+import '../../../input/domain/input_style_registry.dart';
 
 /// Generates a deterministic hash from a string path
 String _generateBookId(String path) {
@@ -26,10 +27,20 @@ class FileInputSection extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final inputStyleId = ref.watch(inputStyleIdProvider);
     final epubPath = ref.watch(epubPathProvider);
     final yamlPath = ref.watch(yamlPathProvider);
     final epubPathValid = ref.watch(epubPathValidProvider);
     final yamlPathValid = ref.watch(yamlPathValidProvider);
+
+    final parser = InputStyleRegistry.findById(inputStyleId);
+    final filePickerExtensions = parser?.supportedExtensions
+            .map((e) => e.replaceAll('.', ''))
+            .toList() ??
+        ['epub'];
+    final fileLabel = parser != null
+        ? 'Select ${parser.displayName} File'
+        : 'Select Input File';
 
     // Auto-import glossary when YAML file is selected
     useEffect(() {
@@ -77,13 +88,40 @@ class FileInputSection extends HookConsumerWidget {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
-            // EPUB File Picker
+            // Input style selector
+            Row(
+              children: [
+                const Text('Input Format:',
+                    style: TextStyle(fontWeight: FontWeight.w500)),
+                const SizedBox(width: 12),
+                DropdownButton<String>(
+                  value: inputStyleId,
+                  items: InputStyleRegistry.all.map((p) {
+                    return DropdownMenuItem<String>(
+                      value: p.id,
+                      child: Text(p.displayName),
+                    );
+                  }).toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      ref.read(inputStyleIdProvider.notifier).state = value;
+                      // Clear the current file path because the format changed.
+                      ref.read(epubPathProvider.notifier).state = null;
+                      ref.read(epubPathValidProvider.notifier).state = true;
+                    }
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+
+            // Input File Picker
             ListTile(
               leading: const Icon(Icons.book),
               title: Text(
-                epubPath == null ? 'Select EPUB File' : _getFileName(epubPath),
+                epubPath == null ? fileLabel : _getFileName(epubPath),
                 style: TextStyle(
                   color: epubPath != null && !epubPathValid ? Colors.red : null,
                 ),
@@ -112,7 +150,7 @@ class FileInputSection extends HookConsumerWidget {
               onTap: () async {
                 final result = await FilePicker.platform.pickFiles(
                   type: FileType.custom,
-                  allowedExtensions: ['epub'],
+                  allowedExtensions: filePickerExtensions,
                 );
 
                 if (result != null && result.files.single.path != null) {
@@ -198,18 +236,16 @@ class FileInputSection extends HookConsumerWidget {
         // Reset translation state to idle
         ref.read(translationStateProvider.notifier).cancelTranslation();
 
-        // Show confirmation snackbar
         if (ref.context.mounted) {
           ScaffoldMessenger.of(ref.context).showSnackBar(
-            const SnackBar(content: Text('EPUB data deleted successfully')),
+            const SnackBar(content: Text('Book data deleted successfully')),
           );
         }
       } catch (e) {
-        AppLogger().e('Error deleting EPUB data: $e');
-        // Show error snackbar
+        AppLogger().e('Error deleting book data: $e');
         if (ref.context.mounted) {
           ScaffoldMessenger.of(ref.context).showSnackBar(
-            SnackBar(content: Text('Error deleting EPUB data: $e')),
+            SnackBar(content: Text('Error deleting book data: $e')),
           );
         }
         rethrow;
@@ -228,7 +264,6 @@ class FileInputSection extends HookConsumerWidget {
     ref.read(yamlPathValidProvider.notifier).state = true;
     ref.read(epubPathValidProvider.notifier).state = true;
 
-    // Show confirmation snackbar
     if (ref.context.mounted) {
       ScaffoldMessenger.of(ref.context).showSnackBar(
         const SnackBar(content: Text('Glossary data deleted successfully')),

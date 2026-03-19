@@ -186,7 +186,10 @@ final targetLanguageInitializerProvider = FutureProvider<void>((ref) async {
   }
 });
 
-/// EPUB path provider
+/// Selected input style identifier (e.g. `'epub'`, `'syosetu_html'`).
+final inputStyleIdProvider = StateProvider<String>((ref) => 'epub');
+
+/// EPUB path provider (also used as the generic input file path)
 final epubPathProvider = StateProvider<String?>((ref) {
   return null;
 });
@@ -212,6 +215,18 @@ final filePathInitializerProvider = FutureProvider<void>((ref) async {
     final settings = ref.watch(settingsServiceProvider);
     final epubPath = settings.getEpubPath();
     final yamlPath = settings.getYamlPath();
+    final savedInputStyleId = settings.getInputStyleId();
+
+    if (savedInputStyleId != null) {
+      Future.microtask(() {
+        try {
+          ref.read(inputStyleIdProvider.notifier).state = savedInputStyleId;
+        } catch (e, st) {
+          AppLogger().e('Failed to set input style in microtask',
+              error: e, stackTrace: st);
+        }
+      });
+    }
 
     if (epubPath != null) {
       final epubExists = await File(epubPath).exists();
@@ -278,6 +293,13 @@ final settingsAutoSaveProvider = Provider<void>((ref) {
   ref.listen<String>(targetLanguageProvider, (previous, next) async {
     if (previous != next) {
       await settings.setTargetLanguage(next);
+    }
+  });
+
+  // Watch input style changes
+  ref.listen<String>(inputStyleIdProvider, (previous, next) async {
+    if (previous != next) {
+      await settings.setInputStyleId(next);
     }
   });
 
