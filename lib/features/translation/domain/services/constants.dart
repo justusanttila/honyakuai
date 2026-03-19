@@ -229,7 +229,7 @@ const Map<String, dynamic> grokTranslationToolDefinition = {
         'batch_summary': {
           'type': 'string',
           'description':
-              '2–3 sentence summary of the narrative arc translated in this batch.',
+              '1–2 sentence summary of the narrative arc translated in this batch.',
         },
         'glossary_entries': {
           'type': 'array',

@@ -65,7 +65,7 @@ class ParagraphExtractor {
       idCounter++;
 
       final translated = translations[id];
-      if (translated == null || translated.isEmpty) return full;
+      if (translated == null || translated.isEmpty) return ''; // Skip missing translations
 
       // Keep allowed inline formatting; drop <span> wrappers.
       final safe = _sanitizeTranslation(translated);

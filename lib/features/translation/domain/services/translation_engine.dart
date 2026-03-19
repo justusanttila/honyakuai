@@ -177,6 +177,13 @@ class TranslationEngine {
         '<!-- PAGE_SEPARATOR -->',
       );
 
+      // Remove stray JSON artifacts that may leak from malformed streaming responses
+      // or JSON repair attempts. These patterns should never appear in valid XHTML:
+      // - },{ (JSON object/array separator artifact)
+      // - }{ (broken JSON closing/opening)
+      content = content.replaceAll(RegExp(r'}[\s\n]*,[\s\n]*\{'), '');
+      content = content.replaceAll(RegExp(r'}[\s\n]*\{'), '');
+
       // Extract batch summary if present
       final batchSummary = parsed['batch_summary'] as String? ?? '';
 
@@ -567,9 +574,18 @@ class TranslationEngine {
       );
     }
 
-    // 3. Build system prompt and user message
+    // 3. Filter glossary to only entries present in this batch
+    final batchJapaneseText = allParagraphs
+        .map((p) => p.text)
+        .join(' ');
+    final relevantGlossary = filterRelevantGlossary(
+      japaneseText: batchJapaneseText,
+      fullGlossary: glossary,
+    );
+
+    // 4. Build system prompt and user message
     final systemPrompt = buildGrokSystemPrompt(
-      glossary: glossary,
+      glossary: relevantGlossary,
       overallSummary: overallSummary,
       priorChapterSummaries: priorChapterSummaries,
       chapterTitles: chapterTitles,
@@ -585,7 +601,7 @@ class TranslationEngine {
       'Return all ids in your response.\n\n'
       '${jsonEncode(inputPayload)}';
 
-    // 4. Call Grok with function calling
+    // 5. Call Grok with function calling
     final toolArgs = await aiService.generateWithToolCall(
       messages: [
         {'role': 'system', 'content': systemPrompt},
@@ -598,7 +614,7 @@ class TranslationEngine {
       cancelToken: cancelToken,
     );
 
-    // 5. Parse tool arguments
+    // 6. Parse tool arguments
     final rawTranslations = toolArgs['translations'] as List? ?? [];
     final batchSummary = toolArgs['batch_summary'] as String? ?? '';
 
@@ -634,7 +650,7 @@ class TranslationEngine {
       AppLogger().w(
           'Grok returned incomplete paragraph ids '
           '(${translationMap.length}/${expectedIds.length}). '
-          'Leaving ${missingIds.length} original paragraphs unchanged.');
+          'Removing ${missingIds.length} paragraphs with no translation.');
     }
 
     // Parse glossary entries

@@ -135,13 +135,14 @@ void main() {
       expect(result, contains('<p>Translated text</p>'));
     });
 
-    test('keeps original content when no translation for that id', () {
+    test('skips paragraphs with no translation', () {
       const html = '<p>First</p><p>Second</p>';
       final translations = {'p0': 'Translated first'};
       final result = ParagraphExtractor.inject(html, translations);
       expect(result, contains('<p>Translated first</p>'));
-      // p1 has no translation → keep original
-      expect(result, contains('<p>Second</p>'));
+      // p1 has no translation → skip it entirely
+      expect(result, isNot(contains('<p>Second</p>')));
+      expect(result, isNot(contains('Second')));
     });
 
     test('inject skips empty spacer paragraphs — ids stay in sync with extract',
