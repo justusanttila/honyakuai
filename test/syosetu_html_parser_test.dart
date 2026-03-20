@@ -97,7 +97,7 @@ void main() {
       expect(result.chapters.first.htmlContent, contains('Second paragraph.'));
     });
 
-    test('lines in the same div are joined by br in one paragraph', () {
+    test('non-dialogue lines in same div are joined by br in one paragraph', () {
       expect(
         result.chapters.first.htmlContent,
         contains('First paragraph.</span><br><span id="L2">Second paragraph.'),
@@ -171,23 +171,20 @@ void main() {
       expect(result.chapters[1].id, 'chapter_1');
     });
 
-    test('first chapter includes preface content', () {
-      expect(result.chapters[0].htmlContent, contains('Preface line.'));
+    test('first chapter excludes preface content', () {
+      expect(result.chapters[0].htmlContent, isNot(contains('Preface line.')));
     });
 
     test('first chapter includes body content', () {
       expect(result.chapters[0].htmlContent, contains('Body paragraph one.'));
     });
 
-    test('first chapter includes afterword content', () {
-      expect(result.chapters[0].htmlContent, contains('Afterword line.'));
+    test('first chapter excludes afterword content', () {
+      expect(result.chapters[0].htmlContent, isNot(contains('Afterword line.')));
     });
 
-    test('different div containers are separated by br', () {
-      expect(
-        result.chapters[0].htmlContent,
-        contains('Preface line.</span></p><br><p><span id="L1">Body paragraph one.'),
-      );
+    test('first chapter keeps main content', () {
+      expect(result.chapters[0].htmlContent, contains('<p><span id="L1">Body paragraph one.</span></p>'));
     });
 
     test('second chapter content is correct', () {
@@ -292,6 +289,57 @@ void main() {
 ''';
       final result = parser.parseContent(html);
       expect(result.chapters.first.htmlContent, contains('<p><span id="L1">Alpha.</span></p><p><span id="L3">Beta.</span></p>'));
+    });
+
+    test('dialogue lines become standalone paragraphs', () {
+      const html = '''
+<html>
+<head><title>Book</title></head>
+<body>
+<article class="p-novel">
+  <h1 class="p-novel__title p-novel__title--rensai">Ch 1</h1>
+  <div class="p-novel__body">
+    <div class="js-novel-text p-novel__text">
+      <p id="L1">地の文A。</p>
+      <p id="L2">「台詞です」</p>
+      <p id="L3">地の文B。</p>
+      <p id="L4">地の文C。</p>
+    </div>
+  </div>
+</article>
+</body></html>
+''';
+      final result = parser.parseContent(html);
+      expect(
+        result.chapters.first.htmlContent,
+        contains('<p><span id="L1">地の文A。</span></p><p><span id="L2">「台詞です」</span></p><p><span id="L3">地の文B。</span><br><span id="L4">地の文C。</span></p>'),
+      );
+    });
+
+    test('one article is one chapter', () {
+      const html = '''
+<html>
+<head><title>Book</title></head>
+<body>
+<article class="p-novel">
+  <h1 class="p-novel__title p-novel__title--rensai">One</h1>
+  <div class="p-novel__body">
+    <div class="js-novel-text p-novel__text"><p>Text 1</p></div>
+  </div>
+</article>
+<article class="p-novel">
+  <h1 class="p-novel__title p-novel__title--rensai">Two</h1>
+  <div class="p-novel__body">
+    <div class="js-novel-text p-novel__text"><p>Text 2</p></div>
+  </div>
+</article>
+</body>
+</html>
+''';
+      final result = parser.parseContent(html);
+      expect(result.chapters, hasLength(2));
+      expect(result.chapters[0].title, 'One');
+      expect(result.chapters[1].title, 'Two');
     });
   });
 }

@@ -44,6 +44,17 @@ class SyosetuHtmlParser extends BookInputParser {
     return parseContent(raw);
   }
 
+  static final RegExp _tagPrefixRegExp = RegExp(r'^(<[^>]+>\s*)+');
+
+  bool _isDialogueLine(String htmlLine) {
+    final withoutLeadingTags = htmlLine.replaceFirst(_tagPrefixRegExp, '').trim();
+    if (withoutLeadingTags.isEmpty) return false;
+
+    // Common dialogue markers in JP/EN text exports.
+    const dialogueStarts = ['「', '『', '“', '"', '（'];
+    return dialogueStarts.any(withoutLeadingTags.startsWith);
+  }
+
   String _normalizeDivToParagraph(dom.Element div) {
     final paragraphNodes = div.querySelectorAll('p');
 
@@ -53,13 +64,13 @@ class SyosetuHtmlParser extends BookInputParser {
       return '<p>$fallback</p>';
     }
 
-    final lines = <String>[];
+    final nonDialogueLines = <String>[];
     final paragraphs = <String>[];
 
-    void flushParagraph() {
-      if (lines.isEmpty) return;
-      paragraphs.add('<p>${lines.join('<br>')}</p>');
-      lines.clear();
+    void flushNonDialogueParagraph() {
+      if (nonDialogueLines.isEmpty) return;
+      paragraphs.add('<p>${nonDialogueLines.join('<br>')}</p>');
+      nonDialogueLines.clear();
     }
 
     for (final p in paragraphNodes) {
@@ -72,19 +83,30 @@ class SyosetuHtmlParser extends BookInputParser {
           inner == '<br>' || inner == '<br/>' || inner == '<br />';
       if (normalizedBreakOnly) {
         // In Syosetu exports, a standalone <br> line is a paragraph boundary.
-        flushParagraph();
+        flushNonDialogueParagraph();
         continue;
       }
 
       final id = p.attributes['id'];
+      final lineHtml = (id != null && id.isNotEmpty)
+          ? '<span id="$id">$inner</span>'
+          : inner;
+
+      if (_isDialogueLine(inner)) {
+        // Dialogue must always be isolated in its own paragraph.
+        flushNonDialogueParagraph();
+        paragraphs.add('<p>$lineHtml</p>');
+        continue;
+      }
+
       if (id != null && id.isNotEmpty) {
-        lines.add('<span id="$id">$inner</span>');
+        nonDialogueLines.add('<span id="$id">$inner</span>');
       } else {
-        lines.add(inner);
+        nonDialogueLines.add(inner);
       }
     }
 
-    flushParagraph();
+    flushNonDialogueParagraph();
     if (paragraphs.isEmpty) return '';
     return paragraphs.join();
   }
@@ -98,55 +120,20 @@ class SyosetuHtmlParser extends BookInputParser {
     final bookTitle = titleEl?.text.trim() ?? 'Unknown Title';
 
     // ── Chapters ──────────────────────────────────────────────────────────────
-    final chapterHeadings =
-        doc.querySelectorAll('h1.p-novel__title--rensai');
-
     final chapters = <TranslatableChapter>[];
     int chapterIndex = 0;
 
-    for (final h1 in chapterHeadings) {
-      final chapterTitle = h1.text.trim();
-
-      // The chapter body is the next element sibling of the <h1>.
-      // Walk forward through siblings until we find a div.p-novel__body.
-      // Stop early if another chapter heading is encountered — the body
-      // belongs to that heading, not this one.
-      var sibling = h1.nextElementSibling;
-      while (sibling != null &&
-          !(sibling.localName == 'div' &&
-              sibling.classes.contains('p-novel__body'))) {
-        if (sibling.localName == 'h1' &&
-            sibling.classes.contains('p-novel__title--rensai')) {
-          sibling = null;
-          break;
-        }
-        sibling = sibling.nextElementSibling;
-      }
-
-      if (sibling == null) continue;
-      final bodyDiv = sibling;
-
-      // Collect content sections in order: main body, then preface, then
-      // afterword (afterword is appended last so the translator sees the story
-      // content first).
+    void tryAppendChapter(String chapterTitle, dom.Element bodyDiv) {
+      // Only parse the plain main-body class form requested by user:
+      // div class="js-novel-text p-novel__text"
       final mainDivs = bodyDiv
           .querySelectorAll('div.js-novel-text.p-novel__text')
-          .where((el) =>
-              !el.classes.contains('p-novel__text--preface') &&
-              !el.classes.contains('p-novel__text--afterword'))
-          .toList();
-
-      final prefaceDivs = bodyDiv
-          .querySelectorAll('div.p-novel__text--preface')
-          .toList();
-
-      final afterwordDivs = bodyDiv
-          .querySelectorAll('div.p-novel__text--afterword')
+          .where((el) => el.classes.length == 2)
           .toList();
 
       // Build combined inner HTML preserving paragraph IDs.
       final htmlParts = <String>[];
-      for (final div in [...prefaceDivs, ...mainDivs, ...afterwordDivs]) {
+      for (final div in mainDivs) {
         final normalized = _normalizeDivToParagraph(div);
         if (normalized.isNotEmpty) {
           htmlParts.add(normalized);
@@ -154,7 +141,7 @@ class SyosetuHtmlParser extends BookInputParser {
       }
       final htmlContent = htmlParts.join('<br>');
 
-      if (htmlContent.isEmpty) continue;
+      if (htmlContent.isEmpty) return;
 
       chapters.add(TranslatableChapter(
         id: 'chapter_$chapterIndex',
@@ -169,6 +156,38 @@ class SyosetuHtmlParser extends BookInputParser {
       ));
 
       chapterIndex++;
+    }
+
+    final articleNodes = doc.querySelectorAll('article.p-novel');
+    if (articleNodes.isNotEmpty) {
+      for (final container in articleNodes) {
+        final h1 = container.querySelector('h1.p-novel__title--rensai');
+        if (h1 == null) continue;
+
+        final bodyDiv = container.querySelector('div.p-novel__body');
+        if (bodyDiv == null) continue;
+
+        tryAppendChapter(h1.text.trim(), bodyDiv);
+      }
+    } else {
+      // Fallback for older tests/inputs that are not wrapped in <article>.
+      final chapterHeadings = doc.querySelectorAll('h1.p-novel__title--rensai');
+      for (final h1 in chapterHeadings) {
+        var sibling = h1.nextElementSibling;
+        while (sibling != null &&
+            !(sibling.localName == 'div' &&
+                sibling.classes.contains('p-novel__body'))) {
+          if (sibling.localName == 'h1' &&
+              sibling.classes.contains('p-novel__title--rensai')) {
+            sibling = null;
+            break;
+          }
+          sibling = sibling.nextElementSibling;
+        }
+
+        if (sibling == null) continue;
+        tryAppendChapter(h1.text.trim(), sibling);
+      }
     }
 
     return BookParseResult(
