@@ -321,12 +321,49 @@ class TranslationOrchestrator {
       throw Exception('No chapters found for batch ${batch.id}');
     }
 
-    // Load translated chapter titles for translation consistency
+    // Load translated chapter titles using two inclusion paths:
+    // 1) Chapters explicitly present in this batch (index-based).
+    // 2) Source chapter titles found in this batch text (text-match, e.g. TOC pages).
+    // This keeps prompt context focused while still supporting title-list pages.
     final allChaptersDb = await translationRepository.getChaptersByBook(bookId);
-    final translatedChapterTitles = allChaptersDb
-        .where((ch) => ch.translatedTitle.isNotEmpty)
-        .map((ch) => ch.translatedTitle)
+    final translatedTitleByIndex = <int, String>{
+      for (final ch in allChaptersDb)
+        if (ch.translatedTitle.trim().isNotEmpty)
+          ch.chapterIndex: ch.translatedTitle.trim(),
+    };
+
+    final batchChapterIndices = <int>{};
+    for (final chapter in batchChapters) {
+      final (chapterIndex, _) = _parseChapterPart(chapter.id);
+      if (chapterIndex != null) {
+        batchChapterIndices.add(chapterIndex);
+      }
+    }
+
+    final translatedChapterTitles = batchChapterIndices
+        .map((index) => translatedTitleByIndex[index])
+        .whereType<String>()
         .toList();
+
+    // Add translated titles whose source titles appear anywhere in the current
+    // batch text (useful when a TOC chapter lists many chapter titles).
+    final matchedByText = <String>{};
+    final sourceBatchText = dbBatch!.originalText;
+    for (final ch in allChaptersDb) {
+      final translated = ch.translatedTitle.trim();
+      final sourceTitle = ch.title.trim();
+      if (translated.isEmpty || sourceTitle.isEmpty) continue;
+
+      if (sourceBatchText.contains(sourceTitle)) {
+        matchedByText.add(translated);
+      }
+    }
+
+    for (final title in matchedByText) {
+      if (!translatedChapterTitles.contains(title)) {
+        translatedChapterTitles.add(title);
+      }
+    }
 
     // Call the appropriate translation path based on provider.
     TranslationResult batchTranslationResult;
@@ -334,8 +371,8 @@ class TranslationOrchestrator {
     if (aiService.provider == AIProvider.grok) {
       // Grok: paragraph-level structured output via function calling.
       // Split the stored originalText back into per-chapter HTML segments.
-      final chapterHtmlList = batchPageSeparatorRegex
-              .hasMatch(dbBatch!.originalText)
+        final chapterHtmlList = batchPageSeparatorRegex
+            .hasMatch(dbBatch.originalText)
           ? dbBatch.originalText.split(batchPageSeparatorRegex)
           : [dbBatch.originalText];
 
@@ -353,7 +390,7 @@ class TranslationOrchestrator {
       // Classic path: send raw HTML, expect JSON response.
       final response = await TranslationEngine.translateChapters(
         aiService: aiService,
-        originalText: dbBatch!.originalText,
+        originalText: dbBatch.originalText,
         glossary: glossary,
         overallSummary: overallSummary,
         priorChapterSummaries: priorChapterSummaries,

@@ -61,6 +61,7 @@ class EpubBatchBuilder {
     int maxBatchSizeBytes = 12000, // Conservative limit for content batches
     int minBatchSizeBytes = 2000, // Minimum size before combining
     int titleBatchSizeBytes = 3000, // Size limit for title batch
+    bool oneChapterPerContentBatch = false,
   }) async {
     if (allPages.isEmpty && bookTitle == null) {
       return [];
@@ -107,6 +108,25 @@ class EpubBatchBuilder {
       batches.addAll(metadataBatches);
     }
 
+    final contentBatches = oneChapterPerContentBatch
+        ? _createOnePagePerBatch(contentPages, 'content', batches.length)
+        : _buildIntelligentContentBatches(
+            contentPages,
+            maxBatchSizeBytes,
+            minBatchSizeBytes,
+            batches.length,
+          );
+    batches.addAll(contentBatches);
+
+    return batches;
+  }
+
+  List<TranslationBatch> _buildIntelligentContentBatches(
+    List<TranslatableChapter> contentPages,
+    int maxBatchSizeBytes,
+    int minBatchSizeBytes,
+    int startBatchId,
+  ) {
     // Process content pages with intelligent splitting/combining
     final contentSubPages = <TranslatableChapter>[];
     for (final page in contentPages) {
@@ -121,9 +141,26 @@ class EpubBatchBuilder {
     }
 
     // Create content batches with combining logic
-    final contentBatches = _createBatchesFromPages(
-        contentSubPages, maxBatchSizeBytes, 'content', batches.length);
-    batches.addAll(contentBatches);
+    return _createBatchesFromPages(
+      contentSubPages,
+      maxBatchSizeBytes,
+      'content',
+      startBatchId,
+    );
+  }
+
+  List<TranslationBatch> _createOnePagePerBatch(
+    List<TranslatableChapter> pages,
+    String batchType,
+    int startBatchId,
+  ) {
+    final batches = <TranslationBatch>[];
+    int batchId = startBatchId;
+
+    for (final page in pages) {
+      batches.add(_createBatch(batchId, [page], batchType));
+      batchId++;
+    }
 
     return batches;
   }

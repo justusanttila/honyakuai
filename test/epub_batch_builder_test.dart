@@ -53,5 +53,36 @@ void main() {
         }
       }
     });
+
+    test('oneChapterPerContentBatch keeps each chapter in exactly one batch',
+        () async {
+      final builder = EpubBatchBuilder();
+
+      final pages = [
+        _chapter(id: 'ch_000', title: 'Ch 0', size: 900),
+        _chapter(id: 'ch_001', title: 'Ch 1', size: 12000),
+        _chapter(id: 'ch_002', title: 'Ch 2', size: 800),
+      ];
+
+      final batches = await builder.buildTranslationBatches(
+        allPages: pages,
+        maxBatchSizeBytes: 2000,
+        minBatchSizeBytes: 1500,
+        oneChapterPerContentBatch: true,
+      );
+
+      final contentBatches =
+          batches.where((b) => b.batchType == 'content').toList();
+
+      expect(contentBatches.length, 3);
+      expect(contentBatches[0].pageIds, ['ch_000']);
+      expect(contentBatches[1].pageIds, ['ch_001']);
+      expect(contentBatches[2].pageIds, ['ch_002']);
+
+      for (final batch in contentBatches) {
+        expect(batch.pageIds.length, 1,
+            reason: 'Strict mode must create exactly one chapter per batch');
+      }
+    });
   });
 }

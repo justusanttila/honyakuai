@@ -279,6 +279,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           allPages: allChapters,
           bookTitle: bookTitle,
           bookAuthor: author,
+          oneChapterPerContentBatch: parser.id == 'syosetu_html',
         );
 
         // Save batches to database with chapter mappings

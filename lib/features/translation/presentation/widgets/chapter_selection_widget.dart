@@ -288,6 +288,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
           allPages: extractedChapters,
           bookTitle: metadata['title'] ?? 'Unknown',
           bookAuthor: metadata['author'] ?? 'Unknown',
+          oneChapterPerContentBatch: parser.id == 'syosetu_html',
         );
 
         // Save batches to database with chapter mappings
