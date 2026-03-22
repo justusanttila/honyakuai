@@ -1,0 +1,398 @@
+import 'package:html/parser.dart' as html_parser;
+import 'package:html/dom.dart' as dom;
+
+/// Bidirectional converter between HTML (XHTML EPUB content) and Markdown
+/// (for LLM translation input/output).
+///
+/// ## HTML → Markdown conventions
+///  • `<ruby>BASE<rt>reading</rt></ruby>` → `BASE`  (furigana dropped)
+///  • `<span class="em-sesame">text</span>` → `==text==`
+///  • `<em>`, `<i>`  → `*text*`
+///  • `<strong>`, `<b>` → `**text**`
+///  • `<sup>`  → `^text^`
+///  • `<sub>`  → `~text~`
+///  • `<p>`  → paragraph (blank-line separated)
+///  • `<h1>`–`<h6>` → `# text` … `###### text`
+///  • `<br/>` → lone newline inside the paragraph block
+///  • Blank `<p><br/></p>` paragraphs → skipped (visual spacing, not semantic)
+///  • `<a href="...">text</a>` → `[text](...)`
+///  • `{{IMG:N}}` image placeholders → passed through verbatim
+///  • All other spans / divs / unknown elements → children only (class dropped)
+///
+/// ## Markdown → XHTML conventions (inverse of the above)
+///  • `==text==` → `<span class="em-sesame">text</span>`
+///  • `**text**` → `<strong>text</strong>`
+///  • `*text*`   → `<em>text</em>`
+///  • `^text^`   → `<sup>text</sup>`
+///  • `~text~`   → `<sub>text</sub>`
+///  • `# text`   → `<h1>text</h1>`, etc.
+///  • Blank-line-separated blocks → `<p>…</p>`
+///  • Single newline within a block → `<br/>`
+///  • `[text](href)` → `<a href="href">text</a>`
+///  • `{{IMG:N}}` → passed through for later restoration by EpubParser
+class MarkdownConverter {
+  // Matches {{IMG:N}} image placeholder tokens.
+  static final _imgRegex = RegExp(r'\{\{IMG:(\d+)\}\}');
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // HTML → Markdown
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /// Convert an HTML body fragment to Markdown suitable for LLM translation.
+  static String htmlToMarkdown(String html) {
+    // Protect {{IMG:N}} placeholders from the HTML parser by replacing them
+    // with harmless sentinel tokens (control-char wrapped to avoid collisions).
+    int phIdx = 0;
+    final phMap = <String, String>{};
+    final protectedHtml = html.replaceAllMapped(_imgRegex, (m) {
+      final marker = '\x01PH${phIdx++}\x01';
+      phMap[marker] = m.group(0)!;
+      return marker;
+    });
+
+    final fragment = html_parser.parseFragment(protectedHtml);
+    final buf = StringBuffer();
+    for (final node in fragment.nodes) {
+      _walkNode(node, buf);
+    }
+
+    var result = buf.toString();
+
+    // Collapse 3+ consecutive newlines to a single blank line.
+    result = result.replaceAll(RegExp(r'\n{3,}'), '\n\n');
+    result = result.trim();
+
+    // Restore image placeholders.
+    for (final entry in phMap.entries) {
+      result = result.replaceAll(entry.key, entry.value);
+    }
+
+    return result;
+  }
+
+  static void _walkNode(dom.Node node, StringBuffer buf) {
+    if (node is dom.Text) {
+      buf.write(node.text);
+      return;
+    }
+
+    if (node is! dom.Element) {
+      // DocumentFragment, Comment, ProcessingInstruction, etc.
+      for (final child in node.nodes) {
+        _walkNode(child, buf);
+      }
+      return;
+    }
+
+    final tag = (node.localName ?? '').toLowerCase();
+
+    switch (tag) {
+      // ── Transparent block containers ───────────────────────────────────
+      case 'html':
+      case 'body':
+      case 'div':
+      case 'section':
+      case 'article':
+      case 'main':
+      case 'aside':
+      case 'header':
+      case 'footer':
+        _ensureBlankLine(buf);
+        for (final child in node.nodes) {
+          _walkNode(child, buf);
+        }
+        _ensureBlankLine(buf);
+        break;
+
+      // ── Paragraph ──────────────────────────────────────────────────────
+      case 'p':
+        // Detect blank spacer paragraphs (only whitespace / <br/>) and skip.
+        if (_extractText(node).trim().isEmpty) break;
+        _ensureBlankLine(buf);
+        for (final child in node.nodes) {
+          _walkNode(child, buf);
+        }
+        _ensureBlankLine(buf);
+        break;
+
+      // ── Headings ───────────────────────────────────────────────────────
+      case 'h1':
+      case 'h2':
+      case 'h3':
+      case 'h4':
+      case 'h5':
+      case 'h6':
+        final level = int.parse(tag.substring(1));
+        _ensureBlankLine(buf);
+        buf.write('#' * level);
+        buf.write(' ');
+        for (final child in node.nodes) {
+          _walkNode(child, buf);
+        }
+        _ensureBlankLine(buf);
+        break;
+
+      // ── Line break ─────────────────────────────────────────────────────
+      case 'br':
+        buf.write('\n');
+        break;
+
+      // ── Emphasis / italic ──────────────────────────────────────────────
+      case 'em':
+      case 'i':
+        buf.write('*');
+        for (final child in node.nodes) {
+          _walkNode(child, buf);
+        }
+        buf.write('*');
+        break;
+
+      // ── Bold ───────────────────────────────────────────────────────────
+      case 'strong':
+      case 'b':
+        buf.write('**');
+        for (final child in node.nodes) {
+          _walkNode(child, buf);
+        }
+        buf.write('**');
+        break;
+
+      // ── Superscript ────────────────────────────────────────────────────
+      case 'sup':
+        buf.write('^');
+        for (final child in node.nodes) {
+          _walkNode(child, buf);
+        }
+        buf.write('^');
+        break;
+
+      // ── Subscript ──────────────────────────────────────────────────────
+      case 'sub':
+        buf.write('~');
+        for (final child in node.nodes) {
+          _walkNode(child, buf);
+        }
+        buf.write('~');
+        break;
+
+      // ── Links ──────────────────────────────────────────────────────────
+      case 'a':
+        final href = node.attributes['href'] ?? '';
+        if (href.isEmpty) {
+          for (final child in node.nodes) {
+            _walkNode(child, buf);
+          }
+          break;
+        }
+        final textBuf = StringBuffer();
+        for (final child in node.nodes) {
+          _walkNode(child, textBuf);
+        }
+        final linkText = textBuf.toString().trim();
+        if (linkText.isEmpty) {
+          buf.write(href);
+        } else {
+          buf.write('[$linkText]($href)');
+        }
+        break;
+
+      // ── Span ───────────────────────────────────────────────────────────
+      case 'span':
+        final cls = node.attributes['class'] ?? '';
+        if (cls.contains('em-sesame')) {
+          // Sesame-dot emphasis (傍点) → *italic* in the translation output.
+          buf.write('*');
+          for (final child in node.nodes) {
+            _walkNode(child, buf);
+          }
+          buf.write('*');
+        } else {
+          // All other spans: render children only (drop class).
+          for (final child in node.nodes) {
+            _walkNode(child, buf);
+          }
+        }
+        break;
+
+      // ── Ruby (furigana) ────────────────────────────────────────────────
+      case 'ruby':
+        // Keep base kanji/kana text; skip <rt> and <rp> content.
+        for (final child in node.nodes) {
+          if (child is dom.Element) {
+            final ct = (child.localName ?? '').toLowerCase();
+            if (ct == 'rt' || ct == 'rp') continue;
+          }
+          _walkNode(child, buf);
+        }
+        break;
+
+      case 'rt':
+      case 'rp':
+        // Furigana — skip entirely.
+        break;
+
+      // ── Image (already replaced by {{IMG:N}} at an earlier stage) ──────
+      case 'img':
+        break;
+
+      // ── Skip metadata / scripting ──────────────────────────────────────
+      case 'script':
+      case 'style':
+      case 'head':
+        break;
+
+      // ── Simple list support ────────────────────────────────────────────
+      case 'ul':
+      case 'ol':
+        _ensureBlankLine(buf);
+        for (final child in node.nodes) {
+          _walkNode(child, buf);
+        }
+        _ensureBlankLine(buf);
+        break;
+
+      case 'li':
+        _ensureBlankLine(buf);
+        buf.write('- ');
+        for (final child in node.nodes) {
+          _walkNode(child, buf);
+        }
+        _ensureBlankLine(buf);
+        break;
+
+      // ── Unknown / unrecognised tags: keep text content, drop tag ───────
+      default:
+        for (final child in node.nodes) {
+          _walkNode(child, buf);
+        }
+        break;
+    }
+  }
+
+  /// Recursively extract plain text from [node].
+  static String _extractText(dom.Node node) {
+    final sb = StringBuffer();
+    if (node is dom.Text) {
+      sb.write(node.text);
+    } else if (node is dom.Element) {
+      for (final child in node.nodes) {
+        sb.write(_extractText(child));
+      }
+    }
+    return sb.toString();
+  }
+
+  /// Ensure [buf] ends with at least two newlines (blank line separator).
+  static void _ensureBlankLine(StringBuffer buf) {
+    final s = buf.toString();
+    if (s.isEmpty || s.endsWith('\n\n')) return;
+    buf.write(s.endsWith('\n') ? '\n' : '\n\n');
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Markdown → XHTML
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /// Convert AI-translated Markdown back to valid XHTML body content.
+  ///
+  /// Each blank-line-separated block becomes either a `<hN>` or a `<p>`.
+  /// Single newlines within a block become `<br/>`.
+  /// `{{IMG:N}}` placeholders pass through unchanged for later restoration.
+  static String markdownToXhtml(String markdown) {
+    // Protect {{IMG:N}} tokens so inline-conversion regexes don't mangle them.
+    int phIdx = 0;
+    final phMap = <String, String>{};
+    final protected = markdown.replaceAllMapped(_imgRegex, (m) {
+      final marker = '\x01PH${phIdx++}\x01';
+      phMap[marker] = m.group(0)!;
+      return marker;
+    });
+
+    // Split into paragraph blocks on 2+ blank lines.
+    final blocks = protected.split(RegExp(r'\n{2,}'));
+    final output = <String>[];
+
+    for (var block in blocks) {
+      block = block.trim();
+      if (block.isEmpty) continue;
+
+      // Heading? (must be a single line starting with #+ followed by space)
+      final headingMatch = RegExp(r'^(#{1,6}) +(.+)$').firstMatch(block);
+      if (headingMatch != null && !block.contains('\n')) {
+        final level = headingMatch.group(1)!.length;
+        final content = _convertInline(headingMatch.group(2)!.trim());
+        output.add('<h$level>$content</h$level>');
+        continue;
+      }
+
+      // Regular paragraph (may span multiple lines joined by single \n).
+      final lines = block.split('\n');
+      final convertedLines = lines
+          .map((l) => _convertInline(l.trim()))
+          .where((l) => l.isNotEmpty)
+          .toList();
+
+      if (convertedLines.isEmpty) continue;
+
+      final paraContent = convertedLines.length == 1
+          ? convertedLines[0]
+          : convertedLines.join('<br/>');
+
+      output.add('<p>$paraContent</p>');
+    }
+
+    var result = output.join('\n');
+
+    // Restore image placeholders.
+    for (final entry in phMap.entries) {
+      result = result.replaceAll(entry.key, entry.value);
+    }
+
+    return result;
+  }
+
+  /// Convert inline Markdown markers within [text] to XHTML inline elements.
+  ///
+  /// Order: bold (`**`) → italic (`*`) → sup → sub.
+  /// Bold must be processed before italic to avoid partial `**` matches.
+  static String _convertInline(String text) {
+    var s = text;
+
+    // [text](href) -> <a href="href">text</a>
+    s = s.replaceAllMapped(
+      RegExp(r'\[([^\]]+?)\]\(([^\)\s]+(?:\s+"[^"]*")?)\)'),
+      (m) {
+        final label = m.group(1)!;
+        final hrefWithOptionalTitle = m.group(2)!;
+        final href = hrefWithOptionalTitle.split(' "').first.trim();
+        return '<a href="$href">$label</a>';
+      },
+    );
+
+    // **text** → <strong>text</strong>  (before * to avoid partial match)
+    s = s.replaceAllMapped(
+      RegExp(r'\*\*(.+?)\*\*'),
+      (m) => '<strong>${m.group(1)}</strong>',
+    );
+
+    // *text* → <em>text</em>
+    s = s.replaceAllMapped(
+      RegExp(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)'),
+      (m) => '<em>${m.group(1)}</em>',
+    );
+
+    // ^text^ → <sup>text</sup>
+    s = s.replaceAllMapped(
+      RegExp(r'\^(.+?)\^'),
+      (m) => '<sup>${m.group(1)}</sup>',
+    );
+
+    // ~text~ → <sub>text</sub>
+    s = s.replaceAllMapped(
+      RegExp(r'~(.+?)~'),
+      (m) => '<sub>${m.group(1)}</sub>',
+    );
+
+    return s;
+  }
+}

@@ -37,6 +37,11 @@ final translationSessionProvider =
 /// Provider for is translating flag
 final isTranslatingProvider = StateProvider<bool>((ref) => false);
 
+/// Per-book set of failed batch indices for the current app session.
+/// Used by selection UI to highlight failed batches in red.
+final failedBatchIndicesProvider =
+  StateProvider.family<Set<int>, String>((ref, bookId) => <int>{});
+
 /// Provider for translation orchestrator
 /// NOTE: `translationOrchestratorProvider` and `translationProgressTrackerProvider`
 /// are provided centrally in `core/providers/translation_providers.dart` and
@@ -376,7 +381,34 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         }
       }
 
+      // Keep only failed or untranslated batches for this run.
+      final failedBatchIds = ref.read(failedBatchIndicesProvider(bookId));
+      final eligibleBatches = <TranslationBatch>[];
+      for (final batch in selectedBatches) {
+        final dbBatch = await translationRepo.getBatchByBookAndIndex(
+          bookId,
+          batch.batchIndex!,
+        );
+        final isFailed = failedBatchIds.contains(batch.id);
+        final isUntranslated = dbBatch == null || !dbBatch.isTranslated;
+
+        if (isFailed || isUntranslated) {
+          eligibleBatches.add(batch);
+        } else {
+          AppLogger().i(
+            'Skipping already translated/non-failed selected batch: ${batch.label}',
+          );
+        }
+      }
+
+      selectedBatches
+        ..clear()
+        ..addAll(eligibleBatches);
+
       AppLogger().i('Total batches to translate: ${selectedBatches.length}');
+
+      // New translation run: clear previous failure markers for this book.
+      ref.read(failedBatchIndicesProvider(bookId).notifier).state = <int>{};
 
       // Update session with correct total batches
       session.totalBatches = selectedBatches.length;
@@ -435,27 +467,48 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         final cancelToken = CancelToken();
         _cancelTokens[batch.id.toString()] = cancelToken;
 
-        // Translate batch using orchestrator
-        await orchestrator!.translateBatch(
-          bookMetadata,
-          batch,
-          glossary,
-          bookId,
-          epubPath,
-          cancelToken,
-          ref,
-          temperature: ref.read(aiTemperatureProvider),
-        );
+        try {
+          // Translate batch using orchestrator
+          await orchestrator!.translateBatch(
+            bookMetadata,
+            batch,
+            glossary,
+            bookId,
+            epubPath,
+            cancelToken,
+            ref,
+            temperature: ref.read(aiTemperatureProvider),
+          );
 
-        // Clean up cancel token after completion
-        _cancelTokens.remove(batch.id.toString());
+          // Batch succeeded: clear failure marker if present.
+          final failedNotifier =
+              ref.read(failedBatchIndicesProvider(bookId).notifier);
+          failedNotifier.state =
+              failedNotifier.state.where((id) => id != batch.id).toSet();
 
-        // Invalidate providers so chapter_selection_widget immediately reflects the status change
-        ref.invalidate(translatedChaptersProvider(bookId));
-        ref.invalidate(translatedBatchesProvider(bookId));
+          // Invalidate providers so chapter_selection_widget immediately reflects the status change
+          ref.invalidate(translatedChaptersProvider(bookId));
+          ref.invalidate(translatedBatchesProvider(bookId));
 
-        // Increment completed batches
-        session.completedBatches++;
+          // Increment completed batches
+          session.completedBatches++;
+        } catch (e) {
+          // Allow cancellation to bubble up and stop the loop.
+          if (e is DioException && e.type == DioExceptionType.cancel) rethrow;
+
+          AppLogger().e('Batch translation failed: ${batch.label}', error: e);
+
+          // Mark this batch as failed so the UI can highlight it.
+          final failedNotifier =
+              ref.read(failedBatchIndicesProvider(bookId).notifier);
+          failedNotifier.state = {...failedNotifier.state, batch.id};
+
+          // Continue with the next batch.
+          continue;
+        } finally {
+          // Always clean up cancel token.
+          _cancelTokens.remove(batch.id.toString());
+        }
       }
 
       // Get final metrics

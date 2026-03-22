@@ -144,4 +144,110 @@ void main() {
       expect(result, '<p>東京</p>');
     });
   });
+
+  group('Markdown response fallback', () {
+    test('parseMarkdownResponse falls back to original page when pN missing', () {
+      const response = '{"pages":{"p1":"translated second"},"batch_summary":"ok","glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: true,
+        pageCount: 2,
+        originalMarkdownPages: const ['original first', 'original second'],
+      );
+
+      final parts = parsed.translatedHtml.split(RegExp(r'\n*<!--\s*PAGE_SEPARATOR\s*-->\n*'));
+      expect(parts.length, 2);
+      expect(parts[0], contains('original first'));
+      expect(parts[1], contains('translated second'));
+    });
+
+    test('parseMarkdownResponse falls back when single-page content is empty', () {
+      const response = '{"content":"","batch_summary":"ok","glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: false,
+        pageCount: 1,
+        originalMarkdownPages: const ['fallback body'],
+      );
+
+      expect(parsed.translatedHtml, contains('fallback body'));
+    });
+
+    test('parseMarkdownResponse accepts missing glossary_entries', () {
+      const response = '{"content":"hello"}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: false,
+        pageCount: 1,
+      );
+
+      expect(parsed.translatedHtml, contains('hello'));
+      expect(parsed.glossaryEntries, isEmpty);
+    });
+
+    test('parseMarkdownResponse accepts empty-string glossary_entries', () {
+      const response = '{"content":"hello","glossary_entries":""}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: false,
+        pageCount: 1,
+      );
+
+      expect(parsed.translatedHtml, contains('hello'));
+      expect(parsed.glossaryEntries, isEmpty);
+    });
+
+    test('parseMarkdownResponse handles malformed key "content:"', () {
+      const response = '{"content:":"hello","glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: false,
+        pageCount: 1,
+      );
+
+      expect(parsed.translatedHtml, contains('hello'));
+    });
+
+    test('parseMarkdownResponse handles common "content:"" corruption', () {
+      const response = '{"content:""hello","batch_summary":"ok","glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: false,
+        pageCount: 1,
+        originalMarkdownPages: const ['fallback'],
+      );
+
+      expect(parsed.translatedHtml, isNotEmpty);
+    });
+
+    test('parseMarkdownResponse accepts envelope with empty-string key', () {
+      const response = '{"":"hello from empty key","batch_summary":"ok","glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: false,
+        pageCount: 1,
+      );
+
+      expect(parsed.translatedHtml, contains('hello from empty key'));
+    });
+
+    test('parseMarkdownResponse accepts unknown single string payload key', () {
+      const response = '{"weird_payload":"hello from weird key","batch_summary":"ok","glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: false,
+        pageCount: 1,
+      );
+
+      expect(parsed.translatedHtml, contains('hello from weird key'));
+    });
+  });
 }

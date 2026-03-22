@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/translation/domain/services/html_processor.dart';
 import 'package:honyakuai/features/epub/domain/services/epub_parser.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_engine.dart';
+import 'package:honyakuai/features/translation/domain/services/markdown_converter.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 
 void main() {
@@ -100,6 +101,19 @@ void main() {
       const input = '<p>No placeholders here</p>';
       expect(HtmlProcessor.repairImagePlaceholders(input), input);
     });
+
+    test('normalizes malformed {{IMG0}} format', () {
+      const input = 'text {{IMG0}} and {{img12}}';
+      final result = HtmlProcessor.repairImagePlaceholders(input);
+      expect(result, contains('{{IMG:0}}'));
+      expect(result, contains('{{IMG:12}}'));
+    });
+
+    test('normalizes malformed {{IMG:0n format', () {
+      const input = 'text {{IMG:0n\nmore';
+      final result = HtmlProcessor.repairImagePlaceholders(input);
+      expect(result, contains('{{IMG:0}}'));
+    });
   });
 
   group('EpubParser.restoreImages with garbled placeholders', () {
@@ -129,6 +143,30 @@ void main() {
         rebaseRelative: true,
       );
       expect(result, contains('src="../image/cover.jpg"'));
+    });
+
+    test('restores {{IMG0}} as if it were {{IMG:0}}', () {
+      const content = 'Before {{IMG0}} After';
+      final result = EpubParser.restoreImages(content, ['../image/cover.jpg']);
+      expect(result, contains('<img src="../image/cover.jpg"'));
+      expect(result, isNot(contains('{{IMG0}}')));
+    });
+
+    test('restores {{IMG:0n}} as if it were {{IMG:0}}', () {
+      const content = 'Before {{IMG:0n\nAfter';
+      final result = EpubParser.restoreImages(content, ['../image/cover.jpg']);
+      expect(result, contains('<img src="../image/cover.jpg"'));
+    });
+  });
+
+  group('MarkdownConverter link roundtrip', () {
+    test('preserves href links across HTML -> Markdown -> XHTML', () {
+      const input = '<p><a href="p-004.xhtml#toc-003">第２章</a></p>';
+      final md = MarkdownConverter.htmlToMarkdown(input);
+      final xhtml = MarkdownConverter.markdownToXhtml(md);
+
+      expect(md, contains('[第２章](p-004.xhtml#toc-003)'));
+      expect(xhtml, contains('<a href="p-004.xhtml#toc-003">第２章</a>'));
     });
   });
 
@@ -196,6 +234,32 @@ void main() {
       expect(result, isNotEmpty);
       // Stray attribute fragments must not appear
       expect(result.contains('class="main align-center">'), isFalse);
+    });
+
+    test('preserves SVG fixed-layout image markup', () {
+      const svgBody = '''
+<div class="main">
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ width="100%" height="100%" viewBox="0 0 2048 1453">
+<image width="2048" height="1453" xlink:href="../image/kuchie-003.jpg"/>
+</svg>
+</div>
+''';
+
+      final result = HtmlProcessor.mergeTranslatedHtml(
+        htmlPrefix:
+            '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body>',
+        htmlSuffix: '</body></html>',
+        translatedBody: svgBody,
+        bookTitle: 'Test Book',
+        pageType: 'frontmatter',
+      );
+
+      expect(result, contains('<svg'));
+      expect(result, contains('<image'));
+      expect(result, contains('xlink:href="../image/kuchie-003.jpg"'));
+      expect(result, isNot(contains('<svg version="1.1" <image=""')));
     });
   });
 }

@@ -361,9 +361,25 @@ class EpubParser {
     List<String> imageRefs, {
     bool rebaseRelative = false,
   }) {
-    // Repair garbled placeholders that AI may produce: {{:N}} -> {{IMG:N}}
+    // Repair garbled placeholders that AI may produce.
     String result = htmlContent.replaceAllMapped(
       RegExp(r'\{\{:(\d+)\}\}'),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+    result = result.replaceAllMapped(
+      RegExp(r'\{\{IMG\s*(\d+)\}\}', caseSensitive: false),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+    result = result.replaceAllMapped(
+      RegExp(r'\{\{\s*IMG\s*:\s*(\d+)\s*\}\}', caseSensitive: false),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+    result = result.replaceAllMapped(
+      RegExp(r'\{\{\s*IMG\s*:\s*(\d+)\s*n(?=\s|$)', caseSensitive: false),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+    result = result.replaceAllMapped(
+      RegExp(r'\{\{\s*IMG\s*:\s*(\d+)(?=\s|$)', caseSensitive: false),
       (m) => '{{IMG:${m.group(1)}}}',
     );
     for (var i = 0; i < imageRefs.length; i++) {

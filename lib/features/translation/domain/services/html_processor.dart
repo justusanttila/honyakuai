@@ -192,10 +192,27 @@ class HtmlProcessor {
 
   /// Repair garbled image placeholders produced by AI: {{:N}} → {{IMG:N}}
   static String repairImagePlaceholders(String html) {
-    return html.replaceAllMapped(
+    var repaired = html.replaceAllMapped(
       RegExp(r'\{\{:(\d+)\}\}'),
       (m) => '{{IMG:${m.group(1)}}}',
     );
+    repaired = repaired.replaceAllMapped(
+      RegExp(r'\{\{IMG\s*(\d+)\}\}', caseSensitive: false),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+    repaired = repaired.replaceAllMapped(
+      RegExp(r'\{\{\s*IMG\s*:\s*(\d+)\s*\}\}', caseSensitive: false),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+    repaired = repaired.replaceAllMapped(
+      RegExp(r'\{\{\s*IMG\s*:\s*(\d+)\s*n(?=\s|$)', caseSensitive: false),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+    repaired = repaired.replaceAllMapped(
+      RegExp(r'\{\{\s*IMG\s*:\s*(\d+)(?=\s|$)', caseSensitive: false),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+    return repaired;
   }
 
   /// Strip HTML tags from text
@@ -203,13 +220,19 @@ class HtmlProcessor {
     return html.replaceAll(RegExp(r'<[^>]*>'), '');
   }
 
-  /// Check if HTML content contains only images and no meaningful text
+  /// Check if HTML content contains only images and no meaningful text.
+  ///
+  /// Recognises both `<img>` tags and `{{IMG:N}}` placeholder tokens so the
+  /// check is correct before *and* after image substitution.
   static bool isImageOnlyContent(String html) {
-    // Remove img tags completely (including their content)
-    var withoutImages = html.replaceAll(RegExp(r'<img[^>]*>', caseSensitive: false), '');
-    // Strip all remaining HTML tags
+    // Remove <img> tags.
+    var withoutImages =
+        html.replaceAll(RegExp(r'<img[^>]*/?>', caseSensitive: false), '');
+    // Remove {{IMG:N}} placeholder tokens.
+    withoutImages =
+        withoutImages.replaceAll(RegExp(r'\{\{IMG:\d+\}\}'), '');
+    // Strip remaining HTML tags.
     var textOnly = stripHtmlTags(withoutImages);
-    // Check if only whitespace remains
     return textOnly.trim().isEmpty;
   }
 
@@ -246,11 +269,19 @@ class HtmlProcessor {
     // Extract body if translation includes full HTML
     String body = extractBody(sanitized);
 
-    // Repair malformed HTML from AI output
-    body = repairBodyContent(body);
+    // SVG/image-heavy fixed-layout pages are fragile under HTML5 repair.
+    // Keep the original XML-ish markup intact for e-readers.
+    final hasSvgMarkup = RegExp(r'<svg\b|<image\b|xlink:href\s*=|<foreignObject\b',
+            caseSensitive: false)
+        .hasMatch(body);
 
-    // Ensure paragraph line breaks
-    body = ensureParagraphLineBreaks(body);
+    if (!hasSvgMarkup) {
+      // Repair malformed HTML from AI output
+      body = repairBodyContent(body);
+
+      // Ensure paragraph line breaks
+      body = ensureParagraphLineBreaks(body);
+    }
 
     // Inject translated title for chapters (not front matter)
     if (translatedChapterTitle != null &&

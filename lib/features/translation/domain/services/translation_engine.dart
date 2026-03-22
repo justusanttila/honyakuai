@@ -8,6 +8,8 @@ import '../../../../services/app_logger.dart';
 import '../../data/models/paragraph_extractor.dart';
 import '../../data/models/paragraph_item.dart';
 import 'constants.dart';
+import 'markdown_converter.dart';
+import 'html_processor.dart';
 
 class TranslationChunk {
   final String id;
@@ -333,9 +335,18 @@ class TranslationEngine {
     required List<String> chapterTitles,
     double temperature = translationTemperature,
   }) async {
+    final cleanedChapterTitles = chapterTitles
+      .map((t) => t.trim())
+      .where((t) => t.isNotEmpty)
+      .where((t) => !RegExp(r'^\d{1,2}$').hasMatch(t))
+      .toList();
+
     // Build the prompt with book metadata and all chapter titles
-    final chapterTitlesText = chapterTitles.isNotEmpty 
-        ? chapterTitlesTextTemplate.replaceFirst('\$chapterTitles', chapterTitles.map((title) => 'Chapter: $title').join('\n'))
+    final chapterTitlesText = cleanedChapterTitles.isNotEmpty
+      ? chapterTitlesTextTemplate.replaceFirst(
+        '\$chapterTitles',
+        cleanedChapterTitles.map((title) => 'Chapter: $title').join('\n'),
+        )
         : '';
 
     final prompt = metadataTranslationPromptTemplate
@@ -356,7 +367,7 @@ class TranslationEngine {
       return {
         'title': originalTitle, 
         'author': originalAuthor,
-        'chapters': chapterTitles, // Return originals if parsing fails
+        'chapters': cleanedChapterTitles, // Return originals if parsing fails
       };
     }
 
@@ -384,13 +395,26 @@ class TranslationEngine {
           return {
             'title': originalTitle, 
             'author': originalAuthor,
-            'chapters': chapterTitles,
+            'chapters': cleanedChapterTitles,
           };
         }
       }
 
-      // Extract chapters array, fallback to original titles if not provided
-      final chapters = (parsed['chapters'] as List<dynamic>?)?.cast<String>() ?? chapterTitles;
+      // Extract chapters array, fallback to original titles if not provided,
+      // and keep length aligned to the input title list.
+      final parsedChaptersRaw = parsed['chapters'] as List<dynamic>?;
+      final parsedChapters = parsedChaptersRaw
+              ?.map((e) => e.toString().trim())
+              .where((s) => s.isNotEmpty)
+              .toList() ??
+          <String>[];
+
+      final chapters = List<String>.generate(
+        cleanedChapterTitles.length,
+        (i) => i < parsedChapters.length
+            ? parsedChapters[i]
+            : cleanedChapterTitles[i],
+      );
 
       return {
         'title': (parsed['title'] as String?) ?? originalTitle,
@@ -401,7 +425,7 @@ class TranslationEngine {
       return {
         'title': originalTitle, 
         'author': originalAuthor,
-        'chapters': chapterTitles,
+        'chapters': cleanedChapterTitles,
       };
     }
   }
@@ -899,5 +923,414 @@ class TranslationEngine {
     AppLogger().d('COMPLETE AI RESPONSE: $completeResponse');
 
     return completeResponse;
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Markdown translation path
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /// Build the system prompt for the Markdown translation path.
+  static String buildMarkdownSystemPrompt({
+    required List<GlossaryEntry> glossary,
+    required String overallSummary,
+    required List<String> priorChapterSummaries,
+    List<String> chapterTitles = const [],
+  }) {
+    final regularEntries = glossary.where((g) => g.term.isNotEmpty).toList();
+    final englishOnlySuggestions =
+        glossary.where((g) => g.term.isEmpty).toList();
+
+    final glossaryLines = regularEntries
+        .map((g) =>
+            '${g.term} → ${g.preferredEnglish}${g.notes != null ? ' (${g.notes})' : ''}')
+        .join('\n');
+
+    final englishSuggestions = englishOnlySuggestions.isNotEmpty
+        ? englishSuggestionsTemplate.replaceFirst('\$englishOnlySuggestions',
+            englishOnlySuggestions.map((g) => g.preferredEnglish).join(', '))
+        : '';
+
+    final chapterTitlesSection = chapterTitles.isNotEmpty
+        ? chapterTitlesSectionTemplate.replaceFirst(
+            '\$titles', chapterTitles.map((t) => '- $t').join('\n'))
+        : '';
+
+    final priorSummariesText = priorChapterSummaries.isEmpty
+        ? ''
+        : priorSummariesTemplate.replaceFirst(
+            '\$summaries',
+            priorChapterSummaries.asMap().entries
+                .map((e) => '${e.key + 1}. ${e.value}')
+                .join('\n'));
+
+    return markdownTranslationSystemPromptTemplate
+        .replaceFirst('\$glossaryLines', glossaryLines)
+        .replaceFirst('\$englishSuggestions', englishSuggestions)
+        .replaceFirst('\$chapterTitlesSection', chapterTitlesSection)
+        .replaceFirst('\$overallSummary', overallSummary)
+        .replaceFirst('\$priorSummariesText', priorSummariesText);
+  }
+
+  /// Translate a batch of chapters using the Markdown path.
+  ///
+  /// Each HTML string in [chapterHtmlList] is converted to Markdown before
+  /// being sent to the model.  A single-page batch is sent as
+  /// `{"content": "..."}` and a multi-page batch as `{"pages": {"p0": "...",
+  /// "p1": "..."}}`.  The model responds with the same envelope, which is
+  /// parsed by [parseMarkdownResponse] and converted back to XHTML.
+  static Future<TranslationResult> translateChaptersMarkdown({
+    required AIService aiService,
+    required List<String> chapterHtmlList,
+    required List<GlossaryEntry> glossary,
+    required String overallSummary,
+    required List<String> priorChapterSummaries,
+    List<String> chapterTitles = const [],
+    CancelToken? cancelToken,
+    double temperature = translationTemperature,
+  }) async {
+    if (cancelToken?.isCancelled ?? false) {
+      throw DioException(
+        requestOptions: RequestOptions(path: ''),
+        type: DioExceptionType.cancel,
+      );
+    }
+
+    // Convert each HTML page to Markdown (strip \r to avoid JSON corruption).
+    final markdownPages = chapterHtmlList
+        .map((html) => MarkdownConverter.htmlToMarkdown(html.replaceAll('\r', '')))
+        .toList();
+
+    // Preserve image-only / non-text pages exactly as-is by skipping AI
+    // translation for those page slots.
+    final preserveOriginalPage = List<bool>.filled(chapterHtmlList.length, false);
+    for (int i = 0; i < chapterHtmlList.length; i++) {
+      final originalHtml = chapterHtmlList[i];
+      final md = i < markdownPages.length ? markdownPages[i] : '';
+      if (HtmlProcessor.isImageOnlyContent(originalHtml) || md.trim().isEmpty) {
+        preserveOriginalPage[i] = true;
+      }
+    }
+
+    // Do not send empty pages to the model; they are restored from originals.
+    final nonEmptyPages = <String, String>{};
+    for (int i = 0; i < markdownPages.length; i++) {
+      if (preserveOriginalPage[i]) continue;
+      final md = markdownPages[i].trim();
+      if (md.isNotEmpty) {
+        nonEmptyPages['p$i'] = markdownPages[i];
+      }
+    }
+
+    // Entire batch is empty (or image-only placeholders got stripped):
+    // bypass the model to avoid writing empty output.
+    if (nonEmptyPages.isEmpty) {
+      final xhtmlPages = <String>[];
+      for (int i = 0; i < chapterHtmlList.length; i++) {
+        if (preserveOriginalPage[i]) {
+          xhtmlPages.add(chapterHtmlList[i]);
+        } else {
+          final md = i < markdownPages.length ? markdownPages[i] : '';
+          xhtmlPages.add(MarkdownConverter.markdownToXhtml(md));
+        }
+      }
+      final combined = xhtmlPages.length <= 1
+          ? (xhtmlPages.isEmpty ? '' : xhtmlPages.first)
+          : xhtmlPages.join(batchPageSeparator);
+      return TranslationResult(
+        translatedHtml: combined,
+        footnotes: const {},
+        summary: '',
+        glossaryEntries: const [],
+      );
+    }
+
+    final batchJapaneseText = chapterHtmlList.join(' ');
+    final relevantGlossary = filterRelevantGlossary(
+      japaneseText: batchJapaneseText,
+      fullGlossary: glossary,
+    );
+
+    final systemPrompt = buildMarkdownSystemPrompt(
+      glossary: relevantGlossary,
+      overallSummary: overallSummary,
+      priorChapterSummaries: priorChapterSummaries,
+      chapterTitles: chapterTitles,
+    );
+
+    // Single page → {"content": "..."}, multi-page → {"pages": {"p0": "...", ...}}.
+    final bool isMultiPage = markdownPages.length > 1;
+    final String userContent;
+    if (isMultiPage) {
+      userContent = jsonEncode({'pages': nonEmptyPages});
+    } else {
+      userContent = jsonEncode({'content': nonEmptyPages['p0'] ?? ''});
+    }
+
+    final userPrompt =
+        'Translate the following content from Japanese to English. Return ONLY valid JSON.\n\n$userContent';
+
+    final stream = aiService.generateCompletionStream(
+      messages: [
+        {'role': 'system', 'content': systemPrompt},
+        {'role': 'user', 'content': userPrompt},
+      ],
+      maxTokens: translationMaxTokens,
+      temperature: temperature,
+      cancelToken: cancelToken,
+    );
+
+    final buffer = StringBuffer();
+    await for (final chunk in stream) {
+      if (cancelToken?.isCancelled ?? false) {
+        throw DioException(
+          requestOptions: RequestOptions(path: ''),
+          type: DioExceptionType.cancel,
+        );
+      }
+      buffer.write(chunk);
+    }
+
+    final completeResponse = buffer.toString();
+    AppLogger().d('COMPLETE AI MARKDOWN RESPONSE: $completeResponse');
+
+    final parsed = parseMarkdownResponse(
+      completeResponse,
+      glossary: relevantGlossary,
+      isMultiPage: isMultiPage,
+      pageCount: markdownPages.length,
+      originalMarkdownPages: markdownPages,
+    );
+
+    // Re-apply preserved pages (image-only/non-text) exactly from originals.
+    if (chapterHtmlList.isEmpty) return parsed;
+
+    final translatedParts = batchPageSeparatorRegex.hasMatch(parsed.translatedHtml)
+        ? parsed.translatedHtml.split(batchPageSeparatorRegex)
+        : [parsed.translatedHtml];
+
+    final normalizedParts = List<String>.filled(chapterHtmlList.length, '');
+    for (int i = 0; i < normalizedParts.length; i++) {
+      final part = i < translatedParts.length ? translatedParts[i] : '';
+      normalizedParts[i] = preserveOriginalPage[i] ? chapterHtmlList[i] : part;
+    }
+
+    final combinedTranslated = normalizedParts.length == 1
+        ? normalizedParts.first
+        : normalizedParts.join(batchPageSeparator);
+
+    return TranslationResult(
+      translatedHtml: combinedTranslated,
+      footnotes: parsed.footnotes,
+      summary: parsed.summary,
+      glossaryEntries: parsed.glossaryEntries,
+      untranslatedSpans: parsed.untranslatedSpans,
+    );
+  }
+
+  /// Parse the AI response from the Markdown translation path.
+  ///
+  /// Handles both single-page (`"content"` string) and multi-page (`"pages"`
+  /// object) envelopes.  Each Markdown value is converted to XHTML by
+  /// [MarkdownConverter.markdownToXhtml].  The resulting pages are joined with
+  /// [batchPageSeparator] so the rest of the pipeline can split them back
+  /// out exactly as before.
+  static TranslationResult parseMarkdownResponse(
+    String response, {
+    List<GlossaryEntry> glossary = const [],
+    bool isMultiPage = false,
+    int pageCount = 1,
+    List<String> originalMarkdownPages = const [],
+  }) {
+    // Strip <think>…</think> from reasoning models.
+    response =
+        response.replaceAll(RegExp(thinkTagPattern, multiLine: true), '');
+
+    // Normalize a common model corruption: malformed JSON keys like
+    // "content:" or "pages:" (colon accidentally captured inside key quotes).
+    response = response.replaceAllMapped(
+      RegExp(r'"([A-Za-z_][A-Za-z0-9_]*)\s*:"'),
+      (m) => '"${m.group(1)}":',
+    );
+
+    try {
+      final parsed = _extractBestMarkdownResponseObject(response);
+      if (parsed == null) {
+        throw Exception('No valid JSON object found in markdown response');
+      }
+
+      final batchSummary = parsed['batch_summary'] as String? ?? '';
+
+      // Extract glossary entries (same schema as the classic path).
+      final glossaryEntries = <GlossaryEntry>[];
+      final rawGlossaryEntries = parsed['glossary_entries'];
+      if (rawGlossaryEntries is List) {
+        for (final entry in rawGlossaryEntries) {
+          if (entry is Map) {
+            final term = entry['term'] as String?;
+            var preferredEn = entry['preferred_en'] as String?;
+            var notes = entry['notes'] as String?;
+            if (term != null && preferredEn != null) {
+              final parenMatch =
+                  RegExp(notesExtractPattern).firstMatch(preferredEn);
+              if (parenMatch != null) {
+                preferredEn = parenMatch.group(1)!.trim();
+                final extractedNotes = parenMatch.group(2)!.trim();
+                notes = notes?.isNotEmpty == true
+                    ? '$notes; $extractedNotes'
+                    : extractedNotes;
+              }
+              glossaryEntries.add(GlossaryEntry(
+                term: term,
+                reading: entry['reading'] as String?,
+                partOfSpeech: entry['pos'] as String?,
+                preferredEnglish: preferredEn,
+                notes: notes,
+                priority: defaultGlossaryPriority,
+              ));
+            }
+          }
+        }
+      } else if (rawGlossaryEntries == null ||
+          (rawGlossaryEntries is String && rawGlossaryEntries.trim().isEmpty)) {
+        // Accept absent/empty glossary payloads without error.
+      } else {
+        AppLogger().w(
+          'Ignoring invalid glossary_entries payload type: '
+          '${rawGlossaryEntries.runtimeType}',
+        );
+      }
+
+      // Convert Markdown content back to XHTML.
+      String combinedXhtml;
+
+      final pagesField = parsed['pages'] ?? parsed['pages:'];
+      final contentField = _extractContentLikeField(parsed);
+
+      if (pagesField is Map) {
+        // Multi-page response envelope.
+        final pagesMap = pagesField;
+        final xhtmlPages = <String>[];
+        for (int i = 0; i < pageCount; i++) {
+          final fromAi = (pagesMap['p$i'] as String?)?.trim();
+          final fallback = i < originalMarkdownPages.length
+              ? originalMarkdownPages[i]
+              : '';
+          var md = (fromAi != null && fromAi.isNotEmpty) ? fromAi : fallback;
+          md = HtmlProcessor.repairImagePlaceholders(md);
+          xhtmlPages.add(MarkdownConverter.markdownToXhtml(md));
+        }
+        combinedXhtml = pageCount == 1
+            ? xhtmlPages[0]
+            : xhtmlPages.join(batchPageSeparator);
+      } else if (contentField is String) {
+        // Single-page envelope (or AI fell back to the classic format).
+        var md = contentField;
+        if (md.trim().isEmpty && originalMarkdownPages.isNotEmpty) {
+          md = originalMarkdownPages.first;
+        }
+        md = HtmlProcessor.repairImagePlaceholders(md);
+        if (isMultiPage && batchPageSeparatorRegex.hasMatch(md)) {
+          // AI used PAGE_SEPARATOR instead of the pages JSON object.
+          final parts = md.split(batchPageSeparatorRegex);
+          combinedXhtml = parts
+              .map(MarkdownConverter.markdownToXhtml)
+              .join(batchPageSeparator);
+        } else {
+          combinedXhtml = MarkdownConverter.markdownToXhtml(md);
+        }
+      } else {
+        throw Exception('No "content" or "pages" field in markdown response');
+      }
+
+      if (glossary.isNotEmpty) {
+        combinedXhtml = GlossaryMatcher.fixCapitalizationInTranslation(
+            combinedXhtml, glossary);
+      }
+
+      final untranslatedSpans = findJapaneseSpans(combinedXhtml);
+
+      return TranslationResult(
+        translatedHtml: combinedXhtml,
+        footnotes: const {},
+        summary: batchSummary,
+        glossaryEntries: glossaryEntries,
+        untranslatedSpans: untranslatedSpans,
+      );
+    } catch (e) {
+      AppLogger().e('Failed to parse markdown response', error: e);
+      return TranslationResult(
+        translatedHtml: '',
+        footnotes: const {},
+        summary: '',
+        glossaryEntries: const [],
+        untranslatedSpans: const [],
+      );
+    }
+  }
+
+  /// Find the best JSON object in [response] that contains a `"content"`
+  /// string or a `"pages"` object (the two envelopes used by the Markdown
+  /// translation path).
+  static Map<String, dynamic>? _extractBestMarkdownResponseObject(
+      String response) {
+    // Same malformed-key normalization used in parseMarkdownResponse.
+    response = response.replaceAllMapped(
+      RegExp(r'"([A-Za-z_][A-Za-z0-9_]*)\s*:"'),
+      (m) => '"${m.group(1)}":',
+    );
+
+    final candidates = _extractTopLevelJsonObjects(response);
+
+    // Prefer the most-recent valid object with 'content' or 'pages'.
+    for (final candidate in candidates.reversed) {
+      final parsed = _decodeJsonObject(candidate);
+      if (parsed != null &&
+          ((parsed['content'] is String || parsed['content:'] is String) ||
+              (parsed['pages'] is Map || parsed['pages:'] is Map))) {
+        return parsed;
+      }
+    }
+
+    // Fallback: most-recent parseable JSON object.
+    for (final candidate in candidates.reversed) {
+      final parsed = _decodeJsonObject(candidate);
+      if (parsed != null) return parsed;
+    }
+
+    // Last-resort: try decoding the whole response string directly.
+    final whole = _decodeJsonObject(response);
+    if (whole != null) return whole;
+
+    return null;
+  }
+
+  /// Extract a content-like field from parsed model output.
+  ///
+  /// Handles common malformed envelopes such as:
+  /// - {"content:": "..."}
+  /// - {"": "..."}
+  /// - {"unexpectedKey": "...", "batch_summary": "..."}
+  static String? _extractContentLikeField(Map<String, dynamic> parsed) {
+    final direct = parsed['content'] ?? parsed['content:'];
+    if (direct is String) return direct;
+
+    final emptyKey = parsed[''];
+    if (emptyKey is String) return emptyKey;
+
+    for (final entry in parsed.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      if (value is String &&
+          key != 'batch_summary' &&
+          key != 'glossary_entries' &&
+          key != 'pages' &&
+          key != 'pages:' &&
+          key != 'content' &&
+          key != 'content:') {
+        return value;
+      }
+    }
+
+    return null;
   }
 }

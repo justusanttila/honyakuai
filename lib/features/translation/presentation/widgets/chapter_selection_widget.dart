@@ -43,6 +43,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
     // Watch translated batches from database
     final translatedBatchesAsync = ref.watch(translatedBatchesProvider(bookId));
 
+    // Watch batches that failed in the current run and should be shown in red.
+    final failedBatches = ref.watch(failedBatchIndicesProvider(bookId));
+
     // Automatically deselect chapters that become translated
     useEffect(() {
       translatedChaptersAsync.whenData((translatedSet) {
@@ -480,7 +483,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
               translatedChaptersAsync.when(
                 data: (translatedChapters) => translatedBatchesAsync.when(
                   data: (translatedBatches) => _buildChapterList(context, ref,
-                      batches.value, translatedChapters, translatedBatches),
+                      batches.value, translatedChapters, translatedBatches, failedBatches),
                   loading: () =>
                       const Center(child: CircularProgressIndicator()),
                   error: (err, stack) {
@@ -571,7 +574,8 @@ class BatchSelectionWidget extends HookConsumerWidget {
       WidgetRef ref,
       List<TranslationBatch> batches,
       Set<int> translatedChapters,
-      Set<int> translatedBatches) {
+      Set<int> translatedBatches,
+      Set<int> failedBatches) {
     // Analyze structure: determine if we should show batches or chapters
     final items = _groupItemsForDisplay(batches, translatedChapters);
 
@@ -583,14 +587,14 @@ class BatchSelectionWidget extends HookConsumerWidget {
           if (item.isBatchLevel) {
             // Display batch-level item (when batch has multiple chapters)
             return _buildBatchItem(
-                context, ref, item, translatedChapters, translatedBatches);
+                context, ref, item, translatedChapters, translatedBatches, failedBatches);
           } else if (item.isMetadata) {
             // Display metadata item
-            return _buildMetadataItem(context, ref, item, translatedBatches);
+            return _buildMetadataItem(context, ref, item, translatedBatches, failedBatches);
           } else {
             // Display chapter-level item (when chapter spans multiple batches)
             return _buildChapterItem(
-                context, ref, item, translatedChapters, translatedBatches);
+                context, ref, item, translatedChapters, translatedBatches, failedBatches);
           }
         }),
       ],
@@ -696,18 +700,22 @@ class BatchSelectionWidget extends HookConsumerWidget {
   }
 
   Widget _buildBatchItem(BuildContext context, WidgetRef ref, _DisplayItem item,
-      Set<int> translatedChapters, Set<int> translatedBatches) {
+      Set<int> translatedChapters, Set<int> translatedBatches, Set<int> failedBatches) {
     // Check if all chapters in batch are translated
     final allTranslated =
         item.chapterIndices.every(translatedChapters.contains);
     final anyTranslated = item.chapterIndices.any(translatedChapters.contains);
     final allSelected =
         item.chapterIndices.every(selectedChapters.value.contains);
+    final isFailed = item.batch != null && failedBatches.contains(item.batch!.id);
 
     // Determine color based on translation status
     Color? chipColor;
     Color? backgroundColor;
-    if (allTranslated) {
+    if (isFailed) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.red;
+    } else if (allTranslated) {
       chipColor = Colors.white;
       backgroundColor = Colors.green;
     } else if (anyTranslated) {
@@ -723,7 +731,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
           Flexible(
             child: FilterChip(
               avatar: Icon(
-                allTranslated ? Icons.check_circle : Icons.folder,
+                isFailed
+                    ? Icons.error
+                    : (allTranslated ? Icons.check_circle : Icons.folder),
                 size: 16,
                 color: chipColor,
               ),
@@ -735,9 +745,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
               selectedColor: allTranslated ? Colors.green : backgroundColor,
               backgroundColor: anyTranslated
                   ? backgroundColor?.withAlpha((0.2 * 255).round())
-                  : null,
+                  : (isFailed ? Colors.red.withAlpha((0.2 * 255).round()) : null),
               disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
-              onSelected: allTranslated
+                onSelected: (allTranslated || isFailed)
                   ? null
                   : (selected) {
                       final newSelection = Set<int>.from(selectedChapters.value);
@@ -756,11 +766,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
                     },
             ),
           ),
-          if (anyTranslated) ...[
+          if (anyTranslated || isFailed) ...[
             const SizedBox(width: 4),
             IconButton(
               icon: const Icon(Icons.refresh, size: 16),
-              tooltip: 'Reset batch translations',
+              tooltip: isFailed ? 'Batch failed; reset and retry' : 'Reset batch translations',
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
               onPressed: () => _showResetBatchDialog(context, ref, item.label,
@@ -777,7 +787,8 @@ class BatchSelectionWidget extends HookConsumerWidget {
       WidgetRef ref,
       _DisplayItem item,
       Set<int> translatedChapters,
-      Set<int> translatedBatches) {
+      Set<int> translatedBatches,
+      Set<int> failedBatches) {
     final chapterIndex = item.chapterIndices.first;
     final isTranslated = translatedChapters.contains(chapterIndex);
     final isSelected = selectedChapters.value.contains(chapterIndex);
@@ -787,11 +798,15 @@ class BatchSelectionWidget extends HookConsumerWidget {
     final translatedChapterBatches =
         chapterBatchIndices.intersection(translatedBatches);
     final anyBatchTranslated = translatedChapterBatches.isNotEmpty;
+    final anyBatchFailed = item.batches.any((b) => failedBatches.contains(b.id));
 
     // Determine color based on translation status
     Color? chipColor;
     Color? backgroundColor;
-    if (isTranslated) {
+    if (anyBatchFailed) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.red;
+    } else if (isTranslated) {
       chipColor = Colors.white;
       backgroundColor = Colors.green;
     } else if (anyBatchTranslated) {
@@ -807,7 +822,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
           Flexible(
             child: FilterChip(
               avatar: Icon(
-                isTranslated ? Icons.check_circle : Icons.article,
+                anyBatchFailed
+                    ? Icons.error
+                    : (isTranslated ? Icons.check_circle : Icons.article),
                 size: 16,
                 color: chipColor,
               ),
@@ -821,9 +838,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
               selectedColor: isTranslated ? Colors.green : backgroundColor,
               backgroundColor: anyBatchTranslated
                   ? backgroundColor?.withAlpha((0.2 * 255).round())
-                  : null,
+                  : (anyBatchFailed ? Colors.red.withAlpha((0.2 * 255).round()) : null),
               disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
-              onSelected: isTranslated
+                onSelected: (isTranslated || anyBatchFailed)
                   ? null
                   : (selected) {
                       final newSelection = Set<int>.from(selectedChapters.value);
@@ -836,11 +853,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
                     },
             ),
           ),
-          if (anyBatchTranslated) ...[
+          if (anyBatchTranslated || anyBatchFailed) ...[
             const SizedBox(width: 4),
             IconButton(
               icon: const Icon(Icons.refresh, size: 16),
-              tooltip: 'Reset translation',
+              tooltip: anyBatchFailed ? 'Chapter failed; reset and retry' : 'Reset translation',
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
               onPressed: () => _showResetChapterDialog(
@@ -853,9 +870,10 @@ class BatchSelectionWidget extends HookConsumerWidget {
   }
 
   Widget _buildMetadataItem(BuildContext context, WidgetRef ref, _DisplayItem item,
-      Set<int> translatedBatches) {
+      Set<int> translatedBatches, Set<int> failedBatches) {
     final batch = item.batch!;
     final isTranslated = translatedBatches.contains(batch.id);
+    final isFailed = failedBatches.contains(batch.id);
     final isSelected = selectedMetadata.value;
 
     return Padding(
@@ -866,32 +884,43 @@ class BatchSelectionWidget extends HookConsumerWidget {
           Flexible(
             child: FilterChip(
               avatar: Icon(
-                isTranslated ? Icons.check_circle : Icons.info,
+                isFailed
+                    ? Icons.error
+                    : (isTranslated ? Icons.check_circle : Icons.info),
                 size: 16,
-                color: isTranslated ? Colors.white : null,
+                color: (isTranslated || isFailed) ? Colors.white : null,
               ),
               label: _buildChipLabel(
                 context,
                 'Book Metadata (title, author, chapter titles)',
               ),
               selected: isSelected,
-              selectedColor: isTranslated ? Colors.green : null,
-              backgroundColor: isTranslated
-                  ? Colors.green.withAlpha((0.2 * 255).round())
-                  : null,
-              disabledColor: Colors.green.withAlpha((0.3 * 255).round()),
-              onSelected: isTranslated
+                selectedColor: isFailed
+                  ? Colors.red
+                  : (isTranslated ? Colors.green : null),
+                backgroundColor: isFailed
+                  ? Colors.red.withAlpha((0.2 * 255).round())
+                  : (isTranslated
+                    ? Colors.green.withAlpha((0.2 * 255).round())
+                    : null),
+                disabledColor: (isFailed
+                    ? Colors.red
+                    : Colors.green)
+                  .withAlpha((0.3 * 255).round()),
+                onSelected: (isTranslated || isFailed)
                   ? null
                   : (selected) {
                       selectedMetadata.value = selected;
                     },
             ),
           ),
-          if (isTranslated) ...[
+              if (isTranslated || isFailed) ...[
             const SizedBox(width: 4),
             IconButton(
               icon: const Icon(Icons.refresh, size: 16),
-              tooltip: 'Reset metadata translation',
+                tooltip: isFailed
+                  ? 'Metadata failed; reset and retry'
+                  : 'Reset metadata translation',
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
               onPressed: () => _showResetMetadataDialog(context, ref),

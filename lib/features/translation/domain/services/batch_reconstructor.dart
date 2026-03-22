@@ -129,26 +129,25 @@ class BatchReconstructor {
     final chapters = await repository.getChaptersByBook(bookId);
     final chapter = chapters.firstWhere((c) => c.id == chapterId);
 
-    // Fast path: Grok path stores translated HTML directly on the chapter row.
-    if (chapter.translatedHtml != null &&
-        chapter.translatedHtml!.isNotEmpty) {
-      return ChapterExportData(
-        chapterIndex: chapter.chapterIndex,
-        title: chapter.title,
-        translatedTitle: chapter.translatedTitle,
-        translatedBody: chapter.translatedHtml!,
-        htmlPrefix: chapter.htmlPrefix,
-        htmlSuffix: chapter.htmlSuffix,
-        sourceHref: chapter.sourceHref,
-        originalFilename: chapter.originalFilename,
-        imageRefs: chapter.imageRefs,
-      );
-    }
-
     // Get all batches for this chapter
     final junctions = await repository.getJunctionsForChapter(chapterId);
 
     if (junctions.isEmpty) {
+      // Legacy fallback: if no batch links exist but translatedHtml is present,
+      // export from the chapter row.
+      if (chapter.translatedHtml != null && chapter.translatedHtml!.isNotEmpty) {
+        return ChapterExportData(
+          chapterIndex: chapter.chapterIndex,
+          title: chapter.title,
+          translatedTitle: chapter.translatedTitle,
+          translatedBody: chapter.translatedHtml!,
+          htmlPrefix: chapter.htmlPrefix,
+          htmlSuffix: chapter.htmlSuffix,
+          sourceHref: chapter.sourceHref,
+          originalFilename: chapter.originalFilename,
+          imageRefs: chapter.imageRefs,
+        );
+      }
       throw Exception('No batches found for chapter ${chapter.chapterIndex}');
     }
 

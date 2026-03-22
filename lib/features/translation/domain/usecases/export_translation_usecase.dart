@@ -85,42 +85,46 @@ class ExportTranslationUsecase {
       ..Href = cssHref
       ..MediaType = 'text/css');
 
-    // Add cover if exists (EPUB sources only)
+    // For EPUB source: copy original front matter and cover pages verbatim
+    // (copyright page, title page, original TOC, etc.) in spine order.
     if (sourceBook != null) {
-      final coverHref = XhtmlBuilder.findSourceCoverHref(sourceBook);
-      if (coverHref != null) {
-        final coverImageHref =
-            XhtmlBuilder.extractCoverImageHref(sourceBook, coverHref);
-        final coverXhtml = XhtmlBuilder.buildCoverXhtml(
-          bookTitle,
-          cssHref,
-          coverImageHref,
-        );
-        content.AllFiles!['cover.xhtml'] = EpubTextContentFile()
-          ..FileName = 'cover.xhtml'
-          ..Content = coverXhtml
+      final parser = EpubParser(book: sourceBook);
+      final frontMatterHrefs = parser.findFrontMatterHrefs();
+      final coverHref = parser.findCoverHref();
+      if (coverHref != null) frontMatterHrefs.add(coverHref);
+
+      final srcManifest =
+          sourceBook.Schema?.Package?.Manifest?.Items ?? [];
+      final srcSpine = sourceBook.Schema?.Package?.Spine?.Items ?? [];
+      final idToHref = <String, String>{
+        for (final item in srcManifest)
+          if (item.Id != null && item.Href != null) item.Id!: item.Href!
+      };
+      final srcHtmlFiles = sourceBook.Content?.Html ?? {};
+
+      for (final spineItem in srcSpine) {
+        final href =
+            spineItem.IdRef != null ? idToHref[spineItem.IdRef!] : null;
+        if (href == null || !frontMatterHrefs.contains(href)) continue;
+
+        final file = srcHtmlFiles[href];
+        if (file == null || (file.Content?.isEmpty ?? true)) continue;
+
+        final cssRel = XhtmlBuilder.relativeCssHref(href, cssHref);
+        final normalizedContent =
+            XhtmlBuilder.normalizeCss(file.Content!, cssRel);
+        final safeId =
+            'fm_${href.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}';
+
+        content.AllFiles![href] = EpubTextContentFile()
+          ..FileName = href
+          ..Content = normalizedContent
           ..ContentMimeType = 'application/xhtml+xml';
         pkg.Manifest!.Items!.add(EpubManifestItem()
-          ..Id = 'cover'
-          ..Href = 'cover.xhtml'
-          ..MediaType = 'application/xhtml+xml'
-          ..Properties = 'cover');
-        pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'cover');
-
-        // Add cover image to manifest if it exists
-        if (coverImageHref != null) {
-          final sourceImages = sourceBook.Content?.Images ?? {};
-          final coverImage = sourceImages[coverImageHref];
-          if (coverImage != null) {
-            content.Images![coverImageHref] = coverImage;
-            content.AllFiles![coverImageHref] = coverImage;
-            final mediaType = XhtmlBuilder.guessMediaType(coverImageHref);
-            pkg.Manifest!.Items!.add(EpubManifestItem()
-              ..Id = 'cover_img'
-              ..Href = coverImageHref
-              ..MediaType = mediaType);
-          }
-        }
+          ..Id = safeId
+          ..Href = href
+          ..MediaType = 'application/xhtml+xml');
+        pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = safeId);
       }
     }
 
@@ -160,43 +164,44 @@ class ExportTranslationUsecase {
       return NavItem(title: chapterTitle, href: href);
     }).toList();
 
-    // Add generated title page (Title + subtitle: "chapters X to Y")
-    final subtitle = _buildChapterRangeSubtitle(navItems);
-    final titlePageXhtml = XhtmlBuilder.buildTitlePageXhtml(
-      bookTitle,
-      subtitle,
-      cssHref,
-      'toc.xhtml',
-    );
-    content.AllFiles!['title.xhtml'] = EpubTextContentFile()
-      ..FileName = 'title.xhtml'
-      ..Content = titlePageXhtml
-      ..ContentMimeType = 'application/xhtml+xml';
-    pkg.Manifest!.Items!.add(EpubManifestItem()
-      ..Id = 'title_page'
-      ..Href = 'title.xhtml'
-      ..MediaType = 'application/xhtml+xml');
-    pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'title_page');
+    // Add generated title page and visible TOC — Syosetu only (no source EPUB)
+    if (sourceBook == null) {
+      final subtitle = _buildChapterRangeSubtitle(navItems);
+      final titlePageXhtml = XhtmlBuilder.buildTitlePageXhtml(
+        bookTitle,
+        subtitle,
+        cssHref,
+        'toc.xhtml',
+      );
+      content.AllFiles!['title.xhtml'] = EpubTextContentFile()
+        ..FileName = 'title.xhtml'
+        ..Content = titlePageXhtml
+        ..ContentMimeType = 'application/xhtml+xml';
+      pkg.Manifest!.Items!.add(EpubManifestItem()
+        ..Id = 'title_page'
+        ..Href = 'title.xhtml'
+        ..MediaType = 'application/xhtml+xml');
+      pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'title_page');
 
-    // Add visible TOC page with links to each chapter
-    final tocPageXhtml = XhtmlBuilder.buildTocPageXhtml(
-      '$bookTitle - Table of Contents',
-      navItems,
-      cssHref,
-    );
-    content.AllFiles!['toc.xhtml'] = EpubTextContentFile()
-      ..FileName = 'toc.xhtml'
-      ..Content = tocPageXhtml
-      ..ContentMimeType = 'application/xhtml+xml';
-    pkg.Manifest!.Items!.add(EpubManifestItem()
-      ..Id = 'toc_page'
-      ..Href = 'toc.xhtml'
-      ..MediaType = 'application/xhtml+xml');
-    pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'toc_page');
-    pkg.Guide!.Items!.add(EpubGuideReference()
-      ..Href = 'toc.xhtml'
-      ..Title = 'Table of Contents'
-      ..Type = 'toc');
+      final tocPageXhtml = XhtmlBuilder.buildTocPageXhtml(
+        '$bookTitle - Table of Contents',
+        navItems,
+        cssHref,
+      );
+      content.AllFiles!['toc.xhtml'] = EpubTextContentFile()
+        ..FileName = 'toc.xhtml'
+        ..Content = tocPageXhtml
+        ..ContentMimeType = 'application/xhtml+xml';
+      pkg.Manifest!.Items!.add(EpubManifestItem()
+        ..Id = 'toc_page'
+        ..Href = 'toc.xhtml'
+        ..MediaType = 'application/xhtml+xml');
+      pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'toc_page');
+      pkg.Guide!.Items!.add(EpubGuideReference()
+        ..Href = 'toc.xhtml'
+        ..Title = 'Table of Contents'
+        ..Type = 'toc');
+    }
 
     // Add navigation document
     final navXhtml = XhtmlBuilder.buildNavXhtml(bookTitle, navItems);
@@ -253,12 +258,14 @@ class ExportTranslationUsecase {
             );
 
       // Normalize the XHTML structure (for old format) or wrap with XHTML (for new format)
+      // For EPUB sources we have no generated toc.xhtml, so don't inject a TOC link.
+      final hasTocPage = sourceBook == null;
       final chapterXhtml = XhtmlBuilder.wrapChapterXhtml(
         bookTitle,
         displayTitle,
         '../$cssHref',
         mergedHtml,
-        tocHref: isFrontMatter ? null : '../toc.xhtml',
+        tocHref: (hasTocPage && !isFrontMatter) ? '../toc.xhtml' : null,
       );
 
       content.AllFiles![href] = EpubTextContentFile()

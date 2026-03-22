@@ -210,10 +210,11 @@ class TranslationOrchestrator {
 
     // Load chapter titles from database (source of truth after initial parse)
     final dbChapters = await translationRepository.getChaptersByBook(bookId);
-    final chapterTitles = dbChapters
-        .where((ch) => ch.chapterIndex >= 0)
-        .map((ch) => ch.title)
+    final metadataChapters = dbChapters
+      .where((ch) => ch.chapterIndex >= 0)
+      .where((ch) => _isMeaningfulMetadataTitle(ch.title))
         .toList();
+    final chapterTitles = metadataChapters.map((ch) => ch.title.trim()).toList();
 
     // Translate metadata and chapter titles
     final translatedMetadata = await TranslationEngine.translateMetadata(
@@ -233,15 +234,12 @@ class TranslationOrchestrator {
 
     // Save translated chapter titles to database
     final translatedChapters = translatedMetadata['chapters'] as List<String>;
-    for (int i = 0; i < chapterTitles.length && i < translatedChapters.length; i++) {
-      // Find the chapter by title to get its ID
-      final chapters = await translationRepository.getChaptersByBook(bookId);
-      final chapter = chapters.firstWhere(
-        (ch) => ch.title == chapterTitles[i],
-        orElse: () => throw Exception('Chapter not found: ${chapterTitles[i]}'),
-      );
-      
-      // Update the translated title
+    for (int i = 0;
+        i < metadataChapters.length && i < translatedChapters.length;
+        i++) {
+      final chapter = metadataChapters[i];
+
+      // Update the translated title using stable chapter order/ID mapping.
       await translationRepository.updateChapterTranslatedTitle(
         chapter.id,
         translatedChapters[i],
@@ -368,45 +366,21 @@ class TranslationOrchestrator {
     // Call the appropriate translation path based on provider.
     TranslationResult batchTranslationResult;
 
-    if (aiService.provider == AIProvider.grok) {
-      // Grok: paragraph-level structured output via function calling.
-      // Split the stored originalText back into per-chapter HTML segments.
-        final chapterHtmlList = batchPageSeparatorRegex
-            .hasMatch(dbBatch.originalText)
-          ? dbBatch.originalText.split(batchPageSeparatorRegex)
-          : [dbBatch.originalText];
+    // All providers use the Markdown path: HTML → Markdown → AI → Markdown → XHTML.
+    final chapterHtmlList = batchPageSeparatorRegex.hasMatch(dbBatch.originalText)
+        ? dbBatch.originalText.split(batchPageSeparatorRegex)
+        : [dbBatch.originalText];
 
-      batchTranslationResult = await TranslationEngine.translateChaptersGrok(
-        aiService: aiService,
-        chapterHtmlList: chapterHtmlList,
-        glossary: glossary,
-        overallSummary: overallSummary,
-        priorChapterSummaries: priorChapterSummaries,
-        chapterTitles: translatedChapterTitles,
-        cancelToken: cancelToken,
-        temperature: temperature,
-      );
-    } else {
-      // Classic path: send raw HTML, expect JSON response.
-      final response = await TranslationEngine.translateChapters(
-        aiService: aiService,
-        originalText: dbBatch.originalText,
-        glossary: glossary,
-        overallSummary: overallSummary,
-        priorChapterSummaries: priorChapterSummaries,
-        chapterTitles: translatedChapterTitles,
-        cancelToken: cancelToken,
-        temperature: temperature,
-      );
-
-      final translationResults =
-          TranslationEngine.parseResponse(response, glossary: glossary);
-
-      if (translationResults.isEmpty) {
-        throw Exception('No translation result received');
-      }
-      batchTranslationResult = translationResults[0];
-    }
+    batchTranslationResult = await TranslationEngine.translateChaptersMarkdown(
+      aiService: aiService,
+      chapterHtmlList: chapterHtmlList,
+      glossary: glossary,
+      overallSummary: overallSummary,
+      priorChapterSummaries: priorChapterSummaries,
+      chapterTitles: translatedChapterTitles,
+      cancelToken: cancelToken,
+      temperature: temperature,
+    );
 
     if (batchTranslationResult.translatedHtml.isEmpty) {
       throw Exception('No translation result received');
@@ -471,21 +445,10 @@ class TranslationOrchestrator {
           'Could not find batch in database: bookId=$bookId, batchIndex=${batch.batchIndex}');
     }
 
-    // For Grok: also persist each chapter's translated HTML directly on the
-    // chapter row.  This allows BatchReconstructor to retrieve it without
-    // re-splitting combined batch text.
-    if (aiService.provider == AIProvider.grok) {
-      for (int i = 0; i < batchChapters.length; i++) {
-        final (chIdx, _) = _parseChapterPart(batchChapters[i].id);
-        if (chIdx == null) continue;
-        final ch =
-            await translationRepository.getChapterByBookAndIndex(bookId, chIdx);
-        if (ch != null && i < translatedTextParts.length) {
-          await translationRepository.updateChapterTranslatedHtml(
-              ch.id, translatedTextParts[i]);
-        }
-      }
-    }
+    // NOTE: Do not persist chapter.translatedHtml per batch/page here.
+    // A chapter can be split into multiple parts; writing each part to the
+    // same chapter row would overwrite earlier parts and cause missing content
+    // at export. BatchReconstructor reads from batch text + junction order.
 
     // Save AI-generated glossary entries to database
     if (batchTranslationResult.glossaryEntries.isNotEmpty) {
@@ -596,14 +559,23 @@ class TranslationOrchestrator {
     if (chapterId.startsWith('front_')) {
       final frontMatch = RegExp(r'front_(\d+)').firstMatch(chapterId);
       if (frontMatch != null) {
-        // Use negative indices for front matter
-        return (-int.parse(frontMatch.group(1)!), null);
+        // Use negative indices for front matter (add 1 so front_000 → -1,
+        // avoiding a collision with ch_000 which also maps to chapterIndex 0).
+        return (-(int.parse(frontMatch.group(1)!) + 1), null);
       }
       return (null, null);
     }
 
     // Fallback for no match
     return (null, null);
+  }
+
+  bool _isMeaningfulMetadataTitle(String title) {
+    final t = title.trim();
+    if (t.isEmpty) return false;
+    // Filter OCR/noise-only titles like standalone page numbers (e.g. "6").
+    if (RegExp(r'^\d{1,2}$').hasMatch(t)) return false;
+    return true;
   }
 }
 
