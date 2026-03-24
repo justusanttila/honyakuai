@@ -258,11 +258,8 @@ class FileInputSection extends HookConsumerWidget {
     ref.read(databaseProvider);
     await ref.read(glossaryDaoProvider).deleteAllUserEntries();
     await ref.read(settingsServiceProvider).clearYamlPath();
-    await ref.read(settingsServiceProvider).clearEpubPath();
     ref.read(yamlPathProvider.notifier).state = null;
-    ref.read(epubPathProvider.notifier).state = null;
     ref.read(yamlPathValidProvider.notifier).state = true;
-    ref.read(epubPathValidProvider.notifier).state = true;
 
     if (ref.context.mounted) {
       ScaffoldMessenger.of(ref.context).showSnackBar(

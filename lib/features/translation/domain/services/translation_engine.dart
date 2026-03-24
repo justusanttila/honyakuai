@@ -1227,6 +1227,7 @@ class TranslationEngine {
               ? originalMarkdownPages[i]
               : '';
           var md = (fromAi != null && fromAi.isNotEmpty) ? fromAi : fallback;
+          md = _normalizeQuotes(md);
           md = HtmlProcessor.repairImagePlaceholders(md);
           xhtmlPages.add(MarkdownConverter.markdownToXhtml(md));
         }
@@ -1239,12 +1240,14 @@ class TranslationEngine {
         if (md.trim().isEmpty && originalMarkdownPages.isNotEmpty) {
           md = originalMarkdownPages.first;
         }
+        md = _normalizeQuotes(md);
         md = HtmlProcessor.repairImagePlaceholders(md);
         if (isMultiPage && batchPageSeparatorRegex.hasMatch(md)) {
           // AI used PAGE_SEPARATOR instead of the pages JSON object.
           final parts = md.split(batchPageSeparatorRegex);
           combinedXhtml = parts
-              .map(MarkdownConverter.markdownToXhtml)
+              .map((part) => MarkdownConverter.markdownToXhtml(
+                  _normalizeQuotes(part)))
               .join(batchPageSeparator);
         } else {
           combinedXhtml = MarkdownConverter.markdownToXhtml(md);

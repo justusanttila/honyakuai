@@ -264,5 +264,35 @@ void main() {
 
       expect(parsed.translatedHtml, contains('hello from weird key'));
     });
+
+    test('parseMarkdownResponse normalizes Japanese quote variants', () {
+      const response =
+          '{"content":"「a」『b』（c）《d》","batch_summary":"ok","glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: false,
+        pageCount: 1,
+      );
+
+      expect(parsed.translatedHtml, contains('<p>“a”‘b’(c)<d></p>'));
+    });
+
+    test('parseMarkdownResponse normalizes Japanese quote variants in pages', () {
+      const response =
+          '{"pages":{"p0":"「a」《x》","p1":"『b』（y）"},"batch_summary":"ok","glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: true,
+        pageCount: 2,
+      );
+
+      final parts = parsed.translatedHtml
+          .split(RegExp(r'\n*<!--\s*PAGE_SEPARATOR\s*-->\n*'));
+      expect(parts.length, 2);
+      expect(parts[0], contains('<p>“a”<x></p>'));
+      expect(parts[1], contains('<p>‘b’(y)</p>'));
+    });
   });
 }
