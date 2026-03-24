@@ -99,7 +99,7 @@ void main() {
       final result = results.first;
 
       expect(result.translatedHtml, '<p>Final output</p>');
-      expect(result.summary, 'final');
+      expect(result.summary, '');
     });
 
     test('parseResponse ignores braces inside strings when extracting JSON', () {
@@ -293,6 +293,20 @@ void main() {
       expect(parts.length, 2);
       expect(parts[0], contains('<p>“a”<x></p>'));
       expect(parts[1], contains('<p>‘b’(y)</p>'));
+    });
+
+    test('parseMarkdownResponse removes leaked backslash quote artifacts', () {
+      const response =
+          r'{"":"He said \"hello\" to me","glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: false,
+        pageCount: 1,
+      );
+
+      expect(parsed.translatedHtml, contains('<p>He said "hello" to me</p>'));
+      expect(parsed.translatedHtml, isNot(contains(r'\"')));
     });
   });
 }

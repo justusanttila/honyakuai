@@ -161,8 +161,8 @@ class TranslationEngine {
       content = content.replaceAll(RegExp(r'}[\s\n]*,[\s\n]*\{'), '');
       content = content.replaceAll(RegExp(r'}[\s\n]*\{'), '');
 
-      // Extract batch summary if present
-      final batchSummary = parsed['batch_summary'] as String? ?? '';
+      // Summary behavior is disabled.
+      const batchSummary = '';
 
       // Process the translated content
       var processedHtml = _normalizeQuotes(content);
@@ -717,7 +717,7 @@ class TranslationEngine {
 
     // 6. Parse tool arguments
     final rawTranslations = toolArgs['translations'] as List? ?? [];
-    final batchSummary = toolArgs['batch_summary'] as String? ?? '';
+    const batchSummary = '';
 
     // Build id→text map
     final translationMap = <String, String>{};
@@ -1163,13 +1163,17 @@ class TranslationEngine {
       (m) => '"${m.group(1)}":',
     );
 
+    // Some model streams emit over-escaped quote sequences (`\\"`) that
+    // break JSON parsing or leak backslashes into translated text.
+    response = _normalizeMalformedJsonEscapes(response);
+
     try {
       final parsed = _extractBestMarkdownResponseObject(response);
       if (parsed == null) {
         throw Exception('No valid JSON object found in markdown response');
       }
 
-      final batchSummary = parsed['batch_summary'] as String? ?? '';
+      const batchSummary = '';
 
       // Extract glossary entries (same schema as the classic path).
       final glossaryEntries = <GlossaryEntry>[];
@@ -1226,8 +1230,9 @@ class TranslationEngine {
           final fallback = i < originalMarkdownPages.length
               ? originalMarkdownPages[i]
               : '';
-          var md = (fromAi != null && fromAi.isNotEmpty) ? fromAi : fallback;
+          var md = fromAi.isNotEmpty ? fromAi : fallback;
           md = _normalizeQuotes(md);
+          md = _normalizeModelMarkdownArtifacts(md);
           md = HtmlProcessor.repairImagePlaceholders(md);
           xhtmlPages.add(MarkdownConverter.markdownToXhtml(md));
         }
@@ -1241,13 +1246,15 @@ class TranslationEngine {
           md = originalMarkdownPages.first;
         }
         md = _normalizeQuotes(md);
+        md = _normalizeModelMarkdownArtifacts(md);
         md = HtmlProcessor.repairImagePlaceholders(md);
         if (isMultiPage && batchPageSeparatorRegex.hasMatch(md)) {
           // AI used PAGE_SEPARATOR instead of the pages JSON object.
           final parts = md.split(batchPageSeparatorRegex);
           combinedXhtml = parts
               .map((part) => MarkdownConverter.markdownToXhtml(
-                  _normalizeQuotes(part)))
+                    _normalizeModelMarkdownArtifacts(_normalizeQuotes(part)),
+                  ))
               .join(batchPageSeparator);
         } else {
           combinedXhtml = MarkdownConverter.markdownToXhtml(md);
@@ -1292,6 +1299,7 @@ class TranslationEngine {
       RegExp(r'"([A-Za-z_][A-Za-z0-9_]*)\s*:"'),
       (m) => '"${m.group(1)}":',
     );
+    response = _normalizeMalformedJsonEscapes(response);
 
     final candidates = _extractTopLevelJsonObjects(response);
 
@@ -1352,5 +1360,17 @@ class TranslationEngine {
   /// newline characters while keeping already-correct newlines unchanged.
   static String _normalizeEscapedNewlines(String text) {
     return text.replaceAll(r'\n', '\n');
+  }
+
+  /// Collapse over-escaped quote sequences from streamed model JSON content.
+  /// Example: `\\"hello\\"` -> `\"hello\"` (JSON-safe escaped quotes).
+  static String _normalizeMalformedJsonEscapes(String text) {
+    return text.replaceAll(RegExp(r'\\{2,}"'), r'\"');
+  }
+
+  /// Remove markdown text artifacts that frequently leak from malformed
+  /// escaped output while preserving real content.
+  static String _normalizeModelMarkdownArtifacts(String text) {
+    return text.replaceAll(r'\"', '"');
   }
 }

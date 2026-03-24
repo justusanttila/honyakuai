@@ -38,7 +38,6 @@ TASK: Translate the provided XHTML content to English. Preserve <!-- PAGE_SEPARA
 
 {
   "content": "translated XHTML content with <!-- PAGE_SEPARATOR --> markers preserved between pages",
-  "batch_summary": "2-3 sentence summary of the narrative arc in this batch",
   "glossary_entries": [
     {
       "term": "jp",
@@ -196,8 +195,7 @@ LIGHT NOVEL CONVENTIONS:
 
 MARKDOWN CONVENTIONS (CRITICAL):
 - Input and output are Markdown.
-- Paragraphs are separated by a single newline.
-- A double newline means an explicit visual gap and must be preserved exactly.
+- Keep newlines as they are, dont remove or add them.
 - {{IMG:N}} image placeholders — copy VERBATIM, do NOT translate or remove.
 - NEVER remove or alter Markdown markup — only translate the text content between markers.
 
@@ -226,11 +224,11 @@ TASK: Translate the provided Markdown content from Japanese to English.
 
 const String markdownSinglePageInstructions =
   'For a single page, input is {"content": "markdown..."} — respond with:\n'
-  '{"content": "translated markdown", "batch_summary": "Short one sentence summary", "glossary_entries": [{"term":"...","preferred_en":"...","notes":null}]}';
+  '{"content": "translated markdown", "glossary_entries": [{"term":"...","preferred_en":"...","notes":null}]}';
 
 const String markdownMultiPageInstructions =
   'For multiple pages, input is {"pages": {"p0": "...", "p1": "...", ...}} — respond with:\n'
-  '{"pages": {"p0": "translated p0", "p1": "translated p1", ...}, "batch_summary": "Short one sentence per page summary", "glossary_entries": [{"term":"...","preferred_en":"...","notes":null}]}';
+  '{"pages": {"p0": "translated p0", "p1": "translated p1", ...}, "glossary_entries": [{"term":"...","preferred_en":"...","notes":null}]}';
 
 /// Unique HTML comment used to delimit page boundaries when multiple pages
 /// are combined into a single translation batch. HTML comments are preserved
@@ -289,11 +287,6 @@ const Map<String, dynamic> grokTranslationToolDefinition = {
             'required': ['id', 'text'],
           },
         },
-        'batch_summary': {
-          'type': 'string',
-          'description':
-              '1–2 sentence summary of the narrative arc translated in this batch.',
-        },
         'glossary_entries': {
           'type': 'array',
           'description':
@@ -318,7 +311,7 @@ const Map<String, dynamic> grokTranslationToolDefinition = {
           },
         },
       },
-      'required': ['translations', 'batch_summary'],
+      'required': ['translations'],
     },
   },
 };

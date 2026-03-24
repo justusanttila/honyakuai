@@ -13,7 +13,6 @@ import '../../data/repositories/translation_repository.dart';
 import '../../data/models/translation_batch.dart';
 import '../../data/models/translatable_chapter.dart';
 import '../../../../services/app_logger.dart';
-import '../../../../core/database/app_database.dart' as db;
 import 'constants.dart';
 
 /// Service responsible for coordinating the translation workflow
@@ -69,29 +68,24 @@ class TranslationOrchestrator {
       final imageRefs = (chapter as TranslatableChapter).imageRefs;
       final htmlPrefix = chapter.htmlPrefix;
       final htmlSuffix = chapter.htmlSuffix;
-      final sourceHref = chapter.sourceHref;
-      final originalFilename = chapter.originalFilename ?? '';
       final title = chapter.title;
+      final content = chapter.htmlContent;
+      final (parsedChapterIndex, _) = _parseChapterPart(chapter.id);
+      final chapterIndex = parsedChapterIndex ?? i;
 
-      // Parse the actual chapter index from the chapter ID
-      final (chapterIndex, _) = _parseChapterPart(chapter.id);
-      final effectiveChapterIndex = chapterIndex ?? 0;
-
-      // Save chapter metadata and get the chapter ID
       final chapterId = await translationRepository.saveChapter(
         bookId: bookId,
-        chapterIndex: effectiveChapterIndex,
+        chapterIndex: chapterIndex,
         title: title,
-        translatedTitle: '',
-        originalContent: chapter.htmlContent,
+        originalContent: content,
         htmlPrefix: htmlPrefix,
         htmlSuffix: htmlSuffix,
-        sourceHref: sourceHref,
-        originalFilename: originalFilename,
+        sourceHref: chapter.sourceHref,
+        originalFilename: chapter.originalFilename,
         imageRefs: imageRefs,
       );
 
-      chapterIdMap[effectiveChapterIndex] = chapterId;
+      chapterIdMap[chapterIndex] = chapterId;
     }
 
     return chapterIdMap;
@@ -299,18 +293,9 @@ class TranslationOrchestrator {
       );
     }
 
-    // Load translated batches for context (batch summaries)
-    final translatedBatchesDb =
-        await translationRepository.getBatchesForBook(bookId);
-    final priorBatchesDb = translatedBatchesDb
-        .where((b) => b.isTranslated && b.batchIndex < (batch.batchIndex ?? 9999))
-        .toList();
-
-    // Generate overall summary
-    final overallSummary = _buildOverallSummaryFromBatches(bookMetadata, priorBatchesDb);
-
-    // Build prior chapter summaries list from batch summaries
-    final priorChapterSummaries = await _buildPriorSummariesFromBatches(bookId, priorBatchesDb);
+    // Summary context is intentionally disabled.
+    const overallSummary = '';
+    const priorChapterSummaries = <String>[];
 
     // Get chapters for this batch
     final batchChapters = batch.chapters;
@@ -424,9 +409,6 @@ class TranslationOrchestrator {
         ? translatedTextParts.first
         : translatedTextParts.join(batchPageSeparator);
 
-    // Extract batch summary from the translation result
-    final batchSummary = batchTranslationResult.summary;
-
     // Extract chapter titles for this batch
     final chapterTitlesJson = jsonEncode(batchChapters.map((ch) => ch.title).toList());
 
@@ -437,7 +419,6 @@ class TranslationOrchestrator {
       await translationRepository.saveTranslatedBatch(
         batchToUpdate.id, 
         combinedTranslatedText,
-        summary: batchSummary,
         chapterTitles: chapterTitlesJson,
       );
     } else {
@@ -468,62 +449,6 @@ class TranslationOrchestrator {
       batchId: batch.id,
       chapterResults: chapterResults,
     );
-  }
-
-  /// Build overall summary from batch summaries
-  String _buildOverallSummaryFromBatches(
-      Map<String, String> metadata, List<db.TranslationBatch> priorBatches) {
-    return '';
-  }
-
-  /// Build prior summaries list grouped by chapter label.
-  ///
-  /// If multiple prior batches belong to the same chapter, their summaries are
-  /// appended in batch order under a single chapter heading.
-  Future<List<String>> _buildPriorSummariesFromBatches(
-      String bookId, List<db.TranslationBatch> priorBatches) async {
-    final summariesByTitle = <String, List<String>>{};
-
-    final sortedBatches = priorBatches
-        .where((b) => b.summary.trim().isNotEmpty)
-        .toList()
-      ..sort((a, b) => a.batchIndex.compareTo(b.batchIndex));
-
-    for (final batch in sortedBatches) {
-      // Parse chapter titles from JSON and de-duplicate while preserving order.
-      final uniqueTitles = <String>{};
-      try {
-        final decoded = jsonDecode(batch.chapterTitles);
-        if (decoded is List) {
-          for (final rawTitle in decoded) {
-            if (rawTitle is! String) continue;
-            final originalTitle = rawTitle.trim();
-            if (originalTitle.isEmpty) continue;
-
-            final chapter = await translationRepository.getChapterByBookAndTitle(
-              bookId,
-              originalTitle,
-            );
-            final translatedTitle = chapter?.translatedTitle.trim() ?? '';
-
-            uniqueTitles
-                .add(translatedTitle.isNotEmpty ? translatedTitle : originalTitle);
-          }
-        }
-      } catch (e) {
-        AppLogger().w('Failed to parse chapter titles for batch ${batch.id}: $e');
-      }
-
-      final titleLabel = uniqueTitles.isEmpty
-          ? 'Batch ${batch.batchIndex + 1}'
-          : uniqueTitles.join(' / ');
-
-      summariesByTitle.putIfAbsent(titleLabel, () => <String>[]).add(batch.summary);
-    }
-
-    return summariesByTitle.entries
-        .map((entry) => '${entry.key}: ${entry.value.join(' ')}')
-        .toList();
   }
 
   /// Parse chapter index and part number from chapter id

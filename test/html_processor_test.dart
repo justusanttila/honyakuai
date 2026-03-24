@@ -178,12 +178,13 @@ void main() {
       expect(xhtml, isNot(contains('<br/><br/>')));
     });
 
-    test('double newline maps to brbr between paragraphs', () {
+    test('double newline maps to single br between paragraphs', () {
       const input = 'line1\n\nline2';
       final xhtml = MarkdownConverter.markdownToXhtml(input);
 
       expect(xhtml, contains('<p>line1</p>'));
-      expect(xhtml, contains('<br/><br/>'));
+      expect(xhtml, contains('<br/>'));
+      expect(xhtml, isNot(contains('<br/><br/>')));
       expect(xhtml, contains('<p>line2</p>'));
     });
 
@@ -210,6 +211,14 @@ void main() {
 
       expect(md, equals('text1\ntext2'));
     });
+
+      test('tilde is treated as literal text', () {
+        const input = '~not-subscript~';
+        final xhtml = MarkdownConverter.markdownToXhtml(input);
+
+        expect(xhtml, contains('<p>~not-subscript~</p>'));
+        expect(xhtml, isNot(contains('<sub>')));
+      });
 
     test('spacer paragraph maps to double newline in markdown', () {
       const input = '<p>text1</p><p><br/></p><p>text2</p>';

@@ -10,7 +10,6 @@ import 'package:html/dom.dart' as dom;
 ///  • `<em>`, `<i>`  → `*text*`
 ///  • `<strong>`, `<b>` → `**text**`
 ///  • `<sup>`  → `^text^`
-///  • `<sub>`  → `~text~`
 ///  • `<p>`  → paragraph (blank-line separated)
 ///  • `<h1>`–`<h6>` → `# text` … `###### text`
 ///  • `<br/>` → lone newline inside the paragraph block
@@ -24,7 +23,6 @@ import 'package:html/dom.dart' as dom;
 ///  • `**text**` → `<strong>text</strong>`
 ///  • `*text*`   → `<em>text</em>`
 ///  • `^text^`   → `<sup>text</sup>`
-///  • `~text~`   → `<sub>text</sub>`
 ///  • `# text`   → `<h1>text</h1>`, etc.
 ///  • Single newline between text lines → separate `<p>` paragraphs
 ///  • Double newline between text lines → `<br/><br/>` between paragraphs
@@ -181,11 +179,9 @@ class MarkdownConverter {
 
       // ── Subscript ──────────────────────────────────────────────────────
       case 'sub':
-        buf.write('~');
         for (final child in node.nodes) {
           _walkNode(child, buf);
         }
-        buf.write('~');
         break;
 
       // ── Links ──────────────────────────────────────────────────────────
@@ -315,7 +311,7 @@ class MarkdownConverter {
   ///
   /// Newline semantics:
   /// - Single newline between non-empty lines => separate paragraphs.
-  /// - Double newline between non-empty lines => `<br/><br/>` between paragraphs.
+  /// - Double newline between non-empty lines => `<br/>` between paragraphs.
   /// `{{IMG:N}}` placeholders pass through unchanged for later restoration.
   static String markdownToXhtml(String markdown) {
     // Protect {{IMG:N}} tokens so inline-conversion regexes don't mangle them.
@@ -340,7 +336,7 @@ class MarkdownConverter {
       }
 
       if (output.isNotEmpty && pendingBlankLines >= 1) {
-        output.add('<br/><br/>');
+        output.add('<br/>');
       }
       pendingBlankLines = 0;
 
@@ -403,12 +399,6 @@ class MarkdownConverter {
     s = s.replaceAllMapped(
       RegExp(r'\^(.+?)\^'),
       (m) => '<sup>${m.group(1)}</sup>',
-    );
-
-    // ~text~ → <sub>text</sub>
-    s = s.replaceAllMapped(
-      RegExp(r'~(.+?)~'),
-      (m) => '<sub>${m.group(1)}</sub>',
     );
 
     return s;
