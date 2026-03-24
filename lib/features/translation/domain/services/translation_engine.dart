@@ -52,23 +52,28 @@ class TranslationEngine {
   }) {
     if (fullGlossary.isEmpty) return [];
 
-    final relevant = <GlossaryEntry>[];
+    final relevantByTerm = <String, GlossaryEntry>{};
     final englishOnlySuggestions = <GlossaryEntry>[];
 
     for (final entry in fullGlossary) {
       if (entry.term.isEmpty) {
         englishOnlySuggestions.add(entry);
-      } else {
-        final matches = GlossaryMatcher.findMatches(
-          japaneseText: japaneseText,
-          glossary: [entry],
-          caseSensitive: true,
-        );
-        if (matches.isNotEmpty) {
-          relevant.add(entry);
+        continue;
+      }
+
+      // Exact-in-batch matching only:
+      // - include glossary term only when that full term appears in the current batch
+      // - do NOT use partial/name-component/alias fuzzy matching here
+      if (japaneseText.contains(entry.term)) {
+        final existing = relevantByTerm[entry.term];
+        if (existing == null || entry.priority > existing.priority) {
+          relevantByTerm[entry.term] = entry;
         }
       }
     }
+
+    final relevant = relevantByTerm.values.toList()
+      ..sort((a, b) => b.priority.compareTo(a.priority));
 
     relevant.addAll(englishOnlySuggestions);
     return relevant;
@@ -139,6 +144,8 @@ class TranslationEngine {
         throw Exception('No content field found in response');
       }
 
+      content = _normalizeEscapedNewlines(content);
+
       // Normalize broken PAGE_SEPARATOR markers: if the AI dropped the `<!--`
       // prefix (emitting `PAGE_SEPARATOR -->` instead of `<!-- PAGE_SEPARATOR -->`),
       // restore the canonical form so the split regex matches reliably.
@@ -181,8 +188,6 @@ class TranslationEngine {
 
               glossaryEntries.add(GlossaryEntry(
                 term: term,
-                reading: entry['reading'] as String?,
-                partOfSpeech: entry['pos'] as String?,
                 preferredEnglish: preferredEn,
                 notes: notes,
                 priority: defaultGlossaryPriority,
@@ -769,8 +774,6 @@ class TranslationEngine {
           }
           glossaryEntries.add(GlossaryEntry(
             term: term,
-            reading: entry['reading'] as String?,
-            partOfSpeech: entry['pos'] as String?,
             preferredEnglish: preferredEn,
             notes: notes,
             priority: defaultGlossaryPriority,
@@ -934,6 +937,7 @@ class TranslationEngine {
     required List<GlossaryEntry> glossary,
     required String overallSummary,
     required List<String> priorChapterSummaries,
+    required bool isMultiPage,
     List<String> chapterTitles = const [],
   }) {
     final regularEntries = glossary.where((g) => g.term.isNotEmpty).toList();
@@ -963,12 +967,17 @@ class TranslationEngine {
                 .map((e) => '${e.key + 1}. ${e.value}')
                 .join('\n'));
 
+    final pageModeInstructions = isMultiPage
+      ? markdownMultiPageInstructions
+      : markdownSinglePageInstructions;
+
     return markdownTranslationSystemPromptTemplate
         .replaceFirst('\$glossaryLines', glossaryLines)
         .replaceFirst('\$englishSuggestions', englishSuggestions)
         .replaceFirst('\$chapterTitlesSection', chapterTitlesSection)
         .replaceFirst('\$overallSummary', overallSummary)
-        .replaceFirst('\$priorSummariesText', priorSummariesText);
+      .replaceFirst('\$priorSummariesText', priorSummariesText)
+      .replaceFirst('\$pageModeInstructions', pageModeInstructions);
   }
 
   /// Translate a batch of chapters using the Markdown path.
@@ -1050,15 +1059,17 @@ class TranslationEngine {
       fullGlossary: glossary,
     );
 
+    final bool isMultiPage = markdownPages.length > 1;
+
     final systemPrompt = buildMarkdownSystemPrompt(
       glossary: relevantGlossary,
       overallSummary: overallSummary,
       priorChapterSummaries: priorChapterSummaries,
+      isMultiPage: isMultiPage,
       chapterTitles: chapterTitles,
     );
 
     // Single page → {"content": "..."}, multi-page → {"pages": {"p0": "...", ...}}.
-    final bool isMultiPage = markdownPages.length > 1;
     final String userContent;
     if (isMultiPage) {
       userContent = jsonEncode({'pages': nonEmptyPages});
@@ -1181,8 +1192,6 @@ class TranslationEngine {
               }
               glossaryEntries.add(GlossaryEntry(
                 term: term,
-                reading: entry['reading'] as String?,
-                partOfSpeech: entry['pos'] as String?,
                 preferredEnglish: preferredEn,
                 notes: notes,
                 priority: defaultGlossaryPriority,
@@ -1211,7 +1220,9 @@ class TranslationEngine {
         final pagesMap = pagesField;
         final xhtmlPages = <String>[];
         for (int i = 0; i < pageCount; i++) {
-          final fromAi = (pagesMap['p$i'] as String?)?.trim();
+          final fromAi =
+              _normalizeEscapedNewlines((pagesMap['p$i'] as String?) ?? '')
+                  .trim();
           final fallback = i < originalMarkdownPages.length
               ? originalMarkdownPages[i]
               : '';
@@ -1224,7 +1235,7 @@ class TranslationEngine {
             : xhtmlPages.join(batchPageSeparator);
       } else if (contentField is String) {
         // Single-page envelope (or AI fell back to the classic format).
-        var md = contentField;
+        var md = _normalizeEscapedNewlines(contentField);
         if (md.trim().isEmpty && originalMarkdownPages.isNotEmpty) {
           md = originalMarkdownPages.first;
         }
@@ -1332,5 +1343,11 @@ class TranslationEngine {
     }
 
     return null;
+  }
+
+  /// Convert over-escaped newlines from model output ("\\n") into actual
+  /// newline characters while keeping already-correct newlines unchanged.
+  static String _normalizeEscapedNewlines(String text) {
+    return text.replaceAll(r'\n', '\n');
   }
 }

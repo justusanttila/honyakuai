@@ -26,8 +26,8 @@ import 'package:html/dom.dart' as dom;
 ///  • `^text^`   → `<sup>text</sup>`
 ///  • `~text~`   → `<sub>text</sub>`
 ///  • `# text`   → `<h1>text</h1>`, etc.
-///  • Blank-line-separated blocks → `<p>…</p>`
-///  • Single newline within a block → `<br/>`
+///  • Single newline between text lines → separate `<p>` paragraphs
+///  • Double newline between text lines → `<br/><br/>` between paragraphs
 ///  • `[text](href)` → `<a href="href">text</a>`
 ///  • `{{IMG:N}}` → passed through for later restoration by EpubParser
 class MarkdownConverter {
@@ -72,6 +72,12 @@ class MarkdownConverter {
 
   static void _walkNode(dom.Node node, StringBuffer buf) {
     if (node is dom.Text) {
+      // Ignore formatting-only whitespace between block tags (common in
+      // pretty-printed EPUB XHTML), otherwise paragraph separators become
+      // unintended double newlines in Markdown.
+      if (RegExp(r'^[\t\r\n ]+$').hasMatch(node.text)) {
+        return;
+      }
       buf.write(node.text);
       return;
     }
@@ -106,13 +112,20 @@ class MarkdownConverter {
 
       // ── Paragraph ──────────────────────────────────────────────────────
       case 'p':
-        // Detect blank spacer paragraphs (only whitespace / <br/>) and skip.
-        if (_extractText(node).trim().isEmpty) break;
-        _ensureBlankLine(buf);
+        // Blank spacer paragraph (<p><br/></p>) represents an extra visual
+        // gap; keep one extra newline so round-trip can emit <br/><br/>.
+        if (_extractText(node).trim().isEmpty) {
+          if (buf.isNotEmpty && !buf.toString().endsWith('\n\n')) {
+            buf.write('\n');
+          }
+          break;
+        }
+
+        _ensureParagraphBoundary(buf);
         for (final child in node.nodes) {
           _walkNode(child, buf);
         }
-        _ensureBlankLine(buf);
+        _ensureParagraphBoundary(buf);
         break;
 
       // ── Headings ───────────────────────────────────────────────────────
@@ -282,11 +295,16 @@ class MarkdownConverter {
     return sb.toString();
   }
 
-  /// Ensure [buf] ends with at least two newlines (blank line separator).
-  static void _ensureBlankLine(StringBuffer buf) {
+  /// Ensure [buf] ends with at least one newline (paragraph separator).
+  static void _ensureParagraphBoundary(StringBuffer buf) {
     final s = buf.toString();
-    if (s.isEmpty || s.endsWith('\n\n')) return;
-    buf.write(s.endsWith('\n') ? '\n' : '\n\n');
+    if (s.isEmpty || s.endsWith('\n')) return;
+    buf.write('\n');
+  }
+
+  // Compatibility wrapper for existing call sites in non-paragraph tags.
+  static void _ensureBlankLine(StringBuffer buf) {
+    _ensureParagraphBoundary(buf);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -295,8 +313,9 @@ class MarkdownConverter {
 
   /// Convert AI-translated Markdown back to valid XHTML body content.
   ///
-  /// Each blank-line-separated block becomes either a `<hN>` or a `<p>`.
-  /// Single newlines within a block become `<br/>`.
+  /// Newline semantics:
+  /// - Single newline between non-empty lines => separate paragraphs.
+  /// - Double newline between non-empty lines => `<br/><br/>` between paragraphs.
   /// `{{IMG:N}}` placeholders pass through unchanged for later restoration.
   static String markdownToXhtml(String markdown) {
     // Protect {{IMG:N}} tokens so inline-conversion regexes don't mangle them.
@@ -308,37 +327,36 @@ class MarkdownConverter {
       return marker;
     });
 
-    // Split into paragraph blocks on 2+ blank lines.
-    final blocks = protected.split(RegExp(r'\n{2,}'));
+    final normalized = protected.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final lines = normalized.split('\n');
     final output = <String>[];
+    int pendingBlankLines = 0;
 
-    for (var block in blocks) {
-      block = block.trim();
-      if (block.isEmpty) continue;
+    for (var line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) {
+        pendingBlankLines++;
+        continue;
+      }
+
+      if (output.isNotEmpty && pendingBlankLines >= 1) {
+        output.add('<br/><br/>');
+      }
+      pendingBlankLines = 0;
 
       // Heading? (must be a single line starting with #+ followed by space)
-      final headingMatch = RegExp(r'^(#{1,6}) +(.+)$').firstMatch(block);
-      if (headingMatch != null && !block.contains('\n')) {
+      final headingMatch = RegExp(r'^(#{1,6}) +(.+)$').firstMatch(trimmed);
+      if (headingMatch != null) {
         final level = headingMatch.group(1)!.length;
         final content = _convertInline(headingMatch.group(2)!.trim());
         output.add('<h$level>$content</h$level>');
         continue;
       }
 
-      // Regular paragraph (may span multiple lines joined by single \n).
-      final lines = block.split('\n');
-      final convertedLines = lines
-          .map((l) => _convertInline(l.trim()))
-          .where((l) => l.isNotEmpty)
-          .toList();
-
-      if (convertedLines.isEmpty) continue;
-
-      final paraContent = convertedLines.length == 1
-          ? convertedLines[0]
-          : convertedLines.join('<br/>');
-
-      output.add('<p>$paraContent</p>');
+      final content = _convertInline(trimmed);
+      if (content.isNotEmpty) {
+        output.add('<p>$content</p>');
+      }
     }
 
     var result = output.join('\n');

@@ -168,6 +168,55 @@ void main() {
       expect(md, contains('[第２章](p-004.xhtml#toc-003)'));
       expect(xhtml, contains('<a href="p-004.xhtml#toc-003">第２章</a>'));
     });
+
+    test('single newline maps to adjacent paragraphs', () {
+      const input = 'line1\nline2';
+      final xhtml = MarkdownConverter.markdownToXhtml(input);
+
+      expect(xhtml, contains('<p>line1</p>'));
+      expect(xhtml, contains('<p>line2</p>'));
+      expect(xhtml, isNot(contains('<br/><br/>')));
+    });
+
+    test('double newline maps to brbr between paragraphs', () {
+      const input = 'line1\n\nline2';
+      final xhtml = MarkdownConverter.markdownToXhtml(input);
+
+      expect(xhtml, contains('<p>line1</p>'));
+      expect(xhtml, contains('<br/><br/>'));
+      expect(xhtml, contains('<p>line2</p>'));
+    });
+
+    test('html paragraphs roundtrip to single newline separation', () {
+      const input = '<p>line1</p><p>line2</p>';
+      final md = MarkdownConverter.htmlToMarkdown(input);
+      final xhtml = MarkdownConverter.markdownToXhtml(md);
+
+      expect(md, equals('line1\nline2'));
+      expect(xhtml, contains('<p>line1</p>'));
+      expect(xhtml, contains('<p>line2</p>'));
+    });
+
+    test('html paragraphs map to single newline in markdown', () {
+      const input = '<p>text1</p><p>text2</p>';
+      final md = MarkdownConverter.htmlToMarkdown(input);
+
+      expect(md, equals('text1\ntext2'));
+    });
+
+    test('pretty-printed html paragraphs still map to single newline', () {
+      const input = '<div>\n  <p>text1</p>\n  <p>text2</p>\n</div>';
+      final md = MarkdownConverter.htmlToMarkdown(input);
+
+      expect(md, equals('text1\ntext2'));
+    });
+
+    test('spacer paragraph maps to double newline in markdown', () {
+      const input = '<p>text1</p><p><br/></p><p>text2</p>';
+      final md = MarkdownConverter.htmlToMarkdown(input);
+
+      expect(md, equals('text1\n\ntext2'));
+    });
   });
 
   group('TranslationEngine.buildSystemPrompt with chapter titles', () {

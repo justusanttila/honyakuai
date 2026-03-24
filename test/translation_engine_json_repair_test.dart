@@ -115,6 +115,21 @@ void main() {
 
       expect(result.translatedHtml, '<p>Literal braces: {example}</p>');
     });
+
+    test('parseResponse normalizes << and >> to single angle brackets', () {
+      const response = '''
+      {
+        "content": "<p>tags <<alpha>> and 《beta》</p>",
+        "glossary_entries": []
+      }
+      ''';
+
+      final results = TranslationEngine.parseResponse(response);
+      expect(results.length, 1);
+      final result = results.first;
+
+      expect(result.translatedHtml, '<p>tags <alpha> and <beta></p>');
+    });
   });
 
   group('Ruby Markup Stripping', () {

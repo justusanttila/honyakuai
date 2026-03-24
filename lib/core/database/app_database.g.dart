@@ -23,17 +23,6 @@ class $GlossaryEntriesTable extends GlossaryEntries
   late final GeneratedColumn<String> term = GeneratedColumn<String>(
       'term', aliasedName, false,
       type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _readingMeta =
-      const VerificationMeta('reading');
-  @override
-  late final GeneratedColumn<String> reading = GeneratedColumn<String>(
-      'reading', aliasedName, true,
-      type: DriftSqlType.string, requiredDuringInsert: false);
-  static const VerificationMeta _posMeta = const VerificationMeta('pos');
-  @override
-  late final GeneratedColumn<String> pos = GeneratedColumn<String>(
-      'pos', aliasedName, true,
-      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _preferredEnMeta =
       const VerificationMeta('preferredEn');
   @override
@@ -84,8 +73,6 @@ class $GlossaryEntriesTable extends GlossaryEntries
   List<GeneratedColumn> get $columns => [
         id,
         term,
-        reading,
-        pos,
         preferredEn,
         notes,
         priority,
@@ -112,14 +99,6 @@ class $GlossaryEntriesTable extends GlossaryEntries
           _termMeta, term.isAcceptableOrUnknown(data['term']!, _termMeta));
     } else if (isInserting) {
       context.missing(_termMeta);
-    }
-    if (data.containsKey('reading')) {
-      context.handle(_readingMeta,
-          reading.isAcceptableOrUnknown(data['reading']!, _readingMeta));
-    }
-    if (data.containsKey('pos')) {
-      context.handle(
-          _posMeta, pos.isAcceptableOrUnknown(data['pos']!, _posMeta));
     }
     if (data.containsKey('preferred_en')) {
       context.handle(
@@ -166,10 +145,6 @@ class $GlossaryEntriesTable extends GlossaryEntries
           .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
       term: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}term'])!,
-      reading: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}reading']),
-      pos: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}pos']),
       preferredEn: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}preferred_en'])!,
       notes: attachedDatabase.typeMapping
@@ -201,8 +176,6 @@ class GlossaryEntryData extends DataClass
     implements Insertable<GlossaryEntryData> {
   final int id;
   final String term;
-  final String? reading;
-  final String? pos;
   final String preferredEn;
   final String? notes;
   final int priority;
@@ -213,8 +186,6 @@ class GlossaryEntryData extends DataClass
   const GlossaryEntryData(
       {required this.id,
       required this.term,
-      this.reading,
-      this.pos,
       required this.preferredEn,
       this.notes,
       required this.priority,
@@ -227,12 +198,6 @@ class GlossaryEntryData extends DataClass
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     map['term'] = Variable<String>(term);
-    if (!nullToAbsent || reading != null) {
-      map['reading'] = Variable<String>(reading);
-    }
-    if (!nullToAbsent || pos != null) {
-      map['pos'] = Variable<String>(pos);
-    }
     map['preferred_en'] = Variable<String>(preferredEn);
     if (!nullToAbsent || notes != null) {
       map['notes'] = Variable<String>(notes);
@@ -254,10 +219,6 @@ class GlossaryEntryData extends DataClass
     return GlossaryEntriesCompanion(
       id: Value(id),
       term: Value(term),
-      reading: reading == null && nullToAbsent
-          ? const Value.absent()
-          : Value(reading),
-      pos: pos == null && nullToAbsent ? const Value.absent() : Value(pos),
       preferredEn: Value(preferredEn),
       notes:
           notes == null && nullToAbsent ? const Value.absent() : Value(notes),
@@ -277,8 +238,6 @@ class GlossaryEntryData extends DataClass
     return GlossaryEntryData(
       id: serializer.fromJson<int>(json['id']),
       term: serializer.fromJson<String>(json['term']),
-      reading: serializer.fromJson<String?>(json['reading']),
-      pos: serializer.fromJson<String?>(json['pos']),
       preferredEn: serializer.fromJson<String>(json['preferredEn']),
       notes: serializer.fromJson<String?>(json['notes']),
       priority: serializer.fromJson<int>(json['priority']),
@@ -294,8 +253,6 @@ class GlossaryEntryData extends DataClass
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'term': serializer.toJson<String>(term),
-      'reading': serializer.toJson<String?>(reading),
-      'pos': serializer.toJson<String?>(pos),
       'preferredEn': serializer.toJson<String>(preferredEn),
       'notes': serializer.toJson<String?>(notes),
       'priority': serializer.toJson<int>(priority),
@@ -309,8 +266,6 @@ class GlossaryEntryData extends DataClass
   GlossaryEntryData copyWith(
           {int? id,
           String? term,
-          Value<String?> reading = const Value.absent(),
-          Value<String?> pos = const Value.absent(),
           String? preferredEn,
           Value<String?> notes = const Value.absent(),
           int? priority,
@@ -321,8 +276,6 @@ class GlossaryEntryData extends DataClass
       GlossaryEntryData(
         id: id ?? this.id,
         term: term ?? this.term,
-        reading: reading.present ? reading.value : this.reading,
-        pos: pos.present ? pos.value : this.pos,
         preferredEn: preferredEn ?? this.preferredEn,
         notes: notes.present ? notes.value : this.notes,
         priority: priority ?? this.priority,
@@ -337,8 +290,6 @@ class GlossaryEntryData extends DataClass
     return GlossaryEntryData(
       id: data.id.present ? data.id.value : this.id,
       term: data.term.present ? data.term.value : this.term,
-      reading: data.reading.present ? data.reading.value : this.reading,
-      pos: data.pos.present ? data.pos.value : this.pos,
       preferredEn:
           data.preferredEn.present ? data.preferredEn.value : this.preferredEn,
       notes: data.notes.present ? data.notes.value : this.notes,
@@ -357,8 +308,6 @@ class GlossaryEntryData extends DataClass
     return (StringBuffer('GlossaryEntryData(')
           ..write('id: $id, ')
           ..write('term: $term, ')
-          ..write('reading: $reading, ')
-          ..write('pos: $pos, ')
           ..write('preferredEn: $preferredEn, ')
           ..write('notes: $notes, ')
           ..write('priority: $priority, ')
@@ -371,16 +320,14 @@ class GlossaryEntryData extends DataClass
   }
 
   @override
-  int get hashCode => Object.hash(id, term, reading, pos, preferredEn, notes,
-      priority, aliases, lastSeenChapter, isSystem, updatedAt);
+  int get hashCode => Object.hash(id, term, preferredEn, notes, priority,
+      aliases, lastSeenChapter, isSystem, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is GlossaryEntryData &&
           other.id == this.id &&
           other.term == this.term &&
-          other.reading == this.reading &&
-          other.pos == this.pos &&
           other.preferredEn == this.preferredEn &&
           other.notes == this.notes &&
           other.priority == this.priority &&
@@ -393,8 +340,6 @@ class GlossaryEntryData extends DataClass
 class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
   final Value<int> id;
   final Value<String> term;
-  final Value<String?> reading;
-  final Value<String?> pos;
   final Value<String> preferredEn;
   final Value<String?> notes;
   final Value<int> priority;
@@ -405,8 +350,6 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
   const GlossaryEntriesCompanion({
     this.id = const Value.absent(),
     this.term = const Value.absent(),
-    this.reading = const Value.absent(),
-    this.pos = const Value.absent(),
     this.preferredEn = const Value.absent(),
     this.notes = const Value.absent(),
     this.priority = const Value.absent(),
@@ -418,8 +361,6 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
   GlossaryEntriesCompanion.insert({
     this.id = const Value.absent(),
     required String term,
-    this.reading = const Value.absent(),
-    this.pos = const Value.absent(),
     required String preferredEn,
     this.notes = const Value.absent(),
     this.priority = const Value.absent(),
@@ -434,8 +375,6 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
   static Insertable<GlossaryEntryData> custom({
     Expression<int>? id,
     Expression<String>? term,
-    Expression<String>? reading,
-    Expression<String>? pos,
     Expression<String>? preferredEn,
     Expression<String>? notes,
     Expression<int>? priority,
@@ -447,8 +386,6 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (term != null) 'term': term,
-      if (reading != null) 'reading': reading,
-      if (pos != null) 'pos': pos,
       if (preferredEn != null) 'preferred_en': preferredEn,
       if (notes != null) 'notes': notes,
       if (priority != null) 'priority': priority,
@@ -462,8 +399,6 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
   GlossaryEntriesCompanion copyWith(
       {Value<int>? id,
       Value<String>? term,
-      Value<String?>? reading,
-      Value<String?>? pos,
       Value<String>? preferredEn,
       Value<String?>? notes,
       Value<int>? priority,
@@ -474,8 +409,6 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     return GlossaryEntriesCompanion(
       id: id ?? this.id,
       term: term ?? this.term,
-      reading: reading ?? this.reading,
-      pos: pos ?? this.pos,
       preferredEn: preferredEn ?? this.preferredEn,
       notes: notes ?? this.notes,
       priority: priority ?? this.priority,
@@ -494,12 +427,6 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     }
     if (term.present) {
       map['term'] = Variable<String>(term.value);
-    }
-    if (reading.present) {
-      map['reading'] = Variable<String>(reading.value);
-    }
-    if (pos.present) {
-      map['pos'] = Variable<String>(pos.value);
     }
     if (preferredEn.present) {
       map['preferred_en'] = Variable<String>(preferredEn.value);
@@ -531,8 +458,6 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     return (StringBuffer('GlossaryEntriesCompanion(')
           ..write('id: $id, ')
           ..write('term: $term, ')
-          ..write('reading: $reading, ')
-          ..write('pos: $pos, ')
           ..write('preferredEn: $preferredEn, ')
           ..write('notes: $notes, ')
           ..write('priority: $priority, ')
@@ -3217,8 +3142,6 @@ typedef $$GlossaryEntriesTableCreateCompanionBuilder = GlossaryEntriesCompanion
     Function({
   Value<int> id,
   required String term,
-  Value<String?> reading,
-  Value<String?> pos,
   required String preferredEn,
   Value<String?> notes,
   Value<int> priority,
@@ -3231,8 +3154,6 @@ typedef $$GlossaryEntriesTableUpdateCompanionBuilder = GlossaryEntriesCompanion
     Function({
   Value<int> id,
   Value<String> term,
-  Value<String?> reading,
-  Value<String?> pos,
   Value<String> preferredEn,
   Value<String?> notes,
   Value<int> priority,
@@ -3256,12 +3177,6 @@ class $$GlossaryEntriesTableFilterComposer
 
   ColumnFilters<String> get term => $composableBuilder(
       column: $table.term, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get reading => $composableBuilder(
-      column: $table.reading, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get pos => $composableBuilder(
-      column: $table.pos, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get preferredEn => $composableBuilder(
       column: $table.preferredEn, builder: (column) => ColumnFilters(column));
@@ -3303,12 +3218,6 @@ class $$GlossaryEntriesTableOrderingComposer
   ColumnOrderings<String> get term => $composableBuilder(
       column: $table.term, builder: (column) => ColumnOrderings(column));
 
-  ColumnOrderings<String> get reading => $composableBuilder(
-      column: $table.reading, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get pos => $composableBuilder(
-      column: $table.pos, builder: (column) => ColumnOrderings(column));
-
   ColumnOrderings<String> get preferredEn => $composableBuilder(
       column: $table.preferredEn, builder: (column) => ColumnOrderings(column));
 
@@ -3346,12 +3255,6 @@ class $$GlossaryEntriesTableAnnotationComposer
 
   GeneratedColumn<String> get term =>
       $composableBuilder(column: $table.term, builder: (column) => column);
-
-  GeneratedColumn<String> get reading =>
-      $composableBuilder(column: $table.reading, builder: (column) => column);
-
-  GeneratedColumn<String> get pos =>
-      $composableBuilder(column: $table.pos, builder: (column) => column);
 
   GeneratedColumn<String> get preferredEn => $composableBuilder(
       column: $table.preferredEn, builder: (column) => column);
@@ -3404,8 +3307,6 @@ class $$GlossaryEntriesTableTableManager extends RootTableManager<
           updateCompanionCallback: ({
             Value<int> id = const Value.absent(),
             Value<String> term = const Value.absent(),
-            Value<String?> reading = const Value.absent(),
-            Value<String?> pos = const Value.absent(),
             Value<String> preferredEn = const Value.absent(),
             Value<String?> notes = const Value.absent(),
             Value<int> priority = const Value.absent(),
@@ -3417,8 +3318,6 @@ class $$GlossaryEntriesTableTableManager extends RootTableManager<
               GlossaryEntriesCompanion(
             id: id,
             term: term,
-            reading: reading,
-            pos: pos,
             preferredEn: preferredEn,
             notes: notes,
             priority: priority,
@@ -3430,8 +3329,6 @@ class $$GlossaryEntriesTableTableManager extends RootTableManager<
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
             required String term,
-            Value<String?> reading = const Value.absent(),
-            Value<String?> pos = const Value.absent(),
             required String preferredEn,
             Value<String?> notes = const Value.absent(),
             Value<int> priority = const Value.absent(),
@@ -3443,8 +3340,6 @@ class $$GlossaryEntriesTableTableManager extends RootTableManager<
               GlossaryEntriesCompanion.insert(
             id: id,
             term: term,
-            reading: reading,
-            pos: pos,
             preferredEn: preferredEn,
             notes: notes,
             priority: priority,

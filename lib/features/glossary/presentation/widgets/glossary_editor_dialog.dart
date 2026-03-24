@@ -62,10 +62,6 @@ class GlossaryEditorDialog extends HookConsumerWidget {
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (entry.reading != null)
-                              Text('Reading: ${entry.reading}'),
-                            if (entry.partOfSpeech != null)
-                              Text('POS: ${entry.partOfSpeech}'),
                             if (entry.notes != null)
                               Text('Notes: ${entry.notes}'),
                           ],
@@ -222,12 +218,6 @@ class _GlossaryEntryForm extends HookWidget {
     final preferredEnController = useTextEditingController(
       text: existingEntry?.preferredEnglish ?? '',
     );
-    final readingController = useTextEditingController(
-      text: existingEntry?.reading ?? '',
-    );
-    final posController = useTextEditingController(
-      text: existingEntry?.partOfSpeech ?? '',
-    );
     final notesController = useTextEditingController(
       text: existingEntry?.notes ?? '',
     );
@@ -252,18 +242,6 @@ class _GlossaryEntryForm extends HookWidget {
               controller: preferredEnController,
               decoration:
                   const InputDecoration(labelText: 'Preferred English*'),
-              enabled: !isLoading.value,
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: readingController,
-              decoration: const InputDecoration(labelText: 'Reading'),
-              enabled: !isLoading.value,
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: posController,
-              decoration: const InputDecoration(labelText: 'Part of Speech'),
               enabled: !isLoading.value,
             ),
             const SizedBox(height: 8),
@@ -307,11 +285,6 @@ class _GlossaryEntryForm extends HookWidget {
                     final entry = GlossaryEntry(
                       term: termController.text,
                       preferredEnglish: preferredEnController.text,
-                      reading: readingController.text.isEmpty
-                          ? null
-                          : readingController.text,
-                      partOfSpeech:
-                          posController.text.isEmpty ? null : posController.text,
                       notes: notesController.text.isEmpty
                           ? null
                           : notesController.text,

@@ -20,8 +20,6 @@ class StringListConverter extends TypeConverter<List<String>, String> {
 class GlossaryEntries extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get term => text()();
-  TextColumn get reading => text().nullable()();
-  TextColumn get pos => text().nullable()();
   TextColumn get preferredEn => text()();
   TextColumn get notes => text().nullable()();
   IntColumn get priority => integer().withDefault(const Constant(0))();

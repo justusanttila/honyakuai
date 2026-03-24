@@ -38,8 +38,6 @@ class GlossaryRepository {
           (entry) => GlossaryEntriesCompanion.insert(
             term: entry.term,
             preferredEn: entry.preferredEnglish,
-            reading: drift.Value(entry.reading),
-            pos: drift.Value(entry.partOfSpeech),
             notes: drift.Value(entry.notes),
             priority: drift.Value(entry.priority),
             aliases: List<String>.from(entry.aliases),
@@ -64,8 +62,6 @@ class GlossaryRepository {
           (dbEntry) => GlossaryEntry(
             term: dbEntry.term,
             preferredEnglish: dbEntry.preferredEn,
-            reading: dbEntry.reading,
-            partOfSpeech: dbEntry.pos,
             notes: dbEntry.notes,
             priority: dbEntry.priority,
             aliases: dbEntry.aliases,
@@ -97,8 +93,6 @@ class GlossaryRepository {
           (dbEntry) => GlossaryEntry(
             term: dbEntry.term,
             preferredEnglish: dbEntry.preferredEn,
-            reading: dbEntry.reading,
-            partOfSpeech: dbEntry.pos,
             notes: dbEntry.notes,
             priority: dbEntry.priority,
             aliases: dbEntry.aliases,
@@ -119,8 +113,6 @@ class GlossaryRepository {
           (dbEntry) => GlossaryEntry(
             term: dbEntry.term,
             preferredEnglish: dbEntry.preferredEn,
-            reading: dbEntry.reading,
-            partOfSpeech: dbEntry.pos,
             notes: dbEntry.notes,
             priority: dbEntry.priority,
             aliases: dbEntry.aliases,

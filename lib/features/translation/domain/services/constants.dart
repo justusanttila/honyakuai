@@ -5,7 +5,7 @@ const String translationSystemPromptTemplate = '''You are a JP→EN translator f
 
 TRANSLATION RULES (ALWAYS FOLLOW):
 1. Honorifics: Preserve ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
-2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → ().
+2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → (), 《》 → <>.
 3. Use glossary exactly; add new terms to glossary_entries.
 4. Maintain HTML structure and line breaks.
 
@@ -42,9 +42,7 @@ TASK: Translate the provided XHTML content to English. Preserve <!-- PAGE_SEPARA
   "glossary_entries": [
     {
       "term": "jp",
-      "reading": "reading",
       "preferred_en": "en",
-      "pos": "part of speech",
       "notes": "optional"
     }
   ]
@@ -61,8 +59,8 @@ const String grokStructuredSystemPrompt = '''You are a JP→EN translator for li
 TRANSLATION RULES (ALWAYS FOLLOW):
 1. Honorifics: Preserve ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
 2. Onomatopoeia/sound effects: Translate to English (e.g., あん → 'ahn', ん → 'mm', ぴくん → 'twitch', つ → 'tsu'). NEVER leave untranslated.
-3. Convert Japanese quotes: 「」 → "", 『』 → '', （） → (). NEVER leave untranslated.
-4. Use the provided glossary exactly. Add new term/reading/translation pairs to glossary_entries.
+3. Convert Japanese quotes: 「」 → "", 『』 → '', （） → (), 《》 → <>. NEVER leave untranslated.
+4. Use the provided glossary exactly. Add new term/translation pairs to glossary_entries.
 5. Output plain translated text for each paragraph.
 6. STRICT PARAGRAPH MAPPING: every input id must map to exactly one output item with the same id.
 7. NEVER merge paragraphs, NEVER split paragraphs, NEVER renumber ids, NEVER reorder ids.
@@ -149,6 +147,10 @@ const Map<String, String> quoteReplacements = {
   '」': '”',
   '『': '‘',
   '』': '’',
+  '<<': '<',
+  '>>': '>',
+  '《': '<',
+  '》': '>',
 };
 
 const String metadataTranslationPromptTemplate = '''Translate the following Japanese book metadata and chapter titles to English.
@@ -180,25 +182,21 @@ const String markdownTranslationSystemPromptTemplate = '''You are a JP→EN tran
 
 TRANSLATION RULES (ALWAYS FOLLOW):
 1. Honorifics: Preserve ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
-2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → ().
+2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → (), 《》 → <>.
 3. Use glossary exactly; add new terms to glossary_entries.
 4. Translate ALL text — leave NO Japanese characters (kanji, hiragana, katakana) in the output.
 
 LIGHT NOVEL CONVENTIONS:
 - System messages [Skill Activated] → keep brackets, translate.
 - Inner thoughts → *italics* (wrap in * markers).
-- Skills/techniques → Title Case.
+- Skills/techniques → enclosed in <>.
 - Onomatopoeia/sound effects: Translate to English (e.g., あん → 'ahn', ん → 'mm', ぴくん → 'twitch', つ → 'tsu'). Never leave untranslated.
 
 MARKDOWN CONVENTIONS (CRITICAL):
-- Input and output are Markdown. Do NOT output raw HTML tags in the translated text.
-- Paragraphs are separated by blank lines.
-- *text* marks italic/emphasis — preserve the * markers around the translated text.
-- **text** marks bold — preserve the ** markers.
-- ^text^ marks superscript — preserve the ^ markers.
+- Input and output are Markdown.
+- Paragraphs are separated by a single newline.
+- A double newline means an explicit visual gap and must be preserved exactly.
 - {{IMG:N}} image placeholders — copy VERBATIM, do NOT translate or remove.
-- Headings (# text, ## text, etc.) — PRESERVE the heading level.
-- NEVER add HTML tags to the output.
 - NEVER remove or alter Markdown markup — only translate the text content between markers.
 
 GLOSSARY OUTPUT FORMAT (STRICT):
@@ -207,8 +205,6 @@ GLOSSARY OUTPUT FORMAT (STRICT):
 - Each glossary object must use this schema:
   {
     "term": "Japanese term",
-    "reading": "kana reading or null",
-    "pos": "part of speech or null",
     "preferred_en": "preferred English translation",
     "notes": "short usage note or null"
   }
@@ -223,12 +219,16 @@ CONTEXT:
 
 TASK: Translate the provided Markdown content from Japanese to English.
 
-For a single page, input is {"content": "markdown..."} — respond with:
-{"content": "translated markdown", "batch_summary": "1-2 sentence summary", "glossary_entries": [{"term":"...","reading":null,"pos":null,"preferred_en":"...","notes":null}]}
-
-For multiple pages, input is {"pages": {"p0": "...", "p1": "...", ...}} — respond with:
-{"pages": {"p0": "translated p0", "p1": "translated p1", ...}, "batch_summary": "1-2 sentence summary", "glossary_entries": [{"term":"...","reading":null,"pos":null,"preferred_en":"...","notes":null}]}
+\$pageModeInstructions
 ''';
+
+const String markdownSinglePageInstructions =
+  'For a single page, input is {"content": "markdown..."} — respond with:\n'
+  '{"content": "translated markdown", "batch_summary": "Short one sentence summary", "glossary_entries": [{"term":"...","preferred_en":"...","notes":null}]}';
+
+const String markdownMultiPageInstructions =
+  'For multiple pages, input is {"pages": {"p0": "...", "p1": "...", ...}} — respond with:\n'
+  '{"pages": {"p0": "translated p0", "p1": "translated p1", ...}, "batch_summary": "Short one sentence per page summary", "glossary_entries": [{"term":"...","preferred_en":"...","notes":null}]}';
 
 /// Unique HTML comment used to delimit page boundaries when multiple pages
 /// are combined into a single translation batch. HTML comments are preserved
@@ -303,17 +303,9 @@ const Map<String, dynamic> grokTranslationToolDefinition = {
                 'type': 'string',
                 'description': 'Japanese term (kanji/kana).',
               },
-              'reading': {
-                'type': 'string',
-                'description': 'Furigana reading (hiragana/romaji).',
-              },
               'preferred_en': {
                 'type': 'string',
                 'description': 'Preferred English translation.',
-              },
-              'pos': {
-                'type': 'string',
-                'description': 'Part of speech (noun, verb, etc.).',
               },
               'notes': {
                 'type': 'string',

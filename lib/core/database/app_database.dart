@@ -54,7 +54,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -92,6 +92,34 @@ class AppDatabase extends _$AppDatabase {
           // Migration to version 11: Add translatedHtml column to chapters table
           if (from < 11 && to >= 11) {
             await m.addColumn(chapters, chapters.translatedHtml);
+          }
+
+          // Migration to version 12: Simplify glossary schema
+          if (from < 12 && to >= 12) {
+            try {
+              await customStatement(
+                'ALTER TABLE glossary_entries DROP COLUMN reading',
+              );
+            } catch (_) {
+              // Ignore if already dropped.
+            }
+            try {
+              await customStatement(
+                'ALTER TABLE glossary_entries DROP COLUMN pos',
+              );
+            } catch (_) {
+              // Ignore if already dropped.
+            }
+            await customStatement(
+              "UPDATE glossary_entries SET notes = NULL WHERE notes = 'System honorific; always preserved'",
+            );
+          }
+
+          // Migration to version 13: Remove parent honorific defaults.
+          if (from < 13 && to >= 13) {
+            await customStatement(
+              "DELETE FROM glossary_entries WHERE is_system = 1 AND term IN ('お母さん', 'お父さん')",
+            );
           }
         },
       );
@@ -244,8 +272,6 @@ class AppDatabase extends _$AppDatabase {
       'お姉さん': 'onee-san',
       '兄ちゃん': 'onii-chan',
       '姉ちゃん': 'onee-chan',
-      'お母さん': 'okaasan',
-      'お父さん': 'otousan',
       'お爺さん': 'ojii-san',
       'お婆さん': 'obaa-san',
       '様': 'sama',
@@ -258,9 +284,7 @@ class AppDatabase extends _$AppDatabase {
         .map((e) => GlossaryEntriesCompanion.insert(
               term: e.key,
               preferredEn: e.value,
-              reading: const Value(null),
-              pos: const Value('particle'),
-              notes: const Value('System honorific; always preserved'),
+          notes: const Value(null),
               priority: const Value(100),
               aliases: [],
               lastSeenChapter: const Value(null),
