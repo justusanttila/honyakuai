@@ -28,7 +28,7 @@ class EpubPipelineRefactored {
   /// Build translation batches based on token/character count
   /// Groups all pages (front matter + chapters) into batches for API calls
   Future<List<TranslationBatch>> buildTranslationBatches({
-    int maxBatchSizeBytes = 15000,
+    int maxBatchSizeBytes = 12000,
   }) async {
     final frontMatter = await extractFrontMatter();
     final chapters = await extractChapters();

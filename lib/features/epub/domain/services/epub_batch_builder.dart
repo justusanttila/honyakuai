@@ -58,7 +58,7 @@ class EpubBatchBuilder {
     required List<TranslatableChapter> allPages,
     String? bookTitle,
     String? bookAuthor,
-    int maxBatchSizeBytes = 12000, // Conservative limit for content batches
+    int maxBatchSizeBytes = 10000, // Slightly smaller default for safer batches
     int minBatchSizeBytes = 2000, // Minimum size before combining
     int titleBatchSizeBytes = 3000, // Size limit for title batch
     bool oneChapterPerContentBatch = false,
@@ -172,39 +172,21 @@ class EpubBatchBuilder {
       return [page];
     }
 
-    final parts = <String>[];
-    var currentPart = '';
-    final lines = page.htmlContent.split('\n');
+    // First pass: prefer natural double-newline split points and avoid forcing
+    // bad cuts, even if that leaves some oversized segments.
+    var parts = _firstPassSplitByDoubleNewlines(page.htmlContent, maxSize);
 
-    for (final line in lines) {
-      // Check if adding this line would exceed the limit
-      if (('$currentPart$line\n').length > maxSize && currentPart.isNotEmpty) {
-        // Look for double newline to split nicely
-        final doubleNewlineIndex = currentPart.lastIndexOf('\n\n');
-        if (doubleNewlineIndex > maxSize * 0.3) {
-          // Only split if we have reasonable content
-          final beforeSplit = currentPart.substring(0, doubleNewlineIndex);
-          final afterSplit =
-              '${currentPart.substring(doubleNewlineIndex)}$line\n';
-
-          if (beforeSplit.isNotEmpty) {
-            parts.add(beforeSplit);
-          }
-          currentPart = afterSplit;
-        } else {
-          // No good double newline found, split here
-          if (currentPart.isNotEmpty) {
-            parts.add(currentPart);
-          }
-          currentPart = '$line\n';
-        }
-      } else {
-        currentPart += '$line\n';
-      }
+    // Second pass: if the first pass is unbalanced or still oversized, rebalance
+    // on paragraph boundaries and force safe splits where needed.
+    if (_requiresSecondPassRebalance(parts, maxSize)) {
+      parts = _secondPassRebalanceByParagraphBoundaries(
+        page.htmlContent,
+        maxSize,
+      );
     }
 
-    if (currentPart.isNotEmpty) {
-      parts.add(currentPart);
+    if (parts.isEmpty) {
+      parts = [page.htmlContent];
     }
 
     // Create sub-pages
@@ -228,6 +210,187 @@ class EpubBatchBuilder {
       ));
     }
     return subPages;
+  }
+
+  List<String> _firstPassSplitByDoubleNewlines(String content, int maxSize) {
+    final parts = <String>[];
+    var currentPart = '';
+    final lines = content.split('\n');
+
+    for (final line in lines) {
+      final candidate = '$currentPart$line\n';
+
+      if (candidate.length > maxSize && currentPart.isNotEmpty) {
+        final doubleNewlineIndex = currentPart.lastIndexOf('\n\n');
+        if (doubleNewlineIndex > (maxSize * 0.3).round()) {
+          final beforeSplit = currentPart.substring(0, doubleNewlineIndex);
+          final afterSplit =
+              '${currentPart.substring(doubleNewlineIndex)}$line\n';
+
+          if (beforeSplit.isNotEmpty) {
+            parts.add(beforeSplit);
+          }
+          currentPart = afterSplit;
+        } else {
+          // First pass intentionally avoids hard cuts at weak boundaries.
+          currentPart = candidate;
+        }
+      } else {
+        currentPart = candidate;
+      }
+    }
+
+    if (currentPart.isNotEmpty) {
+      parts.add(currentPart);
+    }
+
+    return parts;
+  }
+
+  bool _requiresSecondPassRebalance(List<String> parts, int maxSize) {
+    if (parts.isEmpty) return false;
+    if (parts.any((p) => p.length > maxSize)) return true;
+    if (parts.length < 2) return false;
+
+    final sizes = parts.map((p) => p.length).toList()..sort();
+    final smallest = sizes.first;
+    final largest = sizes.last;
+
+    // If one segment is much smaller than others, rebalance in pass two.
+    return smallest * 2 < largest;
+  }
+
+  List<String> _secondPassRebalanceByParagraphBoundaries(
+    String content,
+    int maxSize,
+  ) {
+    final paragraphBlocks = _splitIntoParagraphBlocks(content);
+    if (paragraphBlocks.length <= 1) {
+      return _forceSplitByLineBoundaries(content, maxSize);
+    }
+
+    final totalLength = content.length;
+    final minPartCount = (totalLength / maxSize).ceil();
+    final targetPartCount = minPartCount;
+    final targetSize = (totalLength / targetPartCount).ceil();
+    final softLimit = targetSize > maxSize ? maxSize : targetSize;
+
+    return _packBlocksIntoParts(
+      paragraphBlocks,
+      softLimit: softLimit,
+      hardLimit: maxSize,
+    );
+  }
+
+  List<String> _splitIntoParagraphBlocks(String content) {
+    if (!content.contains('\n\n')) {
+      return _splitIntoLineBlocks(content);
+    }
+
+    final rawParagraphs = content.split('\n\n');
+    final blocks = <String>[];
+    for (int i = 0; i < rawParagraphs.length; i++) {
+      var block = rawParagraphs[i];
+      if (i < rawParagraphs.length - 1) {
+        block = '$block\n\n';
+      }
+      if (block.isNotEmpty) {
+        blocks.add(block);
+      }
+    }
+    return blocks;
+  }
+
+  List<String> _splitIntoLineBlocks(String content) {
+    final lines = content.split('\n');
+    final blocks = <String>[];
+    for (int i = 0; i < lines.length; i++) {
+      var block = lines[i];
+      if (i < lines.length - 1) {
+        block = '$block\n';
+      }
+      if (block.isNotEmpty) {
+        blocks.add(block);
+      }
+    }
+    return blocks;
+  }
+
+  List<String> _forceSplitByLineBoundaries(String content, int maxSize) {
+    final lineBlocks = _splitIntoLineBlocks(content);
+    return _packBlocksIntoParts(
+      lineBlocks,
+      softLimit: maxSize,
+      hardLimit: maxSize,
+    );
+  }
+
+  List<String> _packBlocksIntoParts(
+    List<String> blocks, {
+    required int softLimit,
+    required int hardLimit,
+  }) {
+    if (blocks.isEmpty) return const [];
+
+    final parts = <String>[];
+    final buffer = StringBuffer();
+    var currentLength = 0;
+
+    void flush() {
+      if (currentLength == 0) return;
+      parts.add(buffer.toString());
+      buffer.clear();
+      currentLength = 0;
+    }
+
+    for (final block in blocks) {
+      if (block.length > hardLimit) {
+        flush();
+        parts.addAll(_forceSplitLongText(block, hardLimit));
+        continue;
+      }
+
+      final exceedsSoft =
+          currentLength > 0 && currentLength + block.length > softLimit;
+      final exceedsHard =
+          currentLength > 0 && currentLength + block.length > hardLimit;
+      if (exceedsSoft || exceedsHard) {
+        flush();
+      }
+
+      buffer.write(block);
+      currentLength += block.length;
+    }
+
+    flush();
+
+    while (parts.length >= 2) {
+      final last = parts.last;
+      final secondLast = parts[parts.length - 2];
+      final isTinyTail = last.length < (softLimit * 0.5).round();
+      final canMergeIntoPrevious =
+          secondLast.length + last.length <= hardLimit;
+      if (!isTinyTail || !canMergeIntoPrevious) {
+        break;
+      }
+      parts[parts.length - 2] = secondLast + last;
+      parts.removeLast();
+    }
+
+    return parts;
+  }
+
+  List<String> _forceSplitLongText(String text, int maxSize) {
+    if (text.length <= maxSize) return [text];
+
+    final parts = <String>[];
+    var start = 0;
+    while (start < text.length) {
+      final end = (start + maxSize > text.length) ? text.length : start + maxSize;
+      parts.add(text.substring(start, end));
+      start = end;
+    }
+    return parts;
   }
 
   /// Create batches from pages with intelligent combining

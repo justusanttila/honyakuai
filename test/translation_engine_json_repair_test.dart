@@ -116,7 +116,7 @@ void main() {
       expect(result.translatedHtml, '<p>Literal braces: {example}</p>');
     });
 
-    test('parseResponse normalizes << and >> to single angle brackets', () {
+    test('parseResponse normalizes << >> and converts 《》 to italics', () {
       const response = '''
       {
         "content": "<p>tags <<alpha>> and 《beta》</p>",
@@ -128,7 +128,7 @@ void main() {
       expect(results.length, 1);
       final result = results.first;
 
-      expect(result.translatedHtml, '<p>tags <alpha> and <beta></p>');
+      expect(result.translatedHtml, '<p>tags <alpha> and <em>beta</em></p>');
     });
   });
 
@@ -275,7 +275,7 @@ void main() {
         pageCount: 1,
       );
 
-      expect(parsed.translatedHtml, contains('<p>“a”‘b’(c)<d></p>'));
+      expect(parsed.translatedHtml, contains('<p>“a”‘b’(c)<em>d</em></p>'));
     });
 
     test('parseMarkdownResponse normalizes Japanese quote variants in pages', () {
@@ -291,7 +291,7 @@ void main() {
       final parts = parsed.translatedHtml
           .split(RegExp(r'\n*<!--\s*PAGE_SEPARATOR\s*-->\n*'));
       expect(parts.length, 2);
-      expect(parts[0], contains('<p>“a”<x></p>'));
+      expect(parts[0], contains('<p>“a”<em>x</em></p>'));
       expect(parts[1], contains('<p>‘b’(y)</p>'));
     });
 

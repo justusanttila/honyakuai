@@ -316,6 +316,31 @@ void main() {
       );
     });
 
+    test('lines starting with > are treated as dialogue paragraphs', () {
+      const html = '''
+<html>
+<head><title>Book</title></head>
+<body>
+<article class="p-novel">
+  <h1 class="p-novel__title p-novel__title--rensai">Ch 1</h1>
+  <div class="p-novel__body">
+    <div class="js-novel-text p-novel__text">
+      <p id="L1">地の文A。</p>
+      <p id="L2">> quoted line</p>
+      <p id="L3">地の文B。</p>
+    </div>
+  </div>
+</article>
+</body></html>
+''';
+
+      final result = parser.parseContent(html);
+      expect(
+        result.chapters.first.htmlContent,
+        contains('<p><span id="L1">地の文A。</span></p><p><span id="L2">&gt; quoted line</span></p><p><span id="L3">地の文B。</span></p>'),
+      );
+    });
+
     test('one article is one chapter', () {
       const html = '''
 <html>

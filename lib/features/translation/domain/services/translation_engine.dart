@@ -460,11 +460,26 @@ class TranslationEngine {
 
   /// Replace Japanese-style quotes with English quotes in translated HTML
   static String _normalizeQuotes(String text) {
-    var result = text;
+    // Treat corner-bracket emphasis as italics instead of angle brackets.
+    var result = _convertCornerBracketsToHtmlItalics(text);
     for (final entry in quoteReplacements.entries) {
       result = result.replaceAll(entry.key, entry.value);
     }
     return result;
+  }
+
+  static final RegExp _cornerBracketEmphasisRegex =
+      RegExp(r'《\s*([^《》\n][^《》]*?)\s*》');
+
+  /// Convert Japanese corner-bracket emphasis to HTML italics.
+  static String _convertCornerBracketsToHtmlItalics(String text) {
+    return text.replaceAllMapped(_cornerBracketEmphasisRegex, (match) {
+      final inner = (match.group(1) ?? '').trim();
+      if (inner.isEmpty) {
+        return match.group(0) ?? '';
+      }
+      return '<em>$inner</em>';
+    });
   }
 
   /// Strip ruby markup from HTML content before translation
@@ -481,73 +496,6 @@ class TranslationEngine {
           .replaceAll(RegExp(rpTagPattern, caseSensitive: false), '');
       return cleanContent.trim();
     });
-  }
-
-  /// Enforce honorific preservation by replacing common English translations back to Japanese honorifics
-  /// This is a safety net when AI doesn't follow the instruction to preserve honorifics
-  static String enforceHonorifics(String translatedText) {
-    // Common honorific translations that should be reverted
-
-    var result = translatedText;
-
-    // Apply replacements, but be careful not to replace legitimate English words
-    // Only replace when followed by punctuation, space, or end of string to avoid false positives
-    for (final entry in honorificReplacements.entries) {
-      final english = entry.key;
-
-      // Use word boundaries to avoid replacing parts of other words
-      final pattern =
-          RegExp(r'\b' + RegExp.escape(english) + r'\b', caseSensitive: false);
-      result = result.replaceAllMapped(pattern, (match) {
-        final matchText = match.group(0)!;
-        final japanese = honorificReplacements[english]!;
-        final start = match.start;
-
-        // Check context first
-        bool inNameContext = false;
-
-        if (start > 0 && result[start - 1] == ' ') {
-          // Look for a capital letter in the preceding word
-          final beforeSpace = result.substring(0, start - 1);
-          final lastSpace = beforeSpace.lastIndexOf(' ');
-          final precedingWord = lastSpace >= 0
-              ? beforeSpace.substring(lastSpace + 1)
-              : beforeSpace;
-
-          // If the preceding word starts with a capital letter, likely a name
-          if (precedingWord.isNotEmpty &&
-              precedingWord[0].toUpperCase() == precedingWord[0]) {
-            inNameContext = true;
-          }
-        }
-
-        // Replace if in name context, or if title case (but not in generic contexts)
-        if (inNameContext) {
-          return matchText[0].toUpperCase() == matchText[0]
-              ? japanese[0].toUpperCase() + japanese.substring(1)
-              : japanese;
-        } else if (matchText[0].toUpperCase() == matchText[0]) {
-          // Title case but not in obvious name context - be more conservative
-          // Only replace if it doesn't look like a generic title (preceded by article)
-          if (start > 0) {
-            final beforeText = result.substring(0, start).trim();
-            final words = beforeText.split(' ');
-            if (words.isNotEmpty) {
-              final lastWord = words.last.toLowerCase();
-              if (['the', 'a', 'an'].contains(lastWord)) {
-                // Preceded by article - likely not an honorific
-                return matchText;
-              }
-            }
-          }
-          return japanese[0].toUpperCase() + japanese.substring(1);
-        }
-
-        return matchText;
-      });
-    }
-
-    return result;
   }
 
   /// Find Japanese spans and include a small context for logging/re-translation
@@ -648,7 +596,9 @@ class TranslationEngine {
 
     // 1. Clean input HTML (strip ruby, CR)
     final cleanedHtmlList = chapterHtmlList
-        .map((h) => stripRubyMarkup(h.replaceAll('\r', '')))
+      .map((h) => _convertCornerBracketsToHtmlItalics(
+            stripRubyMarkup(h.replaceAll('\r', '')),
+          ))
         .toList();
 
     // 2. Extract paragraphs from all chapters.
@@ -894,7 +844,9 @@ class TranslationEngine {
     // Strip ruby markup from HTML content before translation.
     // Also strip \r (carriage return) characters — raw CR in JSON strings can
     // corrupt the AI's streaming output (e.g. "align-centern" artifacts).
-    final cleanContent = stripRubyMarkup(originalText.replaceAll('\r', ''));
+    final cleanContent = _convertCornerBracketsToHtmlItalics(
+      stripRubyMarkup(originalText.replaceAll('\r', '')),
+    );
 
     final userPrompt =
         'Translate the following content to English. Return ONLY valid JSON:\n\n${jsonEncode({
@@ -1006,7 +958,9 @@ class TranslationEngine {
 
     // Convert each HTML page to Markdown (strip \r to avoid JSON corruption).
     final markdownPages = chapterHtmlList
-        .map((html) => MarkdownConverter.htmlToMarkdown(html.replaceAll('\r', '')))
+      .map((html) => MarkdownConverter.htmlToMarkdown(
+            _convertCornerBracketsToHtmlItalics(html.replaceAll('\r', '')),
+          ))
         .toList();
 
     // Preserve image-only / non-text pages exactly as-is by skipping AI

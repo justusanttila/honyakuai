@@ -5,7 +5,7 @@ const String translationSystemPromptTemplate = '''You are a JP→EN translator f
 
 TRANSLATION RULES (ALWAYS FOLLOW):
 1. Honorifics: Preserve ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
-2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → (), 《》 → <>.
+2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → ().
 3. Use glossary exactly; add new terms to glossary_entries.
 4. Maintain HTML structure and line breaks.
 
@@ -58,7 +58,7 @@ const String grokStructuredSystemPrompt = '''You are a JP→EN translator for li
 TRANSLATION RULES (ALWAYS FOLLOW):
 1. Honorifics: Preserve ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
 2. Onomatopoeia/sound effects: Translate to English (e.g., あん → 'ahn', ん → 'mm', ぴくん → 'twitch', つ → 'tsu'). NEVER leave untranslated.
-3. Convert Japanese quotes: 「」 → "", 『』 → '', （） → (), 《》 → <>. NEVER leave untranslated.
+3. Convert Japanese quotes: 「」 → "", 『』 → '', （） → (). NEVER leave untranslated.
 4. Use the provided glossary exactly. Add new term/translation pairs to glossary_entries.
 5. Output plain translated text for each paragraph.
 6. STRICT PARAGRAPH MAPPING: every input id must map to exactly one output item with the same id.
@@ -81,56 +81,6 @@ const String chapterTitlesSectionTemplate =
 
 const String priorSummariesTemplate = 'Previous chapters:\n\$summaries';
 
-const Map<String, String> honorificReplacements = {
-  // Case variations first (to avoid conflicts)
-  'Lord': 'Sama',
-  'Lady': 'Sama',
-  'Master': 'Sama',
-  'Mistress': 'Sama',
-  'Sir': 'Sama',
-  'Madam': 'Sama',
-  'Miss': 'San',
-  'Mr': 'San',
-  'Mrs': 'San',
-  'Ms': 'San',
-  'Young Master': 'Sama',
-  'Young Lady': 'Sama',
-  'Young Miss': 'Sama',
-  'Teacher': 'Sensei',
-  'Doctor': 'Sensei',
-  'Professor': 'Sensei',
-
-  // Direct translations
-  'lord': 'sama',
-  'lady': 'sama',
-  'master': 'sama',
-  'mistress': 'sama',
-  'sir': 'sama',
-  'madam': 'sama',
-  'miss': 'san',
-  'mr': 'san',
-  'mrs': 'san',
-  'ms': 'san',
-  'young master': 'sama',
-  'young lady': 'sama',
-  'young miss': 'sama',
-
-  // Other common honorific translations
-  'teacher': 'sensei',
-  'doctor': 'sensei',
-  'professor': 'sensei',
-  'big brother': 'onii-san',
-  'big sister': 'onee-san',
-  'little brother': 'otouto',
-  'little sister': 'imouto',
-  'grandfather': 'ojii-san',
-  'grandmother': 'obaa-san',
-  'father': 'otou-san',
-  'mother': 'oka-san',
-  'aunt': 'oba-san',
-  'uncle': 'oji-san',
-};
-
 const String japaneseRegexPattern = r'[\u3000-\u303f\u3040-\u30ff\uff66-\uff9f\u3400-\u4dbf\u4e00-\u9fff]+';
 
 const String rubyTagPattern = r'<ruby[^>]*>(.*?)</ruby>';
@@ -150,8 +100,6 @@ const Map<String, String> quoteReplacements = {
   '）': ')',
   '<<': '<',
   '>>': '>',
-  '《': '<',
-  '》': '>',
 };
 
 const String metadataTranslationPromptTemplate = '''Translate the following Japanese book metadata and chapter titles to English.
@@ -182,16 +130,15 @@ Chapter Title: \$originalTitle''';
 const String markdownTranslationSystemPromptTemplate = '''You are a JP→EN translator for light novels. Preserve literal meaning and natural readability. Respond ONLY with valid JSON.
 
 TRANSLATION RULES (ALWAYS FOLLOW):
-1. Honorifics: Preserve ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
-2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → (), 《》 → <>.
+1. Honorifics: Preserve honorifics for names (e.g. Maria-chan, onii-san), but do it ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
+2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → ().
 3. Use glossary exactly; add new terms to glossary_entries.
 4. Translate ALL text — leave NO Japanese characters (kanji, hiragana, katakana) in the output.
 
 LIGHT NOVEL CONVENTIONS:
 - System messages [Skill Activated] → keep brackets, translate.
 - Inner thoughts → *italics* (wrap in * markers).
-- Skills/techniques → enclosed in <>.
-- Onomatopoeia/sound effects: Translate to English (e.g., あん → 'ahn', ん → 'mm', ぴくん → 'twitch', つ → 'tsu'). Never leave untranslated.
+- Onomatopoeia/sound effects: Translate to English (e.g., あん → 'ahn', ん → 'mm', ぴくん → 'twitch', つ → 'tsu' or ''). Never leave untranslated.
 
 MARKDOWN CONVENTIONS (CRITICAL):
 - Input and output are Markdown.
@@ -245,7 +192,7 @@ final RegExp batchPageSeparatorRegex =
 
 // Numeric constants
 const int defaultGlossaryPriority = 50;
-const int maxBatchSize = 50000; // ~50KB per batch
+const int maxBatchSize = 40000; // ~40KB per batch
 const int japaneseSpanContext = 25;
 const int translationMaxTokens = 8000;
 const int metadataMaxTokens = 1000;

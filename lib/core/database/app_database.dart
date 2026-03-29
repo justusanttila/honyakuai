@@ -54,7 +54,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -120,6 +120,17 @@ class AppDatabase extends _$AppDatabase {
             await customStatement(
               "DELETE FROM glossary_entries WHERE is_system = 1 AND term IN ('お母さん', 'お父さん')",
             );
+          }
+
+          // Migration to version 14: Add missing shortened sibling honorifics.
+          if (from < 14 && to >= 14) {
+            await _addMissingSystemHonorifics({
+              '兄さん': 'nii-san',
+              '姉さん': 'nee-san',
+              'にいさん': 'nii-san',
+              'ねえさん': 'nee-san',
+              'にいにい': 'nii-nii',
+            });
           }
         },
       );
@@ -259,6 +270,35 @@ class AppDatabase extends _$AppDatabase {
     await glossaryDao.batchInsertEntries(systemEntries);
   }
 
+  /// Add missing system honorific entries without duplicating existing terms.
+  Future<void> _addMissingSystemHonorifics(
+      Map<String, String> honorifics) async {
+    if (honorifics.isEmpty) return;
+
+    final existingSystemEntries = await glossaryDao.getSystemEntries();
+    final existingTerms = existingSystemEntries.map((e) => e.term).toSet();
+
+    final missing = honorifics.entries
+        .where((e) => !existingTerms.contains(e.key))
+        .map(
+          (e) => GlossaryEntriesCompanion.insert(
+            term: e.key,
+            preferredEn: e.value,
+            notes: const Value(null),
+            priority: const Value(100),
+            aliases: [],
+            lastSeenChapter: const Value(null),
+            isSystem: const Value(true),
+            updatedAt: DateTime.now(),
+          ),
+        )
+        .toList();
+
+    if (missing.isNotEmpty) {
+      await glossaryDao.batchInsertEntries(missing);
+    }
+  }
+
   /// Build system honorific entries
   List<GlossaryEntriesCompanion> _buildSystemHonorificEntries() {
     final honorifics = {
@@ -270,6 +310,11 @@ class AppDatabase extends _$AppDatabase {
       '先生': 'sensei',
       'お兄さん': 'onii-san',
       'お姉さん': 'onee-san',
+      '兄さん': 'nii-san',
+      '姉さん': 'nee-san',
+      'にいさん': 'nii-san',
+      'ねえさん': 'nee-san',
+      'にいにい': 'nii-nii',
       '兄ちゃん': 'onii-chan',
       '姉ちゃん': 'onee-chan',
       'お爺さん': 'ojii-san',

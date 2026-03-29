@@ -84,5 +84,60 @@ void main() {
             reason: 'Strict mode must create exactly one chapter per batch');
       }
     });
+
+    test('second pass rebalances skewed split parts', () async {
+      final builder = EpubBatchBuilder();
+
+      final content = [
+        'a' * 3300,
+        'b' * 3200,
+        'c' * 180,
+      ].join('\n\n');
+
+      final page = TranslatableChapter(
+        id: 'ch_big',
+        title: 'Big Chapter',
+        htmlContent: content,
+        pageType: 'content',
+        sourceHref: 'ch_big.xhtml',
+      );
+
+      final batches = await builder.buildTranslationBatches(
+        allPages: [page],
+        maxBatchSizeBytes: 4000,
+        minBatchSizeBytes: 100,
+      );
+
+      final contentBatches =
+          batches.where((b) => b.batchType == 'content').toList();
+
+      expect(contentBatches.length, 2,
+          reason: 'Second pass should avoid tiny trailing fragments');
+      expect(contentBatches[0].approxContentLength, lessThanOrEqualTo(4000));
+      expect(contentBatches[1].approxContentLength, lessThanOrEqualTo(4000));
+      expect(contentBatches[0].approxContentLength, greaterThan(2500));
+      expect(contentBatches[1].approxContentLength, greaterThan(2500));
+    });
+
+    test('second pass force-splits oversized content without paragraph breaks',
+        () async {
+      final builder = EpubBatchBuilder();
+
+      final page = _chapter(id: 'ch_huge', title: 'Huge', size: 9500);
+
+      final batches = await builder.buildTranslationBatches(
+        allPages: [page],
+        maxBatchSizeBytes: 3000,
+        minBatchSizeBytes: 100,
+      );
+
+      final contentBatches =
+          batches.where((b) => b.batchType == 'content').toList();
+
+      expect(contentBatches.length, greaterThan(1));
+      for (final batch in contentBatches) {
+        expect(batch.approxContentLength, lessThanOrEqualTo(3000));
+      }
+    });
   });
 }

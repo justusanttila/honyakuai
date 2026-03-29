@@ -51,7 +51,7 @@ class SyosetuHtmlParser extends BookInputParser {
     if (withoutLeadingTags.isEmpty) return false;
 
     // Common dialogue markers in JP/EN text exports.
-    const dialogueStarts = ['「', '『', '“', '"', '（'];
+    const dialogueStarts = ['「', '『', '“', '"', '（', '>', '＞', '&gt;'];
     return dialogueStarts.any(withoutLeadingTags.startsWith);
   }
 

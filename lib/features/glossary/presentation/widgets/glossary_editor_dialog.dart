@@ -123,24 +123,13 @@ class GlossaryEditorDialog extends HookConsumerWidget {
       builder: (context) => _GlossaryEntryForm(
         existingEntry: existingEntry,
         onSave: (entry) async {
-          try {
-            if (existingEntry != null && existingEntry.id != null) {
-              await ref.read(glossaryManagerProvider.notifier).updateEntry(
-                    existingEntry.id!,
-                    entry,
-                  );
-            } else {
-              await ref.read(glossaryManagerProvider.notifier).addEntry(entry);
-            }
-            if (context.mounted) {
-              Navigator.of(context).pop();
-            }
-          } catch (e) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Error saving entry: $e')),
-              );
-            }
+          if (existingEntry != null && existingEntry.id != null) {
+            await ref.read(glossaryManagerProvider.notifier).updateEntry(
+                  existingEntry.id!,
+                  entry,
+                );
+          } else {
+            await ref.read(glossaryManagerProvider.notifier).addEntry(entry);
           }
         },
       ),
