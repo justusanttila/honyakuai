@@ -1,0 +1,229 @@
+import 'package:flutter/material.dart';
+
+import 'batch_status_badge.dart';
+import 'chapter_selection_display_utils.dart';
+
+class ChapterRowTile extends StatelessWidget {
+  final ChapterSelectionDisplayItem item;
+  final Set<int> translatedChapters;
+  final Set<int> translatedBatches;
+  final Set<int> failedBatches;
+  final ValueNotifier<Set<int>> selectedChapters;
+  final ValueNotifier<bool> selectedMetadata;
+  final VoidCallback? onReset;
+
+  const ChapterRowTile({
+    super.key,
+    required this.item,
+    required this.translatedChapters,
+    required this.translatedBatches,
+    required this.failedBatches,
+    required this.selectedChapters,
+    required this.selectedMetadata,
+    this.onReset,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (item.isMetadata) {
+      return _buildMetadataTile(context);
+    }
+    if (item.isBatchLevel) {
+      return _buildBatchTile(context);
+    }
+    return _buildChapterTile(context);
+  }
+
+  Widget _buildBatchTile(BuildContext context) {
+    final allTranslated = item.chapterIndices.every(translatedChapters.contains);
+    final anyTranslated = item.chapterIndices.any(translatedChapters.contains);
+    final allSelected = item.chapterIndices.every(selectedChapters.value.contains);
+    final isFailed = item.batch != null && failedBatches.contains(item.batch!.id);
+
+    Color? chipColor;
+    Color? backgroundColor;
+    if (isFailed) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.red;
+    } else if (allTranslated) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.green;
+    } else if (anyTranslated) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.orange;
+    }
+
+    return _buildFilterChipRow(
+      label: '(${item.chapterIndices.length} chapters) ${item.label}',
+      avatar: BatchStatusBadge(
+        icon: isFailed
+            ? Icons.error
+            : (allTranslated ? Icons.check_circle : Icons.folder),
+        color: chipColor,
+      ),
+      selected: allSelected,
+      selectedColor: allTranslated ? Colors.green : backgroundColor,
+      backgroundColor: anyTranslated
+          ? backgroundColor?.withAlpha((0.2 * 255).round())
+          : (isFailed ? Colors.red.withAlpha((0.2 * 255).round()) : null),
+      disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
+      enabled: !(allTranslated || isFailed),
+      onSelected: (selected) {
+        final newSelection = Set<int>.from(selectedChapters.value);
+        if (selected) {
+          for (final idx in item.chapterIndices) {
+            if (!translatedChapters.contains(idx)) {
+              newSelection.add(idx);
+            }
+          }
+        } else {
+          newSelection.removeAll(item.chapterIndices);
+        }
+        selectedChapters.value = newSelection;
+      },
+      showReset: anyTranslated || isFailed,
+      resetTooltip: isFailed
+          ? 'Batch failed; reset and retry'
+          : 'Reset batch translations',
+    );
+  }
+
+  Widget _buildChapterTile(BuildContext context) {
+    final chapterIndex = item.chapterIndices.first;
+    final isTranslated = translatedChapters.contains(chapterIndex);
+    final isSelected = selectedChapters.value.contains(chapterIndex);
+
+    final chapterBatchIndices = item.batches.map((b) => b.id).toSet();
+    final translatedChapterBatches =
+        chapterBatchIndices.intersection(translatedBatches);
+    final anyBatchTranslated = translatedChapterBatches.isNotEmpty;
+    final anyBatchFailed = item.batches.any((b) => failedBatches.contains(b.id));
+
+    Color? chipColor;
+    Color? backgroundColor;
+    if (anyBatchFailed) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.red;
+    } else if (isTranslated) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.green;
+    } else if (anyBatchTranslated) {
+      chipColor = Colors.white;
+      backgroundColor = Colors.orange;
+    }
+
+    return _buildFilterChipRow(
+      label: item.batches.length > 1
+          ? '(${item.batches.length} parts) ${item.label}'
+          : item.label,
+      avatar: BatchStatusBadge(
+        icon: anyBatchFailed
+            ? Icons.error
+            : (isTranslated ? Icons.check_circle : Icons.article),
+        color: chipColor,
+      ),
+      selected: isSelected,
+      selectedColor: isTranslated ? Colors.green : backgroundColor,
+      backgroundColor: anyBatchTranslated
+          ? backgroundColor?.withAlpha((0.2 * 255).round())
+          : (anyBatchFailed ? Colors.red.withAlpha((0.2 * 255).round()) : null),
+      disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
+      enabled: !(isTranslated || anyBatchFailed),
+      onSelected: (selected) {
+        final newSelection = Set<int>.from(selectedChapters.value);
+        if (selected) {
+          newSelection.add(chapterIndex);
+        } else {
+          newSelection.remove(chapterIndex);
+        }
+        selectedChapters.value = newSelection;
+      },
+      showReset: anyBatchTranslated || anyBatchFailed,
+      resetTooltip: anyBatchFailed
+          ? 'Chapter failed; reset and retry'
+          : 'Reset translation',
+    );
+  }
+
+  Widget _buildMetadataTile(BuildContext context) {
+    final batch = item.batch!;
+    final isTranslated = translatedBatches.contains(batch.id);
+    final isFailed = failedBatches.contains(batch.id);
+    final isSelected = selectedMetadata.value;
+
+    return _buildFilterChipRow(
+      label: 'Book Metadata (title, author, chapter titles)',
+      avatar: BatchStatusBadge(
+        icon: isFailed
+            ? Icons.error
+            : (isTranslated ? Icons.check_circle : Icons.info),
+        color: (isTranslated || isFailed) ? Colors.white : null,
+      ),
+      selected: isSelected,
+      selectedColor: isFailed ? Colors.red : (isTranslated ? Colors.green : null),
+      backgroundColor: isFailed
+          ? Colors.red.withAlpha((0.2 * 255).round())
+          : (isTranslated
+              ? Colors.green.withAlpha((0.2 * 255).round())
+              : null),
+      disabledColor: (isFailed ? Colors.red : Colors.green)
+          .withAlpha((0.3 * 255).round()),
+      enabled: !(isTranslated || isFailed),
+      onSelected: (selected) {
+        selectedMetadata.value = selected;
+      },
+      showReset: isTranslated || isFailed,
+      resetTooltip: isFailed
+          ? 'Metadata failed; reset and retry'
+          : 'Reset metadata translation',
+    );
+  }
+
+  Widget _buildFilterChipRow({
+    required String label,
+    required Widget avatar,
+    required bool selected,
+    required Color? selectedColor,
+    required Color? backgroundColor,
+    required Color? disabledColor,
+    required bool enabled,
+    required ValueChanged<bool> onSelected,
+    required bool showReset,
+    required String resetTooltip,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Flexible(
+            child: FilterChip(
+              avatar: avatar,
+              label: Text(
+                label,
+                softWrap: false,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              selected: selected,
+              selectedColor: selectedColor,
+              backgroundColor: backgroundColor,
+              disabledColor: disabledColor,
+              onSelected: enabled ? onSelected : null,
+            ),
+          ),
+          if (showReset) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              icon: const Icon(Icons.refresh, size: 16),
+              tooltip: resetTooltip,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              onPressed: onReset,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

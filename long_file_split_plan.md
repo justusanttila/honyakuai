@@ -2,6 +2,28 @@
 
 Date: 2026-03-30
 
+## Progress
+
+- Completed: Step 1 split for `chapter_selection_widget.dart`.
+- Completed: All P0 splits (`chapter_selection_widget.dart`, `translation_engine.dart`, `translation_state_provider.dart`).
+- Main file reduced from 1088 lines to 326 lines.
+- `translation_engine.dart` reduced to 290 lines with logic extracted to:
+	- `lib/features/translation/domain/services/translation_engine_markdown_part.dart` (457 lines)
+	- `lib/features/translation/domain/services/translation_engine_metadata_part.dart` (130 lines)
+- `translation_state_provider.dart` reduced to 72 lines with logic extracted to:
+	- `lib/features/translation/presentation/providers/translation_state_notifier.dart` (723 lines)
+	- `lib/features/translation/presentation/providers/translation_state_helpers.dart`
+- Extracted:
+	- `lib/features/translation/presentation/widgets/chapter_selection/chapter_selection_display_utils.dart` (107 lines)
+	- `lib/features/translation/presentation/widgets/chapter_selection/chapter_selection_reset_dialogs.dart` (205 lines)
+	- `lib/features/translation/presentation/widgets/chapter_selection/chapter_selection_header.dart`
+	- `lib/features/translation/presentation/widgets/chapter_selection/selection_actions_bar.dart`
+	- `lib/features/translation/presentation/widgets/chapter_selection/chapter_list_view.dart`
+	- `lib/features/translation/presentation/widgets/chapter_selection/chapter_row_tile.dart`
+	- `lib/features/translation/presentation/widgets/chapter_selection/batch_status_badge.dart`
+	- `lib/features/translation/presentation/widgets/chapter_selection/chapter_selection_loader.dart`
+- Validation: `flutter analyze` passes with no issues.
+
 ## Scope and threshold
 
 This plan targets maintainability splits for files over ~350 lines after removing unused HTML/array translation code.
@@ -25,7 +47,7 @@ This plan targets maintainability splits for files over ~350 lines after removin
 
 ## P0 (highest impact)
 
-### 1) `chapter_selection_widget.dart` (1088)
+### 1) `chapter_selection_widget.dart` (1088) - done
 
 Target structure:
 - `chapter_selection_widget.dart` (container + composition only)
@@ -40,7 +62,7 @@ Rules:
 - Keep state mutations in provider/notifier layer.
 - Extract pure presentational widgets first to avoid behavior regressions.
 
-### 2) `translation_engine.dart` (876)
+### 2) `translation_engine.dart` (876) - done
 
 Target structure:
 - `translation_engine.dart` (public facade only)
@@ -53,7 +75,7 @@ Rules:
 - Keep public API signatures stable.
 - Move private static helpers into dedicated internal classes/files in one pass, then simplify facade.
 
-### 3) `translation_state_provider.dart` (815)
+### 3) `translation_state_provider.dart` (815) - done
 
 Target structure:
 - `translation_state_provider.dart` (provider wiring only)
