@@ -99,15 +99,21 @@ class ChapterBatchJunctionDao extends DatabaseAccessor<AppDatabase>
 
   /// Check if a chapter is fully translated (all its batches are translated)
   Future<bool> isChapterFullyTranslated(int chapterId) async {
-    final junctions = await getJunctionsForChapter(chapterId);
-    if (junctions.isEmpty) return false;
+    final row = await customSelect(
+      '''
+      SELECT
+        COUNT(*) AS total_links,
+        COALESCE(SUM(CASE WHEN b.is_translated = 1 THEN 1 ELSE 0 END), 0) AS translated_links
+      FROM chapter_batch_junction j
+      INNER JOIN batches b ON b.id = j.batch_id
+      WHERE j.chapter_id = ?
+      ''',
+      variables: [Variable.withInt(chapterId)],
+      readsFrom: {chapterBatchJunction, batches},
+    ).getSingle();
 
-    for (final junction in junctions) {
-      final batch = await db.batchesDao.getBatch(junction.batchId);
-      if (batch == null || !batch.isTranslated) {
-        return false;
-      }
-    }
-    return true;
+    final totalLinks = row.read<int>('total_links');
+    final translatedLinks = row.read<int>('translated_links');
+    return totalLinks > 0 && translatedLinks == totalLinks;
   }
 }

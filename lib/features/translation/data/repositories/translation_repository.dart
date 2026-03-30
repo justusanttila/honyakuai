@@ -10,9 +10,52 @@ part 'translation_repository_write_part.dart';
 part 'translation_repository_query_part.dart';
 part 'translation_repository_reset_part.dart';
 
+class TranslationProgress {
+  final int totalBatches;
+  final int translatedBatches;
+
+  const TranslationProgress({
+    required this.totalBatches,
+    required this.translatedBatches,
+  });
+
+  int get percentage =>
+      totalBatches > 0 ? (translatedBatches / totalBatches * 100).toInt() : 0;
+
+  bool get isComplete =>
+      totalBatches > 0 && translatedBatches == totalBatches;
+
+  Map<String, dynamic> toJson() {
+    return {
+      'total_batches': totalBatches,
+      'translated_batches': translatedBatches,
+      'percentage': percentage,
+      'is_complete': isComplete,
+    };
+  }
+
+  factory TranslationProgress.empty() {
+    return const TranslationProgress(totalBatches: 0, translatedBatches: 0);
+  }
+}
+
+class BookWithProgress {
+  final Book book;
+  final TranslationProgress progress;
+
+  const BookWithProgress({required this.book, required this.progress});
+}
+
 /// Repository for managing translated chapters in the database
 class TranslationRepository {
   final AppDatabase db;
+
+  late final _TranslationRepositoryWriteService _writeService =
+      _TranslationRepositoryWriteService(this);
+  late final _TranslationRepositoryQueryService _queryService =
+      _TranslationRepositoryQueryService(this);
+  late final _TranslationRepositoryResetService _resetService =
+      _TranslationRepositoryResetService(this);
 
   TranslationRepository({required this.db});
 
@@ -62,6 +105,19 @@ class TranslationRepository {
     );
   }
 
+  Future<Map<int, int>> saveChaptersBulk({
+    required String bookId,
+    required List<TranslatableChapter> chapters,
+    required Map<String, String> bookMetadata,
+  }) {
+    return saveChaptersBulkImpl(
+      this,
+      bookId: bookId,
+      chapters: chapters,
+      bookMetadata: bookMetadata,
+    );
+  }
+
   Future<int> saveBatch({
     required String bookId,
     required int batchIndex,
@@ -78,6 +134,19 @@ class TranslationRepository {
       originalText: originalText,
       translatedText: translatedText,
       isTranslated: isTranslated,
+    );
+  }
+
+  Future<void> saveBatchesBulk({
+    required String bookId,
+    required List<model.TranslationBatch> batches,
+    required Map<int, int> chapterIdMap,
+  }) {
+    return saveBatchesBulkImpl(
+      this,
+      bookId: bookId,
+      batches: batches,
+      chapterIdMap: chapterIdMap,
     );
   }
 
@@ -149,7 +218,7 @@ class TranslationRepository {
     return getJunctionsForChapterImpl(this, chapterId);
   }
 
-  Future<Map<String, dynamic>> getTranslationProgress(String bookId) {
+  Future<TranslationProgress> getTranslationProgress(String bookId) {
     return getTranslationProgressImpl(this, bookId);
   }
 
@@ -267,7 +336,7 @@ class TranslationRepository {
     return getBookMetadataImpl(this, bookId);
   }
 
-  Future<List<Map<String, dynamic>>> getAllBooksWithProgress() {
+  Future<List<BookWithProgress>> getAllBooksWithProgress() {
     return getAllBooksWithProgressImpl(this);
   }
 

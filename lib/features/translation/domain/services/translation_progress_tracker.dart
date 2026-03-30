@@ -40,8 +40,7 @@ class TranslationProgressTracker {
   }
 
   /// Get session metrics from database
-  Future<SessionMetrics> getSessionMetrics(
-      dynamic translationRepository) async {
+  Future<SessionMetrics> getSessionMetrics() async {
     if (_currentSession == null) {
       return SessionMetrics.empty();
     }

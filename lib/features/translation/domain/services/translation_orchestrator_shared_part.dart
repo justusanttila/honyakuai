@@ -12,6 +12,16 @@ Map<String, String> extractMetadataImpl(EpubBook book) {
   return {'title': title, 'author': author};
 }
 
+Future<EpubPreprocessResult> preprocessEpubForTranslationImpl(
+  String epubPath, {
+  bool oneChapterPerContentBatch = false,
+}) {
+  return preprocessEpubInIsolate(
+    epubPath: epubPath,
+    oneChapterPerContentBatch: oneChapterPerContentBatch,
+  );
+}
+
 (int?, int?) parseChapterPart(String chapterId) {
   final partMatch = RegExp(r'(?:ch_|chapter[-_])(\d+)_part_(\d+)').firstMatch(chapterId);
   if (partMatch != null) {

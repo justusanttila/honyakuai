@@ -120,16 +120,41 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       );
       ref.read(isTranslatingProvider.notifier).state = true;
 
-      // Load title and author.  For EPUB we use the orchestrator so we can
-      // also keep the EpubBook for pipeline use; for other formats we parse
-      // directly.
+      // Generate book ID from source path (deterministic hash).
+      final bookId = _generateBookId(epubPath);
+      final translationRepo = ref.read(translationRepositoryProvider);
+      final existingBatches = await translationRepo.getBatchesForBook(bookId);
+
+      // Load title and author. For first-time EPUB imports, preprocess in an
+      // isolate to avoid blocking the UI thread.
       Map<String, String> bookMetadata;
-      EpubPipelineRefactored? epubPipeline;
+      List<TranslatableChapter>? preprocessedChapters;
+      List<TranslationBatch>? preprocessedBatches;
 
       if (parser.id == 'epub') {
-        final epubBook = await orchestrator!.loadEpubBook(epubPath);
-        bookMetadata = orchestrator!.extractMetadata(epubBook);
-        epubPipeline = EpubPipelineRefactored(book: epubBook);
+        if (existingBatches.isEmpty) {
+          state = const TranslationState.loading(
+            message: 'Preprocessing EPUB in background isolate...',
+          );
+          final preprocessed = await orchestrator!.preprocessEpubForTranslation(
+            epubPath,
+            oneChapterPerContentBatch: false,
+          );
+          bookMetadata = preprocessed.metadata;
+          preprocessedChapters = preprocessed.chapters;
+          preprocessedBatches = preprocessed.batches;
+        } else {
+          final existingBook = await translationRepo.getBook(bookId);
+          if (existingBook != null) {
+            bookMetadata = {
+              'title': existingBook.title,
+              'author': existingBook.author ?? 'Unknown Author',
+            };
+          } else {
+            final epubBook = await orchestrator!.loadEpubBook(epubPath);
+            bookMetadata = orchestrator!.extractMetadata(epubBook);
+          }
+        }
       } else {
         final parseResult = await parser.parse(epubPath);
         bookMetadata = {
@@ -143,9 +168,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Save EPUB path to settings
       await ref.read(settingsServiceProvider).setEpubPath(epubPath);
-
-      // Generate book ID from epub path (deterministic hash)
-      final bookId = _generateBookId(epubPath);
 
       // Use the StartTranslationUsecase
       final startUsecase = ref.read(startTranslationUsecaseProvider);
@@ -185,10 +207,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       final glossaryRepo = ref.read(glossaryRepositoryProvider);
       glossary.addAll(await glossaryRepo.fetchGlossary());
 
-      // Check if book already has chapters/batches in database
-      final translationRepo = ref.read(translationRepositoryProvider);
-      final existingBatches = await translationRepo.getBatchesForBook(bookId);
-
       List<TranslatableChapter> allChapters;
       Map<int, int> chapterIdMap;
       List<TranslationBatch> allBatches;
@@ -197,13 +215,20 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         // Book not parsed yet – parse the source file and save to database.
         AppLogger().i('Book not found in database, parsing input file...');
 
-        if (epubPipeline != null) {
-          // EPUB path: use the pre-built pipeline
-          allChapters = await epubPipeline.extractChapters();
+        if (preprocessedChapters != null && preprocessedBatches != null) {
+          allChapters = preprocessedChapters;
+          allBatches = preprocessedBatches;
         } else {
           // Non-EPUB path: re-use the earlier parse (avoids double read)
           final parseResult = await parser.parse(epubPath);
           allChapters = parseResult.chapters;
+
+          allBatches = await EpubBatchBuilder().buildTranslationBatches(
+            allPages: allChapters,
+            bookTitle: bookTitle,
+            bookAuthor: author,
+            oneChapterPerContentBatch: parser.id == 'syosetu_html',
+          );
         }
 
         // Save all chapters to database on initial load and get chapter ID mapping
@@ -211,13 +236,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           bookId: bookId,
           chapters: allChapters,
           bookMetadata: bookMetadata,
-        );
-
-        allBatches = await EpubBatchBuilder().buildTranslationBatches(
-          allPages: allChapters,
-          bookTitle: bookTitle,
-          bookAuthor: author,
-          oneChapterPerContentBatch: parser.id == 'syosetu_html',
         );
 
         // Save batches to database with chapter mappings
@@ -498,8 +516,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       }
 
       // Get final metrics
-      final metrics =
-          await progressTracker.getSessionMetrics(ref.read(translationRepositoryProvider));
+      final metrics = await progressTracker.getSessionMetrics();
       ref.read(isTranslatingProvider.notifier).state = false;
       if (mounted) {
         ref.read(lastTranslationRunStatsProvider.notifier).state = TranslationRunStats(
@@ -717,7 +734,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Only show completion state if we had a session (full export)
       // For partial exports, stay in idle state
       if (progressTracker.currentSession != null) {
-        final metrics = await progressTracker.getSessionMetrics(repository);
+        final metrics = await progressTracker.getSessionMetrics();
         if (mounted) {
           state = TranslationState.completed(
             totalBatches: metrics.totalBatches,

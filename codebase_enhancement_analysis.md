@@ -20,24 +20,29 @@ Date: 2026-03-30
 
 ## Priority Backlog (Recommended)
 
-| Priority | Area | Recommendation | Why It Matters | Effort | Impact |
-|---|---|---|---|---|---|
-| High | Performance | Move EPUB parse + batch build to an isolate | Prevents UI stalls on large EPUBs | M | High |
-| High | Data Access | Replace N+1 repository loops with DAO join queries | Reduces DB round-trips and latency | M | High |
-| High | Robustness | Introduce strict response schema validation for AI envelopes | Prevents silent malformed output propagation | M | High |
-| High | Privacy | Add log redaction policy for prompts/content and API responses | Avoids leaking user/source text into logs | S | High |
-| Medium | Architecture | Transition `part` implementation files to dedicated internal classes | Improves ownership and testability boundaries | M-L | Medium-High |
-| Medium | Reliability | Add retry budgets + provider-specific backoff/jitter strategy | Stabilizes long-running translations under API issues | M | Medium-High |
-| Medium | Testing | Add targeted tests for repository, XHTML builder, and settings sections | Prevents regressions in newly split P2 modules | M | Medium-High |
-| Medium | Typing | Remove weak `dynamic` usage in orchestration/progress services | Improves compile-time safety and refactors | S | Medium |
-| Medium | Product | Add translation memory cache (segment-level reuse) | Improves quality consistency and lowers cost | M-L | High |
-| Low-Med | UX | Add in-app quality review queue (low-confidence batches) | Better post-translation control | M | Medium |
-| Low-Med | Cost Control | Add token/cost budget guardrails with auto-stop | Prevents unexpected API spend | S-M | Medium |
-| Low-Med | Recovery | Add resumable run checkpoints with explicit run IDs | Improves crash/restart resilience | M | Medium |
+| Priority | Area         | Recommendation                                                          | Why It Matters                                        | Effort | Impact      |
+| -------- | ------------ | ----------------------------------------------------------------------- | ----------------------------------------------------- | ------ | ----------- |
+| High     | Performance  | Move EPUB parse + batch build to an isolate                             | Prevents UI stalls on large EPUBs                     | M      | High        |
+| High     | Data Access  | Replace N+1 repository loops with DAO join queries                      | Reduces DB round-trips and latency                    | M      | High        |
+| High     | Robustness   | Introduce strict response schema validation for AI envelopes            | Prevents silent malformed output propagation          | M      | High        |
+| High     | Privacy      | Add log redaction policy for prompts/content and API responses          | Avoids leaking user/source text into logs             | S      | High        |
+| Medium   | Architecture | Transition `part` implementation files to dedicated internal classes    | Improves ownership and testability boundaries         | M-L    | Medium-High |
+| Medium   | Reliability  | Add retry budgets + provider-specific backoff/jitter strategy           | Stabilizes long-running translations under API issues | M      | Medium-High |
+| Medium   | Testing      | Add targeted tests for repository, XHTML builder, and settings sections | Prevents regressions in newly split P2 modules        | M      | Medium-High |
+| Medium   | Typing       | Remove weak `dynamic` usage in orchestration/progress services          | Improves compile-time safety and refactors            | S      | Medium      |
+| Medium   | Product      | Add translation memory cache (segment-level reuse)                      | Improves quality consistency and lowers cost          | M-L    | High        |
+| Low-Med  | UX           | Add in-app quality review queue (low-confidence batches)                | Better post-translation control                       | M      | Medium      |
+| Low-Med  | Cost Control | Add token/cost budget guardrails with auto-stop                         | Prevents unexpected API spend                         | S-M    | Medium      |
+| Low-Med  | Recovery     | Add resumable run checkpoints with explicit run IDs                     | Improves crash/restart resilience                     | M      | Medium      |
 
 ## Detailed Findings and Suggestions
 
 ### 1) Performance and Scalability
+
+Status update (2026-03-30):
+- Completed 1.1: EPUB parse/chapter extraction/batch planning now run in a background isolate (`epub_preprocess_isolate.dart`) and are integrated into first-time EPUB import flow.
+- Completed 1.2: N+1 query hotspots replaced with join/aggregate queries in repository and junction DAO (`getBatchesForBookWithChapters`, `getFullyTranslatedChapters`, `isChapterFullyTranslated`).
+- Completed 1.3: Initial chapter/batch persistence now uses transactional bulk save paths (`saveChaptersBulk`, `saveBatchesBulk`) to reduce round-trips and lock churn.
 
 1. Offload heavy EPUB work to background isolate.
 - Relevant files: `lib/features/translation/domain/services/translation_orchestrator.dart`, `lib/features/epub/domain/services/epub_parser.dart`, `lib/features/epub/domain/services/epub_batch_builder.dart`
@@ -81,6 +86,11 @@ Date: 2026-03-30
 - Suggestion: optional encrypted local cache/output and secure wipe flows for translation artifacts on user request.
 
 ### 4) Architecture and Maintainability
+
+Status update (2026-03-30):
+- Completed 4.1: Repository split parts now route through focused internal service objects (`_TranslationRepositoryWriteService`, `_TranslationRepositoryQueryService`, `_TranslationRepositoryResetService`) with explicit ownership boundaries.
+- Completed 4.2: Weakly typed signatures were tightened (`List<dynamic>` -> `List<TranslatableChapter>`, removed `dynamic` parameter from progress tracker metrics API).
+- Completed 4.3: Map-based repository progress payloads were replaced with typed DTOs (`TranslationProgress`, `BookWithProgress`) and call sites updated.
 
 1. Evolve from `part`-based extraction to internal service objects.
 - Relevant files: newly split P1/P2 modules (AI service, repository, orchestrator, batch builder, XHTML builder, settings sections).

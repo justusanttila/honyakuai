@@ -9,6 +9,7 @@ import '../../../../services/app_logger.dart';
 import '../../../../services/cost_estimator.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../epub/domain/services/epub_pipeline_refactored.dart';
+import '../../../epub/domain/services/epub_preprocess_isolate.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../data/models/translatable_chapter.dart';
@@ -67,9 +68,19 @@ class TranslationOrchestrator {
     return extractMetadataImpl(book);
   }
 
+  Future<EpubPreprocessResult> preprocessEpubForTranslation(
+    String epubPath, {
+    bool oneChapterPerContentBatch = false,
+  }) {
+    return preprocessEpubForTranslationImpl(
+      epubPath,
+      oneChapterPerContentBatch: oneChapterPerContentBatch,
+    );
+  }
+
   Future<Map<int, int>> saveChaptersToDatabase({
     required String bookId,
-    required List<dynamic> chapters,
+    required List<TranslatableChapter> chapters,
     required Map<String, String> bookMetadata,
   }) {
     return saveChaptersToDatabaseImpl(

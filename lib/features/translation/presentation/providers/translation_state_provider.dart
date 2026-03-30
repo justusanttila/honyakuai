@@ -7,7 +7,6 @@ import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../services/app_logger.dart';
 import '../../../epub/domain/services/epub_batch_builder.dart';
-import '../../../epub/domain/services/epub_pipeline_refactored.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../input/domain/input_style_registry.dart';

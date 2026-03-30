@@ -52,7 +52,7 @@ class StartTranslationUsecase {
 
     return TranslationSession(
       sessionId: bookId,
-      totalBatches: progress['total_batches'] ?? 0,
+      totalBatches: progress.totalBatches,
     );
   }
 }
