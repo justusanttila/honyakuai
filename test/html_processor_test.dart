@@ -228,12 +228,13 @@ void main() {
     });
   });
 
-  group('TranslationEngine.buildSystemPrompt with chapter titles', () {
+  group('TranslationEngine.buildMarkdownSystemPrompt with chapter titles', () {
     test('includes chapter titles section when titles provided', () {
-      final prompt = TranslationEngine.buildSystemPrompt(
+      final prompt = TranslationEngine.buildMarkdownSystemPrompt(
         glossary: [],
         overallSummary: 'A novel.',
         priorChapterSummaries: [],
+        isMultiPage: false,
         chapterTitles: ['Chapter One: The Beginning', 'Chapter Two: The Rise'],
       );
       expect(prompt, contains('CHAPTER TITLES'));
@@ -242,22 +243,24 @@ void main() {
     });
 
     test('omits chapter titles section when list is empty', () {
-      final prompt = TranslationEngine.buildSystemPrompt(
+      final prompt = TranslationEngine.buildMarkdownSystemPrompt(
         glossary: [],
         overallSummary: 'A novel.',
         priorChapterSummaries: [],
+        isMultiPage: false,
         chapterTitles: [],
       );
       expect(prompt, isNot(contains('CHAPTER TITLES')));
     });
 
-    test('system prompt emphasizes HTML structure', () {
-      final prompt = TranslationEngine.buildSystemPrompt(
+    test('system prompt emphasizes markdown format', () {
+      final prompt = TranslationEngine.buildMarkdownSystemPrompt(
         glossary: [],
         overallSummary: '',
         priorChapterSummaries: [],
+        isMultiPage: false,
       );
-      expect(prompt, contains('HTML STRUCTURE'));
+      expect(prompt, contains('MARKDOWN CONVENTIONS'));
       expect(prompt, contains('{{IMG:'));
     });
 
@@ -267,10 +270,11 @@ void main() {
         preferredEnglish: 'demon',
         priority: 50,
       );
-      final prompt = TranslationEngine.buildSystemPrompt(
+      final prompt = TranslationEngine.buildMarkdownSystemPrompt(
         glossary: [entry],
         overallSummary: '',
         priorChapterSummaries: [],
+        isMultiPage: false,
       );
       expect(prompt, contains('悪魔 → demon'));
     });

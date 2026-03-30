@@ -66,36 +66,31 @@ This document describes the current internal architecture of HonyakuAI.
 6. Translate selected content batches
 7. Parse AI response and persist translated text, summaries, and glossary suggestions
 
-### Structured Paragraph Extraction and Injection
+### Markdown Translation Flow
 
-The core translation approach uses **paragraph-by-ID mapping** to maintain structural integrity:
+The app now uses a single translation path: **HTML → Markdown → AI → Markdown → XHTML**.
 
-**Extraction** (`ParagraphExtractor.extract`):
-- Regex-matches all `<p>` tags in chapter HTML
-- Skips image-only paragraphs (`{{IMG:N}}` placeholders) and spacer paragraphs (`<p><br/></p>`)
-- Strips HTML tags but preserves `<a href>` links for accurate translation
-- Assigns stable sequential IDs: `p0`, `p1`, etc.
-- For multi-chapter batches, prefixes chapter index: `c0_p0`, `c1_p0`, etc.
+**Preprocessing and conversion**:
+- Each chapter body is converted from XHTML/HTML into Markdown with `MarkdownConverter.htmlToMarkdown`.
+- Image placeholders (`{{IMG:N}}`) are preserved.
+- Multi-page batches use `<!-- PAGE_SEPARATOR -->` to preserve page boundaries.
 
-**Translation via Structured Output**:
-- Combines all batch paragraphs into a single JSON payload
-- Uses Grok **function calling** with structured output schema
-- Each paragraph includes `id` and `text` (plain text with preserved links)
-- AI returns translations in same one-to-one mapping format
+**AI request/response envelope**:
+- Single page: `{"content": "...markdown..."}`
+- Multi-page: `{"pages": {"p0": "...", "p1": "..."}}`
+- AI is instructed to return the same envelope plus optional `glossary_entries`.
 
-**Injection** (`ParagraphExtractor.inject`):
-- Matches extracted translation IDs back to original `<p>` elements
-- Preserves all paragraph attributes (class, id, data-*)
-- Replaces inner text while keeping `<em>`, `<strong>`, `<sup>`, `<br/>`, `<i>`, `<b>` formatting
-- **Removes paragraphs with no translation** (instead of keeping originals) to handle merged-paragraph errors from AI
-- Returns fully reconstructed HTML with same structure as input
+**Postprocessing**:
+- `TranslationEngine.parseMarkdownResponse` handles malformed JSON variants, normalizes common model artifacts, and validates page envelopes.
+- Markdown is converted back to XHTML with `MarkdownConverter.markdownToXhtml`.
+- Preserved pages (image-only/empty-content pages) are restored from originals.
 
 ### Glossary Filtering and Response Handling
 
 `TranslationEngine` handles batch-specific optimizations and response processing:
 
 **Pre-translation Glossary Filtering**:
-- Combines all Japanese text from paragraphs in the batch
+- Combines all Japanese text from batch chapter content
 - Calls `filterRelevantGlossary()` to scan and match only terms actually present
 - Uses `GlossaryMatcher` for intelligent term matching (aliases, name components)
 - Keeps English-only suggestions (glossary entries with no Japanese term)
@@ -104,15 +99,14 @@ The core translation approach uses **paragraph-by-ID mapping** to maintain struc
 **System Prompt Construction**:
 - Builds glossary table with filtered entries
 - Includes prior chapter summaries and overall story context
-- Embeds translation rules (honorific preservation, formatting specs, etc.)
-- Specifies strict one-to-one paragraph mapping requirement
+- Embeds Markdown-specific translation rules (format preservation, placeholder handling)
 
 **Response Processing**:
-- Extracts JSON from Grok function call output
+- Extracts JSON from streamed model output
 - Attempts direct JSON parsing; if it fails, uses `json_repair_flutter` library
-- **Cleans malformed responses**: Removes stray JSON artifacts like `},{` and `}{` patterns that leak from streaming or repair attempts
+- **Cleans malformed responses**: Normalizes malformed keys, over-escaped quotes, and common envelope corruption patterns
 - Normalizes `PAGE_SEPARATOR` comment markers that may have been corrupted during streaming
-- Validates paragraph ID mapping and logs warnings for unexpected/missing IDs
+- Falls back to original Markdown pages when expected page fields are missing
 
 **Post-translation Glossary Integration**:
 - Extracts new glossary suggestions from AI response
@@ -121,7 +115,6 @@ The core translation approach uses **paragraph-by-ID mapping** to maintain struc
 
 ### Content Preprocessing
 
-- Strips ruby markup (`<ruby>base<rt>reading</rt></ruby>`) before translation, as it confuses AI
 - Removes carriage returns (`\r`) for consistent line handling
 - Preserves HTML structure comments like `<!-- PAGE_SEPARATOR -->` for batch boundary marking
 

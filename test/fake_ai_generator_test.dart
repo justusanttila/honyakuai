@@ -35,22 +35,22 @@ void main() {
       final json = jsonDecode(result);
       expect(json, contains('pages'));
       expect(json, contains('glossary_entries'));
-      expect(json['pages'], isA<List>());
+      expect(json['pages'], isA<Map>());
       expect(json['glossary_entries'], isA<List>());
-      expect(json['pages'].length, equals(3));
+      expect((json['pages'] as Map).length, equals(3));
     });
 
     test('generated translation contains English characters only', () async {
       final result = await FakeAIGenerator.generateFakeTranslation(
           'translate 1 pages of content');
       final json = jsonDecode(result);
-      final html = json['pages'][0]['translated_html'];
+      final text = (json['content'] as String?) ?? '';
 
       // Check for English characters only (no Japanese characters)
-      final hasEnglish = html.contains(RegExp(r'[a-zA-Z]'));
-      final hasHiragana = html.contains(RegExp(r'[\u3040-\u309F]'));
-      final hasKatakana = html.contains(RegExp(r'[\u30A0-\u30FF]'));
-      final hasKanji = html.contains(RegExp(r'[\u4E00-\u9FAF]'));
+      final hasEnglish = text.contains(RegExp(r'[a-zA-Z]'));
+      final hasHiragana = text.contains(RegExp(r'[\u3040-\u309F]'));
+      final hasKatakana = text.contains(RegExp(r'[\u30A0-\u30FF]'));
+      final hasKanji = text.contains(RegExp(r'[\u4E00-\u9FAF]'));
 
       expect(hasEnglish, isTrue, reason: 'Should contain English characters');
       expect(hasHiragana, isFalse,

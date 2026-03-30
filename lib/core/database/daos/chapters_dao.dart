@@ -71,7 +71,7 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
         .write(ChaptersCompanion(translatedTitle: Value(translatedTitle)));
   }
 
-  /// Update the translated HTML body for a chapter (Grok structured-output path).
+  /// Update the translated HTML body for a chapter.
   Future<void> updateTranslatedHtml(int chapterId, String html) async {
     await (update(chapters)..where((c) => c.id.equals(chapterId)))
         .write(ChaptersCompanion(translatedHtml: Value(html)));

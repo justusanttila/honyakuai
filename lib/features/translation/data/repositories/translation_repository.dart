@@ -277,7 +277,7 @@ class TranslationRepository {
     await db.chaptersDao.updateTranslatedTitle(chapterId, translatedTitle);
   }
 
-  /// Update the translated HTML body for a chapter (Grok structured-output path).
+  /// Update the translated HTML body for a chapter.
   Future<void> updateChapterTranslatedHtml(int chapterId, String html) async {
     await db.chaptersDao.updateTranslatedHtml(chapterId, html);
   }

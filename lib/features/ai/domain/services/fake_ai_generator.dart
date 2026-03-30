@@ -56,7 +56,7 @@ class FakeAIGenerator {
     return result;
   }
 
-  /// Parses the prompt to extract content or pages
+  /// Parses the prompt to extract markdown content envelopes.
   static dynamic _parseContentFromPrompt(String prompt) {
     // Extract the JSON part from the prompt
     final jsonStart = prompt.indexOf('{');
@@ -66,17 +66,35 @@ class FakeAIGenerator {
     try {
       final data = jsonDecode(jsonString);
       
-      // Check if it's the new format with single content
+      // Single-page envelope: {"content": "..."}
       if (data['content'] != null) {
         return data['content'] as String;
       }
-      
-      // Fall back to old format with pages
-      final pages = data['pages'] as List<dynamic>? ?? [];
-      return pages.map((page) => page as Map<String, dynamic>).toList();
+
+      // Multi-page envelope: {"pages": {"p0": "...", "p1": "..."}}
+      final pages = data['pages'];
+      if (pages is Map<String, dynamic>) {
+        return pages.map((k, v) => MapEntry(k, v?.toString() ?? ''));
+      }
+
+      // Legacy fallback for old list-shaped page payloads.
+      if (pages is List<dynamic>) {
+        final mapped = <String, String>{};
+        for (int i = 0; i < pages.length; i++) {
+          final page = pages[i];
+          if (page is Map<String, dynamic>) {
+            final id = (page['id'] ?? 'p$i').toString();
+            final content = (page['content'] ?? '').toString();
+            mapped[id] = content;
+          }
+        }
+        return mapped;
+      }
     } catch (e) {
       return null;
     }
+
+    return null;
   }
 
   /// Generates fake metadata JSON
@@ -128,78 +146,47 @@ class FakeAIGenerator {
       });
     }
 
-    // Handle old format with pages array
-    final pagesData = parsedData as List<Map<String, dynamic>>? ?? [];
-
-    if (pagesData.isEmpty) {
-      // Fallback for test prompts without JSON
-      final pageCount = _extractPageCount(prompt);
-      final pages = <Map<String, dynamic>>[];
-
-      for (int i = 1; i <= pageCount; i++) {
-        final translatedHtml = '''
-        <p>${_generateMixedText(50)}</p>
-        <p>${_generateMixedText(45)}</p>
-        <p>${_generateMixedText(40)}</p>
-      ''';
-
-        final footnotes = [
-          {'id': '1', 'content': _generateMixedText(25)},
-          {'id': '2', 'content': _generateMixedText(20)},
-        ];
-
-        final summary = _generateMixedText(30);
-
-        pages.add({
-          'id': i.toString(),
-          'translated_html': translatedHtml,
-          'footnotes': footnotes,
-          'summary': summary,
-        });
+    // Handle multi-page markdown envelope.
+    if (parsedData is Map<String, String> && parsedData.isNotEmpty) {
+      final translatedPages = <String, String>{};
+      for (final entry in parsedData.entries) {
+        translatedPages[entry.key] = _replaceJapaneseWithEnglish(entry.value);
       }
 
       final glossaryEntries = List.generate(
           5,
           (index) => {
                 'term': _generateMixedText(8),
-                'translation': _generateMixedText(12),
-                'reading': _generateMixedText(6),
+                'preferred_en': _generateMixedText(12),
+                'notes': null,
               });
 
       return jsonEncode({
-        'pages': pages,
+        'pages': translatedPages,
         'glossary_entries': glossaryEntries,
       });
     }
 
-    final pages = <Map<String, dynamic>>[];
-
-    for (final pageData in pagesData) {
-      final content = pageData['content'] as String? ?? '';
-      final translatedHtml = _replaceJapaneseWithEnglish(content);
-
-      final footnotes = [
-        {'id': '1', 'content': _generateMixedText(125)},
-        {'id': '2', 'content': _generateMixedText(100)},
-      ];
-
-      final summary = _generateMixedText(150);
-
-      pages.add({
-        'id': pageData['id'],
-        'translated_html': translatedHtml,
-        'footnotes': footnotes,
-        'summary': summary,
-      });
-    }
-
+    // Fallback for prompts without a parseable JSON envelope.
+    final pageCount = _extractPageCount(prompt);
     final glossaryEntries = List.generate(
         5,
         (index) => {
-              'term': _generateMixedText(40),
-              'translation': _generateMixedText(60),
-              'reading': _generateMixedText(30),
+              'term': _generateMixedText(8),
+              'preferred_en': _generateMixedText(12),
+              'notes': null,
             });
+
+    if (pageCount <= 1) {
+      return jsonEncode({
+        'content': _generateMixedText(40),
+        'glossary_entries': glossaryEntries,
+      });
+    }
+
+    final pages = <String, String>{
+      for (int i = 0; i < pageCount; i++) 'p$i': _generateMixedText(40),
+    };
 
     return jsonEncode({
       'pages': pages,

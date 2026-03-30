@@ -37,10 +37,10 @@ class Chapters extends Table {
 
   /// Translated chapter body HTML.
   ///
-  /// Populated by the Grok structured-output path.  The classic batch path
-  /// stores translated content in [Batches.translatedText] and uses
-  /// [ChapterBatchJunction] to locate it; this column provides a simpler
-  /// chapter-scoped alternative.
+  /// Optional chapter-scoped storage for translated body content.
+  ///
+  /// The current Markdown batch workflow primarily stores translated content
+  /// in [Batches.translatedText] and uses [ChapterBatchJunction] for mapping.
   TextColumn get translatedHtml =>
       text().nullable().withDefault(const Constant(null))();
 
