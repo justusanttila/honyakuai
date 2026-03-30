@@ -6,6 +6,7 @@ Date: 2026-03-30
 
 - Completed: Step 1 split for `chapter_selection_widget.dart`.
 - Completed: All P0 splits (`chapter_selection_widget.dart`, `translation_engine.dart`, `translation_state_provider.dart`).
+- Completed: All P1 splits (`ai_service.dart`, `app_database.dart`, `translation_orchestrator.dart`).
 - Main file reduced from 1088 lines to 326 lines.
 - `translation_engine.dart` reduced to 290 lines with logic extracted to:
 	- `lib/features/translation/domain/services/translation_engine_markdown_part.dart` (457 lines)
@@ -23,6 +24,22 @@ Date: 2026-03-30
 	- `lib/features/translation/presentation/widgets/chapter_selection/batch_status_badge.dart`
 	- `lib/features/translation/presentation/widgets/chapter_selection/chapter_selection_loader.dart`
 - Validation: `flutter analyze` passes with no issues.
+
+### P1 completion metrics
+
+- `ai_service.dart` reduced from 595 lines to 40 lines with logic extracted to:
+	- `lib/features/ai/domain/services/ai_service_completion.dart` (377 lines)
+	- `lib/features/ai/domain/services/ai_service_model_fetch.dart` (152 lines)
+	- `lib/features/ai/domain/services/ai_service_tool_call.dart` (74 lines)
+- `app_database.dart` reduced from 538 lines to 66 lines with logic extracted to:
+	- `lib/core/database/app_database_migrations.dart` (286 lines)
+	- `lib/core/database/app_database_seed.dart` (70 lines)
+	- `lib/core/database/app_database_maintenance.dart` (75 lines)
+- `translation_orchestrator.dart` reduced from 470 lines to 127 lines with logic extracted to:
+	- `lib/features/translation/domain/services/translation_orchestrator_batch_setup_part.dart` (76 lines)
+	- `lib/features/translation/domain/services/translation_orchestrator_metadata_part.dart` (50 lines)
+	- `lib/features/translation/domain/services/translation_orchestrator_batch_execution_part.dart` (157 lines)
+	- `lib/features/translation/domain/services/translation_orchestrator_costing_part.dart` (24 lines)
 
 ## Scope and threshold
 
@@ -90,7 +107,7 @@ Rules:
 
 ## P1 (medium)
 
-### 4) `ai_service.dart` (595)
+### 4) `ai_service.dart` (595) - done
 
 Target structure:
 - `ai_service.dart` (interface + dispatch)
@@ -99,7 +116,7 @@ Target structure:
 - `ai_service_model_fetch.dart` (model list APIs)
 - `ai_service_tool_call.dart` (tool-call helper, if still needed)
 
-### 5) `app_database.dart` (538)
+### 5) `app_database.dart` (538) - done
 
 Target structure:
 - `app_database.dart` (database class + constructor)
@@ -107,7 +124,7 @@ Target structure:
 - `app_database_seed.dart`
 - `app_database_maintenance.dart`
 
-### 6) `translation_orchestrator.dart` (470)
+### 6) `translation_orchestrator.dart` (470) - done
 
 Target structure:
 - `translation_orchestrator.dart` (flow coordination only)

@@ -101,12 +101,12 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
       completed: (totalBatches, totalTime) {
         final isStopped = runStats?.wasStopped ?? false;
         final bgColor =
-            isStopped ? const Color(0xFFFFF4E5) : const Color(0xFFEAF7EE);
+          isStopped ? const Color(0xFF2B1F1A) : const Color(0xFF14231A);
         final borderColor =
-            isStopped ? const Color(0xFFF0B56A) : const Color(0xFF77C68A);
+          isStopped ? const Color(0xFF7A4A2D) : const Color(0xFF2F7A4A);
         final iconColor =
-            isStopped ? const Color(0xFF8A4B00) : const Color(0xFF1D6F35);
-        const textColor = Color(0xFF1F2937);
+          isStopped ? const Color(0xFFFFB86C) : const Color(0xFF7EE787);
+        const textColor = Color(0xFFF9FAFB);
 
         return Card(
           color: bgColor,
