@@ -35,14 +35,15 @@ class BatchReconstructor {
 
       if (batch.isTranslated) {
         parts.add(batch.translatedText);
-      } else {
-        AppLogger().w(
-            'Batch ${batch.id} for chapter $chapterId is not translated yet');
       }
     }
 
     // Concatenate all parts
-    return parts.join('\n\n');
+    final joined = parts.join('\n\n');
+    if (joined.trim().isEmpty) {
+      throw Exception('No translated parts found for chapter $chapterId');
+    }
+    return joined;
   }
 
   /// Split a multi-chapter batch back to individual chapters
@@ -173,6 +174,11 @@ class BatchReconstructor {
       } else {
         translatedBody = batch.translatedText;
       }
+    }
+
+    if (translatedBody.trim().isEmpty) {
+      throw Exception(
+          'No translated content for chapter ${chapter.chapterIndex}');
     }
 
     return ChapterExportData(

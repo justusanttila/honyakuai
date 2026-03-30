@@ -47,8 +47,9 @@ class ExportTranslationUsecase {
         ? translatedMetadata['author']!
         : (book?.author ?? metadata?.author ?? 'Unknown');
 
-    // Get translated chapters for the book (new schema)
-    final chapters = await repository.getTranslatedChaptersForBook(bookId);
+    // Load all chapters so partially translated chapters can still be exported
+    // with the translated parts that are currently available.
+    final chapters = await repository.getChaptersByBook(bookId);
     if (chapters.isEmpty) {
       throw Exception('No chapters found');
     }
@@ -144,7 +145,7 @@ class ExportTranslationUsecase {
         final junctions = await repository.getJunctionsForChapter(chapter.id);
         exportedBatchIds.addAll(junctions.map((j) => j.batchId));
       } catch (e) {
-        // Skip chapters that aren't fully translated
+        // Skip chapters with no translated content yet.
         continue;
       }
     }
@@ -392,8 +393,9 @@ class ExportTranslationUsecase {
       ..writeln('by $bookAuthor')
       ..writeln('');
 
-    // Get translated chapters for the book (new schema)
-    final chapters = await repository.getTranslatedChaptersForBook(bookId);
+    // Load all chapters so partially translated chapters can still be exported
+    // with available translated parts.
+    final chapters = await repository.getChaptersByBook(bookId);
     if (chapters.isNotEmpty) {
       // Use new schema
       final exportedBatchIds = <int>[];
@@ -414,7 +416,7 @@ class ExportTranslationUsecase {
           final junctions = await repository.getJunctionsForChapter(chapter.id);
           exportedBatchIds.addAll(junctions.map((j) => j.batchId));
         } catch (e) {
-          // Skip chapters that aren't fully translated
+          // Skip chapters with no translated content yet.
           continue;
         }
       }

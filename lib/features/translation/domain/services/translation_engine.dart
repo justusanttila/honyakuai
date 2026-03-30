@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:json_repair_flutter/json_repair_flutter.dart';
 import 'package:dio/dio.dart';
+import 'package:tiktoken/tiktoken.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../../services/glossary_matcher.dart';
@@ -29,6 +30,8 @@ class TranslationResult {
   final String summary;
   final List<GlossaryEntry> glossaryEntries;
   final List<Map<String, String>> untranslatedSpans; // {span, context}
+  final int inputTokens;
+  final int outputTokens;
 
   const TranslationResult({
     required this.translatedHtml,
@@ -36,11 +39,27 @@ class TranslationResult {
     required this.summary,
     this.glossaryEntries = const [],
     this.untranslatedSpans = const [],
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+  });
+}
+
+class MetadataTranslationResult {
+  final Map<String, dynamic> translatedMetadata;
+  final int inputTokens;
+  final int outputTokens;
+
+  const MetadataTranslationResult({
+    required this.translatedMetadata,
+    this.inputTokens = 0,
+    this.outputTokens = 0,
   });
 }
 
 class TranslationEngine {
   // final AppLogger _logger;
+
+  static final Map<String, Tiktoken> _tokenEncoderCache = {};
 
   // TranslationEngine({AppLogger? logger}) : _logger = logger ?? AppLogger();
 
@@ -333,7 +352,7 @@ class TranslationEngine {
     return objects;
   }
 
-  static Future<Map<String, dynamic>> translateMetadata({
+  static Future<MetadataTranslationResult> translateMetadata({
     required AIService aiService,
     required String originalTitle,
     required String originalAuthor,
@@ -359,21 +378,43 @@ class TranslationEngine {
         .replaceFirst('\$originalAuthor', originalAuthor)
         .replaceFirst('\$chapterTitlesText', chapterTitlesText);
 
-    final response = await aiService.generateCompletion(
-      messages: [
-        {'role': 'user', 'content': prompt},
-      ],
-      maxTokens: metadataMaxTokens, // Increased for chapter titles
-      temperature: temperature,
-    );
+    final inputTokenCount = _countTokens(prompt, model: aiService.model);
+
+    var outputTokenCount = 0;
+    String response;
+
+    try {
+      response = await aiService.generateCompletion(
+        messages: [
+          {'role': 'user', 'content': prompt},
+        ],
+        maxTokens: metadataMaxTokens, // Increased for chapter titles
+        temperature: temperature,
+      );
+      outputTokenCount = _countTokens(response, model: aiService.model);
+    } catch (_) {
+      return MetadataTranslationResult(
+        translatedMetadata: {
+          'title': originalTitle,
+          'author': originalAuthor,
+          'chapters': cleanedChapterTitles,
+        },
+        inputTokens: inputTokenCount,
+        outputTokens: outputTokenCount,
+      );
+    }
 
     final jsonMatch = RegExp(r'\{[\s\S]*\}').firstMatch(response);
     if (jsonMatch == null) {
-      return {
-        'title': originalTitle, 
-        'author': originalAuthor,
-        'chapters': cleanedChapterTitles, // Return originals if parsing fails
-      };
+      return MetadataTranslationResult(
+        translatedMetadata: {
+          'title': originalTitle,
+          'author': originalAuthor,
+          'chapters': cleanedChapterTitles, // Return originals if parsing fails
+        },
+        inputTokens: inputTokenCount,
+        outputTokens: outputTokenCount,
+      );
     }
 
     try {
@@ -397,11 +438,15 @@ class TranslationEngine {
         } catch (repairError) {
           AppLogger()
               .d('DEBUG: JSON repair also failed for metadata: $repairError');
-          return {
-            'title': originalTitle, 
-            'author': originalAuthor,
-            'chapters': cleanedChapterTitles,
-          };
+          return MetadataTranslationResult(
+            translatedMetadata: {
+              'title': originalTitle,
+              'author': originalAuthor,
+              'chapters': cleanedChapterTitles,
+            },
+            inputTokens: inputTokenCount,
+            outputTokens: outputTokenCount,
+          );
         }
       }
 
@@ -421,17 +466,25 @@ class TranslationEngine {
             : cleanedChapterTitles[i],
       );
 
-      return {
-        'title': (parsed['title'] as String?) ?? originalTitle,
-        'author': (parsed['author'] as String?) ?? originalAuthor,
-        'chapters': chapters,
-      };
+      return MetadataTranslationResult(
+        translatedMetadata: {
+          'title': (parsed['title'] as String?) ?? originalTitle,
+          'author': (parsed['author'] as String?) ?? originalAuthor,
+          'chapters': chapters,
+        },
+        inputTokens: inputTokenCount,
+        outputTokens: outputTokenCount,
+      );
     } catch (_) {
-      return {
-        'title': originalTitle, 
-        'author': originalAuthor,
-        'chapters': cleanedChapterTitles,
-      };
+      return MetadataTranslationResult(
+        translatedMetadata: {
+          'title': originalTitle,
+          'author': originalAuthor,
+          'chapters': cleanedChapterTitles,
+        },
+        inputTokens: inputTokenCount,
+        outputTokens: outputTokenCount,
+      );
     }
   }
 
@@ -460,8 +513,9 @@ class TranslationEngine {
 
   /// Replace Japanese-style quotes with English quotes in translated HTML
   static String _normalizeQuotes(String text) {
-    // Treat corner-bracket emphasis as italics instead of angle brackets.
-    var result = _convertCornerBracketsToHtmlItalics(text);
+    // Treat corner-bracket emphasis as literal angle-bracket text.
+    // Use entities so XHTML/XML parsers do not treat them as tag names.
+    var result = _convertCornerBracketsToAngleBracketEntities(text);
     for (final entry in quoteReplacements.entries) {
       result = result.replaceAll(entry.key, entry.value);
     }
@@ -471,14 +525,16 @@ class TranslationEngine {
   static final RegExp _cornerBracketEmphasisRegex =
       RegExp(r'《\s*([^《》\n][^《》]*?)\s*》');
 
-  /// Convert Japanese corner-bracket emphasis to HTML italics.
-  static String _convertCornerBracketsToHtmlItalics(String text) {
+  /// Convert Japanese corner-bracket emphasis to literal `<...>` text.
+  ///
+  /// Emit `&lt;`/`&gt;` entities to preserve the characters as text in XHTML.
+  static String _convertCornerBracketsToAngleBracketEntities(String text) {
     return text.replaceAllMapped(_cornerBracketEmphasisRegex, (match) {
       final inner = (match.group(1) ?? '').trim();
       if (inner.isEmpty) {
         return match.group(0) ?? '';
       }
-      return '<em>$inner</em>';
+      return '&lt;$inner&gt;';
     });
   }
 
@@ -596,7 +652,7 @@ class TranslationEngine {
 
     // 1. Clean input HTML (strip ruby, CR)
     final cleanedHtmlList = chapterHtmlList
-      .map((h) => _convertCornerBracketsToHtmlItalics(
+      .map((h) => _convertCornerBracketsToAngleBracketEntities(
             stripRubyMarkup(h.replaceAll('\r', '')),
           ))
         .toList();
@@ -844,7 +900,7 @@ class TranslationEngine {
     // Strip ruby markup from HTML content before translation.
     // Also strip \r (carriage return) characters — raw CR in JSON strings can
     // corrupt the AI's streaming output (e.g. "align-centern" artifacts).
-    final cleanContent = _convertCornerBracketsToHtmlItalics(
+    final cleanContent = _convertCornerBracketsToAngleBracketEntities(
       stripRubyMarkup(originalText.replaceAll('\r', '')),
     );
 
@@ -959,7 +1015,7 @@ class TranslationEngine {
     // Convert each HTML page to Markdown (strip \r to avoid JSON corruption).
     final markdownPages = chapterHtmlList
       .map((html) => MarkdownConverter.htmlToMarkdown(
-            _convertCornerBracketsToHtmlItalics(html.replaceAll('\r', '')),
+            _convertCornerBracketsToAngleBracketEntities(html.replaceAll('\r', '')),
           ))
         .toList();
 
@@ -1004,6 +1060,8 @@ class TranslationEngine {
         footnotes: const {},
         summary: '',
         glossaryEntries: const [],
+        inputTokens: 0,
+        outputTokens: 0,
       );
     }
 
@@ -1056,6 +1114,11 @@ class TranslationEngine {
     }
 
     final completeResponse = buffer.toString();
+    final inputTokenCount =
+      _countTokens(systemPrompt, model: aiService.model) +
+        _countTokens(userPrompt, model: aiService.model);
+    final outputTokenCount =
+      _countTokens(completeResponse, model: aiService.model);
     AppLogger().d('COMPLETE AI MARKDOWN RESPONSE: $completeResponse');
 
     final parsed = parseMarkdownResponse(
@@ -1067,7 +1130,17 @@ class TranslationEngine {
     );
 
     // Re-apply preserved pages (image-only/non-text) exactly from originals.
-    if (chapterHtmlList.isEmpty) return parsed;
+    if (chapterHtmlList.isEmpty) {
+      return TranslationResult(
+        translatedHtml: parsed.translatedHtml,
+        footnotes: parsed.footnotes,
+        summary: parsed.summary,
+        glossaryEntries: parsed.glossaryEntries,
+        untranslatedSpans: parsed.untranslatedSpans,
+        inputTokens: inputTokenCount,
+        outputTokens: outputTokenCount,
+      );
+    }
 
     final translatedParts = batchPageSeparatorRegex.hasMatch(parsed.translatedHtml)
         ? parsed.translatedHtml.split(batchPageSeparatorRegex)
@@ -1089,6 +1162,8 @@ class TranslationEngine {
       summary: parsed.summary,
       glossaryEntries: parsed.glossaryEntries,
       untranslatedSpans: parsed.untranslatedSpans,
+      inputTokens: inputTokenCount,
+      outputTokens: outputTokenCount,
     );
   }
 
@@ -1170,10 +1245,10 @@ class TranslationEngine {
       // Convert Markdown content back to XHTML.
       String combinedXhtml;
 
-      final pagesField = parsed['pages'] ?? parsed['pages:'];
+      final pagesField = _extractPagesLikeField(parsed);
       final contentField = _extractContentLikeField(parsed);
 
-      if (pagesField is Map) {
+      if (pagesField != null) {
         // Multi-page response envelope.
         final pagesMap = pagesField;
         final xhtmlPages = <String>[];
@@ -1292,10 +1367,23 @@ class TranslationEngine {
 
     final emptyKey = parsed[''];
     if (emptyKey is String) return emptyKey;
+    if (emptyKey is Map) {
+      final nested = Map<String, dynamic>.from(emptyKey);
+      final nestedDirect = nested['content'] ?? nested['content:'];
+      if (nestedDirect is String) return nestedDirect;
+
+      final nestedEmpty = nested[''];
+      if (nestedEmpty is String) return nestedEmpty;
+    }
 
     for (final entry in parsed.entries) {
       final key = entry.key;
       final value = entry.value;
+      if (value is Map) {
+        final nested = Map<String, dynamic>.from(value);
+        final nestedDirect = nested['content'] ?? nested['content:'];
+        if (nestedDirect is String) return nestedDirect;
+      }
       if (value is String &&
           key != 'batch_summary' &&
           key != 'glossary_entries' &&
@@ -1310,10 +1398,90 @@ class TranslationEngine {
     return null;
   }
 
+  /// Extract pages payload from common and malformed envelopes.
+  ///
+  /// Handles direct shape {"pages": {...}} and malformed wrappers such as:
+  /// - {"": {"p0": "...", "p1": "..."}}
+  /// - {"unexpected": {"pages": {...}}}
+  static Map<String, dynamic>? _extractPagesLikeField(
+      Map<String, dynamic> parsed) {
+    final direct = parsed['pages'] ?? parsed['pages:'];
+    if (direct is Map) {
+      final directMap = Map<String, dynamic>.from(direct);
+      if (_looksLikePagesMap(directMap)) return directMap;
+    }
+
+    final emptyKey = parsed[''];
+    if (emptyKey is Map) {
+      final nested = Map<String, dynamic>.from(emptyKey);
+      final nestedPages = nested['pages'] ?? nested['pages:'];
+      if (nestedPages is Map) {
+        final nestedPagesMap = Map<String, dynamic>.from(nestedPages);
+        if (_looksLikePagesMap(nestedPagesMap)) return nestedPagesMap;
+      }
+
+      if (_looksLikePagesMap(nested)) {
+        return nested;
+      }
+    }
+
+    for (final entry in parsed.entries) {
+      final key = entry.key;
+      if (key == 'batch_summary' ||
+          key == 'glossary_entries' ||
+          key == 'pages' ||
+          key == 'pages:' ||
+          key == 'content' ||
+          key == 'content:') {
+        continue;
+      }
+
+      final value = entry.value;
+      if (value is! Map) continue;
+
+      final nested = Map<String, dynamic>.from(value);
+      final nestedPages = nested['pages'] ?? nested['pages:'];
+      if (nestedPages is Map) {
+        final nestedPagesMap = Map<String, dynamic>.from(nestedPages);
+        if (_looksLikePagesMap(nestedPagesMap)) return nestedPagesMap;
+      }
+
+      if (_looksLikePagesMap(nested)) {
+        return nested;
+      }
+    }
+
+    return null;
+  }
+
+  static bool _looksLikePagesMap(Map<String, dynamic> map) {
+    return map.keys.any((key) {
+      if (key.length < 2 || !key.startsWith('p')) {
+        return false;
+      }
+      return int.tryParse(key.substring(1)) != null;
+    });
+  }
+
   /// Convert over-escaped newlines from model output ("\\n") into actual
   /// newline characters while keeping already-correct newlines unchanged.
   static String _normalizeEscapedNewlines(String text) {
-    return text.replaceAll(r'\n', '\n');
+    var normalized = text
+        .replaceAll(r'\r\n', '\n')
+        .replaceAll(r'\n', '\n')
+        .replaceAll(r'\r', '\n');
+
+    normalized = _repairStrayBackslashNewlines(normalized);
+    return normalized;
+  }
+
+  /// Repair lone backslashes that models sometimes emit instead of newline
+  /// escapes in markdown payload strings (for example `...{{IMG:0}}\Title`).
+  static String _repairStrayBackslashNewlines(String text) {
+    return text.replaceAllMapped(
+      RegExp(r'(?<![\\/:])\\(?![\\/"bfnrtu])'),
+      (_) => '\n',
+    );
   }
 
   /// Collapse over-escaped quote sequences from streamed model JSON content.
@@ -1325,6 +1493,58 @@ class TranslationEngine {
   /// Remove markdown text artifacts that frequently leak from malformed
   /// escaped output while preserving real content.
   static String _normalizeModelMarkdownArtifacts(String text) {
-    return text.replaceAll(r'\"', '"');
+    var normalized = text.replaceAll(r'\"', '"');
+
+    // In markdown mode, raw angle brackets in plain text (e.g. <text>) are
+    // frequently interpreted as HTML tags later and auto-closed by XML parsers.
+    // Escape them here so they render as literal characters in XHTML output.
+    normalized = _escapeRawAngleBracketsPreservingPageSeparators(normalized);
+
+    return normalized;
+  }
+
+  static String _escapeRawAngleBracketsPreservingPageSeparators(String text) {
+    var markerIndex = 0;
+    final markerMap = <String, String>{};
+
+    var protected = text.replaceAllMapped(batchPageSeparatorRegex, (m) {
+      final marker = '@@PAGE_SEPARATOR_${markerIndex++}@@';
+      markerMap[marker] = m.group(0) ?? '';
+      return marker;
+    });
+
+    protected = protected.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+    for (final entry in markerMap.entries) {
+      protected = protected.replaceAll(entry.key, entry.value);
+    }
+
+    return protected;
+  }
+
+  static int _countTokens(String text, {String model = ''}) {
+    if (text.isEmpty) return 0;
+
+    final key = model.trim().toLowerCase().isEmpty
+        ? '__default__'
+        : model.trim().toLowerCase();
+
+    final encoder = _tokenEncoderCache.putIfAbsent(key, () {
+      try {
+        if (model.trim().isNotEmpty) {
+          return encodingForModel(model.trim());
+        }
+      } catch (_) {
+        // Fallback below.
+      }
+
+      try {
+        return getEncoding('cl100k_base');
+      } catch (_) {
+        return getEncoding('cl100kBase');
+      }
+    });
+
+    return encoder.encodeOrdinary(text).length;
   }
 }

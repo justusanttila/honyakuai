@@ -37,6 +37,28 @@ final translationSessionProvider =
 /// Provider for is translating flag
 final isTranslatingProvider = StateProvider<bool>((ref) => false);
 
+class TranslationRunStats {
+  final Duration duration;
+  final int sentTokens;
+  final int receivedTokens;
+  final int completedBatches;
+  final int totalBatches;
+  final bool wasStopped;
+
+  const TranslationRunStats({
+    required this.duration,
+    required this.sentTokens,
+    required this.receivedTokens,
+    required this.completedBatches,
+    required this.totalBatches,
+    this.wasStopped = false,
+  });
+}
+
+/// Summary from the latest translation run, shown after completion/stop.
+final lastTranslationRunStatsProvider =
+    StateProvider<TranslationRunStats?>((ref) => null);
+
 /// Per-book set of failed batch indices for the current app session.
 /// Used by selection UI to highlight failed batches in red.
 final failedBatchIndicesProvider =
@@ -79,6 +101,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   final TranslationOrchestrator? orchestrator;
   final TranslationProgressTracker progressTracker;
 
+  static const int _maxBatchAttempts = 3; // Initial try + 2 retries.
+
   // Store cancel tokens for in-flight batches
   final Map<String, CancelToken> _cancelTokens = {};
 
@@ -110,10 +134,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       AppLogger().i('Built chapter map with ${chapterMap.length} entries');
 
       for (final batch in batches) {
-        AppLogger().i('Processing batch ${batch.id} (batchIndex: ${batch.batchIndex}, type: ${batch.batchType})');
         // Get chapters for this batch from database
         final dbChapters = await translationRepo.getChaptersForBatch(batch.id);
-        AppLogger().i('  Found ${dbChapters.length} database chapters for batch ${batch.id}');
         
         // Match DB chapters with loaded content by chapter index
         final batchChapters = <TranslatableChapter>[];
@@ -143,7 +165,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         );
         
         reconstructedBatches.add(reconstructedBatch);
-        AppLogger().i('  Reconstructed batch with ${batchChapters.length} chapters');
       }
 
       AppLogger().i('Successfully reconstructed ${reconstructedBatches.length} batches');
@@ -171,6 +192,12 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       state = const TranslationState.error(message: 'No AI model selected. Please select a model before starting translation.');
       return;
     }
+
+    // New run starts: clear any previous summary card metrics.
+    ref.read(lastTranslationRunStatsProvider.notifier).state = null;
+
+    var totalSentTokens = 0;
+    var totalReceivedTokens = 0;
     
     try {
       // Resolve the input parser for this file
@@ -416,6 +443,15 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       if (selectedBatches.isEmpty) {
         AppLogger().i('No batches selected for translation');
         if (mounted) {
+          ref.read(lastTranslationRunStatsProvider.notifier).state =
+              TranslationRunStats(
+            duration: session.elapsedTime,
+            sentTokens: totalSentTokens,
+            receivedTokens: totalReceivedTokens,
+            completedBatches: 0,
+            totalBatches: 0,
+            wasStopped: false,
+          );
           state = TranslationState.completed(
             totalBatches: 0,
             totalTime: session.elapsedTime,
@@ -429,16 +465,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       for (final batch in selectedBatches) {
         if (progressTracker.isCancelled) {
           state = const TranslationState.idle();
-          return;
-        }
-
-        if (progressTracker.isPaused) {
-          state = TranslationState.paused(
-            current: progressTracker.completedBatches,
-            total: session.totalBatches,
-            lastChapter: batch.label,
-            elapsedTime: session.elapsedTime,
-          );
           return;
         }
 
@@ -468,43 +494,90 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         _cancelTokens[batch.id.toString()] = cancelToken;
 
         try {
-          // Translate batch using orchestrator
-          await orchestrator!.translateBatch(
-            bookMetadata,
-            batch,
-            glossary,
-            bookId,
-            epubPath,
-            cancelToken,
-            ref,
-            temperature: ref.read(aiTemperatureProvider),
-          );
+          Object? lastError;
+          var succeeded = false;
+          BatchTranslationResult? batchResult;
 
-          // Batch succeeded: clear failure marker if present.
-          final failedNotifier =
-              ref.read(failedBatchIndicesProvider(bookId).notifier);
-          failedNotifier.state =
-              failedNotifier.state.where((id) => id != batch.id).toSet();
+          for (int attempt = 1; attempt <= _maxBatchAttempts; attempt++) {
+            if (cancelToken.isCancelled) {
+              throw DioException(
+                requestOptions: RequestOptions(path: ''),
+                type: DioExceptionType.cancel,
+              );
+            }
 
-          // Invalidate providers so chapter_selection_widget immediately reflects the status change
-          ref.invalidate(translatedChaptersProvider(bookId));
-          ref.invalidate(translatedBatchesProvider(bookId));
+            try {
+              batchResult = await orchestrator!.translateBatch(
+                bookMetadata,
+                batch,
+                glossary,
+                bookId,
+                epubPath,
+                cancelToken,
+                ref,
+                temperature: ref.read(aiTemperatureProvider),
+              );
+              succeeded = true;
+              break;
+            } catch (e) {
+              if (e is DioException && e.type == DioExceptionType.cancel) {
+                rethrow;
+              }
 
-          // Increment completed batches
-          session.completedBatches++;
-        } catch (e) {
-          // Allow cancellation to bubble up and stop the loop.
-          if (e is DioException && e.type == DioExceptionType.cancel) rethrow;
+              lastError = e;
+              AppLogger().e(
+                'Batch translation failed (attempt $attempt/$_maxBatchAttempts): ${batch.label}',
+                error: e,
+              );
 
-          AppLogger().e('Batch translation failed: ${batch.label}', error: e);
+              final isLastAttempt = attempt >= _maxBatchAttempts;
+              if (!isLastAttempt) {
+                await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
+              }
+            }
+          }
 
-          // Mark this batch as failed so the UI can highlight it.
-          final failedNotifier =
-              ref.read(failedBatchIndicesProvider(bookId).notifier);
-          failedNotifier.state = {...failedNotifier.state, batch.id};
+          if (succeeded) {
+            // Batch succeeded: clear failure marker if present.
+            final failedNotifier =
+                ref.read(failedBatchIndicesProvider(bookId).notifier);
+            failedNotifier.state =
+                failedNotifier.state.where((id) => id != batch.id).toSet();
 
-          // Continue with the next batch.
-          continue;
+            totalSentTokens += batchResult?.sentTokens ?? 0;
+            totalReceivedTokens += batchResult?.receivedTokens ?? 0;
+
+            // Invalidate providers so chapter_selection_widget immediately reflects the status change.
+            ref.invalidate(translatedChaptersProvider(bookId));
+            ref.invalidate(translatedBatchesProvider(bookId));
+
+            // Increment completed batches.
+            session.completedBatches++;
+          } else {
+            // Mark this batch as failed so the UI can highlight it.
+            final failedNotifier =
+                ref.read(failedBatchIndicesProvider(bookId).notifier);
+            failedNotifier.state = {...failedNotifier.state, batch.id};
+
+            // If this batch had old translated state, clear it so it cannot
+            // remain green after a final failure.
+            if (dbBatch != null && dbBatch.isTranslated) {
+              await translationRepo.resetBatchTranslationById(dbBatch.id);
+            }
+
+            ref.invalidate(translatedChaptersProvider(bookId));
+            ref.invalidate(translatedBatchesProvider(bookId));
+
+            if (lastError != null) {
+              AppLogger().e(
+                'Batch translation failed after $_maxBatchAttempts attempts: ${batch.label}',
+                error: lastError,
+              );
+            }
+
+            // Continue with the next batch.
+            continue;
+          }
         } finally {
           // Always clean up cancel token.
           _cancelTokens.remove(batch.id.toString());
@@ -516,6 +589,15 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           .getSessionMetrics(ref.read(translationRepositoryProvider));
       ref.read(isTranslatingProvider.notifier).state = false;
       if (mounted) {
+        ref.read(lastTranslationRunStatsProvider.notifier).state =
+            TranslationRunStats(
+          duration: metrics.totalTime,
+          sentTokens: totalSentTokens,
+          receivedTokens: totalReceivedTokens,
+          completedBatches: metrics.completedBatches,
+          totalBatches: metrics.totalBatches,
+          wasStopped: false,
+        );
         state = TranslationState.completed(
           totalBatches: metrics.totalBatches,
           totalTime: metrics.totalTime,
@@ -526,8 +608,24 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       if (e is DioException && e.type == DioExceptionType.cancel) {
         AppLogger().i('Translation cancelled by user');
         ref.read(isTranslatingProvider.notifier).state = false;
+        final session = progressTracker.currentSession;
+        final duration = session?.elapsedTime ?? Duration.zero;
+        final completedBatches = progressTracker.completedBatches;
+        final totalBatches = session?.totalBatches ?? completedBatches;
         if (mounted) {
-          state = const TranslationState.idle();
+          ref.read(lastTranslationRunStatsProvider.notifier).state =
+              TranslationRunStats(
+            duration: duration,
+            sentTokens: totalSentTokens,
+            receivedTokens: totalReceivedTokens,
+            completedBatches: completedBatches,
+            totalBatches: totalBatches,
+            wasStopped: true,
+          );
+          state = TranslationState.completed(
+            totalBatches: completedBatches,
+            totalTime: duration,
+          );
         }
       } else {
         AppLogger().e('Failed to start translation', error: e);
@@ -643,11 +741,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     _cancelTokens.clear();
 
     progressTracker.cancel();
-    progressTracker.clearSession();
-    ref.read(translationSessionProvider.notifier).state = null;
-    ref.read(isTranslatingProvider.notifier).state = false;
     if (mounted) {
-      state = const TranslationState.idle();
+      state = const TranslationState.loading(message: 'Stopping translation...');
     }
   }
 

@@ -11,6 +11,8 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isTranslating = ref.watch(isTranslatingProvider);
+    final translationState = ref.watch(translationStateProvider);
+    final runStats = ref.watch(lastTranslationRunStatsProvider);
 
     // Independent rolling timer – ticks every second while translating
     final elapsed = useState(Duration.zero);
@@ -24,10 +26,6 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
       });
       return timer.cancel;
     }, [isTranslating]);
-
-    if (!isTranslating) return const SizedBox.shrink();
-
-    final translationState = ref.watch(translationStateProvider);
 
     return translationState.when(
       idle: () => const SizedBox.shrink(),
@@ -98,8 +96,24 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
           ),
         ),
       ),
-      paused: (current, total, lastChapter, elapsedTime) => Card(
-        color: Colors.orange.shade50,
+      paused: (current, total, lastChapter, elapsedTime) =>
+          const SizedBox.shrink(),
+      completed: (totalBatches, totalTime) {
+        final isStopped = runStats?.wasStopped ?? false;
+        final bgColor =
+            isStopped ? const Color(0xFFFFF4E5) : const Color(0xFFEAF7EE);
+        final borderColor =
+            isStopped ? const Color(0xFFF0B56A) : const Color(0xFF77C68A);
+        final iconColor =
+            isStopped ? const Color(0xFF8A4B00) : const Color(0xFF1D6F35);
+        const textColor = Color(0xFF1F2937);
+
+        return Card(
+          color: bgColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: borderColor, width: 1.2),
+          ),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -107,53 +121,46 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
             children: [
               Row(
                 children: [
-                  Icon(Icons.pause_circle, color: Colors.orange.shade700),
+                  Icon(
+                    isStopped ? Icons.stop_circle : Icons.check_circle,
+                    color: iconColor,
+                  ),
                   const SizedBox(width: 8),
-                  const Text(
-                    'Translation Paused',
-                    style: TextStyle(
+                  Text(
+                    isStopped ? 'Translation Stopped' : 'Translation Completed',
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
+                      color: textColor,
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
-              Text('$current of $total batches completed'),
-              Text('Last batch: $lastChapter'),
-              Text('Elapsed time: ${_formatDuration(elapsedTime)}'),
-            ],
-          ),
-        ),
-      ),
-      completed: (totalBatches, totalTime) => Card(
-        color: Colors.green.shade50,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.check_circle, color: Colors.green.shade700),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'Translation Completed',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
+              Text(
+                'Batches translated: '
+                '${runStats?.completedBatches ?? totalBatches}'
+                '/${runStats?.totalBatches ?? totalBatches}',
+                style: const TextStyle(color: textColor),
               ),
-              const SizedBox(height: 16),
-              Text('Batches translated: $totalBatches'),
-              Text('Total time: ${_formatDuration(totalTime)}'),
-              // Cost and token tracking removed; show summary only
+              Text(
+                'Total time: ${_formatDuration(runStats?.duration ?? totalTime)}',
+                style: const TextStyle(color: textColor),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Tokens sent: ${_formatCount(runStats?.sentTokens ?? 0)}',
+                style: const TextStyle(color: textColor),
+              ),
+              Text(
+                'Tokens received: ${_formatCount(runStats?.receivedTokens ?? 0)}',
+                style: const TextStyle(color: textColor),
+              ),
             ],
           ),
         ),
-      ),
+      );
+      },
       error: (message, details) => Card(
         color: Colors.red.shade50,
         child: Padding(
@@ -221,5 +228,18 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
     } else {
       return '${seconds}s';
     }
+  }
+
+  String _formatCount(int value) {
+    final raw = value.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < raw.length; i++) {
+      final reverseIndex = raw.length - i;
+      buf.write(raw[i]);
+      if (reverseIndex > 1 && reverseIndex % 3 == 1) {
+        buf.write(',');
+      }
+    }
+    return buf.toString();
   }
 }

@@ -315,6 +315,11 @@ class TranslationRepository {
     await db.batchesDao.markBatchAsTranslated(batchId, translatedText);
   }
 
+  /// Reset a single batch by database primary key.
+  Future<void> resetBatchTranslationById(int batchId) async {
+    await db.batchesDao.resetBatchTranslation(batchId);
+  }
+
   /// Delete book (cascade delete chapters, batches, junctions)
   Future<void> deleteBook(String bookId) async {
     try {

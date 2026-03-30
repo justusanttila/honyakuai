@@ -116,7 +116,7 @@ void main() {
       expect(result.translatedHtml, '<p>Literal braces: {example}</p>');
     });
 
-    test('parseResponse normalizes << >> and converts 《》 to italics', () {
+    test('parseResponse normalizes << >> and converts 《》 to angle entities', () {
       const response = '''
       {
         "content": "<p>tags <<alpha>> and 《beta》</p>",
@@ -128,7 +128,7 @@ void main() {
       expect(results.length, 1);
       final result = results.first;
 
-      expect(result.translatedHtml, '<p>tags <alpha> and <em>beta</em></p>');
+      expect(result.translatedHtml, '<p>tags &lt;alpha&gt; and &lt;beta&gt;</p>');
     });
   });
 
@@ -275,7 +275,7 @@ void main() {
         pageCount: 1,
       );
 
-      expect(parsed.translatedHtml, contains('<p>“a”‘b’(c)<em>d</em></p>'));
+      expect(parsed.translatedHtml, contains('<p>“a”‘b’(c)&lt;d&gt;</p>'));
     });
 
     test('parseMarkdownResponse normalizes Japanese quote variants in pages', () {
@@ -291,7 +291,7 @@ void main() {
       final parts = parsed.translatedHtml
           .split(RegExp(r'\n*<!--\s*PAGE_SEPARATOR\s*-->\n*'));
       expect(parts.length, 2);
-      expect(parts[0], contains('<p>“a”<em>x</em></p>'));
+      expect(parts[0], contains('<p>“a”&lt;x&gt;</p>'));
       expect(parts[1], contains('<p>‘b’(y)</p>'));
     });
 
@@ -307,6 +307,53 @@ void main() {
 
       expect(parsed.translatedHtml, contains('<p>He said "hello" to me</p>'));
       expect(parsed.translatedHtml, isNot(contains(r'\"')));
+    });
+
+    test('parseMarkdownResponse accepts pages wrapped under empty key object', () {
+      const response =
+          '{"":{"p0":"first page","p1":"second page"},"glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: true,
+        pageCount: 2,
+      );
+
+      final parts = parsed.translatedHtml
+          .split(RegExp(r'\n*<!--\s*PAGE_SEPARATOR\s*-->\n*'));
+      expect(parts.length, 2);
+      expect(parts[0], contains('first page'));
+      expect(parts[1], contains('second page'));
+    });
+
+    test('parseMarkdownResponse repairs stray backslash to newline', () {
+      const response =
+          r'{"content":"Line one\Line two","glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: false,
+        pageCount: 1,
+      );
+
+      expect(parsed.translatedHtml, contains('Line one'));
+      expect(parsed.translatedHtml, contains('Line two'));
+      expect(parsed.translatedHtml, isNot(contains(r'\Line two')));
+    });
+
+    test('parseMarkdownResponse escapes raw angle-bracket pseudo-tags', () {
+      const response =
+          '{"content":"look <text> here","glossary_entries":[]}';
+
+      final parsed = TranslationEngine.parseMarkdownResponse(
+        response,
+        isMultiPage: false,
+        pageCount: 1,
+      );
+
+      expect(parsed.translatedHtml, contains('<p>look &lt;text&gt; here</p>'));
+      expect(parsed.translatedHtml, isNot(contains('<text>')));
+      expect(parsed.translatedHtml, isNot(contains('</text>')));
     });
   });
 }

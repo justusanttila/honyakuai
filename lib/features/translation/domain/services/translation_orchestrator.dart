@@ -190,7 +190,7 @@ class TranslationOrchestrator {
   }
 
   /// Translate metadata batch (book title, author, and all chapter titles)
-  Future<void> translateMetadataBatch(
+  Future<(int sentTokens, int receivedTokens)> translateMetadataBatch(
     TranslationBatch batch,
     String bookId,
     Map<String, String> bookMetadata,
@@ -211,13 +211,14 @@ class TranslationOrchestrator {
     final chapterTitles = metadataChapters.map((ch) => ch.title.trim()).toList();
 
     // Translate metadata and chapter titles
-    final translatedMetadata = await TranslationEngine.translateMetadata(
+    final metadataResult = await TranslationEngine.translateMetadata(
       aiService: aiService,
       originalTitle: originalTitle,
       originalAuthor: originalAuthor,
       chapterTitles: chapterTitles,
       temperature: temperature,
     );
+    final translatedMetadata = metadataResult.translatedMetadata;
 
     // Save translated book metadata to database
     await translationRepository.updateTranslatedMetadata(
@@ -250,6 +251,7 @@ class TranslationOrchestrator {
     }
 
     AppLogger().i('Metadata translation completed');
+    return (metadataResult.inputTokens, metadataResult.outputTokens);
   }
 
   /// Translate a single batch with proper context.
@@ -268,10 +270,18 @@ class TranslationOrchestrator {
     {double temperature = 0.3}) async {
     // Check if this is the synthetic book-metadata batch and route accordingly
     if (batch.id == 0 && batch.batchType == 'metadata') {
-      await translateMetadataBatch(batch, bookId, bookMetadata, cancelToken, temperature: temperature);
+      final metadataTokens = await translateMetadataBatch(
+        batch,
+        bookId,
+        bookMetadata,
+        cancelToken,
+        temperature: temperature,
+      );
       return BatchTranslationResult(
         batchId: batch.id,
         chapterResults: [],
+        sentTokens: metadataTokens.$1,
+        receivedTokens: metadataTokens.$2,
       );
     }
 
@@ -290,6 +300,8 @@ class TranslationOrchestrator {
       return BatchTranslationResult(
         batchId: batch.id,
         chapterResults: [],
+        sentTokens: 0,
+        receivedTokens: 0,
       );
     }
 
@@ -448,6 +460,8 @@ class TranslationOrchestrator {
     return BatchTranslationResult(
       batchId: batch.id,
       chapterResults: chapterResults,
+      sentTokens: batchTranslationResult.inputTokens,
+      receivedTokens: batchTranslationResult.outputTokens,
     );
   }
 
@@ -508,10 +522,14 @@ class TranslationOrchestrator {
 class BatchTranslationResult {
   final int batchId;
   final List<ChapterTranslationResult> chapterResults;
+  final int sentTokens;
+  final int receivedTokens;
 
   BatchTranslationResult({
     required this.batchId,
     required this.chapterResults,
+    this.sentTokens = 0,
+    this.receivedTokens = 0,
   });
 }
 

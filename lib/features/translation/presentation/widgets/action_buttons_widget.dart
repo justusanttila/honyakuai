@@ -57,87 +57,16 @@ class ActionButtonsWidget extends HookConsumerWidget {
         (selectedChapters.value.isNotEmpty || selectedMetadata.value) &&
         (!requiresApiKey || (apiKey != null && apiKey.isNotEmpty)) &&
         hasModels;
+    final isTranslatingNow = translationState.maybeWhen(
+      translating: (_, __, ___, ____, _____) => true,
+      orElse: () => false,
+    );
     final isBusy = translationState.maybeWhen(
       loading: (_) => true,
       translating: (_, __, ___, ____, _____) => true,
-      paused: (_, __, ___, ____) => true,
       orElse: () => false,
     );
     final canExportEpub = epubPath != null && epubPathValid && hasTranslatedChapters;
-    final showSessionControls = translationState.maybeWhen(
-      translating: (_, __, ___, ____, _____) => true,
-      paused: (_, __, ___, ____) => true,
-      orElse: () => false,
-    );
-    final sessionControls = translationState.maybeWhen(
-      translating: (_, __, ___, ____, _____) => Row(
-        children: [
-          Expanded(
-            child: ElevatedButton.icon(
-              icon: const Icon(Icons.pause),
-              label: const Text('Pause'),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.all(16),
-                backgroundColor: Colors.orange,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                ref.read(translationStateProvider.notifier).pauseTranslation();
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: ElevatedButton.icon(
-              icon: const Icon(Icons.stop),
-              label: const Text('Cancel'),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.all(16),
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                ref.read(translationStateProvider.notifier).cancelTranslation();
-              },
-            ),
-          ),
-        ],
-      ),
-      paused: (_, __, ___, ____) => Row(
-        children: [
-          Expanded(
-            child: ElevatedButton.icon(
-              icon: const Icon(Icons.play_arrow),
-              label: const Text('Resume'),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.all(16),
-                backgroundColor: Colors.green,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                ref.read(translationStateProvider.notifier).resumeTranslation();
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: ElevatedButton.icon(
-              icon: const Icon(Icons.stop),
-              label: const Text('Cancel'),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.all(16),
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                ref.read(translationStateProvider.notifier).cancelTranslation();
-              },
-            ),
-          ),
-        ],
-      ),
-      orElse: () => const SizedBox.shrink(),
-    );
 
     return Card(
       child: Padding(
@@ -145,21 +74,23 @@ class ActionButtonsWidget extends HookConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (showSessionControls) ...[
-              sessionControls,
-              const SizedBox(height: 8),
-            ],
             LayoutBuilder(
               builder: (context, constraints) {
                 final startButton = ElevatedButton.icon(
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Start Translation'),
+                  icon: Icon(isTranslatingNow ? Icons.stop : Icons.play_arrow),
+                  label: Text(isTranslatingNow
+                      ? 'Stop Translation'
+                      : 'Start Translation'),
                   style: ElevatedButton.styleFrom(
                     padding: const EdgeInsets.all(16),
-                    backgroundColor: Colors.green,
+                    backgroundColor: isTranslatingNow ? Colors.red : Colors.green,
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: (!isBusy && canStart) ? () => _startTranslation(ref) : null,
+                  onPressed: isTranslatingNow
+                      ? () => ref
+                          .read(translationStateProvider.notifier)
+                          .cancelTranslation()
+                      : ((!isBusy && canStart) ? () => _startTranslation(ref) : null),
                 );
 
                 final exportEpubButton = ElevatedButton.icon(

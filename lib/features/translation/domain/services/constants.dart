@@ -98,8 +98,8 @@ const Map<String, String> quoteReplacements = {
   '』': '’',
   '（': '(',
   '）': ')',
-  '<<': '<',
-  '>>': '>',
+  '<<': '&lt;',
+  '>>': '&gt;',
 };
 
 const String metadataTranslationPromptTemplate = '''Translate the following Japanese book metadata and chapter titles to English.
@@ -127,7 +127,7 @@ Chapter Title: \$originalTitle''';
 /// XHTML to the model, which reduces token count and prevents the model from
 /// mangling HTML attributes.  The custom markers below survive the round-trip:
 ///   ==text==  → sesame-dot emphasis → <span class="em-sesame">text</span>
-const String markdownTranslationSystemPromptTemplate = '''You are a JP→EN translator for light novels. Preserve literal meaning and natural readability. Respond ONLY with valid JSON.
+const String markdownTranslationSystemPromptTemplate = '''You are an expert English translator of Japanese light novels. Translate naturally and fluently while preserving the original tone, emotion, and speaking style. Japanese frequently omits or implies subjects and uses indirect phrasing, especially in emotional or dialogue-heavy scenes. Respond ONLY with valid JSON.
 
 TRANSLATION RULES (ALWAYS FOLLOW):
 1. Honorifics: Preserve honorifics for names (e.g. Maria-chan, onii-san), but do it ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
@@ -138,11 +138,12 @@ TRANSLATION RULES (ALWAYS FOLLOW):
 LIGHT NOVEL CONVENTIONS:
 - System messages [Skill Activated] → keep brackets, translate.
 - Inner thoughts → *italics* (wrap in * markers).
+- Skills/techniques → enclosed in <>.
 - Onomatopoeia/sound effects: Translate to English (e.g., あん → 'ahn', ん → 'mm', ぴくん → 'twitch', つ → 'tsu' or ''). Never leave untranslated.
 
 MARKDOWN CONVENTIONS (CRITICAL):
 - Input and output are Markdown.
-- Keep newlines as they are, dont remove or add them.
+- Keep line breaks as they are, dont remove or add them.
 - {{IMG:N}} image placeholders — copy VERBATIM, do NOT translate or remove.
 - NEVER remove or alter Markdown markup — only translate the text content between markers.
 

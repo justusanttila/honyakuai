@@ -208,23 +208,44 @@ class SettingsScreen extends HookConsumerWidget {
       );
     }
 
+    Widget selectorRow(Widget selector, {String tooltip = 'Reload models'}) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: selector),
+          const SizedBox(width: 8),
+          SizedBox(
+            height: 56,
+            child: Center(
+              child: reloadButton(tooltip: tooltip),
+            ),
+          ),
+        ],
+      );
+    }
+
     return availableModels.when(
       data: (models) {
         if (models.isEmpty) {
-          return Row(
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Expanded(
-                child: TextField(
+              selectorRow(
+                const TextField(
                   decoration: InputDecoration(
                     labelText: 'Model',
                     border: OutlineInputBorder(),
                     prefixIcon: Icon(Icons.psychology),
-                    helperText: 'Tap reload to fetch available models',
                   ),
                   enabled: false,
                 ),
+                tooltip: 'Load models',
               ),
-              reloadButton(tooltip: 'Load models'),
+              const SizedBox(height: 4),
+              Text(
+                'Tap reload to fetch available models',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ],
           );
         }
@@ -235,50 +256,52 @@ class SettingsScreen extends HookConsumerWidget {
               ref.read(selectedModelProvider.notifier).state = models.first);
         }
 
-        return Row(
-          children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue:
-                    models.contains(selectedModel) ? selectedModel : models.first,
-                decoration: const InputDecoration(
-                  labelText: 'Model',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.psychology),
-                ),
-                items: models.map((model) {
-                  return DropdownMenuItem(
-                    value: model,
-                    child: Text(model, overflow: TextOverflow.ellipsis),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  if (value != null) {
-                    ref.read(selectedModelProvider.notifier).state = value;
-                  }
-                },
-              ),
+        return selectorRow(
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue:
+                models.contains(selectedModel) ? selectedModel : models.first,
+            decoration: const InputDecoration(
+              labelText: 'Model',
+              border: OutlineInputBorder(),
+              prefixIcon: Icon(Icons.psychology),
             ),
-            reloadButton(),
-          ],
+            items: models.map((model) {
+              return DropdownMenuItem(
+                value: model,
+                child: Text(model, overflow: TextOverflow.ellipsis),
+              );
+            }).toList(),
+            onChanged: (value) {
+              if (value != null) {
+                ref.read(selectedModelProvider.notifier).state = value;
+              }
+            },
+          ),
         );
       },
       loading: () => const LinearProgressIndicator(),
-      error: (error, _) => Row(
+      error: (error, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: TextField(
+          selectorRow(
+            const TextField(
               decoration: InputDecoration(
                 labelText: 'Model',
-                border: const OutlineInputBorder(),
-                prefixIcon: const Icon(Icons.psychology),
-                errorText: 'Failed to load: ${error.toString()}',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.psychology),
               ),
               enabled: false,
             ),
+            tooltip: 'Retry loading models',
           ),
-          reloadButton(tooltip: 'Retry loading models'),
+          const SizedBox(height: 4),
+          Text(
+            'Failed to load: ${error.toString()}',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Colors.red,
+                ),
+          ),
         ],
       ),
     );
