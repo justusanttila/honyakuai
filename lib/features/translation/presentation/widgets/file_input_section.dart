@@ -142,7 +142,9 @@ class FileInputSection extends HookConsumerWidget {
                   if (epubPath != null)
                     IconButton(
                       icon: const Icon(Icons.delete),
-                      onPressed: () => _deleteEpubData(ref),
+                      onPressed: () async {
+                        await _deleteEpubData(ref);
+                      },
                     ),
                   const Icon(Icons.folder_open),
                 ],
@@ -221,7 +223,21 @@ class FileInputSection extends HookConsumerWidget {
       ref.read(databaseProvider);
       try {
         final bookId = _generateBookId(epubPath);
-        await ref.read(translationRepositoryProvider).deleteBook(bookId);
+        try {
+          await ref.read(translationRepositoryProvider).deleteBook(bookId);
+        } catch (e) {
+          if (_isClosedDatabaseError(e)) {
+            AppLogger().w(
+              'Database appears closed while deleting book, refreshing provider and retrying once',
+            );
+            ref.invalidate(databaseProvider);
+            ref.read(databaseProvider);
+            await ref.read(translationRepositoryProvider).deleteBook(bookId);
+          } else {
+            rethrow;
+          }
+        }
+
         await ref.read(settingsServiceProvider).clearEpubPath();
         await ref.read(settingsServiceProvider).clearYamlPath();
         ref.read(epubPathProvider.notifier).state = null;
@@ -233,8 +249,15 @@ class FileInputSection extends HookConsumerWidget {
         ref.invalidate(translatedChaptersProvider(bookId));
         ref.invalidate(translatedBatchesProvider(bookId));
 
-        // Reset translation state to idle
-        ref.read(translationStateProvider.notifier).cancelTranslation();
+        // Only cancel an active run, and defer to post-frame so we do not
+        // notify sibling widgets while the current build is still running.
+        if (ref.read(isTranslatingProvider)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (ref.context.mounted) {
+              ref.read(translationStateProvider.notifier).cancelTranslation();
+            }
+          });
+        }
 
         if (ref.context.mounted) {
           ScaffoldMessenger.of(ref.context).showSnackBar(
@@ -248,7 +271,7 @@ class FileInputSection extends HookConsumerWidget {
             SnackBar(content: Text('Error deleting book data: $e')),
           );
         }
-        rethrow;
+        return;
       }
     }
   }
@@ -270,5 +293,11 @@ class FileInputSection extends HookConsumerWidget {
 
   String _getFileName(String path) {
     return path.split(Platform.isWindows ? '\\' : '/').last;
+  }
+
+  bool _isClosedDatabaseError(Object error) {
+    final text = error.toString();
+    return text.contains('Can\'t re-open a database after closing it') ||
+        text.contains('database is closed');
   }
 }

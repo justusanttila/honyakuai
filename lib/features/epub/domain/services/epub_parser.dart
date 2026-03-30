@@ -329,8 +329,11 @@ class EpubParser {
 
   /// Remove title from content to avoid duplication
   static String removeTitleFromContent(String htmlContent, String title) {
-    final titleWords =
-        title.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(r'\s+');
+    final titleWords = title
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .map(RegExp.escape)
+      .join(r'\s+');
 
     final patterns = [
       RegExp(r'<h[1-6][^>]*>\s*' + titleWords + r'\s*</h[1-6]>',

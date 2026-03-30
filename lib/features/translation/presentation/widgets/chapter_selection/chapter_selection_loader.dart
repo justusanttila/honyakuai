@@ -46,7 +46,7 @@ Future<ChapterSelectionLoadResult> loadChapterSelectionBatches({
 
     if (_isRecoverableDatabaseError(e)) {
       AppLogger().i(
-        'Database connection issue detected, retrying on same instance',
+        'Database connection issue detected, retrying after delay',
       );
       await Future.delayed(const Duration(milliseconds: 100));
       try {
@@ -74,8 +74,7 @@ Future<ChapterSelectionLoadResult> loadChapterSelectionBatches({
 bool _isRecoverableDatabaseError(Object error) {
   final text = error.toString();
   return text.contains('Can\'t re-open a database after closing it') ||
-      text.contains('database connection') ||
-      text.contains('Bad state');
+      text.contains('database connection');
 }
 
 Future<ChapterSelectionLoadResult> _loadBatchesOnce({

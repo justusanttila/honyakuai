@@ -159,6 +159,19 @@ void main() {
     });
   });
 
+  group('EpubParser.removeTitleFromContent', () {
+    test('handles titles containing regex metacharacters', () {
+      const title = 'Chapter (1) [Prologue]? + End.';
+      const html =
+          '<h2>Chapter (1) [Prologue]? + End.</h2><p>Actual body text</p>';
+
+      final result = EpubParser.removeTitleFromContent(html, title);
+
+      expect(result, isNot(contains('<h2>Chapter (1) [Prologue]? + End.</h2>')));
+      expect(result, contains('<p>Actual body text</p>'));
+    });
+  });
+
   group('MarkdownConverter link roundtrip', () {
     test('preserves href links across HTML -> Markdown -> XHTML', () {
       const input = '<p><a href="p-004.xhtml#toc-003">第２章</a></p>';

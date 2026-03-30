@@ -5,15 +5,10 @@ import '../database/daos/metadata_dao.dart';
 
 /// Provides the Drift database instance
 final databaseProvider = Provider<AppDatabase>((ref) {
-  final db = AppDatabase();
-
-  // Ensure connections are released when the provider is invalidated.
-  ref.onDispose(() {
-    // Fire-and-forget close is sufficient to release file locks.
-    db.close();
-  });
-
-  return db;
+  // AppDatabase is a singleton; lifecycle is managed explicitly by
+  // AppDatabase.resetDatabase/deleteDatabaseFile maintenance helpers.
+  // Closing on provider disposal can leave a closed singleton reused.
+  return AppDatabase();
 });
 
 /// Provides the GlossaryDao for glossary operations

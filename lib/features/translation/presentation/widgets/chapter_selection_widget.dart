@@ -96,6 +96,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
         batches.value = result.batches;
         errorMessage.value = result.errorMessage;
         onBatchesLoaded?.call(result.batches);
+      } catch (e, st) {
+        AppLogger().e('Unhandled error while loading chapter selection batches',
+            error: e, stackTrace: st);
+        batches.value = [];
+        errorMessage.value = e.toString();
       } finally {
         isLoading.value = false;
       }
