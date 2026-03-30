@@ -7,6 +7,7 @@ Date: 2026-03-30
 - Completed: Step 1 split for `chapter_selection_widget.dart`.
 - Completed: All P0 splits (`chapter_selection_widget.dart`, `translation_engine.dart`, `translation_state_provider.dart`).
 - Completed: All P1 splits (`ai_service.dart`, `app_database.dart`, `translation_orchestrator.dart`).
+- Completed: All P2 splits (`translation_repository.dart`, `xhtml_builder.dart`, `epub_batch_builder.dart`, `settings_screen.dart`).
 - Main file reduced from 1088 lines to 326 lines.
 - `translation_engine.dart` reduced to 290 lines with logic extracted to:
 	- `lib/features/translation/domain/services/translation_engine_markdown_part.dart` (457 lines)
@@ -40,6 +41,24 @@ Date: 2026-03-30
 	- `lib/features/translation/domain/services/translation_orchestrator_metadata_part.dart` (50 lines)
 	- `lib/features/translation/domain/services/translation_orchestrator_batch_execution_part.dart` (157 lines)
 	- `lib/features/translation/domain/services/translation_orchestrator_costing_part.dart` (24 lines)
+
+### P2 completion metrics
+
+- `translation_repository.dart` reduced from 448 lines to 244 lines with logic extracted to:
+	- `lib/features/translation/data/repositories/translation_repository_write_part.dart` (184 lines)
+	- `lib/features/translation/data/repositories/translation_repository_query_part.dart` (219 lines)
+	- `lib/features/translation/data/repositories/translation_repository_reset_part.dart` (77 lines)
+- `xhtml_builder.dart` reduced from 428 lines to 86 lines with logic extracted to:
+	- `lib/features/epub/domain/services/xhtml_builder_documents_part.dart` (151 lines)
+	- `lib/features/epub/domain/services/xhtml_builder_helpers_part.dart` (242 lines)
+- `epub_batch_builder.dart` reduced from 421 lines to 39 lines with logic extracted to:
+	- `lib/features/epub/domain/services/epub_batch_builder_metadata_part.dart` (100 lines)
+	- `lib/features/epub/domain/services/epub_batch_builder_split_part.dart` (183 lines)
+	- `lib/features/epub/domain/services/epub_batch_builder_batching_part.dart` (107 lines)
+- `settings_screen.dart` reduced from 394 lines to 117 lines with logic extracted to:
+	- `lib/features/settings/presentation/screens/settings_screen_ai_section.dart` (171 lines)
+	- `lib/features/settings/presentation/screens/settings_screen_translation_section.dart` (102 lines)
+	- `lib/features/settings/presentation/screens/settings_screen_data_section.dart` (76 lines)
 
 ## Scope and threshold
 
@@ -135,7 +154,7 @@ Target structure:
 
 ## P2 (nice-to-have)
 
-### 7) `translation_repository.dart` (448)
+### 7) `translation_repository.dart` (448) - done
 
 Split by aggregate:
 - books/metadata operations
@@ -143,14 +162,14 @@ Split by aggregate:
 - batches operations
 - export/reset operations
 
-### 8) `xhtml_builder.dart` and `epub_batch_builder.dart` (~420 each)
+### 8) `xhtml_builder.dart` and `epub_batch_builder.dart` (~420 each) - done
 
 Split by concern:
 - parsing/normalization helpers
 - batch sizing/splitting logic
 - XHTML assembly/output helpers
 
-### 9) `settings_screen.dart` (394)
+### 9) `settings_screen.dart` (394) - done
 
 Split into sections:
 - provider/model section

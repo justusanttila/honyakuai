@@ -182,8 +182,10 @@ void main() {
       expect(() => jsonDecode(result), returnsNormally);
       final json = jsonDecode(result);
       expect(json, contains('pages'));
-      expect(json['pages'], isA<List>());
-      expect(json['pages'].length, equals(2));
+      expect(json['pages'], isA<Map>());
+      expect((json['pages'] as Map).length, equals(2));
+      expect(json['pages'], contains('p0'));
+      expect(json['pages'], contains('p1'));
     });
 
     test('fetchModels returns fake model list for fakeai', () async {

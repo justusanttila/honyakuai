@@ -6,15 +6,16 @@ import '../../../../services/app_logger.dart';
 import '../models/translatable_chapter.dart';
 import '../models/translation_batch.dart' as model;
 
+part 'translation_repository_write_part.dart';
+part 'translation_repository_query_part.dart';
+part 'translation_repository_reset_part.dart';
+
 /// Repository for managing translated chapters in the database
 class TranslationRepository {
   final AppDatabase db;
 
   TranslationRepository({required this.db});
 
-  // ========== New Methods for Normalized Schema ==========
-
-  /// Save book metadata
   Future<void> saveBook({
     required String bookId,
     required String title,
@@ -22,22 +23,18 @@ class TranslationRepository {
     required String language,
     String? epubPath,
     String? yamlPath,
-  }) async {
-    final book = BooksCompanion.insert(
-      id: bookId,
+  }) {
+    return saveBookImpl(
+      this,
+      bookId: bookId,
       title: title,
-      author: Value(author),
+      author: author,
       language: language,
-      epubPath: Value(epubPath),
-      yamlPath: Value(yamlPath),
-      createdAt: DateTime.now(),
-      lastAccessedAt: DateTime.now(),
+      epubPath: epubPath,
+      yamlPath: yamlPath,
     );
-
-    await db.booksDao.upsertBook(book);
   }
 
-  /// Save chapter metadata and return the chapter ID
   Future<int> saveChapter({
     required String bookId,
     required int chapterIndex,
@@ -49,35 +46,22 @@ class TranslationRepository {
     required String sourceHref,
     String? originalFilename,
     required List<String> imageRefs,
-  }) async {
-    // If a chapter with this bookId and chapterIndex already exists,
-    // return its id to avoid UNIQUE constraint failures.
-    final existing =
-        await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
-    if (existing != null) {
-      return existing.id;
-    }
-
-    final chapter = ChaptersCompanion.insert(
+  }) {
+    return saveChapterImpl(
+      this,
       bookId: bookId,
       chapterIndex: chapterIndex,
       title: title,
       translatedTitle: translatedTitle,
+      originalContent: originalContent,
       htmlPrefix: htmlPrefix,
       htmlSuffix: htmlSuffix,
       sourceHref: sourceHref,
-      originalFilename: Value(originalFilename),
-      imageRefs: jsonEncode(imageRefs),
+      originalFilename: originalFilename,
+      imageRefs: imageRefs,
     );
-
-    final chapterId = await db.chaptersDao.insertChapter(chapter);
-
-    return chapterId;
   }
 
-
-
-  /// Save batch with original text and return the batch ID
   Future<int> saveBatch({
     required String bookId,
     required int batchIndex,
@@ -85,356 +69,179 @@ class TranslationRepository {
     required String originalText,
     String translatedText = '',
     bool isTranslated = false,
-  }) async {
-    final batch = BatchesCompanion.insert(
+  }) {
+    return saveBatchImpl(
+      this,
       bookId: bookId,
       batchIndex: batchIndex,
       batchType: batchType,
       originalText: originalText,
       translatedText: translatedText,
-      isTranslated: Value(isTranslated),
-      translatedAt: Value(isTranslated ? DateTime.now() : null),
-      isExported: const Value(false),
+      isTranslated: isTranslated,
     );
-
-    final batchId = await db.batchesDao.insertBatch(batch);
-    return batchId;
   }
 
-  /// Link chapter to batch
   Future<void> linkChapterToBatch(
     int chapterId,
     int batchId,
     int sequenceOrder,
     int? partNumber,
-  ) async {
-    final junction = ChapterBatchJunctionCompanion.insert(
-      chapterId: chapterId,
-      batchId: batchId,
-      sequenceOrder: sequenceOrder,
-      partNumber: Value(partNumber),
+  ) {
+    return linkChapterToBatchImpl(
+      this,
+      chapterId,
+      batchId,
+      sequenceOrder,
+      partNumber,
     );
-
-    await db.chapterBatchJunctionDao.insertJunction(junction);
   }
 
-  Future<void> saveTranslatedBatch(int batchId, String translatedText, {String summary = '', String chapterTitles = '[]'}) async {
-    await db.batchesDao.markBatchAsTranslated(batchId, translatedText, summary: summary, chapterTitles: chapterTitles);
+  Future<void> saveTranslatedBatch(
+    int batchId,
+    String translatedText, {
+    String summary = '',
+    String chapterTitles = '[]',
+  }) {
+    return saveTranslatedBatchImpl(
+      this,
+      batchId,
+      translatedText,
+      summary: summary,
+      chapterTitles: chapterTitles,
+    );
   }
 
-  /// Get all batches for a book
-  Future<List<TranslationBatch>> getBatchesForBook(String bookId) async {
-    return await db.batchesDao.getBatchesByBook(bookId);
+  Future<List<TranslationBatch>> getBatchesForBook(String bookId) {
+    return getBatchesForBookImpl(this, bookId);
   }
 
-  /// Get all batches for a book with full chapter data reconstructed from database
-  Future<List<model.TranslationBatch>> getBatchesForBookWithChapters(String bookId) async {
-    final batches = await getBatchesForBook(bookId);
-    final fullBatches = <model.TranslationBatch>[];
-
-    for (final batch in batches) {
-      // Get junction entries for this batch to get chapter order
-      final junctions = await getJunctionsForBatch(batch.id);
-      
-      // Get chapters for this batch
-      final dbChapters = await getChaptersForBatch(batch.id);
-      
-      // Create a map of chapterId to Chapter for quick lookup
-      final chapterMap = {for (final ch in dbChapters) ch.id: ch};
-      
-      // Convert to TranslatableChapter objects, sorted by sequence order
-      final translatableChapters = <TranslatableChapter>[];
-      for (final junction in junctions) {
-        final dbChapter = chapterMap[junction.chapterId];
-        if (dbChapter != null) {
-          // Parse imageRefs JSON
-          List<String> imageRefs = [];
-          try {
-            imageRefs = List<String>.from(jsonDecode(dbChapter.imageRefs));
-          } catch (e) {
-            // If parsing fails, use empty list
-          }
-
-          final translatableChapter = TranslatableChapter(
-            id: 'chapter_${dbChapter.chapterIndex}',
-            title: dbChapter.title,
-            htmlContent: '', // Not stored in DB for reconstruction, will be filled during translation
-            htmlPrefix: dbChapter.htmlPrefix,
-            htmlSuffix: dbChapter.htmlSuffix,
-            imageRefs: imageRefs,
-            originalFilename: dbChapter.originalFilename,
-            pageType: 'chapter',
-            sourceHref: dbChapter.sourceHref,
-          );
-          translatableChapters.add(translatableChapter);
-        }
-      }
-
-      // Create full TranslationBatch with chapters
-      final fullBatch = model.TranslationBatch(
-        id: batch.batchIndex, // Use batchIndex as id for consistency
-        label: 'Batch ${batch.batchIndex + 1}', // Generate label from index
-        pageIds: translatableChapters.map((ch) => ch.id).toList(),
-        chapters: translatableChapters,
-        pageCount: translatableChapters.length,
-        approxContentLength: translatableChapters.fold<int>(
-          0, 
-          (sum, ch) => sum + ch.htmlContent.length
-        ),
-        batchType: batch.batchType,
-      );
-      
-      fullBatches.add(fullBatch);
-    }
-
-    return fullBatches;
+  Future<List<model.TranslationBatch>> getBatchesForBookWithChapters(
+    String bookId,
+  ) {
+    return getBatchesForBookWithChaptersImpl(this, bookId);
   }
 
-  /// Get specific batch by book ID and batch index
-  Future<TranslationBatch?> getBatchByBookAndIndex(
-      String bookId, int batchIndex) async {
-    return await db.batchesDao.getBatchByBookAndIndex(bookId, batchIndex);
+  Future<TranslationBatch?> getBatchByBookAndIndex(String bookId, int batchIndex) {
+    return getBatchByBookAndIndexImpl(this, bookId, batchIndex);
   }
 
-  /// Get batch by its primary key ID
-  Future<TranslationBatch?> getBatchById(int batchId) async {
-    return await db.batchesDao.getBatch(batchId);
+  Future<TranslationBatch?> getBatchById(int batchId) {
+    return getBatchByIdImpl(this, batchId);
   }
 
-  /// Get chapters in a batch via junction
-  Future<List<Chapter>> getChaptersForBatch(int batchId) async {
-    return await db.chapterBatchJunctionDao.getChaptersForBatch(batchId);
+  Future<List<Chapter>> getChaptersForBatch(int batchId) {
+    return getChaptersForBatchImpl(this, batchId);
   }
 
-  /// Get translated chapters in a batch via junction
-  Future<List<Chapter>> getTranslatedChaptersForBatch(int batchId) async {
-    return await getChaptersForBatch(batchId);
+  Future<List<Chapter>> getTranslatedChaptersForBatch(int batchId) {
+    return getTranslatedChaptersForBatchImpl(this, batchId);
   }
 
-  /// Get batches for a chapter via junction
-  Future<List<TranslationBatch>> getBatchesForChapter(int chapterId) async {
-    return await db.chapterBatchJunctionDao.getBatchesForChapter(chapterId);
+  Future<List<TranslationBatch>> getBatchesForChapter(int chapterId) {
+    return getBatchesForChapterImpl(this, chapterId);
   }
 
-  /// Get junction entries for a batch
-  Future<List<ChapterBatchJunctionData>> getJunctionsForBatch(
-      int batchId) async {
-    return await db.chapterBatchJunctionDao.getJunctionsForBatch(batchId);
+  Future<List<ChapterBatchJunctionData>> getJunctionsForBatch(int batchId) {
+    return getJunctionsForBatchImpl(this, batchId);
   }
 
-  /// Get junction entries for a chapter
-  Future<List<ChapterBatchJunctionData>> getJunctionsForChapter(
-      int chapterId) async {
-    return await db.chapterBatchJunctionDao.getJunctionsForChapter(chapterId);
+  Future<List<ChapterBatchJunctionData>> getJunctionsForChapter(int chapterId) {
+    return getJunctionsForChapterImpl(this, chapterId);
   }
 
-  /// Get translation progress based on translated batches
-  Future<Map<String, dynamic>> getTranslationProgress(String bookId) async {
-    final totalBatches = await db.batchesDao.getTotalBatchCount(bookId);
-    final translatedBatches =
-        await db.batchesDao.getTranslatedBatchCount(bookId);
-    final percentage =
-        totalBatches > 0 ? (translatedBatches / totalBatches * 100).toInt() : 0;
-
-    return {
-      'total_batches': totalBatches,
-      'translated_batches': translatedBatches,
-      'percentage': percentage,
-      'is_complete': totalBatches > 0 && translatedBatches == totalBatches,
-    };
+  Future<Map<String, dynamic>> getTranslationProgress(String bookId) {
+    return getTranslationProgressImpl(this, bookId);
   }
 
-  /// Check if a chapter is fully translated
-  Future<bool> isChapterFullyTranslated(int chapterId) async {
-    return await db.chapterBatchJunctionDao.isChapterFullyTranslated(chapterId);
+  Future<bool> isChapterFullyTranslated(int chapterId) {
+    return isChapterFullyTranslatedImpl(this, chapterId);
   }
 
-  /// Mark batches as exported
-  Future<void> markBatchesAsExported(List<int> batchIds) async {
-    await db.batchesDao.markBatchesAsExported(batchIds);
+  Future<void> markBatchesAsExported(List<int> batchIds) {
+    return markBatchesAsExportedImpl(this, batchIds);
   }
 
-  /// Get chapters by book
-  Future<List<Chapter>> getChaptersByBook(String bookId) async {
-    return await db.chaptersDao.getChaptersByBook(bookId);
+  Future<List<Chapter>> getChaptersByBook(String bookId) {
+    return getChaptersByBookImpl(this, bookId);
   }
 
-  /// Get chapter by book and title
-  Future<Chapter?> getChapterByBookAndTitle(
-      String bookId, String title) async {
-    return await db.chaptersDao.getChapterByBookAndTitle(bookId, title);
+  Future<Chapter?> getChapterByBookAndTitle(String bookId, String title) {
+    return getChapterByBookAndTitleImpl(this, bookId, title);
   }
 
-  /// Get chapter by book and index
-  Future<Chapter?> getChapterByBookAndIndex(
-      String bookId, int chapterIndex) async {
-    return await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
+  Future<Chapter?> getChapterByBookAndIndex(String bookId, int chapterIndex) {
+    return getChapterByBookAndIndexImpl(this, bookId, chapterIndex);
   }
 
-  /// Update chapter translated title
-  Future<void> updateChapterTranslatedTitle(
-      int chapterId, String translatedTitle) async {
-    await db.chaptersDao.updateTranslatedTitle(chapterId, translatedTitle);
+  Future<void> updateChapterTranslatedTitle(int chapterId, String translatedTitle) {
+    return updateChapterTranslatedTitleImpl(this, chapterId, translatedTitle);
   }
 
-  /// Update the translated HTML body for a chapter.
-  Future<void> updateChapterTranslatedHtml(int chapterId, String html) async {
-    await db.chaptersDao.updateTranslatedHtml(chapterId, html);
+  Future<void> updateChapterTranslatedHtml(int chapterId, String html) {
+    return updateChapterTranslatedHtmlImpl(this, chapterId, html);
   }
 
-  /// Get book by ID
-  Future<Book?> getBook(String bookId) async {
-    return await db.booksDao.getBook(bookId);
+  Future<Book?> getBook(String bookId) {
+    return getBookImpl(this, bookId);
   }
 
-  /// Get all books
-  Future<List<Book>> getAllBooks() async {
-    return await db.booksDao.getAllBooks();
+  Future<List<Book>> getAllBooks() {
+    return getAllBooksImpl(this);
   }
 
-  /// Update translated metadata for a book
   Future<void> updateTranslatedMetadata(
     String bookId,
     String translatedTitle,
     String translatedAuthor,
-  ) async {
-    await db.booksDao.updateTranslatedMetadata(
+  ) {
+    return updateTranslatedMetadataImpl(
+      this,
       bookId,
       translatedTitle,
       translatedAuthor,
     );
   }
 
-  /// Get translated metadata for a book
-  Future<Map<String, String>?> getTranslatedMetadata(String bookId) async {
-    return await db.booksDao.getTranslatedMetadata(bookId);
+  Future<Map<String, String>?> getTranslatedMetadata(String bookId) {
+    return getTranslatedMetadataImpl(this, bookId);
   }
 
-  /// Mark batch as translated (wrapper for convenience)
-  Future<void> markBatchAsTranslated(int batchId, String translatedText) async {
-    await db.batchesDao.markBatchAsTranslated(batchId, translatedText);
+  Future<void> markBatchAsTranslated(int batchId, String translatedText) {
+    return markBatchAsTranslatedImpl(this, batchId, translatedText);
   }
 
-  /// Reset a single batch by database primary key.
-  Future<void> resetBatchTranslationById(int batchId) async {
-    await db.batchesDao.resetBatchTranslation(batchId);
+  Future<void> resetBatchTranslationById(int batchId) {
+    return resetBatchTranslationByIdImpl(this, batchId);
   }
 
-  /// Delete book (cascade delete chapters, batches, junctions)
-  Future<void> deleteBook(String bookId) async {
-    try {
-      // Delete in order to avoid foreign key constraint violations
-      // 1. Delete chapter-batch junctions first
-      await db.chapterBatchJunctionDao.deleteJunctionsByBook(bookId);
-
-      // 2. Delete chapters
-      await db.chaptersDao.deleteChaptersByBook(bookId);
-
-      // 3. Delete batches
-      await db.batchesDao.deleteBatchesByBook(bookId);
-
-      // 6. Delete book metadata
-      try {
-        await db.metadataDao.deleteBook(bookId);
-      } catch (e) {
-        // Ignore if old table doesn't exist
-      }
-
-      // 7. Finally delete the book itself
-      await db.booksDao.deleteBook(bookId);
-
-      // 8. Delete all user glossary entries (created during translation)
-      await db.glossaryDao.deleteAllUserEntries();
-    } catch (e) {
-      AppLogger().e('Error deleting book $bookId: $e');
-      rethrow;
-    }
+  Future<void> deleteBook(String bookId) {
+    return deleteBookImpl(this, bookId);
   }
 
-  /// Get all translated chapters for a book
-  Future<List<Chapter>> getTranslatedChaptersForBook(String bookId) async {
-    return await getFullyTranslatedChapters(bookId);
+  Future<List<Chapter>> getTranslatedChaptersForBook(String bookId) {
+    return getTranslatedChaptersForBookImpl(this, bookId);
   }
 
-  // ========== Reset Methods for New Schema ==========
-
-  /// Reset translation for a single chapter (new schema)
-  Future<void> resetChapterTranslation(String bookId, int chapterIndex) async {
-    await db.transaction(() async {
-      // (1) fetch chapterId via getChapterByBookAndIndex
-      final chapter = await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
-      if (chapter == null) return;
-
-      // (2) fetch related batches via chapterBatchJunctionDao.getBatchesForChapter
-      final batches = await db.chapterBatchJunctionDao.getBatchesForChapter(chapter.id);
-
-      // (3) for each batch call resetBatchTranslation
-      for (final batch in batches) {
-        await db.batchesDao.resetBatchTranslation(batch.id);
-      }
-    });
+  Future<void> resetChapterTranslation(String bookId, int chapterIndex) {
+    return resetChapterTranslationImpl(this, bookId, chapterIndex);
   }
 
-  /// Reset translations for multiple chapters (new schema)
-  Future<void> resetChaptersTranslation(String bookId, List<int> chapterIndices) async {
-    await db.transaction(() async {
-      for (final chapterIndex in chapterIndices) {
-        // (1) fetch chapterId via getChapterByBookAndIndex
-        final chapter = await db.chaptersDao.getChapterByBookAndIndex(bookId, chapterIndex);
-        if (chapter == null) continue;
-
-        // (2) fetch related batches via chapterBatchJunctionDao.getBatchesForChapter
-        final batches = await db.chapterBatchJunctionDao.getBatchesForChapter(chapter.id);
-
-        // (3) for each batch call resetBatchTranslation
-        for (final batch in batches) {
-          await db.batchesDao.resetBatchTranslation(batch.id);
-        }
-      }
-    });
+  Future<void> resetChaptersTranslation(String bookId, List<int> chapterIndices) {
+    return resetChaptersTranslationImpl(this, bookId, chapterIndices);
   }
 
-  /// Reset all translations for a book (new schema)
-  Future<void> resetAllTranslations(String bookId) async {
-    await db.transaction(() async {
-      // Apply the batch reset across the entire book (resetBatchesByBook)
-      await db.batchesDao.resetBatchesByBook(bookId);
-
-      // Clear all chapter translated titles
-      final chapters = await db.chaptersDao.getChaptersByBook(bookId);
-      for (final chapter in chapters) {
-        await db.chaptersDao.updateTranslatedTitle(chapter.id, '');
-      }
-
-      // Also reset the metadata batch
-      await resetMetadataBatch(bookId);
-    });
+  Future<void> resetAllTranslations(String bookId) {
+    return resetAllTranslationsImpl(this, bookId);
   }
 
-  /// Reset the metadata batch (batchIndex 0) for a book
-  Future<void> resetMetadataBatch(String bookId) async {
-    final metadataBatch = await getBatchByBookAndIndex(bookId, 0);
-    if (metadataBatch != null && metadataBatch.batchType == 'metadata') {
-      await db.batchesDao.resetBatchTranslation(metadataBatch.id);
-    }
+  Future<void> resetMetadataBatch(String bookId) {
+    return resetMetadataBatchImpl(this, bookId);
   }
 
-  Future<void> resetMetadataTranslation(String bookId) async {
-    await db.transaction(() async {
-      // Reset the metadata batch
-      await resetMetadataBatch(bookId);
-
-      // Clear translated titles for all chapters in this book
-      final chapters = await db.chaptersDao.getChaptersByBook(bookId);
-      for (final chapter in chapters) {
-        await db.chaptersDao.updateTranslatedTitle(chapter.id, '');
-      }
-    });
+  Future<void> resetMetadataTranslation(String bookId) {
+    return resetMetadataTranslationImpl(this, bookId);
   }
 
-  // ========== Book Metadata Methods (still valid for old schema) ==========
-
-  /// Save book metadata (old schema)
   Future<void> saveBookMetadata({
     required String bookId,
     required String title,
@@ -443,83 +250,40 @@ class TranslationRepository {
     required int totalChapters,
     String? epubPath,
     String? yamlPath,
-  }) async {
-    final book = BookMetadataCompanion.insert(
-      id: bookId,
+  }) {
+    return saveBookMetadataImpl(
+      this,
+      bookId: bookId,
       title: title,
-      author: Value(author),
+      author: author,
       language: language,
       totalChapters: totalChapters,
-      epubPath: Value(epubPath),
-      yamlPath: Value(yamlPath),
-      createdAt: DateTime.now(),
-      lastAccessedAt: DateTime.now(),
-    );
-
-    await db.metadataDao.upsertBookMetadata(book);
-  }
-
-  /// Get book metadata by ID (old schema)
-  Future<BookMetadataData?> getBookMetadata(String bookId) async {
-    return await db.metadataDao.getBook(bookId);
-  }
-
-  /// Get list of all books with translation progress
-  Future<List<Map<String, dynamic>>> getAllBooksWithProgress() async {
-    final newBooks = await db.booksDao.getAllBooks();
-    final result = <Map<String, dynamic>>[];
-    for (final book in newBooks) {
-      final progress = await getTranslationProgress(book.id);
-      result.add({
-        'book': book,
-        'progress': progress,
-      });
-    }
-    return result;
-  }
-
-  /// Get total character count for a book's translated chapters
-  Future<int> getTranslatedCharacterCount(String bookId) async {
-    final batches = await db.batchesDao.getBatchesByBook(bookId);
-    return batches.fold<int>(
-      0,
-      (sum, batch) =>
-          sum + (batch.isTranslated ? batch.translatedText.length : 0),
+      epubPath: epubPath,
+      yamlPath: yamlPath,
     );
   }
 
-  /// Stream of all translated chapters for a book (reactive)
-  /// A chapter is considered translated when ALL of its batches are translated
-  Stream<List<Chapter>> watchTranslatedChapters(String bookId) async* {
-    // Watch for changes in both chapters and batches tables
-    final chaptersStream = db.chaptersDao.watchChaptersByBook(bookId);
-    final batchesStream = db.batchesDao.watchAllBatches();
-
-    final mergedStream = StreamGroup.merge([chaptersStream, batchesStream]);
-
-    await for (final _ in mergedStream) {
-      yield await getFullyTranslatedChapters(bookId);
-    }
+  Future<BookMetadataData?> getBookMetadata(String bookId) {
+    return getBookMetadataImpl(this, bookId);
   }
 
-  /// Stream of all translated batches for a book (reactive)
+  Future<List<Map<String, dynamic>>> getAllBooksWithProgress() {
+    return getAllBooksWithProgressImpl(this);
+  }
+
+  Future<int> getTranslatedCharacterCount(String bookId) {
+    return getTranslatedCharacterCountImpl(this, bookId);
+  }
+
+  Stream<List<Chapter>> watchTranslatedChapters(String bookId) {
+    return watchTranslatedChaptersImpl(this, bookId);
+  }
+
   Stream<List<TranslationBatch>> watchTranslatedBatches(String bookId) {
-    return db.batchesDao.watchTranslatedBatches(bookId);
+    return watchTranslatedBatchesImpl(this, bookId);
   }
 
-  /// Get all fully translated chapters for a book (using junction table logic)
-  Future<List<Chapter>> getFullyTranslatedChapters(String bookId) async {
-    final allChapters = await db.chaptersDao.getChaptersByBook(bookId);
-    final translatedChapters = <Chapter>[];
-
-    for (final chapter in allChapters) {
-      final isFullyTranslated =
-          await db.chapterBatchJunctionDao.isChapterFullyTranslated(chapter.id);
-      if (isFullyTranslated) {
-        translatedChapters.add(chapter);
-      }
-    }
-
-    return translatedChapters;
+  Future<List<Chapter>> getFullyTranslatedChapters(String bookId) {
+    return getFullyTranslatedChaptersImpl(this, bookId);
   }
 }
