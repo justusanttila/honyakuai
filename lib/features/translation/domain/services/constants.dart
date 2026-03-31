@@ -70,13 +70,6 @@ MARKDOWN CONVENTIONS (CRITICAL):
 - {{IMG:N}} image placeholders — copy VERBATIM, do NOT translate or remove.
 - NEVER remove or alter Markdown markup — only translate the text content between markers.
 
-NAME FORMAT (CRITICAL):
-- All character names (kanji or katakana) MUST be stored in the glossary with a middle dot (・) separating surname from given name: 姓・名.
-  - Kanji example: 東城刃更 → "東城・刃更" → Toujou Basara
-  - Katakana example: バルフレア・ノア → "バルフレア・ノア" → Balfreya Noah
-- For single-component names (no surname known), write them without ・.
-- When only a surname or given name appears alone in the source text, it must still resolve to the same full ・-separated glossary entry.
-
 GLOSSARY OUTPUT FORMAT (STRICT):
 - `glossary_entries` MUST be a JSON array of objects.
 - NEVER output `glossary_entries` as an array of strings.
