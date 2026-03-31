@@ -35,7 +35,6 @@ class GlossaryEntry {
       'priority': priority,
       if (aliases.isNotEmpty) 'aliases': aliases,
       if (lastSeenChapter != null) 'last_seen_chapter': lastSeenChapter,
-      'is_system': isSystem,
       'updated_at': updatedAt.toIso8601String(),
     };
   }

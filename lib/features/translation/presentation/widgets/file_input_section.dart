@@ -230,8 +230,10 @@ class FileInputSection extends HookConsumerWidget {
             AppLogger().w(
               'Database appears closed while deleting book, refreshing provider and retrying once',
             );
+            ref.invalidate(translationRepositoryProvider);
             ref.invalidate(databaseProvider);
             ref.read(databaseProvider);
+            ref.read(translationRepositoryProvider);
             await ref.read(translationRepositoryProvider).deleteBook(bookId);
           } else {
             rethrow;

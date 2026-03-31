@@ -345,9 +345,10 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       final failedBatchIds = ref.read(failedBatchIndicesProvider(bookId));
       final eligibleBatches = <TranslationBatch>[];
       for (final batch in selectedBatches) {
+        final batchIndex = batch.batchIndex ?? batch.id;
         final dbBatch = await translationRepo.getBatchByBookAndIndex(
           bookId,
-          batch.batchIndex!,
+          batchIndex,
         );
         final isFailed = failedBatchIds.contains(batch.id);
         final isUntranslated = dbBatch == null || !dbBatch.isTranslated;
@@ -355,8 +356,13 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         if (isFailed || isUntranslated) {
           eligibleBatches.add(batch);
         } else {
+          // Batch is already translated, but the user explicitly selected it
+          // for retranslation. Reset its status so the translation loop will
+          // process it again.
+          await translationRepo.resetBatchTranslationById(dbBatch.id);
+          eligibleBatches.add(batch);
           AppLogger().i(
-            'Skipping already translated/non-failed selected batch: ${batch.label}',
+            'Resetting already-translated batch for retranslation: ${batch.label}',
           );
         }
       }

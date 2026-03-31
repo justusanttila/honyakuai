@@ -12,6 +12,8 @@ class GlossaryEditorDialog extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final glossaryEntries = ref.watch(userGlossaryEntriesProvider);
+    final filterController = useTextEditingController();
+    final filterQuery = useState('');
 
     return Dialog(
       child: SizedBox(
@@ -39,21 +41,47 @@ class GlossaryEditorDialog extends HookConsumerWidget {
                 ),
               ],
             ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: TextField(
+                controller: filterController,
+                decoration: const InputDecoration(
+                  hintText: 'Search entries…',
+                  prefixIcon: Icon(Icons.search),
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (value) => filterQuery.value = value,
+              ),
+            ),
             Expanded(
               child: glossaryEntries.when(
                 data: (entries) {
-                  if (entries.isEmpty) {
-                    return const Center(
-                      child: Text('No glossary entries yet'),
+                  final q = filterQuery.value.toLowerCase();
+                  final filtered = q.isEmpty
+                      ? entries
+                      : entries.where((e) {
+                          return e.term.toLowerCase().contains(q) ||
+                              e.preferredEnglish.toLowerCase().contains(q) ||
+                              (e.notes?.toLowerCase().contains(q) ?? false);
+                        }).toList();
+
+                  if (filtered.isEmpty) {
+                    return Center(
+                      child: Text(
+                        q.isEmpty
+                            ? 'No glossary entries yet'
+                            : 'No entries match "$q"',
+                      ),
                     );
                   }
 
                   return ListView.separated(
                     padding: const EdgeInsets.all(16),
-                    itemCount: entries.length,
+                    itemCount: filtered.length,
                     separatorBuilder: (context, index) => const Divider(),
                     itemBuilder: (context, index) {
-                      final entry = entries[index];
+                      final entry = filtered[index];
                       return ListTile(
                         title: Text(
                           '${entry.term} → ${entry.preferredEnglish}',

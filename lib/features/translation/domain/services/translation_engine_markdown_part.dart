@@ -118,7 +118,9 @@ Future<TranslationResult> _translateChaptersMarkdownImpl({
     );
   }
 
-  final batchJapaneseText = chapterHtmlList.join(' ');
+  // Use markdown-converted source for glossary matching because ruby
+  // annotations are already flattened there.
+  final batchJapaneseText = markdownPages.join(' ');
   final relevantGlossary = TranslationEngine.filterRelevantGlossary(
     japaneseText: batchJapaneseText,
     fullGlossary: glossary,

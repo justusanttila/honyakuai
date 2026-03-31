@@ -142,7 +142,27 @@ class _TranslationRepositoryWriteService {
     await _repo.db.transaction(() async {
       final existingBatches = await _repo.db.batchesDao.getBatchesByBook(bookId);
       if (existingBatches.isNotEmpty) {
-        return;
+        final hasPersistedProgress = existingBatches.any(
+          (b) => b.isTranslated || b.isExported,
+        );
+
+        // Keep existing structure when this book already has translation
+        // progress, to avoid wiping user results.
+        if (hasPersistedProgress) {
+          return;
+        }
+
+        // If the stored batch count differs from the generated structure,
+        // refresh un-translated batches so split-part batches are not lost.
+        if (existingBatches.length != batches.length) {
+          AppLogger().i(
+            'Refreshing batch structure for $bookId '
+            '(existing=${existingBatches.length}, generated=${batches.length})',
+          );
+          await _repo.db.batchesDao.deleteBatchesByBook(bookId);
+        } else {
+          return;
+        }
       }
 
       final junctionRows = <ChapterBatchJunctionCompanion>[];

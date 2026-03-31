@@ -149,56 +149,9 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
         return ChapterSelectionLoadResult(batches: createdBatches);
       }
     } else {
-      final dbChapters = await repository.getChaptersByBook(bookId);
-      if (dbChapters.isNotEmpty) {
-        final translatableChapters = dbChapters.map((dbChapter) {
-          List<String> imageRefs = [];
-          try {
-            imageRefs = List<String>.from(jsonDecode(dbChapter.imageRefs));
-          } catch (e) {
-            AppLogger().w(
-              'Failed to parse imageRefs for chapter ${dbChapter.chapterIndex}: $e',
-            );
-          }
-
-          final translatedTitle = chapterTranslatedTitles[dbChapter.chapterIndex];
-          final title =
-              (translatedTitle != null && translatedTitle.isNotEmpty)
-                  ? translatedTitle
-                  : dbChapter.title;
-
-          return TranslatableChapter(
-            id: 'chapter_${dbChapter.chapterIndex}',
-            title: title,
-            htmlContent: '',
-            htmlPrefix: dbChapter.htmlPrefix,
-            htmlSuffix: dbChapter.htmlSuffix,
-            imageRefs: imageRefs,
-            originalFilename: dbChapter.originalFilename,
-            pageType: 'chapter',
-            sourceHref: dbChapter.sourceHref,
-          );
-        }).toList();
-
-        final createdBatches = <TranslationBatch>[];
-        if (translatableChapters.isNotEmpty) {
-          createdBatches.add(
-            TranslationBatch(
-              id: 0,
-              label: 'All Chapters',
-              pageIds: translatableChapters.map((ch) => ch.id).toList(),
-              chapters: translatableChapters,
-              pageCount: translatableChapters.length,
-              approxContentLength: translatableChapters.fold<int>(
-                0,
-                (sum, ch) => sum + ch.htmlContent.length,
-              ),
-              batchType: 'content',
-            ),
-          );
-        }
-        return ChapterSelectionLoadResult(batches: createdBatches);
-      }
+      AppLogger().i(
+        'Chapters exist but no batch structure found in DB; rebuilding from source file',
+      );
     }
   }
 
@@ -245,8 +198,18 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
     oneChapterPerContentBatch: parser.id == 'syosetu_html',
   );
 
-  // Keep chapter loading read-only. Persisting chapters/batches is handled by
-  // the translation start flow, which avoids repopulating DB right after reset.
+  // Persist parsed structure at import/load time so chapter selection and
+  // later translation runs share a single DB-backed structure.
+  final chapterIdMap = await repository.saveChaptersBulk(
+    bookId: bookId,
+    chapters: extractedChapters,
+    bookMetadata: metadata,
+  );
+  await repository.saveBatchesBulk(
+    bookId: bookId,
+    batches: createdBatches,
+    chapterIdMap: chapterIdMap,
+  );
 
   return ChapterSelectionLoadResult(batches: createdBatches);
 }

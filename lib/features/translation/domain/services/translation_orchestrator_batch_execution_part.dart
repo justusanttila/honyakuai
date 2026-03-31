@@ -163,12 +163,95 @@ Future<BatchTranslationResult> translateBatchImpl(
   if (batchTranslationResult.glossaryEntries.isNotEmpty) {
     try {
       final glossaryManager = ref.read(glossaryManagerProvider.notifier);
+      // `glossary` is the same List instance across all batches.
+      final existingTerms = glossary.map((e) => e.term).toSet();
+      int saved = 0;
+      final incomingByTerm = <String, GlossaryEntry>{};
       for (final entry in batchTranslationResult.glossaryEntries) {
-        await glossaryManager.addEntry(entry);
+        if (entry.term.trim().isEmpty) continue;
+        final existing = incomingByTerm[entry.term];
+        if (existing == null ||
+            _hasMoreGlossaryInfo(existing: existing, incoming: entry)) {
+          incomingByTerm[entry.term] = entry;
+        }
       }
-      AppLogger().i(
-        'Saved ${batchTranslationResult.glossaryEntries.length} AI-generated glossary entries',
-      );
+
+      for (final entry in incomingByTerm.values) {
+        if (entry.term.isEmpty) continue;
+
+        // Existing term: update only when preferred_en or notes meaningfully
+        // changes; otherwise skip to keep writes idempotent.
+        if (existingTerms.contains(entry.term)) {
+          final idx = glossary.indexWhere((e) => e.term == entry.term);
+          if (idx >= 0) {
+            final existing = glossary[idx];
+            final mergedNotes = _mergeGlossaryNotes(existing.notes, entry.notes);
+            final preferredChanged = _normalizeGlossaryText(existing.preferredEnglish) !=
+                _normalizeGlossaryText(entry.preferredEnglish);
+            final notesChanged =
+                _normalizeGlossaryText(existing.notes) != _normalizeGlossaryText(mergedNotes);
+
+            if ((preferredChanged || notesChanged) && existing.id != null) {
+              final updated = GlossaryEntry(
+                id: existing.id,
+                term: existing.term,
+                preferredEnglish:
+                    preferredChanged ? entry.preferredEnglish : existing.preferredEnglish,
+                reading: existing.reading,
+                partOfSpeech: existing.partOfSpeech,
+                notes: mergedNotes,
+                priority: existing.priority,
+                aliases: existing.aliases,
+                lastSeenChapter: existing.lastSeenChapter,
+                isSystem: existing.isSystem,
+              );
+              await glossaryManager.updateEntry(existing.id!, updated);
+              glossary[idx] = updated;
+              saved++;
+              AppLogger().d('Glossary: updated existing term "${entry.term}"');
+            }
+          }
+          continue;
+        }
+
+        // New entry is a partial name already covered by an existing full
+        // ・-separated name  (e.g. "野中" while "野中・柚希" is known) – skip.
+        if (_isSubsumedByFullName(entry.term, existingTerms)) continue;
+
+        // New entry is a full ・-name that supersedes an existing partial
+        // entry (e.g. "野中・柚希" while "野中" is known) – upgrade in place.
+        final partial = _findPartialToUpgrade(entry.term, glossary);
+        if (partial != null && partial.id != null) {
+          final upgraded = GlossaryEntry(
+            id: partial.id,
+            term: entry.term,
+            preferredEnglish: entry.preferredEnglish,
+            reading: partial.reading,
+            partOfSpeech: partial.partOfSpeech,
+            notes: _mergeGlossaryNotes(partial.notes, entry.notes),
+            priority: partial.priority > entry.priority ? partial.priority : entry.priority,
+            aliases: partial.aliases,
+            lastSeenChapter: partial.lastSeenChapter,
+            isSystem: partial.isSystem,
+          );
+          await glossaryManager.updateEntry(partial.id!, upgraded);
+          existingTerms.remove(partial.term);
+          existingTerms.add(entry.term);
+          final idx = glossary.indexWhere((e) => e.term == partial.term);
+          if (idx >= 0) glossary[idx] = upgraded;
+          AppLogger().d(
+            'Glossary: upgraded "${partial.term}" → "${entry.term}"',
+          );
+        } else {
+          await glossaryManager.addEntry(entry);
+          existingTerms.add(entry.term);
+          glossary.add(entry);
+        }
+        saved++;
+      }
+      if (saved > 0) {
+        AppLogger().i('Saved $saved new AI-generated glossary entries');
+      }
     } catch (e) {
       AppLogger().e('Failed to save AI-generated glossary entries', error: e);
     }
@@ -180,4 +263,75 @@ Future<BatchTranslationResult> translateBatchImpl(
     sentTokens: batchTranslationResult.inputTokens,
     receivedTokens: batchTranslationResult.outputTokens,
   );
+}
+
+String _normalizeGlossaryText(String? value) {
+  return (value ?? '').trim().toLowerCase();
+}
+
+String? _mergeGlossaryNotes(String? existingNotes, String? incomingNotes) {
+  final existing = existingNotes?.trim() ?? '';
+  final incoming = incomingNotes?.trim() ?? '';
+
+  if (incoming.isEmpty) return existing.isEmpty ? null : existing;
+  if (existing.isEmpty) return incoming;
+  if (_normalizeGlossaryText(existing) == _normalizeGlossaryText(incoming)) {
+    return existing;
+  }
+
+  if (_normalizeGlossaryText(existing).contains(_normalizeGlossaryText(incoming))) {
+    return existing;
+  }
+  if (_normalizeGlossaryText(incoming).contains(_normalizeGlossaryText(existing))) {
+    return incoming;
+  }
+
+  return '$existing; $incoming';
+}
+
+bool _hasMoreGlossaryInfo({
+  required GlossaryEntry existing,
+  required GlossaryEntry incoming,
+}) {
+  final existingPreferred = _normalizeGlossaryText(existing.preferredEnglish);
+  final incomingPreferred = _normalizeGlossaryText(incoming.preferredEnglish);
+  final existingNotes = _normalizeGlossaryText(existing.notes);
+  final incomingNotes = _normalizeGlossaryText(incoming.notes);
+
+  if (incomingPreferred != existingPreferred && incomingPreferred.isNotEmpty) {
+    return true;
+  }
+  if (incomingNotes.length > existingNotes.length) {
+    return true;
+  }
+  return false;
+}
+
+/// Returns true when [term] is already covered by an existing ・-separated
+/// full-name entry in [existingTerms].
+/// Example: "野中" is subsumed by "野中・柚希".
+bool _isSubsumedByFullName(String term, Iterable<String> existingTerms) {
+  for (final existing in existingTerms) {
+    if (existing.contains('・') && existing.split('・').contains(term)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// If [newTerm] is a ・-separated full name and one of its parts exactly
+/// matches an existing partial entry in [glossary], returns that entry.
+/// Example: newTerm="野中・柚希" finds existing entry with term="野中".
+GlossaryEntry? _findPartialToUpgrade(
+  String newTerm,
+  List<GlossaryEntry> glossary,
+) {
+  if (!newTerm.contains('・')) return null;
+  final parts = newTerm.split('・');
+  for (final existing in glossary) {
+    if (existing.term.isNotEmpty && parts.contains(existing.term)) {
+      return existing;
+    }
+  }
+  return null;
 }

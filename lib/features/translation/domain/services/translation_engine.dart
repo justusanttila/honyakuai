@@ -62,14 +62,45 @@ class MetadataTranslationResult {
 class TranslationEngine {
   static final Map<String, Tiktoken> _tokenEncoderCache = {};
 
+  static final RegExp _rubyRtRegex = RegExp(
+    r'<rt[^>]*>[\s\S]*?<\/rt>',
+    caseSensitive: false,
+  );
+  static final RegExp _rubyRpRegex = RegExp(
+    r'<rp[^>]*>[\s\S]*?<\/rp>',
+    caseSensitive: false,
+  );
+  static final RegExp _htmlTagRegex = RegExp(r'<[^>]*>');
+  static final RegExp _dotVariantsRegex = RegExp(r'[・･·•]');
+
+  static String _normalizeForGlossaryMatch(String text) {
+    // Drop ruby reading tags first so base text becomes contiguous.
+    final withoutRubyReadings = text
+        .replaceAll(_rubyRtRegex, '')
+        .replaceAll(_rubyRpRegex, '');
+
+    return withoutRubyReadings
+        .replaceAll(_htmlTagRegex, '')
+        .replaceAll(_dotVariantsRegex, '・');
+  }
+
   static List<GlossaryEntry> filterRelevantGlossary({
     required String japaneseText,
     required List<GlossaryEntry> fullGlossary,
   }) {
     if (fullGlossary.isEmpty) return [];
 
+    final normalizedJapaneseText = _normalizeForGlossaryMatch(japaneseText);
+
     final relevantByTerm = <String, GlossaryEntry>{};
     final englishOnlySuggestions = <GlossaryEntry>[];
+
+    void addIfBetter(GlossaryEntry entry) {
+      final existing = relevantByTerm[entry.term];
+      if (existing == null || entry.priority > existing.priority) {
+        relevantByTerm[entry.term] = entry;
+      }
+    }
 
     for (final entry in fullGlossary) {
       if (entry.term.isEmpty) {
@@ -77,10 +108,34 @@ class TranslationEngine {
         continue;
       }
 
-      if (japaneseText.contains(entry.term)) {
-        final existing = relevantByTerm[entry.term];
-        if (existing == null || entry.priority > existing.priority) {
-          relevantByTerm[entry.term] = entry;
+      final normalizedTerm = _normalizeForGlossaryMatch(entry.term);
+
+      // Exact substring match — fastest path
+      if (japaneseText.contains(entry.term) ||
+          normalizedJapaneseText.contains(normalizedTerm)) {
+        addIfBetter(entry);
+        continue;
+      }
+
+      // ・-separated names: try both the stripped version (covers kanji full
+      // names written without ・ in source text, e.g. glossary "野中・柚希"
+      // matches source "野中柚希") and each individual part (covers partial
+      // surname/given-name mentions).
+      if (entry.term.contains('・') || _dotVariantsRegex.hasMatch(entry.term)) {
+        final stripped = normalizedTerm.replaceAll('・', '');
+        if (normalizedJapaneseText.contains(stripped)) {
+          addIfBetter(entry);
+          continue;
+        }
+        final parts = normalizedTerm
+            .split(_dotVariantsRegex)
+            .where((p) => p.isNotEmpty)
+            .toList();
+        for (final part in parts) {
+          if (normalizedJapaneseText.contains(part)) {
+            addIfBetter(entry);
+            break;
+          }
         }
       }
     }
