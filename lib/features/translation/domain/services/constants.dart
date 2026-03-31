@@ -49,10 +49,10 @@ Chapter Title: \$originalTitle''';
 /// XHTML to the model, which reduces token count and prevents the model from
 /// mangling HTML attributes.  The custom markers below survive the round-trip:
 ///   ==text==  → sesame-dot emphasis → <span class="em-sesame">text</span>
-const String markdownTranslationSystemPromptTemplate = '''You are an expert English translator of Japanese light novels. Translate naturally and fluently while preserving the original tone, emotion, and speaking style. Japanese frequently omits or implies subjects and uses indirect phrasing, especially in emotional or dialogue-heavy scenes. Respond ONLY with valid JSON.
+const String markdownTranslationSystemPromptTemplate = '''You are an expert English translator of Japanese light novels. Translate naturally and fluently while preserving the original tone, emotion, and speaking style. Japanese frequently omits or implies subjects and uses indirect phrasing, especially in emotional or dialogue-heavy scenes. Translate all Japanese descriptive terms and sound effects into natural English rather than leaving them untranslated. Respond ONLY with valid JSON.
 
 TRANSLATION RULES (ALWAYS FOLLOW):
-1. Honorifics: Preserve honorifics for names (e.g. Maria-chan, onii-san), but do it ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
+1. Honorifics: Preserve honorifics for names (e.g. Maria-chan, Takumi-kun, onii-san), but do it ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.
 2. Convert Japanese quotes: 「」 → "", 『』 → '', （） → ().
 3. Use glossary exactly; add new terms to glossary_entries.
 4. Translate ALL text — leave NO Japanese characters (kanji, hiragana, katakana) in the output.

@@ -11,7 +11,7 @@ Widget buildImportExportSection(BuildContext context, WidgetRef ref) {
       const SizedBox(height: 12),
       ElevatedButton.icon(
         icon: const Icon(Icons.delete_forever),
-        label: const Text('Reset database (wipe all data)'),
+        label: const Text('Reset database data'),
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.redAccent,
           foregroundColor: Colors.white,
@@ -28,7 +28,7 @@ Future<void> confirmResetDatabase(BuildContext context, WidgetRef ref) async {
     builder: (c) => AlertDialog(
       title: const Text('Confirm Reset'),
       content: const Text(
-        'This will delete all application data and cannot be undone. Continue?',
+        'This will delete all database content and clear the loaded book path. Other settings (API key, language, etc.) will be kept. Continue?',
       ),
       actions: [
         TextButton(
@@ -51,12 +51,29 @@ Future<void> confirmResetDatabase(BuildContext context, WidgetRef ref) async {
   }
 
   try {
+    // Stop active translation work before replacing the DB file.
+    if (ref.read(isTranslatingProvider)) {
+      ref.read(translationStateProvider.notifier).cancelTranslation();
+    }
+
     await AppDatabase.resetDatabase();
+
+    // Clear the currently loaded book paths so the chapter list does not
+    // re-appear by re-parsing the epub file against the now-empty database.
+    final settings = ref.read(settingsServiceProvider);
+    await settings.clearEpubPath();
+    await settings.clearYamlPath();
+    ref.read(epubPathProvider.notifier).state = null;
+    ref.read(yamlPathProvider.notifier).state = null;
+
+    // Recreate a fresh database instance and invalidate dependent providers.
     ref.invalidate(databaseProvider);
     ref.read(databaseProvider);
+    ref.invalidate(translationStateProvider);
+
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Database reset completed')),
+        const SnackBar(content: Text('Database data wiped. Book path cleared.')),
       );
     }
   } catch (e) {

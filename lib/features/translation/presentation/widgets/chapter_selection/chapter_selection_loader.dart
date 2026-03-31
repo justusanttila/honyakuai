@@ -27,14 +27,6 @@ Future<ChapterSelectionLoadResult> loadChapterSelectionBatches({
   required String epubPath,
   required String bookId,
 }) async {
-  final orchestrator = ref.read(translationOrchestratorProvider);
-  if (orchestrator == null) {
-    return const ChapterSelectionLoadResult(
-      batches: [],
-      errorMessage: 'No AI model selected',
-    );
-  }
-
   try {
     return await _loadBatchesOnce(
       ref: ref,
@@ -82,19 +74,17 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
   required String epubPath,
   required String bookId,
 }) async {
-  final orchestrator = ref.read(translationOrchestratorProvider)!;
+  final repository = ref.read(translationRepositoryProvider);
 
-  final existingBook = await orchestrator.translationRepository.getBook(bookId);
+  final existingBook = await repository.getBook(bookId);
   final existingChapters = existingBook != null
-      ? await orchestrator.translationRepository.getChaptersByBook(bookId)
+      ? await repository.getChaptersByBook(bookId)
       : <dynamic>[];
 
   if (existingChapters.isNotEmpty) {
-    final existingBatches =
-        await orchestrator.translationRepository.getBatchesForBook(bookId);
+    final existingBatches = await repository.getBatchesForBook(bookId);
 
-    final allChapters =
-        await orchestrator.translationRepository.getChaptersByBook(bookId);
+    final allChapters = await repository.getChaptersByBook(bookId);
     final chapterTranslatedTitles = <int, String>{};
     for (final chapter in allChapters) {
       if (chapter.translatedTitle.isNotEmpty) {
@@ -106,9 +96,7 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
       final createdBatches = <TranslationBatch>[];
       for (final dbBatch in existingBatches) {
         final dbChapters =
-            await orchestrator.translationRepository.getTranslatedChaptersForBatch(
-          dbBatch.id,
-        );
+            await repository.getTranslatedChaptersForBatch(dbBatch.id);
 
         final modelChapters = dbChapters.map((dbChapter) {
           List<String> imageRefs = [];
@@ -161,8 +149,7 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
         return ChapterSelectionLoadResult(batches: createdBatches);
       }
     } else {
-      final dbChapters =
-          await orchestrator.translationRepository.getChaptersByBook(bookId);
+      final dbChapters = await repository.getChaptersByBook(bookId);
       if (dbChapters.isNotEmpty) {
         final translatableChapters = dbChapters.map((dbChapter) {
           List<String> imageRefs = [];
@@ -243,15 +230,12 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
   if (parser.id == 'epub') {
     final bytes = await file.readAsBytes();
     final sourceBook = await EpubReader.readBook(bytes);
-    final epubMetadata = orchestrator.extractMetadata(sourceBook);
+    final epubMetadata = <String, String>{
+      'title': sourceBook.Title ?? 'Unknown Title',
+      'author': sourceBook.Author ?? 'Unknown Author',
+    };
     metadata.addAll(epubMetadata);
   }
-
-  final chapterIdMap = await orchestrator.saveChaptersToDatabase(
-    bookId: bookId,
-    chapters: extractedChapters,
-    bookMetadata: metadata,
-  );
 
   final batchBuilder = EpubBatchBuilder();
   final createdBatches = await batchBuilder.buildTranslationBatches(
@@ -261,11 +245,8 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
     oneChapterPerContentBatch: parser.id == 'syosetu_html',
   );
 
-  await orchestrator.saveBatchesToDatabase(
-    bookId: bookId,
-    batches: createdBatches,
-    chapterIdMap: chapterIdMap,
-  );
+  // Keep chapter loading read-only. Persisting chapters/batches is handled by
+  // the translation start flow, which avoids repopulating DB right after reset.
 
   return ChapterSelectionLoadResult(batches: createdBatches);
 }
