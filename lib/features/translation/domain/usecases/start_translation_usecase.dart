@@ -23,13 +23,12 @@ class StartTranslationUsecase {
     required String targetLanguage,
     List<int>? selectedChapterIndices,
   }) async {
-    // Save book metadata
-    await repository.saveBookMetadata(
+    // Save book row in the canonical books table.
+    await repository.saveBook(
       bookId: bookId,
       title: bookTitle,
       author: author,
       language: sourceLanguage, // Using source language as the book language
-      totalChapters: selectedChapterIndices?.length ?? 0,
       epubPath: epubPath,
     );
 
@@ -45,8 +44,8 @@ class StartTranslationUsecase {
 
   /// Resume a translation session
   Future<TranslationSession?> resume(String bookId) async {
-    final metadata = await repository.getBookMetadata(bookId);
-    if (metadata == null) return null;
+    final book = await repository.getBook(bookId);
+    if (book == null) return null;
 
     final progress = await repository.getTranslationProgress(bookId);
 

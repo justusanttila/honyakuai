@@ -65,8 +65,32 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           'にいにい': 'nii-nii',
         });
       }
+
+      if (from < 15 && to >= 15) {
+        await dropLegacyBookMetadataTableImpl(db);
+      }
     },
   );
+}
+
+Future<void> dropLegacyBookMetadataTableImpl(AppDatabase db) async {
+  AppLogger().i('Checking for legacy book_metadata table');
+
+  try {
+    final tableExists = await db.customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='book_metadata'",
+    ).get();
+
+    if (tableExists.isNotEmpty) {
+      AppLogger().i('Dropping legacy book_metadata table');
+      await db.customUpdate('DROP TABLE book_metadata');
+      AppLogger().i('Legacy book_metadata table dropped successfully');
+    } else {
+      AppLogger().i('No legacy book_metadata table found');
+    }
+  } catch (e) {
+    AppLogger().e('Error dropping legacy book_metadata table: $e');
+  }
 }
 
 Future<void> dropLegacyTranslatedChaptersTableImpl(AppDatabase db) async {

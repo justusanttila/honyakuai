@@ -28,24 +28,17 @@ class ExportTranslationUsecase {
     required String outputPath,
     EpubBook? sourceBook,
   }) async {
-    // Try new schema first
     final book = await repository.getBook(bookId);
-    final metadata = await repository.getBookMetadata(bookId);
-
-    if (book == null && metadata == null) {
+    if (book == null) {
       throw Exception('Book not found');
     }
 
-    // Get translated metadata if available
-    final translatedMetadata = await repository.getTranslatedMetadata(bookId);
-    
-    // Use translated metadata if available, otherwise fall back to original
-    final bookTitle = (translatedMetadata != null && translatedMetadata['title']!.isNotEmpty)
-        ? translatedMetadata['title']!
-        : (book?.title ?? metadata?.title ?? 'Unknown');
-    final bookAuthor = (translatedMetadata != null && translatedMetadata['author']!.isNotEmpty)
-        ? translatedMetadata['author']!
-        : (book?.author ?? metadata?.author ?? 'Unknown');
+    final translatedTitle = (book.translatedTitle ?? '').trim();
+    final translatedAuthor = (book.translatedAuthor ?? '').trim();
+    final bookTitle = translatedTitle.isNotEmpty ? translatedTitle : book.title;
+    final bookAuthor = translatedAuthor.isNotEmpty
+        ? translatedAuthor
+        : (book.author ?? 'Unknown');
 
     // Load all chapters so partially translated chapters can still be exported
     // with the translated parts that are currently available.
@@ -377,16 +370,17 @@ class ExportTranslationUsecase {
     required String bookId,
     required String outputPath,
   }) async {
-    // Try new schema first
     final book = await repository.getBook(bookId);
-    final metadata = await repository.getBookMetadata(bookId);
-
-    if (book == null && metadata == null) {
+    if (book == null) {
       throw Exception('Book not found');
     }
 
-    final bookTitle = book?.title ?? metadata?.title ?? 'Unknown';
-    final bookAuthor = book?.author ?? metadata?.author ?? 'Unknown';
+    final translatedTitle = (book.translatedTitle ?? '').trim();
+    final translatedAuthor = (book.translatedAuthor ?? '').trim();
+    final bookTitle = translatedTitle.isNotEmpty ? translatedTitle : book.title;
+    final bookAuthor = translatedAuthor.isNotEmpty
+        ? translatedAuthor
+        : (book.author ?? 'Unknown');
 
     final buffer = StringBuffer()
       ..writeln(bookTitle)

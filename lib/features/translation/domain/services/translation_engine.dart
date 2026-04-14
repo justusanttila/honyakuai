@@ -228,6 +228,7 @@ class TranslationEngine {
     required String originalTitle,
     required String originalAuthor,
     required List<String> chapterTitles,
+    List<GlossaryEntry> glossary = const [],
     double temperature = translationTemperature,
   }) {
     return _translateMetadataImpl(
@@ -235,6 +236,7 @@ class TranslationEngine {
       originalTitle: originalTitle,
       originalAuthor: originalAuthor,
       chapterTitles: chapterTitles,
+      glossary: glossary,
       temperature: temperature,
     );
   }

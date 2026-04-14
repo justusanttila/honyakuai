@@ -16,6 +16,7 @@ Future<BatchTranslationResult> translateBatchImpl(
       batch,
       bookId,
       bookMetadata,
+      glossary,
       cancelToken,
       temperature: temperature,
     );

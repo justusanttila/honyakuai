@@ -311,31 +311,6 @@ class TranslationRepository {
     return resetMetadataTranslationImpl(this, bookId);
   }
 
-  Future<void> saveBookMetadata({
-    required String bookId,
-    required String title,
-    String? author,
-    required String language,
-    required int totalChapters,
-    String? epubPath,
-    String? yamlPath,
-  }) {
-    return saveBookMetadataImpl(
-      this,
-      bookId: bookId,
-      title: title,
-      author: author,
-      language: language,
-      totalChapters: totalChapters,
-      epubPath: epubPath,
-      yamlPath: yamlPath,
-    );
-  }
-
-  Future<BookMetadataData?> getBookMetadata(String bookId) {
-    return getBookMetadataImpl(this, bookId);
-  }
-
   Future<List<BookWithProgress>> getAllBooksWithProgress() {
     return getAllBooksWithProgressImpl(this);
   }

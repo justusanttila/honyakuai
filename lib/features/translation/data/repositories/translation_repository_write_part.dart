@@ -15,6 +15,7 @@ class _TranslationRepositoryWriteService {
     String? epubPath,
     String? yamlPath,
   }) async {
+    final existing = await _repo.db.booksDao.getBook(bookId);
     final book = BooksCompanion.insert(
       id: bookId,
       title: title,
@@ -22,6 +23,8 @@ class _TranslationRepositoryWriteService {
       language: language,
       epubPath: Value(epubPath),
       yamlPath: Value(yamlPath),
+      translatedTitle: Value(existing?.translatedTitle),
+      translatedAuthor: Value(existing?.translatedAuthor),
       createdAt: DateTime.now(),
       lastAccessedAt: DateTime.now(),
     );
@@ -291,42 +294,12 @@ class _TranslationRepositoryWriteService {
       await _repo.db.chaptersDao.deleteChaptersByBook(bookId);
       await _repo.db.batchesDao.deleteBatchesByBook(bookId);
 
-      try {
-        await _repo.db.metadataDao.deleteBook(bookId);
-      } catch (_) {
-        // Ignore if old table does not exist.
-      }
-
       await _repo.db.booksDao.deleteBook(bookId);
       await _repo.db.glossaryDao.deleteAllUserEntries();
     } catch (e) {
       AppLogger().e('Error deleting book $bookId: $e');
       rethrow;
     }
-  }
-
-  Future<void> saveBookMetadata({
-    required String bookId,
-    required String title,
-    String? author,
-    required String language,
-    required int totalChapters,
-    String? epubPath,
-    String? yamlPath,
-  }) async {
-    final book = BookMetadataCompanion.insert(
-      id: bookId,
-      title: title,
-      author: Value(author),
-      language: language,
-      totalChapters: totalChapters,
-      epubPath: Value(epubPath),
-      yamlPath: Value(yamlPath),
-      createdAt: DateTime.now(),
-      lastAccessedAt: DateTime.now(),
-    );
-
-    await _repo.db.metadataDao.upsertBookMetadata(book);
   }
 }
 
@@ -531,25 +504,4 @@ Future<void> markBatchesAsExportedImpl(
 
 Future<void> deleteBookImpl(TranslationRepository repo, String bookId) {
   return repo._writeService.deleteBook(bookId);
-}
-
-Future<void> saveBookMetadataImpl(
-  TranslationRepository repo, {
-  required String bookId,
-  required String title,
-  String? author,
-  required String language,
-  required int totalChapters,
-  String? epubPath,
-  String? yamlPath,
-}) {
-  return repo._writeService.saveBookMetadata(
-    bookId: bookId,
-    title: title,
-    author: author,
-    language: language,
-    totalChapters: totalChapters,
-    epubPath: epubPath,
-    yamlPath: yamlPath,
-  );
 }

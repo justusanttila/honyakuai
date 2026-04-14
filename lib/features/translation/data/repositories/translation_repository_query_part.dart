@@ -171,10 +171,6 @@ class _TranslationRepositoryQueryService {
     return getFullyTranslatedChapters(bookId);
   }
 
-  Future<BookMetadataData?> getBookMetadata(String bookId) {
-    return _repo.db.metadataDao.getBook(bookId);
-  }
-
   Future<List<BookWithProgress>> getAllBooksWithProgress() async {
     final books = await _repo.db.booksDao.getAllBooks();
     if (books.isEmpty) {
@@ -408,13 +404,6 @@ Future<List<Chapter>> getTranslatedChaptersForBookImpl(
   String bookId,
 ) {
   return repo._queryService.getTranslatedChaptersForBook(bookId);
-}
-
-Future<BookMetadataData?> getBookMetadataImpl(
-  TranslationRepository repo,
-  String bookId,
-) {
-  return repo._queryService.getBookMetadata(bookId);
 }
 
 Future<List<BookWithProgress>> getAllBooksWithProgressImpl(

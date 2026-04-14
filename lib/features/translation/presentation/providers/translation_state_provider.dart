@@ -59,10 +59,17 @@ final failedBatchIndicesProvider =
 /// Returns the translated book title (falls back to original title, then 'translated_book').
 /// Used by the export dialog to suggest a meaningful default filename.
 final translatedBookTitleProvider = FutureProvider<String>((ref) async {
-  final epubPath = ref.watch(epubPathProvider);
-  if (epubPath == null) return 'translated_book';
-  final bookId = _generateBookId(epubPath);
   final repository = ref.read(translationRepositoryProvider);
+
+  final session = ref.watch(translationSessionProvider);
+  String? bookId = session?.sessionId;
+
+  if (bookId == null) {
+    final epubPath = ref.watch(epubPathProvider);
+    if (epubPath == null) return 'translated_book';
+    bookId = _generateBookId(epubPath);
+  }
+
   final translated = await repository.getTranslatedMetadata(bookId);
   if (translated != null && (translated['title'] ?? '').isNotEmpty) {
     return translated['title']!;

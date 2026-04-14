@@ -691,13 +691,33 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     // Get book ID - either from current session or calculate from epub path
     String? bookId;
     String? epubPath;
+    final repository = ref.read(translationRepositoryProvider);
 
     if (progressTracker.currentSession != null) {
       // Use session's book ID if available
       bookId = progressTracker.currentSession!.sessionId;
+
+      // Guard against stale sessions: if no matching book row exists,
+      // fall back to path-based ID resolution.
+      final existingBook = await repository.getBook(bookId);
+      if (existingBook == null) {
+        bookId = null;
+      }
     } else {
       // Calculate book ID from epub path for partial exports
       epubPath = ref.read(epubPathProvider);
+      if (epubPath != null) {
+        final normalizedPath = epubPath.toLowerCase();
+        var hash = 5381;
+        for (var i = 0; i < normalizedPath.length; i++) {
+          hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i);
+        }
+        bookId = hash.abs().toString();
+      }
+    }
+
+    if (bookId == null) {
+      epubPath ??= ref.read(epubPathProvider);
       if (epubPath != null) {
         final normalizedPath = epubPath.toLowerCase();
         var hash = 5381;
@@ -716,12 +736,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       state = const TranslationState.loading(message: 'Exporting translation...');
 
       final exportUsecase = ref.read(exportTranslationUsecaseProvider);
-      final repository = ref.read(translationRepositoryProvider);
 
-      // Get epub path from metadata if not already available
+      // Get epub path from canonical books row if not already available.
       if (epubPath == null) {
-        final metadata = await repository.getBookMetadata(bookId);
-        epubPath = metadata?.epubPath;
+        final book = await repository.getBook(bookId);
+        epubPath = book?.epubPath;
       }
 
       // Load the original EPUB as source book only if the input was an EPUB

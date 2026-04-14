@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/app_database.dart';
 import '../database/daos/glossary_dao.dart';
-import '../database/daos/metadata_dao.dart';
 
 /// Provides the Drift database instance
 final databaseProvider = Provider<AppDatabase>((ref) {
@@ -15,10 +14,4 @@ final databaseProvider = Provider<AppDatabase>((ref) {
 final glossaryDaoProvider = Provider<GlossaryDao>((ref) {
   final database = ref.watch(databaseProvider);
   return database.glossaryDao;
-});
-
-/// Provides the MetadataDao for book metadata operations
-final metadataDaoProvider = Provider<MetadataDao>((ref) {
-  final database = ref.watch(databaseProvider);
-  return database.metadataDao;
 });

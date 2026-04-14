@@ -16,12 +16,16 @@ const String notesExtractPattern = r'(.+)\s*\((.+)\)$';
 const Map<String, String> quoteReplacements = {
   '「': '“',
   '」': '”',
-  '『': '‘',
-  '』': '’',
+  '『': '\u2018',
+  '』': '\u2019',
   '（': '(',
   '）': ')',
   '<<': '&lt;',
   '>>': '&gt;',
+  '【': '[',
+  '】': ']',
+  '。': '.',
+  'っ': '',
 };
 
 const String metadataTranslationPromptTemplate = '''Translate the following Japanese book metadata and chapter titles to English.
@@ -33,9 +37,11 @@ Return ONLY a JSON object (no markdown, no code blocks) with exactly these field
 }
 
 Original Title: \$originalTitle
-Original Author: \$originalAuthor\$chapterTitlesText''';
+Original Author: \$originalAuthor\$glossarySectionText\$chapterTitlesText''';
 
 const String chapterTitlesTextTemplate = '\n\nChapter Titles:\n\$chapterTitles';
+
+const String metadataGlossarySectionTemplate = '\n\nGLOSSARY (use these name translations exactly):\n\$glossaryLines';
 
 const String chapterTitleTranslationPrompt = '''Translate this Japanese chapter title to English.
 Return ONLY the translated title, no JSON, no extra text.
@@ -57,6 +63,7 @@ TRANSLATION RULES (ALWAYS FOLLOW):
 3. Use glossary exactly; add to glossary_entries only when a term is NEW or CHANGED.
 4. Translate ALL text — leave NO Japanese characters (kanji, hiragana, katakana) in the output.
 5. Don't use macrons (such as ō or ū), use normal letters instead (e.g. Toujou instead of Tōjō, or Kajura instead of Kajūra).
+6. If you are unsure about characters gender, use they/them as their pronouns.
 
 LIGHT NOVEL CONVENTIONS:
 - System messages [Skill Activated] → keep brackets, translate.
@@ -66,7 +73,7 @@ LIGHT NOVEL CONVENTIONS:
 
 MARKDOWN CONVENTIONS (CRITICAL):
 - Input and output are Markdown.
-- Keep line breaks as they are, dont remove or add them.
+- Keep line breaks EXCATLY as they are, NEVER remove or add them.
 - {{IMG:N}} image placeholders — copy VERBATIM, do NOT translate or remove.
 - NEVER remove or alter Markdown markup — only translate the text content between markers.
 
@@ -80,6 +87,7 @@ GLOSSARY OUTPUT FORMAT (STRICT):
     "notes": "short usage note or null"
   }
 - For character names, write the term with ・ separating surname and given name for both kanji and katakana (e.g. "東城・刃更", "バルフレア・ノア").
+- Always write character's gender to the glossary notes.
 - Write new glossary entries if the name updates (e.g. glossary has just the first name and story reveals the last name too)
 - If there is new info for the notes then combine the old notes with new ones
 - NEVER repeat unchanged glossary terms that already exist in the provided glossary.

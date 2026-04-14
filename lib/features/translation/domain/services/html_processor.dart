@@ -212,6 +212,26 @@ class HtmlProcessor {
       RegExp(r'\{\{\s*IMG\s*:\s*(\d+)(?=\s|$)', caseSensitive: false),
       (m) => '{{IMG:${m.group(1)}}}',
     );
+    // Single opening brace: {IMG:N}} → {{IMG:N}}
+    repaired = repaired.replaceAllMapped(
+      RegExp(r'(?<!\{)\{IMG:(\d+)\}\}', caseSensitive: false),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+    // No opening braces: IMG:N}} → {{IMG:N}}
+    repaired = repaired.replaceAllMapped(
+      RegExp(r'(?<!\{)\bIMG:(\d+)\}\}', caseSensitive: false),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+    // Missing closing braces: {{IMG:N} or IMG:N} → {{IMG:N}}
+    repaired = repaired.replaceAllMapped(
+      RegExp(r'\{\{IMG:(\d+)\}(?!\})', caseSensitive: false),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
+    // Bare token no braces at all: IMG:N → {{IMG:N}}
+    repaired = repaired.replaceAllMapped(
+      RegExp(r'(?<!\{)(?<!:)\bIMG:(\d+)\b(?!\})', caseSensitive: false),
+      (m) => '{{IMG:${m.group(1)}}}',
+    );
     return repaired;
   }
 

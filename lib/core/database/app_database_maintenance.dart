@@ -6,7 +6,6 @@ Future<void> clearAllDataImpl(AppDatabase db) async {
 
     await db.batch((batch) {
       batch.deleteAll(db.glossaryEntries);
-      batch.deleteAll(db.bookMetadata);
       batch.deleteAll(db.books);
       batch.deleteAll(db.chapters);
       batch.deleteAll(db.batches);

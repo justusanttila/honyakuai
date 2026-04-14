@@ -6,6 +6,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
   required String originalAuthor,
   required List<String> chapterTitles,
   required double temperature,
+  List<GlossaryEntry> glossary = const [],
 }) async {
   final cleanedChapterTitles = chapterTitles
       .map((t) => t.trim())
@@ -20,9 +21,26 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
         )
       : '';
 
+  final relevantGlossary = glossary.isNotEmpty
+      ? TranslationEngine.filterRelevantGlossary(
+          japaneseText: ([originalTitle, originalAuthor, ...cleanedChapterTitles]).join(' '),
+          fullGlossary: glossary,
+        )
+      : <GlossaryEntry>[];
+  final glossarySectionText = relevantGlossary.where((g) => g.term.isNotEmpty).isNotEmpty
+      ? metadataGlossarySectionTemplate.replaceFirst(
+          r'$glossaryLines',
+          relevantGlossary
+              .where((g) => g.term.isNotEmpty)
+              .map((g) => '${g.term} → ${g.preferredEnglish}')
+              .join('\n'),
+        )
+      : '';
+
   final prompt = metadataTranslationPromptTemplate
       .replaceFirst(r'$originalTitle', originalTitle)
       .replaceFirst(r'$originalAuthor', originalAuthor)
+      .replaceFirst(r'$glossarySectionText', glossarySectionText)
       .replaceFirst(r'$chapterTitlesText', chapterTitlesText);
 
   final inputTokenCount = TranslationEngine._countTokens(

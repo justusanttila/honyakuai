@@ -11,9 +11,7 @@ import 'daos/books_dao.dart';
 import 'daos/chapter_batch_junction_dao.dart';
 import 'daos/chapters_dao.dart';
 import 'daos/glossary_dao.dart';
-import 'daos/metadata_dao.dart';
 import 'tables/batches_table.dart';
-import 'tables/book_metadata_table.dart';
 import 'tables/books_table.dart';
 import 'tables/chapter_batch_junction_table.dart';
 import 'tables/chapters_table.dart';
@@ -27,7 +25,6 @@ part 'app_database_maintenance.dart';
 @DriftDatabase(
   tables: [
     GlossaryEntries,
-    BookMetadata,
     Books,
     Chapters,
     Batches,
@@ -35,7 +32,6 @@ part 'app_database_maintenance.dart';
   ],
   daos: [
     GlossaryDao,
-    MetadataDao,
     BooksDao,
     ChaptersDao,
     BatchesDao,
@@ -55,7 +51,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => buildAppDatabaseMigration(this);

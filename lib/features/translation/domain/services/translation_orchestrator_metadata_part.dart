@@ -5,6 +5,7 @@ Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
   TranslationBatch batch,
   String bookId,
   Map<String, String> bookMetadata,
+  List<GlossaryEntry> glossary,
   CancelToken? cancelToken, {
   double temperature = 0.3,
 }) async {
@@ -25,6 +26,7 @@ Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
     originalTitle: originalTitle,
     originalAuthor: originalAuthor,
     chapterTitles: chapterTitles,
+    glossary: glossary,
     temperature: temperature,
   );
   final translatedMetadata = metadataResult.translatedMetadata;

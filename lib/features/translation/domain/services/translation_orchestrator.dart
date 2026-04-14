@@ -116,6 +116,7 @@ class TranslationOrchestrator {
     TranslationBatch batch,
     String bookId,
     Map<String, String> bookMetadata,
+    List<GlossaryEntry> glossary,
     CancelToken? cancelToken, {
     double temperature = 0.3,
   }) {
@@ -124,6 +125,7 @@ class TranslationOrchestrator {
       batch,
       bookId,
       bookMetadata,
+      glossary,
       cancelToken,
       temperature: temperature,
     );
