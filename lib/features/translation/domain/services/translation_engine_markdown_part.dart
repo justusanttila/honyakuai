@@ -59,214 +59,259 @@ Future<TranslationResult> _translateChaptersMarkdownImpl({
   List<String> chapterTitles = const [],
   CancelToken? cancelToken,
   double temperature = translationTemperature,
+  int batchIndex = 0,
+  int maxRetries = translationMaxRetries,
 }) async {
+  _throwIfCancelled(cancelToken);
+
+  final prepared = PreparedBatch.fromPages(chapterHtmlList);
+  if (prepared.nothingToTranslate) {
+    return TranslationResult.fromOutput(
+      _finishBatch(
+        prepared,
+        batchIndex: batchIndex,
+        aiPages: const [],
+        glossaryEntries: const [],
+        relevantGlossary: const [],
+      ),
+    );
+  }
+
+  // Match the glossary against the Markdown, where ruby readings are
+  // already flattened.
+  final relevantGlossary = TranslationEngine.filterRelevantGlossary(
+    japaneseText: prepared.sourceText,
+    fullGlossary: glossary,
+  );
+
+  final systemPrompt = _buildMarkdownSystemPromptImpl(
+    glossary: relevantGlossary,
+    overallSummary: overallSummary,
+    priorChapterSummaries: priorChapterSummaries,
+    isMultiPage: prepared.isMultiPage,
+    chapterTitles: chapterTitles,
+  );
+
+  BatchOutput? best;
+  var inputTokens = 0;
+  var outputTokens = 0;
+  var cacheReadTokens = 0;
+  String? retryNote;
+  for (var attempt = 0; attempt <= maxRetries; attempt++) {
+    _throwIfCancelled(cancelToken);
+    final reply = await _requestBatchTranslation(
+      aiService: aiService,
+      prepared: prepared,
+      systemPrompt: systemPrompt,
+      retryNote: retryNote,
+      cancelToken: cancelToken,
+      temperature: temperature,
+    );
+    inputTokens += reply.inputTokens;
+    outputTokens += reply.outputTokens;
+    cacheReadTokens += reply.cacheReadTokens;
+    final output = reply.object == null
+        ? _failedBatch(prepared, batchIndex, reply.failure!)
+        : _finishBatch(
+            prepared,
+            batchIndex: batchIndex,
+            aiPages: _markdownPagesFromObject(
+              reply.object!,
+              pageCount: prepared.sourcePages.length,
+            ),
+            glossaryEntries: _glossaryEntriesFromObject(reply.object!),
+            relevantGlossary: relevantGlossary,
+            stopReason: reply.stopReason,
+          );
+    if (best == null || output.errorCount < best.errorCount) best = output;
+    if (!output.hasErrors) break;
+    AppLogger().w(
+      'Batch $batchIndex attempt ${attempt + 1} failed checks: '
+      '${output.issues.where((i) => i.severity == IssueSeverity.error).map((i) => i.describe()).join('; ')}',
+    );
+    retryNote = _retryNote(output.issues);
+  }
+
+  return TranslationResult.fromOutput(
+    best!,
+    inputTokens: inputTokens,
+    outputTokens: outputTokens,
+    cacheReadTokens: cacheReadTokens,
+  );
+}
+
+void _throwIfCancelled(CancelToken? cancelToken) {
   if (cancelToken?.isCancelled ?? false) {
     throw DioException(
       requestOptions: RequestOptions(path: ''),
       type: DioExceptionType.cancel,
     );
   }
+}
 
-  final markdownPages = chapterHtmlList
-      .map(
-        (html) => MarkdownConverter.htmlToMarkdown(
-          TranslationEngine._convertCornerBracketsToAngleBracketEntities(
-            html.replaceAll('\r', ''),
-          ),
-        ),
-      )
-      .toList();
+/// What the model said for one attempt: the decoded answer, or why there
+/// is none.
+class _BatchReply {
+  final Map<String, dynamic>? object;
+  final String? failure;
+  final String? stopReason;
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
 
-  final preserveOriginalPage = List<bool>.filled(chapterHtmlList.length, false);
-  for (int i = 0; i < chapterHtmlList.length; i++) {
-    final originalHtml = chapterHtmlList[i];
-    final md = i < markdownPages.length ? markdownPages[i] : '';
-    if (HtmlProcessor.isImageOnlyContent(originalHtml) || md.trim().isEmpty) {
-      preserveOriginalPage[i] = true;
-    }
-  }
+  const _BatchReply({
+    this.object,
+    this.failure,
+    this.stopReason,
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.cacheReadTokens = 0,
+  });
+}
 
-  final nonEmptyPages = <String, String>{};
-  for (int i = 0; i < markdownPages.length; i++) {
-    if (preserveOriginalPage[i]) continue;
-    final md = markdownPages[i].trim();
-    if (md.isNotEmpty) {
-      nonEmptyPages['p$i'] = markdownPages[i];
-    }
-  }
-
-  if (nonEmptyPages.isEmpty) {
-    final xhtmlPages = <String>[];
-    for (int i = 0; i < chapterHtmlList.length; i++) {
-      if (preserveOriginalPage[i]) {
-        xhtmlPages.add(chapterHtmlList[i]);
-      } else {
-        final md = i < markdownPages.length ? markdownPages[i] : '';
-        xhtmlPages.add(MarkdownConverter.markdownToXhtml(md));
-      }
-    }
-    final combined = xhtmlPages.length <= 1
-        ? (xhtmlPages.isEmpty ? '' : xhtmlPages.first)
-        : xhtmlPages.join(batchPageSeparator);
-    return TranslationResult(
-      translatedHtml: combined,
-      footnotes: const {},
-      summary: '',
-      glossaryEntries: const [],
-      inputTokens: 0,
-      outputTokens: 0,
-    );
-  }
-
-  // Use markdown-converted source for glossary matching because ruby
-  // annotations are already flattened there.
-  final batchJapaneseText = markdownPages.join(' ');
-  final relevantGlossary = TranslationEngine.filterRelevantGlossary(
-    japaneseText: batchJapaneseText,
-    fullGlossary: glossary,
-  );
-
-  final isMultiPage = markdownPages.length > 1;
-
-  final systemPrompt = _buildMarkdownSystemPromptImpl(
-    glossary: relevantGlossary,
-    overallSummary: overallSummary,
-    priorChapterSummaries: priorChapterSummaries,
-    isMultiPage: isMultiPage,
-    chapterTitles: chapterTitles,
-  );
-
-  final String userContent;
-  if (isMultiPage) {
-    userContent = jsonEncode({'pages': nonEmptyPages});
-  } else {
-    userContent = jsonEncode({'content': nonEmptyPages['p0'] ?? ''});
-  }
-
-  final userPrompt =
-      'Translate the following content from Japanese to English. Return ONLY valid JSON.\n\n$userContent';
-  final toolUserPrompt =
-      'Translate the following content from Japanese to English and submit '
-      'the result by calling the $submitTranslationToolName tool.\n\n$userContent';
-
-  List<Map<String, String>> messagesFor(String prompt) => [
-        {'role': 'system', 'content': systemPrompt},
-        {'role': 'user', 'content': prompt},
-      ];
-
-  TranslationResult? parsed;
-  var inputTokenCount = 0;
-  var outputTokenCount = 0;
+Future<_BatchReply> _requestBatchTranslation({
+  required AIService aiService,
+  required PreparedBatch prepared,
+  required String systemPrompt,
+  required String? retryNote,
+  required CancelToken? cancelToken,
+  required double temperature,
+}) async {
+  final note = retryNote == null ? '' : '\n\n$retryNote';
+  final model = aiService.model;
 
   if (aiService.supportsToolCalls) {
     final tool = buildSubmitTranslationTool(
-      isMultiPage: isMultiPage,
-      pageKeys: nonEmptyPages.keys,
+      isMultiPage: prepared.isMultiPage,
+      pageKeys: prepared.pagesToSend.keys,
     );
+    final userPrompt =
+        'Translate the following content from Japanese to English and submit '
+        'the result by calling the ${tool.name} tool.$note\n\n${prepared.modelInput}';
+    final estimatedInput =
+        TranslationEngine._countTokens(systemPrompt, model: model) +
+        TranslationEngine._countTokens(userPrompt, model: model);
     try {
-      inputTokenCount =
-          TranslationEngine._countTokens(systemPrompt, model: aiService.model) +
-              TranslationEngine._countTokens(toolUserPrompt, model: aiService.model);
-      final args = await aiService.generateWithToolCall(
-        messages: messagesFor(toolUserPrompt),
-        toolName: tool.name,
-        toolDescription: tool.description,
-        inputSchema: tool.inputSchema,
+      final turn = await aiService.runToolTurn(
+        messages: [
+          mpa.ChatMessage(role: 'system', content: systemPrompt),
+          mpa.ChatMessage(role: 'user', content: userPrompt),
+        ],
+        tools: [tool.definition],
+        requiredTool: tool.name,
         maxTokens: translationMaxTokens,
         temperature: temperature,
         cancelToken: cancelToken,
       );
-      outputTokenCount = TranslationEngine._countTokens(
-        jsonEncode(args),
-        model: aiService.model,
-      );
-      AppLogger().d('AI TRANSLATION TOOL CALL: ${jsonEncode(args)}');
-      parsed = _translationResultFromObject(
-        args,
-        glossary: relevantGlossary,
-        isMultiPage: isMultiPage,
-        pageCount: markdownPages.length,
-        originalMarkdownPages: markdownPages,
-      );
-    } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) rethrow;
-      AppLogger().w('Translation tool call failed, falling back to text: $e');
-    } catch (e) {
-      AppLogger().w('Translation tool call failed, falling back to text: $e');
-    }
-  }
-
-  if (parsed == null) {
-    inputTokenCount =
-        TranslationEngine._countTokens(systemPrompt, model: aiService.model) +
-            TranslationEngine._countTokens(userPrompt, model: aiService.model);
-    final stream = aiService.generateCompletionStream(
-      messages: messagesFor(userPrompt),
-      maxTokens: translationMaxTokens,
-      temperature: temperature,
-      cancelToken: cancelToken,
-    );
-
-    final buffer = StringBuffer();
-    await for (final chunk in stream) {
-      if (cancelToken?.isCancelled ?? false) {
-        throw DioException(
-          requestOptions: RequestOptions(path: ''),
-          type: DioExceptionType.cancel,
+      final call = turn.toolCalls
+          .where((c) => c.name == tool.name)
+          .firstOrNull;
+      final input = turn.inputTokens ?? estimatedInput;
+      final output =
+          turn.outputTokens ??
+          TranslationEngine._countTokens(
+            call == null ? turn.text : jsonEncode(call.arguments),
+            model: model,
+          );
+      if (call != null) {
+        AppLogger().d('AI TRANSLATION TOOL CALL: ${jsonEncode(call.arguments)}');
+        return _BatchReply(
+          object: call.arguments,
+          stopReason: turn.stopReason,
+          inputTokens: input,
+          outputTokens: output,
+          cacheReadTokens: turn.cacheReadInputTokens ?? 0,
         );
       }
-      buffer.write(chunk);
+      // The model answered in text; it may still hold the JSON.
+      final fromText = _extractBestMarkdownResponseObject(turn.text);
+      if (fromText != null) {
+        return _BatchReply(
+          object: fromText,
+          stopReason: turn.stopReason,
+          inputTokens: input,
+          outputTokens: output,
+        );
+      }
+      // No tool call and no JSON: ask again for plain JSON below.
+      AppLogger().w('The model did not call ${tool.name}; asking for JSON text.');
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) rethrow;
+      rethrow;
+    } on mpa.ToolFailure catch (e) {
+      // Usually a reply cut off while writing the arguments.
+      AppLogger().w('Translation tool call failed: $e');
+      return _BatchReply(
+        failure: e.message,
+        inputTokens: estimatedInput,
+        stopReason: e.message.contains('output token limit') ? 'length' : null,
+      );
     }
-
-    final completeResponse = buffer.toString();
-    outputTokenCount =
-        TranslationEngine._countTokens(completeResponse, model: aiService.model);
-    AppLogger().d('COMPLETE AI MARKDOWN RESPONSE: $completeResponse');
-
-    parsed = _parseMarkdownResponseImpl(
-      completeResponse,
-      glossary: relevantGlossary,
-      isMultiPage: isMultiPage,
-      pageCount: markdownPages.length,
-      originalMarkdownPages: markdownPages,
-    );
   }
 
-  if (chapterHtmlList.isEmpty) {
-    return TranslationResult(
-      translatedHtml: parsed.translatedHtml,
-      footnotes: parsed.footnotes,
-      summary: parsed.summary,
-      glossaryEntries: parsed.glossaryEntries,
-      untranslatedSpans: parsed.untranslatedSpans,
-      inputTokens: inputTokenCount,
-      outputTokens: outputTokenCount,
-    );
+  final userPrompt =
+      'Translate the following content from Japanese to English. Return ONLY valid JSON.$note\n\n${prepared.modelInput}';
+  final buffer = StringBuffer();
+  await for (final chunk in aiService.generateCompletionStream(
+    messages: [
+      {'role': 'system', 'content': systemPrompt},
+      {'role': 'user', 'content': userPrompt},
+    ],
+    maxTokens: translationMaxTokens,
+    temperature: temperature,
+    cancelToken: cancelToken,
+  )) {
+    _throwIfCancelled(cancelToken);
+    buffer.write(chunk);
   }
-
-  final translatedParts = batchPageSeparatorRegex.hasMatch(parsed.translatedHtml)
-      ? parsed.translatedHtml.split(batchPageSeparatorRegex)
-      : [parsed.translatedHtml];
-
-  final normalizedParts = List<String>.filled(chapterHtmlList.length, '');
-  for (int i = 0; i < normalizedParts.length; i++) {
-    final part = i < translatedParts.length ? translatedParts[i] : '';
-    normalizedParts[i] = preserveOriginalPage[i] ? chapterHtmlList[i] : part;
-  }
-
-  final combinedTranslated = normalizedParts.length == 1
-      ? normalizedParts.first
-      : normalizedParts.join(batchPageSeparator);
-
-  return TranslationResult(
-    translatedHtml: combinedTranslated,
-    footnotes: parsed.footnotes,
-    summary: parsed.summary,
-    glossaryEntries: parsed.glossaryEntries,
-    untranslatedSpans: parsed.untranslatedSpans,
-    inputTokens: inputTokenCount,
-    outputTokens: outputTokenCount,
+  final response = buffer.toString();
+  AppLogger().d('COMPLETE AI MARKDOWN RESPONSE: $response');
+  final inputTokens =
+      TranslationEngine._countTokens(systemPrompt, model: model) +
+      TranslationEngine._countTokens(userPrompt, model: model);
+  final outputTokens = TranslationEngine._countTokens(response, model: model);
+  final object = _extractBestMarkdownResponseObject(
+    response.replaceAll(RegExp(thinkTagPattern, multiLine: true), ''),
   );
+  return _BatchReply(
+    object: object,
+    failure: object == null ? 'No JSON answer found in the reply.' : null,
+    inputTokens: inputTokens,
+    outputTokens: outputTokens,
+  );
+}
+
+BatchOutput _failedBatch(PreparedBatch prepared, int batchIndex, String why) {
+  final empty = _finishBatch(
+    prepared,
+    batchIndex: batchIndex,
+    aiPages: const [],
+    glossaryEntries: const [],
+    relevantGlossary: const [],
+  );
+  return BatchOutput(
+    document: empty.document,
+    translatedHtml: empty.translatedHtml,
+    glossaryEntries: const [],
+    issues: [
+      TranslationIssue(
+        code: 'no_answer',
+        severity: IssueSeverity.error,
+        message: 'No usable translation: $why',
+      ),
+      ...empty.issues,
+    ],
+  );
+}
+
+String _retryNote(List<TranslationIssue> issues) {
+  final errors = issues
+      .where((i) => i.severity == IssueSeverity.error)
+      .map((i) => '- ${i.describe()}')
+      .join('\n');
+  return 'A previous attempt at this batch was rejected:\n$errors\n'
+      'Translate every page completely, keep every {{IMG:N}} placeholder, '
+      'and keep the answer short enough to finish.';
 }
 
 TranslationResult _parseMarkdownResponseImpl(
@@ -277,25 +322,30 @@ TranslationResult _parseMarkdownResponseImpl(
   List<String> originalMarkdownPages = const [],
 }) {
   response = response.replaceAll(RegExp(thinkTagPattern, multiLine: true), '');
-
-  response = response.replaceAllMapped(
-    RegExp(r'"([A-Za-z_][A-Za-z0-9_]*)\s*:"'),
-    (m) => '"${m.group(1)}":',
-  );
-
-  response = _normalizeMalformedJsonEscapes(response);
-
   try {
     final parsed = _extractBestMarkdownResponseObject(response);
     if (parsed == null) {
-      throw Exception('No valid JSON object found in markdown response');
+      throw const FormatException('No valid JSON object found in markdown response');
     }
-    return _translationResultFromObject(
-      parsed,
-      glossary: glossary,
-      isMultiPage: isMultiPage,
-      pageCount: pageCount,
-      originalMarkdownPages: originalMarkdownPages,
+    final prepared = PreparedBatch._(
+      [
+        for (var i = 0; i < pageCount; i++)
+          i < originalMarkdownPages.length ? originalMarkdownPages[i] : '',
+      ],
+      [
+        for (var i = 0; i < pageCount; i++)
+          i < originalMarkdownPages.length ? originalMarkdownPages[i] : '',
+      ],
+      List.filled(pageCount, false),
+    );
+    return TranslationResult.fromOutput(
+      _finishBatch(
+        prepared,
+        batchIndex: 0,
+        aiPages: _markdownPagesFromObject(parsed, pageCount: pageCount),
+        glossaryEntries: _glossaryEntriesFromObject(parsed),
+        relevantGlossary: glossary,
+      ),
     );
   } catch (e) {
     AppLogger().e('Failed to parse markdown response', error: e);
@@ -307,120 +357,6 @@ TranslationResult _parseMarkdownResponseImpl(
       untranslatedSpans: [],
     );
   }
-}
-
-/// Turns a decoded response object (from a tool call or from text) into a
-/// [TranslationResult]. Throws when the object has no usable content.
-TranslationResult _translationResultFromObject(
-  Map<String, dynamic> parsed, {
-  List<GlossaryEntry> glossary = const [],
-  bool isMultiPage = false,
-  int pageCount = 1,
-  List<String> originalMarkdownPages = const [],
-}) {
-  const batchSummary = '';
-
-  final glossaryEntries = <GlossaryEntry>[];
-  final rawGlossaryEntries = parsed['glossary_entries'];
-  if (rawGlossaryEntries is List) {
-    for (final entry in rawGlossaryEntries) {
-      if (entry is Map) {
-        final term = entry['term'] as String?;
-        var preferredEn = entry['preferred_en'] as String?;
-        var notes = entry['notes'] as String?;
-        if (term != null && preferredEn != null) {
-          final parenMatch = RegExp(notesExtractPattern).firstMatch(preferredEn);
-          if (parenMatch != null) {
-            preferredEn = parenMatch.group(1)!.trim();
-            final extractedNotes = parenMatch.group(2)!.trim();
-            notes = notes?.isNotEmpty == true
-                ? '$notes; $extractedNotes'
-                : extractedNotes;
-          }
-          glossaryEntries.add(
-            GlossaryEntry(
-              term: term,
-              preferredEnglish: preferredEn,
-              notes: notes,
-              priority: defaultGlossaryPriority,
-            ),
-          );
-        }
-      }
-    }
-  } else if (rawGlossaryEntries == null ||
-      (rawGlossaryEntries is String && rawGlossaryEntries.trim().isEmpty)) {
-    // Accept absent/empty glossary payloads.
-  } else {
-    AppLogger().w(
-      'Ignoring invalid glossary_entries payload type: '
-      '${rawGlossaryEntries.runtimeType}',
-    );
-  }
-
-  String combinedXhtml;
-
-  final pagesField = _extractPagesLikeField(parsed);
-  final contentField = _extractContentLikeField(parsed);
-
-  if (pagesField != null) {
-    final pagesMap = pagesField;
-    final xhtmlPages = <String>[];
-    for (int i = 0; i < pageCount; i++) {
-      final fromAi =
-          _normalizeEscapedNewlines((pagesMap['p$i'] as String?) ?? '').trim();
-      final fallback = i < originalMarkdownPages.length ? originalMarkdownPages[i] : '';
-      var md = fromAi.isNotEmpty ? fromAi : fallback;
-      md = TranslationEngine._normalizeQuotes(md);
-      md = _normalizeModelMarkdownArtifacts(md);
-      md = HtmlProcessor.repairImagePlaceholders(md);
-      xhtmlPages.add(MarkdownConverter.markdownToXhtml(md));
-    }
-    combinedXhtml = pageCount == 1
-        ? xhtmlPages[0]
-        : xhtmlPages.join(batchPageSeparator);
-  } else if (contentField is String) {
-    var md = _normalizeEscapedNewlines(contentField);
-    if (md.trim().isEmpty && originalMarkdownPages.isNotEmpty) {
-      md = originalMarkdownPages.first;
-    }
-    md = TranslationEngine._normalizeQuotes(md);
-    md = _normalizeModelMarkdownArtifacts(md);
-    md = HtmlProcessor.repairImagePlaceholders(md);
-    if (isMultiPage && batchPageSeparatorRegex.hasMatch(md)) {
-      final parts = md.split(batchPageSeparatorRegex);
-      combinedXhtml = parts
-          .map(
-            (part) => MarkdownConverter.markdownToXhtml(
-              _normalizeModelMarkdownArtifacts(
-                TranslationEngine._normalizeQuotes(part),
-              ),
-            ),
-          )
-          .join(batchPageSeparator);
-    } else {
-      combinedXhtml = MarkdownConverter.markdownToXhtml(md);
-    }
-  } else {
-    throw Exception('No "content" or "pages" field in markdown response');
-  }
-
-  if (glossary.isNotEmpty) {
-    combinedXhtml = GlossaryMatcher.fixCapitalizationInTranslation(
-      combinedXhtml,
-      glossary,
-    );
-  }
-
-  final untranslatedSpans = TranslationEngine.findJapaneseSpans(combinedXhtml);
-
-  return TranslationResult(
-    translatedHtml: combinedXhtml,
-    footnotes: const {},
-    summary: batchSummary,
-    glossaryEntries: glossaryEntries,
-    untranslatedSpans: untranslatedSpans,
-  );
 }
 
 Map<String, dynamic>? _extractBestMarkdownResponseObject(String response) {
@@ -566,27 +502,3 @@ String _normalizeMalformedJsonEscapes(String text) {
   return text.replaceAll(RegExp(r'\\{2,}"'), r'\"');
 }
 
-String _normalizeModelMarkdownArtifacts(String text) {
-  var normalized = text.replaceAll(r'\"', '"');
-  normalized = _escapeRawAngleBracketsPreservingPageSeparators(normalized);
-  return normalized;
-}
-
-String _escapeRawAngleBracketsPreservingPageSeparators(String text) {
-  var markerIndex = 0;
-  final markerMap = <String, String>{};
-
-  var protected = text.replaceAllMapped(batchPageSeparatorRegex, (m) {
-    final marker = '@@PAGE_SEPARATOR_${markerIndex++}@@';
-    markerMap[marker] = m.group(0) ?? '';
-    return marker;
-  });
-
-  protected = protected.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-
-  for (final entry in markerMap.entries) {
-    protected = protected.replaceAll(entry.key, entry.value);
-  }
-
-  return protected;
-}

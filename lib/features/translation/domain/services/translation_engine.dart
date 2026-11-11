@@ -2,12 +2,16 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:json_repair_flutter/json_repair_flutter.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:tiktoken/tiktoken.dart';
 
 import '../../../../services/app_logger.dart';
 import '../../../../services/glossary_matcher.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../glossary/data/models/glossary.dart';
+import '../../../review/domain/batch_document.dart';
+import '../../../review/domain/translation_checks.dart';
+import '../../../review/domain/translation_issue.dart';
 import 'constants.dart';
 import 'html_processor.dart';
 import 'markdown_converter.dart';
@@ -15,6 +19,7 @@ import 'translation_tools.dart';
 
 part 'translation_engine_markdown_part.dart';
 part 'translation_engine_metadata_part.dart';
+part 'translation_engine_batch_part.dart';
 
 class TranslationChunk {
   final String id;
@@ -36,6 +41,11 @@ class TranslationResult {
   final List<Map<String, String>> untranslatedSpans;
   final int inputTokens;
   final int outputTokens;
+  final int cacheReadTokens;
+
+  /// The batch with its Markdown and check results; null only when the
+  /// answer could not be parsed at all.
+  final BatchOutput? output;
 
   const TranslationResult({
     required this.translatedHtml,
@@ -45,7 +55,32 @@ class TranslationResult {
     this.untranslatedSpans = const [],
     this.inputTokens = 0,
     this.outputTokens = 0,
+    this.cacheReadTokens = 0,
+    this.output,
   });
+
+  factory TranslationResult.fromOutput(
+    BatchOutput output, {
+    int inputTokens = 0,
+    int outputTokens = 0,
+    int cacheReadTokens = 0,
+  }) {
+    return TranslationResult(
+      translatedHtml: output.translatedHtml,
+      footnotes: const {},
+      summary: '',
+      glossaryEntries: output.glossaryEntries,
+      untranslatedSpans: [
+        for (final issue in output.issues)
+          if (issue.code == 'leftover_japanese')
+            {'span': issue.quote ?? '', 'context': issue.alias ?? ''},
+      ],
+      inputTokens: inputTokens,
+      outputTokens: outputTokens,
+      cacheReadTokens: cacheReadTokens,
+      output: output,
+    );
+  }
 }
 
 class MetadataTranslationResult {
@@ -331,6 +366,7 @@ class TranslationEngine {
     List<String> chapterTitles = const [],
     CancelToken? cancelToken,
     double temperature = translationTemperature,
+    int batchIndex = 0,
   }) {
     return _translateChaptersMarkdownImpl(
       aiService: aiService,
@@ -341,6 +377,80 @@ class TranslationEngine {
       chapterTitles: chapterTitles,
       cancelToken: cancelToken,
       temperature: temperature,
+      batchIndex: batchIndex,
+    );
+  }
+
+  /// Renders one stored translated Markdown page as XHTML. Angle brackets
+  /// are text in a novel (skill names and the like), never markup.
+  static String renderPage(String markdown) => MarkdownConverter.markdownToXhtml(
+    markdown.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+  );
+
+  /// Renders a batch for export: a null page keeps its original XHTML.
+  static String renderBatch(
+    List<String> originalPages,
+    List<String?> translatedPages,
+  ) {
+    final pages = [
+      for (var i = 0; i < originalPages.length; i++)
+        i < translatedPages.length && translatedPages[i] != null
+            ? renderPage(translatedPages[i]!)
+            : originalPages[i],
+    ];
+    return pages.length == 1 ? pages.first : pages.join(batchPageSeparator);
+  }
+
+  /// Turns a decoded model answer into a checked [BatchOutput].
+  static BatchOutput finishBatch(
+    PreparedBatch prepared, {
+    required int batchIndex,
+    required Map<String, dynamic> answer,
+    required List<GlossaryEntry> relevantGlossary,
+    String? stopReason,
+  }) => _finishBatch(
+    prepared,
+    batchIndex: batchIndex,
+    aiPages: _markdownPagesFromObject(
+      answer,
+      pageCount: prepared.sourcePages.length,
+    ),
+    glossaryEntries: _glossaryEntriesFromObject(answer),
+    relevantGlossary: relevantGlossary,
+    stopReason: stopReason,
+  );
+
+  /// A [BatchOutput] for a batch the model gave no usable answer for.
+  static BatchOutput failedBatch(
+    PreparedBatch prepared,
+    int batchIndex,
+    String why,
+  ) => _failedBatch(prepared, batchIndex, why);
+
+  /// A [BatchOutput] for a batch with nothing to translate.
+  static BatchOutput untranslatedBatch(PreparedBatch prepared, int batchIndex) =>
+      _finishBatch(
+        prepared,
+        batchIndex: batchIndex,
+        aiPages: const [],
+        glossaryEntries: const [],
+        relevantGlossary: const [],
+      );
+
+  static int countTokens(String text, {String model = ''}) =>
+      _countTokens(text, model: model);
+
+  /// Runs the checks on a stored batch again, for example after an edit.
+  static List<TranslationIssue> checkDocument(
+    BatchDocument document, {
+    required List<GlossaryEntry> glossary,
+  }) {
+    return TranslationChecks.run(
+      document,
+      glossary: filterRelevantGlossary(
+        japaneseText: document.sourcePages.join(' '),
+        fullGlossary: glossary,
+      ),
     );
   }
 

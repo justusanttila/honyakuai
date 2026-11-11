@@ -464,6 +464,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
               }
 
               lastError = e;
+              if (e is BatchChecksFailedException) {
+                // Saved with its issues for review; the engine already
+                // retried, so another round would only cost tokens.
+                totalSentTokens += e.sentTokens;
+                totalReceivedTokens += e.receivedTokens;
+                AppLogger().w(e.toString());
+                break;
+              }
               AppLogger().e(
                 'Batch translation failed (attempt $attempt/$_maxBatchAttempts): ${batch.label}',
                 error: e,
@@ -498,7 +506,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
             // If this batch had old translated state, clear it so it cannot
             // remain green after a final failure.
-            if (dbBatch != null && dbBatch.isTranslated) {
+            // A batch that failed its checks was saved as untranslated with
+            // its issues, which the review screen needs.
+            if (lastError is! BatchChecksFailedException &&
+                dbBatch != null &&
+                dbBatch.isTranslated) {
               await translationRepo.resetBatchTranslationById(dbBatch.id);
             }
 

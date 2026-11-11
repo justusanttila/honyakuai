@@ -1,24 +1,29 @@
 part of 'ai_service.dart';
 
 extension AIServiceToolCall on AIService {
-  /// Whether [generateWithToolCall] can be used with this provider.
+  /// Whether [generateWithToolCall] and [runToolTurn] can be used with this
+  /// provider.
   bool get supportsToolCalls {
     final backend = _backend;
     return backend != null && backend.toolCapabilities.nonStreamingToolCalls;
   }
 
-  /// Asks the model to call the tool [toolName] and returns its arguments.
+  /// The package service behind this provider, for callers that drive a
+  /// tool loop themselves (the editor chat). Null for `fakeai`.
+  mpa.AiService? get toolBackend => _backend;
+
+  /// Runs one model turn over a whole conversation, which may already hold
+  /// earlier tool calls and results, and returns the turn with its stop
+  /// reason and token use.
   ///
-  /// The tool is forced when the backend supports forced tool choice, and
-  /// offered as the only tool otherwise. The turn is streamed when the
-  /// backend can stream tool calls, which keeps long chapter batches from
-  /// hitting idle timeouts. Throws [ToolNotCalledException] when the model
-  /// answers with text instead, so callers can fall back to text parsing.
-  Future<Map<String, dynamic>> generateWithToolCall({
-    required List<Map<String, dynamic>> messages,
-    required String toolName,
-    required String toolDescription,
-    required Map<String, dynamic> inputSchema,
+  /// [requiredTool] names the tool the model must call: it is forced where
+  /// the backend allows forced choice and the model accepts it, and asked
+  /// for otherwise. The turn is streamed when the backend can stream tool
+  /// calls, which keeps long batches from hitting idle timeouts.
+  Future<mpa.ToolTurn> runToolTurn({
+    required List<mpa.ChatMessage> messages,
+    required List<mpa.ToolDefinition> tools,
+    String? requiredTool,
     required int maxTokens,
     double temperature = 0.3,
     CancelToken? cancelToken,
@@ -32,59 +37,81 @@ extension AIServiceToolCall on AIService {
     }
 
     final capabilities = backend.toolCapabilities;
-    final tools = [
-      mpa.ToolDefinition(
-        name: toolName,
-        description: toolDescription,
-        inputSchema: inputSchema,
-      ),
-    ];
-    final toolChoice = capabilities.forcedToolChoice
-        ? mpa.ToolChoice.named(toolName)
+    final toolChoice = requiredTool != null && capabilities.forcedToolChoice
+        ? mpa.ToolChoice.named(requiredTool)
         : const mpa.ToolChoice.auto();
-    final context = AIService._context(messages);
+    final context = mpa.MessagesContext(messages);
 
-    AppLogger().d('TOOL CALL: ${provider.name} $model $toolName');
+    AppLogger().d(
+      'TOOL TURN: ${provider.name} $model ${requiredTool ?? tools.map((t) => t.name).join(',')} '
+      '(${messages.length} messages)',
+    );
 
-    final mpa.ToolTurn turn;
     try {
       if (capabilities.streamingToolCalls &&
           backend is mpa.StreamingToolTurns) {
-        turn = await (backend as mpa.StreamingToolTurns)
+        return await (backend as mpa.StreamingToolTurns)
             .generateToolTurnStreamWithOptions(
-          context,
-          model: model,
-          tools: tools,
-          onText: (_) {},
-          cancelToken: cancelToken,
-          toolChoice: toolChoice,
-          temperature: temperature,
-          maxTokens: maxTokens,
-        );
+              context,
+              model: model,
+              tools: tools,
+              onText: (_) {},
+              cancelToken: cancelToken,
+              toolChoice: toolChoice,
+              temperature: temperature,
+              maxTokens: maxTokens,
+            );
       } else if (backend is mpa.StreamingToolTurns) {
-        turn = await (backend as mpa.StreamingToolTurns)
+        return await (backend as mpa.StreamingToolTurns)
             .generateToolTurnWithOptions(
-          context,
-          model: model,
-          tools: tools,
-          cancelToken: cancelToken,
-          toolChoice: toolChoice,
-          temperature: temperature,
-          maxTokens: maxTokens,
-        );
-      } else {
-        turn = await backend.generateToolTurn(
-          context,
-          model: model,
-          tools: tools,
-          cancelToken: cancelToken,
-        );
+              context,
+              model: model,
+              tools: tools,
+              cancelToken: cancelToken,
+              toolChoice: toolChoice,
+              temperature: temperature,
+              maxTokens: maxTokens,
+            );
       }
+      return await backend.generateToolTurn(
+        context,
+        model: model,
+        tools: tools,
+        cancelToken: cancelToken,
+      );
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
       throw handleApiError(e, provider);
     }
+  }
 
+  /// Asks the model to call the tool [toolName] and returns its arguments.
+  ///
+  /// Throws [ToolNotCalledException] when the model answers with text
+  /// instead, so callers can fall back to text parsing.
+  Future<Map<String, dynamic>> generateWithToolCall({
+    required List<Map<String, dynamic>> messages,
+    required String toolName,
+    required String toolDescription,
+    required Map<String, dynamic> inputSchema,
+    required int maxTokens,
+    double temperature = 0.3,
+    CancelToken? cancelToken,
+  }) async {
+    final turn = await runToolTurn(
+      messages: AIService._context(messages).messages,
+      tools: [
+        mpa.ToolDefinition(
+          name: toolName,
+          description: toolDescription,
+          inputSchema: inputSchema,
+        ),
+      ],
+      requiredTool: toolName,
+      maxTokens: maxTokens,
+      temperature: temperature,
+      cancelToken: cancelToken,
+    );
     for (final call in turn.toolCalls) {
       if (call.name == toolName) return call.arguments;
     }

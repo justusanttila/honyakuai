@@ -54,6 +54,87 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
     );
   }
 
+  /// Stores a batch's translation with its Markdown and review result.
+  /// [isTranslated] is false for a batch whose checks failed, so the next
+  /// run translates it again.
+  Future<void> saveReviewedTranslation(
+    int batchId, {
+    required String translatedText,
+    required String sourceMarkdown,
+    required String translatedMarkdown,
+    required String reviewStatus,
+    required String issues,
+    required bool isTranslated,
+    String chapterTitles = '[]',
+  }) async {
+    await customUpdate(
+      'UPDATE batches SET translated_text = ?, source_markdown = ?, '
+      'translated_markdown = ?, review_status = ?, issues = ?, '
+      'is_translated = ?, translated_at = ?, chapter_titles = ?, '
+      'revision = revision + 1 WHERE id = ?',
+      variables: [
+        Variable.withString(translatedText),
+        Variable.withString(sourceMarkdown),
+        Variable.withString(translatedMarkdown),
+        Variable.withString(reviewStatus),
+        Variable.withString(issues),
+        Variable.withBool(isTranslated),
+        Variable.withDateTime(DateTime.now()),
+        Variable.withString(chapterTitles),
+        Variable.withInt(batchId),
+      ],
+      updates: {batches},
+    );
+  }
+
+  /// Replaces an edited translation. Returns false, changing nothing, when
+  /// the batch's revision is no longer [expectedRevision].
+  Future<bool> saveEditedTranslation(
+    int batchId, {
+    required int expectedRevision,
+    required String translatedText,
+    required String translatedMarkdown,
+    required String reviewStatus,
+    required String issues,
+  }) async {
+    final changed = await customUpdate(
+      'UPDATE batches SET translated_text = ?, translated_markdown = ?, '
+      'review_status = ?, issues = ?, revision = revision + 1 '
+      'WHERE id = ? AND revision = ?',
+      variables: [
+        Variable.withString(translatedText),
+        Variable.withString(translatedMarkdown),
+        Variable.withString(reviewStatus),
+        Variable.withString(issues),
+        Variable.withInt(batchId),
+        Variable.withInt(expectedRevision),
+      ],
+      updates: {batches},
+    );
+    return changed == 1;
+  }
+
+  /// Replaces a batch's issues and status without touching its text.
+  Future<void> saveReview(
+    int batchId, {
+    required String reviewStatus,
+    required String issues,
+  }) async {
+    await (update(batches)..where((b) => b.id.equals(batchId))).write(
+      BatchesCompanion(
+        reviewStatus: Value(reviewStatus),
+        issues: Value(issues),
+      ),
+    );
+  }
+
+  Stream<List<TranslationBatch>> watchBatchesByBook(String bookId) {
+    return (select(batches)
+          ..where((b) => b.bookId.equals(bookId))
+          ..orderBy([(b) => OrderingTerm.asc(b.batchIndex)]))
+        .watch();
+  }
+
   /// Mark batches as exported
   Future<void> markBatchesAsExported(List<int> batchIds) async {
     for (final batchId in batchIds) {
@@ -72,6 +153,10 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
         isExported: Value(false),
         summary: Value(''),
         chapterTitles: Value('[]'),
+        sourceMarkdown: Value('[]'),
+        translatedMarkdown: Value('[]'),
+        reviewStatus: Value('pending'),
+        issues: Value('[]'),
       ),
     );
   }
@@ -86,6 +171,10 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
         isExported: Value(false),
         summary: Value(''),
         chapterTitles: Value('[]'),
+        sourceMarkdown: Value('[]'),
+        translatedMarkdown: Value('[]'),
+        reviewStatus: Value('pending'),
+        issues: Value('[]'),
       ),
     );
   }

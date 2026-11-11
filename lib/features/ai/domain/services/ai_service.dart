@@ -90,6 +90,9 @@ class AIService {
       receiveTimeout: const Duration(minutes: 10),
       openRouterAppName: 'HonyakuAI',
       openRouterSiteUrl: 'https://github.com/honyakuai',
+      // Translation sessions and the editor chat resend a growing
+      // conversation, so caching its prefix saves most of the input cost.
+      promptCaching: true,
     );
   }
 
@@ -102,7 +105,7 @@ class AIService {
     }
   }
 
-  static mpa.AIContextResult _context(List<Map<String, dynamic>> messages) {
+  static mpa.MessagesContext _context(List<Map<String, dynamic>> messages) {
     return mpa.MessagesContext([
       for (final message in messages)
         mpa.ChatMessage(

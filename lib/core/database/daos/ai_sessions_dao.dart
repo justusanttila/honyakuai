@@ -1,0 +1,63 @@
+import 'package:drift/drift.dart';
+import '../app_database.dart';
+import '../tables/ai_sessions_table.dart';
+
+part 'ai_sessions_dao.g.dart';
+
+@DriftAccessor(tables: [AiSessions])
+class AiSessionsDao extends DatabaseAccessor<AppDatabase>
+    with _$AiSessionsDaoMixin {
+  AiSessionsDao(super.db);
+
+  Future<AiSessionRow?> activeSession(String bookId, String kind) {
+    return (select(aiSessions)
+          ..where(
+            (s) =>
+                s.bookId.equals(bookId) &
+                s.kind.equals(kind) &
+                s.active.equals(true),
+          )
+          ..orderBy([(s) => OrderingTerm.desc(s.id)])
+          ..limit(1))
+        .getSingleOrNull();
+  }
+
+  /// Closes any active session of [kind] for [bookId] and starts a new one.
+  Future<int> startSession(
+    String bookId,
+    String kind, {
+    String messages = '[]',
+    String state = '{}',
+  }) {
+    return transaction(() async {
+      await (update(aiSessions)
+            ..where((s) => s.bookId.equals(bookId) & s.kind.equals(kind)))
+          .write(const AiSessionsCompanion(active: Value(false)));
+      return into(aiSessions).insert(
+        AiSessionsCompanion.insert(
+          bookId: bookId,
+          kind: kind,
+          messages: Value(messages),
+          state: Value(state),
+          updatedAt: DateTime.now(),
+        ),
+      );
+    });
+  }
+
+  Future<void> saveSession(int id, {required String messages, String? state}) {
+    return (update(aiSessions)..where((s) => s.id.equals(id))).write(
+      AiSessionsCompanion(
+        messages: Value(messages),
+        state: state == null ? const Value.absent() : Value(state),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> closeSessions(String bookId, String kind) {
+    return (update(aiSessions)
+          ..where((s) => s.bookId.equals(bookId) & s.kind.equals(kind)))
+        .write(const AiSessionsCompanion(active: Value(false)));
+  }
+}
