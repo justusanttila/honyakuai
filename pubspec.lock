@@ -654,7 +654,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "184c1ebccb091a64216bca26dd9c4bb1d2311956"
+      resolved-ref: "44a282d96d7e870a01cf7e8a7122622e176b17c2"
       url: "https://github.com/justusanttila/multi_provider_ai.git"
     source: git
     version: "0.1.0"
