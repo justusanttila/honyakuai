@@ -11,17 +11,9 @@ import '../providers/translation_state_provider.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../data/models/translation_batch.dart' as models;
 import '../../../settings/presentation/screens/settings_screen.dart';
-
-/// Generates a deterministic hash from a string path
-String _generateBookId(String path) {
-  // Normalize path to lowercase for case-insensitive file systems (Windows)
-  final normalizedPath = path.toLowerCase();
-  var hash = 5381;
-  for (var i = 0; i < normalizedPath.length; i++) {
-    hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i); // hash * 33 + c
-  }
-  return hash.abs().toString();
-}
+import '../../../review/presentation/review_providers.dart';
+import '../../../review/presentation/review_view.dart';
+import 'package:path/path.dart' as p;
 
 class TranslationScreen extends HookConsumerWidget {
   const TranslationScreen({super.key});
@@ -34,6 +26,7 @@ class TranslationScreen extends HookConsumerWidget {
 
     // Watch epubPath and reset selection when book changes
     final epubPath = ref.watch(epubPathProvider);
+    final bookId = ref.watch(currentBookIdProvider);
     useEffect(() {
       selectedChapters.value = {};
       selectedMetadata.value = false;
@@ -48,76 +41,131 @@ class TranslationScreen extends HookConsumerWidget {
       return _groupChaptersByBatch(selectedChapters.value, batches.value, selectedMetadata.value);
     }, [batches.value, selectedChapters.value, selectedMetadata.value]);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('AI Novel Translator'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.book),
-            tooltip: 'Manage Glossary',
-            onPressed: () {
-              showDialog(
-                context: context,
-                builder: (context) => const GlossaryEditorDialog(),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.settings),
-            tooltip: 'Settings',
-            onPressed: () {
-               Navigator.of(context).push(
-                 MaterialPageRoute<void>(
-                   builder: (_) => const SettingsScreen(),
-                 ),
-               );
-            },
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // File Input Section
-            const FileInputSection(),
-            const SizedBox(height: 16),
+    final bookTitle = epubPath == null ? null : p.basenameWithoutExtension(epubPath);
 
-            // Batch Selection
-            Consumer(
-              builder: (context, ref, child) {
-                final epubPath = ref.watch(epubPathProvider);
-                return epubPath != null
-                    ? BatchSelectionWidget(
-                        epubPath: epubPath,
-                        selectedChapters: selectedChapters,
-                        selectedMetadata: selectedMetadata,
-                        bookId: _generateBookId(epubPath),
-                        onBatchesLoaded: (loadedBatches) =>
-                            batches.value = loadedBatches,
-                      )
-                    : const SizedBox.shrink();
+    final selection = epubPath != null && bookId != null
+        ? BatchSelectionWidget(
+            epubPath: epubPath,
+            selectedChapters: selectedChapters,
+            selectedMetadata: selectedMetadata,
+            bookId: bookId,
+            onBatchesLoaded: (loadedBatches) => batches.value = loadedBatches,
+          )
+        : null;
+
+    // Everything about running a translation: what it costs, how it is
+    // going, and the buttons.
+    final runPanel = <Widget>[
+      if (selectedChapters.value.isNotEmpty || selectedMetadata.value) ...[
+        CostEstimateWidget(selectedBatches: selectedBatchesList),
+        const SizedBox(height: 12),
+      ],
+      const ProgressIndicatorWidget(),
+      const SizedBox(height: 12),
+      ActionButtonsWidget(
+        selectedChapters: selectedChapters,
+        selectedMetadata: selectedMetadata,
+      ),
+    ];
+
+    final translateTab = LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 1000) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const FileInputSection(),
+                      if (selection != null) ...[
+                        const SizedBox(height: 16),
+                        selection,
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 400,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(0, 16, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: runPanel,
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const FileInputSection(),
+              if (selection != null) ...[
+                const SizedBox(height: 16),
+                selection,
+              ],
+              const SizedBox(height: 16),
+              ...runPanel,
+            ],
+          ),
+        );
+      },
+    );
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(bookTitle ?? 'HonyakuAI'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.menu_book_outlined),
+              tooltip: 'Glossary',
+              onPressed: () {
+                showDialog(
+                  context: context,
+                  builder: (context) => const GlossaryEditorDialog(),
+                );
               },
             ),
-            const SizedBox(height: 16),
-
-            // Cost Estimate
-            if (selectedChapters.value.isNotEmpty)
-              CostEstimateWidget(
-                selectedBatches: selectedBatchesList,
-              ),
-            const SizedBox(height: 16),
-
-            // Progress Indicator
-            const ProgressIndicatorWidget(),
-            const SizedBox(height: 16),
-
-            // Action Buttons
-            ActionButtonsWidget(
-              selectedChapters: selectedChapters,
-              selectedMetadata: selectedMetadata,
+            IconButton(
+              icon: const Icon(Icons.settings_outlined),
+              tooltip: 'Settings',
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SettingsScreen(),
+                  ),
+                );
+              },
             ),
+          ],
+          bottom: const TabBar(
+            tabAlignment: TabAlignment.start,
+            isScrollable: true,
+            tabs: [
+              Tab(icon: Icon(Icons.translate), text: 'Translate'),
+              Tab(icon: Icon(Icons.fact_check_outlined), text: 'Review & edit'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            translateTab,
+            bookId == null
+                ? const Center(
+                    child: Text('Open a book on the Translate tab first.'),
+                  )
+                : ReviewView(bookId: bookId),
           ],
         ),
       ),

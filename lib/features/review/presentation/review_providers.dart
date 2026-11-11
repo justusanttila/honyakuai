@@ -1,0 +1,93 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/providers/ai_service_provider.dart';
+import '../../../core/providers/database_provider.dart';
+import '../../../core/providers/settings_provider.dart';
+import '../../../core/utils/book_id.dart';
+import '../../ai/domain/services/ai_service.dart';
+import '../../glossary/data/models/glossary.dart';
+import '../../glossary/data/repositories/glossary_repository.dart';
+import '../../glossary/presentation/providers/glossary_provider.dart';
+import '../../translation/domain/session/translation_context_settings.dart';
+import '../domain/editor_chat.dart';
+import '../domain/editor_tools.dart';
+import '../domain/review_repository.dart';
+
+/// The open book's id, or null when no book is loaded.
+final currentBookIdProvider = Provider<String?>((ref) {
+  final path = ref.watch(epubPathProvider);
+  return path == null ? null : bookIdForPath(path);
+});
+
+final reviewRepositoryProvider = Provider<ReviewRepository>(
+  (ref) => ReviewRepository(database: ref.watch(databaseProvider)),
+);
+
+final reviewBatchesProvider =
+    StreamProvider.autoDispose.family<List<ReviewBatch>, String>(
+      (ref, bookId) => ref.watch(reviewRepositoryProvider).watchBatches(bookId),
+    );
+
+/// The batch open in the review screen, per book.
+final selectedReviewBatchProvider =
+    StateProvider.family<int?, String>((ref, bookId) => null);
+
+/// Only batches with something to look at.
+final reviewNeedsAttentionOnlyProvider = StateProvider<bool>((ref) => false);
+
+/// Edits made by hand in the review screen, newest last, for undo.
+final manualEditsProvider =
+    StateProvider.family<List<TranslationEdit>, String>((ref, bookId) => []);
+
+/// Whether the editing assistant panel is open.
+final editorPanelOpenProvider = StateProvider<bool>((ref) => true);
+
+Future<List<GlossaryEntry>> loadGlossary(AppDatabase database) =>
+    GlossaryRepository(database: database).fetchGlossary();
+
+/// The editing assistant for a book; null without a model.
+final editorChatProvider =
+    ChangeNotifierProvider.autoDispose.family<EditorChat?, String>((
+  ref,
+  bookId,
+) {
+  final ai = ref.watch(aiServiceProvider);
+  final backend = ai?.toolBackend;
+  if (ai == null || backend == null || !ai.supportsToolCalls) return null;
+  final repository = ref.watch(reviewRepositoryProvider);
+  final workspace = EditorWorkspace(
+    bookId: bookId,
+    repository: repository,
+    loadGlossary: () => loadGlossary(ref.read(databaseProvider)),
+    saveGlossary: (entry) async {
+      final manager = ref.read(glossaryManagerProvider.notifier);
+      if (entry.id != null) {
+        await manager.updateEntry(entry.id!, entry);
+      } else {
+        await manager.addEntry(entry);
+      }
+    },
+    retranslate: (batchIndex, cancelToken) async {
+      final batch = await repository.retranslate(
+        bookId: bookId,
+        batchIndex: batchIndex,
+        aiService: ai,
+        glossary: await loadGlossary(ref.read(databaseProvider)),
+        settings: ref.read(translationContextSettingsProvider),
+        cancelToken: cancelToken,
+      );
+      return 'Batch $batchIndex translated again: ${batch.status}, '
+          '${batch.issues.length} issue(s).';
+    },
+    onEdit: (_) {},
+  );
+  final chat = EditorChat(
+    workspace: workspace,
+    backend: backend,
+    model: ai.model,
+    database: ref.watch(databaseProvider),
+  );
+  chat.load();
+  return chat;
+});

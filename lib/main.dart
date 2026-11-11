@@ -52,12 +52,16 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     ref.watch(settingsAutoSaveProvider);
 
     return MaterialApp(
-      title: 'AI Novel Translator',
+      title: 'HonyakuAI',
       theme: ThemeData(
-        primarySwatch: Colors.blue,
+        colorSchemeSeed: Colors.indigo,
         useMaterial3: true,
       ),
-      darkTheme: ThemeData.dark(useMaterial3: true),
+      darkTheme: ThemeData(
+        colorSchemeSeed: Colors.indigo,
+        brightness: Brightness.dark,
+        useMaterial3: true,
+      ),
       themeMode: ThemeMode.system,
       home: const TranslationScreen(),
       debugShowCheckedModeBanner: false,

@@ -169,6 +169,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.1"
+  conversation_ui:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: main
+      resolved-ref: b25f02dd8b10e520edb8b03ba3f16a93acbb951c
+      url: "https://github.com/justusanttila/conversation_ui.git"
+    source: git
+    version: "0.1.0"
   convert:
     dependency: transitive
     description:
@@ -334,6 +343,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.0.0"
+  flutter_markdown_plus:
+    dependency: transitive
+    description:
+      name: flutter_markdown_plus
+      sha256: fce641d6c2106cc495de1cd603f97a4f9d615a97a64011928ded380dbdade935
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.12"
   flutter_plugin_android_lifecycle:
     dependency: transitive
     description:
@@ -584,6 +601,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.3.0"
+  markdown:
+    dependency: transitive
+    description:
+      name: markdown
+      sha256: ee85086ad7698b42522c6ad42fe195f1b9898e4d974a1af4576c1a3a176cada9
+      url: "https://pub.dev"
+    source: hosted
+    version: "7.3.1"
   matcher:
     dependency: transitive
     description:
@@ -629,7 +654,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: fb3d2d66ec8faacdd2409d4939438721c03370ad
+      resolved-ref: "184c1ebccb091a64216bca26dd9c4bb1d2311956"
       url: "https://github.com/justusanttila/multi_provider_ai.git"
     source: git
     version: "0.1.0"
@@ -966,6 +991,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.4.1"
+  super_sliver_list:
+    dependency: transitive
+    description:
+      name: super_sliver_list
+      sha256: b1e1e64d08ce40e459b9bb5d9f8e361617c26b8c9f3bb967760b0f436b6e3f56
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.4.1"
   term_glyph:
     dependency: transitive
     description:

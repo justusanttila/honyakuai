@@ -46,6 +46,12 @@ dependencies:
       url: https://github.com/justusanttila/multi_provider_ai.git
       ref: main
 
+  # Chat surface for the editing assistant
+  conversation_ui:
+    git:
+      url: https://github.com/justusanttila/conversation_ui.git
+      ref: main
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -1,0 +1,89 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
+/// Answers tool turns from a queue and records every request's messages.
+class QueueBackend
+    implements mpa.AiService, mpa.ToolCapabilitiesProvider, mpa.StreamingToolTurns {
+  QueueBackend(this.turns);
+
+  final List<mpa.ToolTurn> turns;
+  final List<List<mpa.ChatMessage>> requests = [];
+
+  @override
+  mpa.ToolCapabilities get toolCapabilities => mpa.ToolCapabilities.openAiCompatibleStreaming;
+
+  @override
+  bool get supportsTools => true;
+
+  List<mpa.ChatMessage> _messages(mpa.AIContextResult c) =>
+      switch (c) { mpa.MessagesContext(:final messages) => messages };
+
+  Future<mpa.ToolTurn> _next(mpa.AIContextResult c) async {
+    requests.add(List.of(_messages(c)));
+    return turns.removeAt(0);
+  }
+
+  @override
+  Stream<mpa.StreamingChunk> generateTextStream(mpa.AIContextResult context,
+          {required String model,
+          double temperature = 0.6,
+          int maxTokens = 4096,
+          int maxContext = 32768,
+          CancelToken? cancelToken,
+          String type = 'unknown'}) =>
+      const Stream.empty();
+
+  @override
+  Future<String> generateText(mpa.AIContextResult context,
+          {required String model, CancelToken? cancelToken, String type = 'unknown'}) async =>
+      '';
+
+  @override
+  Future<List<String>> fetchModels() async => const [];
+
+  @override
+  Future<mpa.ToolTurn> generateToolTurn(mpa.AIContextResult context,
+          {required String model,
+          required List<mpa.ToolDefinition> tools,
+          CancelToken? cancelToken,
+          String type = 'unknown'}) =>
+      _next(context);
+
+  @override
+  Future<mpa.ToolTurn> generateToolTurnWithOptions(mpa.AIContextResult context,
+          {required String model,
+          required List<mpa.ToolDefinition> tools,
+          CancelToken? cancelToken,
+          mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
+          double temperature = 0.6,
+          int maxTokens = 4096}) =>
+      _next(context);
+
+  @override
+  Future<mpa.ToolTurn> generateToolTurnStreamWithOptions(mpa.AIContextResult context,
+          {required String model,
+          required List<mpa.ToolDefinition> tools,
+          required FutureOr<void> Function(String text) onText,
+          FutureOr<void> Function(String text)? onThinking,
+          FutureOr<void> Function()? onToolCallStarted,
+          CancelToken? cancelToken,
+          mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
+          double temperature = 0.6,
+          int maxTokens = 4096}) =>
+      _next(context);
+}
+
+mpa.ToolTurn submit(String id, Map<String, String> pages, {int? input}) => mpa.ToolTurn(
+      toolCalls: [
+        mpa.ToolCall(
+          id: id,
+          name: 'submit_translation',
+          arguments: {'pages': pages, 'glossary_entries': []},
+        ),
+      ],
+      inputTokens: input,
+      outputTokens: input == null ? null : 10,
+    );
+

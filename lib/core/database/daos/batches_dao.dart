@@ -96,16 +96,19 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
     required String translatedMarkdown,
     required String reviewStatus,
     required String issues,
+    required bool isTranslated,
   }) async {
     final changed = await customUpdate(
       'UPDATE batches SET translated_text = ?, translated_markdown = ?, '
-      'review_status = ?, issues = ?, revision = revision + 1 '
+      'review_status = ?, issues = ?, is_translated = ?, '
+      'revision = revision + 1 '
       'WHERE id = ? AND revision = ?',
       variables: [
         Variable.withString(translatedText),
         Variable.withString(translatedMarkdown),
         Variable.withString(reviewStatus),
         Variable.withString(issues),
+        Variable.withBool(isTranslated),
         Variable.withInt(batchId),
         Variable.withInt(expectedRevision),
       ],
