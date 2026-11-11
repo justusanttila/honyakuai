@@ -145,43 +145,92 @@ Future<TranslationResult> _translateChaptersMarkdownImpl({
 
   final userPrompt =
       'Translate the following content from Japanese to English. Return ONLY valid JSON.\n\n$userContent';
+  final toolUserPrompt =
+      'Translate the following content from Japanese to English and submit '
+      'the result by calling the $submitTranslationToolName tool.\n\n$userContent';
 
-  final stream = aiService.generateCompletionStream(
-    messages: [
-      {'role': 'system', 'content': systemPrompt},
-      {'role': 'user', 'content': userPrompt},
-    ],
-    maxTokens: translationMaxTokens,
-    temperature: temperature,
-    cancelToken: cancelToken,
-  );
+  List<Map<String, String>> messagesFor(String prompt) => [
+        {'role': 'system', 'content': systemPrompt},
+        {'role': 'user', 'content': prompt},
+      ];
 
-  final buffer = StringBuffer();
-  await for (final chunk in stream) {
-    if (cancelToken?.isCancelled ?? false) {
-      throw DioException(
-        requestOptions: RequestOptions(path: ''),
-        type: DioExceptionType.cancel,
+  TranslationResult? parsed;
+  var inputTokenCount = 0;
+  var outputTokenCount = 0;
+
+  if (aiService.supportsToolCalls) {
+    final tool = buildSubmitTranslationTool(
+      isMultiPage: isMultiPage,
+      pageKeys: nonEmptyPages.keys,
+    );
+    try {
+      inputTokenCount =
+          TranslationEngine._countTokens(systemPrompt, model: aiService.model) +
+              TranslationEngine._countTokens(toolUserPrompt, model: aiService.model);
+      final args = await aiService.generateWithToolCall(
+        messages: messagesFor(toolUserPrompt),
+        toolName: tool.name,
+        toolDescription: tool.description,
+        inputSchema: tool.inputSchema,
+        maxTokens: translationMaxTokens,
+        temperature: temperature,
+        cancelToken: cancelToken,
       );
+      outputTokenCount = TranslationEngine._countTokens(
+        jsonEncode(args),
+        model: aiService.model,
+      );
+      AppLogger().d('AI TRANSLATION TOOL CALL: ${jsonEncode(args)}');
+      parsed = _translationResultFromObject(
+        args,
+        glossary: relevantGlossary,
+        isMultiPage: isMultiPage,
+        pageCount: markdownPages.length,
+        originalMarkdownPages: markdownPages,
+      );
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) rethrow;
+      AppLogger().w('Translation tool call failed, falling back to text: $e');
+    } catch (e) {
+      AppLogger().w('Translation tool call failed, falling back to text: $e');
     }
-    buffer.write(chunk);
   }
 
-  final completeResponse = buffer.toString();
-  final inputTokenCount =
-      TranslationEngine._countTokens(systemPrompt, model: aiService.model) +
-          TranslationEngine._countTokens(userPrompt, model: aiService.model);
-  final outputTokenCount =
-      TranslationEngine._countTokens(completeResponse, model: aiService.model);
-  AppLogger().d('COMPLETE AI MARKDOWN RESPONSE: $completeResponse');
+  if (parsed == null) {
+    inputTokenCount =
+        TranslationEngine._countTokens(systemPrompt, model: aiService.model) +
+            TranslationEngine._countTokens(userPrompt, model: aiService.model);
+    final stream = aiService.generateCompletionStream(
+      messages: messagesFor(userPrompt),
+      maxTokens: translationMaxTokens,
+      temperature: temperature,
+      cancelToken: cancelToken,
+    );
 
-  final parsed = _parseMarkdownResponseImpl(
-    completeResponse,
-    glossary: relevantGlossary,
-    isMultiPage: isMultiPage,
-    pageCount: markdownPages.length,
-    originalMarkdownPages: markdownPages,
-  );
+    final buffer = StringBuffer();
+    await for (final chunk in stream) {
+      if (cancelToken?.isCancelled ?? false) {
+        throw DioException(
+          requestOptions: RequestOptions(path: ''),
+          type: DioExceptionType.cancel,
+        );
+      }
+      buffer.write(chunk);
+    }
+
+    final completeResponse = buffer.toString();
+    outputTokenCount =
+        TranslationEngine._countTokens(completeResponse, model: aiService.model);
+    AppLogger().d('COMPLETE AI MARKDOWN RESPONSE: $completeResponse');
+
+    parsed = _parseMarkdownResponseImpl(
+      completeResponse,
+      glossary: relevantGlossary,
+      isMultiPage: isMultiPage,
+      pageCount: markdownPages.length,
+      originalMarkdownPages: markdownPages,
+    );
+  }
 
   if (chapterHtmlList.isEmpty) {
     return TranslationResult(
@@ -241,109 +290,12 @@ TranslationResult _parseMarkdownResponseImpl(
     if (parsed == null) {
       throw Exception('No valid JSON object found in markdown response');
     }
-
-    const batchSummary = '';
-
-    final glossaryEntries = <GlossaryEntry>[];
-    final rawGlossaryEntries = parsed['glossary_entries'];
-    if (rawGlossaryEntries is List) {
-      for (final entry in rawGlossaryEntries) {
-        if (entry is Map) {
-          final term = entry['term'] as String?;
-          var preferredEn = entry['preferred_en'] as String?;
-          var notes = entry['notes'] as String?;
-          if (term != null && preferredEn != null) {
-            final parenMatch = RegExp(notesExtractPattern).firstMatch(preferredEn);
-            if (parenMatch != null) {
-              preferredEn = parenMatch.group(1)!.trim();
-              final extractedNotes = parenMatch.group(2)!.trim();
-              notes = notes?.isNotEmpty == true
-                  ? '$notes; $extractedNotes'
-                  : extractedNotes;
-            }
-            glossaryEntries.add(
-              GlossaryEntry(
-                term: term,
-                preferredEnglish: preferredEn,
-                notes: notes,
-                priority: defaultGlossaryPriority,
-              ),
-            );
-          }
-        }
-      }
-    } else if (rawGlossaryEntries == null ||
-        (rawGlossaryEntries is String && rawGlossaryEntries.trim().isEmpty)) {
-      // Accept absent/empty glossary payloads.
-    } else {
-      AppLogger().w(
-        'Ignoring invalid glossary_entries payload type: '
-        '${rawGlossaryEntries.runtimeType}',
-      );
-    }
-
-    String combinedXhtml;
-
-    final pagesField = _extractPagesLikeField(parsed);
-    final contentField = _extractContentLikeField(parsed);
-
-    if (pagesField != null) {
-      final pagesMap = pagesField;
-      final xhtmlPages = <String>[];
-      for (int i = 0; i < pageCount; i++) {
-        final fromAi =
-            _normalizeEscapedNewlines((pagesMap['p$i'] as String?) ?? '').trim();
-        final fallback = i < originalMarkdownPages.length ? originalMarkdownPages[i] : '';
-        var md = fromAi.isNotEmpty ? fromAi : fallback;
-        md = TranslationEngine._normalizeQuotes(md);
-        md = _normalizeModelMarkdownArtifacts(md);
-        md = HtmlProcessor.repairImagePlaceholders(md);
-        xhtmlPages.add(MarkdownConverter.markdownToXhtml(md));
-      }
-      combinedXhtml = pageCount == 1
-          ? xhtmlPages[0]
-          : xhtmlPages.join(batchPageSeparator);
-    } else if (contentField is String) {
-      var md = _normalizeEscapedNewlines(contentField);
-      if (md.trim().isEmpty && originalMarkdownPages.isNotEmpty) {
-        md = originalMarkdownPages.first;
-      }
-      md = TranslationEngine._normalizeQuotes(md);
-      md = _normalizeModelMarkdownArtifacts(md);
-      md = HtmlProcessor.repairImagePlaceholders(md);
-      if (isMultiPage && batchPageSeparatorRegex.hasMatch(md)) {
-        final parts = md.split(batchPageSeparatorRegex);
-        combinedXhtml = parts
-            .map(
-              (part) => MarkdownConverter.markdownToXhtml(
-                _normalizeModelMarkdownArtifacts(
-                  TranslationEngine._normalizeQuotes(part),
-                ),
-              ),
-            )
-            .join(batchPageSeparator);
-      } else {
-        combinedXhtml = MarkdownConverter.markdownToXhtml(md);
-      }
-    } else {
-      throw Exception('No "content" or "pages" field in markdown response');
-    }
-
-    if (glossary.isNotEmpty) {
-      combinedXhtml = GlossaryMatcher.fixCapitalizationInTranslation(
-        combinedXhtml,
-        glossary,
-      );
-    }
-
-    final untranslatedSpans = TranslationEngine.findJapaneseSpans(combinedXhtml);
-
-    return TranslationResult(
-      translatedHtml: combinedXhtml,
-      footnotes: const {},
-      summary: batchSummary,
-      glossaryEntries: glossaryEntries,
-      untranslatedSpans: untranslatedSpans,
+    return _translationResultFromObject(
+      parsed,
+      glossary: glossary,
+      isMultiPage: isMultiPage,
+      pageCount: pageCount,
+      originalMarkdownPages: originalMarkdownPages,
     );
   } catch (e) {
     AppLogger().e('Failed to parse markdown response', error: e);
@@ -355,6 +307,120 @@ TranslationResult _parseMarkdownResponseImpl(
       untranslatedSpans: [],
     );
   }
+}
+
+/// Turns a decoded response object (from a tool call or from text) into a
+/// [TranslationResult]. Throws when the object has no usable content.
+TranslationResult _translationResultFromObject(
+  Map<String, dynamic> parsed, {
+  List<GlossaryEntry> glossary = const [],
+  bool isMultiPage = false,
+  int pageCount = 1,
+  List<String> originalMarkdownPages = const [],
+}) {
+  const batchSummary = '';
+
+  final glossaryEntries = <GlossaryEntry>[];
+  final rawGlossaryEntries = parsed['glossary_entries'];
+  if (rawGlossaryEntries is List) {
+    for (final entry in rawGlossaryEntries) {
+      if (entry is Map) {
+        final term = entry['term'] as String?;
+        var preferredEn = entry['preferred_en'] as String?;
+        var notes = entry['notes'] as String?;
+        if (term != null && preferredEn != null) {
+          final parenMatch = RegExp(notesExtractPattern).firstMatch(preferredEn);
+          if (parenMatch != null) {
+            preferredEn = parenMatch.group(1)!.trim();
+            final extractedNotes = parenMatch.group(2)!.trim();
+            notes = notes?.isNotEmpty == true
+                ? '$notes; $extractedNotes'
+                : extractedNotes;
+          }
+          glossaryEntries.add(
+            GlossaryEntry(
+              term: term,
+              preferredEnglish: preferredEn,
+              notes: notes,
+              priority: defaultGlossaryPriority,
+            ),
+          );
+        }
+      }
+    }
+  } else if (rawGlossaryEntries == null ||
+      (rawGlossaryEntries is String && rawGlossaryEntries.trim().isEmpty)) {
+    // Accept absent/empty glossary payloads.
+  } else {
+    AppLogger().w(
+      'Ignoring invalid glossary_entries payload type: '
+      '${rawGlossaryEntries.runtimeType}',
+    );
+  }
+
+  String combinedXhtml;
+
+  final pagesField = _extractPagesLikeField(parsed);
+  final contentField = _extractContentLikeField(parsed);
+
+  if (pagesField != null) {
+    final pagesMap = pagesField;
+    final xhtmlPages = <String>[];
+    for (int i = 0; i < pageCount; i++) {
+      final fromAi =
+          _normalizeEscapedNewlines((pagesMap['p$i'] as String?) ?? '').trim();
+      final fallback = i < originalMarkdownPages.length ? originalMarkdownPages[i] : '';
+      var md = fromAi.isNotEmpty ? fromAi : fallback;
+      md = TranslationEngine._normalizeQuotes(md);
+      md = _normalizeModelMarkdownArtifacts(md);
+      md = HtmlProcessor.repairImagePlaceholders(md);
+      xhtmlPages.add(MarkdownConverter.markdownToXhtml(md));
+    }
+    combinedXhtml = pageCount == 1
+        ? xhtmlPages[0]
+        : xhtmlPages.join(batchPageSeparator);
+  } else if (contentField is String) {
+    var md = _normalizeEscapedNewlines(contentField);
+    if (md.trim().isEmpty && originalMarkdownPages.isNotEmpty) {
+      md = originalMarkdownPages.first;
+    }
+    md = TranslationEngine._normalizeQuotes(md);
+    md = _normalizeModelMarkdownArtifacts(md);
+    md = HtmlProcessor.repairImagePlaceholders(md);
+    if (isMultiPage && batchPageSeparatorRegex.hasMatch(md)) {
+      final parts = md.split(batchPageSeparatorRegex);
+      combinedXhtml = parts
+          .map(
+            (part) => MarkdownConverter.markdownToXhtml(
+              _normalizeModelMarkdownArtifacts(
+                TranslationEngine._normalizeQuotes(part),
+              ),
+            ),
+          )
+          .join(batchPageSeparator);
+    } else {
+      combinedXhtml = MarkdownConverter.markdownToXhtml(md);
+    }
+  } else {
+    throw Exception('No "content" or "pages" field in markdown response');
+  }
+
+  if (glossary.isNotEmpty) {
+    combinedXhtml = GlossaryMatcher.fixCapitalizationInTranslation(
+      combinedXhtml,
+      glossary,
+    );
+  }
+
+  final untranslatedSpans = TranslationEngine.findJapaneseSpans(combinedXhtml);
+
+  return TranslationResult(
+    translatedHtml: combinedXhtml,
+    footnotes: const {},
+    summary: batchSummary,
+    glossaryEntries: glossaryEntries,
+    untranslatedSpans: untranslatedSpans,
+  );
 }
 
 Map<String, dynamic>? _extractBestMarkdownResponseObject(String response) {

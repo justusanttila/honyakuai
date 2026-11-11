@@ -1,141 +1,288 @@
-import 'package:flutter_test/flutter_test.dart';
-import 'package:mockito/mockito.dart';
-import 'package:mockito/annotations.dart';
+import 'dart:async';
 import 'dart:convert';
-import 'package:dio/dio.dart';
-import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
-import 'package:honyakuai/services/http_client_service.dart';
 
-// Generate mocks
-@GenerateMocks([HttpClientService])
-import 'ai_service_test.mocks.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
+import 'package:honyakuai/features/translation/domain/services/translation_engine.dart';
+import 'package:honyakuai/features/glossary/data/models/glossary.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
+/// A package backend that answers from a script and records each request.
+class ScriptedBackend
+    implements
+        mpa.AiService,
+        mpa.ToolCapabilitiesProvider,
+        mpa.StreamingToolTurns {
+  ScriptedBackend({
+    this.capabilities = mpa.ToolCapabilities.openAiCompatibleStreaming,
+    this.textReply = '',
+    this.toolTurn,
+    this.error,
+  });
+
+  final mpa.ToolCapabilities capabilities;
+  final String textReply;
+  final mpa.ToolTurn? toolTurn;
+  final Object? error;
+
+  final List<List<mpa.ChatMessage>> textRequests = [];
+  final List<
+      ({
+        List<mpa.ToolDefinition> tools,
+        mpa.ToolChoice choice,
+        bool streamed
+      })> toolRequests = [];
+
+  @override
+  mpa.ToolCapabilities get toolCapabilities => capabilities;
+
+  @override
+  bool get supportsTools => capabilities.nonStreamingToolCalls;
+
+  List<mpa.ChatMessage> _messages(mpa.AIContextResult context) =>
+      switch (context) { mpa.MessagesContext(:final messages) => messages };
+
+  @override
+  Stream<mpa.StreamingChunk> generateTextStream(
+    mpa.AIContextResult context, {
+    required String model,
+    double temperature = 0.6,
+    int maxTokens = 4096,
+    int maxContext = 32768,
+    CancelToken? cancelToken,
+    String type = 'unknown',
+  }) async* {
+    textRequests.add(_messages(context));
+    if (error != null) throw error!;
+    yield mpa.StreamingChunk.thinking('hmm');
+    for (var i = 0; i < textReply.length; i += 7) {
+      yield mpa.StreamingChunk.text(
+        textReply.substring(i, (i + 7).clamp(0, textReply.length)),
+      );
+    }
+  }
+
+  @override
+  Future<String> generateText(
+    mpa.AIContextResult context, {
+    required String model,
+    CancelToken? cancelToken,
+    String type = 'unknown',
+  }) async =>
+      textReply;
+
+  @override
+  Future<List<String>> fetchModels() async => const [];
+
+  Future<mpa.ToolTurn> _tool(
+    List<mpa.ToolDefinition> tools,
+    mpa.ToolChoice choice,
+    bool streamed,
+  ) async {
+    toolRequests.add((tools: tools, choice: choice, streamed: streamed));
+    if (error != null) throw error!;
+    return toolTurn ?? mpa.ToolTurn(text: 'no tool');
+  }
+
+  @override
+  Future<mpa.ToolTurn> generateToolTurn(
+    mpa.AIContextResult context, {
+    required String model,
+    required List<mpa.ToolDefinition> tools,
+    CancelToken? cancelToken,
+    String type = 'unknown',
+  }) =>
+      _tool(tools, const mpa.ToolChoice.auto(), false);
+
+  @override
+  Future<mpa.ToolTurn> generateToolTurnWithOptions(
+    mpa.AIContextResult context, {
+    required String model,
+    required List<mpa.ToolDefinition> tools,
+    CancelToken? cancelToken,
+    mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
+    double temperature = 0.6,
+    int maxTokens = 4096,
+  }) =>
+      _tool(tools, toolChoice, false);
+
+  @override
+  Future<mpa.ToolTurn> generateToolTurnStreamWithOptions(
+    mpa.AIContextResult context, {
+    required String model,
+    required List<mpa.ToolDefinition> tools,
+    required FutureOr<void> Function(String text) onText,
+    FutureOr<void> Function(String text)? onThinking,
+    FutureOr<void> Function()? onToolCallStarted,
+    CancelToken? cancelToken,
+    mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
+    double temperature = 0.6,
+    int maxTokens = 4096,
+  }) =>
+      _tool(tools, toolChoice, true);
+}
+
+AIService serviceWith(ScriptedBackend backend,
+        {AIProvider provider = AIProvider.openai}) =>
+    AIService(
+      apiKey: 'test-key',
+      provider: provider,
+      model: 'test-model',
+      backend: backend,
+    );
+
+mpa.ToolTurn callTurn(String name, Map<String, dynamic> args) => mpa.ToolTurn(
+      toolCalls: [mpa.ToolCall(id: 'call-1', name: name, arguments: args)],
+    );
 
 void main() {
-  group('AIService Tests', () {
-    late AIService aiService;
-    late MockHttpClientService mockHttpClient;
-
-    setUp(() {
-      mockHttpClient = MockHttpClientService();
-      aiService = AIService(
-        apiKey: 'test-key',
-        provider: AIProvider.openai,
-        model: 'gpt-4',
-        httpClient: mockHttpClient,
-      );
-    });
-
-    test('generateCompletion makes correct API call for OpenAI', () async {
-      // Mock successful API response
-      final mockResponse = Response(
-        data: {
-          'choices': [
-            {
-              'message': {'content': 'Hello world'}
-            }
-          ]
-        },
-        statusCode: 200,
-        requestOptions: RequestOptions(path: ''),
-      );
-
-      when(mockHttpClient.post(
-        'https://api.openai.com/v1/chat/completions',
-        data: {
-          'model': 'gpt-4',
-          'messages': [
-            {'role': 'user', 'content': 'Hello'}
-          ],
-          'max_tokens': 100,
-          'temperature': 0.7,
-        },
-        options: anyNamed('options'),
-      )).thenAnswer((_) async => mockResponse);
-
-      final result = await aiService.generateCompletion(
+  group('AIService over multi_provider_ai', () {
+    test('generateCompletion joins streamed text and drops thinking', () async {
+      final backend = ScriptedBackend(textReply: 'Hello world, again.');
+      final result = await serviceWith(backend).generateCompletion(
         messages: [
-          {'role': 'user', 'content': 'Hello'}
+          {'role': 'system', 'content': 'Be brief.'},
+          {'role': 'user', 'content': 'Hello'},
         ],
         maxTokens: 100,
       );
 
-      expect(result, 'Hello world');
-      verify(mockHttpClient.post(
-        'https://api.openai.com/v1/chat/completions',
-        data: {
-          'model': 'gpt-4',
-          'messages': [
-            {'role': 'user', 'content': 'Hello'}
-          ],
-          'max_tokens': 100,
-          'temperature': 0.7,
-        },
-        options: anyNamed('options'),
-      )).called(1);
+      expect(result, 'Hello world, again.');
+      final sent = backend.textRequests.single;
+      expect(sent.map((m) => m.role), ['system', 'user']);
+      expect(sent.last.content, 'Hello');
     });
 
-    test('generateCompletion handles API errors gracefully', () async {
-      // Mock API error response
-      when(mockHttpClient.post(any,
-              data: anyNamed('data'), options: anyNamed('options')))
-          .thenThrow(DioException(
-        requestOptions:
-            RequestOptions(path: 'https://api.openai.com/v1/chat/completions'),
-        response: Response(
-          statusCode: 429,
-          data: {
-            'error': {'message': 'Rate limit exceeded'}
-          },
-          requestOptions: RequestOptions(path: ''),
+    test('generateCompletion maps provider errors to readable messages', () {
+      final backend = ScriptedBackend(
+        error: DioException(
+          requestOptions: RequestOptions(path: '/chat/completions'),
+          response: Response(
+            statusCode: 429,
+            requestOptions: RequestOptions(path: ''),
+          ),
         ),
-      ));
-
-      expect(
-        () => aiService.generateCompletion(
-          messages: [
-            {'role': 'user', 'content': 'Hello'}
-          ],
-          maxTokens: 100,
-        ),
-        throwsA(isA<Exception>()),
       );
-    });
-
-    test('generateCompletion handles malformed API response', () async {
-      // Mock response with missing choices
-      final mockResponse = Response(
-        data: {'error': 'Invalid request'},
-        statusCode: 200,
-        requestOptions: RequestOptions(path: ''),
-      );
-
-      when(mockHttpClient.post(any,
-              data: anyNamed('data'), options: anyNamed('options')))
-          .thenAnswer((_) async => mockResponse);
-
       expect(
-        () => aiService.generateCompletion(
+        () => serviceWith(backend).generateCompletion(
           messages: [
-            {'role': 'user', 'content': 'Hello'}
+            {'role': 'user', 'content': 'Hello'},
           ],
           maxTokens: 100,
         ),
         throwsA(isA<Exception>().having(
           (e) => e.toString(),
           'message',
-          contains('API error in response'),
+          contains('Rate limit exceeded'),
         )),
       );
     });
 
-    test('fetchModels throws when API call fails for OpenAI', () async {
+    test('generateCompletion requires an API key for hosted providers', () {
+      final service = AIService(
+        apiKey: '',
+        provider: AIProvider.openai,
+        model: 'gpt-4',
+        backend: ScriptedBackend(),
+      );
       expect(
-        () => AIService.fetchModels(AIProvider.openai, 'invalid-key'),
-        throwsA(isA<Exception>()),
+        () => service.generateCompletion(
+          messages: [
+            {'role': 'user', 'content': 'Hello'},
+          ],
+          maxTokens: 100,
+        ),
+        throwsA(isA<Exception>().having(
+          (e) => e.toString(),
+          'message',
+          contains('API key is required'),
+        )),
       );
     });
 
-    test('fetchModels throws for empty API key for OpenAI', () async {
+    test('generateWithToolCall forces the named tool and streams the turn',
+        () async {
+      final backend = ScriptedBackend(
+        toolTurn: callTurn('submit_x', {'value': 'ok'}),
+      );
+      final args = await serviceWith(backend).generateWithToolCall(
+        messages: [
+          {'role': 'user', 'content': 'Go'},
+        ],
+        toolName: 'submit_x',
+        toolDescription: 'Submit x.',
+        inputSchema: {
+          'type': 'object',
+          'properties': {
+            'value': {'type': 'string'},
+          },
+        },
+        maxTokens: 100,
+      );
+
+      expect(args, {'value': 'ok'});
+      final request = backend.toolRequests.single;
+      expect(request.streamed, isTrue);
+      expect(request.tools.single.name, 'submit_x');
+      expect(request.choice, isA<mpa.ToolChoiceNamed>());
+    });
+
+    test('generateWithToolCall offers the tool when it cannot be forced',
+        () async {
+      final backend = ScriptedBackend(
+        capabilities: const mpa.ToolCapabilities(nonStreamingToolCalls: true),
+        toolTurn: callTurn('submit_x', {'value': 'ok'}),
+      );
+      await serviceWith(backend).generateWithToolCall(
+        messages: [
+          {'role': 'user', 'content': 'Go'},
+        ],
+        toolName: 'submit_x',
+        toolDescription: 'Submit x.',
+        inputSchema: {'type': 'object'},
+        maxTokens: 100,
+      );
+
+      final request = backend.toolRequests.single;
+      expect(request.streamed, isFalse);
+      expect(request.choice, isA<mpa.ToolChoiceAuto>());
+    });
+
+    test('generateWithToolCall reports a text answer as ToolNotCalled', () {
+      final backend = ScriptedBackend(toolTurn: mpa.ToolTurn(text: 'Sorry'));
+      expect(
+        () => serviceWith(backend).generateWithToolCall(
+          messages: [
+            {'role': 'user', 'content': 'Go'},
+          ],
+          toolName: 'submit_x',
+          toolDescription: 'Submit x.',
+          inputSchema: {'type': 'object'},
+          maxTokens: 100,
+        ),
+        throwsA(isA<ToolNotCalledException>()),
+      );
+    });
+
+    test('supportsToolCalls follows the backend capabilities', () {
+      expect(serviceWith(ScriptedBackend()).supportsToolCalls, isTrue);
+      expect(
+        serviceWith(ScriptedBackend(capabilities: mpa.ToolCapabilities.none))
+            .supportsToolCalls,
+        isFalse,
+      );
+    });
+
+    test('providers map to package backends', () {
+      expect(
+          AIService.backendFor(AIProvider.anthropic), mpa.ApiBackend.anthropic);
+      expect(AIService.backendFor(AIProvider.kobolcpp),
+          mpa.ApiBackend.openaicompatible);
+      expect(AIService.backendFor(AIProvider.fakeai), isNull);
+    });
+
+    test('fetchModels throws for empty API key for OpenAI', () {
       expect(
         () => AIService.fetchModels(AIProvider.openai, ''),
         throwsA(isA<Exception>().having(
@@ -146,76 +293,123 @@ void main() {
       );
     });
 
-    test('fetchModels allows empty API key for kobolcpp', () async {
-      // This should not throw since kobolcpp doesn't require API key
-      expect(
-        () => AIService.fetchModels(AIProvider.kobolcpp, ''),
-        returnsNormally,
-      );
-    });
-
-    test('fetchModels returns static models for Anthropic', () async {
-      final models =
-          await AIService.fetchModels(AIProvider.anthropic, 'test-key');
-      expect(models, contains('claude-3-5-sonnet-20241022'));
-      expect(models, contains('claude-3-5-haiku-20241022'));
-    });
-
-    test('generateCompletion returns properly formatted responses for fakeai',
-        () async {
-      final fakeAiService = AIService(
-        apiKey: '', // No API key needed for fakeai
-        provider: AIProvider.fakeai,
-        model: 'fakeai-fast',
-        httpClient: mockHttpClient,
-      );
-
-      final result = await fakeAiService.generateCompletion(
-        messages: [
-          {'role': 'user', 'content': 'translate 2 pages of content'}
-        ],
-        maxTokens: 100,
-      );
-
-      expect(result, isNotEmpty);
-      // Should return valid JSON
-      expect(() => jsonDecode(result), returnsNormally);
-      final json = jsonDecode(result);
-      expect(json, contains('pages'));
-      expect(json['pages'], isA<Map>());
-      expect((json['pages'] as Map).length, equals(2));
-      expect(json['pages'], contains('p0'));
-      expect(json['pages'], contains('p1'));
-    });
-
     test('fetchModels returns fake model list for fakeai', () async {
       final models = await AIService.fetchModels(AIProvider.fakeai, '');
-      expect(models, contains('fakeai-fast'));
-      expect(models, contains('fakeai-quality'));
-      expect(models, contains('fakeai-creative'));
-      expect(models.length, equals(3));
+      expect(models, ['fakeai-fast', 'fakeai-quality', 'fakeai-creative']);
     });
 
-    test('fakeai provider does not make HTTP calls', () async {
-      final fakeAiService = AIService(
+    test('fakeai generates JSON locally and has no tool support', () async {
+      final fake = AIService(
         apiKey: '',
         provider: AIProvider.fakeai,
         model: 'fakeai-fast',
-        httpClient: mockHttpClient,
       );
+      expect(fake.supportsToolCalls, isFalse);
 
-      // Ensure no HTTP calls are made
-      await fakeAiService.generateCompletion(
+      final result = await fake.generateCompletion(
         messages: [
-          {'role': 'user', 'content': 'test'}
+          {'role': 'user', 'content': 'translate 2 pages of content'},
         ],
         maxTokens: 100,
       );
+      final json = jsonDecode(result);
+      expect((json['pages'] as Map).keys, containsAll(['p0', 'p1']));
+    });
+  });
 
-      // Verify no interactions with the mock HTTP client
-      verifyNever(mockHttpClient.post(any,
-          data: anyNamed('data'), options: anyNamed('options')));
-      verifyNever(mockHttpClient.get(any, options: anyNamed('options')));
+  group('TranslationEngine tool use', () {
+    test('translates a batch through submit_translation', () async {
+      final backend = ScriptedBackend(
+        toolTurn: callTurn('submit_translation', {
+          'pages': {'p0': 'Hello.', 'p1': '"Goodbye."'},
+          'glossary_entries': [
+            {'term': '東城・刃更', 'preferred_en': 'Toujou Basara', 'notes': 'male'},
+          ],
+        }),
+      );
+
+      final result = await TranslationEngine.translateChaptersMarkdown(
+        aiService: serviceWith(backend),
+        chapterHtmlList: ['<p>こんにちは。</p>', '<p>「さようなら。」</p>'],
+        glossary: const [],
+        overallSummary: '',
+        priorChapterSummaries: const [],
+      );
+
+      final request = backend.toolRequests.single;
+      final schema = request.tools.single.inputSchema;
+      expect(request.tools.single.name, 'submit_translation');
+      expect(
+        (schema['properties'] as Map)['pages']['required'],
+        ['p0', 'p1'],
+      );
+      expect(backend.textRequests, isEmpty);
+      expect(result.translatedHtml, contains('Hello.'));
+      expect(result.translatedHtml, contains('Goodbye.'));
+      expect(result.glossaryEntries.single.preferredEnglish, 'Toujou Basara');
+      expect(result.untranslatedSpans, isEmpty);
+      expect(result.outputTokens, greaterThan(0));
+    });
+
+    test('falls back to JSON text when the model skips the tool', () async {
+      final backend = ScriptedBackend(
+        toolTurn: mpa.ToolTurn(text: 'I cannot use tools.'),
+        textReply: jsonEncode({'content': 'Hello.', 'glossary_entries': []}),
+      );
+
+      final result = await TranslationEngine.translateChaptersMarkdown(
+        aiService: serviceWith(backend),
+        chapterHtmlList: ['<p>こんにちは。</p>'],
+        glossary: const <GlossaryEntry>[],
+        overallSummary: '',
+        priorChapterSummaries: const [],
+      );
+
+      expect(backend.toolRequests, hasLength(1));
+      expect(backend.textRequests.single.last.content,
+          contains('Return ONLY valid JSON'));
+      expect(result.translatedHtml, contains('Hello.'));
+    });
+
+    test('a cancelled tool call is not retried as text', () {
+      final backend = ScriptedBackend(
+        error: DioException(
+          requestOptions: RequestOptions(path: ''),
+          type: DioExceptionType.cancel,
+        ),
+      );
+      expect(
+        () => TranslationEngine.translateChaptersMarkdown(
+          aiService: serviceWith(backend),
+          chapterHtmlList: ['<p>こんにちは。</p>'],
+          glossary: const [],
+          overallSummary: '',
+          priorChapterSummaries: const [],
+        ),
+        throwsA(isA<DioException>()),
+      );
+    });
+
+    test('translates metadata through submit_metadata', () async {
+      final backend = ScriptedBackend(
+        toolTurn: callTurn('submit_metadata', {
+          'title': 'The Testament',
+          'author': 'Uesu Tetsuto',
+          'chapters': ['Prologue'],
+        }),
+      );
+
+      final result = await TranslationEngine.translateMetadata(
+        aiService: serviceWith(backend),
+        originalTitle: '新妹魔王の契約者',
+        originalAuthor: '上栖綴人',
+        chapterTitles: ['プロローグ', '第一章'],
+      );
+
+      expect(backend.toolRequests.single.tools.single.name, 'submit_metadata');
+      expect(result.translatedMetadata['title'], 'The Testament');
+      // A chapter the model left out keeps its original title.
+      expect(result.translatedMetadata['chapters'], ['Prologue', '第一章']);
     });
   });
 }

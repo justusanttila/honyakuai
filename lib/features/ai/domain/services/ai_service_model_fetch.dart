@@ -1,5 +1,6 @@
 part of 'ai_service.dart';
 
+/// Lists the models the provider offers, straight from its API.
 Future<List<String>> fetchModelsImpl(AIProvider provider, String apiKey) async {
   if (apiKey.isEmpty &&
       provider != AIProvider.kobolcpp &&
@@ -7,114 +8,32 @@ Future<List<String>> fetchModelsImpl(AIProvider provider, String apiKey) async {
     throw Exception('API key is required for ${provider.name} provider');
   }
 
+  final backend = AIService.backendFor(provider);
+  if (backend == null) {
+    return ['fakeai-fast', 'fakeai-quality', 'fakeai-creative'];
+  }
+
   try {
-    switch (provider) {
-      case AIProvider.openai:
-        return await fetchModelsFromEndpoint(
-          'https://api.openai.com/v1/models',
-          apiKey,
-          filter: (id) => id.contains('gpt'),
-        );
-      case AIProvider.venice:
-        return await fetchModelsFromEndpoint(
-          'https://api.venice.ai/api/v1/models',
-          apiKey,
-        );
-      case AIProvider.openrouter:
-        return await fetchModelsFromEndpoint(
-          'https://openrouter.ai/api/v1/models',
-          apiKey,
-        );
-      case AIProvider.grok:
-        return await fetchModelsFromEndpoint(
-          'https://api.x.ai/v1/models',
-          apiKey,
-        );
-      case AIProvider.kobolcpp:
-        return await fetchModelsFromLocalEndpoint(
-          'http://localhost:5001/v1/models',
-        );
-      case AIProvider.fakeai:
-        return ['fakeai-fast', 'fakeai-quality', 'fakeai-creative'];
-      case AIProvider.anthropic:
-        return [
-          'claude-3-5-sonnet-20241022',
-          'claude-3-5-haiku-20241022',
-          'claude-3-opus-20240229',
-          'claude-3-sonnet-20240229',
-          'claude-3-haiku-20240307',
-        ];
-    }
-  } catch (e) {
-    if (e is DioException) {
-      throw handleApiError(e, provider);
-    }
-    rethrow;
+    final models = await mpa.AiServiceFactory.fetchModels(
+      backend: backend,
+      apiKey: apiKey,
+      baseUrl: AIService._baseUrlFor(provider),
+    );
+    return [...models]..sort();
+  } on mpa.ModelFetchException catch (e) {
+    final name = provider.name;
+    throw Exception(switch (e.failure) {
+      mpa.ModelFetchFailure.auth =>
+        'Invalid API key for $name. Please check your API key in settings.',
+      mpa.ModelFetchFailure.rateLimit =>
+        'Rate limit exceeded for $name. Please try again later.',
+      mpa.ModelFetchFailure.timeout =>
+        'Connection timeout for $name. Please check your internet connection.',
+      mpa.ModelFetchFailure.network =>
+        'Connection error for $name. Please check your internet connection.',
+      _ => 'Failed to fetch models from $name: $e',
+    });
   }
-}
-
-Future<List<String>> fetchModelsFromEndpoint(
-  String endpoint,
-  String apiKey, {
-  bool Function(String)? filter,
-}) async {
-  final httpClient = HttpClientService();
-
-  AppLogger().d('API MODELS CALL: GET $endpoint');
-
-  final response = await httpClient.get(
-    endpoint,
-    options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
-  );
-
-  final data = response.data;
-  AppLogger().d('API MODELS RESPONSE: ${jsonEncode(data)}');
-
-  var models = <String>[];
-
-  if (data is Map && data['data'] is List) {
-    models = (data['data'] as List<dynamic>).map((m) {
-      if (m is Map && m['id'] != null) return m['id'].toString();
-      return m.toString();
-    }).toList();
-  } else if (data is List) {
-    models = data.map((m) => m.toString()).toList();
-  }
-
-  if (filter != null) {
-    models = models.where(filter).toList();
-  }
-
-  models.sort();
-  return models;
-}
-
-Future<List<String>> fetchModelsFromLocalEndpoint(
-  String endpoint, {
-  bool Function(String)? filter,
-}) async {
-  final httpClient = HttpClientService();
-
-  final response = await httpClient.get(endpoint);
-
-  final data = response.data;
-  var models = <String>[];
-
-  if (data is Map && data['data'] is List) {
-    models = (data['data'] as List<dynamic>).map((m) {
-      if (m is Map && m['id'] != null) return m['id'].toString();
-      return m.toString();
-    }).toList();
-  } else if (data is List) {
-    models = data.map((m) => m.toString()).toList();
-  }
-
-  if (filter != null) {
-    models = models.where(filter).toList();
-  }
-
-  models.sort();
-  return models;
 }
 
 Exception handleApiError(DioException e, AIProvider provider) {
@@ -166,5 +85,6 @@ Exception handleApiError(DioException e, AIProvider provider) {
     );
   }
 
-  return Exception('Failed to fetch models from ${provider.name}: ${e.message}');
+  return Exception(
+      'Failed to fetch models from ${provider.name}: ${e.message}');
 }
