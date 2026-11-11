@@ -11,6 +11,7 @@ import '../../../glossary/data/models/glossary.dart';
 import 'constants.dart';
 import 'html_processor.dart';
 import 'markdown_converter.dart';
+import 'translation_tools.dart';
 
 part 'translation_engine_markdown_part.dart';
 part 'translation_engine_metadata_part.dart';

@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/ai/domain/services/ai_service.dart';
 import 'settings_provider.dart';
-import 'service_providers.dart';
 import '../../services/app_logger.dart';
 
 /// Provides the AIService configured with current settings
@@ -14,13 +13,10 @@ final aiServiceProvider = Provider.autoDispose<AIService?>((ref) {
     return null;
   }
 
-  final httpClient = ref.watch(httpClientServiceProvider);
-
   return AIService(
     apiKey: apiKey,
     provider: _convertProviderType(provider),
     model: model,
-    httpClient: httpClient,
   );
 });
 

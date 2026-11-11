@@ -3,7 +3,7 @@ publish_to: 'none'
 description: Multiplatform AI novel translator (JP -> EN) with glossary and EPUB support.
 version: 0.1.0+1
 environment:
-  sdk: '>=3.5.0 <4.0.0'
+  sdk: '>=3.10.4 <4.0.0'
   flutter: '>=3.24.0'
 
 dependencies:
@@ -39,6 +39,12 @@ dependencies:
   html: ^0.15.4
   async: ^2.11.0
   tiktoken: 1.0.3
+
+  # Provider-neutral model calls and tool use
+  multi_provider_ai:
+    git:
+      url: https://github.com/justusanttila/multi_provider_ai.git
+      ref: main
 
 dev_dependencies:
   flutter_test:

@@ -1,86 +1,107 @@
 part of 'ai_service.dart';
 
 extension AIServiceToolCall on AIService {
-  /// Call the Grok API with function/tool calling and return parsed tool args.
+  /// Whether [generateWithToolCall] can be used with this provider.
+  bool get supportsToolCalls {
+    final backend = _backend;
+    return backend != null && backend.toolCapabilities.nonStreamingToolCalls;
+  }
+
+  /// Asks the model to call the tool [toolName] and returns its arguments.
+  ///
+  /// The tool is forced when the backend supports forced tool choice, and
+  /// offered as the only tool otherwise. The turn is streamed when the
+  /// backend can stream tool calls, which keeps long chapter batches from
+  /// hitting idle timeouts. Throws [ToolNotCalledException] when the model
+  /// answers with text instead, so callers can fall back to text parsing.
   Future<Map<String, dynamic>> generateWithToolCall({
     required List<Map<String, dynamic>> messages,
-    required Map<String, dynamic> toolDefinition,
     required String toolName,
+    required String toolDescription,
+    required Map<String, dynamic> inputSchema,
     required int maxTokens,
     double temperature = 0.3,
     CancelToken? cancelToken,
   }) async {
-    if (provider != AIProvider.grok) {
+    _checkApiKey();
+    final backend = _backend;
+    if (backend == null || !supportsToolCalls) {
       throw UnsupportedError(
-        'Tool calling is currently only supported for the Grok provider.',
-      );
-    }
-    if (apiKey.isEmpty) {
-      throw Exception('API key is required for Grok provider');
-    }
-
-    final endpoint = _getEndpoint();
-    final requestData = {
-      'model': model,
-      'messages': messages,
-      'max_tokens': maxTokens,
-      'temperature': temperature,
-      'tools': [toolDefinition],
-      'tool_choice': {
-        'type': 'function',
-        'function': {'name': toolName}
-      },
-    };
-
-    AppLogger().d(
-      'TOOL CALL: ${jsonEncode(requestData).substring(0, min(500, jsonEncode(requestData).length))}',
-    );
-
-    final response = await _httpClient.post(
-      endpoint,
-      data: requestData,
-      options: Options(headers: _getHeaders()),
-      cancelToken: cancelToken,
-    );
-
-    final data = response.data;
-
-    if (data['error'] != null) {
-      throw Exception('Grok API error: ${data['error']}');
-    }
-
-    final choices = data['choices'] as List?;
-    if (choices == null || choices.isEmpty) {
-      throw Exception('Grok API returned no choices');
-    }
-
-    final message = choices[0]['message'] as Map<String, dynamic>?;
-    if (message == null) {
-      throw Exception('Grok API returned null message');
-    }
-
-    final toolCalls = message['tool_calls'] as List?;
-    if (toolCalls == null || toolCalls.isEmpty) {
-      final content = message['content'] as String?;
-      throw Exception('Grok did not invoke tool "$toolName". Got text: $content');
-    }
-
-    final toolCall = toolCalls.first as Map<String, dynamic>;
-    final functionData = toolCall['function'] as Map<String, dynamic>?;
-    if (functionData == null) {
-      throw Exception('Grok tool call has no function data');
-    }
-    if (functionData['name'] != toolName) {
-      throw Exception(
-        'Grok invoked unexpected tool "${functionData['name']}" (expected "$toolName")',
+        'Tool calling is not supported for the ${provider.name} provider.',
       );
     }
 
-    final argumentsJson = functionData['arguments'] as String?;
-    if (argumentsJson == null || argumentsJson.isEmpty) {
-      throw Exception('Grok tool call has empty arguments');
+    final capabilities = backend.toolCapabilities;
+    final tools = [
+      mpa.ToolDefinition(
+        name: toolName,
+        description: toolDescription,
+        inputSchema: inputSchema,
+      ),
+    ];
+    final toolChoice = capabilities.forcedToolChoice
+        ? mpa.ToolChoice.named(toolName)
+        : const mpa.ToolChoice.auto();
+    final context = AIService._context(messages);
+
+    AppLogger().d('TOOL CALL: ${provider.name} $model $toolName');
+
+    final mpa.ToolTurn turn;
+    try {
+      if (capabilities.streamingToolCalls &&
+          backend is mpa.StreamingToolTurns) {
+        turn = await (backend as mpa.StreamingToolTurns)
+            .generateToolTurnStreamWithOptions(
+          context,
+          model: model,
+          tools: tools,
+          onText: (_) {},
+          cancelToken: cancelToken,
+          toolChoice: toolChoice,
+          temperature: temperature,
+          maxTokens: maxTokens,
+        );
+      } else if (backend is mpa.StreamingToolTurns) {
+        turn = await (backend as mpa.StreamingToolTurns)
+            .generateToolTurnWithOptions(
+          context,
+          model: model,
+          tools: tools,
+          cancelToken: cancelToken,
+          toolChoice: toolChoice,
+          temperature: temperature,
+          maxTokens: maxTokens,
+        );
+      } else {
+        turn = await backend.generateToolTurn(
+          context,
+          model: model,
+          tools: tools,
+          cancelToken: cancelToken,
+        );
+      }
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) rethrow;
+      throw handleApiError(e, provider);
     }
 
-    return jsonDecode(argumentsJson) as Map<String, dynamic>;
+    for (final call in turn.toolCalls) {
+      if (call.name == toolName) return call.arguments;
+    }
+    throw ToolNotCalledException(toolName, turn.text);
+  }
+}
+
+/// The model answered without calling the requested tool.
+class ToolNotCalledException implements Exception {
+  final String toolName;
+  final String text;
+
+  const ToolNotCalledException(this.toolName, this.text);
+
+  @override
+  String toString() {
+    final preview = text.length > 200 ? '${text.substring(0, 200)}…' : text;
+    return 'Model did not call tool "$toolName". Text: $preview';
   }
 }
