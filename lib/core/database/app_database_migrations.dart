@@ -69,6 +69,20 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
       if (from < 15 && to >= 15) {
         await dropLegacyBookMetadataTableImpl(db);
       }
+
+      if (from < 16 && to >= 16) {
+        await m.addColumn(db.batches, db.batches.sourceMarkdown);
+        await m.addColumn(db.batches, db.batches.translatedMarkdown);
+        await m.addColumn(db.batches, db.batches.reviewStatus);
+        await m.addColumn(db.batches, db.batches.issues);
+        await m.addColumn(db.batches, db.batches.revision);
+        await m.createTable(db.aiSessions);
+        // Batches translated before review existed have no Markdown; they
+        // show as translated but unreviewed.
+        await db.customStatement(
+          "UPDATE batches SET review_status = 'legacy' WHERE is_translated = 1",
+        );
+      }
     },
   );
 }

@@ -1,0 +1,469 @@
+import 'package:conversation_ui/conversation_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../domain/editor_chat.dart';
+import '../../domain/editor_tools.dart';
+import '../review_providers.dart';
+
+/// The editing assistant: a chat that reads the book, flags problems and
+/// proposes edits for the user to approve.
+class EditorChatPanel extends ConsumerStatefulWidget {
+  const EditorChatPanel({super.key, required this.bookId, this.onClose});
+
+  final String bookId;
+  final VoidCallback? onClose;
+
+  @override
+  ConsumerState<EditorChatPanel> createState() => _EditorChatPanelState();
+}
+
+class _EditorChatPanelState extends ConsumerState<EditorChatPanel> {
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+  final _conversation = ConversationController();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    _conversation.dispose();
+    super.dispose();
+  }
+
+  void _send(EditorChat chat, String text) {
+    if (text.trim().isEmpty) return;
+    _text.clear();
+    chat.send(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = ref.watch(editorChatProvider(widget.bookId));
+    final theme = Theme.of(context);
+
+    if (chat == null) {
+      return _Shell(
+        onClose: widget.onClose,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'The editing assistant needs a model with tool calling. '
+              'Choose one in Settings.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final items = [
+      for (final e in chat.entries)
+        ConversationItem(
+          id: e.id,
+          role: e is UserEntry
+              ? ConversationRole.user
+              : e is AssistantEntry
+              ? ConversationRole.assistant
+              : ConversationRole.custom,
+          blocks: const [],
+          metadata: e,
+        ),
+    ];
+    final pending = chat.pendingProposals;
+
+    return _Shell(
+      onClose: widget.onClose,
+      actions: [
+        IconButton(
+          tooltip: 'New conversation',
+          icon: const Icon(Icons.add_comment_outlined),
+          onPressed: chat.busy ? null : chat.clear,
+        ),
+      ],
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                SegmentedButton<EditorMode>(
+                  showSelectedIcon: false,
+                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                  segments: const [
+                    ButtonSegment(
+                      value: EditorMode.discuss,
+                      label: Text('Discuss'),
+                      icon: Icon(Icons.forum_outlined, size: 16),
+                    ),
+                    ButtonSegment(
+                      value: EditorMode.edit,
+                      label: Text('Edit'),
+                      icon: Icon(Icons.edit_outlined, size: 16),
+                    ),
+                  ],
+                  selected: {chat.mode},
+                  onSelectionChanged: (s) => chat.setMode(s.first),
+                ),
+                Tooltip(
+                  message: 'Apply proposed edits without asking',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Auto-approve', style: theme.textTheme.bodySmall),
+                      Switch(
+                        value: chat.autoApprove,
+                        onChanged: chat.mode == EditorMode.edit
+                            ? chat.setAutoApprove
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ChatConversationView(
+              items: items,
+              controller: _conversation,
+              isLoading: false,
+              builders: ConversationBuilders(
+                itemBuilder: (context, item, _) =>
+                    _EntryView(entry: item.metadata! as EditorEntry, chat: chat),
+                emptyBuilder: (context) => const _Intro(),
+              ),
+              composer: ChatComposerConfig(
+                textController: _text,
+                focusNode: _focus,
+                mode: chat.busy && !chat.awaitingApproval
+                    ? ComposerMode.busy
+                    : ComposerMode.compose,
+                hintText: chat.mode == EditorMode.edit
+                    ? 'Ask for a change, a check or a fix…'
+                    : 'Ask about the translation…',
+                status: chat.activity,
+                submitOnEnter: true,
+                onSubmit: (text) => _send(chat, text),
+                onCancel: chat.cancel,
+                above: pending.length > 1
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${pending.length} changes waiting',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: chat.approveAll,
+                              child: const Text('Approve all'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : null,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Shell extends StatelessWidget {
+  const _Shell({required this.child, this.onClose, this.actions = const []});
+
+  final Widget child;
+  final VoidCallback? onClose;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surface,
+      child: Column(
+        children: [
+          SizedBox(
+            height: 48,
+            child: Row(
+              children: [
+                const SizedBox(width: 16),
+                Icon(Icons.auto_awesome, size: 18, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('Assistant', style: theme.textTheme.titleSmall),
+                ),
+                ...actions,
+                if (onClose != null)
+                  IconButton(
+                    tooltip: 'Close',
+                    icon: const Icon(Icons.close),
+                    onPressed: onClose,
+                  ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(child: child),
+        ],
+      ),
+    );
+  }
+}
+
+class _Intro extends StatelessWidget {
+  const _Intro();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            'Ask about the translation or for changes.',
+            style: theme.textTheme.titleSmall,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'For example: “Check chapter 3 against the Japanese”, “Fix the '
+            'leftover Japanese”, or “Call her Yuki everywhere, not Yukki”. In Edit '
+            'mode each change is shown for you to approve.',
+            style: theme.textTheme.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EntryView extends StatelessWidget {
+  const _EntryView({required this.entry, required this.chat});
+
+  final EditorEntry entry;
+  final EditorChat chat;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return switch (entry) {
+      UserEntry(:final text, :final mode) => Padding(
+        padding: const EdgeInsets.fromLTRB(48, 8, 12, 4),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                SelectableText(text),
+                if (mode == EditorMode.discuss)
+                  Text(
+                    'Discuss',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      AssistantEntry(:final text) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 24, 6),
+        child: MarkdownBlockView(source: text),
+      ),
+      ToolEntry(:final label, :final failed, :final done) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 1, 16, 1),
+        child: Row(
+          children: [
+            Icon(
+              failed
+                  ? Icons.error_outline
+                  : done
+                  ? Icons.check
+                  : Icons.more_horiz,
+              size: 14,
+              color: failed ? theme.colorScheme.error : theme.colorScheme.outline,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      ProposalEntry(:final proposal) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+        child: _ProposalCard(proposal: proposal, chat: chat),
+      ),
+      final TurnEditsEntry e => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        child: Row(
+          children: [
+            Icon(
+              e.undone ? Icons.undo : Icons.done_all,
+              size: 16,
+              color: theme.colorScheme.outline,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                e.undoError ??
+                    (e.undone
+                        ? 'Undid ${e.edits.length} edit${e.edits.length == 1 ? '' : 's'}'
+                        : '${e.edits.length} edit${e.edits.length == 1 ? '' : 's'} applied'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: e.undoError != null ? theme.colorScheme.error : null,
+                ),
+              ),
+            ),
+            if (!e.undone)
+              TextButton.icon(
+                icon: const Icon(Icons.undo, size: 16),
+                label: const Text('Undo'),
+                onPressed: chat.busy ? null : () => chat.undoTurn(e),
+              ),
+          ],
+        ),
+      ),
+      ErrorEntry(:final message) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        child: Text(
+          message,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.error,
+          ),
+        ),
+      ),
+    };
+  }
+}
+
+class _ProposalCard extends StatelessWidget {
+  const _ProposalCard({required this.proposal, required this.chat});
+
+  final EditProposal proposal;
+  final EditorChat chat;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final preview = proposal.preview;
+    final decided = proposal.approved;
+    final removed = theme.colorScheme.error.withValues(alpha: 0.10);
+    final added = Colors.green.withValues(alpha: 0.14);
+
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(preview.title, style: theme.textTheme.titleSmall),
+            if (preview.reason != null && preview.reason!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(preview.reason!, style: theme.textTheme.bodySmall),
+              ),
+            for (final row in preview.rows) ...[
+              const SizedBox(height: 8),
+              Text(
+                '${row.alias}  ${row.source}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+              const SizedBox(height: 2),
+              if (row.before.isNotEmpty)
+                Container(
+                  color: removed,
+                  padding: const EdgeInsets.all(4),
+                  child: Text(
+                    row.before,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      decoration: TextDecoration.lineThrough,
+                    ),
+                  ),
+                ),
+              Container(
+                color: added,
+                padding: const EdgeInsets.all(4),
+                child: Text(row.after, style: theme.textTheme.bodySmall),
+              ),
+            ],
+            if (preview.error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  preview.error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            if (decided == null)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => chat.reject(proposal.call.id),
+                    child: const Text('Reject'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () => chat.approve(proposal.call.id),
+                    child: const Text('Approve'),
+                  ),
+                ],
+              )
+            else
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  decided ? 'Approved' : 'Rejected',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: decided ? Colors.green.shade700 : theme.colorScheme.error,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,325 @@
+import 'package:dio/dio.dart';
+
+import '../../../core/database/app_database.dart' as db;
+import '../../ai/domain/services/ai_service.dart';
+import '../../glossary/data/models/glossary.dart';
+import '../../translation/domain/services/translation_engine.dart';
+import '../../translation/domain/session/translation_context_settings.dart';
+import '../../translation/domain/session/translation_session.dart';
+import 'batch_document.dart';
+import 'translation_checks.dart';
+import 'translation_issue.dart';
+
+/// A stored batch as the review screen and the editor see it.
+class ReviewBatch {
+  ReviewBatch(this.row)
+    : document = BatchDocument.decode(
+        batchIndex: row.batchIndex,
+        sourceJson: row.sourceMarkdown,
+        translatedJson: row.translatedMarkdown,
+      ),
+      issues = TranslationIssue.decodeList(row.issues);
+
+  final db.TranslationBatch row;
+  final BatchDocument document;
+  final List<TranslationIssue> issues;
+
+  int get batchIndex => row.batchIndex;
+  int get revision => row.revision;
+  String get status => row.reviewStatus;
+
+  /// Translated before the app kept Markdown: it can be read in the
+  /// export but not edited by paragraph until it is translated again.
+  bool get isLegacy => row.isTranslated && row.translatedMarkdown == '[]';
+  bool get hasText => row.translatedMarkdown != '[]';
+
+  String get label {
+    final titles = _titles(row.chapterTitles);
+    if (row.batchType == 'metadata') return 'Book details';
+    return titles.isEmpty
+        ? 'Batch ${row.batchIndex}'
+        : 'Batch ${row.batchIndex} · ${titles.join(', ')}';
+  }
+
+  static List<String> _titles(String json) {
+    final match = RegExp(r'"((?:[^"\\]|\\.)*)"').allMatches(json);
+    return [for (final m in match) m.group(1)!];
+  }
+}
+
+/// One applied change to a batch's translation, kept so it can be undone.
+class TranslationEdit {
+  TranslationEdit({
+    required this.batchIndex,
+    required this.before,
+    required this.after,
+    required this.description,
+    this.turnId,
+  });
+
+  final int batchIndex;
+  final List<String?> before;
+  final List<String?> after;
+  final String description;
+
+  /// The chat turn that made the edit, so a whole turn can be undone.
+  final String? turnId;
+}
+
+class StaleEditException implements Exception {
+  StaleEditException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Reads, edits and checks stored batches.
+class ReviewRepository {
+  ReviewRepository({required this.database});
+
+  final db.AppDatabase database;
+
+  Future<List<ReviewBatch>> batches(String bookId) async {
+    final rows = await database.batchesDao.getBatchesByBook(bookId);
+    return [
+      for (final r in rows)
+        if (r.batchType != 'metadata') ReviewBatch(r),
+    ];
+  }
+
+  Stream<List<ReviewBatch>> watchBatches(String bookId) => database.batchesDao
+      .watchBatchesByBook(bookId)
+      .map(
+        (rows) => [
+          for (final r in rows)
+            if (r.batchType != 'metadata') ReviewBatch(r),
+        ],
+      );
+
+  Future<ReviewBatch> batch(String bookId, int batchIndex) async {
+    final row = await database.batchesDao.getBatchByBookAndIndex(
+      bookId,
+      batchIndex,
+    );
+    if (row == null || row.batchType == 'metadata') {
+      throw ArgumentError('There is no batch $batchIndex.');
+    }
+    return ReviewBatch(row);
+  }
+
+  /// Replaces paragraphs [from]..[to] of a batch with [lines].
+  ///
+  /// Throws [ArgumentError] for an edit that does not fit the batch and
+  /// [StaleEditException] when the batch changed since [expectedRevision].
+  Future<TranslationEdit> replaceParagraphs({
+    required String bookId,
+    required int batchIndex,
+    required int from,
+    required int to,
+    required List<String> lines,
+    required List<GlossaryEntry> glossary,
+    int? expectedRevision,
+    String? turnId,
+    String? description,
+  }) async {
+    final current = await batch(bookId, batchIndex);
+    _requireEditable(current);
+    if (expectedRevision != null && expectedRevision != current.revision) {
+      throw StaleEditException(
+        'Batch $batchIndex changed since it was read. Read it again.',
+      );
+    }
+    final updated = current.document.replaceParagraphs(from, to, lines);
+    await _save(current, updated.translatedPages, glossary);
+    return TranslationEdit(
+      batchIndex: batchIndex,
+      before: current.document.translatedPages,
+      after: updated.translatedPages,
+      description:
+          description ??
+          (from == to
+              ? 'Edited ${BatchDocument.aliasFor(batchIndex, from)}'
+              : 'Edited ${BatchDocument.aliasFor(batchIndex, from)}–'
+                    '${BatchDocument.aliasFor(batchIndex, to)}'),
+      turnId: turnId,
+    );
+  }
+
+  /// Puts back the text from before [edit]. Refuses when the batch was
+  /// changed again since, so a later edit is never silently lost.
+  Future<void> undo(
+    String bookId,
+    TranslationEdit edit,
+    List<GlossaryEntry> glossary,
+  ) async {
+    final current = await batch(bookId, edit.batchIndex);
+    if (!_samePages(current.document.translatedPages, edit.after)) {
+      throw StaleEditException(
+        'Batch ${edit.batchIndex} was changed again after this edit, so it '
+        'cannot be undone on its own.',
+      );
+    }
+    await _save(current, edit.before, glossary);
+  }
+
+  /// Runs the automatic checks again and stores the result, keeping
+  /// issues that came from a review or a note.
+  Future<List<TranslationIssue>> recheck(
+    String bookId,
+    int batchIndex,
+    List<GlossaryEntry> glossary,
+  ) async {
+    final current = await batch(bookId, batchIndex);
+    if (!current.hasText) return current.issues;
+    final issues = TranslationChecks.merge(
+      current.issues,
+      TranslationEngine.checkDocument(current.document, glossary: glossary),
+    );
+    await database.batchesDao.saveReview(
+      current.row.id,
+      reviewStatus: ReviewStatus.fromIssues(issues),
+      issues: TranslationIssue.encodeList(issues),
+    );
+    return issues;
+  }
+
+  Future<void> addIssue(
+    String bookId,
+    int batchIndex,
+    TranslationIssue issue,
+  ) async {
+    final current = await batch(bookId, batchIndex);
+    final issues = [...current.issues, issue];
+    await database.batchesDao.saveReview(
+      current.row.id,
+      reviewStatus: ReviewStatus.fromIssues(issues),
+      issues: TranslationIssue.encodeList(issues),
+    );
+  }
+
+  /// Removes issues by their position in the batch's issue list.
+  Future<void> dismissIssues(
+    String bookId,
+    int batchIndex,
+    bool Function(TranslationIssue issue) test,
+  ) async {
+    final current = await batch(bookId, batchIndex);
+    final issues = current.issues.where((i) => !test(i)).toList();
+    await database.batchesDao.saveReview(
+      current.row.id,
+      reviewStatus: ReviewStatus.fromIssues(issues),
+      issues: TranslationIssue.encodeList(issues),
+    );
+  }
+
+  /// Translates a stored batch again and saves the result with its checks.
+  Future<ReviewBatch> retranslate({
+    required String bookId,
+    required int batchIndex,
+    required AIService aiService,
+    required List<GlossaryEntry> glossary,
+    required TranslationContextSettings settings,
+    CancelToken? cancelToken,
+  }) async {
+    final current = await batch(bookId, batchIndex);
+    final titles = ReviewBatch._titles(current.row.chapterTitles);
+    final TranslationResult result;
+    if (settings.longContext && aiService.supportsToolCalls) {
+      result = await TranslationSessionService(
+        aiService: aiService,
+        db: database,
+      ).translateBatch(
+        bookId: bookId,
+        batchIndex: batchIndex,
+        batchText: current.row.originalText,
+        glossary: glossary,
+        settings: settings,
+        cancelToken: cancelToken,
+      );
+    } else {
+      result = await TranslationEngine.translateChaptersMarkdown(
+        aiService: aiService,
+        chapterHtmlList: PreparedBatch.splitBatchPages(current.row.originalText),
+        glossary: glossary,
+        overallSummary: '',
+        priorChapterSummaries: const [],
+        chapterTitles: titles,
+        cancelToken: cancelToken,
+        batchIndex: batchIndex,
+      );
+    }
+    final output = result.output;
+    if (output == null) {
+      throw StateError('The model gave no usable answer for batch $batchIndex.');
+    }
+    await database.batchesDao.saveReviewedTranslation(
+      current.row.id,
+      translatedText: output.translatedHtml,
+      sourceMarkdown: BatchDocument.encodePages(output.document.sourcePages),
+      translatedMarkdown: BatchDocument.encodePages(
+        output.document.translatedPages,
+      ),
+      reviewStatus: output.status,
+      issues: TranslationIssue.encodeList(output.issues),
+      isTranslated: !output.hasErrors,
+      chapterTitles: current.row.chapterTitles,
+    );
+    return batch(bookId, batchIndex);
+  }
+
+  void _requireEditable(ReviewBatch batch) {
+    if (batch.isLegacy) {
+      throw ArgumentError(
+        'Batch ${batch.batchIndex} was translated by an older version of the '
+        'app and has no paragraph text to edit. Translate it again first.',
+      );
+    }
+    if (!batch.hasText) {
+      throw ArgumentError('Batch ${batch.batchIndex} is not translated yet.');
+    }
+  }
+
+  Future<void> _save(
+    ReviewBatch current,
+    List<String?> translatedPages,
+    List<GlossaryEntry> glossary,
+  ) async {
+    final document = BatchDocument(
+      batchIndex: current.batchIndex,
+      sourcePages: current.document.sourcePages,
+      translatedPages: translatedPages,
+    );
+    final issues = TranslationChecks.merge(
+      current.issues,
+      TranslationEngine.checkDocument(document, glossary: glossary),
+    );
+    final originalPages = PreparedBatch.splitBatchPages(
+      current.row.originalText,
+    );
+    final saved = await database.batchesDao.saveEditedTranslation(
+      current.row.id,
+      expectedRevision: current.revision,
+      translatedText: TranslationEngine.renderBatch(
+        originalPages,
+        translatedPages,
+      ),
+      translatedMarkdown: BatchDocument.encodePages(translatedPages),
+      reviewStatus: ReviewStatus.fromIssues(issues),
+      issues: TranslationIssue.encodeList(issues),
+      isTranslated: !issues.any((i) => i.severity == IssueSeverity.error),
+    );
+    if (!saved) {
+      throw StaleEditException(
+        'Batch ${current.batchIndex} changed while saving. Try again.',
+      );
+    }
+  }
+
+  static bool _samePages(List<String?> a, List<String?> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+}

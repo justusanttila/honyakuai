@@ -1,0 +1,597 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/providers/ai_service_provider.dart';
+import '../../../../core/providers/database_provider.dart';
+import '../../../translation/domain/session/translation_context_settings.dart';
+import '../../domain/batch_document.dart';
+import '../../domain/editor_tools.dart';
+import '../../domain/review_repository.dart';
+import '../../domain/translation_issue.dart';
+import '../review_providers.dart';
+import 'review_status.dart';
+
+/// One batch side by side: Japanese and English per paragraph, the issues
+/// found, and editing by hand.
+class BatchReviewView extends ConsumerStatefulWidget {
+  const BatchReviewView({super.key, required this.bookId, required this.batch});
+
+  final String bookId;
+  final ReviewBatch batch;
+
+  @override
+  ConsumerState<BatchReviewView> createState() => _BatchReviewViewState();
+}
+
+class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
+  int? _editing;
+  final _editController = TextEditingController();
+  bool _working = false;
+  bool _showSource = true;
+
+  @override
+  void didUpdateWidget(covariant BatchReviewView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.batch.batchIndex != widget.batch.batchIndex) _editing = null;
+  }
+
+  @override
+  void dispose() {
+    _editController.dispose();
+    super.dispose();
+  }
+
+  ReviewRepository get _repo => ref.read(reviewRepositoryProvider);
+
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() => _working = true);
+    try {
+      await action();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _replace(int number, String line, {String? description}) =>
+      _run(() async {
+        final edit = await _repo.replaceParagraphs(
+          bookId: widget.bookId,
+          batchIndex: widget.batch.batchIndex,
+          from: number,
+          to: number,
+          lines: [line],
+          glossary: await loadGlossary(ref.read(databaseProvider)),
+          expectedRevision: widget.batch.revision,
+          description: description,
+        );
+        final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
+        edits.state = [...edits.state, edit];
+        setState(() => _editing = null);
+      });
+
+  Future<void> _undo(TranslationEdit edit) => _run(() async {
+    await _repo.undo(widget.bookId, edit, await loadGlossary(ref.read(databaseProvider)));
+    final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
+    edits.state = [...edits.state]..remove(edit);
+  });
+
+  void _askAssistant(String message, EditorMode mode) {
+    final chat = ref.read(editorChatProvider(widget.bookId));
+    if (chat == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Choose a model that supports tool calls in Settings first.'),
+        ),
+      );
+      return;
+    }
+    ref.read(editorPanelOpenProvider.notifier).state = true;
+    chat.setMode(mode);
+    chat.send(message);
+  }
+
+  Future<void> _retranslate() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Translate batch ${widget.batch.batchIndex} again?'),
+        content: const Text(
+          'This replaces the current English of the whole batch, including any edits.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Translate again'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final ai = ref.read(aiServiceProvider);
+    if (ai == null) return;
+    await _run(() async {
+      await _repo.retranslate(
+        bookId: widget.bookId,
+        batchIndex: widget.batch.batchIndex,
+        aiService: ai,
+        glossary: await loadGlossary(ref.read(databaseProvider)),
+        settings: ref.read(translationContextSettingsProvider),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Keeps the assistant alive while this batch is open, so a request
+    // sent from the actions menu finishes even when its panel is closed.
+    ref.listen(editorChatProvider(widget.bookId), (_, _) {});
+    final batch = widget.batch;
+    final theme = Theme.of(context);
+    final edits = ref
+        .watch(manualEditsProvider(widget.bookId))
+        .where((e) => e.batchIndex == batch.batchIndex)
+        .toList();
+    final byAlias = <String, List<TranslationIssue>>{};
+    final general = <TranslationIssue>[];
+    for (final issue in batch.issues) {
+      if (issue.alias != null) {
+        byAlias.putIfAbsent(issue.alias!, () => []).add(issue);
+      } else {
+        general.add(issue);
+      }
+    }
+    final hasLeftover = batch.issues.any((i) => i.code == 'leftover_japanese');
+    final paragraphs = batch.document.paragraphs;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(batch.label, style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        StatusPill(batch: batch),
+                        if (batch.hasText)
+                          Text(
+                            '${paragraphs.length} paragraphs',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (_working)
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              if (edits.isNotEmpty)
+                IconButton(
+                  tooltip: 'Undo: ${edits.last.description}',
+                  icon: const Icon(Icons.undo),
+                  onPressed: _working ? null : () => _undo(edits.last),
+                ),
+              IconButton(
+                tooltip: _showSource ? 'Hide Japanese' : 'Show Japanese',
+                icon: Icon(_showSource ? Icons.translate : Icons.subject),
+                onPressed: () => setState(() => _showSource = !_showSource),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Batch actions',
+                enabled: !_working,
+                onSelected: (value) async {
+                  switch (value) {
+                    case 'checks':
+                      await _run(() async {
+                        await _repo.recheck(
+                          widget.bookId,
+                          batch.batchIndex,
+                          await loadGlossary(ref.read(databaseProvider)),
+                        );
+                      });
+                    case 'review':
+                      _askAssistant(
+                        'Review batch ${batch.batchIndex} against the Japanese: '
+                        'look for mistranslations, omissions, wrong names or terms, '
+                        'and breaks in tone. Flag each real problem with a suggested '
+                        'fix. Do not edit.',
+                        EditorMode.discuss,
+                      );
+                    case 'leftover':
+                      _askAssistant(
+                        'Fix the leftover Japanese in batch ${batch.batchIndex}.',
+                        EditorMode.edit,
+                      );
+                    case 'retranslate':
+                      await _retranslate();
+                  }
+                },
+                itemBuilder: (context) => [
+                  const PopupMenuItem(value: 'checks', child: Text('Run checks again')),
+                  if (batch.hasText)
+                    const PopupMenuItem(
+                      value: 'review',
+                      child: Text('Ask the assistant to review'),
+                    ),
+                  if (hasLeftover)
+                    const PopupMenuItem(
+                      value: 'leftover',
+                      child: Text('Fix leftover Japanese'),
+                    ),
+                  const PopupMenuItem(
+                    value: 'retranslate',
+                    child: Text('Translate this batch again'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (general.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final issue in general)
+                  _IssueTile(
+                    issue: issue,
+                    onDismiss: () => _dismiss(issue),
+                  ),
+              ],
+            ),
+          ),
+        const Divider(height: 1),
+        Expanded(
+          child: !batch.hasText
+              ? _EmptyBatch(batch: batch, onTranslate: _retranslate)
+              : ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 48),
+                  itemCount: paragraphs.length,
+                  itemBuilder: (context, i) {
+                    final p = paragraphs[i];
+                    return _ParagraphRow(
+                      paragraph: p,
+                      showSource: _showSource,
+                      issues: byAlias[p.alias] ?? const [],
+                      editing: _editing == p.number,
+                      controller: _editController,
+                      enabled: !_working,
+                      onEdit: () => setState(() {
+                        _editing = p.number;
+                        _editController.text = p.translation ?? '';
+                      }),
+                      onCancel: () => setState(() => _editing = null),
+                      onSave: (text) => _replace(p.number, text),
+                      onApplySuggestion: (issue) => _replace(
+                        p.number,
+                        issue.suggestion!,
+                        description: 'Applied the suggestion for ${p.alias}',
+                      ),
+                      onDismiss: _dismiss,
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _dismiss(TranslationIssue issue) => _run(
+    () => _repo.dismissIssues(
+      widget.bookId,
+      widget.batch.batchIndex,
+      (i) =>
+          i.code == issue.code &&
+          i.alias == issue.alias &&
+          i.message == issue.message,
+    ),
+  );
+}
+
+class _EmptyBatch extends StatelessWidget {
+  const _EmptyBatch({required this.batch, required this.onTranslate});
+  final ReviewBatch batch;
+  final VoidCallback onTranslate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.article_outlined, size: 40, color: theme.colorScheme.outline),
+            const SizedBox(height: 12),
+            Text(
+              batch.isLegacy
+                  ? 'This batch was translated by an older version of the app, '
+                        'so its paragraphs cannot be shown side by side. Translate '
+                        'it again to review and edit it here.'
+                  : 'This batch is not translated yet.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            FilledButton.tonal(
+              onPressed: onTranslate,
+              child: const Text('Translate this batch'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ParagraphRow extends StatelessWidget {
+  const _ParagraphRow({
+    required this.paragraph,
+    required this.showSource,
+    required this.issues,
+    required this.editing,
+    required this.controller,
+    required this.enabled,
+    required this.onEdit,
+    required this.onCancel,
+    required this.onSave,
+    required this.onApplySuggestion,
+    required this.onDismiss,
+  });
+
+  final BatchParagraph paragraph;
+  final bool showSource;
+  final List<TranslationIssue> issues;
+  final bool editing;
+  final TextEditingController controller;
+  final bool enabled;
+  final VoidCallback onEdit;
+  final VoidCallback onCancel;
+  final ValueChanged<String> onSave;
+  final ValueChanged<TranslationIssue> onApplySuggestion;
+  final ValueChanged<TranslationIssue> onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final worst = issues.isEmpty
+        ? null
+        : issues
+              .map((i) => i.severity)
+              .reduce((a, b) => a.index < b.index ? a : b);
+    final english = paragraph.translation;
+    final source = Text(
+      paragraph.source,
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    final Widget target = editing
+        ? _Editor(controller: controller, onSave: onSave, onCancel: onCancel)
+        : InkWell(
+            onTap: enabled ? onEdit : null,
+            borderRadius: BorderRadius.circular(4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Text(
+                english ?? 'Missing',
+                style: english == null
+                    ? theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.error,
+                        fontStyle: FontStyle.italic,
+                      )
+                    : theme.textTheme.bodyMedium,
+              ),
+            ),
+          );
+
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(
+            color: worst == null ? Colors.transparent : issueColor(context, worst),
+            width: 3,
+          ),
+          bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.4)),
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final alias = SizedBox(
+                width: 56,
+                child: SelectableText(
+                  paragraph.alias,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+              );
+              if (!showSource) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [alias, Expanded(child: target)],
+                );
+              }
+              if (constraints.maxWidth < 640) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    alias,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [source, const SizedBox(height: 4), target],
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  alias,
+                  Expanded(child: source),
+                  const SizedBox(width: 16),
+                  Expanded(child: target),
+                ],
+              );
+            },
+          ),
+          for (final issue in issues)
+            Padding(
+              padding: const EdgeInsets.only(left: 56, top: 4),
+              child: _IssueTile(
+                issue: issue,
+                onApply: issue.suggestion != null && enabled
+                    ? () => onApplySuggestion(issue)
+                    : null,
+                onDismiss: () => onDismiss(issue),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Editor extends StatelessWidget {
+  const _Editor({
+    required this.controller,
+    required this.onSave,
+    required this.onCancel,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onSave;
+  final VoidCallback onCancel;
+
+  void _save() {
+    final text = controller.text.replaceAll('\n', ' ').trim();
+    if (text.isNotEmpty) onSave(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter): _save,
+        const SingleActivator(LogicalKeyboardKey.escape): onCancel,
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          TextField(
+            controller: controller,
+            autofocus: true,
+            maxLines: null,
+            decoration: const InputDecoration(
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(onPressed: onCancel, child: const Text('Cancel')),
+              const SizedBox(width: 4),
+              FilledButton(onPressed: _save, child: const Text('Save')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IssueTile extends StatelessWidget {
+  const _IssueTile({required this.issue, this.onApply, this.onDismiss});
+
+  final TranslationIssue issue;
+  final VoidCallback? onApply;
+  final VoidCallback? onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = issueColor(context, issue.severity);
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(
+              issue.origin == IssueOrigin.check ? Icons.rule : Icons.rate_review_outlined,
+              size: 16,
+              color: color,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(issue.message, style: theme.textTheme.bodySmall),
+                if (issue.suggestion != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      'Suggestion: ${issue.suggestion}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (onApply != null)
+            TextButton(onPressed: onApply, child: const Text('Apply')),
+          if (onDismiss != null && issue.origin != IssueOrigin.check)
+            IconButton(
+              tooltip: 'Dismiss',
+              visualDensity: VisualDensity.compact,
+              iconSize: 16,
+              icon: const Icon(Icons.close),
+              onPressed: onDismiss,
+            ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,470 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
+import '../../../core/database/app_database.dart';
+import '../../../services/app_logger.dart';
+import 'editor_tools.dart';
+import 'review_repository.dart';
+
+/// A change the assistant proposed, waiting for the user or decided.
+class EditProposal {
+  EditProposal({required this.call, required this.preview});
+
+  final mpa.ToolCall call;
+  final EditPreview preview;
+
+  /// null while waiting; true approved; false rejected.
+  bool? approved;
+  String? rejectReason;
+}
+
+/// One entry of the chat as the panel shows it.
+sealed class EditorEntry {
+  EditorEntry(this.id);
+  final String id;
+}
+
+class UserEntry extends EditorEntry {
+  UserEntry(super.id, this.text, {this.mode});
+  final String text;
+  final EditorMode? mode;
+}
+
+class AssistantEntry extends EditorEntry {
+  AssistantEntry(super.id, this.text);
+  String text;
+}
+
+class ToolEntry extends EditorEntry {
+  ToolEntry(super.id, this.label, {this.failed = false, this.done = false});
+  String label;
+  bool failed;
+  bool done;
+}
+
+class ProposalEntry extends EditorEntry {
+  ProposalEntry(super.id, this.proposal);
+  final EditProposal proposal;
+}
+
+/// The edits one turn applied, with a way to undo them.
+class TurnEditsEntry extends EditorEntry {
+  TurnEditsEntry(super.id, this.edits);
+  final List<TranslationEdit> edits;
+  bool undone = false;
+  String? undoError;
+}
+
+class ErrorEntry extends EditorEntry {
+  ErrorEntry(super.id, this.message);
+  final String message;
+}
+
+/// The editing assistant's conversation for one book: runs the tool loop,
+/// pauses on proposals for approval, and keeps per-turn undo.
+class EditorChat extends ChangeNotifier {
+  EditorChat({
+    required this.workspace,
+    required this.backend,
+    required this.model,
+    required this.database,
+  });
+
+  static const kind = 'editor';
+
+  final EditorWorkspace workspace;
+  final mpa.AiService backend;
+  final String model;
+  final AppDatabase database;
+
+  final List<EditorEntry> entries = [];
+  List<mpa.ChatMessage> _messages = [
+    mpa.ChatMessage(role: 'system', content: editorSystemPrompt),
+  ];
+  int? _sessionId;
+
+  EditorMode mode = EditorMode.edit;
+  bool autoApprove = false;
+  bool busy = false;
+  String? activity;
+
+  CancelToken? _cancel;
+  mpa.ToolRunOutcome? _paused;
+  mpa.ToolCoordinator? _coordinator;
+  final Map<String, EditProposal> _proposals = {};
+  final List<TranslationEdit> _turnEdits = [];
+  String? _turnId;
+  AssistantEntry? _streaming;
+  int _ids = 0;
+
+  bool get awaitingApproval => _paused != null;
+  List<EditProposal> get pendingProposals =>
+      _proposals.values.where((p) => p.approved == null).toList();
+
+  String _id(String prefix) => '$prefix-${_ids++}';
+
+  /// Loads the book's last conversation.
+  Future<void> load() async {
+    final row = await database.aiSessionsDao.activeSession(
+      workspace.bookId,
+      kind,
+    );
+    if (row == null) return;
+    _sessionId = row.id;
+    try {
+      final raw = jsonDecode(row.messages);
+      if (raw is List && raw.isNotEmpty) {
+        _messages = [
+          for (final m in raw)
+            mpa.ChatMessage.fromJson(Map<String, dynamic>.from(m as Map)),
+        ];
+      }
+    } catch (e) {
+      AppLogger().w('Could not read the editor chat: $e');
+    }
+    entries
+      ..clear()
+      ..addAll(_entriesFrom(_messages));
+    notifyListeners();
+  }
+
+  /// Starts over with an empty conversation.
+  Future<void> clear() async {
+    if (busy) return;
+    _messages = [mpa.ChatMessage(role: 'system', content: editorSystemPrompt)];
+    entries.clear();
+    _proposals.clear();
+    _paused = null;
+    await database.aiSessionsDao.closeSessions(workspace.bookId, kind);
+    _sessionId = null;
+    notifyListeners();
+  }
+
+  void setMode(EditorMode value) {
+    mode = value;
+    notifyListeners();
+  }
+
+  void setAutoApprove(bool value) {
+    autoApprove = value;
+    _coordinator?.setAutoApproveRequiredTools(value);
+    notifyListeners();
+  }
+
+  void cancel() => _cancel?.cancel();
+
+  Future<void> send(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || busy) return;
+    if (_paused != null) {
+      // A new message while proposals wait rejects them, with the message
+      // as the reason, so the model reads what the user wants instead.
+      await _decideAll(approve: false, reason: trimmed);
+    }
+    entries.add(UserEntry(_id('user'), trimmed, mode: mode));
+    final prefix = mode == EditorMode.discuss
+        ? '[Discuss mode: do not edit.]\n'
+        : '';
+    _messages.add(mpa.ChatMessage(role: 'user', content: '$prefix$trimmed'));
+    _turnId = _id('turn');
+    _turnEdits.clear();
+    await _drive(() => _coordinatorFor().run(
+      mpa.MessagesContext(_messages),
+      model: model,
+      cancelToken: _cancel,
+      onEvent: _onEvent,
+    ));
+  }
+
+  Future<void> approve(String callId) => _decide(callId, approve: true);
+
+  Future<void> reject(String callId, {String? reason}) =>
+      _decide(callId, approve: false, reason: reason);
+
+  Future<void> approveAll() => _decideAll(approve: true);
+
+  Future<void> _decide(String callId, {required bool approve, String? reason}) async {
+    final proposal = _proposals[callId];
+    if (proposal == null || proposal.approved != null) return;
+    proposal.approved = approve;
+    proposal.rejectReason = reason;
+    notifyListeners();
+    if (pendingProposals.isEmpty) await _resume();
+  }
+
+  Future<void> _decideAll({required bool approve, String? reason}) async {
+    for (final p in pendingProposals) {
+      p.approved = approve;
+      p.rejectReason = reason;
+    }
+    notifyListeners();
+    await _resume();
+  }
+
+  Future<void> _resume() async {
+    final paused = _paused;
+    if (paused == null) return;
+    _paused = null;
+    final approved = <String>{};
+    final rejected = <String, mpa.ToolResult>{};
+    for (final call in paused.pendingApprovals) {
+      final p = _proposals[call.id];
+      if (p?.approved == true) {
+        approved.add(call.id);
+      } else {
+        rejected[call.id] = mpa.ToolResult(
+          toolCallId: call.id,
+          isError: true,
+          content: p?.rejectReason == null
+              ? 'The user rejected this change. Do not repeat it; ask what '
+                    'they want or propose something different.'
+              : 'The user rejected this change and wrote: '
+                    '"${p!.rejectReason}"',
+        );
+      }
+    }
+    await _drive(() => _coordinatorFor().resume(
+      paused,
+      model: model,
+      approvedCallIds: approved,
+      rejectedCallResults: rejected,
+      cancelToken: _cancel,
+      onEvent: _onEvent,
+    ));
+  }
+
+  mpa.ToolCoordinator _coordinatorFor() {
+    return _coordinator = mpa.ToolCoordinator(
+      service: backend,
+      tools: buildEditorTools(_workspaceForTurn(), mode),
+      autoApproveRequiredTools: autoApprove,
+      options: const mpa.ToolRunOptions(
+        maxRounds: 24,
+        maxTokens: 8000,
+        temperature: 0.4,
+        maxInvalidArgumentRetries: 1,
+        maxEmptyTurnRetries: 1,
+      ),
+      historyType: 'editor',
+    );
+  }
+
+  EditorWorkspace _workspaceForTurn() {
+    final ws = workspace;
+    return EditorWorkspace(
+      bookId: ws.bookId,
+      repository: ws.repository,
+      loadGlossary: ws.loadGlossary,
+      saveGlossary: ws.saveGlossary,
+      retranslate: ws.retranslate,
+      onEdit: (edit) {
+        _turnEdits.add(edit);
+        ws.onEdit(edit);
+      },
+    )..turnId = _turnId;
+  }
+
+  Future<void> _drive(Future<mpa.ToolRunOutcome> Function() run) async {
+    busy = true;
+    _cancel ??= CancelToken();
+    if (_cancel!.isCancelled) _cancel = CancelToken();
+    activity = 'Thinking…';
+    notifyListeners();
+    try {
+      final outcome = await run();
+      _messages = List.of(outcome.messages);
+      if (outcome.isPaused) {
+        _paused = outcome;
+        for (final call in outcome.pendingApprovals) {
+          if (_proposals.containsKey(call.id)) continue;
+          final proposal = EditProposal(
+            call: call,
+            preview: await previewCall(workspace, call),
+          );
+          _proposals[call.id] = proposal;
+          entries.add(ProposalEntry(_id('proposal'), proposal));
+        }
+      } else {
+        _endTurn();
+        if (outcome.cancelled) {
+          entries.add(ErrorEntry(_id('error'), 'Stopped.'));
+        } else if (outcome.failure != null) {
+          entries.add(ErrorEntry(_id('error'), outcome.failure!.message));
+        }
+      }
+      await _persist();
+    } on DioException catch (e) {
+      _endTurn();
+      entries.add(
+        ErrorEntry(
+          _id('error'),
+          e.type == DioExceptionType.cancel ? 'Stopped.' : (e.message ?? '$e'),
+        ),
+      );
+    } catch (e) {
+      _endTurn();
+      entries.add(ErrorEntry(_id('error'), '$e'));
+    } finally {
+      busy = false;
+      activity = null;
+      _streaming = null;
+      notifyListeners();
+    }
+  }
+
+  void _endTurn() {
+    if (_turnEdits.isNotEmpty) {
+      entries.add(TurnEditsEntry(_id('edits'), List.of(_turnEdits)));
+      _turnEdits.clear();
+    }
+  }
+
+  /// Undoes a turn's edits, newest first.
+  Future<void> undoTurn(TurnEditsEntry entry) async {
+    if (entry.undone) return;
+    final glossary = await workspace.loadGlossary();
+    try {
+      for (final edit in entry.edits.reversed) {
+        await workspace.repository.undo(workspace.bookId, edit, glossary);
+      }
+      entry.undone = true;
+      entry.undoError = null;
+      _messages.add(
+        mpa.ChatMessage(
+          role: 'user',
+          content:
+              '[The user undid your edits from that turn: '
+              '${entry.edits.map((e) => e.description).join('; ')}.]',
+        ),
+      );
+      _messages.add(
+        mpa.ChatMessage(role: 'assistant', content: 'Understood.'),
+      );
+      await _persist();
+    } on StaleEditException catch (e) {
+      entry.undoError = e.message;
+    }
+    notifyListeners();
+  }
+
+  Future<void> _onEvent(mpa.ToolRunEvent event) async {
+    switch (event.type) {
+      case mpa.ToolRunEventType.assistantThinking:
+        activity = 'Thinking…';
+      case mpa.ToolRunEventType.assistantText:
+        if (event.turn == null) {
+          final s = _streaming ??= AssistantEntry(_id('assistant'), '');
+          if (!entries.contains(s)) entries.add(s);
+          s.text += event.text ?? '';
+        } else {
+          final s = _streaming;
+          if (s == null) {
+            entries.add(AssistantEntry(_id('assistant'), event.text ?? ''));
+          } else {
+            s.text = event.text ?? s.text;
+          }
+        }
+      case mpa.ToolRunEventType.modelTurn:
+        _streaming = null;
+      case mpa.ToolRunEventType.executing:
+        final call = event.call!;
+        activity = toolLabel(call);
+        if (!editorMutatingTools.contains(call.name)) {
+          entries.add(ToolEntry('tool-${call.id}', toolLabel(call)));
+        }
+      case mpa.ToolRunEventType.result:
+        final call = event.call;
+        final entry = entries
+            .whereType<ToolEntry>()
+            .where((e) => e.id == 'tool-${call?.id ?? event.result?.toolCallId}')
+            .firstOrNull;
+        if (entry != null) {
+          entry
+            ..done = true
+            ..failed = event.result?.isError ?? false;
+        }
+        final proposal = _proposals[event.result?.toolCallId];
+        if (proposal != null && (event.result?.isError ?? false)) {
+          entries.add(
+            ErrorEntry(_id('error'), event.result!.content),
+          );
+        }
+      case mpa.ToolRunEventType.awaitingApproval:
+        activity = 'Waiting for your approval';
+      default:
+        break;
+    }
+    notifyListeners();
+  }
+
+  Future<void> _persist() async {
+    final encoded = jsonEncode([for (final m in _messages) m.toJson()]);
+    if (_sessionId == null) {
+      _sessionId = await database.aiSessionsDao.startSession(
+        workspace.bookId,
+        kind,
+        messages: encoded,
+        state: '{}',
+      );
+    } else {
+      await database.aiSessionsDao.saveSession(
+        _sessionId!,
+        messages: encoded,
+        state: '{}',
+      );
+    }
+  }
+
+  /// Rebuilds the visible chat from stored messages.
+  List<EditorEntry> _entriesFrom(List<mpa.ChatMessage> messages) {
+    final out = <EditorEntry>[];
+    for (final m in messages) {
+      switch (m.role) {
+        case 'user':
+          if (m.content.startsWith('[The user undid')) continue;
+          final discuss = m.content.startsWith('[Discuss mode: do not edit.]\n');
+          out.add(
+            UserEntry(
+              _id('user'),
+              discuss
+                  ? m.content.substring('[Discuss mode: do not edit.]\n'.length)
+                  : m.content,
+              mode: discuss ? EditorMode.discuss : EditorMode.edit,
+            ),
+          );
+        case 'assistant':
+          if (m.content.trim().isNotEmpty && m.content != 'Understood.') {
+            out.add(AssistantEntry(_id('assistant'), m.content));
+          }
+          for (final call in m.toolCalls) {
+            out.add(ToolEntry(_id('tool'), toolLabel(call), done: true));
+          }
+      }
+    }
+    return out;
+  }
+}
+
+/// A short description of a tool call for the activity rows.
+String toolLabel(mpa.ToolCall call) {
+  final a = call.arguments;
+  return switch (call.name) {
+    'list_batches' => 'Listed the batches',
+    'read_batch' =>
+      'Read batch ${a['batch']}${a['from'] != null ? ' from ${a['from']}' : ''}',
+    'search' => 'Searched for “${a['query']}”',
+    'list_issues' =>
+      a['batch'] == null ? 'Listed issues' : 'Listed issues in batch ${a['batch']}',
+    'run_checks' =>
+      a['batch'] == null ? 'Ran the checks' : 'Ran the checks on batch ${a['batch']}',
+    'find_leftover_japanese' => 'Looked for leftover Japanese',
+    'flag_issue' => 'Flagged ${a['paragraph']}: ${a['message']}',
+    'edit_translation' => 'Edit ${a['from']}${a['to'] != null ? '–${a['to']}' : ''}',
+    'update_glossary' => 'Glossary ${a['term']} → ${a['preferred_en']}',
+    'retranslate_batches' => 'Translate batch ${(a['batches'] as List?)?.join(', ')} again',
+    _ => call.name,
+  };
+}

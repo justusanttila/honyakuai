@@ -3,7 +3,7 @@ import 'package:honyakuai/features/translation/domain/services/translation_engin
 
 void main() {
   group('TranslationEngine.parseMarkdownResponse', () {
-    test('parseMarkdownResponse falls back to original page when pN missing', () {
+    test('parseMarkdownResponse flags a missing page instead of keeping the Japanese', () {
       const response = '{"pages":{"p1":"translated second"},"batch_summary":"ok","glossary_entries":[]}';
 
       final parsed = TranslationEngine.parseMarkdownResponse(
@@ -15,11 +15,13 @@ void main() {
 
       final parts = parsed.translatedHtml.split(RegExp(r'\n*<!--\s*PAGE_SEPARATOR\s*-->\n*'));
       expect(parts.length, 2);
-      expect(parts[0], contains('original first'));
+      expect(parts[0], isNot(contains('original first')));
       expect(parts[1], contains('translated second'));
+      expect(parsed.output!.hasErrors, isTrue);
+      expect(parsed.output!.issues.map((i) => i.code), contains('missing_page'));
     });
 
-    test('parseMarkdownResponse falls back when single-page content is empty', () {
+    test('parseMarkdownResponse flags empty single-page content', () {
       const response = '{"content":"","batch_summary":"ok","glossary_entries":[]}';
 
       final parsed = TranslationEngine.parseMarkdownResponse(
@@ -29,7 +31,8 @@ void main() {
         originalMarkdownPages: const ['fallback body'],
       );
 
-      expect(parsed.translatedHtml, contains('fallback body'));
+      expect(parsed.translatedHtml, isNot(contains('fallback body')));
+      expect(parsed.output!.issues.map((i) => i.code), contains('missing_page'));
     });
 
     test('parseMarkdownResponse accepts missing glossary_entries', () {

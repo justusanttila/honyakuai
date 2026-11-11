@@ -38,6 +38,27 @@ class Batches extends Table {
   /// Chapter titles included in this batch (JSON array)
   TextColumn get chapterTitles => text().withDefault(const Constant('[]'))();
 
+  /// Source Markdown sent to the model, one entry per page (JSON array).
+  /// Empty until the batch is translated.
+  TextColumn get sourceMarkdown => text().withDefault(const Constant('[]'))();
+
+  /// Translated Markdown, one entry per page (JSON array). A null entry is a
+  /// page kept as the original (image-only or empty). [translatedText] is
+  /// rendered from this, so edits change this and re-render.
+  TextColumn get translatedMarkdown =>
+      text().withDefault(const Constant('[]'))();
+
+  /// Review status: pending, clean, needs_review or failed.
+  TextColumn get reviewStatus =>
+      text().withDefault(const Constant('pending'))();
+
+  /// Problems found by the checks, the AI review and notes (JSON array).
+  TextColumn get issues => text().withDefault(const Constant('[]'))();
+
+  /// Bumped on every change to the translation, so a stale edit can be
+  /// detected.
+  IntColumn get revision => integer().withDefault(const Constant(0))();
+
   @override
   List<Set<Column>> get uniqueKeys => [
         {bookId, batchIndex},

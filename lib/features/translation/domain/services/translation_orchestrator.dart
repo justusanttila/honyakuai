@@ -17,6 +17,10 @@ import '../../data/models/translation_batch.dart';
 import '../../data/repositories/translation_repository.dart';
 import 'constants.dart';
 import 'translation_engine.dart';
+import '../../../review/domain/batch_document.dart';
+import '../../../review/domain/translation_issue.dart';
+import '../session/translation_context_settings.dart';
+import '../session/translation_session.dart';
 
 part 'translation_orchestrator_batch_setup_part.dart';
 part 'translation_orchestrator_batch_execution_part.dart';
@@ -46,6 +50,28 @@ class BatchTranslationResult {
     required this.sentTokens,
     required this.receivedTokens,
   });
+}
+
+/// Thrown when a batch was translated and saved, but the checks found
+/// errors (a lost page, a cut-off answer, ...). The batch stays untranslated
+/// with its issues, so the review screen can show it. Retrying the whole run
+/// will not help: the engine already retried.
+class BatchChecksFailedException implements Exception {
+  BatchChecksFailedException({
+    required this.batchLabel,
+    required this.issues,
+    this.sentTokens = 0,
+    this.receivedTokens = 0,
+  });
+
+  final String batchLabel;
+  final List<TranslationIssue> issues;
+  final int sentTokens;
+  final int receivedTokens;
+
+  @override
+  String toString() =>
+      'Batch $batchLabel failed checks: ${issues.map((i) => i.describe()).join('; ')}';
 }
 
 /// Service responsible for coordinating the translation workflow.

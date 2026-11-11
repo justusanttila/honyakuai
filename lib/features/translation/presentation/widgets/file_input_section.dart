@@ -10,17 +10,8 @@ import '../../../../services/app_logger.dart';
 import '../providers/chapter_status_provider.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
+import '../../../../core/utils/book_id.dart';
 
-/// Generates a deterministic hash from a string path
-String _generateBookId(String path) {
-  // Normalize path to lowercase for case-insensitive file systems (Windows)
-  final normalizedPath = path.toLowerCase();
-  var hash = 5381;
-  for (var i = 0; i < normalizedPath.length; i++) {
-    hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i); // hash * 33 + c
-  }
-  return hash.abs().toString();
-}
 
 class FileInputSection extends HookConsumerWidget {
   const FileInputSection({super.key});
@@ -222,7 +213,7 @@ class FileInputSection extends HookConsumerWidget {
       // Keep database alive during the operation to prevent isolate issues
       ref.read(databaseProvider);
       try {
-        final bookId = _generateBookId(epubPath);
+        final bookId = bookIdForPath(epubPath);
         try {
           await ref.read(translationRepositoryProvider).deleteBook(bookId);
         } catch (e) {

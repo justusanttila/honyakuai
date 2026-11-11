@@ -1,0 +1,545 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
+import '../../../../core/database/app_database.dart';
+import '../../../../services/app_logger.dart';
+import '../../../ai/domain/services/ai_service.dart';
+import '../../../glossary/data/models/glossary.dart';
+import '../../../review/domain/batch_document.dart';
+import '../../../review/domain/translation_issue.dart';
+import '../services/constants.dart';
+import '../services/translation_engine.dart';
+import 'translation_context_settings.dart';
+
+/// The `submit_translation` tool as the session uses it. Its schema never
+/// changes between batches: tools sit at the start of the prompt, so a
+/// schema that named each batch's pages would throw the whole cache away
+/// on every request.
+final mpa.ToolDefinition sessionSubmitTool = mpa.ToolDefinition(
+  name: 'submit_translation',
+  description:
+      'Submit the English translation of the current batch: every page you '
+      'were given, keyed exactly as in the input (p0, p1, ...), together '
+      'with glossary entries that are new or changed.',
+  inputSchema: {
+    'type': 'object',
+    'properties': {
+      'pages': {
+        'type': 'object',
+        'description': 'Translated Markdown for each input page.',
+        'additionalProperties': {'type': 'string'},
+      },
+      'glossary_entries': {
+        'type': 'array',
+        'description':
+            'Glossary terms that are NEW or CHANGED in this batch. Empty '
+            'array when there are none.',
+        'items': {
+          'type': 'object',
+          'properties': {
+            'term': {'type': 'string'},
+            'preferred_en': {'type': 'string'},
+            'notes': {
+              'type': ['string', 'null'],
+            },
+          },
+          'required': ['term', 'preferred_en', 'notes'],
+          'additionalProperties': false,
+        },
+      },
+    },
+    'required': ['pages', 'glossary_entries'],
+    'additionalProperties': false,
+  },
+);
+
+/// The session's fixed system prompt: the translation rules without the
+/// per-batch parts, which arrive in each batch's message instead.
+final String sessionSystemPrompt = markdownTranslationSystemPromptTemplate
+    .replaceFirst(r'$glossaryLines', '')
+    .replaceFirst(r'$englishSuggestions', '')
+    .replaceFirst(r'$chapterTitlesSection', '')
+    .replaceFirst(r'$overallSummary', '')
+    .replaceFirst(r'$priorSummariesText', '')
+    .replaceFirst(r'$pageModeInstructions', _sessionInstructions)
+    .replaceFirst('Respond ONLY with valid JSON.', '')
+    .replaceAll(RegExp(r'\n{3,}'), '\n\n');
+
+const String _sessionInstructions = '''
+HOW THIS SESSION WORKS:
+- You translate one book batch by batch in this conversation. Earlier batches and your translations of them stay above as context: keep names, terms, voice and tone consistent with them. Never translate an earlier batch again unless asked.
+- Each batch arrives as {"pages": {"p0": "...", ...}} with any glossary entries it needs. Glossary entries given earlier in the conversation still apply.
+- Answer every batch by calling submit_translation with every page you were given, keyed exactly as in the input.
+- The app checks each submission. If it reports a problem, call submit_translation again with the whole corrected batch.''';
+
+/// Translates batches inside one long conversation per book.
+///
+/// Every batch is appended: the user turn carries the source pages and any
+/// glossary entries not given yet, the model answers with a
+/// `submit_translation` call, and the tool result says whether the app
+/// accepted it. Earlier turns are never edited, so each request repeats the
+/// previous one byte for byte plus the new batch, and the provider serves
+/// that prefix from its prompt cache. When the conversation would pass the
+/// token budget, a new session starts, seeded per [TranslationContextSettings].
+class TranslationSessionService {
+  TranslationSessionService({required this.aiService, required this.db});
+
+  final AIService aiService;
+  final AppDatabase db;
+
+  static const kind = 'translator';
+
+  /// Rough characters per token for estimates when the provider does not
+  /// report usage. Japanese runs nearer one, English nearer four.
+  static const _charsPerToken = 2.5;
+
+  Future<TranslationResult> translateBatch({
+    required String bookId,
+    required int batchIndex,
+    required String batchText,
+    required List<GlossaryEntry> glossary,
+    required TranslationContextSettings settings,
+    List<String> chapterTitles = const [],
+    CancelToken? cancelToken,
+    double temperature = translationTemperature,
+    int maxRetries = translationMaxRetries,
+  }) async {
+    final prepared = PreparedBatch.fromBatchText(batchText);
+    if (prepared.nothingToTranslate) {
+      return TranslationResult.fromOutput(
+        TranslationEngine.untranslatedBatch(prepared, batchIndex),
+      );
+    }
+
+    final relevant = TranslationEngine.filterRelevantGlossary(
+      japaneseText: prepared.sourceText,
+      fullGlossary: glossary,
+    );
+
+    var session = await _openSession(bookId);
+    final batchTokens =
+        (prepared.modelInput.length / _charsPerToken).ceil() +
+        translationMaxTokens;
+    if (session.isNew ||
+        session.contextTokens + batchTokens > settings.tokenBudget) {
+      if (!session.isNew) {
+        AppLogger().i(
+          'Translation session for $bookId is at ~${session.contextTokens} '
+          'tokens; starting a new one.',
+        );
+      }
+      session = await _startSession(bookId, batchIndex, settings);
+    }
+
+    final newGlossary = session.unsentGlossary(relevant);
+    final userMessage = mpa.ChatMessage(
+      role: 'user',
+      content: _batchMessage(
+        batchIndex: batchIndex,
+        prepared: prepared,
+        chapterTitles: chapterTitles,
+        glossary: newGlossary,
+        seed: session.pendingSeed,
+      ),
+    );
+
+    // Turns of this batch; added to the session only once the batch ends,
+    // so a cancelled request leaves the stored conversation untouched.
+    final turns = <mpa.ChatMessage>[userMessage];
+    BatchOutput? best;
+    var inputTokens = 0;
+    var outputTokens = 0;
+    var cacheReadTokens = 0;
+    int? lastPromptTokens;
+
+    for (var attempt = 0; attempt <= maxRetries; attempt++) {
+      if (cancelToken?.isCancelled ?? false) {
+        throw DioException(
+          requestOptions: RequestOptions(path: ''),
+          type: DioExceptionType.cancel,
+        );
+      }
+      final messages = [...session.messages, ...turns];
+      mpa.ToolTurn turn;
+      try {
+        turn = await aiService.runToolTurn(
+          messages: messages,
+          tools: [sessionSubmitTool],
+          requiredTool: sessionSubmitTool.name,
+          maxTokens: translationMaxTokens,
+          temperature: temperature,
+          cancelToken: cancelToken,
+        );
+      } on mpa.ToolFailure catch (e) {
+        // Nothing usable came back (usually a reply cut off mid-call), so
+        // nothing is added to the conversation; the next attempt says why.
+        AppLogger().w('Batch $batchIndex session attempt failed: $e');
+        final failed = TranslationEngine.failedBatch(
+          prepared,
+          batchIndex,
+          e.message,
+        );
+        if (best == null || failed.errorCount < best.errorCount) best = failed;
+        turns[0] = mpa.ChatMessage(
+          role: 'user',
+          content:
+              '${userMessage.content}\n\nYour previous answer to this batch failed: '
+              '${e.message} Keep the answer complete but compact.',
+        );
+        continue;
+      }
+
+      final reported = turn.inputTokens;
+      inputTokens += reported ?? _estimate(messages);
+      outputTokens += turn.outputTokens ?? 0;
+      cacheReadTokens += turn.cacheReadInputTokens ?? 0;
+      if (reported != null) {
+        lastPromptTokens =
+            reported +
+            (turn.cacheReadInputTokens ?? 0) +
+            (turn.cacheCreationInputTokens ?? 0) +
+            (turn.outputTokens ?? 0);
+      }
+
+      turns.add(
+        mpa.ChatMessage(
+          role: 'assistant',
+          content: turn.text,
+          toolCalls: turn.toolCalls,
+        ),
+      );
+      final call = turn.toolCalls
+          .where((c) => c.name == sessionSubmitTool.name)
+          .firstOrNull;
+
+      // Every call needs a result before the conversation can go on.
+      for (final other in turn.toolCalls.where((c) => c != call)) {
+        turns.add(
+          mpa.ChatMessage.toolResult(
+            toolCallId: other.id,
+            content: 'Unknown tool. Use submit_translation.',
+            isError: true,
+          ),
+        );
+      }
+
+      if (call == null) {
+        final failed = TranslationEngine.failedBatch(
+          prepared,
+          batchIndex,
+          'The model answered without calling submit_translation.',
+        );
+        if (best == null || failed.errorCount < best.errorCount) best = failed;
+        turns.add(
+          mpa.ChatMessage(
+            role: 'user',
+            content: 'Submit this batch by calling submit_translation.',
+          ),
+        );
+        continue;
+      }
+
+      final output = TranslationEngine.finishBatch(
+        prepared,
+        batchIndex: batchIndex,
+        answer: call.arguments,
+        relevantGlossary: relevant,
+        stopReason: turn.stopReason,
+      );
+      if (best == null || output.errorCount <= best.errorCount) best = output;
+      final retry = output.hasErrors && attempt < maxRetries;
+      turns.add(
+        mpa.ChatMessage.toolResult(
+          toolCallId: call.id,
+          content: _toolResultText(batchIndex, output, retry: retry),
+          isError: output.hasErrors,
+        ),
+      );
+      if (!output.hasErrors) break;
+    }
+
+    session.messages.addAll(turns);
+    session.markSent(newGlossary);
+    session.pendingSeed = null;
+    session.contextTokens =
+        lastPromptTokens ??
+        session.contextTokens + _estimate(turns);
+    session.batches.add(batchIndex);
+    await _save(session);
+
+    return TranslationResult.fromOutput(
+      best!,
+      inputTokens: inputTokens,
+      outputTokens: outputTokens,
+      cacheReadTokens: cacheReadTokens,
+    );
+  }
+
+  /// Ends the book's session; the next batch starts a fresh one.
+  Future<void> reset(String bookId) =>
+      db.aiSessionsDao.closeSessions(bookId, kind);
+
+  int _estimate(List<mpa.ChatMessage> messages) {
+    var chars = 0;
+    for (final m in messages) {
+      chars += m.content.length;
+      for (final call in m.toolCalls) {
+        chars += jsonEncode(call.arguments).length;
+      }
+    }
+    return (chars / _charsPerToken).ceil();
+  }
+
+  String _batchMessage({
+    required int batchIndex,
+    required PreparedBatch prepared,
+    required List<String> chapterTitles,
+    required List<GlossaryEntry> glossary,
+    String? seed,
+  }) {
+    final buffer = StringBuffer();
+    if (seed != null && seed.isNotEmpty) {
+      buffer
+        ..writeln(seed)
+        ..writeln();
+    }
+    buffer.writeln('Batch $batchIndex.');
+    if (chapterTitles.isNotEmpty) {
+      buffer.writeln(
+        'Chapter titles in this batch (use these English titles): '
+        '${chapterTitles.join(' | ')}',
+      );
+    }
+    if (glossary.isNotEmpty) {
+      buffer.writeln('Glossary (use exactly):');
+      for (final g in glossary) {
+        buffer.writeln(
+          g.term.isEmpty
+              ? '- ${g.preferredEnglish} (keep this English name exactly)'
+              : '- ${g.term} → ${g.preferredEnglish}'
+                    '${g.notes != null && g.notes!.isNotEmpty ? ' (${g.notes})' : ''}',
+        );
+      }
+    }
+    buffer
+      ..writeln()
+      ..write(jsonEncode({'pages': prepared.pagesToSend}));
+    return buffer.toString();
+  }
+
+  String _toolResultText(int batchIndex, BatchOutput output, {required bool retry}) {
+    if (!output.hasErrors) {
+      final warnings = output.issues
+          .where((i) => i.severity == IssueSeverity.warning)
+          .toList();
+      if (warnings.isEmpty) return 'Saved batch $batchIndex.';
+      final listed = warnings.take(8).map((i) => '- ${i.describe()}').join('\n');
+      return 'Saved batch $batchIndex. A person will review these:\n$listed';
+    }
+    final errors = output.issues
+        .where((i) => i.severity == IssueSeverity.error)
+        .map((i) => '- ${i.describe()}')
+        .join('\n');
+    return retry
+        ? 'Rejected batch $batchIndex:\n$errors\n'
+              'Call submit_translation again with the whole corrected batch.'
+        : 'Rejected batch $batchIndex:\n$errors\nIt will be retried later.';
+  }
+
+  Future<_Session> _openSession(String bookId) async {
+    final row = await db.aiSessionsDao.activeSession(bookId, kind);
+    if (row == null) return _Session.empty(bookId);
+    final session = _Session.fromRow(row);
+    // Caches and tool-call formats belong to one model.
+    if (session.model != aiService.model ||
+        session.provider != aiService.provider.name) {
+      return _Session.empty(bookId);
+    }
+    return session;
+  }
+
+  Future<_Session> _startSession(
+    String bookId,
+    int batchIndex,
+    TranslationContextSettings settings,
+  ) async {
+    final seed = await _seedText(bookId, batchIndex, settings);
+    final session = _Session(
+      id: 0,
+      bookId: bookId,
+      model: aiService.model,
+      provider: aiService.provider.name,
+      messages: [mpa.ChatMessage(role: 'system', content: sessionSystemPrompt)],
+      pendingSeed: seed,
+    );
+    session.id = await db.aiSessionsDao.startSession(
+      bookId,
+      kind,
+      messages: session.encodeMessages(),
+      state: session.encodeState(),
+    );
+    return session;
+  }
+
+  /// Context for a new session from the batches just before [batchIndex].
+  Future<String?> _seedText(
+    String bookId,
+    int batchIndex,
+    TranslationContextSettings settings,
+  ) async {
+    if (settings.seed == SessionSeed.none || settings.seedBatches <= 0) {
+      return null;
+    }
+    final batches = await db.batchesDao.getBatchesByBook(bookId);
+    final earlier = batches
+        .where(
+          (b) =>
+              b.batchType == 'content' &&
+              b.batchIndex < batchIndex &&
+              b.isTranslated &&
+              b.translatedMarkdown != '[]',
+        )
+        .toList();
+    if (earlier.isEmpty) return null;
+    final recent = earlier.sublist(
+      earlier.length > settings.seedBatches
+          ? earlier.length - settings.seedBatches
+          : 0,
+    );
+    final buffer = StringBuffer(
+      'Earlier in this book (context only; do not translate it again):\n',
+    );
+    for (final b in recent) {
+      final doc = BatchDocument.decode(
+        batchIndex: b.batchIndex,
+        sourceJson: b.sourceMarkdown,
+        translatedJson: b.translatedMarkdown,
+      );
+      buffer.writeln('--- Batch ${b.batchIndex} ---');
+      for (final p in doc.paragraphs) {
+        if (settings.seed == SessionSeed.pairs && p.source.isNotEmpty) {
+          buffer.writeln('JA: ${p.source}');
+          buffer.writeln('EN: ${p.translation ?? ''}');
+        } else if (p.translation != null) {
+          buffer.writeln(p.translation);
+        }
+      }
+    }
+    return buffer.toString().trimRight();
+  }
+
+  Future<void> _save(_Session session) => db.aiSessionsDao.saveSession(
+    session.id,
+    messages: session.encodeMessages(),
+    state: session.encodeState(),
+  );
+}
+
+class _Session {
+  _Session({
+    required this.id,
+    required this.bookId,
+    required this.model,
+    required this.provider,
+    required this.messages,
+    Map<String, String>? sentGlossary,
+    List<int>? batches,
+    this.contextTokens = 0,
+    this.pendingSeed,
+  }) : sentGlossary = sentGlossary ?? {},
+       batches = batches ?? [];
+
+  factory _Session.empty(String bookId) => _Session(
+    id: 0,
+    bookId: bookId,
+    model: '',
+    provider: '',
+    messages: [],
+  );
+
+  factory _Session.fromRow(AiSessionRow row) {
+    final state = _decodeObject(row.state);
+    final rawMessages = jsonDecode(row.messages);
+    return _Session(
+      id: row.id,
+      bookId: row.bookId,
+      model: state['model'] as String? ?? '',
+      provider: state['provider'] as String? ?? '',
+      messages: [
+        if (rawMessages is List)
+          for (final m in rawMessages)
+            if (m is Map) mpa.ChatMessage.fromJson(Map<String, dynamic>.from(m)),
+      ],
+      sentGlossary: {
+        for (final e in (_decodeMap(state['glossary'])).entries)
+          e.key: '${e.value}',
+      },
+      batches: [
+        for (final b in (state['batches'] as List? ?? const []))
+          if (b is num) b.toInt(),
+      ],
+      contextTokens: (state['contextTokens'] as num?)?.toInt() ?? 0,
+      pendingSeed: state['pendingSeed'] as String?,
+    );
+  }
+
+  int id;
+  final String bookId;
+  final String model;
+  final String provider;
+  final List<mpa.ChatMessage> messages;
+
+  /// Glossary entries already given in this conversation, by term, with a
+  /// fingerprint of what was said so a changed entry is given again.
+  final Map<String, String> sentGlossary;
+  final List<int> batches;
+  int contextTokens;
+
+  /// Earlier-book context to put before the first batch.
+  String? pendingSeed;
+
+  bool get isNew => messages.isEmpty;
+
+  static String _fingerprint(GlossaryEntry e) =>
+      '${e.preferredEnglish}|${e.notes ?? ''}';
+
+  static String _key(GlossaryEntry e) =>
+      e.term.isEmpty ? 'en:${e.preferredEnglish}' : e.term;
+
+  List<GlossaryEntry> unsentGlossary(List<GlossaryEntry> relevant) => [
+    for (final e in relevant)
+      if (sentGlossary[_key(e)] != _fingerprint(e)) e,
+  ];
+
+  void markSent(List<GlossaryEntry> entries) {
+    for (final e in entries) {
+      sentGlossary[_key(e)] = _fingerprint(e);
+    }
+  }
+
+  String encodeMessages() =>
+      jsonEncode([for (final m in messages) m.toJson()]);
+
+  String encodeState() => jsonEncode({
+    'model': model,
+    'provider': provider,
+    'glossary': sentGlossary,
+    'batches': batches,
+    'contextTokens': contextTokens,
+    if (pendingSeed != null) 'pendingSeed': pendingSeed,
+  });
+
+  static Map<String, dynamic> _decodeObject(String json) {
+    try {
+      final decoded = jsonDecode(json);
+      return decoded is Map ? Map<String, dynamic>.from(decoded) : {};
+    } on FormatException {
+      return {};
+    }
+  }
+
+  static Map<String, dynamic> _decodeMap(Object? value) =>
+      value is Map ? Map<String, dynamic>.from(value) : {};
+}

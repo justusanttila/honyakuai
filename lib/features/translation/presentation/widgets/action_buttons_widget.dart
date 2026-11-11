@@ -58,12 +58,12 @@ class ActionButtonsWidget extends HookConsumerWidget {
         (!requiresApiKey || (apiKey != null && apiKey.isNotEmpty)) &&
         hasModels;
     final isTranslatingNow = translationState.maybeWhen(
-      translating: (_, __, ___, ____, _____) => true,
+      translating: (_, _, _, _, _) => true,
       orElse: () => false,
     );
     final isBusy = translationState.maybeWhen(
       loading: (_) => true,
-      translating: (_, __, ___, ____, _____) => true,
+      translating: (_, _, _, _, _) => true,
       orElse: () => false,
     );
     final canExportEpub = epubPath != null && epubPathValid && hasTranslatedChapters;
@@ -76,15 +76,16 @@ class ActionButtonsWidget extends HookConsumerWidget {
           children: [
             LayoutBuilder(
               builder: (context, constraints) {
-                final startButton = ElevatedButton.icon(
+                final startButton = FilledButton.icon(
                   icon: Icon(isTranslatingNow ? Icons.stop : Icons.play_arrow),
                   label: Text(isTranslatingNow
-                      ? 'Stop Translation'
-                      : 'Start Translation'),
-                  style: ElevatedButton.styleFrom(
+                      ? 'Stop translation'
+                      : 'Start translation'),
+                  style: FilledButton.styleFrom(
                     padding: const EdgeInsets.all(16),
-                    backgroundColor: isTranslatingNow ? Colors.red : Colors.green,
-                    foregroundColor: Colors.white,
+                    backgroundColor: isTranslatingNow
+                        ? Theme.of(context).colorScheme.error
+                        : null,
                   ),
                   onPressed: isTranslatingNow
                       ? () => ref
@@ -93,20 +94,18 @@ class ActionButtonsWidget extends HookConsumerWidget {
                       : ((!isBusy && canStart) ? () => _startTranslation(ref) : null),
                 );
 
-                final exportEpubButton = ElevatedButton.icon(
+                final exportEpubButton = FilledButton.tonalIcon(
                   icon: const Icon(Icons.file_download),
                   label: const Text('Export EPUB'),
-                  style: ElevatedButton.styleFrom(
+                  style: FilledButton.styleFrom(
                     padding: const EdgeInsets.all(16),
-                    backgroundColor: Colors.blue,
-                    foregroundColor: Colors.white,
                   ),
                   onPressed: canExportEpub ? () => _exportEpub(context, ref) : null,
                 );
 
                 final exportGlossaryButton = OutlinedButton.icon(
                   icon: const Icon(Icons.book_outlined),
-                  label: const Text('Export Glossary'),
+                  label: const Text('Export glossary'),
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.all(16),
                   ),
@@ -114,7 +113,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
                 );
 
                 // Wide: all in one row, with Start emphasized.
-                if (constraints.maxWidth >= 760) {
+                if (constraints.maxWidth >= 640) {
                   return Row(
                     children: [
                       Expanded(flex: 2, child: startButton),
@@ -127,7 +126,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
                 }
 
                 // Medium: keep Start large, move exports to second row.
-                if (constraints.maxWidth >= 460) {
+                if (constraints.maxWidth >= 300) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -166,7 +165,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
               Text(
                 _getValidationMessage(ref),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Colors.red,
+                      color: Theme.of(context).colorScheme.error,
                     ),
                 textAlign: TextAlign.center,
               ),

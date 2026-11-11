@@ -95,69 +95,72 @@ Future<BatchTranslationResult> translateBatchImpl(
     }
   }
 
-  final chapterHtmlList = batchPageSeparatorRegex.hasMatch(dbBatch.originalText)
-      ? dbBatch.originalText.split(batchPageSeparatorRegex)
-      : [dbBatch.originalText];
+  final settings = ref.read(translationContextSettingsProvider);
+  final useSession = settings.longContext && orchestrator.aiService.supportsToolCalls;
 
-  final batchTranslationResult = await TranslationEngine.translateChaptersMarkdown(
-    aiService: orchestrator.aiService,
-    chapterHtmlList: chapterHtmlList,
-    glossary: glossary,
-    overallSummary: overallSummary,
-    priorChapterSummaries: priorChapterSummaries,
-    chapterTitles: translatedChapterTitles,
-    cancelToken: cancelToken,
-    temperature: temperature,
-  );
+  final TranslationResult batchTranslationResult;
+  if (useSession) {
+    batchTranslationResult = await TranslationSessionService(
+      aiService: orchestrator.aiService,
+      db: orchestrator.translationRepository.db,
+    ).translateBatch(
+      bookId: bookId,
+      batchIndex: batch.batchIndex!,
+      batchText: dbBatch.originalText,
+      glossary: glossary,
+      settings: settings,
+      chapterTitles: translatedChapterTitles,
+      cancelToken: cancelToken,
+      temperature: temperature,
+    );
+  } else {
+    final chapterHtmlList = batchPageSeparatorRegex.hasMatch(dbBatch.originalText)
+        ? dbBatch.originalText.split(batchPageSeparatorRegex)
+        : [dbBatch.originalText];
+    batchTranslationResult = await TranslationEngine.translateChaptersMarkdown(
+      aiService: orchestrator.aiService,
+      chapterHtmlList: chapterHtmlList,
+      glossary: glossary,
+      overallSummary: overallSummary,
+      priorChapterSummaries: priorChapterSummaries,
+      chapterTitles: translatedChapterTitles,
+      cancelToken: cancelToken,
+      temperature: temperature,
+      batchIndex: batch.batchIndex!,
+    );
+  }
 
-  if (batchTranslationResult.translatedHtml.isEmpty) {
+  final output = batchTranslationResult.output;
+  if (output == null && batchTranslationResult.translatedHtml.isEmpty) {
     throw Exception('No translation result received');
   }
 
-  final rawTranslated = batchTranslationResult.translatedHtml;
-  final translatedParts = batchPageSeparatorRegex.hasMatch(rawTranslated)
-      ? rawTranslated.split(batchPageSeparatorRegex)
-      : rawTranslated.split('\n\n\n');
-
-  final translatedTextParts = <String>[];
-  final chapterResults = <ChapterTranslationResult>[];
-
-  for (int i = 0; i < batchChapters.length; i++) {
-    final originalChapter = batchChapters[i];
-    final translatedHtml =
-        batchChapters.length == 1 ? rawTranslated : (i < translatedParts.length ? translatedParts[i] : '');
-
-    final (chapterIndex, _) = parseChapterPart(originalChapter.id);
-
-    translatedTextParts.add(translatedHtml);
-
-    chapterResults.add(
+  final chapterResults = <ChapterTranslationResult>[
+    for (final chapter in batchChapters)
       ChapterTranslationResult(
-        chapterIndex: chapterIndex ?? 0,
-        title: originalChapter.title,
+        chapterIndex: parseChapterPart(chapter.id).$1 ?? 0,
+        title: chapter.title,
       ),
-    );
-  }
-
-  final combinedTranslatedText = batchChapters.length == 1
-      ? translatedTextParts.first
-      : translatedTextParts.join(batchPageSeparator);
+  ];
 
   final chapterTitlesJson = jsonEncode(batchChapters.map((ch) => ch.title).toList());
 
-  final batchToUpdate = await orchestrator.translationRepository.getBatchByBookAndIndex(
-    bookId,
-    batch.batchIndex!,
-  );
-  if (batchToUpdate != null) {
-    await orchestrator.translationRepository.saveTranslatedBatch(
-      batchToUpdate.id,
-      combinedTranslatedText,
+  if (output != null) {
+    await orchestrator.translationRepository.db.batchesDao.saveReviewedTranslation(
+      dbBatch.id,
+      translatedText: output.translatedHtml,
+      sourceMarkdown: BatchDocument.encodePages(output.document.sourcePages),
+      translatedMarkdown: BatchDocument.encodePages(output.document.translatedPages),
+      reviewStatus: output.status,
+      issues: TranslationIssue.encodeList(output.issues),
+      isTranslated: !output.hasErrors,
       chapterTitles: chapterTitlesJson,
     );
   } else {
-    AppLogger().w(
-      'Could not find batch in database: bookId=$bookId, batchIndex=${batch.batchIndex}',
+    await orchestrator.translationRepository.saveTranslatedBatch(
+      dbBatch.id,
+      batchTranslationResult.translatedHtml,
+      chapterTitles: chapterTitlesJson,
     );
   }
 
@@ -256,6 +259,15 @@ Future<BatchTranslationResult> translateBatchImpl(
     } catch (e) {
       AppLogger().e('Failed to save AI-generated glossary entries', error: e);
     }
+  }
+
+  if (output != null && output.hasErrors) {
+    throw BatchChecksFailedException(
+      batchLabel: batch.label,
+      issues: output.issues.where((i) => i.severity == IssueSeverity.error).toList(),
+      sentTokens: batchTranslationResult.inputTokens,
+      receivedTokens: batchTranslationResult.outputTokens,
+    );
   }
 
   return BatchTranslationResult(

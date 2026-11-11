@@ -10,6 +10,7 @@ Future<void> clearAllDataImpl(AppDatabase db) async {
       batch.deleteAll(db.chapters);
       batch.deleteAll(db.batches);
       batch.deleteAll(db.chapterBatchJunction);
+      batch.deleteAll(db.aiSessions);
     });
 
     AppLogger().i('All data cleared from database');

@@ -1,3 +1,5 @@
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
 /// Provider-neutral tool definitions for structured model output.
 ///
 /// The translation and metadata calls force the model to call one of these
@@ -15,6 +17,12 @@ class TranslationToolSpec {
     required this.description,
     required this.inputSchema,
   });
+
+  mpa.ToolDefinition get definition => mpa.ToolDefinition(
+    name: name,
+    description: description,
+    inputSchema: inputSchema,
+  );
 }
 
 const String submitTranslationToolName = 'submit_translation';

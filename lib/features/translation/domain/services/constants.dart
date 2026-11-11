@@ -129,7 +129,13 @@ final RegExp batchPageSeparatorRegex =
 // Numeric constants
 const int defaultGlossaryPriority = 50;
 const int japaneseSpanContext = 25;
-const int translationMaxTokens = 8000;
+/// Output limit for one batch. Batches are about 4k tokens of Japanese,
+/// which rarely needs more than 8k of English; the headroom keeps a long
+/// batch from being cut off.
+const int translationMaxTokens = 16000;
+
+/// How many more times a batch is sent when its checks find errors.
+const int translationMaxRetries = 2;
 const int metadataMaxTokens = 1000;
 const int chapterTitleMaxTokens = 100;
 const double translationTemperature = 0.3;

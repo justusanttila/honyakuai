@@ -1,0 +1,630 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
+import '../../glossary/data/models/glossary.dart';
+import 'batch_document.dart';
+import 'review_repository.dart';
+import 'translation_issue.dart';
+
+/// Discuss mode reads and comments; Edit mode may also change the text.
+enum EditorMode { discuss, edit }
+
+/// What the editor's tools work on, and how they reach the rest of the app.
+class EditorWorkspace {
+  EditorWorkspace({
+    required this.bookId,
+    required this.repository,
+    required this.loadGlossary,
+    required this.saveGlossary,
+    required this.retranslate,
+    required this.onEdit,
+  });
+
+  final String bookId;
+  final ReviewRepository repository;
+  final Future<List<GlossaryEntry>> Function() loadGlossary;
+  final Future<void> Function(GlossaryEntry entry) saveGlossary;
+
+  /// Translates one stored batch again; returns a one-line summary.
+  final Future<String> Function(int batchIndex, CancelToken? cancelToken)
+  retranslate;
+
+  /// Called for every applied edit so the chat can offer to undo it.
+  final void Function(TranslationEdit edit) onEdit;
+
+  /// The chat turn running now; edits record it for per-turn undo.
+  String? turnId;
+}
+
+/// Names of tools that change the book. They wait for approval.
+const editorMutatingTools = {
+  'edit_translation',
+  'update_glossary',
+  'retranslate_batches',
+};
+
+const String editorSystemPrompt = '''
+You are the editing assistant in HonyakuAI, an app that translates Japanese light novels into English. The user is reviewing a finished or partial translation with you.
+
+The book is stored in batches. Each batch is a list of paragraphs, and each paragraph has an alias like b12.3 (batch 12, paragraph 3) with its Japanese source and English translation. Paragraph n of the translation always corresponds to paragraph n of the source.
+
+How to work:
+- Read before you judge: use list_batches, read_batch, search and list_issues to find the text. Quote aliases when you talk about passages so the user can find them.
+- Keep names and terms consistent with the glossary. Natural, fluent English that keeps the voice of the original is the goal; do not flatten the style.
+- To change the translation, call edit_translation with a paragraph range and one new line per paragraph. Each edit is shown to the user as a proposal; keep each proposal small and focused so it is easy to approve.
+- When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste.
+- If a tool says an edit was rejected, do not repeat it. Ask the user or propose something different.
+- In Discuss mode you cannot edit; explain and flag issues instead.
+- Answer briefly in plain prose.''';
+
+
+mpa.ToolResult _result(mpa.ToolCall call, String content, {bool error = false}) =>
+    mpa.ToolResult(toolCallId: call.id, content: content, isError: error);
+
+/// Builds the editor's tools for [mode].
+List<mpa.RegisteredTool> buildEditorTools(
+  EditorWorkspace ws,
+  EditorMode mode,
+) {
+  // The same definitions in both modes, so switching modes keeps the
+  // cached prompt prefix; Discuss mode only disables the mutating ones.
+  final mutating = mode == EditorMode.edit
+      ? mpa.ToolExecutionPolicy.requiresApproval
+      : mpa.ToolExecutionPolicy.disabled;
+  mpa.RegisteredTool withPolicy(mpa.RegisteredTool tool) => mpa.RegisteredTool(
+    definition: tool.definition,
+    handler: tool.handler,
+    policy: mutating,
+  );
+  return [
+    _listBatches(ws),
+    _readBatch(ws),
+    _search(ws),
+    _listIssues(ws),
+    _runChecks(ws),
+    _findLeftoverJapanese(ws),
+    _flagIssue(ws),
+    withPolicy(_editTranslation(ws)),
+    withPolicy(_updateGlossary(ws)),
+    withPolicy(_retranslate(ws)),
+  ];
+}
+
+mpa.ToolCallHandler _safe(
+  Future<mpa.ToolResult> Function(mpa.ToolCall call, CancelToken? cancel) body,
+) {
+  return (mpa.ToolCall call, {CancelToken? cancelToken}) async {
+    try {
+      return await body(call, cancelToken);
+    } on ArgumentError catch (e) {
+      return _result(call, '${e.message}', error: true);
+    } on StaleEditException catch (e) {
+      return _result(call, e.message, error: true);
+    } on FormatException catch (e) {
+      return _result(call, e.message, error: true);
+    }
+  };
+}
+
+typedef _Args = Map<String, dynamic>;
+
+int _int(_Args args, String key) {
+  final value = args[key];
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String && int.tryParse(value) != null) return int.parse(value);
+  throw ArgumentError('$key must be a number.');
+}
+
+int? _optInt(_Args args, String key) =>
+    args[key] == null ? null : _int(args, key);
+
+(int, int) _alias(String? alias, String key) {
+  final parsed = alias == null ? null : BatchDocument.parseAlias(alias);
+  if (parsed == null) {
+    throw ArgumentError('$key must be a paragraph alias like b12.3.');
+  }
+  return parsed;
+}
+
+String _issueLine(int batchIndex, TranslationIssue issue) =>
+    '- [${issue.severity.name}] ${issue.alias ?? 'b$batchIndex'}: '
+    '${issue.describe()}';
+
+mpa.RegisteredTool _listBatches(EditorWorkspace ws) => mpa.RegisteredTool(
+  definition: mpa.ToolDefinition(
+    name: 'list_batches',
+    description:
+        'List the book\'s batches with their chapter titles, review status, '
+        'issue counts and paragraph counts.',
+    inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
+  ),
+  handler: _safe((call, _) async {
+    final batches = await ws.repository.batches(ws.bookId);
+    if (batches.isEmpty) return _result(call, 'The book has no batches yet.');
+    final lines = [
+      for (final b in batches)
+        '${b.label} · ${b.hasText ? '${b.document.paragraphs.length} paragraphs' : (b.isLegacy ? 'old format, not editable' : 'not translated')}'
+            ' · ${b.status}'
+            '${b.issues.isEmpty ? '' : ' · ${b.issues.length} issue(s)'}',
+    ];
+    return _result(call, lines.join('\n'));
+  }),
+);
+
+mpa.RegisteredTool _readBatch(EditorWorkspace ws) => mpa.RegisteredTool(
+  definition: mpa.ToolDefinition(
+    name: 'read_batch',
+    description:
+        'Read a batch paragraph by paragraph: alias, Japanese source (JA) '
+        'and English translation (EN). Limit long batches with from/to '
+        'paragraph numbers.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'batch': {'type': 'integer'},
+        'from': {'type': 'integer', 'description': 'First paragraph number.'},
+        'to': {'type': 'integer', 'description': 'Last paragraph number.'},
+        'include_source': {
+          'type': 'boolean',
+          'description': 'Include the Japanese. Default true.',
+        },
+      },
+      'required': ['batch'],
+    },
+  ),
+  handler: _safe((call, _) async {
+    final args = call.arguments;
+    final batch = await ws.repository.batch(ws.bookId, _int(args, 'batch'));
+    if (!batch.hasText) {
+      return _result(
+        call,
+        batch.isLegacy
+            ? 'Batch ${batch.batchIndex} was translated by an older version '
+                  'and has no paragraph text. It must be translated again.'
+            : 'Batch ${batch.batchIndex} is not translated yet.',
+        error: true,
+      );
+    }
+    final from = _optInt(args, 'from');
+    var to = _optInt(args, 'to');
+    if (from != null && to == null) to = from + 59;
+    final text = batch.document.render(
+      from: from,
+      to: to,
+      includeSource: args['include_source'] != false,
+    );
+    final count = batch.document.paragraphs.length;
+    return _result(
+      call,
+      '${batch.label} ($count paragraphs, status ${batch.status})\n$text',
+    );
+  }),
+);
+
+mpa.RegisteredTool _search(EditorWorkspace ws) => mpa.RegisteredTool(
+  definition: mpa.ToolDefinition(
+    name: 'search',
+    description:
+        'Find paragraphs whose translation or source contains some text. '
+        'Case-insensitive. Returns up to 40 matches with their aliases.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'query': {'type': 'string'},
+        'in': {
+          'type': 'string',
+          'enum': ['translation', 'source', 'both'],
+        },
+      },
+      'required': ['query'],
+    },
+  ),
+  handler: _safe((call, _) async {
+    final query = '${call.arguments['query'] ?? ''}'.toLowerCase();
+    if (query.trim().isEmpty) throw ArgumentError('query is empty.');
+    final where = '${call.arguments['in'] ?? 'both'}';
+    final hits = <String>[];
+    var total = 0;
+    for (final b in await ws.repository.batches(ws.bookId)) {
+      if (!b.hasText) continue;
+      for (final p in b.document.paragraphs) {
+        final en = (p.translation ?? '');
+        final inEn = where != 'source' && en.toLowerCase().contains(query);
+        final inJa = where != 'translation' &&
+            p.source.toLowerCase().contains(query);
+        if (!inEn && !inJa) continue;
+        total++;
+        if (hits.length < 40) {
+          hits.add('${p.alias} ${inEn ? 'EN: $en' : 'JA: ${p.source}'}');
+        }
+      }
+    }
+    if (hits.isEmpty) return _result(call, 'No matches.');
+    return _result(
+      call,
+      '${hits.join('\n')}${total > hits.length ? '\n…and ${total - hits.length} more.' : ''}',
+    );
+  }),
+);
+
+mpa.RegisteredTool _listIssues(EditorWorkspace ws) => mpa.RegisteredTool(
+  definition: mpa.ToolDefinition(
+    name: 'list_issues',
+    description:
+        'List the stored issues (automatic checks, reviews and notes) for '
+        'one batch or the whole book.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'batch': {'type': 'integer'},
+      },
+    },
+  ),
+  handler: _safe((call, _) async {
+    final only = _optInt(call.arguments, 'batch');
+    final lines = <String>[];
+    for (final b in await ws.repository.batches(ws.bookId)) {
+      if (only != null && b.batchIndex != only) continue;
+      for (final i in b.issues) {
+        lines.add(_issueLine(b.batchIndex, i));
+      }
+    }
+    if (lines.isEmpty) return _result(call, 'No issues.');
+    final shown = lines.take(80).join('\n');
+    return _result(
+      call,
+      lines.length > 80 ? '$shown\n…and ${lines.length - 80} more.' : shown,
+    );
+  }),
+);
+
+mpa.RegisteredTool _runChecks(EditorWorkspace ws) => mpa.RegisteredTool(
+  definition: mpa.ToolDefinition(
+    name: 'run_checks',
+    description:
+        'Run the automatic checks (missing text, leftover Japanese, glossary '
+        'use, lengths) again on one batch or every batch, and store the result.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'batch': {'type': 'integer'},
+      },
+    },
+  ),
+  handler: _safe((call, _) async {
+    final only = _optInt(call.arguments, 'batch');
+    final glossary = await ws.loadGlossary();
+    final lines = <String>[];
+    var checked = 0;
+    for (final b in await ws.repository.batches(ws.bookId)) {
+      if (only != null && b.batchIndex != only) continue;
+      if (!b.hasText) continue;
+      checked++;
+      final issues = await ws.repository.recheck(
+        ws.bookId,
+        b.batchIndex,
+        glossary,
+      );
+      for (final i in issues.where((i) => i.origin == IssueOrigin.check)) {
+        lines.add(_issueLine(b.batchIndex, i));
+      }
+    }
+    return _result(
+      call,
+      lines.isEmpty
+          ? 'Checked $checked batch(es): no problems found.'
+          : 'Checked $checked batch(es):\n${lines.take(80).join('\n')}',
+    );
+  }),
+);
+
+mpa.RegisteredTool _findLeftoverJapanese(EditorWorkspace ws) =>
+    mpa.RegisteredTool(
+      definition: mpa.ToolDefinition(
+        name: 'find_leftover_japanese',
+        description:
+            'Find translated paragraphs that still contain Japanese, across '
+            'the whole book.',
+        inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
+      ),
+      handler: _safe((call, _) async {
+        final japanese = RegExp(r'[぀-ヿ㐀-鿿]');
+        final hits = <String>[];
+        for (final b in await ws.repository.batches(ws.bookId)) {
+          if (!b.hasText) continue;
+          for (final p in b.document.paragraphs) {
+            final en = p.translation ?? '';
+            if (japanese.hasMatch(en)) {
+              hits.add('${p.alias}\n  JA: ${p.source}\n  EN: $en');
+            }
+          }
+        }
+        if (hits.isEmpty) return _result(call, 'No leftover Japanese.');
+        return _result(
+          call,
+          '${hits.length} paragraph(s):\n${hits.take(40).join('\n')}',
+        );
+      }),
+    );
+
+mpa.RegisteredTool _flagIssue(EditorWorkspace ws) => mpa.RegisteredTool(
+  definition: mpa.ToolDefinition(
+    name: 'flag_issue',
+    description:
+        'Record a problem in a paragraph for the user to review: a '
+        'mistranslation, omission, wrong name, tone break and so on.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'paragraph': {'type': 'string', 'description': 'Alias like b12.3.'},
+        'severity': {
+          'type': 'string',
+          'enum': ['error', 'warning', 'info'],
+        },
+        'message': {'type': 'string'},
+        'suggestion': {
+          'type': 'string',
+          'description': 'A corrected English line, when you have one.',
+        },
+      },
+      'required': ['paragraph', 'severity', 'message'],
+    },
+  ),
+  handler: _safe((call, _) async {
+    final args = call.arguments;
+    final alias = '${args['paragraph'] ?? ''}';
+    final (batchIndex, number) = _alias(alias, 'paragraph');
+    final batch = await ws.repository.batch(ws.bookId, batchIndex);
+    if (number < 1 || number > batch.document.paragraphs.length) {
+      throw ArgumentError('$alias is not a paragraph of batch $batchIndex.');
+    }
+    final severity = IssueSeverity.values.firstWhere(
+      (s) => s.name == args['severity'],
+      orElse: () => IssueSeverity.warning,
+    );
+    await ws.repository.addIssue(
+      ws.bookId,
+      batchIndex,
+      TranslationIssue(
+        code: 'review',
+        severity: severity,
+        origin: IssueOrigin.review,
+        message: '${args['message'] ?? ''}'.trim(),
+        alias: alias,
+        quote: batch.document.paragraphs[number - 1].translation,
+        suggestion: (args['suggestion'] as String?)?.trim(),
+      ),
+    );
+    return _result(call, 'Flagged $alias.');
+  }),
+);
+
+mpa.RegisteredTool _editTranslation(EditorWorkspace ws) => mpa.RegisteredTool(
+  policy: mpa.ToolExecutionPolicy.requiresApproval,
+  definition: mpa.ToolDefinition(
+    name: 'edit_translation',
+    description:
+        'Replace the English of a paragraph range in one batch. Give one new '
+        'line per paragraph, in order, with no line breaks inside a line. '
+        'The user approves each edit before it is applied.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'from': {'type': 'string', 'description': 'First alias, like b12.3.'},
+        'to': {
+          'type': 'string',
+          'description': 'Last alias in the same batch. Omit for one paragraph.',
+        },
+        'lines': {
+          'type': 'array',
+          'items': {'type': 'string'},
+        },
+        'reason': {
+          'type': 'string',
+          'description': 'A few words on why, shown to the user.',
+        },
+      },
+      'required': ['from', 'lines'],
+    },
+  ),
+  handler: _safe((call, _) async {
+    final edit = await previewTarget(call.arguments);
+    final lines = [for (final l in call.arguments['lines'] as List) '$l'];
+    final applied = await ws.repository.replaceParagraphs(
+      bookId: ws.bookId,
+      batchIndex: edit.batchIndex,
+      from: edit.from,
+      to: edit.to,
+      lines: lines,
+      glossary: await ws.loadGlossary(),
+      turnId: ws.turnId,
+    );
+    ws.onEdit(applied);
+    return _result(call, 'Applied: ${applied.description}.');
+  }),
+);
+
+mpa.RegisteredTool _updateGlossary(EditorWorkspace ws) => mpa.RegisteredTool(
+  policy: mpa.ToolExecutionPolicy.requiresApproval,
+  definition: mpa.ToolDefinition(
+    name: 'update_glossary',
+    description:
+        'Add a glossary term or change its English. Future translations and '
+        'checks use it. It does not change text already translated.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'term': {'type': 'string', 'description': 'The Japanese term.'},
+        'preferred_en': {'type': 'string'},
+        'notes': {'type': 'string'},
+      },
+      'required': ['term', 'preferred_en'],
+    },
+  ),
+  handler: _safe((call, _) async {
+    final args = call.arguments;
+    final term = '${args['term'] ?? ''}'.trim();
+    final english = '${args['preferred_en'] ?? ''}'.trim();
+    if (term.isEmpty || english.isEmpty) {
+      throw ArgumentError('term and preferred_en are required.');
+    }
+    final existing = (await ws.loadGlossary())
+        .where((g) => g.term == term)
+        .firstOrNull;
+    await ws.saveGlossary(
+      GlossaryEntry(
+        id: existing?.id,
+        term: term,
+        preferredEnglish: english,
+        notes: (args['notes'] as String?) ?? existing?.notes,
+        reading: existing?.reading,
+        partOfSpeech: existing?.partOfSpeech,
+        priority: existing?.priority ?? 0,
+        aliases: existing?.aliases ?? const [],
+      ),
+    );
+    return _result(
+      call,
+      existing == null
+          ? 'Added $term → $english.'
+          : 'Changed $term from ${existing.preferredEnglish} to $english.',
+    );
+  }),
+);
+
+mpa.RegisteredTool _retranslate(EditorWorkspace ws) => mpa.RegisteredTool(
+  policy: mpa.ToolExecutionPolicy.requiresApproval,
+  definition: mpa.ToolDefinition(
+    name: 'retranslate_batches',
+    description:
+        'Translate whole batches again from the Japanese, replacing their '
+        'current English. Use it for batches that are untranslated, in the old '
+        'format, or broken throughout; prefer edit_translation for local fixes.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'batches': {
+          'type': 'array',
+          'items': {'type': 'integer'},
+        },
+      },
+      'required': ['batches'],
+    },
+  ),
+  handler: _safe((call, cancelToken) async {
+    final raw = call.arguments['batches'];
+    if (raw is! List || raw.isEmpty) {
+      throw ArgumentError('batches must list at least one batch number.');
+    }
+    final lines = <String>[];
+    for (final b in raw) {
+      final index = b is num ? b.toInt() : int.tryParse('$b');
+      if (index == null) continue;
+      lines.add(await ws.retranslate(index, cancelToken));
+    }
+    return _result(call, lines.join('\n'));
+  }),
+);
+
+/// The batch and paragraph range an `edit_translation` call targets.
+class EditTarget {
+  const EditTarget(this.batchIndex, this.from, this.to);
+  final int batchIndex;
+  final int from;
+  final int to;
+}
+
+Future<EditTarget> previewTarget(Map<String, dynamic> args) async {
+  final (batchIndex, from) = _alias(args['from'] as String?, 'from');
+  var to = from;
+  final toAlias = args['to'];
+  if (toAlias is String && toAlias.trim().isNotEmpty) {
+    final (toBatch, toNumber) = _alias(toAlias, 'to');
+    if (toBatch != batchIndex) {
+      throw ArgumentError('from and to must be in the same batch.');
+    }
+    to = toNumber;
+  }
+  final lines = args['lines'];
+  if (lines is! List) throw ArgumentError('lines must be a list of strings.');
+  return EditTarget(batchIndex, from, to);
+}
+
+/// What an edit proposal would change, for the approval card.
+class EditPreview {
+  const EditPreview({
+    required this.title,
+    required this.rows,
+    this.reason,
+    this.error,
+  });
+
+  final String title;
+
+  /// (alias, source, old English, new English) per paragraph.
+  final List<({String alias, String source, String before, String after})>
+  rows;
+  final String? reason;
+
+  /// Why the proposal cannot apply as it stands.
+  final String? error;
+}
+
+/// Describes a proposed call for the approval card.
+Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
+  final args = call.arguments;
+  switch (call.name) {
+    case 'edit_translation':
+      try {
+        final target = await previewTarget(args);
+        final lines = [for (final l in args['lines'] as List) '$l'];
+        final batch = await ws.repository.batch(ws.bookId, target.batchIndex);
+        final ps = batch.document.paragraphs;
+        final rows = [
+          for (var n = target.from; n <= target.to; n++)
+            if (n >= 1 && n <= ps.length)
+              (
+                alias: ps[n - 1].alias,
+                source: ps[n - 1].source,
+                before: ps[n - 1].translation ?? '',
+                after: n - target.from < lines.length
+                    ? lines[n - target.from]
+                    : '',
+              ),
+        ];
+        String? error;
+        if (lines.length != target.to - target.from + 1) {
+          error =
+              'Gives ${lines.length} line(s) for ${target.to - target.from + 1} paragraph(s).';
+        }
+        return EditPreview(
+          title: target.from == target.to
+              ? 'Edit ${BatchDocument.aliasFor(target.batchIndex, target.from)}'
+              : 'Edit ${BatchDocument.aliasFor(target.batchIndex, target.from)}–'
+                    '${BatchDocument.aliasFor(target.batchIndex, target.to)}',
+          rows: rows,
+          reason: args['reason'] as String?,
+          error: error,
+        );
+      } on ArgumentError catch (e) {
+        return EditPreview(title: 'Edit', rows: const [], error: '${e.message}');
+      }
+    case 'update_glossary':
+      return EditPreview(
+        title: 'Glossary: ${args['term']} → ${args['preferred_en']}',
+        rows: const [],
+        reason: args['notes'] as String?,
+      );
+    case 'retranslate_batches':
+      return EditPreview(
+        title: 'Translate again: batch ${(args['batches'] as List?)?.join(', ')}',
+        rows: const [],
+        reason: 'Replaces the current English of these batches.',
+      );
+    default:
+      return EditPreview(title: call.name, rows: const [], reason: jsonEncode(args));
+  }
+}

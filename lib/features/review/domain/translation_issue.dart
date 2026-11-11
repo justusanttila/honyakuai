@@ -1,0 +1,108 @@
+import 'dart:convert';
+
+/// How bad a problem is. An error means the batch cannot be used as it is;
+/// a warning is something a person should look at.
+enum IssueSeverity { error, warning, info }
+
+/// Where an issue came from. Check issues are recomputed from the text;
+/// review and note issues are kept until someone dismisses them.
+enum IssueOrigin { check, review, note }
+
+/// One problem in a translated batch.
+class TranslationIssue {
+  /// Machine-readable kind, such as `leftover_japanese` or `missing_page`.
+  final String code;
+  final IssueSeverity severity;
+  final IssueOrigin origin;
+  final String message;
+
+  /// The paragraph it concerns (`b12.3`), when it concerns one.
+  final String? alias;
+
+  /// The words it is about, when it is about some words.
+  final String? quote;
+
+  /// A suggested replacement for [quote], from the AI review.
+  final String? suggestion;
+
+  const TranslationIssue({
+    required this.code,
+    required this.severity,
+    required this.message,
+    this.origin = IssueOrigin.check,
+    this.alias,
+    this.quote,
+    this.suggestion,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'code': code,
+    'severity': severity.name,
+    'origin': origin.name,
+    'message': message,
+    if (alias != null) 'alias': alias,
+    if (quote != null) 'quote': quote,
+    if (suggestion != null) 'suggestion': suggestion,
+  };
+
+  factory TranslationIssue.fromJson(Map<String, dynamic> json) {
+    T byName<T extends Enum>(List<T> values, Object? name, T fallback) =>
+        values.firstWhere((v) => v.name == name, orElse: () => fallback);
+    return TranslationIssue(
+      code: json['code'] as String? ?? 'unknown',
+      severity: byName(
+        IssueSeverity.values,
+        json['severity'],
+        IssueSeverity.warning,
+      ),
+      origin: byName(IssueOrigin.values, json['origin'], IssueOrigin.check),
+      message: json['message'] as String? ?? '',
+      alias: json['alias'] as String?,
+      quote: json['quote'] as String?,
+      suggestion: json['suggestion'] as String?,
+    );
+  }
+
+  static List<TranslationIssue> decodeList(String json) {
+    if (json.trim().isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(json);
+      if (decoded is! List) return const [];
+      return [
+        for (final item in decoded)
+          if (item is Map) TranslationIssue.fromJson(Map<String, dynamic>.from(item)),
+      ];
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  static String encodeList(List<TranslationIssue> issues) =>
+      jsonEncode([for (final issue in issues) issue.toJson()]);
+
+  /// The text shown to a model for this issue.
+  String describe() {
+    final where = alias == null ? '' : '[$alias] ';
+    final words = quote == null ? '' : ' ("$quote")';
+    return '$where${severity.name}: $message$words';
+  }
+}
+
+/// Review status stored on a batch.
+abstract final class ReviewStatus {
+  static const pending = 'pending';
+  static const clean = 'clean';
+  static const needsReview = 'needs_review';
+  static const failed = 'failed';
+
+  /// Translated before reviews existed; no Markdown to review.
+  static const legacy = 'legacy';
+
+  static String fromIssues(Iterable<TranslationIssue> issues) {
+    if (issues.any((i) => i.severity == IssueSeverity.error)) return failed;
+    if (issues.any((i) => i.severity == IssueSeverity.warning)) {
+      return needsReview;
+    }
+    return clean;
+  }
+}

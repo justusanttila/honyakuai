@@ -7,6 +7,7 @@ import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
+import '../../../translation/domain/session/translation_context_settings.dart';
 
 part 'settings_screen_ai_section.dart';
 part 'settings_screen_translation_section.dart';
@@ -67,6 +68,9 @@ class SettingsScreen extends HookConsumerWidget {
             sourceLanguage,
             targetLanguage,
           ),
+          const SizedBox(height: 16),
+
+          const _TranslationContextSection(),
           const SizedBox(height: 16),
 
           buildImportExportSection(context, ref),
