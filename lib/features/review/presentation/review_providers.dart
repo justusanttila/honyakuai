@@ -87,6 +87,8 @@ final editorChatProvider =
     backend: backend,
     model: ai.model,
     database: ref.watch(databaseProvider),
+    contextLength: () =>
+        ref.read(translationContextSettingsProvider).contextLength,
   );
   chat.load();
   return chat;

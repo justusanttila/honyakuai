@@ -100,7 +100,10 @@ void main() {
   });
 
   group('EditorChat', () {
-    EditorChat chatWith(QueueBackend backend, List<TranslationEdit> edits) => EditorChat(
+    EditorChat chatWith(QueueBackend backend, List<TranslationEdit> edits,
+            {int contextLength = 128000}) =>
+        EditorChat(
+          contextLength: () => contextLength,
           workspace: EditorWorkspace(
             bookId: 'book',
             repository: repo,
@@ -192,6 +195,34 @@ void main() {
       await again.load();
       expect(again.entries.whereType<UserEntry>().single.text, 'Hi');
       expect(again.entries.whereType<AssistantEntry>().single.text, 'Hello.');
+    });
+
+    test('old turns leave the model\'s context whole, the system message stays', () async {
+      final long = 'word ' * 2400; // about 4,800 estimated tokens
+      final backend = QueueBackend([for (var i = 0; i < 6; i++) say('$i $long')]);
+      final chat = chatWith(backend, [], contextLength: 16000);
+      for (var i = 0; i < 6; i++) {
+        await chat.send('Question $i');
+      }
+
+      final last = backend.requests.last;
+      expect(last.first.role, 'system');
+      expect(last[1].role, 'user');
+      expect(last.length, lessThan(backend.requests[2].length + 3 * 2));
+      expect(last.map((m) => m.content), isNot(contains('Question 0')));
+      expect(last.last.content, 'Question 5');
+      // The person still sees the whole chat.
+      expect(chat.entries.whereType<UserEntry>(), hasLength(6));
+    });
+
+    test('a tool result too long for the context is cut with a note', () {
+      final cut = capToolResult(
+        mpa.ToolResult(toolCallId: 'c', content: List.filled(50, 'a line of text').join('\n')),
+        100,
+      );
+      expect(cut.content.length, lessThan(320));
+      expect(cut.content, contains('Cut here'));
+      expect(cut.content.split('\n').first, 'a line of text');
     });
   });
 }

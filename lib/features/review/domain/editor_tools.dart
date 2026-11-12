@@ -36,6 +36,11 @@ class EditorWorkspace {
 
   /// The chat turn running now; edits record it for per-turn undo.
   String? turnId;
+
+  /// The most characters one tool result may hold, so a single read cannot
+  /// fill a small context. Longer results are cut with a note to narrow
+  /// the request.
+  int resultCharBudget = 24000;
 }
 
 /// Names of tools that change the book. They wait for approval.
@@ -73,23 +78,43 @@ List<mpa.RegisteredTool> buildEditorTools(
   final mutating = mode == EditorMode.edit
       ? mpa.ToolExecutionPolicy.requiresApproval
       : mpa.ToolExecutionPolicy.disabled;
-  mpa.RegisteredTool withPolicy(mpa.RegisteredTool tool) => mpa.RegisteredTool(
-    definition: tool.definition,
-    handler: tool.handler,
-    policy: mutating,
-  );
+  mpa.RegisteredTool capped(mpa.RegisteredTool tool, {bool changes = false}) =>
+      mpa.RegisteredTool(
+        definition: tool.definition,
+        policy: changes ? mutating : tool.policy,
+        handler: (call, {cancelToken}) async => capToolResult(
+          await tool.handler(call, cancelToken: cancelToken),
+          ws.resultCharBudget,
+        ),
+      );
   return [
-    _listBatches(ws),
-    _readBatch(ws),
-    _search(ws),
-    _listIssues(ws),
-    _runChecks(ws),
-    _findLeftoverJapanese(ws),
-    _flagIssue(ws),
-    withPolicy(_editTranslation(ws)),
-    withPolicy(_updateGlossary(ws)),
-    withPolicy(_retranslate(ws)),
+    capped(_listBatches(ws)),
+    capped(_readBatch(ws)),
+    capped(_search(ws)),
+    capped(_listIssues(ws)),
+    capped(_runChecks(ws)),
+    capped(_findLeftoverJapanese(ws)),
+    capped(_flagIssue(ws)),
+    capped(_editTranslation(ws), changes: true),
+    capped(_updateGlossary(ws), changes: true),
+    capped(_retranslate(ws), changes: true),
   ];
+}
+
+/// Cuts a tool result that is longer than [budget] characters at a line
+/// end, and tells the model how to get the rest.
+mpa.ToolResult capToolResult(mpa.ToolResult result, int budget) {
+  if (result.content.length <= budget) return result;
+  final lineEnd = result.content.lastIndexOf('\n', budget);
+  final kept = result.content.substring(0, lineEnd > 0 ? lineEnd : budget);
+  return mpa.ToolResult(
+    toolCallId: result.toolCallId,
+    isError: result.isError,
+    content:
+        '$kept\n[Cut here: the result was too long for the context. Ask for '
+        'a smaller part, for example read_batch with from and to, or a '
+        'narrower search.]',
+  );
 }
 
 mpa.ToolCallHandler _safe(

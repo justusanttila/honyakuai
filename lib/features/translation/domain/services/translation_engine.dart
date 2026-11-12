@@ -17,6 +17,8 @@ import 'html_processor.dart';
 import 'markdown_converter.dart';
 import 'translation_tools.dart';
 
+import '../session/context_pruning.dart';
+
 part 'translation_engine_markdown_part.dart';
 part 'translation_engine_metadata_part.dart';
 part 'translation_engine_batch_part.dart';
@@ -367,6 +369,7 @@ class TranslationEngine {
     CancelToken? cancelToken,
     double temperature = translationTemperature,
     int batchIndex = 0,
+    int? contextLength,
   }) {
     return _translateChaptersMarkdownImpl(
       aiService: aiService,
@@ -378,6 +381,7 @@ class TranslationEngine {
       cancelToken: cancelToken,
       temperature: temperature,
       batchIndex: batchIndex,
+      contextLength: contextLength,
     );
   }
 

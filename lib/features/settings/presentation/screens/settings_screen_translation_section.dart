@@ -114,9 +114,45 @@ class _TranslationContextSection extends ConsumerWidget {
     final settings = ref.watch(translationContextSettingsProvider);
     final notifier = ref.read(translationContextSettingsProvider.notifier);
     final small = Theme.of(context).textTheme.bodySmall;
+    final stop = contextLengthStops.indexOf(
+      nearestContextLength(settings.contextLength),
+    );
+    String k(int tokens) => tokens >= 1000000
+        ? '${tokens ~/ 1000000}M'
+        : '${tokens ~/ 1000}k';
     return _SectionCard(
-      title: 'Context between batches',
+      title: 'Context',
       children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text('Context length', style: TextStyle(fontSize: 16)),
+            ),
+            Text(
+              '${k(settings.contextLength)} tokens',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        Slider(
+          value: stop.toDouble(),
+          min: 0,
+          max: (contextLengthStops.length - 1).toDouble(),
+          divisions: contextLengthStops.length - 1,
+          label: k(contextLengthStops[stop]),
+          onChanged: (v) => notifier.update(
+            settings.copyWith(contextLength: contextLengthStops[v.round()]),
+          ),
+        ),
+        Text(
+          'The most the app sends and receives in one request. Set it to '
+          'your model\'s context window or lower. When a conversation would '
+          'pass it, the oldest batches are dropped in one go and the '
+          'instructions always stay, so the requests in between still hit '
+          'the prompt cache.',
+          style: small,
+        ),
+        const SizedBox(height: 8),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Translate in one long conversation'),
@@ -130,22 +166,6 @@ class _TranslationContextSection extends ConsumerWidget {
         ),
         if (settings.longContext) ...[
           const SizedBox(height: 8),
-          Text('Start a new conversation after about '
-              '${(settings.tokenBudget / 1000).round()}k tokens'),
-          Slider(
-            value: settings.tokenBudget.toDouble().clamp(40000, 400000),
-            min: 40000,
-            max: 400000,
-            divisions: 18,
-            label: '${(settings.tokenBudget / 1000).round()}k',
-            onChanged: (v) =>
-                notifier.update(settings.copyWith(tokenBudget: v.round())),
-          ),
-          Text(
-            'Keep it well under the model\'s context window.',
-            style: small,
-          ),
-          const SizedBox(height: 16),
           DropdownButtonFormField<SessionSeed>(
             initialValue: settings.seed,
             decoration: const InputDecoration(

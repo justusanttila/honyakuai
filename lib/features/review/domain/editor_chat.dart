@@ -6,6 +6,7 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../core/database/app_database.dart';
 import '../../../services/app_logger.dart';
+import '../../translation/domain/session/context_pruning.dart';
 import 'editor_tools.dart';
 import 'review_repository.dart';
 
@@ -71,9 +72,19 @@ class EditorChat extends ChangeNotifier {
     required this.backend,
     required this.model,
     required this.database,
-  });
+    int Function()? contextLength,
+  }) : _contextLength = contextLength ?? (() => defaultContextLength);
 
   static const kind = 'editor';
+
+  /// The answer length asked for when the context has room for it.
+  static const _wantedOutput = 8000;
+
+  /// Tokens left spare for the tool definitions and message framing.
+  static const _margin = 2000;
+
+  /// The context length set in Settings, read at each turn.
+  final int Function() _contextLength;
 
   final EditorWorkspace workspace;
   final mpa.AiService backend;
@@ -168,6 +179,7 @@ class EditorChat extends ChangeNotifier {
     final prefix = mode == EditorMode.discuss
         ? '[Discuss mode: do not edit.]\n'
         : '';
+    _makeRoom(trimmed);
     _messages.add(mpa.ChatMessage(role: 'user', content: '$prefix$trimmed'));
     _turnId = _id('turn');
     _turnEdits.clear();
@@ -236,14 +248,41 @@ class EditorChat extends ChangeNotifier {
     ));
   }
 
+  /// Drops the oldest turns, whole, when the conversation would not fit
+  /// the context length with the new message and room for the work it
+  /// starts. The system message always stays. The chat on screen keeps
+  /// showing everything; only what the model is sent gets shorter.
+  void _makeRoom(String incoming) {
+    final limit = _contextLength();
+    final fitted = ContextPruner.fit(
+      messages: _messages,
+      groupStarts: [
+        for (var i = 0; i < _messages.length; i++)
+          if (_messages[i].role == 'user') i,
+      ],
+      limit: limit,
+      incoming:
+          ContextPruner.estimateText(incoming) +
+          2 * ContextPruner.outputReserve(limit, _wantedOutput) +
+          _margin,
+    );
+    if (!fitted.pruned) return;
+    AppLogger().i(
+      'Editor chat would pass $limit tokens; the model no longer sees its '
+      '${fitted.droppedGroups} oldest turn(s).',
+    );
+    _messages = List.of(fitted.messages);
+  }
+
   mpa.ToolCoordinator _coordinatorFor() {
+    final limit = _contextLength();
     return _coordinator = mpa.ToolCoordinator(
       service: backend,
       tools: buildEditorTools(_workspaceForTurn(), mode),
       autoApproveRequiredTools: autoApprove,
-      options: const mpa.ToolRunOptions(
+      options: mpa.ToolRunOptions(
         maxRounds: 24,
-        maxTokens: 8000,
+        maxTokens: ContextPruner.outputReserve(limit, _wantedOutput),
         temperature: 0.4,
         maxInvalidArgumentRetries: 1,
         maxEmptyTurnRetries: 1,
@@ -264,7 +303,13 @@ class EditorChat extends ChangeNotifier {
         _turnEdits.add(edit);
         ws.onEdit(edit);
       },
-    )..turnId = _turnId;
+      )
+      ..turnId = _turnId
+      // A sixth of the context per result, so a few reads fit in one turn.
+      ..resultCharBudget =
+          (_contextLength() * ContextPruner.charsPerToken / 6)
+              .round()
+              .clamp(3000, 40000);
   }
 
   Future<void> _drive(Future<mpa.ToolRunOutcome> Function() run) async {
