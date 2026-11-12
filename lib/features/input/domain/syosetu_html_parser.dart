@@ -118,6 +118,13 @@ class SyosetuHtmlParser extends BookInputParser {
     // ── Book title ────────────────────────────────────────────────────────────
     final titleEl = doc.querySelector('title');
     final bookTitle = titleEl?.text.trim() ?? 'Unknown Title';
+    final authorMeta = doc
+        .querySelector('meta[name="author"]')
+        ?.attributes['content']
+        ?.trim();
+    final bookAuthor = (authorMeta == null || authorMeta.isEmpty)
+        ? 'Unknown Author'
+        : authorMeta;
 
     // ── Chapters ──────────────────────────────────────────────────────────────
     final chapters = <TranslatableChapter>[];
@@ -192,7 +199,7 @@ class SyosetuHtmlParser extends BookInputParser {
 
     return BookParseResult(
       title: bookTitle,
-      author: 'Unknown Author',
+      author: bookAuthor,
       chapters: chapters,
     );
   }

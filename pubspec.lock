@@ -172,11 +172,9 @@ packages:
   conversation_ui:
     dependency: "direct main"
     description:
-      path: "."
-      ref: main
-      resolved-ref: b25f02dd8b10e520edb8b03ba3f16a93acbb951c
-      url: "https://github.com/justusanttila/conversation_ui.git"
-    source: git
+      path: "../conversation_ui"
+      relative: true
+    source: path
     version: "0.1.0"
   convert:
     dependency: transitive
@@ -652,11 +650,9 @@ packages:
   multi_provider_ai:
     dependency: "direct main"
     description:
-      path: "."
-      ref: main
-      resolved-ref: "44a282d96d7e870a01cf7e8a7122622e176b17c2"
-      url: "https://github.com/justusanttila/multi_provider_ai.git"
-    source: git
+      path: "../multi_provider_ai"
+      relative: true
+    source: path
     version: "0.1.0"
   native_toolchain_c:
     dependency: transitive
