@@ -248,7 +248,7 @@ void main() {
         ]);
         // A delay before every request after the first, plus one backoff.
         expect(
-          sleeps.where((d) => d == const Duration(milliseconds: 1500)),
+          sleeps.where((d) => d == const Duration(milliseconds: 500)),
           hasLength(5),
         );
         expect(sleeps, contains(const Duration(seconds: 3)));

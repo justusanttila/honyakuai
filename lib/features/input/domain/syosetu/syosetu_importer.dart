@@ -121,7 +121,7 @@ class SyosetuImporter {
   SyosetuImporter({
     required this.fetch,
     required this.workDir,
-    this.requestDelay = const Duration(milliseconds: 1500),
+    this.requestDelay = const Duration(milliseconds: 500),
     this.maxAttempts = 4,
     Future<void> Function(Duration)? sleep,
   }) : sleep = sleep ?? Future.delayed;
