@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:file_picker/file_picker.dart';
+import '../../../../core/utils/platform_files.dart';
 import '../providers/translation_state.dart';
 import '../providers/chapter_status_provider.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
@@ -232,32 +232,19 @@ class ActionButtonsWidget extends HookConsumerWidget {
       
       final defaultName = safeTitle.isEmpty ? 'translated_book' : '$safeTitle$chapterSuffix';
 
-      // Pick save location
-      final result = await FilePicker.platform.saveFile(
+      final saved = await saveFileWith(
         dialogTitle: 'Save Translated EPUB',
         fileName: '$defaultName.epub',
-        type: FileType.custom,
-        allowedExtensions: ['epub'],
+        extension: 'epub',
+        write: (path) => ref
+            .read(translationStateProvider.notifier)
+            .exportTranslation(outputPath: path),
       );
 
-      if (result != null) {
-        // Ensure the file has .epub extension
-        String outputPath = result;
-        if (!outputPath.toLowerCase().endsWith('.epub')) {
-          outputPath += '.epub';
-        }
-
-        // Call export method
-        await ref.read(translationStateProvider.notifier).exportTranslation(
-              outputPath: outputPath,
-            );
-
-        // Show success message
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('EPUB exported successfully to: $outputPath')),
-          );
-        }
+      if (saved != null && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('EPUB exported successfully to: $saved')),
+        );
       }
     } catch (e) {
       if (context.mounted) {
@@ -281,21 +268,16 @@ class ActionButtonsWidget extends HookConsumerWidget {
         // Fall back to default filename.
       }
 
-      final result = await FilePicker.platform.saveFile(
-        type: FileType.custom,
-        allowedExtensions: ['yaml'],
+      final saved = await saveFileWith(
         fileName: defaultFilename,
+        extension: 'yaml',
+        write: (path) =>
+            ref.read(glossaryManagerProvider.notifier).exportToYaml(path),
       );
 
-      if (result == null) {
-        return;
-      }
-
-      await ref.read(glossaryManagerProvider.notifier).exportToYaml(result);
-
-      if (context.mounted) {
+      if (saved != null && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Glossary exported to: $result')),
+          SnackBar(content: Text('Glossary exported to: $saved')),
         );
       }
     } catch (e) {

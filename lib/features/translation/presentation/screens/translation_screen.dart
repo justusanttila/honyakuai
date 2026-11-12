@@ -157,16 +157,20 @@ class TranslationScreen extends HookConsumerWidget {
             ],
           ),
         ),
-        body: TabBarView(
-          physics: const NeverScrollableScrollPhysics(),
-          children: [
-            translateTab,
-            bookId == null
-                ? const Center(
-                    child: Text('Open a book on the Translate tab first.'),
-                  )
-                : ReviewView(bookId: bookId),
-          ],
+        // Phones draw the app under the system's navigation bar.
+        body: SafeArea(
+          top: false,
+          child: TabBarView(
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              translateTab,
+              bookId == null
+                  ? const Center(
+                      child: Text('Open a book on the Translate tab first.'),
+                    )
+                  : ReviewView(bookId: bookId),
+            ],
+          ),
         ),
       ),
     );

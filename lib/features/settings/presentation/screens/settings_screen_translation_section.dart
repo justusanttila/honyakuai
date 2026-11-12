@@ -43,6 +43,7 @@ Widget buildTranslationOptionsSection(
       ),
       const SizedBox(height: 16),
       DropdownButtonFormField<String>(
+        isExpanded: true,
         initialValue: normalizeLanguageCode(
           sourceLanguage,
           _kSourceLanguages.map((e) => e.$1).toList(),
@@ -68,6 +69,7 @@ Widget buildTranslationOptionsSection(
       ),
       const SizedBox(height: 16),
       DropdownButtonFormField<String>(
+        isExpanded: true,
         initialValue: normalizeLanguageCode(
           targetLanguage,
           _kTargetLanguages.map((e) => e.$1).toList(),
@@ -147,6 +149,7 @@ class _TranslationContextSection extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<SessionSeed>(
+        isExpanded: true,
             initialValue: settings.seed,
             decoration: const InputDecoration(
               labelText: 'A new conversation starts with',

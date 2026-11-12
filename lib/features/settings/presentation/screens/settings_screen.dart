@@ -8,6 +8,7 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
+import '../../../../services/background_work.dart';
 
 part 'settings_screen_ai_section.dart';
 part 'settings_screen_translation_section.dart';
@@ -73,6 +74,11 @@ class SettingsScreen extends HookConsumerWidget {
           const _TranslationContextSection(),
           const SizedBox(height: 16),
 
+          if (BackgroundWork.instance.isSupported) ...[
+            const _BackgroundWorkSection(),
+            const SizedBox(height: 16),
+          ],
+
           buildImportExportSection(context, ref),
         ],
       ),
@@ -108,6 +114,42 @@ class _SectionCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Lets background work, and with it Android's notification, be turned
+/// off. Only shown on phones; desktops keep running anyway.
+class _BackgroundWorkSection extends StatefulWidget {
+  const _BackgroundWorkSection();
+
+  @override
+  State<_BackgroundWorkSection> createState() => _BackgroundWorkSectionState();
+}
+
+class _BackgroundWorkSectionState extends State<_BackgroundWorkSection> {
+  final _work = BackgroundWork.instance;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SectionCard(
+      title: 'Background',
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Keep working in the background'),
+          subtitle: const Text(
+            'Translation runs and Syosetu imports keep going with the '
+            'screen off or another app open. Shows a notification while '
+            'they run, and another when they finish.',
+          ),
+          value: _work.enabled,
+          onChanged: (value) async {
+            await _work.setEnabled(value);
+            if (mounted) setState(() {});
+          },
+        ),
+      ],
     );
   }
 }

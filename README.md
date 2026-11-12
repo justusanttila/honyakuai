@@ -1,6 +1,6 @@
 # HonyakuAI
 
-HonyakuAI is a Flutter desktop app for translating Japanese EPUB novels into English using LLM providers, with persistent translation progress, glossary tooling, and EPUB export.
+HonyakuAI is a Flutter app (Linux, Windows and Android) for translating Japanese EPUB novels into English using LLM providers, with persistent translation progress, glossary tooling, and EPUB export.
 
 ## Current App State
 
@@ -15,6 +15,7 @@ The current app supports:
 - Partial or full translated EPUB export
 - Syosetu import: paste a link to any page of a Narou novel (or pick a saved page) and every episode is downloaded into one translation job
 - Chapter/batch reset controls for reruns
+- On Android: translation runs and Syosetu imports keep going with the screen off or the app in the background, behind a notification, and a second notification says when they finished
 
 For an implementation-level walkthrough, see [`technical_architecture.md`](technical_architecture.md).
 
@@ -31,7 +32,7 @@ For an implementation-level walkthrough, see [`technical_architecture.md`](techn
 ### Prerequisites
 
 - Flutter SDK (stable channel)
-- Platform toolchain for your target desktop OS
+- Platform toolchain for your target: the desktop OS's own, or the Android SDK
 
 ### Run
 
@@ -40,6 +41,19 @@ flutter pub get
 flutter run -d linux
 # or: flutter run -d windows
 ```
+
+### Android
+
+```bash
+flutter build apk --release --target-platform android-arm64
+```
+
+The release build is signed with the machine's debug key until a release
+key is set up, so an APK built on another machine doesn't install over it.
+Picked books and glossaries are copied into the app's own storage, since
+Android gives no lasting path to the original, and exports go through the
+system's save dialog. Background work lives in
+`lib/services/background_work.dart` and can be turned off in Settings.
 
 ### Quality checks
 

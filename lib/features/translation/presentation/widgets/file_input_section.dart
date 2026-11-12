@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:file_picker/file_picker.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/providers/database_provider.dart';
@@ -11,6 +10,7 @@ import '../providers/chapter_status_provider.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
 import '../../../../core/utils/book_id.dart';
+import '../../../../core/utils/platform_files.dart';
 import 'syosetu_import_dialog.dart';
 
 
@@ -153,14 +153,13 @@ class FileInputSection extends HookConsumerWidget {
                 ],
               ),
               onTap: () async {
-                final result = await FilePicker.platform.pickFiles(
-                  type: FileType.custom,
-                  allowedExtensions: filePickerExtensions,
+                final path = await _pick(
+                  context,
+                  filePickerExtensions,
+                  keepIn: 'books',
                 );
-
-                if (result != null && result.files.single.path != null) {
-                  ref.read(epubPathProvider.notifier).state =
-                      result.files.single.path;
+                if (path != null) {
+                  ref.read(epubPathProvider.notifier).state = path;
                   ref.read(epubPathValidProvider.notifier).state = true;
                 }
               },
@@ -200,14 +199,13 @@ class FileInputSection extends HookConsumerWidget {
                 ],
               ),
               onTap: () async {
-                final result = await FilePicker.platform.pickFiles(
-                  type: FileType.custom,
-                  allowedExtensions: ['yaml', 'yml'],
+                final path = await _pick(
+                  context,
+                  const ['yaml', 'yml'],
+                  keepIn: 'glossaries',
                 );
-
-                if (result != null && result.files.single.path != null) {
-                  ref.read(yamlPathProvider.notifier).state =
-                      result.files.single.path;
+                if (path != null) {
+                  ref.read(yamlPathProvider.notifier).state = path;
                   ref.read(yamlPathValidProvider.notifier).state = true;
                   // Glossary import will be triggered by the useEffect hook above
                 }
@@ -217,6 +215,25 @@ class FileInputSection extends HookConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// Picks a file, saying so when it is of the wrong kind (phones can't
+  /// filter the picker by extension).
+  Future<String?> _pick(
+    BuildContext context,
+    List<String> extensions, {
+    required String keepIn,
+  }) async {
+    try {
+      return await pickFileWithExtensions(extensions, keepIn: keepIn);
+    } on WrongFileTypeException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e')),
+        );
+      }
+      return null;
+    }
   }
 
   Future<void> _deleteEpubData(WidgetRef ref) async {
