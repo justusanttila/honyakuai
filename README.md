@@ -13,6 +13,7 @@ The current app supports:
 - Built-in glossary editor plus optional YAML glossary import
 - AI-suggested glossary entry capture during translation
 - Partial or full translated EPUB export
+- Syosetu import: paste a link to any page of a Narou novel (or pick a saved page) and every episode is downloaded into one translation job
 - Chapter/batch reset controls for reruns
 
 For an implementation-level walkthrough, see [`technical_architecture.md`](technical_architecture.md).

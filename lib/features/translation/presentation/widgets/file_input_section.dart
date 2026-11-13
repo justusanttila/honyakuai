@@ -11,6 +11,7 @@ import '../providers/chapter_status_provider.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
 import '../../../../core/utils/book_id.dart';
+import 'syosetu_import_dialog.dart';
 
 
 class FileInputSection extends HookConsumerWidget {
@@ -82,11 +83,13 @@ class FileInputSection extends HookConsumerWidget {
             const SizedBox(height: 12),
 
             // Input style selector
-            Row(
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 const Text('Input Format:',
                     style: TextStyle(fontWeight: FontWeight.w500)),
-                const SizedBox(width: 12),
                 DropdownButton<String>(
                   value: inputStyleId,
                   items: InputStyleRegistry.all.map((p) {
@@ -103,6 +106,15 @@ class FileInputSection extends HookConsumerWidget {
                       ref.read(epubPathValidProvider.notifier).state = true;
                     }
                   },
+                ),
+                Tooltip(
+                  message: 'Download every episode of a Syosetu novel '
+                      'from its link and use it as the input',
+                  child: OutlinedButton.icon(
+                    onPressed: () => showSyosetuImportDialog(context),
+                    icon: const Icon(Icons.cloud_download_outlined),
+                    label: const Text('Import from Syosetu'),
+                  ),
                 ),
               ],
             ),
