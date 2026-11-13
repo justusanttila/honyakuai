@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -316,6 +317,12 @@ final settingsAutoSaveProvider = Provider<void>((ref) {
     }
   });
 
+  ref.listen<ThemeMode>(themeModeProvider, (previous, next) async {
+    if (previous != next) {
+      await settings.setThemeMode(next.name);
+    }
+  });
+
   // Watch temperature changes
   ref.listen<double>(aiTemperatureProvider, (previous, next) async {
     if (previous != next) {
@@ -343,4 +350,14 @@ final aiTemperatureInitializerProvider = FutureProvider<void>((ref) async {
   } catch (e) {
     AppLogger().e('Failed to initialize temperature', error: e);
   }
+});
+
+/// Light, dark, or following the system. Read straight from saved
+/// settings so the app opens in the right mode without a flash.
+final themeModeProvider = StateProvider<ThemeMode>((ref) {
+  final saved = ref.read(settingsServiceProvider).getThemeMode();
+  return ThemeMode.values.firstWhere(
+    (mode) => mode.name == saved,
+    orElse: () => ThemeMode.system,
+  );
 });

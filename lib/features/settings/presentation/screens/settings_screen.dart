@@ -76,6 +76,9 @@ class SettingsScreen extends HookConsumerWidget {
           const _TranslationContextSection(),
           const SizedBox(height: 16),
 
+          const _AppearanceSection(),
+          const SizedBox(height: 16),
+
           if (BackgroundWork.instance.isSupported) ...[
             const _BackgroundWorkSection(),
             const SizedBox(height: 16),
@@ -116,6 +119,43 @@ class _SectionCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Light, dark, or the same as the system.
+class _AppearanceSection extends ConsumerWidget {
+  const _AppearanceSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(themeModeProvider);
+    return _SectionCard(
+      title: 'Appearance',
+      children: [
+        SegmentedButton<ThemeMode>(
+          segments: const [
+            ButtonSegment(
+              value: ThemeMode.system,
+              label: Text('System'),
+              icon: Icon(Icons.brightness_auto),
+            ),
+            ButtonSegment(
+              value: ThemeMode.light,
+              label: Text('Light'),
+              icon: Icon(Icons.light_mode),
+            ),
+            ButtonSegment(
+              value: ThemeMode.dark,
+              label: Text('Dark'),
+              icon: Icon(Icons.dark_mode),
+            ),
+          ],
+          selected: {mode},
+          onSelectionChanged: (selection) =>
+              ref.read(themeModeProvider.notifier).state = selection.first,
+        ),
+      ],
     );
   }
 }

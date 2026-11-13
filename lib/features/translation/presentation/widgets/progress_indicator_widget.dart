@@ -100,13 +100,27 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
           const SizedBox.shrink(),
       completed: (totalBatches, totalTime) {
         final isStopped = runStats?.wasStopped ?? false;
-        final bgColor =
-          isStopped ? const Color(0xFF2B1F1A) : const Color(0xFF14231A);
-        final borderColor =
-          isStopped ? const Color(0xFF7A4A2D) : const Color(0xFF2F7A4A);
-        final iconColor =
-          isStopped ? const Color(0xFFFFB86C) : const Color(0xFF7EE787);
-        const textColor = Color(0xFFF9FAFB);
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        final Color bgColor;
+        final Color borderColor;
+        final Color iconColor;
+        if (dark) {
+          bgColor =
+              isStopped ? const Color(0xFF2B1F1A) : const Color(0xFF14231A);
+          borderColor =
+              isStopped ? const Color(0xFF7A4A2D) : const Color(0xFF2F7A4A);
+          iconColor =
+              isStopped ? const Color(0xFFFFB86C) : const Color(0xFF7EE787);
+        } else {
+          bgColor =
+              isStopped ? const Color(0xFFFFF4E5) : const Color(0xFFEAF6EC);
+          borderColor =
+              isStopped ? const Color(0xFFE0A46E) : const Color(0xFF7CC08F);
+          iconColor =
+              isStopped ? const Color(0xFFB45309) : const Color(0xFF1E7B3C);
+        }
+        final textColor =
+            dark ? const Color(0xFFF9FAFB) : const Color(0xFF1F2328);
 
         return Card(
           color: bgColor,
@@ -128,7 +142,7 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                   const SizedBox(width: 8),
                   Text(
                     isStopped ? 'Translation Stopped' : 'Translation Completed',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
                       color: textColor,
@@ -141,28 +155,30 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                 'Batches translated: '
                 '${runStats?.completedBatches ?? totalBatches}'
                 '/${runStats?.totalBatches ?? totalBatches}',
-                style: const TextStyle(color: textColor),
+                style: TextStyle(color: textColor),
               ),
               Text(
                 'Total time: ${_formatDuration(runStats?.duration ?? totalTime)}',
-                style: const TextStyle(color: textColor),
+                style: TextStyle(color: textColor),
               ),
               const SizedBox(height: 8),
               Text(
                 'Tokens sent: ${_formatCount(runStats?.sentTokens ?? 0)}',
-                style: const TextStyle(color: textColor),
+                style: TextStyle(color: textColor),
               ),
               Text(
                 'Tokens received: ${_formatCount(runStats?.receivedTokens ?? 0)}',
-                style: const TextStyle(color: textColor),
+                style: TextStyle(color: textColor),
               ),
             ],
           ),
         ),
       );
       },
-      error: (message, details) => Card(
-        color: Colors.red.shade50,
+      error: (message, details) {
+        final colors = Theme.of(context).colorScheme;
+        return Card(
+        color: colors.errorContainer,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -170,14 +186,14 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
             children: [
               Row(
                 children: [
-                  Icon(Icons.error, color: Colors.red.shade700),
+                  Icon(Icons.error, color: colors.error),
                   const SizedBox(width: 8),
-                  const Text(
+                  Text(
                     'Translation Error',
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: Colors.black,
+                      color: colors.onErrorContainer,
                     ),
                   ),
                 ],
@@ -185,25 +201,25 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
               const SizedBox(height: 16),
               Text(
                 message,
-                style: const TextStyle(color: Colors.black),
+                style: TextStyle(color: colors.onErrorContainer),
               ),
               if (details != null) ...[
                 const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: Colors.grey.shade100,
+                    color: colors.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: Colors.grey.shade300),
+                    border: Border.all(color: colors.outlineVariant),
                   ),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Text(
                       details,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 12,
-                        color: Colors.black,
+                        color: colors.onSurface,
                       ),
                     ),
                   ),
@@ -212,7 +228,8 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
             ],
           ),
         ),
-      ),
+      );
+      },
     );
   }
 
