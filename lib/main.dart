@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/providers/settings_provider.dart';
 import 'core/providers/ai_service_provider.dart';
+import 'features/projects/presentation/project_controller.dart';
 import 'features/translation/presentation/providers/translation_state.dart';
 import 'features/translation/presentation/providers/translation_state_provider.dart';
 import 'features/translation/presentation/screens/translation_screen.dart';
@@ -100,6 +101,7 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     ref.watch(sourceLanguageInitializerProvider);
     ref.watch(targetLanguageInitializerProvider);
     ref.watch(filePathInitializerProvider);
+    ref.watch(projectInitializerProvider);
     ref.watch(aiTemperatureInitializerProvider);
 
     // Auto-fetch and validate models on startup

@@ -36,10 +36,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
+  // Drift closes a watched query on a zero-length timer, so the tree is
+  // taken down and that timer run before the test ends.
+  Future<void> unmount(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
+  }
+
   testWidgets('the main screen fits a phone', (tester) async {
     await pump(tester, const TranslationScreen());
     expect(find.text('Start translation'), findsOneWidget);
     expect(find.text('Import from Syosetu'), findsOneWidget);
+    await unmount(tester);
   });
 
   testWidgets('the Syosetu import dialog fits a phone', (tester) async {
@@ -47,6 +55,7 @@ void main() {
     await tester.tap(find.text('Import from Syosetu'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(SyosetuImportDialog), findsOneWidget);
+    await unmount(tester);
   });
 
   testWidgets('the settings screen fits a phone', (tester) async {
@@ -56,5 +65,6 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -2000));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(SettingsScreen), findsOneWidget);
+    await unmount(tester);
   });
 }

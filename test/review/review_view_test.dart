@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
+import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
@@ -57,8 +59,11 @@ void main() {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
     await tester.pumpWidget(ProviderScope(
       overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
         databaseProvider.overrideWithValue(db),
         aiServiceProvider.overrideWith((ref) => AIService(
               apiKey: 'k',

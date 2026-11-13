@@ -127,6 +127,7 @@ Future<BatchTranslationResult> translateBatchImpl(
       cancelToken: cancelToken,
       temperature: temperature,
       batchIndex: batch.batchIndex!,
+      contextLength: settings.contextLength,
     );
   }
 

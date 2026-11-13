@@ -11,6 +11,7 @@ import '../../../review/domain/batch_document.dart';
 import '../../../review/domain/translation_issue.dart';
 import '../services/constants.dart';
 import '../services/translation_engine.dart';
+import 'context_pruning.dart';
 import 'translation_context_settings.dart';
 
 /// The `submit_translation` tool as the session uses it. Its schema never
@@ -82,7 +83,8 @@ HOW THIS SESSION WORKS:
 /// accepted it. Earlier turns are never edited, so each request repeats the
 /// previous one byte for byte plus the new batch, and the provider serves
 /// that prefix from its prompt cache. When the conversation would pass the
-/// token budget, a new session starts, seeded per [TranslationContextSettings].
+/// context length, its oldest batches are dropped in one go; the system
+/// message always stays.
 class TranslationSessionService {
   TranslationSessionService({required this.aiService, required this.db});
 
@@ -91,9 +93,9 @@ class TranslationSessionService {
 
   static const kind = 'translator';
 
-  /// Rough characters per token for estimates when the provider does not
-  /// report usage. Japanese runs nearer one, English nearer four.
-  static const _charsPerToken = 2.5;
+  /// Tokens left spare for what the estimate cannot see: the tool
+  /// definition and the provider's own framing of messages.
+  static const _margin = 600;
 
   Future<TranslationResult> translateBatch({
     required String bookId,
@@ -119,19 +121,40 @@ class TranslationSessionService {
     );
 
     var session = await _openSession(bookId);
-    final batchTokens =
-        (prepared.modelInput.length / _charsPerToken).ceil() +
-        translationMaxTokens;
-    if (session.isNew ||
-        session.contextTokens + batchTokens > settings.tokenBudget) {
-      if (!session.isNew) {
-        AppLogger().i(
-          'Translation session for $bookId is at ~${session.contextTokens} '
-          'tokens; starting a new one.',
-        );
-      }
+    if (session.isNew) {
       session = await _startSession(bookId, batchIndex, settings);
     }
+
+    // Make room: when this batch would not fit, the oldest batches leave
+    // the conversation in one go (see [ContextPruner]).
+    final limit = settings.contextLength;
+    final reserve = ContextPruner.outputReserve(limit, translationMaxTokens);
+    final fitted = ContextPruner.fit(
+      messages: session.messages,
+      groupStarts: _batchStarts(session.messages),
+      limit: limit,
+      incoming:
+          ContextPruner.estimateText(prepared.modelInput) + reserve + _margin,
+      knownTokens: session.contextTokens > 0 ? session.contextTokens : null,
+    );
+    if (fitted.pruned) {
+      AppLogger().i(
+        'Translation session for $bookId would pass $limit tokens; dropped '
+        'its ${fitted.droppedGroups} oldest batch(es), ~${fitted.tokens} '
+        'tokens stay.',
+      );
+      session.messages
+        ..clear()
+        ..addAll(fitted.messages);
+      session.batches.removeRange(
+        0,
+        fitted.droppedGroups.clamp(0, session.batches.length),
+      );
+      // Glossary entries given in the dropped part are gone with it; the
+      // ones this batch needs are given again.
+      session.sentGlossary.clear();
+    }
+    session.contextTokens = fitted.tokens;
 
     final newGlossary = session.unsentGlossary(relevant);
     final userMessage = mpa.ChatMessage(
@@ -141,7 +164,7 @@ class TranslationSessionService {
         prepared: prepared,
         chapterTitles: chapterTitles,
         glossary: newGlossary,
-        seed: session.pendingSeed,
+        seed: _fitSeed(session.pendingSeed, limit),
       ),
     );
 
@@ -161,6 +184,29 @@ class TranslationSessionService {
           type: DioExceptionType.cancel,
         );
       }
+      var promptTokens = session.contextTokens + ContextPruner.estimate(turns);
+      if (attempt > 0 && promptTokens + reserve > limit) {
+        // No room to keep the rejected attempts in the conversation: ask
+        // again from the batch itself, saying what was wrong.
+        final errors = best == null
+            ? ''
+            : best.issues
+                  .where((i) => i.severity == IssueSeverity.error)
+                  .map((i) => i.describe())
+                  .join('; ');
+        turns
+          ..clear()
+          ..add(
+            mpa.ChatMessage(
+              role: 'user',
+              content:
+                  '${userMessage.content}\n\nYour previous answer to this '
+                  'batch was rejected${errors.isEmpty ? '' : ': $errors'}. '
+                  'Send the whole corrected batch.',
+            ),
+          );
+        promptTokens = session.contextTokens + ContextPruner.estimate(turns);
+      }
       final messages = [...session.messages, ...turns];
       mpa.ToolTurn turn;
       try {
@@ -168,7 +214,11 @@ class TranslationSessionService {
           messages: messages,
           tools: [sessionSubmitTool],
           requiredTool: sessionSubmitTool.name,
-          maxTokens: translationMaxTokens,
+          maxTokens: ContextPruner.outputRoom(
+            limit: limit,
+            promptTokens: promptTokens + _margin,
+            wanted: translationMaxTokens,
+          ),
           temperature: temperature,
           cancelToken: cancelToken,
         );
@@ -281,15 +331,27 @@ class TranslationSessionService {
   Future<void> reset(String bookId) =>
       db.aiSessionsDao.closeSessions(bookId, kind);
 
-  int _estimate(List<mpa.ChatMessage> messages) {
-    var chars = 0;
-    for (final m in messages) {
-      chars += m.content.length;
-      for (final call in m.toolCalls) {
-        chars += jsonEncode(call.arguments).length;
-      }
-    }
-    return (chars / _charsPerToken).ceil();
+  int _estimate(List<mpa.ChatMessage> messages) =>
+      ContextPruner.estimate(messages);
+
+  /// Where each batch begins in the conversation: its user message, which
+  /// always ends with the pages to translate.
+  static List<int> _batchStarts(List<mpa.ChatMessage> messages) => [
+    for (var i = 0; i < messages.length; i++)
+      if (messages[i].role == 'user' &&
+          messages[i].content.contains('{"pages":'))
+        i,
+  ];
+
+  /// The seed, cut from the front when it would take more than a quarter
+  /// of the context: the most recent text helps most.
+  static String? _fitSeed(String? seed, int limit) {
+    if (seed == null) return null;
+    final maxChars = (limit * 0.25 * ContextPruner.charsPerToken).floor();
+    if (seed.length <= maxChars) return seed;
+    final cut = seed.indexOf('\n', seed.length - maxChars);
+    return 'Earlier in this book (context only; do not translate it again):\n'
+        '${seed.substring(cut < 0 ? seed.length - maxChars : cut + 1)}';
   }
 
   String _batchMessage({

@@ -93,22 +93,47 @@ void main() {
     expect(retry.last.content, contains('Rejected'));
   });
 
-  test('a new session starts when the budget would be passed', () async {
+  test('past the context length the oldest batches are dropped, never the system message', () async {
+    const small = TranslationContextSettings(seed: SessionSeed.none, contextLength: 16000);
     final backend = QueueBackend([
-      submit('c1', {'p0': 'Hello.'}, input: 200000),
-      submit('c2', {'p0': 'Goodbye.'}),
+      for (var i = 1; i <= 8; i++) submit('c$i', {'p0': 'Line $i. ${'word ' * 600}'}),
     ]);
     final sessions = TranslationSessionService(aiService: service(backend), db: db);
-    for (final i in [1, 2]) {
+    for (var i = 1; i <= 8; i++) {
       await sessions.translateBatch(
         bookId: 'book',
         batchIndex: i,
-        batchText: '<p>こんにちは$i。</p>',
+        batchText: '<p>${'こんにちは。' * 300}$i</p>',
         glossary: const [],
-        settings: settings,
+        settings: small,
       );
     }
-    // system + user: the second batch did not carry the first along.
-    expect(backend.requests[1], hasLength(2));
+
+    var prunes = 0;
+    for (var i = 1; i < backend.requests.length; i++) {
+      final before = backend.requests[i - 1];
+      final now = backend.requests[i];
+      // The instructions are always first.
+      expect(now.first.role, 'system');
+      expect(now.first.content, before.first.content);
+      final grew = now.length == before.length + 3 &&
+          now[1].content == before[1].content;
+      if (!grew) {
+        prunes++;
+        // Several batches left at once, and what stays starts at a batch.
+        expect(now.length, lessThan(before.length));
+        expect(now[1].role, 'user');
+        expect(now[1].content, contains('{"pages":'));
+      }
+      // Every tool result still follows its call.
+      for (var k = 0; k < now.length; k++) {
+        if (now[k].toolCallId != null) {
+          expect(now[k - 1].toolCalls.single.id, now[k].toolCallId);
+        }
+      }
+    }
+    expect(prunes, greaterThan(0));
+    // Most requests only add to the one before, so the cache can serve it.
+    expect(prunes, lessThan(backend.requests.length ~/ 2));
   });
 }

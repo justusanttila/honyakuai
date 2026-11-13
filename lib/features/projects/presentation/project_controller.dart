@@ -1,0 +1,172 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/providers/database_provider.dart';
+import '../../../core/providers/project_provider.dart';
+import '../../../core/providers/settings_provider.dart';
+import '../../../core/utils/book_id.dart';
+import '../../../services/app_logger.dart';
+import '../domain/project_library.dart';
+
+final projectLibraryProvider = Provider<ProjectLibrary>(
+  (ref) => ProjectLibrary(ref.watch(databaseProvider)),
+);
+
+final projectControllerProvider = Provider<ProjectController>(
+  (ref) => ProjectController(ref),
+);
+
+/// Opens the project and book that were open last. Watched once by the app.
+final projectInitializerProvider = FutureProvider<void>(
+  (ref) => ref.watch(projectControllerProvider).start(),
+);
+
+/// Switches between projects and between the books of a project.
+///
+/// The open book is always one of the open project's books, so the
+/// glossary in use is always that book's series' glossary.
+class ProjectController {
+  ProjectController(this.ref);
+
+  final Ref ref;
+
+  ProjectLibrary get _library => ref.read(projectLibraryProvider);
+  AppDatabase get _db => ref.read(databaseProvider);
+
+  Future<void> start() async {
+    try {
+      final settings = ref.read(settingsServiceProvider);
+      final first = await _db.projectsDao.ensureProject();
+      await _library.loadPaths();
+
+      final saved = settings.getCurrentProjectId();
+      var current = saved != null && await _db.projectsDao.getProject(saved) != null
+          ? saved
+          : first;
+
+      // The book that was open decides the project: it may have been
+      // opened before projects existed.
+      final path = settings.getEpubPath();
+      if (path != null) {
+        final book = await _db.booksDao.getBook(bookIdForPath(path));
+        if (book != null) {
+          if (book.projectId != null) current = book.projectId!;
+          if (book.epubPath == null && !isMissingFilePath(path)) {
+            await _library.locate(book, path);
+          }
+        } else if (isMissingFilePath(path)) {
+          await settings.clearEpubPath();
+          ref.read(epubPathProvider.notifier).state = null;
+        } else if (await File(path).exists()) {
+          await _library.addOrOpenFile(
+            projectId: current,
+            path: path,
+            inputStyle: settings.getInputStyleId(),
+          );
+        }
+      }
+
+      ref.read(currentProjectIdProvider.notifier).state = current;
+      await settings.setCurrentProjectId(current);
+    } catch (e, st) {
+      AppLogger().e('Failed to open the last project', error: e, stackTrace: st);
+    }
+  }
+
+  /// Opens a project and the book last opened in it.
+  Future<void> select(int projectId) async {
+    ref.read(currentProjectIdProvider.notifier).state = projectId;
+    await ref.read(settingsServiceProvider).setCurrentProjectId(projectId);
+    final book = await _library.lastOpened(projectId);
+    if (book != null) {
+      await openBook(book);
+    } else {
+      await _closeBook();
+    }
+  }
+
+  Future<int> create(String name) async {
+    final id = await _db.projectsDao.createProject(name);
+    await select(id);
+    return id;
+  }
+
+  Future<void> rename(int projectId, String name) =>
+      _db.projectsDao.renameProject(projectId, name);
+
+  /// Deletes a project with its books and glossary, and opens another.
+  Future<void> deleteProject(int projectId) async {
+    await _library.deleteProject(projectId);
+    if (ref.read(currentProjectIdProvider) == projectId) {
+      await select(await _db.projectsDao.ensureProject());
+    }
+  }
+
+  /// Makes [book] the open book on every tab.
+  Future<void> openBook(Book book) async {
+    final path = ProjectLibrary.pathOf(book);
+    BookPaths.remember(path, book.id);
+    final style = book.inputStyle;
+    if (style != null) {
+      ref.read(inputStyleIdProvider.notifier).state = style;
+    }
+    ref.read(epubPathValidProvider.notifier).state =
+        await ProjectLibrary.fileExists(book.epubPath);
+    ref.read(epubPathProvider.notifier).state = path;
+    await _db.booksDao.updateLastAccessed(book.id, DateTime.now());
+  }
+
+  /// Adds the file at [path] to the open project as a book, or opens the
+  /// book it already is. Throws [BookInOtherProjectException] when it is a
+  /// book of another project.
+  Future<Book> addFile(String path) async {
+    final projectId =
+        ref.read(currentProjectIdProvider) ??
+        await _db.projectsDao.ensureProject();
+    final book = await _library.addOrOpenFile(
+      projectId: projectId,
+      path: path,
+      inputStyle: ref.read(inputStyleIdProvider),
+    );
+    await openBook(book);
+    return book;
+  }
+
+  /// Points a book whose file moved at the file's new place.
+  Future<void> locate(Book book, String path) async {
+    await _library.locate(
+      book,
+      path,
+      inputStyle: ref.read(inputStyleIdProvider),
+    );
+    final updated = await _db.booksDao.getBook(book.id);
+    if (updated != null && _isOpen(book)) await openBook(updated);
+  }
+
+  Future<void> deleteBook(Book book) async {
+    final wasOpen = _isOpen(book);
+    await _library.deleteBook(book.id);
+    if (wasOpen) await _closeBook();
+  }
+
+  /// Moves a book to another project; from then on it is translated and
+  /// checked with that project's glossary.
+  Future<void> moveBook(Book book, int projectId) async {
+    final wasOpen = _isOpen(book);
+    await _library.moveBook(book, projectId);
+    if (wasOpen) await _closeBook();
+  }
+
+  bool _isOpen(Book book) {
+    final path = ref.read(epubPathProvider);
+    return path != null && bookIdForPath(path) == book.id;
+  }
+
+  Future<void> _closeBook() async {
+    await ref.read(settingsServiceProvider).clearEpubPath();
+    ref.read(epubPathProvider.notifier).state = null;
+    ref.read(epubPathValidProvider.notifier).state = true;
+  }
+}

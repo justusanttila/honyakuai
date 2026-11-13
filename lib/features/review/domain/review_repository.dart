@@ -246,6 +246,7 @@ class ReviewRepository {
         chapterTitles: titles,
         cancelToken: cancelToken,
         batchIndex: batchIndex,
+        contextLength: settings.contextLength,
       );
     }
     final output = result.output;

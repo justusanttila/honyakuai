@@ -10,7 +10,8 @@ The current app supports:
 - Streaming translation with pause/resume/cancel
 - Batch-based chapter translation with persisted progress in SQLite (Drift)
 - Optional metadata translation (book title, author, chapter titles)
-- Built-in glossary editor plus optional YAML glossary import
+- Projects: one per series, each with its own glossary and any number of books, all open for review and editing
+- Built-in glossary editor plus optional YAML glossary import (per project)
 - AI-suggested glossary entry capture during translation
 - Partial or full translated EPUB export
 - Syosetu import: paste a link to any page of a Narou novel (or pick a saved page) and every episode is downloaded into one translation job
@@ -22,7 +23,7 @@ For an implementation-level walkthrough, see [`technical_architecture.md`](techn
 ## Translation Workflow
 
 1. Configure AI provider, API key (if required), and model.
-2. Select an EPUB file and optionally a glossary YAML file.
+2. Pick or create a project, add an EPUB file to it and optionally import a glossary YAML file.
 3. Choose metadata and/or content batches to translate.
 4. Start translation and monitor progress.
 5. Export translated output to EPUB.
@@ -48,12 +49,29 @@ flutter run -d linux
 flutter build apk --release --target-platform android-arm64
 ```
 
-The release build is signed with the machine's debug key until a release
-key is set up, so an APK built on another machine doesn't install over it.
+The release build is signed with `android/key.properties` (or the
+`ANDROID_*` environment variables) when there is one, and with the
+machine's debug key otherwise, in which case an APK built on another
+machine doesn't install over it.
 Picked books and glossaries are copied into the app's own storage, since
 Android gives no lasting path to the original, and exports go through the
 system's save dialog. Background work lives in
 `lib/services/background_work.dart` and can be turned off in Settings.
+
+### Builds on GitHub
+
+`Build` in the Actions tab (Run workflow) builds an Android APK, a Windows
+installer and a Linux bundle, with a box for each. Every file is named
+after the version in `pubspec.yaml` and the run number, which is also the
+build number. `CI` runs analyze and the tests on pull requests.
+
+Both read these repository secrets:
+
+- `PACKAGES_TOKEN`: a token that can read `multi_provider_ai` and
+  `conversation_ui`, which are checked out beside the app.
+- `ANDROID_KEYSTORE` (the .jks file, base64), `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`: the APK's signing key.
+  Without them the APK is signed with a throwaway debug key.
 
 ### Quality checks
 

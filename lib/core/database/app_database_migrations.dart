@@ -83,6 +83,26 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           "UPDATE batches SET review_status = 'legacy' WHERE is_translated = 1",
         );
       }
+
+      if (from < 17 && to >= 17) {
+        await m.createTable(db.projects);
+        await m.addColumn(db.books, db.books.projectId);
+        await m.addColumn(db.books, db.books.inputStyle);
+        await m.addColumn(db.glossaryEntries, db.glossaryEntries.projectId);
+        // Everything from before projects existed becomes one project, so
+        // the books keep the glossary they were translated with.
+        final id = await db.into(db.projects).insert(
+          ProjectsCompanion.insert(
+            name: ProjectsDao.firstProjectName,
+            createdAt: DateTime.now(),
+          ),
+        );
+        await db.customStatement('UPDATE books SET project_id = ?', [id]);
+        await db.customStatement(
+          'UPDATE glossary_entries SET project_id = ? WHERE is_system = 0',
+          [id],
+        );
+      }
     },
   );
 }

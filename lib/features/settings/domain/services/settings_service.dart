@@ -74,6 +74,12 @@ class SettingsService {
 
   Future<void> clearYamlPath() => prefs.remove(_yamlPathKey);
 
+  /// The project that was open last.
+  Future<void> setCurrentProjectId(int id) =>
+      prefs.setInt('current_project_id', id);
+
+  int? getCurrentProjectId() => prefs.getInt('current_project_id');
+
   // Input style preference (stored in SharedPreferences)
   Future<void> setInputStyleId(String id) =>
       prefs.setString(_inputStyleIdKey, id);

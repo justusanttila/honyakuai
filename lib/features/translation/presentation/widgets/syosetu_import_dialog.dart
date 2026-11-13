@@ -14,6 +14,8 @@ import '../../../../services/background_work.dart';
 import '../../../../services/work_notices.dart';
 import '../../../../services/app_logger.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
+import '../../../projects/domain/project_library.dart';
+import '../../../projects/presentation/project_controller.dart';
 
 /// Folder holding downloaded episodes and the combined input files.
 Future<Directory> syosetuImportDirectory() async {
@@ -24,7 +26,7 @@ Future<Directory> syosetuImportDirectory() async {
 }
 
 /// Asks for a Syosetu link (or a saved page), downloads every episode and
-/// selects the result as the translation input.
+/// adds the result to the open project as a book.
 Future<void> showSyosetuImportDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
@@ -105,8 +107,16 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
       }
       if (!mounted) return;
       ref.read(inputStyleIdProvider.notifier).state = 'syosetu_html';
-      ref.read(epubPathProvider.notifier).state = result.outputPath;
-      ref.read(epubPathValidProvider.notifier).state = true;
+      // The novel becomes a book of the open project (or opens in the
+      // project it already belongs to).
+      final projects = ref.read(projectControllerProvider);
+      try {
+        await projects.addFile(result.outputPath);
+      } on BookInOtherProjectException catch (e) {
+        await projects.select(e.book.projectId!);
+        await projects.openBook(e.book);
+      }
+      if (!mounted) return;
       setState(() {
         _result = result;
         _staleChapterCount = stale;

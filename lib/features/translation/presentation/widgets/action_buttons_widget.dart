@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/utils/book_id.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/utils/platform_files.dart';
 import '../providers/translation_state.dart';
@@ -239,12 +240,13 @@ class ActionButtonsWidget extends HookConsumerWidget {
 
   void _startTranslation(WidgetRef ref) {
     final epubPath = ref.read(epubPathProvider);
-    final yamlPath = ref.read(yamlPathProvider);
+    // The project's glossary is used; a glossary file is added to it from
+    // the project card, not read again for each run.
     ref
         .read(translationStateProvider.notifier)
         .startTranslation(
           epubPath: epubPath!,
-          yamlPath: yamlPath,
+          yamlPath: null,
           selectedChapterIndices: selectedChapters.value.toList(),
           translateMetadata: selectedMetadata.value,
         );
@@ -263,12 +265,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
       String chapterSuffix = '';
       final epubPath = ref.read(epubPathProvider);
       if (epubPath != null) {
-        final normalizedPath = epubPath.toLowerCase();
-        var hash = 5381;
-        for (var i = 0; i < normalizedPath.length; i++) {
-          hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i);
-        }
-        final bookId = hash.abs().toString();
+        final bookId = bookIdForPath(epubPath);
 
         try {
           final repository = ref.read(translationRepositoryProvider);

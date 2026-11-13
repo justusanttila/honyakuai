@@ -13,8 +13,9 @@ class GlossaryRepository {
     GlossaryYaml? yaml,
   }) : yaml = yaml ?? const GlossaryYaml();
 
-  /// Import glossary entries from YAML file
-  Future<void> importFromYaml(String yamlPath) async {
+  /// Adds the entries of a YAML file to a project's glossary. Terms the
+  /// project already has are left as they are.
+  Future<void> importFromYaml(String yamlPath, {int? projectId}) async {
     final file = File(yamlPath);
     if (!await file.exists()) {
       throw Exception('YAML file not found: $yamlPath');
@@ -24,7 +25,9 @@ class GlossaryRepository {
     final bundle = yaml.parse(content);
 
     // Get existing terms to avoid duplicates
-    final existingEntries = await database.glossaryDao.getAllEntries();
+    final existingEntries = await database.glossaryDao.getProjectEntries(
+      projectId,
+    );
     final existingTerms = existingEntries.map((e) => e.term).toSet();
 
     // Filter out entries with terms that already exist
@@ -42,8 +45,10 @@ class GlossaryRepository {
             priority: drift.Value(entry.priority),
             aliases: List<String>.from(entry.aliases),
             lastSeenChapter: drift.Value(entry.lastSeenChapter),
-            isSystem: drift.Value(entry.isSystem),
+            // A file can't add to the honorifics every project shares.
+            isSystem: const drift.Value(false),
             updatedAt: entry.updatedAt,
+            projectId: drift.Value(projectId),
           ),
         )
         .toList();
@@ -51,10 +56,12 @@ class GlossaryRepository {
     await database.glossaryDao.batchInsertEntries(companions);
   }
 
-  /// Export glossary entries to YAML file
-  Future<void> exportToYaml(String yamlPath) async {
-    // Get all user entries (exclude system entries)
-    final dbEntries = await database.glossaryDao.getUserEntries();
+  /// Writes a project's own entries (not the built-in honorifics) to a
+  /// YAML file.
+  Future<void> exportToYaml(String yamlPath, {int? projectId}) async {
+    final dbEntries = await database.glossaryDao.getProjectUserEntries(
+      projectId,
+    );
 
     // Convert Drift entries to model entries
     final entries = dbEntries
@@ -84,13 +91,14 @@ class GlossaryRepository {
     await file.writeAsString(yamlContent);
   }
 
-  /// Fetch all glossary entries
-  Future<List<GlossaryEntry>> fetchGlossary() async {
-    final dbEntries = await database.glossaryDao.getAllEntries();
+  /// A project's glossary: its own entries and the built-in honorifics.
+  Future<List<GlossaryEntry>> fetchGlossary({int? projectId}) async {
+    final dbEntries = await database.glossaryDao.getProjectEntries(projectId);
 
     return dbEntries
         .map(
           (dbEntry) => GlossaryEntry(
+            id: dbEntry.id,
             term: dbEntry.term,
             preferredEnglish: dbEntry.preferredEn,
             notes: dbEntry.notes,
@@ -105,8 +113,10 @@ class GlossaryRepository {
   }
 
   /// Fetch glossary entries ordered by priority
-  Future<List<GlossaryEntry>> fetchGlossaryByPriority() async {
-    final dbEntries = await database.glossaryDao.getEntriesByPriority();
+  Future<List<GlossaryEntry>> fetchGlossaryByPriority({int? projectId}) async {
+    final dbEntries = await database.glossaryDao.getProjectEntriesByPriority(
+      projectId,
+    );
 
     return dbEntries
         .map(

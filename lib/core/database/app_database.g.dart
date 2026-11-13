@@ -109,6 +109,17 @@ class $GlossaryEntriesTable extends GlossaryEntries
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta(
+    'projectId',
+  );
+  @override
+  late final GeneratedColumn<int> projectId = GeneratedColumn<int>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -120,6 +131,7 @@ class $GlossaryEntriesTable extends GlossaryEntries
     lastSeenChapter,
     isSystem,
     updatedAt,
+    projectId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -190,6 +202,12 @@ class $GlossaryEntriesTable extends GlossaryEntries
     } else if (isInserting) {
       context.missing(_updatedAtMeta);
     }
+    if (data.containsKey('project_id')) {
+      context.handle(
+        _projectIdMeta,
+        projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta),
+      );
+    }
     return context;
   }
 
@@ -237,6 +255,10 @@ class $GlossaryEntriesTable extends GlossaryEntries
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
       )!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}project_id'],
+      ),
     );
   }
 
@@ -260,6 +282,10 @@ class GlossaryEntryData extends DataClass
   final String? lastSeenChapter;
   final bool isSystem;
   final DateTime updatedAt;
+
+  /// The project the entry belongs to. Null for the built-in honorifics,
+  /// which every project uses.
+  final int? projectId;
   const GlossaryEntryData({
     required this.id,
     required this.term,
@@ -270,6 +296,7 @@ class GlossaryEntryData extends DataClass
     this.lastSeenChapter,
     required this.isSystem,
     required this.updatedAt,
+    this.projectId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -291,6 +318,9 @@ class GlossaryEntryData extends DataClass
     }
     map['is_system'] = Variable<bool>(isSystem);
     map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<int>(projectId);
+    }
     return map;
   }
 
@@ -309,6 +339,9 @@ class GlossaryEntryData extends DataClass
           : Value(lastSeenChapter),
       isSystem: Value(isSystem),
       updatedAt: Value(updatedAt),
+      projectId: projectId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(projectId),
     );
   }
 
@@ -327,6 +360,7 @@ class GlossaryEntryData extends DataClass
       lastSeenChapter: serializer.fromJson<String?>(json['lastSeenChapter']),
       isSystem: serializer.fromJson<bool>(json['isSystem']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      projectId: serializer.fromJson<int?>(json['projectId']),
     );
   }
   @override
@@ -342,6 +376,7 @@ class GlossaryEntryData extends DataClass
       'lastSeenChapter': serializer.toJson<String?>(lastSeenChapter),
       'isSystem': serializer.toJson<bool>(isSystem),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'projectId': serializer.toJson<int?>(projectId),
     };
   }
 
@@ -355,6 +390,7 @@ class GlossaryEntryData extends DataClass
     Value<String?> lastSeenChapter = const Value.absent(),
     bool? isSystem,
     DateTime? updatedAt,
+    Value<int?> projectId = const Value.absent(),
   }) => GlossaryEntryData(
     id: id ?? this.id,
     term: term ?? this.term,
@@ -367,6 +403,7 @@ class GlossaryEntryData extends DataClass
         : this.lastSeenChapter,
     isSystem: isSystem ?? this.isSystem,
     updatedAt: updatedAt ?? this.updatedAt,
+    projectId: projectId.present ? projectId.value : this.projectId,
   );
   GlossaryEntryData copyWithCompanion(GlossaryEntriesCompanion data) {
     return GlossaryEntryData(
@@ -383,6 +420,7 @@ class GlossaryEntryData extends DataClass
           : this.lastSeenChapter,
       isSystem: data.isSystem.present ? data.isSystem.value : this.isSystem,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
     );
   }
 
@@ -397,7 +435,8 @@ class GlossaryEntryData extends DataClass
           ..write('aliases: $aliases, ')
           ..write('lastSeenChapter: $lastSeenChapter, ')
           ..write('isSystem: $isSystem, ')
-          ..write('updatedAt: $updatedAt')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('projectId: $projectId')
           ..write(')'))
         .toString();
   }
@@ -413,6 +452,7 @@ class GlossaryEntryData extends DataClass
     lastSeenChapter,
     isSystem,
     updatedAt,
+    projectId,
   );
   @override
   bool operator ==(Object other) =>
@@ -426,7 +466,8 @@ class GlossaryEntryData extends DataClass
           other.aliases == this.aliases &&
           other.lastSeenChapter == this.lastSeenChapter &&
           other.isSystem == this.isSystem &&
-          other.updatedAt == this.updatedAt);
+          other.updatedAt == this.updatedAt &&
+          other.projectId == this.projectId);
 }
 
 class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
@@ -439,6 +480,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
   final Value<String?> lastSeenChapter;
   final Value<bool> isSystem;
   final Value<DateTime> updatedAt;
+  final Value<int?> projectId;
   const GlossaryEntriesCompanion({
     this.id = const Value.absent(),
     this.term = const Value.absent(),
@@ -449,6 +491,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     this.lastSeenChapter = const Value.absent(),
     this.isSystem = const Value.absent(),
     this.updatedAt = const Value.absent(),
+    this.projectId = const Value.absent(),
   });
   GlossaryEntriesCompanion.insert({
     this.id = const Value.absent(),
@@ -460,6 +503,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     this.lastSeenChapter = const Value.absent(),
     this.isSystem = const Value.absent(),
     required DateTime updatedAt,
+    this.projectId = const Value.absent(),
   }) : term = Value(term),
        preferredEn = Value(preferredEn),
        aliases = Value(aliases),
@@ -474,6 +518,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     Expression<String>? lastSeenChapter,
     Expression<bool>? isSystem,
     Expression<DateTime>? updatedAt,
+    Expression<int>? projectId,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -485,6 +530,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
       if (lastSeenChapter != null) 'last_seen_chapter': lastSeenChapter,
       if (isSystem != null) 'is_system': isSystem,
       if (updatedAt != null) 'updated_at': updatedAt,
+      if (projectId != null) 'project_id': projectId,
     });
   }
 
@@ -498,6 +544,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     Value<String?>? lastSeenChapter,
     Value<bool>? isSystem,
     Value<DateTime>? updatedAt,
+    Value<int?>? projectId,
   }) {
     return GlossaryEntriesCompanion(
       id: id ?? this.id,
@@ -509,6 +556,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
       lastSeenChapter: lastSeenChapter ?? this.lastSeenChapter,
       isSystem: isSystem ?? this.isSystem,
       updatedAt: updatedAt ?? this.updatedAt,
+      projectId: projectId ?? this.projectId,
     );
   }
 
@@ -544,6 +592,9 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
+    if (projectId.present) {
+      map['project_id'] = Variable<int>(projectId.value);
+    }
     return map;
   }
 
@@ -558,7 +609,8 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
           ..write('aliases: $aliases, ')
           ..write('lastSeenChapter: $lastSeenChapter, ')
           ..write('isSystem: $isSystem, ')
-          ..write('updatedAt: $updatedAt')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('projectId: $projectId')
           ..write(')'))
         .toString();
   }
@@ -674,6 +726,28 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         type: DriftSqlType.dateTime,
         requiredDuringInsert: true,
       );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta(
+    'projectId',
+  );
+  @override
+  late final GeneratedColumn<int> projectId = GeneratedColumn<int>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _inputStyleMeta = const VerificationMeta(
+    'inputStyle',
+  );
+  @override
+  late final GeneratedColumn<String> inputStyle = GeneratedColumn<String>(
+    'input_style',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -686,6 +760,8 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     translatedAuthor,
     createdAt,
     lastAccessedAt,
+    projectId,
+    inputStyle,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -775,6 +851,18 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     } else if (isInserting) {
       context.missing(_lastAccessedAtMeta);
     }
+    if (data.containsKey('project_id')) {
+      context.handle(
+        _projectIdMeta,
+        projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta),
+      );
+    }
+    if (data.containsKey('input_style')) {
+      context.handle(
+        _inputStyleMeta,
+        inputStyle.isAcceptableOrUnknown(data['input_style']!, _inputStyleMeta),
+      );
+    }
     return context;
   }
 
@@ -824,6 +912,14 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}last_accessed_at'],
       )!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}project_id'],
+      ),
+      inputStyle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}input_style'],
+      ),
     );
   }
 
@@ -863,6 +959,13 @@ class Book extends DataClass implements Insertable<Book> {
 
   /// Last access timestamp
   final DateTime lastAccessedAt;
+
+  /// The project (series) the book belongs to. Null only until the app
+  /// next starts, when such a book joins the first project.
+  final int? projectId;
+
+  /// The input format the file was added with (e.g. `epub`).
+  final String? inputStyle;
   const Book({
     required this.id,
     required this.title,
@@ -874,6 +977,8 @@ class Book extends DataClass implements Insertable<Book> {
     this.translatedAuthor,
     required this.createdAt,
     required this.lastAccessedAt,
+    this.projectId,
+    this.inputStyle,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -898,6 +1003,12 @@ class Book extends DataClass implements Insertable<Book> {
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<int>(projectId);
+    }
+    if (!nullToAbsent || inputStyle != null) {
+      map['input_style'] = Variable<String>(inputStyle);
+    }
     return map;
   }
 
@@ -923,6 +1034,12 @@ class Book extends DataClass implements Insertable<Book> {
           : Value(translatedAuthor),
       createdAt: Value(createdAt),
       lastAccessedAt: Value(lastAccessedAt),
+      projectId: projectId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(projectId),
+      inputStyle: inputStyle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(inputStyle),
     );
   }
 
@@ -942,6 +1059,8 @@ class Book extends DataClass implements Insertable<Book> {
       translatedAuthor: serializer.fromJson<String?>(json['translatedAuthor']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       lastAccessedAt: serializer.fromJson<DateTime>(json['lastAccessedAt']),
+      projectId: serializer.fromJson<int?>(json['projectId']),
+      inputStyle: serializer.fromJson<String?>(json['inputStyle']),
     );
   }
   @override
@@ -958,6 +1077,8 @@ class Book extends DataClass implements Insertable<Book> {
       'translatedAuthor': serializer.toJson<String?>(translatedAuthor),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'lastAccessedAt': serializer.toJson<DateTime>(lastAccessedAt),
+      'projectId': serializer.toJson<int?>(projectId),
+      'inputStyle': serializer.toJson<String?>(inputStyle),
     };
   }
 
@@ -972,6 +1093,8 @@ class Book extends DataClass implements Insertable<Book> {
     Value<String?> translatedAuthor = const Value.absent(),
     DateTime? createdAt,
     DateTime? lastAccessedAt,
+    Value<int?> projectId = const Value.absent(),
+    Value<String?> inputStyle = const Value.absent(),
   }) => Book(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -987,6 +1110,8 @@ class Book extends DataClass implements Insertable<Book> {
         : this.translatedAuthor,
     createdAt: createdAt ?? this.createdAt,
     lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
+    projectId: projectId.present ? projectId.value : this.projectId,
+    inputStyle: inputStyle.present ? inputStyle.value : this.inputStyle,
   );
   Book copyWithCompanion(BooksCompanion data) {
     return Book(
@@ -1006,6 +1131,10 @@ class Book extends DataClass implements Insertable<Book> {
       lastAccessedAt: data.lastAccessedAt.present
           ? data.lastAccessedAt.value
           : this.lastAccessedAt,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      inputStyle: data.inputStyle.present
+          ? data.inputStyle.value
+          : this.inputStyle,
     );
   }
 
@@ -1021,7 +1150,9 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('translatedTitle: $translatedTitle, ')
           ..write('translatedAuthor: $translatedAuthor, ')
           ..write('createdAt: $createdAt, ')
-          ..write('lastAccessedAt: $lastAccessedAt')
+          ..write('lastAccessedAt: $lastAccessedAt, ')
+          ..write('projectId: $projectId, ')
+          ..write('inputStyle: $inputStyle')
           ..write(')'))
         .toString();
   }
@@ -1038,6 +1169,8 @@ class Book extends DataClass implements Insertable<Book> {
     translatedAuthor,
     createdAt,
     lastAccessedAt,
+    projectId,
+    inputStyle,
   );
   @override
   bool operator ==(Object other) =>
@@ -1052,7 +1185,9 @@ class Book extends DataClass implements Insertable<Book> {
           other.translatedTitle == this.translatedTitle &&
           other.translatedAuthor == this.translatedAuthor &&
           other.createdAt == this.createdAt &&
-          other.lastAccessedAt == this.lastAccessedAt);
+          other.lastAccessedAt == this.lastAccessedAt &&
+          other.projectId == this.projectId &&
+          other.inputStyle == this.inputStyle);
 }
 
 class BooksCompanion extends UpdateCompanion<Book> {
@@ -1066,6 +1201,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<String?> translatedAuthor;
   final Value<DateTime> createdAt;
   final Value<DateTime> lastAccessedAt;
+  final Value<int?> projectId;
+  final Value<String?> inputStyle;
   final Value<int> rowid;
   const BooksCompanion({
     this.id = const Value.absent(),
@@ -1078,6 +1215,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.translatedAuthor = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.lastAccessedAt = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.inputStyle = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BooksCompanion.insert({
@@ -1091,6 +1230,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.translatedAuthor = const Value.absent(),
     required DateTime createdAt,
     required DateTime lastAccessedAt,
+    this.projectId = const Value.absent(),
+    this.inputStyle = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -1108,6 +1249,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<String>? translatedAuthor,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? lastAccessedAt,
+    Expression<int>? projectId,
+    Expression<String>? inputStyle,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1121,6 +1264,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (translatedAuthor != null) 'translated_author': translatedAuthor,
       if (createdAt != null) 'created_at': createdAt,
       if (lastAccessedAt != null) 'last_accessed_at': lastAccessedAt,
+      if (projectId != null) 'project_id': projectId,
+      if (inputStyle != null) 'input_style': inputStyle,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1136,6 +1281,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<String?>? translatedAuthor,
     Value<DateTime>? createdAt,
     Value<DateTime>? lastAccessedAt,
+    Value<int?>? projectId,
+    Value<String?>? inputStyle,
     Value<int>? rowid,
   }) {
     return BooksCompanion(
@@ -1149,6 +1296,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
       translatedAuthor: translatedAuthor ?? this.translatedAuthor,
       createdAt: createdAt ?? this.createdAt,
       lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
+      projectId: projectId ?? this.projectId,
+      inputStyle: inputStyle ?? this.inputStyle,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1186,6 +1335,12 @@ class BooksCompanion extends UpdateCompanion<Book> {
     if (lastAccessedAt.present) {
       map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt.value);
     }
+    if (projectId.present) {
+      map['project_id'] = Variable<int>(projectId.value);
+    }
+    if (inputStyle.present) {
+      map['input_style'] = Variable<String>(inputStyle.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1205,6 +1360,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('translatedAuthor: $translatedAuthor, ')
           ..write('createdAt: $createdAt, ')
           ..write('lastAccessedAt: $lastAccessedAt, ')
+          ..write('projectId: $projectId, ')
+          ..write('inputStyle: $inputStyle, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3714,6 +3871,253 @@ class AiSessionsCompanion extends UpdateCompanion<AiSessionRow> {
   }
 }
 
+class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ProjectsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, createdAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'projects';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Project> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Project map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Project(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ProjectsTable createAlias(String alias) {
+    return $ProjectsTable(attachedDatabase, alias);
+  }
+}
+
+class Project extends DataClass implements Insertable<Project> {
+  final int id;
+  final String name;
+  final DateTime createdAt;
+  const Project({
+    required this.id,
+    required this.name,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['name'] = Variable<String>(name);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  ProjectsCompanion toCompanion(bool nullToAbsent) {
+    return ProjectsCompanion(
+      id: Value(id),
+      name: Value(name),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory Project.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Project(
+      id: serializer.fromJson<int>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'name': serializer.toJson<String>(name),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  Project copyWith({int? id, String? name, DateTime? createdAt}) => Project(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  Project copyWithCompanion(ProjectsCompanion data) {
+    return Project(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Project(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Project &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.createdAt == this.createdAt);
+}
+
+class ProjectsCompanion extends UpdateCompanion<Project> {
+  final Value<int> id;
+  final Value<String> name;
+  final Value<DateTime> createdAt;
+  const ProjectsCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.createdAt = const Value.absent(),
+  });
+  ProjectsCompanion.insert({
+    this.id = const Value.absent(),
+    required String name,
+    required DateTime createdAt,
+  }) : name = Value(name),
+       createdAt = Value(createdAt);
+  static Insertable<Project> custom({
+    Expression<int>? id,
+    Expression<String>? name,
+    Expression<DateTime>? createdAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (createdAt != null) 'created_at': createdAt,
+    });
+  }
+
+  ProjectsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? name,
+    Value<DateTime>? createdAt,
+  }) {
+    return ProjectsCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ProjectsCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   _$AppDatabase.connect(DatabaseConnection c) : super.connect(c);
@@ -3727,6 +4131,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ChapterBatchJunctionTable chapterBatchJunction =
       $ChapterBatchJunctionTable(this);
   late final $AiSessionsTable aiSessions = $AiSessionsTable(this);
+  late final $ProjectsTable projects = $ProjectsTable(this);
   late final GlossaryDao glossaryDao = GlossaryDao(this as AppDatabase);
   late final BooksDao booksDao = BooksDao(this as AppDatabase);
   late final ChaptersDao chaptersDao = ChaptersDao(this as AppDatabase);
@@ -3734,6 +4139,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final ChapterBatchJunctionDao chapterBatchJunctionDao =
       ChapterBatchJunctionDao(this as AppDatabase);
   late final AiSessionsDao aiSessionsDao = AiSessionsDao(this as AppDatabase);
+  late final ProjectsDao projectsDao = ProjectsDao(this as AppDatabase);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3745,6 +4151,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     batches,
     chapterBatchJunction,
     aiSessions,
+    projects,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -3800,6 +4207,7 @@ typedef $$GlossaryEntriesTableCreateCompanionBuilder =
       Value<String?> lastSeenChapter,
       Value<bool> isSystem,
       required DateTime updatedAt,
+      Value<int?> projectId,
     });
 typedef $$GlossaryEntriesTableUpdateCompanionBuilder =
     GlossaryEntriesCompanion Function({
@@ -3812,6 +4220,7 @@ typedef $$GlossaryEntriesTableUpdateCompanionBuilder =
       Value<String?> lastSeenChapter,
       Value<bool> isSystem,
       Value<DateTime> updatedAt,
+      Value<int?> projectId,
     });
 
 class $$GlossaryEntriesTableFilterComposer
@@ -3866,6 +4275,11 @@ class $$GlossaryEntriesTableFilterComposer
 
   ColumnFilters<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get projectId => $composableBuilder(
+    column: $table.projectId,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -3923,6 +4337,11 @@ class $$GlossaryEntriesTableOrderingComposer
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$GlossaryEntriesTableAnnotationComposer
@@ -3964,6 +4383,9 @@ class $$GlossaryEntriesTableAnnotationComposer
 
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
 }
 
 class $$GlossaryEntriesTableTableManager
@@ -4012,6 +4434,7 @@ class $$GlossaryEntriesTableTableManager
                 Value<String?> lastSeenChapter = const Value.absent(),
                 Value<bool> isSystem = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
+                Value<int?> projectId = const Value.absent(),
               }) => GlossaryEntriesCompanion(
                 id: id,
                 term: term,
@@ -4022,6 +4445,7 @@ class $$GlossaryEntriesTableTableManager
                 lastSeenChapter: lastSeenChapter,
                 isSystem: isSystem,
                 updatedAt: updatedAt,
+                projectId: projectId,
               ),
           createCompanionCallback:
               ({
@@ -4034,6 +4458,7 @@ class $$GlossaryEntriesTableTableManager
                 Value<String?> lastSeenChapter = const Value.absent(),
                 Value<bool> isSystem = const Value.absent(),
                 required DateTime updatedAt,
+                Value<int?> projectId = const Value.absent(),
               }) => GlossaryEntriesCompanion.insert(
                 id: id,
                 term: term,
@@ -4044,6 +4469,7 @@ class $$GlossaryEntriesTableTableManager
                 lastSeenChapter: lastSeenChapter,
                 isSystem: isSystem,
                 updatedAt: updatedAt,
+                projectId: projectId,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
@@ -4082,6 +4508,8 @@ typedef $$BooksTableCreateCompanionBuilder =
       Value<String?> translatedAuthor,
       required DateTime createdAt,
       required DateTime lastAccessedAt,
+      Value<int?> projectId,
+      Value<String?> inputStyle,
       Value<int> rowid,
     });
 typedef $$BooksTableUpdateCompanionBuilder =
@@ -4096,6 +4524,8 @@ typedef $$BooksTableUpdateCompanionBuilder =
       Value<String?> translatedAuthor,
       Value<DateTime> createdAt,
       Value<DateTime> lastAccessedAt,
+      Value<int?> projectId,
+      Value<String?> inputStyle,
       Value<int> rowid,
     });
 
@@ -4214,6 +4644,16 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
 
   ColumnFilters<DateTime> get lastAccessedAt => $composableBuilder(
     column: $table.lastAccessedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get inputStyle => $composableBuilder(
+    column: $table.inputStyle,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4351,6 +4791,16 @@ class $$BooksTableOrderingComposer
     column: $table.lastAccessedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get inputStyle => $composableBuilder(
+    column: $table.inputStyle,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BooksTableAnnotationComposer
@@ -4395,6 +4845,14 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<DateTime> get lastAccessedAt => $composableBuilder(
     column: $table.lastAccessedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get inputStyle => $composableBuilder(
+    column: $table.inputStyle,
     builder: (column) => column,
   );
 
@@ -4516,6 +4974,8 @@ class $$BooksTableTableManager
                 Value<String?> translatedAuthor = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> lastAccessedAt = const Value.absent(),
+                Value<int?> projectId = const Value.absent(),
+                Value<String?> inputStyle = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion(
                 id: id,
@@ -4528,6 +4988,8 @@ class $$BooksTableTableManager
                 translatedAuthor: translatedAuthor,
                 createdAt: createdAt,
                 lastAccessedAt: lastAccessedAt,
+                projectId: projectId,
+                inputStyle: inputStyle,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -4542,6 +5004,8 @@ class $$BooksTableTableManager
                 Value<String?> translatedAuthor = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime lastAccessedAt,
+                Value<int?> projectId = const Value.absent(),
+                Value<String?> inputStyle = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion.insert(
                 id: id,
@@ -4554,6 +5018,8 @@ class $$BooksTableTableManager
                 translatedAuthor: translatedAuthor,
                 createdAt: createdAt,
                 lastAccessedAt: lastAccessedAt,
+                projectId: projectId,
+                inputStyle: inputStyle,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -6624,6 +7090,152 @@ typedef $$AiSessionsTableProcessedTableManager =
       AiSessionRow,
       PrefetchHooks Function({bool bookId})
     >;
+typedef $$ProjectsTableCreateCompanionBuilder =
+    ProjectsCompanion Function({
+      Value<int> id,
+      required String name,
+      required DateTime createdAt,
+    });
+typedef $$ProjectsTableUpdateCompanionBuilder =
+    ProjectsCompanion Function({
+      Value<int> id,
+      Value<String> name,
+      Value<DateTime> createdAt,
+    });
+
+class $$ProjectsTableFilterComposer
+    extends Composer<_$AppDatabase, $ProjectsTable> {
+  $$ProjectsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ProjectsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ProjectsTable> {
+  $$ProjectsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ProjectsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ProjectsTable> {
+  $$ProjectsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$ProjectsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ProjectsTable,
+          Project,
+          $$ProjectsTableFilterComposer,
+          $$ProjectsTableOrderingComposer,
+          $$ProjectsTableAnnotationComposer,
+          $$ProjectsTableCreateCompanionBuilder,
+          $$ProjectsTableUpdateCompanionBuilder,
+          (Project, BaseReferences<_$AppDatabase, $ProjectsTable, Project>),
+          Project,
+          PrefetchHooks Function()
+        > {
+  $$ProjectsTableTableManager(_$AppDatabase db, $ProjectsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ProjectsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ProjectsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ProjectsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+              }) => ProjectsCompanion(id: id, name: name, createdAt: createdAt),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String name,
+                required DateTime createdAt,
+              }) => ProjectsCompanion.insert(
+                id: id,
+                name: name,
+                createdAt: createdAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ProjectsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ProjectsTable,
+      Project,
+      $$ProjectsTableFilterComposer,
+      $$ProjectsTableOrderingComposer,
+      $$ProjectsTableAnnotationComposer,
+      $$ProjectsTableCreateCompanionBuilder,
+      $$ProjectsTableUpdateCompanionBuilder,
+      (Project, BaseReferences<_$AppDatabase, $ProjectsTable, Project>),
+      Project,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -6640,4 +7252,6 @@ class $AppDatabaseManager {
       $$ChapterBatchJunctionTableTableManager(_db, _db.chapterBatchJunction);
   $$AiSessionsTableTableManager get aiSessions =>
       $$AiSessionsTableTableManager(_db, _db.aiSessions);
+  $$ProjectsTableTableManager get projects =>
+      $$ProjectsTableTableManager(_db, _db.projects);
 }

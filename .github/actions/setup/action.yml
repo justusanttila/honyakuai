@@ -1,0 +1,49 @@
+name: Set up HonyakuAI
+description: >-
+  The two private packages beside the checkout, Flutter, and the app's
+  dependencies. Run after checking the repository out into honyakuai/.
+
+inputs:
+  packages-token:
+    description: A token that can read the private package repositories.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # pubspec.yaml takes multi_provider_ai and conversation_ui from their
+    # private git repositories, which pub can't read here. Check them out
+    # beside the app instead, as on a development machine, and point pub at
+    # them with a pubspec_overrides.yaml.
+    - uses: actions/checkout@v7
+      with:
+        repository: justusanttila/multi_provider_ai
+        token: ${{ inputs.packages-token }}
+        path: packages/multi_provider_ai
+    - uses: actions/checkout@v7
+      with:
+        repository: justusanttila/conversation_ui
+        token: ${{ inputs.packages-token }}
+        path: packages/conversation_ui
+    - name: Use the checked out packages
+      shell: bash
+      working-directory: honyakuai
+      run: |
+        cat > pubspec_overrides.yaml <<'YAML'
+        dependency_overrides:
+          multi_provider_ai:
+            path: ../packages/multi_provider_ai
+          conversation_ui:
+            path: ../packages/conversation_ui
+        YAML
+
+    - uses: subosito/flutter-action@v2
+      with:
+        channel: stable
+        flutter-version: 3.47.2
+        cache: true
+
+    - name: Install dependencies
+      shell: bash
+      working-directory: honyakuai
+      run: flutter pub get

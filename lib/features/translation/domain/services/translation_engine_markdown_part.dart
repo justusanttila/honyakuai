@@ -61,6 +61,7 @@ Future<TranslationResult> _translateChaptersMarkdownImpl({
   double temperature = translationTemperature,
   int batchIndex = 0,
   int maxRetries = translationMaxRetries,
+  int? contextLength,
 }) async {
   _throwIfCancelled(cancelToken);
 
@@ -106,6 +107,7 @@ Future<TranslationResult> _translateChaptersMarkdownImpl({
       retryNote: retryNote,
       cancelToken: cancelToken,
       temperature: temperature,
+      contextLength: contextLength,
     );
     inputTokens += reply.inputTokens;
     outputTokens += reply.outputTokens;
@@ -176,9 +178,22 @@ Future<_BatchReply> _requestBatchTranslation({
   required String? retryNote,
   required CancelToken? cancelToken,
   required double temperature,
+  int? contextLength,
 }) async {
   final note = retryNote == null ? '' : '\n\n$retryNote';
   final model = aiService.model;
+  // The answer gets what the context length leaves after the prompt.
+  final maxTokens = contextLength == null
+      ? translationMaxTokens
+      : ContextPruner.outputRoom(
+          limit: contextLength,
+          promptTokens:
+              ContextPruner.estimateText(systemPrompt) +
+              ContextPruner.estimateText(prepared.modelInput) +
+              ContextPruner.estimateText(note) +
+              600,
+          wanted: translationMaxTokens,
+        );
 
   if (aiService.supportsToolCalls) {
     final tool = buildSubmitTranslationTool(
@@ -199,7 +214,7 @@ Future<_BatchReply> _requestBatchTranslation({
         ],
         tools: [tool.definition],
         requiredTool: tool.name,
-        maxTokens: translationMaxTokens,
+        maxTokens: maxTokens,
         temperature: temperature,
         cancelToken: cancelToken,
       );
@@ -257,7 +272,7 @@ Future<_BatchReply> _requestBatchTranslation({
       {'role': 'system', 'content': systemPrompt},
       {'role': 'user', 'content': userPrompt},
     ],
-    maxTokens: translationMaxTokens,
+    maxTokens: maxTokens,
     temperature: temperature,
     cancelToken: cancelToken,
   )) {

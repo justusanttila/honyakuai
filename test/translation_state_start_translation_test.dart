@@ -24,6 +24,10 @@ String _generateBookId(String path) {
   return hash.abs().toString();
 }
 
+/// A real novel the test runs on. It is not in the repository, so the test
+/// runs only where a copy sits at the project root.
+const _testEpub = '新妹魔王の契約者 III.epub';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -33,9 +37,7 @@ void main() {
     test(
         'select batches then start translation persists summaries & chapters without UNIQUE errors',
         () async {
-      final epubPath = '新妹魔王の契約者 III.epub';
-      expect(File(epubPath).existsSync(), isTrue,
-          reason: 'Test EPUB must exist at project root');
+      const epubPath = _testEpub;
 
       // In-memory DB for isolation
       final inMemoryDb =
@@ -106,6 +108,10 @@ void main() {
             reason:
                 'Translated content batch ${batch.id} should have chapter junctions');
       }
-    }, timeout: Timeout(Duration(minutes: 3)));
+    },
+        timeout: Timeout(Duration(minutes: 3)),
+        skip: File(_testEpub).existsSync()
+            ? false
+            : 'needs $_testEpub at the project root');
   });
 }

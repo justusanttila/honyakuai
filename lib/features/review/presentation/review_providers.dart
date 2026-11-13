@@ -3,8 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/ai_service_provider.dart';
 import '../../../core/providers/database_provider.dart';
-import '../../../core/providers/settings_provider.dart';
-import '../../../core/utils/book_id.dart';
+import '../../../core/providers/project_provider.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../glossary/data/repositories/glossary_repository.dart';
@@ -14,11 +13,8 @@ import '../domain/editor_chat.dart';
 import '../domain/editor_tools.dart';
 import '../domain/review_repository.dart';
 
-/// The open book's id, or null when no book is loaded.
-final currentBookIdProvider = Provider<String?>((ref) {
-  final path = ref.watch(epubPathProvider);
-  return path == null ? null : bookIdForPath(path);
-});
+export '../../../core/providers/project_provider.dart'
+    show currentBookIdProvider;
 
 final reviewRepositoryProvider = Provider<ReviewRepository>(
   (ref) => ReviewRepository(database: ref.watch(databaseProvider)),
@@ -43,8 +39,12 @@ final manualEditsProvider =
 /// Whether the editing assistant panel is open.
 final editorPanelOpenProvider = StateProvider<bool>((ref) => true);
 
-Future<List<GlossaryEntry>> loadGlossary(AppDatabase database) =>
-    GlossaryRepository(database: database).fetchGlossary();
+/// The open project's glossary, which is the one the open book is checked
+/// and edited against.
+Future<List<GlossaryEntry>> loadGlossary(
+  AppDatabase database,
+  int? projectId,
+) => GlossaryRepository(database: database).fetchGlossary(projectId: projectId);
 
 /// The editing assistant for a book; null without a model.
 final editorChatProvider =
@@ -59,7 +59,10 @@ final editorChatProvider =
   final workspace = EditorWorkspace(
     bookId: bookId,
     repository: repository,
-    loadGlossary: () => loadGlossary(ref.read(databaseProvider)),
+    loadGlossary: () => loadGlossary(
+      ref.read(databaseProvider),
+      ref.read(currentProjectIdProvider),
+    ),
     saveGlossary: (entry) async {
       final manager = ref.read(glossaryManagerProvider.notifier);
       if (entry.id != null) {
@@ -73,7 +76,10 @@ final editorChatProvider =
         bookId: bookId,
         batchIndex: batchIndex,
         aiService: ai,
-        glossary: await loadGlossary(ref.read(databaseProvider)),
+        glossary: await loadGlossary(
+      ref.read(databaseProvider),
+      ref.read(currentProjectIdProvider),
+    ),
         settings: ref.read(translationContextSettingsProvider),
         cancelToken: cancelToken,
       );
@@ -87,6 +93,8 @@ final editorChatProvider =
     backend: backend,
     model: ai.model,
     database: ref.watch(databaseProvider),
+    contextLength: () =>
+        ref.read(translationContextSettingsProvider).contextLength,
   );
   chat.load();
   return chat;

@@ -2,9 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/providers/settings_provider.dart';
+import 'context_pruning.dart';
 
-/// What a new translation session starts with when the previous one ran
-/// out of room or expired.
+/// What a new translation session starts with: the first batch after the
+/// model changed, the session was reset, or work resumed on a book.
 enum SessionSeed {
   /// Only the rules and the glossary.
   none,
@@ -24,30 +25,31 @@ class TranslationContextSettings {
   /// is a separate request.
   final bool longContext;
 
-  /// The session is restarted before its prompt would pass this many
-  /// tokens.
-  final int tokenBudget;
+  /// The most tokens one request may use, prompt and answer together.
+  /// Set it to the model's context window or lower. A conversation that
+  /// would pass it drops its oldest batches; see [ContextPruner].
+  final int contextLength;
 
   final SessionSeed seed;
 
-  /// How many earlier batches a restarted session is seeded with.
+  /// How many earlier batches a new session is seeded with.
   final int seedBatches;
 
   const TranslationContextSettings({
     this.longContext = true,
-    this.tokenBudget = 150000,
+    this.contextLength = defaultContextLength,
     this.seed = SessionSeed.english,
     this.seedBatches = 3,
   });
 
   TranslationContextSettings copyWith({
     bool? longContext,
-    int? tokenBudget,
+    int? contextLength,
     SessionSeed? seed,
     int? seedBatches,
   }) => TranslationContextSettings(
     longContext: longContext ?? this.longContext,
-    tokenBudget: tokenBudget ?? this.tokenBudget,
+    contextLength: contextLength ?? this.contextLength,
     seed: seed ?? this.seed,
     seedBatches: seedBatches ?? this.seedBatches,
   );
@@ -60,7 +62,10 @@ class TranslationContextSettingsNotifier
   final SharedPreferences _prefs;
 
   static const _longContextKey = 'translation_long_context';
-  static const _budgetKey = 'translation_session_token_budget';
+  static const _contextKey = 'translation_context_length';
+
+  /// The setting this replaced: the size at which a session restarted.
+  static const _legacyBudgetKey = 'translation_session_token_budget';
   static const _seedKey = 'translation_session_seed';
   static const _seedBatchesKey = 'translation_session_seed_batches';
 
@@ -68,7 +73,11 @@ class TranslationContextSettingsNotifier
     const defaults = TranslationContextSettings();
     return TranslationContextSettings(
       longContext: prefs.getBool(_longContextKey) ?? defaults.longContext,
-      tokenBudget: prefs.getInt(_budgetKey) ?? defaults.tokenBudget,
+      contextLength: nearestContextLength(
+        prefs.getInt(_contextKey) ??
+            prefs.getInt(_legacyBudgetKey) ??
+            defaults.contextLength,
+      ),
       seed: SessionSeed.values.firstWhere(
         (s) => s.name == prefs.getString(_seedKey),
         orElse: () => defaults.seed,
@@ -80,7 +89,7 @@ class TranslationContextSettingsNotifier
   Future<void> update(TranslationContextSettings settings) async {
     state = settings;
     await _prefs.setBool(_longContextKey, settings.longContext);
-    await _prefs.setInt(_budgetKey, settings.tokenBudget);
+    await _prefs.setInt(_contextKey, settings.contextLength);
     await _prefs.setString(_seedKey, settings.seed.name);
     await _prefs.setInt(_seedBatchesKey, settings.seedBatches);
   }

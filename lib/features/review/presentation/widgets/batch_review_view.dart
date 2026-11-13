@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/database_provider.dart';
+import '../../../../core/providers/project_provider.dart';
+import '../../../glossary/data/models/glossary.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../domain/batch_document.dart';
 import '../../domain/editor_tools.dart';
@@ -44,6 +46,11 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
 
   ReviewRepository get _repo => ref.read(reviewRepositoryProvider);
 
+  Future<List<GlossaryEntry>> _glossary() => loadGlossary(
+    ref.read(databaseProvider),
+    ref.read(currentProjectIdProvider),
+  );
+
   Future<void> _run(Future<void> Function() action) async {
     setState(() => _working = true);
     try {
@@ -65,7 +72,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
           from: number,
           to: number,
           lines: [line],
-          glossary: await loadGlossary(ref.read(databaseProvider)),
+          glossary: await _glossary(),
           expectedRevision: widget.batch.revision,
           description: description,
         );
@@ -75,7 +82,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       });
 
   Future<void> _undo(TranslationEdit edit) => _run(() async {
-    await _repo.undo(widget.bookId, edit, await loadGlossary(ref.read(databaseProvider)));
+    await _repo.undo(widget.bookId, edit, await _glossary());
     final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
     edits.state = [...edits.state]..remove(edit);
   });
@@ -123,7 +130,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
         bookId: widget.bookId,
         batchIndex: widget.batch.batchIndex,
         aiService: ai,
-        glossary: await loadGlossary(ref.read(databaseProvider)),
+        glossary: await _glossary(),
         settings: ref.read(translationContextSettingsProvider),
       );
     });
@@ -209,7 +216,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                         await _repo.recheck(
                           widget.bookId,
                           batch.batchIndex,
-                          await loadGlossary(ref.read(databaseProvider)),
+                          await _glossary(),
                         );
                       });
                     case 'review':
