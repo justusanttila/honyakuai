@@ -1,0 +1,35 @@
+name: CI
+
+# Actions minutes are scarce. A pull request gets analyze and the tests,
+# merging to main runs nothing, and the same check can be started by hand
+# from the Actions tab (Run workflow, on any branch).
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: honyakuai
+      - name: Set up
+        uses: ./honyakuai/.github/actions/setup
+        with:
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
+
+      - name: Analyze
+        working-directory: honyakuai
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      # flutter test runs half as many files at once as there are cores by
+      # default; take all of the runner's.
+      - name: Tests
+        working-directory: honyakuai
+        run: flutter test -j $(nproc)
