@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:file_picker/file_picker.dart';
+import '../../../../core/providers/project_provider.dart';
 import '../providers/glossary_provider.dart';
 import '../../data/models/glossary.dart';
 import '../../../../features/translation/presentation/providers/translation_state_provider.dart';
@@ -12,6 +13,13 @@ class GlossaryEditorDialog extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final glossaryEntries = ref.watch(userGlossaryEntriesProvider);
+    final projectId = ref.watch(currentProjectIdProvider);
+    final projectName = ref
+        .watch(projectsProvider)
+        .valueOrNull
+        ?.where((p) => p.id == projectId)
+        .firstOrNull
+        ?.name;
     final filterController = useTextEditingController();
     final filterQuery = useState('');
 
@@ -22,7 +30,9 @@ class GlossaryEditorDialog extends HookConsumerWidget {
         child: Column(
           children: [
             AppBar(
-              title: const Text('Glossary Editor'),
+              title: Text(
+                projectName == null ? 'Glossary' : 'Glossary · $projectName',
+              ),
               automaticallyImplyLeading: false,
               actions: [
                 IconButton(

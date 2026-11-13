@@ -21,7 +21,9 @@ class _TranslationRepositoryWriteService {
       title: title,
       author: Value(author),
       language: language,
-      epubPath: Value(epubPath),
+      // Storing the chapters passes no path; the one the book was added
+      // with stays.
+      epubPath: Value(epubPath ?? existing?.epubPath),
       yamlPath: Value(yamlPath),
       translatedTitle: Value(existing?.translatedTitle),
       translatedAuthor: Value(existing?.translatedAuthor),
@@ -294,8 +296,11 @@ class _TranslationRepositoryWriteService {
       await _repo.db.chaptersDao.deleteChaptersByBook(bookId);
       await _repo.db.batchesDao.deleteBatchesByBook(bookId);
 
+      await (_repo.db.delete(_repo.db.aiSessions)
+            ..where((s) => s.bookId.equals(bookId)))
+          .go();
+      // The glossary belongs to the project, not to the book, so it stays.
       await _repo.db.booksDao.deleteBook(bookId);
-      await _repo.db.glossaryDao.deleteAllUserEntries();
     } catch (e) {
       AppLogger().e('Error deleting book $bookId: $e');
       rethrow;

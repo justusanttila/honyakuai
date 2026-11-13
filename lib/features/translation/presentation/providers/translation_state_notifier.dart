@@ -205,7 +205,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       }
       // Always fetch glossary entries from database (includes imported ones if yamlPath was provided)
       final glossaryRepo = ref.read(glossaryRepositoryProvider);
-      glossary.addAll(await glossaryRepo.fetchGlossary());
+      glossary.addAll(
+        await glossaryRepo.fetchGlossary(
+          projectId: ref.read(currentProjectIdProvider),
+        ),
+      );
 
       List<TranslatableChapter> allChapters;
       Map<int, int> chapterIdMap;
@@ -719,24 +723,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Calculate book ID from epub path for partial exports
       epubPath = ref.read(epubPathProvider);
       if (epubPath != null) {
-        final normalizedPath = epubPath.toLowerCase();
-        var hash = 5381;
-        for (var i = 0; i < normalizedPath.length; i++) {
-          hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i);
-        }
-        bookId = hash.abs().toString();
+        bookId = _generateBookId(epubPath);
       }
     }
 
     if (bookId == null) {
       epubPath ??= ref.read(epubPathProvider);
       if (epubPath != null) {
-        final normalizedPath = epubPath.toLowerCase();
-        var hash = 5381;
-        for (var i = 0; i < normalizedPath.length; i++) {
-          hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i);
-        }
-        bookId = hash.abs().toString();
+        bookId = _generateBookId(epubPath);
       }
     }
 

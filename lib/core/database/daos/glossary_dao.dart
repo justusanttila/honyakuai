@@ -58,6 +58,40 @@ class GlossaryDao extends DatabaseAccessor<AppDatabase>
         updatedAt: Value(DateTime.now()),
       ));
 
+  /// A project's glossary: its own entries and the built-in honorifics.
+  Future<List<GlossaryEntryData>> getProjectEntries(int? projectId) =>
+      (select(glossaryEntries)..where((t) => _inProject(t, projectId))).get();
+
+  Future<List<GlossaryEntryData>> getProjectEntriesByPriority(
+    int? projectId,
+  ) =>
+      (select(glossaryEntries)
+            ..where((t) => _inProject(t, projectId))
+            ..orderBy([(t) => OrderingTerm.desc(t.priority)]))
+          .get();
+
+  /// A project's own entries, without the built-in honorifics.
+  Future<List<GlossaryEntryData>> getProjectUserEntries(int? projectId) =>
+      (select(glossaryEntries)..where((t) => _ownedBy(t, projectId))).get();
+
+  Stream<List<GlossaryEntryData>> watchProjectEntries(int? projectId) =>
+      (select(glossaryEntries)..where((t) => _inProject(t, projectId))).watch();
+
+  Stream<List<GlossaryEntryData>> watchProjectUserEntries(int? projectId) =>
+      (select(glossaryEntries)..where((t) => _ownedBy(t, projectId))).watch();
+
+  Future<void> deleteProjectUserEntries(int? projectId) =>
+      (delete(glossaryEntries)..where((t) => _ownedBy(t, projectId))).go();
+
+  Expression<bool> _ownedBy($GlossaryEntriesTable t, int? projectId) =>
+      t.isSystem.equals(false) &
+      (projectId == null
+          ? t.projectId.isNull()
+          : t.projectId.equals(projectId));
+
+  Expression<bool> _inProject($GlossaryEntriesTable t, int? projectId) =>
+      t.isSystem.equals(true) | _ownedBy(t, projectId);
+
   /// Batch insert entries
   Future<void> batchInsertEntries(
       List<GlossaryEntriesCompanion> entries) async {

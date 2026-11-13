@@ -18,10 +18,47 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
     return (select(books)..where((b) => b.id.equals(bookId))).getSingleOrNull();
   }
 
+  Stream<Book?> watchBook(String bookId) =>
+      (select(books)..where((b) => b.id.equals(bookId))).watchSingleOrNull();
+
   /// Get all books
   Future<List<Book>> getAllBooks() async {
     return select(books).get();
   }
+
+  Stream<List<Book>> watchProjectBooks(int projectId) =>
+      (select(books)
+            ..where((b) => b.projectId.equals(projectId))
+            ..orderBy([(b) => OrderingTerm.asc(b.createdAt)]))
+          .watch();
+
+  Future<List<Book>> getProjectBooks(int projectId) =>
+      (select(books)
+            ..where((b) => b.projectId.equals(projectId))
+            ..orderBy([(b) => OrderingTerm.asc(b.createdAt)]))
+          .get();
+
+  /// The book whose file is at [path], if one was added from there.
+  Future<Book?> getBookByPath(String path) async {
+    final rows = await (select(books)..where((b) => b.epubPath.equals(path)))
+        .get();
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<void> setPath(String bookId, String path, {String? inputStyle}) =>
+      (update(books)..where((b) => b.id.equals(bookId))).write(
+        BooksCompanion(
+          epubPath: Value(path),
+          inputStyle: inputStyle == null
+              ? const Value.absent()
+              : Value(inputStyle),
+        ),
+      );
+
+  Future<void> setProject(String bookId, int projectId) =>
+      (update(books)..where((b) => b.id.equals(bookId))).write(
+        BooksCompanion(projectId: Value(projectId)),
+      );
 
   /// Delete book (cascade delete chapters, batches, junctions)
   Future<void> deleteBook(String bookId) async {

@@ -33,6 +33,13 @@ class Books extends Table {
   /// Last access timestamp
   DateTimeColumn get lastAccessedAt => dateTime()();
 
+  /// The project (series) the book belongs to. Null only until the app
+  /// next starts, when such a book joins the first project.
+  IntColumn get projectId => integer().nullable()();
+
+  /// The input format the file was added with (e.g. `epub`).
+  TextColumn get inputStyle => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import '../../../../core/providers/project_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../widgets/file_input_section.dart';
 import '../widgets/chapter_selection_widget.dart';
@@ -11,7 +12,6 @@ import '../providers/translation_state_provider.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../data/models/translation_batch.dart' as models;
 import '../../../settings/presentation/screens/settings_screen.dart';
-import '../../../review/presentation/review_providers.dart';
 import '../../../review/presentation/review_view.dart';
 import 'package:path/path.dart' as p;
 
@@ -41,7 +41,13 @@ class TranslationScreen extends HookConsumerWidget {
       return _groupChaptersByBatch(selectedChapters.value, batches.value, selectedMetadata.value);
     }, [batches.value, selectedChapters.value, selectedMetadata.value]);
 
-    final bookTitle = epubPath == null ? null : p.basenameWithoutExtension(epubPath);
+    final book = ref.watch(currentBookProvider).valueOrNull;
+    final translatedTitle = book?.translatedTitle;
+    final bookTitle = epubPath == null
+        ? null
+        : translatedTitle != null && translatedTitle.isNotEmpty
+        ? translatedTitle
+        : book?.title ?? p.basenameWithoutExtension(epubPath);
 
     final selection = epubPath != null && bookId != null
         ? BatchSelectionWidget(

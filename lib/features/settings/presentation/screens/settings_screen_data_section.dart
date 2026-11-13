@@ -70,6 +70,8 @@ Future<void> confirmResetDatabase(BuildContext context, WidgetRef ref) async {
     ref.invalidate(databaseProvider);
     ref.read(databaseProvider);
     ref.invalidate(translationStateProvider);
+    // The fresh database has no project yet: make one and open it.
+    await ref.read(projectControllerProvider).start();
 
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

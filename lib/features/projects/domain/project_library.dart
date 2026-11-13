@@ -1,0 +1,136 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/utils/book_id.dart';
+
+/// Thrown when a file is added that is already a book of another project.
+class BookInOtherProjectException implements Exception {
+  BookInOtherProjectException(this.book, this.projectName);
+  final Book book;
+  final String projectName;
+
+  @override
+  String toString() =>
+      '"${book.title}" is already a book in the project "$projectName".';
+}
+
+/// The projects and the books in them.
+///
+/// A project is one series: it owns a glossary and any number of books.
+/// Each book keeps its own batches, review state and assistant chat, so
+/// every book of a project can be opened for review and editing.
+class ProjectLibrary {
+  ProjectLibrary(this.db);
+
+  final AppDatabase db;
+
+  /// Loads where each book's file is, so a moved file still opens its book.
+  Future<void> loadPaths() async {
+    BookPaths.clear();
+    for (final book in await db.booksDao.getAllBooks()) {
+      BookPaths.remember(pathOf(book), book.id);
+    }
+  }
+
+  /// The book for the file at [path], added to [projectId] when the file
+  /// is new. Throws [BookInOtherProjectException] when the file belongs to
+  /// a book of a different project.
+  Future<Book> addOrOpenFile({
+    required int projectId,
+    required String path,
+    String? inputStyle,
+  }) async {
+    final id = bookIdForPath(path);
+    final existing = await db.booksDao.getBook(id);
+    if (existing != null) {
+      if (existing.projectId != null && existing.projectId != projectId) {
+        final project = await db.projectsDao.getProject(existing.projectId!);
+        if (project != null) {
+          throw BookInOtherProjectException(existing, project.name);
+        }
+      }
+      // A book stored before paths were kept, or left outside a project.
+      await db.booksDao.setPath(id, path, inputStyle: inputStyle);
+      await db.booksDao.setProject(id, projectId);
+    } else {
+      final now = DateTime.now();
+      await db.booksDao.upsertBook(
+        BooksCompanion.insert(
+          id: id,
+          title: fileTitle(path),
+          language: 'ja',
+          epubPath: Value(path),
+          projectId: Value(projectId),
+          inputStyle: Value(inputStyle),
+          createdAt: now,
+          lastAccessedAt: now,
+        ),
+      );
+    }
+    BookPaths.remember(path, id);
+    await db.booksDao.updateLastAccessed(id, DateTime.now());
+    return (await db.booksDao.getBook(id))!;
+  }
+
+  /// Points a book at the file's new place. The book keeps its
+  /// translation, review state and chat.
+  Future<void> locate(Book book, String path, {String? inputStyle}) async {
+    final other = await db.booksDao.getBook(bookIdForPath(path));
+    if (other != null && other.id != book.id) {
+      throw ArgumentError('That file is already the book "${other.title}".');
+    }
+    await db.booksDao.setPath(book.id, path, inputStyle: inputStyle);
+    BookPaths.remember(path, book.id);
+  }
+
+  Future<void> moveBook(Book book, int projectId) =>
+      db.booksDao.setProject(book.id, projectId);
+
+  /// Deletes a book's stored text, translation and chat. The project's
+  /// glossary and the file itself stay.
+  Future<void> deleteBook(String bookId) async {
+    await db.transaction(() async {
+      await db.chapterBatchJunctionDao.deleteJunctionsByBook(bookId);
+      await db.chaptersDao.deleteChaptersByBook(bookId);
+      await db.batchesDao.deleteBatchesByBook(bookId);
+      await (db.delete(db.aiSessions)..where((s) => s.bookId.equals(bookId)))
+          .go();
+      await db.booksDao.deleteBook(bookId);
+    });
+    BookPaths.forget(bookId);
+  }
+
+  /// Deletes a project with its books and its glossary.
+  Future<void> deleteProject(int projectId) async {
+    for (final book in await db.booksDao.getProjectBooks(projectId)) {
+      await deleteBook(book.id);
+    }
+    await db.projectsDao.deleteProject(projectId);
+  }
+
+  /// The most recently opened book of a project, if it has any.
+  Future<Book?> lastOpened(int projectId) async {
+    final books = await db.booksDao.getProjectBooks(projectId);
+    if (books.isEmpty) return null;
+    return books.reduce(
+      (a, b) => b.lastAccessedAt.isAfter(a.lastAccessedAt) ? b : a,
+    );
+  }
+
+  /// The path a book is opened by: its file's, or a stand-in when the app
+  /// has no record of the file.
+  static String pathOf(Book book) => book.epubPath ?? missingFilePath(book.id);
+
+  /// A file name without its folder and extension, used as a book's title
+  /// until the file has been read.
+  static String fileTitle(String path) {
+    final name = path.split(RegExp(r'[\\/]')).last;
+    final dot = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(0, dot) : name;
+  }
+
+  static Future<bool> fileExists(String? path) async =>
+      path != null && await File(path).exists();
+}

@@ -10,7 +10,8 @@ The current app supports:
 - Streaming translation with pause/resume/cancel
 - Batch-based chapter translation with persisted progress in SQLite (Drift)
 - Optional metadata translation (book title, author, chapter titles)
-- Built-in glossary editor plus optional YAML glossary import
+- Projects: one per series, each with its own glossary and any number of books, all open for review and editing
+- Built-in glossary editor plus optional YAML glossary import (per project)
 - AI-suggested glossary entry capture during translation
 - Partial or full translated EPUB export
 - Chapter/batch reset controls for reruns
@@ -20,7 +21,7 @@ For an implementation-level walkthrough, see [`technical_architecture.md`](techn
 ## Translation Workflow
 
 1. Configure AI provider, API key (if required), and model.
-2. Select an EPUB file and optionally a glossary YAML file.
+2. Pick or create a project, add an EPUB file to it and optionally import a glossary YAML file.
 3. Choose metadata and/or content batches to translate.
 4. Start translation and monitor progress.
 5. Export translated output to EPUB.

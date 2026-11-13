@@ -27,4 +27,8 @@ class GlossaryEntries extends Table {
   TextColumn get lastSeenChapter => text().nullable()();
   BoolColumn get isSystem => boolean().withDefault(const Constant(false))();
   DateTimeColumn get updatedAt => dateTime()();
+
+  /// The project the entry belongs to. Null for the built-in honorifics,
+  /// which every project uses.
+  IntColumn get projectId => integer().nullable()();
 }

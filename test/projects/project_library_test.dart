@@ -1,0 +1,368 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/providers/database_provider.dart';
+import 'package:honyakuai/core/providers/project_provider.dart';
+import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/core/utils/book_id.dart';
+import 'package:honyakuai/features/glossary/data/models/glossary.dart';
+import 'package:honyakuai/features/glossary/data/repositories/glossary_repository.dart';
+import 'package:honyakuai/features/glossary/presentation/providers/glossary_provider.dart';
+import 'package:honyakuai/features/projects/domain/project_library.dart';
+import 'package:honyakuai/features/projects/presentation/project_controller.dart';
+import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+AppDatabase memoryDatabase() =>
+    AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
+
+Future<ProviderContainer> container(
+  AppDatabase db, {
+  Map<String, Object> prefs = const {},
+}) async {
+  SharedPreferences.setMockInitialValues(prefs);
+  final container = ProviderContainer(
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(
+        await SharedPreferences.getInstance(),
+      ),
+      databaseProvider.overrideWithValue(db),
+    ],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
+
+Future<void> addBatch(AppDatabase db, String bookId) =>
+    db.batchesDao.insertBatch(
+      BatchesCompanion.insert(
+        bookId: bookId,
+        batchIndex: 1,
+        batchType: 'content',
+        originalText: '<p>一。</p>',
+        translatedText: '<p>One.</p>',
+      ),
+    );
+
+void main() {
+  late AppDatabase db;
+  late ProjectLibrary library;
+
+  setUp(() {
+    BookPaths.clear();
+    db = memoryDatabase();
+    library = ProjectLibrary(db);
+  });
+  tearDown(() => db.close());
+
+  List<String> userTerms(List<GlossaryEntry> glossary) => [
+    for (final e in glossary)
+      if (!e.isSystem) '${e.term}=${e.preferredEnglish}',
+  ];
+
+  group('glossary', () {
+    test('each project has its own terms and the shared honorifics', () async {
+      final c = await container(db);
+      final first = await db.projectsDao.ensureProject();
+      final second = await db.projectsDao.createProject('Other series');
+      final manager = c.read(glossaryManagerProvider.notifier);
+      final repo = GlossaryRepository(database: db);
+
+      c.read(currentProjectIdProvider.notifier).state = first;
+      await manager.addEntry(GlossaryEntry(term: '勇者', preferredEnglish: 'Hero'));
+      c.read(currentProjectIdProvider.notifier).state = second;
+      await manager.addEntry(
+        GlossaryEntry(term: '勇者', preferredEnglish: 'the Brave'),
+      );
+
+      final a = await repo.fetchGlossary(projectId: first);
+      final b = await repo.fetchGlossary(projectId: second);
+      expect(userTerms(a), ['勇者=Hero']);
+      expect(userTerms(b), ['勇者=the Brave']);
+      expect(a.where((e) => e.isSystem), isNotEmpty);
+      expect(
+        a.where((e) => e.isSystem).length,
+        b.where((e) => e.isSystem).length,
+      );
+
+      // The glossary screen follows the open project.
+      expect(
+        userTerms(await c.read(userGlossaryEntriesProvider.future)),
+        ['勇者=the Brave'],
+      );
+    });
+
+    test('changing a loaded term changes it instead of adding a copy', () async {
+      final c = await container(db);
+      final project = await db.projectsDao.ensureProject();
+      c.read(currentProjectIdProvider.notifier).state = project;
+      final manager = c.read(glossaryManagerProvider.notifier);
+      final repo = GlossaryRepository(database: db);
+      await manager.addEntry(GlossaryEntry(term: '魔王', preferredEnglish: 'Demon King'));
+
+      final loaded = (await repo.fetchGlossary(
+        projectId: project,
+      )).firstWhere((e) => e.term == '魔王');
+      expect(loaded.id, isNotNull);
+      await manager.updateEntry(
+        loaded.id!,
+        GlossaryEntry(term: '魔王', preferredEnglish: 'Demon Lord'),
+      );
+
+      expect(userTerms(await repo.fetchGlossary(projectId: project)), [
+        '魔王=Demon Lord',
+      ]);
+    });
+
+    test('adding a term the project has changes that term', () async {
+      final c = await container(db);
+      final first = await db.projectsDao.ensureProject();
+      final second = await db.projectsDao.createProject('Other series');
+      final manager = c.read(glossaryManagerProvider.notifier);
+      final repo = GlossaryRepository(database: db);
+      c.read(currentProjectIdProvider.notifier).state = second;
+      await manager.addEntry(GlossaryEntry(term: '魔王', preferredEnglish: 'Maou'));
+      c.read(currentProjectIdProvider.notifier).state = first;
+      await manager.addEntry(GlossaryEntry(term: '魔王', preferredEnglish: 'Demon King'));
+
+      await manager.addEntry(GlossaryEntry(term: '魔王', preferredEnglish: 'Demon Lord'));
+
+      expect(userTerms(await repo.fetchGlossary(projectId: first)), [
+        '魔王=Demon Lord',
+      ]);
+      expect(userTerms(await repo.fetchGlossary(projectId: second)), [
+        '魔王=Maou',
+      ]);
+    });
+
+    test('a YAML file is added to one project only', () async {
+      final first = await db.projectsDao.ensureProject();
+      final second = await db.projectsDao.createProject('Other series');
+      final dir = await Directory.systemTemp.createTemp('glossary');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/g.yaml');
+      final repo = GlossaryRepository(database: db);
+      await db.glossaryDao.upsertEntry(
+        GlossaryEntriesCompanion.insert(
+          term: '聖女',
+          preferredEn: 'Saint',
+          aliases: [],
+          updatedAt: DateTime(2026),
+          projectId: Value(first),
+        ),
+      );
+      await repo.exportToYaml(file.path, projectId: first);
+
+      await repo.importFromYaml(file.path, projectId: second);
+      await repo.importFromYaml(file.path, projectId: second);
+
+      expect(userTerms(await repo.fetchGlossary(projectId: second)), [
+        '聖女=Saint',
+      ]);
+      expect(userTerms(await repo.fetchGlossary(projectId: first)), [
+        '聖女=Saint',
+      ]);
+    });
+
+    test('deleting a book keeps the project glossary', () async {
+      final project = await db.projectsDao.ensureProject();
+      final book = await library.addOrOpenFile(
+        projectId: project,
+        path: '/books/one.epub',
+      );
+      await addBatch(db, book.id);
+      await db.glossaryDao.upsertEntry(
+        GlossaryEntriesCompanion.insert(
+          term: '聖女',
+          preferredEn: 'Saint',
+          aliases: [],
+          updatedAt: DateTime(2026),
+          projectId: Value(project),
+        ),
+      );
+
+      await TranslationRepository(db: db).deleteBook(book.id);
+
+      expect(await db.booksDao.getBook(book.id), isNull);
+      expect(await db.batchesDao.getBatchesByBook(book.id), isEmpty);
+      expect(
+        userTerms(
+          await GlossaryRepository(database: db).fetchGlossary(projectId: project),
+        ),
+        ['聖女=Saint'],
+      );
+    });
+  });
+
+  group('books', () {
+    test('a project holds several books; a file belongs to one project', () async {
+      final first = await db.projectsDao.ensureProject();
+      final second = await db.projectsDao.createProject('Other series');
+      final one = await library.addOrOpenFile(
+        projectId: first,
+        path: '/books/one.epub',
+        inputStyle: 'epub',
+      );
+      await library.addOrOpenFile(projectId: first, path: '/books/two.epub');
+
+      expect(
+        [for (final b in await db.booksDao.getProjectBooks(first)) b.title],
+        ['one', 'two'],
+      );
+      // Adding the same file again opens the same book.
+      final again = await library.addOrOpenFile(
+        projectId: first,
+        path: '/books/one.epub',
+      );
+      expect(again.id, one.id);
+      expect(await db.booksDao.getProjectBooks(first), hasLength(2));
+
+      await expectLater(
+        library.addOrOpenFile(projectId: second, path: '/books/one.epub'),
+        throwsA(isA<BookInOtherProjectException>()),
+      );
+      expect(await db.booksDao.getProjectBooks(second), isEmpty);
+    });
+
+    test('a book whose file moved keeps its translation', () async {
+      final project = await db.projectsDao.ensureProject();
+      final book = await library.addOrOpenFile(
+        projectId: project,
+        path: '/books/one.epub',
+      );
+      await addBatch(db, book.id);
+
+      await library.locate(book, '/elsewhere/renamed.epub');
+
+      expect(bookIdForPath('/elsewhere/renamed.epub'), book.id);
+      // The app starts again and still knows.
+      BookPaths.clear();
+      await library.loadPaths();
+      expect(bookIdForPath('/elsewhere/renamed.epub'), book.id);
+      expect(
+        await db.batchesDao.getBatchesByBook(
+          bookIdForPath('/elsewhere/renamed.epub'),
+        ),
+        hasLength(1),
+      );
+      final reopened = await library.addOrOpenFile(
+        projectId: project,
+        path: '/elsewhere/renamed.epub',
+      );
+      expect(reopened.id, book.id);
+    });
+
+    test('deleting a project deletes its books and glossary only', () async {
+      final first = await db.projectsDao.ensureProject();
+      final second = await db.projectsDao.createProject('Other series');
+      final kept = await library.addOrOpenFile(
+        projectId: first,
+        path: '/books/one.epub',
+      );
+      final gone = await library.addOrOpenFile(
+        projectId: second,
+        path: '/books/two.epub',
+      );
+      await addBatch(db, kept.id);
+      await addBatch(db, gone.id);
+      for (final project in [first, second]) {
+        await db.glossaryDao.upsertEntry(
+          GlossaryEntriesCompanion.insert(
+            term: '聖女',
+            preferredEn: 'Saint $project',
+            aliases: [],
+            updatedAt: DateTime(2026),
+            projectId: Value(project),
+          ),
+        );
+      }
+
+      await library.deleteProject(second);
+
+      expect(await db.projectsDao.getProjects(), hasLength(1));
+      expect(await db.batchesDao.getBatchesByBook(gone.id), isEmpty);
+      expect(await db.batchesDao.getBatchesByBook(kept.id), hasLength(1));
+      expect(await db.glossaryDao.getProjectUserEntries(second), isEmpty);
+      expect(await db.glossaryDao.getProjectUserEntries(first), hasLength(1));
+      expect(await db.glossaryDao.getSystemEntries(), isNotEmpty);
+    });
+  });
+
+  group('switching', () {
+    test('opening a project opens the book last used in it', () async {
+      final c = await container(db);
+      final controller = c.read(projectControllerProvider);
+      await controller.start();
+      final first = c.read(currentProjectIdProvider)!;
+      final one = await controller.addFile('/books/one.epub');
+      expect(c.read(currentBookIdProvider), one.id);
+
+      final second = await controller.create('Other series');
+      expect(c.read(currentProjectIdProvider), second);
+      expect(c.read(epubPathProvider), isNull);
+      final two = await controller.addFile('/books/two.epub');
+      expect(c.read(currentBookIdProvider), two.id);
+
+      await controller.select(first);
+      expect(c.read(epubPathProvider), '/books/one.epub');
+      expect(c.read(currentBookIdProvider), one.id);
+    });
+
+    test('the app reopens the project of the book that was open', () async {
+      final first = await db.projectsDao.ensureProject();
+      final second = await db.projectsDao.createProject('Other series');
+      await library.addOrOpenFile(projectId: second, path: '/books/two.epub');
+      final c = await container(
+        db,
+        prefs: {'epub_path': '/books/two.epub', 'current_project_id': first},
+      );
+
+      await c.read(projectControllerProvider).start();
+
+      expect(c.read(currentProjectIdProvider), second);
+    });
+  });
+
+  test('books and glossary from before projects become one project', () async {
+    const before = '''
+      CREATE TABLE books (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL,
+        author TEXT, language TEXT NOT NULL, epub_path TEXT, yaml_path TEXT,
+        translated_title TEXT, translated_author TEXT,
+        created_at TEXT NOT NULL, last_accessed_at TEXT NOT NULL);
+      CREATE TABLE glossary_entries (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+        term TEXT NOT NULL, preferred_en TEXT NOT NULL, notes TEXT,
+        priority INTEGER NOT NULL DEFAULT 0, aliases TEXT NOT NULL,
+        last_seen_chapter TEXT, is_system INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL);
+      INSERT INTO books VALUES ('b1', 'Old book', NULL, 'ja', NULL, NULL, NULL, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+      INSERT INTO glossary_entries (term, preferred_en, aliases, is_system, updated_at)
+        VALUES ('勇者', 'Hero', '', 0, '2026-01-01T00:00:00.000Z'),
+          ('さん', 'san', '', 1, '2026-01-01T00:00:00.000Z');
+      PRAGMA user_version = 16;
+    ''';
+    final old = AppDatabase.connect(
+      DatabaseConnection(
+        NativeDatabase.memory(setup: (raw) => raw.execute(before)),
+      ),
+    );
+    addTearDown(old.close);
+
+    final projects = await old.projectsDao.getProjects();
+    expect(projects, hasLength(1));
+    final id = projects.single.id;
+    expect((await old.booksDao.getProjectBooks(id)).single.title, 'Old book');
+    final glossary = await GlossaryRepository(
+      database: old,
+    ).fetchGlossary(projectId: id);
+    expect(userTerms(glossary), ['勇者=Hero']);
+    expect(glossary.where((e) => e.isSystem).single.term, 'さん');
+    // A book stored before paths were kept can still be opened for review.
+    final book = await old.booksDao.getBook('b1');
+    await ProjectLibrary(old).loadPaths();
+    expect(bookIdForPath(ProjectLibrary.pathOf(book!)), 'b1');
+  });
+}
