@@ -45,27 +45,12 @@ android {
     val releaseStoreFile = keystoreProperties["storeFile"]?.toString()
         ?: System.getenv("ANDROID_STORE_FILE")
 
-    // The keystore's format, from its first bytes: a .jks file starts with
-    // FE ED FE ED, anything else is taken as PKCS12. Gradle otherwise reads
-    // every store as PKCS12 and fails on a JKS one ("DerInputStream.getLength():
-    // lengthTag=109, too big").
-    fun keystoreType(path: String): String? {
-        val f = file(path)
-        if (!f.isFile) return null
-        val head = ByteArray(4)
-        val read = FileInputStream(f).use { it.read(head) }
-        val jks = read == 4 && head.contentEquals(
-            byteArrayOf(0xFE.toByte(), 0xED.toByte(), 0xFE.toByte(), 0xED.toByte()))
-        return if (jks) "JKS" else "PKCS12"
-    }
-
     signingConfigs {
         if (releaseStoreFile != null) {
             create("release") {
                 keyAlias = keystoreProperties["keyAlias"]?.toString() ?: System.getenv("ANDROID_KEY_ALIAS")
                 keyPassword = keystoreProperties["keyPassword"]?.toString() ?: System.getenv("ANDROID_KEY_PASSWORD")
                 storeFile = file(releaseStoreFile)
-                storeType = keystoreType(releaseStoreFile)
                 storePassword = keystoreProperties["storePassword"]?.toString() ?: System.getenv("ANDROID_STORE_PASSWORD")
             }
         }
