@@ -121,7 +121,7 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
         brightness: Brightness.dark,
         useMaterial3: true,
       ),
-      themeMode: ThemeMode.system,
+      themeMode: ref.watch(themeModeProvider),
       home: const TranslationScreen(),
       debugShowCheckedModeBanner: false,
     );

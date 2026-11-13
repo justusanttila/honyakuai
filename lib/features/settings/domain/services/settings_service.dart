@@ -86,7 +86,11 @@ class SettingsService {
 
   String? getInputStyleId() => prefs.getString(_inputStyleIdKey);
 
-  // Clear all settings
+  /// 'system', 'light' or 'dark'.
+  Future<void> setThemeMode(String mode) => prefs.setString('theme_mode', mode);
+
+  String? getThemeMode() => prefs.getString('theme_mode');
+
   // Temperature preference (stored in SharedPreferences)
   Future<void> setTemperature(double temperature) =>
       prefs.setDouble(_temperatureKey, temperature);
