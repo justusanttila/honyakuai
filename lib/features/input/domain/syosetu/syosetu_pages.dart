@@ -1,0 +1,288 @@
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
+
+/// Where a novel lives on Shousetsuka ni Narou.
+///
+/// `ncode.syosetu.com` hosts general novels; `novel18.syosetu.com` hosts the
+/// R18 sites (Nocturne, Moonlight, Midnight) and needs an age cookie.
+class SyosetuNovelRef {
+  final String host;
+  final String ncode;
+
+  const SyosetuNovelRef({required this.host, required this.ncode});
+
+  bool get isR18 => host == 'novel18.syosetu.com';
+
+  /// The novel's table of contents (or the story itself for a short story).
+  Uri indexUri({int page = 1}) =>
+      Uri.https(host, '/$ncode/', page > 1 ? {'p': '$page'} : null);
+
+  Uri episodeUri(int number) => Uri.https(host, '/$ncode/$number/');
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyosetuNovelRef && other.host == host && other.ncode == ncode;
+
+  @override
+  int get hashCode => Object.hash(host, ncode);
+
+  @override
+  String toString() => 'https://$host/$ncode/';
+
+  static const _hosts = {'ncode.syosetu.com', 'novel18.syosetu.com'};
+
+  /// Narou ncodes look like `n9669bk`: an `n`, four digits, then letters.
+  static final RegExp _ncode = RegExp(r'^n\d{4}[a-z]{1,3}$');
+  static final RegExp _absoluteUrl = RegExp(
+    r'https?://(ncode|novel18)\.syosetu\.com/(n\d{4}[a-z]{1,3})(?=[/?#"\x27\s]|$)',
+    caseSensitive: false,
+  );
+
+  /// Reads a URL (index or episode page) or a bare ncode typed by the user.
+  static SyosetuNovelRef? fromUserInput(String input) {
+    final text = input.trim();
+    if (text.isEmpty) return null;
+    final lower = text.toLowerCase();
+    if (_ncode.hasMatch(lower)) {
+      return SyosetuNovelRef(host: 'ncode.syosetu.com', ncode: lower);
+    }
+    final uri = Uri.tryParse(text.contains('://') ? text : 'https://$text');
+    if (uri == null || !_hosts.contains(uri.host.toLowerCase())) return null;
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (segments.isEmpty) return null;
+    final ncode = segments.first.toLowerCase();
+    if (!_ncode.hasMatch(ncode)) return null;
+    return SyosetuNovelRef(host: uri.host.toLowerCase(), ncode: ncode);
+  }
+
+  /// Finds which novel a saved page belongs to: the canonical link and
+  /// `og:url` first, then any absolute link to the novel, then a relative
+  /// link like `/n9669bk/` (assumed to be on ncode.syosetu.com unless the
+  /// page says it is an R18 page).
+  static SyosetuNovelRef? fromHtml(String html) {
+    final doc = html_parser.parse(html);
+    final candidates = <String?>[
+      doc.querySelector('link[rel="canonical"]')?.attributes['href'],
+      doc.querySelector('meta[property="og:url"]')?.attributes['content'],
+    ];
+    for (final c in candidates) {
+      if (c == null) continue;
+      final ref = fromUserInput(c);
+      if (ref != null) return ref;
+    }
+
+    final abs = _absoluteUrl.firstMatch(html);
+    if (abs != null) {
+      return SyosetuNovelRef(
+        host: '${abs.group(1)!.toLowerCase()}.syosetu.com',
+        ncode: abs.group(2)!.toLowerCase(),
+      );
+    }
+
+    final isR18 = html.contains('novel18.syosetu.com');
+    for (final a in doc.querySelectorAll('a[href]')) {
+      final ep = parseEpisodeHref(a.attributes['href']!);
+      final ncode = ep?.ncode ?? _relativeIndexNcode(a.attributes['href']!);
+      if (ncode != null) {
+        return SyosetuNovelRef(
+          host: isR18 ? 'novel18.syosetu.com' : 'ncode.syosetu.com',
+          ncode: ncode,
+        );
+      }
+    }
+    return null;
+  }
+
+  static String? _relativeIndexNcode(String href) {
+    final m = RegExp(r'^/(n\d{4}[a-z]{1,3})/?(\?.*)?$').firstMatch(href);
+    return m?.group(1);
+  }
+}
+
+/// `/n9669bk/12/` or `https://ncode.syosetu.com/n9669bk/12/` -> (n9669bk, 12).
+({String ncode, int number})? parseEpisodeHref(String href) {
+  final uri = Uri.tryParse(href.trim());
+  if (uri == null) return null;
+  if (uri.hasAuthority && !uri.host.toLowerCase().endsWith('.syosetu.com')) {
+    return null;
+  }
+  final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  if (segments.length != 2) return null;
+  final ncode = segments[0].toLowerCase();
+  if (!RegExp(r'^n\d{4}[a-z]{1,3}$').hasMatch(ncode)) return null;
+  final number = int.tryParse(segments[1]);
+  if (number == null || number <= 0) return null;
+  return (ncode: ncode, number: number);
+}
+
+class SyosetuEpisodeLink {
+  final int number;
+  final String title;
+
+  /// The 章 (part) heading the episode sits under on the index, if any.
+  final String? part;
+
+  const SyosetuEpisodeLink({
+    required this.number,
+    required this.title,
+    this.part,
+  });
+}
+
+/// One page of a novel's table of contents.
+class SyosetuIndexPage {
+  final String title;
+  final String? author;
+  final List<SyosetuEpisodeLink> episodes;
+
+  /// Page number of the next table-of-contents page, when the index is split
+  /// (Narou shows 100 episodes per page).
+  final int? nextPage;
+
+  /// A short story (短編) has no episode list: the index page is the story.
+  final SyosetuEpisode? shortStory;
+
+  const SyosetuIndexPage({
+    required this.title,
+    required this.author,
+    required this.episodes,
+    required this.nextPage,
+    required this.shortStory,
+  });
+
+  bool get looksLikeIndex => episodes.isNotEmpty || shortStory != null;
+}
+
+/// One episode page, reduced to what the translation job needs.
+class SyosetuEpisode {
+  final String title;
+
+  /// Inner HTML of `div.p-novel__body`: the preface, main text and
+  /// afterword divs exactly as Narou serves them.
+  final String bodyHtml;
+
+  const SyosetuEpisode({required this.title, required this.bodyHtml});
+}
+
+String _clean(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+/// Parses a table-of-contents page. Handles the current markup
+/// (`p-eplist`, `c-pager`) and the pre-2024 markup (`novel_sublist2`).
+SyosetuIndexPage parseIndexPage(String html, {required String ncode}) {
+  final doc = html_parser.parse(html);
+
+  final title = _clean(
+    (doc.querySelector('h1.p-novel__title') ??
+                doc.querySelector('.novel_title') ??
+                doc.querySelector('title'))
+            ?.text ??
+        '',
+  );
+
+  String? author;
+  final authorEl =
+      doc.querySelector('.p-novel__author') ??
+      doc.querySelector('.novel_writername');
+  if (authorEl != null) {
+    author = _clean(
+      authorEl.text,
+    ).replaceFirst(RegExp(r'^作者[：:]\s*'), '').trim();
+    if (author.isEmpty) author = null;
+  }
+
+  final episodes = <SyosetuEpisodeLink>[];
+  final seen = <int>{};
+  String? currentPart;
+
+  void addLink(dom.Element a) {
+    final ep = parseEpisodeHref(a.attributes['href'] ?? '');
+    if (ep == null || ep.ncode != ncode || !seen.add(ep.number)) return;
+    episodes.add(
+      SyosetuEpisodeLink(
+        number: ep.number,
+        title: _clean(a.text),
+        part: currentPart,
+      ),
+    );
+  }
+
+  final list =
+      doc.querySelector('.p-eplist') ?? doc.querySelector('.index_box');
+  if (list != null) {
+    // Walk in document order so each link picks up the 章 heading above it.
+    for (final el in list.querySelectorAll('*')) {
+      if (el.classes.contains('p-eplist__chapter-title') ||
+          el.classes.contains('chapter_title')) {
+        currentPart = _clean(el.text);
+      } else if (el.localName == 'a') {
+        addLink(el);
+      }
+    }
+  } else {
+    for (final a in doc.querySelectorAll('.novel_sublist2 a, dd.subtitle a')) {
+      addLink(a);
+    }
+  }
+
+  int? nextPage;
+  final next =
+      doc.querySelector('a.c-pager__item--next') ??
+      doc.querySelector('a.novelview_pager-next');
+  final nextHref = next?.attributes['href'];
+  if (nextHref != null) {
+    final p = Uri.tryParse(nextHref)?.queryParameters['p'];
+    nextPage = p == null ? null : int.tryParse(p);
+  }
+
+  SyosetuEpisode? shortStory;
+  if (episodes.isEmpty) {
+    final body =
+        doc.querySelector('div.p-novel__body') ??
+        doc.querySelector('#novel_honbun')?.parent;
+    if (body != null) {
+      shortStory = SyosetuEpisode(title: title, bodyHtml: body.innerHtml);
+    }
+  }
+
+  return SyosetuIndexPage(
+    title: title,
+    author: author,
+    episodes: episodes,
+    nextPage: nextPage,
+    shortStory: shortStory,
+  );
+}
+
+/// Parses an episode page. Returns `null` when the page has no novel text
+/// (for example a deleted episode or an error page).
+SyosetuEpisode? parseEpisodePage(String html) {
+  final doc = html_parser.parse(html);
+  final article = doc.querySelector('article.p-novel') ?? doc.body;
+  if (article == null) return null;
+
+  final body = article.querySelector('div.p-novel__body');
+  if (body != null && body.querySelector('.p-novel__text') != null) {
+    final title = _clean(
+      article.querySelector('h1.p-novel__title')?.text ?? '',
+    );
+    return SyosetuEpisode(title: title, bodyHtml: body.innerHtml);
+  }
+
+  // Pre-2024 markup: #novel_p (preface), #novel_honbun, #novel_a (afterword).
+  final honbun = doc.querySelector('#novel_honbun');
+  if (honbun != null) {
+    String wrap(dom.Element? el, String modifier) => el == null
+        ? ''
+        : '<div class="js-novel-text p-novel__text$modifier">'
+              '${el.innerHtml}</div>';
+    final title = _clean(doc.querySelector('.novel_subtitle')?.text ?? '');
+    return SyosetuEpisode(
+      title: title,
+      bodyHtml:
+          wrap(doc.querySelector('#novel_p'), ' p-novel__text--preface') +
+          wrap(honbun, '') +
+          wrap(doc.querySelector('#novel_a'), ' p-novel__text--afterword'),
+    );
+  }
+  return null;
+}

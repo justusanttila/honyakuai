@@ -177,7 +177,7 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
   final extractedChapters = parseResult.chapters;
   final metadata = <String, String>{
     'title': parseResult.title,
-    'author': 'Unknown',
+    'author': parseResult.author,
   };
 
   if (parser.id == 'epub') {

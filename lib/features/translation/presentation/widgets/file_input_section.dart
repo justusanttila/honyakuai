@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:file_picker/file_picker.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../services/app_logger.dart';
@@ -10,6 +9,8 @@ import '../../../input/domain/input_style_registry.dart';
 import '../../../projects/domain/project_library.dart';
 import '../../../projects/presentation/project_controller.dart';
 import '../../../projects/presentation/project_section.dart';
+import '../../../../core/utils/platform_files.dart';
+import 'syosetu_import_dialog.dart';
 
 
 /// The open project with its books, and the ways to add to it: a book
@@ -49,11 +50,13 @@ class FileInputSection extends HookConsumerWidget {
             const Divider(),
 
             // Input style selector
-            Row(
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 const Text('Input Format:',
                     style: TextStyle(fontWeight: FontWeight.w500)),
-                const SizedBox(width: 12),
                 DropdownButton<String>(
                   value: inputStyleId,
                   items: InputStyleRegistry.all.map((p) {
@@ -68,6 +71,17 @@ class FileInputSection extends HookConsumerWidget {
                     }
                   },
                 ),
+                Tooltip(
+                  message: 'Download every episode of a Syosetu novel '
+                      'from its link and add it to this project',
+                  child: OutlinedButton.icon(
+                    onPressed: busy
+                        ? null
+                        : () => showSyosetuImportDialog(context),
+                    icon: const Icon(Icons.cloud_download_outlined),
+                    label: const Text('Import from Syosetu'),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -80,14 +94,13 @@ class FileInputSection extends HookConsumerWidget {
               trailing: const Icon(Icons.folder_open),
               enabled: !busy,
               onTap: () async {
-                final result = await FilePicker.platform.pickFiles(
-                  type: FileType.custom,
-                  allowedExtensions: filePickerExtensions,
+                final path = await _pick(
+                  context,
+                  filePickerExtensions,
+                  keepIn: 'books',
                 );
-
-                if (result != null && result.files.single.path != null) {
-                  if (!context.mounted) return;
-                  await _addBook(context, ref, result.files.single.path!);
+                if (path != null && context.mounted) {
+                  await _addBook(context, ref, path);
                 }
               },
             ),
@@ -100,18 +113,13 @@ class FileInputSection extends HookConsumerWidget {
               trailing: const Icon(Icons.folder_open),
               enabled: !busy,
               onTap: () async {
-                final result = await FilePicker.platform.pickFiles(
-                  type: FileType.custom,
-                  allowedExtensions: ['yaml', 'yml'],
+                final path = await _pick(
+                  context,
+                  const ['yaml', 'yml'],
+                  keepIn: 'glossaries',
                 );
-
-                if (result != null && result.files.single.path != null) {
-                  if (!context.mounted) return;
-                  await _importGlossary(
-                    context,
-                    ref,
-                    result.files.single.path!,
-                  );
+                if (path != null && context.mounted) {
+                  await _importGlossary(context, ref, path);
                 }
               },
             ),
@@ -119,6 +127,25 @@ class FileInputSection extends HookConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// Picks a file, saying so when it is of the wrong kind (phones can't
+  /// filter the picker by extension).
+  Future<String?> _pick(
+    BuildContext context,
+    List<String> extensions, {
+    required String keepIn,
+  }) async {
+    try {
+      return await pickFileWithExtensions(extensions, keepIn: keepIn);
+    } on WrongFileTypeException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e')),
+        );
+      }
+      return null;
+    }
   }
 
   /// Adds the picked file to the open project. A file that is already a

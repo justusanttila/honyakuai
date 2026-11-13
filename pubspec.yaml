@@ -25,6 +25,10 @@ dependencies:
   archive: ^3.6.1
   flutter_secure_storage: ^10.0.0
 
+  # Phones: keep long runs alive in the background and say when they end
+  flutter_foreground_task: ^11.0.3
+  flutter_local_notifications: ^22.3.3
+
   # State Management
   flutter_riverpod: ^2.5.1
   flutter_hooks: ^0.21.3+1

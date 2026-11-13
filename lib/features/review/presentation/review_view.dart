@@ -130,11 +130,17 @@ class ReviewView extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => FractionallySizedBox(
-        heightFactor: 0.85,
-        child: EditorChatPanel(
-          bookId: bookId,
-          onClose: () => Navigator.pop(context),
+      // The padding lifts the sheet above a phone's on-screen keyboard.
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: FractionallySizedBox(
+          heightFactor: 0.85,
+          child: EditorChatPanel(
+            bookId: bookId,
+            onClose: () => Navigator.pop(context),
+          ),
         ),
       ),
     );

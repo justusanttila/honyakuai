@@ -61,8 +61,10 @@ class TranslationScreen extends HookConsumerWidget {
 
     // Everything about running a translation: what it costs, how it is
     // going, and the buttons.
+    final hasSelection =
+        selectedChapters.value.isNotEmpty || selectedMetadata.value;
     final runPanel = <Widget>[
-      if (selectedChapters.value.isNotEmpty || selectedMetadata.value) ...[
+      if (hasSelection) ...[
         CostEstimateWidget(selectedBatches: selectedBatchesList),
         const SizedBox(height: 12),
       ],
@@ -102,6 +104,58 @@ class TranslationScreen extends HookConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: runPanel,
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+        if (constraints.maxWidth < 600) {
+          // Phone: the chapter list can be hundreds of rows long, so the
+          // run panel stays pinned under it instead of at its end.
+          return Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const FileInputSection(),
+                      if (selection != null) ...[
+                        const SizedBox(height: 12),
+                        selection,
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              Material(
+                elevation: 8,
+                color: Theme.of(context).colorScheme.surfaceContainer,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: constraints.maxHeight * 0.5,
+                  ),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (hasSelection)
+                          CostEstimateWidget(
+                            selectedBatches: selectedBatchesList,
+                          ),
+                        const ProgressIndicatorWidget(),
+                        const SizedBox(height: 4),
+                        ActionButtonsWidget(
+                          selectedChapters: selectedChapters,
+                          selectedMetadata: selectedMetadata,
+                          compact: true,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -163,16 +217,20 @@ class TranslationScreen extends HookConsumerWidget {
             ],
           ),
         ),
-        body: TabBarView(
-          physics: const NeverScrollableScrollPhysics(),
-          children: [
-            translateTab,
-            bookId == null
-                ? const Center(
-                    child: Text('Open a book on the Translate tab first.'),
-                  )
-                : ReviewView(bookId: bookId),
-          ],
+        // Phones draw the app under the system's navigation bar.
+        body: SafeArea(
+          top: false,
+          child: TabBarView(
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              translateTab,
+              bookId == null
+                  ? const Center(
+                      child: Text('Open a book on the Translate tab first.'),
+                    )
+                  : ReviewView(bookId: bookId),
+            ],
+          ),
         ),
       ),
     );

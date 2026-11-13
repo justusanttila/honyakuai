@@ -1,9 +1,9 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/project_provider.dart';
+import '../../../core/utils/platform_files.dart';
 import '../../input/domain/input_style_registry.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
@@ -239,14 +239,20 @@ class _BookTile extends ConsumerWidget {
   }
 
   Future<void> _locate(BuildContext context, WidgetRef ref) async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: [
+    final String? path;
+    try {
+      path = await pickFileWithExtensions([
         for (final parser in InputStyleRegistry.all)
           for (final e in parser.supportedExtensions) e.replaceAll('.', ''),
-      ],
-    );
-    final path = result?.files.single.path;
+      ], keepIn: 'books');
+    } on WrongFileTypeException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
+      }
+      return;
+    }
     if (path == null) return;
     try {
       await ref.read(projectControllerProvider).locate(book, path);

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:file_picker/file_picker.dart';
 import '../../../../core/providers/project_provider.dart';
+import '../../../../core/utils/platform_files.dart';
 import '../providers/glossary_provider.dart';
 import '../../data/models/glossary.dart';
 import '../../../../features/translation/presentation/providers/translation_state_provider.dart';
@@ -23,120 +23,119 @@ class GlossaryEditorDialog extends HookConsumerWidget {
     final filterController = useTextEditingController();
     final filterQuery = useState('');
 
-    return Dialog(
-      child: SizedBox(
-        width: 800,
-        height: 600,
-        child: Column(
-          children: [
-            AppBar(
-              title: Text(
-                projectName == null ? 'Glossary' : 'Glossary · $projectName',
-              ),
-              automaticallyImplyLeading: false,
-              actions: [
-                IconButton(
-                  icon: const Icon(Icons.download),
-                  tooltip: 'Export Glossary',
-                  onPressed: () => _exportGlossary(context, ref),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.add),
-                  tooltip: 'Add Entry',
-                  onPressed: () => _showAddEntryDialog(context, ref),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
+    final content = SizedBox(
+      width: 800,
+      height: 600,
+      child: Column(
+        children: [
+          AppBar(
+            title: Text(
+              projectName == null ? 'Glossary' : 'Glossary · $projectName',
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: TextField(
-                controller: filterController,
-                decoration: const InputDecoration(
-                  hintText: 'Search entries…',
-                  prefixIcon: Icon(Icons.search),
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (value) => filterQuery.value = value,
+            automaticallyImplyLeading: false,
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.download),
+                tooltip: 'Export Glossary',
+                onPressed: () => _exportGlossary(context, ref),
               ),
+              IconButton(
+                icon: const Icon(Icons.add),
+                tooltip: 'Add Entry',
+                onPressed: () => _showAddEntryDialog(context, ref),
+              ),
+              IconButton(
+                icon: const Icon(Icons.close),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: TextField(
+              controller: filterController,
+              decoration: const InputDecoration(
+                hintText: 'Search entries…',
+                prefixIcon: Icon(Icons.search),
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (value) => filterQuery.value = value,
             ),
-            Expanded(
-              child: glossaryEntries.when(
-                data: (entries) {
-                  final q = filterQuery.value.toLowerCase();
-                  final filtered = q.isEmpty
-                      ? entries
-                      : entries.where((e) {
-                          return e.term.toLowerCase().contains(q) ||
-                              e.preferredEnglish.toLowerCase().contains(q) ||
-                              (e.notes?.toLowerCase().contains(q) ?? false);
-                        }).toList();
+          ),
+          Expanded(
+            child: glossaryEntries.when(
+              data: (entries) {
+                final q = filterQuery.value.toLowerCase();
+                final filtered = q.isEmpty
+                    ? entries
+                    : entries.where((e) {
+                        return e.term.toLowerCase().contains(q) ||
+                            e.preferredEnglish.toLowerCase().contains(q) ||
+                            (e.notes?.toLowerCase().contains(q) ?? false);
+                      }).toList();
 
-                  if (filtered.isEmpty) {
-                    return Center(
-                      child: Text(
-                        q.isEmpty
-                            ? 'No glossary entries yet'
-                            : 'No entries match "$q"',
+                if (filtered.isEmpty) {
+                  return Center(
+                    child: Text(
+                      q.isEmpty
+                          ? 'No glossary entries yet'
+                          : 'No entries match "$q"',
+                    ),
+                  );
+                }
+
+                return ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: filtered.length,
+                  separatorBuilder: (context, index) => const Divider(),
+                  itemBuilder: (context, index) {
+                    final entry = filtered[index];
+                    return ListTile(
+                      title: Text(
+                        '${entry.term} → ${entry.preferredEnglish}',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (entry.notes != null)
+                            Text('Notes: ${entry.notes}'),
+                        ],
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit),
+                            onPressed: () =>
+                                _showEditEntryDialog(context, ref, entry),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete),
+                            onPressed: entry.id != null
+                                ? () => _deleteEntry(ref, entry.id!)
+                                : null,
+                          ),
+                        ],
                       ),
                     );
-                  }
-
-                  return ListView.separated(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: filtered.length,
-                    separatorBuilder: (context, index) => const Divider(),
-                    itemBuilder: (context, index) {
-                      final entry = filtered[index];
-                      return ListTile(
-                        title: Text(
-                          '${entry.term} → ${entry.preferredEnglish}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (entry.notes != null)
-                              Text('Notes: ${entry.notes}'),
-                          ],
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit),
-                              onPressed: () => _showEditEntryDialog(
-                                context,
-                                ref,
-                                entry,
-                              ),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete),
-                              onPressed: entry.id != null
-                                  ? () => _deleteEntry(ref, entry.id!)
-                                  : null,
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  );
-                },
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, stack) => Center(
-                  child: Text('Error: $error'),
-                ),
-              ),
+                  },
+                );
+              },
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, stack) => Center(child: Text('Error: $error')),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
+
+    // A phone has no room for margins around the editor.
+    if (MediaQuery.sizeOf(context).width < 600) {
+      return Dialog.fullscreen(child: content);
+    }
+    return Dialog(child: content);
   }
 
   void _showAddEntryDialog(BuildContext context, WidgetRef ref) {
@@ -162,10 +161,9 @@ class GlossaryEditorDialog extends HookConsumerWidget {
         existingEntry: existingEntry,
         onSave: (entry) async {
           if (existingEntry != null && existingEntry.id != null) {
-            await ref.read(glossaryManagerProvider.notifier).updateEntry(
-                  existingEntry.id!,
-                  entry,
-                );
+            await ref
+                .read(glossaryManagerProvider.notifier)
+                .updateEntry(existingEntry.id!, entry);
           } else {
             await ref.read(glossaryManagerProvider.notifier).addEntry(entry);
           }
@@ -193,36 +191,23 @@ class GlossaryEditorDialog extends HookConsumerWidget {
         // Fall back to default if title fetch fails
       }
 
-      final result = await FilePicker.platform.saveFile(
-        type: FileType.custom,
-        allowedExtensions: ['yaml'],
+      final saved = await saveFileWith(
         fileName: defaultFilename,
+        extension: 'yaml',
+        write: (path) =>
+            ref.read(glossaryManagerProvider.notifier).exportToYaml(path),
       );
 
-      if (result != null) {
-        // Show loading indicator
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Exporting glossary...')),
-          );
-        }
-
-        // Export glossary to the selected path
-        await ref
-            .read(glossaryManagerProvider.notifier)
-            .exportToYaml(result);
-
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Glossary exported to: $result')),
-          );
-        }
+      if (saved != null && context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Glossary exported to: $saved')));
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error exporting glossary: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error exporting glossary: $e')));
       }
     }
   }
@@ -232,10 +217,7 @@ class _GlossaryEntryForm extends HookWidget {
   final dynamic existingEntry;
   final Future<void> Function(GlossaryEntry) onSave;
 
-  const _GlossaryEntryForm({
-    this.existingEntry,
-    required this.onSave,
-  });
+  const _GlossaryEntryForm({this.existingEntry, required this.onSave});
 
   @override
   Widget build(BuildContext context) {
@@ -267,8 +249,9 @@ class _GlossaryEntryForm extends HookWidget {
             const SizedBox(height: 8),
             TextField(
               controller: preferredEnController,
-              decoration:
-                  const InputDecoration(labelText: 'Preferred English*'),
+              decoration: const InputDecoration(
+                labelText: 'Preferred English*',
+              ),
               enabled: !isLoading.value,
             ),
             const SizedBox(height: 8),
@@ -301,8 +284,8 @@ class _GlossaryEntryForm extends HookWidget {
                   if (preferredEnController.text.isEmpty) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                          content:
-                              Text('Preferred English is required')),
+                        content: Text('Preferred English is required'),
+                      ),
                     );
                     return;
                   }
@@ -326,8 +309,7 @@ class _GlossaryEntryForm extends HookWidget {
                   } catch (e) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text('Error saving entry: $e')),
+                        SnackBar(content: Text('Error saving entry: $e')),
                       );
                     }
                   } finally {
