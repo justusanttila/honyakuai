@@ -96,8 +96,15 @@ jobs:
           printf '%s' "$KEYSTORE" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/upload.jks"
           # Opens the key with the secrets before the long build, so a wrong
           # keystore, password or alias fails here with keytool's message.
+          # Size, checksum and first bytes of the decoded file go in the log
+          # (none of them give the key away), to compare with the .jks kept
+          # on disk: a .jks starts with feedfeed, a PKCS12 file with 3082.
+          echo "Decoded keystore: $(stat -c %s "$RUNNER_TEMP/upload.jks") bytes," \
+            "sha256 $(sha256sum "$RUNNER_TEMP/upload.jks" | cut -c1-64)," \
+            "starts $(head -c 4 "$RUNNER_TEMP/upload.jks" | od -An -tx1 | tr -d ' ')"
           if ! keytool -list -keystore "$RUNNER_TEMP/upload.jks" \
-              -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null; then
+              -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" > "$RUNNER_TEMP/keytool.txt" 2>&1; then
+            cat "$RUNNER_TEMP/keytool.txt"
             echo "::error::The ANDROID_KEYSTORE secret did not open with ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS. Paste the base64 of the .jks again, and check the password and alias."
             exit 1
           fi
