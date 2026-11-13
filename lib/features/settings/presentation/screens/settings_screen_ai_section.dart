@@ -37,6 +37,7 @@ Widget buildProviderModelSection(
     title: 'Provider & Model',
     children: [
       DropdownButtonFormField<AIProviderType>(
+        isExpanded: true,
         initialValue: aiProvider,
         decoration: const InputDecoration(
           labelText: 'AI Provider',

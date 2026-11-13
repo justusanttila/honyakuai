@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:file_picker/file_picker.dart';
+import '../../../../core/utils/platform_files.dart';
 import '../providers/translation_state.dart';
 import '../providers/chapter_status_provider.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
@@ -12,10 +12,15 @@ class ActionButtonsWidget extends HookConsumerWidget {
   final ValueNotifier<Set<int>> selectedChapters;
   final ValueNotifier<bool> selectedMetadata;
 
+  /// On a phone the buttons sit in a bar pinned under the chapter list:
+  /// Start takes the width and the exports shrink to icons.
+  final bool compact;
+
   const ActionButtonsWidget({
     super.key,
     required this.selectedChapters,
     required this.selectedMetadata,
+    this.compact = false,
   });
 
   @override
@@ -40,19 +45,23 @@ class ActionButtonsWidget extends HookConsumerWidget {
 
     // Check if any translated chapters exist
     final hasTranslatedChapters = bookId != null
-        ? ref.watch(hasTranslatedChaptersProvider(bookId)).maybeWhen(
-            data: (hasChapters) => hasChapters,
-            orElse: () => false,
-          )
+        ? ref
+              .watch(hasTranslatedChaptersProvider(bookId))
+              .maybeWhen(
+                data: (hasChapters) => hasChapters,
+                orElse: () => false,
+              )
         : false;
 
-    final requiresApiKey = aiProvider != AIProviderType.kobolcpp &&
+    final requiresApiKey =
+        aiProvider != AIProviderType.kobolcpp &&
         aiProvider != AIProviderType.fakeai;
     final hasModels = availableModels.maybeWhen(
       data: (models) => models.isNotEmpty,
       orElse: () => false,
     );
-    final canStart = epubPath != null &&
+    final canStart =
+        epubPath != null &&
         epubPathValid &&
         (selectedChapters.value.isNotEmpty || selectedMetadata.value) &&
         (!requiresApiKey || (apiKey != null && apiKey.isNotEmpty)) &&
@@ -66,7 +75,68 @@ class ActionButtonsWidget extends HookConsumerWidget {
       translating: (_, _, _, _, _) => true,
       orElse: () => false,
     );
-    final canExportEpub = epubPath != null && epubPathValid && hasTranslatedChapters;
+    final canExportEpub =
+        epubPath != null && epubPathValid && hasTranslatedChapters;
+
+    final validation =
+        !canStart &&
+            translationState.maybeWhen(idle: () => true, orElse: () => false)
+        ? Text(
+            _getValidationMessage(ref),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.error,
+            ),
+            textAlign: TextAlign.center,
+          )
+        : null;
+
+    if (compact) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (validation != null) ...[validation, const SizedBox(height: 6)],
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  icon: Icon(isTranslatingNow ? Icons.stop : Icons.play_arrow),
+                  label: Text(
+                    isTranslatingNow ? 'Stop translation' : 'Start translation',
+                  ),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.all(14),
+                    backgroundColor: isTranslatingNow
+                        ? Theme.of(context).colorScheme.error
+                        : null,
+                  ),
+                  onPressed: isTranslatingNow
+                      ? () => ref
+                            .read(translationStateProvider.notifier)
+                            .cancelTranslation()
+                      : ((!isBusy && canStart)
+                            ? () => _startTranslation(ref)
+                            : null),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                icon: const Icon(Icons.file_download),
+                tooltip: 'Export EPUB',
+                onPressed: canExportEpub
+                    ? () => _exportEpub(context, ref)
+                    : null,
+              ),
+              IconButton.outlined(
+                icon: const Icon(Icons.book_outlined),
+                tooltip: 'Export glossary',
+                onPressed: () => _exportGlossary(context, ref),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
 
     return Card(
       child: Padding(
@@ -78,9 +148,9 @@ class ActionButtonsWidget extends HookConsumerWidget {
               builder: (context, constraints) {
                 final startButton = FilledButton.icon(
                   icon: Icon(isTranslatingNow ? Icons.stop : Icons.play_arrow),
-                  label: Text(isTranslatingNow
-                      ? 'Stop translation'
-                      : 'Start translation'),
+                  label: Text(
+                    isTranslatingNow ? 'Stop translation' : 'Start translation',
+                  ),
                   style: FilledButton.styleFrom(
                     padding: const EdgeInsets.all(16),
                     backgroundColor: isTranslatingNow
@@ -89,9 +159,11 @@ class ActionButtonsWidget extends HookConsumerWidget {
                   ),
                   onPressed: isTranslatingNow
                       ? () => ref
-                          .read(translationStateProvider.notifier)
-                          .cancelTranslation()
-                      : ((!isBusy && canStart) ? () => _startTranslation(ref) : null),
+                            .read(translationStateProvider.notifier)
+                            .cancelTranslation()
+                      : ((!isBusy && canStart)
+                            ? () => _startTranslation(ref)
+                            : null),
                 );
 
                 final exportEpubButton = FilledButton.tonalIcon(
@@ -100,7 +172,9 @@ class ActionButtonsWidget extends HookConsumerWidget {
                   style: FilledButton.styleFrom(
                     padding: const EdgeInsets.all(16),
                   ),
-                  onPressed: canExportEpub ? () => _exportEpub(context, ref) : null,
+                  onPressed: canExportEpub
+                      ? () => _exportEpub(context, ref)
+                      : null,
                 );
 
                 final exportGlossaryButton = OutlinedButton.icon(
@@ -156,20 +230,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
                 );
               },
             ),
-            if (!canStart &&
-                translationState.maybeWhen(
-                  idle: () => true,
-                  orElse: () => false,
-                )) ...[
-              const SizedBox(height: 8),
-              Text(
-                _getValidationMessage(ref),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                textAlign: TextAlign.center,
-              ),
-            ],
+            if (validation != null) ...[const SizedBox(height: 8), validation],
           ],
         ),
       ),
@@ -179,7 +240,9 @@ class ActionButtonsWidget extends HookConsumerWidget {
   void _startTranslation(WidgetRef ref) {
     final epubPath = ref.read(epubPathProvider);
     final yamlPath = ref.read(yamlPathProvider);
-    ref.read(translationStateProvider.notifier).startTranslation(
+    ref
+        .read(translationStateProvider.notifier)
+        .startTranslation(
           epubPath: epubPath!,
           yamlPath: yamlPath,
           selectedChapterIndices: selectedChapters.value.toList(),
@@ -195,7 +258,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
       final safeTitle = bookTitle
           .replaceAll(RegExp(r'[<>:"/\\|?*]'), '_') // sanitize for filenames
           .trim();
-      
+
       // Get chapter numbers for the filename
       String chapterSuffix = '';
       final epubPath = ref.read(epubPathProvider);
@@ -206,18 +269,20 @@ class ActionButtonsWidget extends HookConsumerWidget {
           hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i);
         }
         final bookId = hash.abs().toString();
-        
+
         try {
           final repository = ref.read(translationRepositoryProvider);
-          final chapters = await repository.getTranslatedChaptersForBook(bookId);
-          
+          final chapters = await repository.getTranslatedChaptersForBook(
+            bookId,
+          );
+
           if (chapters.isNotEmpty) {
             // Extract chapter numbers from titles
             final chapterNumbers = chapters
                 .map((ch) => _extractFirstChapterNumberFromTitle(ch.title))
                 .whereType<int>()
                 .toList();
-            
+
             if (chapterNumbers.isNotEmpty) {
               chapterNumbers.sort();
               final firstNum = chapterNumbers.first;
@@ -229,41 +294,30 @@ class ActionButtonsWidget extends HookConsumerWidget {
           // If we can't fetch chapters, just proceed without the suffix
         }
       }
-      
-      final defaultName = safeTitle.isEmpty ? 'translated_book' : '$safeTitle$chapterSuffix';
 
-      // Pick save location
-      final result = await FilePicker.platform.saveFile(
+      final defaultName = safeTitle.isEmpty
+          ? 'translated_book'
+          : '$safeTitle$chapterSuffix';
+
+      final saved = await saveFileWith(
         dialogTitle: 'Save Translated EPUB',
         fileName: '$defaultName.epub',
-        type: FileType.custom,
-        allowedExtensions: ['epub'],
+        extension: 'epub',
+        write: (path) => ref
+            .read(translationStateProvider.notifier)
+            .exportTranslation(outputPath: path),
       );
 
-      if (result != null) {
-        // Ensure the file has .epub extension
-        String outputPath = result;
-        if (!outputPath.toLowerCase().endsWith('.epub')) {
-          outputPath += '.epub';
-        }
-
-        // Call export method
-        await ref.read(translationStateProvider.notifier).exportTranslation(
-              outputPath: outputPath,
-            );
-
-        // Show success message
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('EPUB exported successfully to: $outputPath')),
-          );
-        }
+      if (saved != null && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('EPUB exported successfully to: $saved')),
+        );
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to export EPUB: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to export EPUB: $e')));
       }
     }
   }
@@ -281,22 +335,17 @@ class ActionButtonsWidget extends HookConsumerWidget {
         // Fall back to default filename.
       }
 
-      final result = await FilePicker.platform.saveFile(
-        type: FileType.custom,
-        allowedExtensions: ['yaml'],
+      final saved = await saveFileWith(
         fileName: defaultFilename,
+        extension: 'yaml',
+        write: (path) =>
+            ref.read(glossaryManagerProvider.notifier).exportToYaml(path),
       );
 
-      if (result == null) {
-        return;
-      }
-
-      await ref.read(glossaryManagerProvider.notifier).exportToYaml(result);
-
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Glossary exported to: $result')),
-        );
+      if (saved != null && context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Glossary exported to: $saved')));
       }
     } catch (e) {
       if (context.mounted) {

@@ -1,0 +1,60 @@
+import 'package:drift/drift.dart' hide isNull;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/providers/database_provider.dart';
+import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/settings/presentation/screens/settings_screen.dart';
+import 'package:honyakuai/features/translation/presentation/screens/translation_screen.dart';
+import 'package:honyakuai/features/translation/presentation/widgets/syosetu_import_dialog.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// A small phone in portrait. Layout overflows fail these tests, since the
+/// framework reports them as errors.
+const phone = Size(360, 640);
+
+void main() {
+  Future<void> pump(WidgetTester tester, Widget home) async {
+    tester.view.physicalSize = phone;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
+    addTearDown(db.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          databaseProvider.overrideWithValue(db),
+        ],
+        child: MaterialApp(home: home),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  testWidgets('the main screen fits a phone', (tester) async {
+    await pump(tester, const TranslationScreen());
+    expect(find.text('Start translation'), findsOneWidget);
+    expect(find.text('Import from Syosetu'), findsOneWidget);
+  });
+
+  testWidgets('the Syosetu import dialog fits a phone', (tester) async {
+    await pump(tester, const TranslationScreen());
+    await tester.tap(find.text('Import from Syosetu'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(SyosetuImportDialog), findsOneWidget);
+  });
+
+  testWidgets('the settings screen fits a phone', (tester) async {
+    await pump(tester, const SettingsScreen());
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.drag(find.byType(ListView), const Offset(0, -2000));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(SettingsScreen), findsOneWidget);
+  });
+}
