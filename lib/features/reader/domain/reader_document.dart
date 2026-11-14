@@ -1,0 +1,258 @@
+/// The open book as the reader shows it: chapters of headings, paragraphs
+/// and pictures, built from the translated batches.
+library;
+
+/// A stretch of text with one look.
+class InlineRun {
+  const InlineRun(
+    this.text, {
+    this.bold = false,
+    this.italic = false,
+    this.emphasis = false,
+    this.superscript = false,
+  });
+
+  final String text;
+  final bool bold;
+  final bool italic;
+
+  /// Japanese emphasis dots (`==text==` in the Markdown).
+  final bool emphasis;
+  final bool superscript;
+
+  InlineRun withText(String value) => InlineRun(
+    value,
+    bold: bold,
+    italic: italic,
+    emphasis: emphasis,
+    superscript: superscript,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is InlineRun &&
+      other.text == text &&
+      other.bold == bold &&
+      other.italic == italic &&
+      other.emphasis == emphasis &&
+      other.superscript == superscript;
+
+  @override
+  int get hashCode => Object.hash(text, bold, italic, emphasis, superscript);
+
+  @override
+  String toString() => 'InlineRun($text)';
+}
+
+/// Text made of [InlineRun]s, addressed by offsets into [plain].
+class StyledText {
+  StyledText(List<InlineRun> runs)
+    : runs = List.unmodifiable(runs.where((r) => r.text.isNotEmpty)),
+      plain = runs.map((r) => r.text).join();
+
+  StyledText.plain(String text) : this([InlineRun(text)]);
+
+  final List<InlineRun> runs;
+  final String plain;
+
+  int get length => plain.length;
+
+  /// The runs covering [start]..[end] of [plain].
+  StyledText slice(int start, int end) {
+    if (start <= 0 && end >= length) return this;
+    final result = <InlineRun>[];
+    var offset = 0;
+    for (final run in runs) {
+      final runEnd = offset + run.text.length;
+      final from = start > offset ? start : offset;
+      final to = end < runEnd ? end : runEnd;
+      if (from < to) {
+        result.add(
+          run.withText(run.text.substring(from - offset, to - offset)),
+        );
+      }
+      offset = runEnd;
+      if (offset >= end) break;
+    }
+    return StyledText(result);
+  }
+
+  /// Parses one line of the translation Markdown: `**bold**`, `*italic*`,
+  /// `==emphasis==`, `^superscript^` and `[text](link)` (shown as text).
+  /// Unpaired markers are kept as they are.
+  static StyledText parse(String line) {
+    final runs = <InlineRun>[];
+    var bold = false, italic = false, emphasis = false, superscript = false;
+    final buffer = StringBuffer();
+
+    void flush() {
+      if (buffer.isEmpty) return;
+      runs.add(
+        InlineRun(
+          buffer.toString(),
+          bold: bold,
+          italic: italic,
+          emphasis: emphasis,
+          superscript: superscript,
+        ),
+      );
+      buffer.clear();
+    }
+
+    // Links become their text.
+    final text = line.replaceAllMapped(
+      RegExp(r'\[([^\]]*)\]\([^)]*\)'),
+      (m) => m.group(1)!,
+    );
+
+    bool closes(String marker, int from) => text.indexOf(marker, from) >= 0;
+
+    var i = 0;
+    while (i < text.length) {
+      if (text.startsWith('**', i) && (bold || closes('**', i + 2))) {
+        flush();
+        bold = !bold;
+        i += 2;
+      } else if (text.startsWith('==', i) &&
+          (emphasis || closes('==', i + 2))) {
+        flush();
+        emphasis = !emphasis;
+        i += 2;
+      } else if (text[i] == '*' &&
+          (italic || _opensItalic(text, i)) &&
+          (italic || closes('*', i + 1))) {
+        flush();
+        italic = !italic;
+        i += 1;
+      } else if (text[i] == '^' && (superscript || closes('^', i + 1))) {
+        flush();
+        superscript = !superscript;
+        i += 1;
+      } else {
+        buffer.write(text[i]);
+        i += 1;
+      }
+    }
+    flush();
+    return StyledText(runs);
+  }
+
+  /// A `*` opens italics only when text follows it directly, so a lone
+  /// asterisk such as `* * *` stays as written.
+  static bool _opensItalic(String text, int i) =>
+      i + 1 < text.length &&
+      text[i + 1].trim().isNotEmpty &&
+      text[i + 1] != '*';
+}
+
+/// Which paragraph of which batch a piece of text came from, so it can be
+/// flagged or opened in Review & edit.
+class ParagraphRef {
+  const ParagraphRef(this.batchIndex, this.number);
+
+  final int batchIndex;
+  final int number;
+
+  String get alias => 'b$batchIndex.$number';
+
+  @override
+  bool operator ==(Object other) =>
+      other is ParagraphRef &&
+      other.batchIndex == batchIndex &&
+      other.number == number;
+
+  @override
+  int get hashCode => Object.hash(batchIndex, number);
+
+  @override
+  String toString() => alias;
+}
+
+/// Where a picture comes from.
+class ReaderImageRef {
+  const ReaderImageRef.archive(String this.archivePath) : url = null;
+  const ReaderImageRef.url(String this.url) : archivePath = null;
+
+  /// Path of the file inside the source EPUB, relative to its package
+  /// folder (the way the EPUB's own files name each other).
+  final String? archivePath;
+
+  /// A picture on the web, such as a Syosetu illustration.
+  final String? url;
+
+  String get key => archivePath ?? url!;
+
+  @override
+  bool operator ==(Object other) => other is ReaderImageRef && other.key == key;
+
+  @override
+  int get hashCode => key.hashCode;
+
+  @override
+  String toString() => 'ReaderImageRef($key)';
+}
+
+sealed class ReaderBlock {
+  const ReaderBlock();
+}
+
+enum TextBlockKind { paragraph, heading, chapterTitle, notice, centered }
+
+class ReaderTextBlock extends ReaderBlock {
+  const ReaderTextBlock(
+    this.text, {
+    this.kind = TextBlockKind.paragraph,
+    this.headingLevel = 0,
+    this.ref,
+    this.flagged = false,
+  });
+
+  final StyledText text;
+  final TextBlockKind kind;
+  final int headingLevel;
+  final ParagraphRef? ref;
+
+  /// Marked while reading as needing another look.
+  final bool flagged;
+}
+
+class ReaderImageBlock extends ReaderBlock {
+  const ReaderImageBlock(this.image, {this.fullPage = false});
+
+  final ReaderImageRef image;
+
+  /// A page of the source that held only the picture: it gets a page of
+  /// its own.
+  final bool fullPage;
+}
+
+class ReaderChapter {
+  ReaderChapter({
+    required this.key,
+    required this.title,
+    required List<ReaderBlock> blocks,
+  }) : blocks = List.unmodifiable(blocks);
+
+  /// Stable name for saving the reading position (`c<chapter id>`).
+  final String key;
+  final String title;
+  final List<ReaderBlock> blocks;
+}
+
+class ReaderBook {
+  ReaderBook({
+    required this.title,
+    required List<ReaderChapter> chapters,
+    this.untranslatedChapters = 0,
+  }) : chapters = List.unmodifiable(chapters);
+
+  final String title;
+  final List<ReaderChapter> chapters;
+
+  /// Chapters left out because nothing in them is translated yet.
+  final int untranslatedChapters;
+
+  bool get isEmpty => chapters.isEmpty;
+
+  int indexOfKey(String key) => chapters.indexWhere((c) => c.key == key);
+}

@@ -1,0 +1,177 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/providers/settings_provider.dart';
+
+/// The bundled reading font.
+const merriweather = 'Merriweather';
+
+enum ReaderTheme { system, light, sepia, dark }
+
+enum ReaderFont { merriweather, system }
+
+/// How the reader looks. Saved for every book alike.
+@immutable
+class ReaderSettings {
+  const ReaderSettings({
+    this.fontSize = 18,
+    this.lineHeight = 1.6,
+    this.margin = 24,
+    this.theme = ReaderTheme.system,
+    this.font = ReaderFont.merriweather,
+    this.justify = true,
+  });
+
+  static const minFontSize = 12.0;
+  static const maxFontSize = 34.0;
+  static const minMargin = 8.0;
+  static const maxMargin = 96.0;
+
+  final double fontSize;
+  final double lineHeight;
+
+  /// Space left and right of the text, in logical pixels.
+  final double margin;
+  final ReaderTheme theme;
+  final ReaderFont font;
+  final bool justify;
+
+  ReaderSettings copyWith({
+    double? fontSize,
+    double? lineHeight,
+    double? margin,
+    ReaderTheme? theme,
+    ReaderFont? font,
+    bool? justify,
+  }) => ReaderSettings(
+    fontSize: (fontSize ?? this.fontSize).clamp(minFontSize, maxFontSize),
+    lineHeight: (lineHeight ?? this.lineHeight).clamp(1.2, 2.2),
+    margin: (margin ?? this.margin).clamp(minMargin, maxMargin),
+    theme: theme ?? this.theme,
+    font: font ?? this.font,
+    justify: justify ?? this.justify,
+  );
+
+  Map<String, Object> toJson() => {
+    'fontSize': fontSize,
+    'lineHeight': lineHeight,
+    'margin': margin,
+    'theme': theme.name,
+    'font': font.name,
+    'justify': justify,
+  };
+
+  factory ReaderSettings.fromJson(Map<String, dynamic> json) {
+    const d = ReaderSettings();
+    T byName<T extends Enum>(List<T> values, Object? name, T fallback) =>
+        values.firstWhere((v) => v.name == name, orElse: () => fallback);
+    double number(Object? v, double fallback) =>
+        v is num ? v.toDouble() : fallback;
+    return d.copyWith(
+      fontSize: number(json['fontSize'], d.fontSize),
+      lineHeight: number(json['lineHeight'], d.lineHeight),
+      margin: number(json['margin'], d.margin),
+      theme: byName(ReaderTheme.values, json['theme'], d.theme),
+      font: byName(ReaderFont.values, json['font'], d.font),
+      justify: json['justify'] is bool ? json['justify'] as bool : d.justify,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReaderSettings &&
+      other.fontSize == fontSize &&
+      other.lineHeight == lineHeight &&
+      other.margin == margin &&
+      other.theme == theme &&
+      other.font == font &&
+      other.justify == justify;
+
+  @override
+  int get hashCode =>
+      Object.hash(fontSize, lineHeight, margin, theme, font, justify);
+}
+
+class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {
+  ReaderSettingsNotifier(this._prefs) : super(_read(_prefs));
+
+  static const key = 'reader_settings';
+  final SharedPreferences _prefs;
+
+  static ReaderSettings _read(SharedPreferences prefs) {
+    final raw = prefs.getString(key);
+    if (raw == null) return const ReaderSettings();
+    try {
+      return ReaderSettings.fromJson(
+        Map<String, dynamic>.from(jsonDecode(raw) as Map),
+      );
+    } catch (_) {
+      return const ReaderSettings();
+    }
+  }
+
+  void update(ReaderSettings Function(ReaderSettings s) change) {
+    state = change(state);
+    _prefs.setString(key, jsonEncode(state.toJson()));
+  }
+}
+
+final readerSettingsProvider =
+    StateNotifierProvider<ReaderSettingsNotifier, ReaderSettings>(
+      (ref) => ReaderSettingsNotifier(ref.watch(sharedPreferencesProvider)),
+    );
+
+/// The colours of one reader theme.
+@immutable
+class ReaderColors {
+  const ReaderColors({
+    required this.background,
+    required this.text,
+    required this.muted,
+    required this.flag,
+    required this.brightness,
+  });
+
+  final Color background;
+  final Color text;
+  final Color muted;
+
+  /// Behind passages flagged for another look.
+  final Color flag;
+  final Brightness brightness;
+
+  static const light = ReaderColors(
+    background: Color(0xFFFCFBF8),
+    text: Color(0xFF1D1B18),
+    muted: Color(0xFF77736C),
+    flag: Color(0x33F5A623),
+    brightness: Brightness.light,
+  );
+
+  static const sepia = ReaderColors(
+    background: Color(0xFFF4ECD8),
+    text: Color(0xFF4B3A2A),
+    muted: Color(0xFF8C7660),
+    flag: Color(0x40D9822B),
+    brightness: Brightness.light,
+  );
+
+  static const dark = ReaderColors(
+    background: Color(0xFF141414),
+    text: Color(0xFFD6D3CD),
+    muted: Color(0xFF8D8A85),
+    flag: Color(0x40F5A623),
+    brightness: Brightness.dark,
+  );
+
+  static ReaderColors of(ReaderTheme theme, Brightness appBrightness) =>
+      switch (theme) {
+        ReaderTheme.light => light,
+        ReaderTheme.sepia => sepia,
+        ReaderTheme.dark => dark,
+        ReaderTheme.system => appBrightness == Brightness.dark ? dark : light,
+      };
+}
