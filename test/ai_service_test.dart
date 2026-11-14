@@ -117,6 +117,7 @@ class ScriptedBackend
     FutureOr<void> Function(String text)? onThinking,
     FutureOr<void> Function()? onToolCallStarted,
     FutureOr<void> Function(int characters)? onToolArguments,
+    FutureOr<void> Function(mpa.ToolArgumentsDelta delta)? onToolArgumentsDelta,
     CancelToken? cancelToken,
     mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
     double temperature = 0.6,

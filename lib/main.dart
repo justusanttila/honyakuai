@@ -62,11 +62,12 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     });
     ref.listen(translationStateProvider, (_, state) {
       state.maybeWhen(
-        translating: (current, total, chapter, _, _) {
+        translating: (current, total, chapter, percent, _) {
           if (work.isHeld(_translationKey)) {
             work.hold(
               _translationKey,
-              'Translating ${current + 1} of $total: $chapter',
+              'Translating ${current + 1} of $total '
+              '(${percent.floor()}%): $chapter',
             );
           }
         },

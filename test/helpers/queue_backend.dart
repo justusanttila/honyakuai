@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
@@ -69,6 +70,7 @@ class QueueBackend
           FutureOr<void> Function(String text)? onThinking,
           FutureOr<void> Function()? onToolCallStarted,
           FutureOr<void> Function(int characters)? onToolArguments,
+    FutureOr<void> Function(mpa.ToolArgumentsDelta delta)? onToolArgumentsDelta,
           CancelToken? cancelToken,
           mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
           double temperature = 0.6,
@@ -77,7 +79,22 @@ class QueueBackend
     await onThinking?.call('');
     await onToolCallStarted?.call();
     await onToolArguments?.call(42);
-    return _next(context);
+    final turn = await _next(context);
+    // The first call's arguments, in two pieces, as a stream hands them out.
+    if (turn.toolCalls.isNotEmpty) {
+      final call = turn.toolCalls.first;
+      final json = jsonEncode(call.arguments);
+      final half = json.length ~/ 2;
+      for (final piece in [json.substring(0, half), json.substring(half)]) {
+        await onToolArgumentsDelta?.call(mpa.ToolArgumentsDelta(
+          callIndex: 0,
+          toolName: call.name,
+          text: piece,
+        ));
+      }
+      await onToolArguments?.call(json.length);
+    }
+    return turn;
   }
 }
 

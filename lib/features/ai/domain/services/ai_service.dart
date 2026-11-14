@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
+import 'package:honyakuai/features/translation/domain/services/streaming_progress.dart';
 import 'package:honyakuai/services/app_logger.dart';
 
 import 'fake_ai_generator.dart';
@@ -37,9 +38,15 @@ enum GenerationPhase {
 }
 
 /// Hears what a request is doing: the [phase] and, while writing, how many
-/// [characters] of the answer have arrived.
+/// [characters] of the answer have arrived, and how many of those are
+/// [translatedCharacters]: page text, not glossary entries, metadata or
+/// prose around a tool call ([TranslatedTextCounter]).
 typedef GenerationProgress =
-    void Function(GenerationPhase phase, int characters);
+    void Function(
+      GenerationPhase phase,
+      int characters,
+      int translatedCharacters,
+    );
 
 /// Zone key under which a [GenerationProgress] can be set for every model
 /// request made inside that zone, so the translation code does not have to

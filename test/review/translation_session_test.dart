@@ -81,10 +81,12 @@ void main() {
     final sessions = TranslationSessionService(aiService: service(backend), db: db);
     final phases = <GenerationPhase>[];
     var characters = 0;
+    var translated = 0;
 
-    await withGenerationProgress((phase, chars) {
+    await withGenerationProgress((phase, chars, translatedChars) {
       if (phases.isEmpty || phases.last != phase) phases.add(phase);
       characters = chars;
+      translated = translatedChars;
     }, () => sessions.translateBatch(
           bookId: 'book',
           batchIndex: 1,
@@ -105,7 +107,9 @@ void main() {
       GenerationPhase.thinking,
       GenerationPhase.writing,
     ]);
-    expect(characters, 42);
+    expect(characters, greaterThanOrEqualTo(42));
+    // Only the page text counts, not the JSON or the glossary around it.
+    expect(translated, 'Hello.'.length);
     final assistant = backend.requests[1].firstWhere((m) => m.role == 'assistant');
     expect(assistant.thinkingBlocks, [thinking]);
   });
