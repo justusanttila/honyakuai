@@ -74,6 +74,7 @@ LIGHT NOVEL CONVENTIONS:
 MARKDOWN CONVENTIONS (CRITICAL):
 - Input and output are Markdown.
 - Keep line breaks EXCATLY as they are, NEVER remove or add them.
+- Every paragraph starts with a numbered marker such as ⟦12⟧. Start the translation of each paragraph with the same marker, write every marker exactly once and in order, and never move text from one marker to another. Translate everything after a marker together, even when one paragraph holds both a line of dialogue and narration.
 - {{IMG:N}} image placeholders — copy VERBATIM, do NOT translate or remove.
 - NEVER remove or alter Markdown markup — only translate the text content between markers.
 

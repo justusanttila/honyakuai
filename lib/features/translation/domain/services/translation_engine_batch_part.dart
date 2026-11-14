@@ -45,10 +45,26 @@ class PreparedBatch {
 
   bool get isMultiPage => sourcePages.length > 1;
 
-  /// The pages sent to the model, keyed `p0`, `p1`, ... by page index.
+  /// The number of each page's first paragraph, counted across the
+  /// batch's translated pages as in [BatchDocument.paragraphs].
+  late final List<int> firstParagraph = () {
+    final firsts = <int>[];
+    var next = 1;
+    for (var i = 0; i < sourcePages.length; i++) {
+      firsts.add(next);
+      if (!preserved[i]) {
+        next += BatchDocument.contentLines(sourcePages[i]).length;
+      }
+    }
+    return List<int>.unmodifiable(firsts);
+  }();
+
+  /// The pages sent to the model, keyed `p0`, `p1`, ... by page index,
+  /// with a `⟦n⟧` marker before each paragraph.
   Map<String, String> get pagesToSend => {
     for (var i = 0; i < sourcePages.length; i++)
-      if (!preserved[i]) 'p$i': sourcePages[i],
+      if (!preserved[i])
+        'p$i': ParagraphMarkers.mark(sourcePages[i], firstParagraph[i]),
   };
 
   bool get nothingToTranslate => pagesToSend.isEmpty;
@@ -184,15 +200,30 @@ BatchOutput _finishBatch(
   required List<GlossaryEntry> relevantGlossary,
   String? stopReason,
 }) {
-  final translated = <String?>[
-    for (var i = 0; i < prepared.sourcePages.length; i++)
-      prepared.preserved[i]
-          ? null
-          : _cleanTranslatedPage(
-              i < aiPages.length ? aiPages[i] ?? '' : '',
-              relevantGlossary,
-            ),
-  ];
+  // Put each answer back paragraph by paragraph before anything else, so
+  // a split or merged paragraph cannot shift the rest of the page.
+  final alignment = <TranslationIssue>[];
+  final translated = <String?>[];
+  for (var i = 0; i < prepared.sourcePages.length; i++) {
+    if (prepared.preserved[i]) {
+      translated.add(null);
+      continue;
+    }
+    final answer = i < aiPages.length ? aiPages[i] ?? '' : '';
+    var page = answer;
+    if (answer.trim().isNotEmpty) {
+      final aligned = ParagraphMarkers.align(
+        source: prepared.sourcePages[i],
+        answer: answer,
+        page: i,
+        first: prepared.firstParagraph[i],
+        batchIndex: batchIndex,
+      );
+      page = aligned.text;
+      alignment.addAll(aligned.issues);
+    }
+    translated.add(_cleanTranslatedPage(page, relevantGlossary));
+  }
   final document = BatchDocument(
     batchIndex: batchIndex,
     sourcePages: prepared.sourcePages,
@@ -205,11 +236,14 @@ BatchOutput _finishBatch(
       translated,
     ),
     glossaryEntries: glossaryEntries,
-    issues: TranslationChecks.run(
-      document,
-      glossary: relevantGlossary,
-      stopReason: stopReason,
-    ),
+    issues: [
+      ...alignment,
+      ...TranslationChecks.run(
+        document,
+        glossary: relevantGlossary,
+        stopReason: stopReason,
+      ),
+    ],
     stopReason: stopReason,
   );
 }

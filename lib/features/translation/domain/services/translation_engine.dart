@@ -15,6 +15,7 @@ import '../../../review/domain/translation_issue.dart';
 import 'constants.dart';
 import 'html_processor.dart';
 import 'markdown_converter.dart';
+import 'paragraph_markers.dart';
 import 'translation_tools.dart';
 
 import '../session/batch_sizing.dart';
