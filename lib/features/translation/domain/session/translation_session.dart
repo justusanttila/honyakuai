@@ -30,7 +30,9 @@ final mpa.ToolDefinition sessionSubmitTool = mpa.ToolDefinition(
     'properties': {
       'pages': {
         'type': 'object',
-        'description': 'Translated Markdown for each input page.',
+        'description':
+            'Translated Markdown for each input page, with every ⟦n⟧ '
+            'paragraph marker kept.',
         'additionalProperties': {'type': 'string'},
       },
       'glossary_entries': {
@@ -73,6 +75,7 @@ const String _sessionInstructions = '''
 HOW THIS SESSION WORKS:
 - You translate one book batch by batch in this conversation. Earlier batches and your translations of them stay above as context: keep names, terms, voice and tone consistent with them. Never translate an earlier batch again unless asked.
 - Each batch arrives as {"pages": {"p0": "...", ...}} with any glossary entries it needs. Glossary entries given earlier in the conversation still apply.
+- Paragraphs are numbered ⟦1⟧, ⟦2⟧, ... within each batch. Keep every marker in front of its own paragraph's translation.
 - Answer every batch by calling submit_translation with every page you were given, keyed exactly as in the input.
 - The app checks each submission. If it reports a problem, call submit_translation again with the whole corrected batch.''';
 
@@ -93,6 +96,11 @@ class TranslationSessionService {
   final AppDatabase db;
 
   static const kind = 'translator';
+
+  /// Bumped when what the conversation teaches the model changes, so a
+  /// stored session in the old format is not continued. 2: ⟦n⟧ paragraph
+  /// markers.
+  static const format = 2;
 
   /// Tokens left spare for what the estimate cannot see: the tool
   /// definition and the provider's own framing of messages.
@@ -426,7 +434,8 @@ class TranslationSessionService {
     final session = _Session.fromRow(row);
     // Caches and tool-call formats belong to one model.
     if (session.model != aiService.model ||
-        session.provider != aiService.provider.name) {
+        session.provider != aiService.provider.name ||
+        session.format != format) {
       return _Session.empty(bookId);
     }
     return session;
@@ -443,6 +452,7 @@ class TranslationSessionService {
       bookId: bookId,
       model: aiService.model,
       provider: aiService.provider.name,
+      format: format,
       messages: [mpa.ChatMessage(role: 'system', content: sessionSystemPrompt)],
       pendingSeed: seed,
     );
@@ -516,6 +526,7 @@ class _Session {
     required this.model,
     required this.provider,
     required this.messages,
+    this.format = 1,
     Map<String, String>? sentGlossary,
     List<int>? batches,
     this.contextTokens = 0,
@@ -539,6 +550,7 @@ class _Session {
       bookId: row.bookId,
       model: state['model'] as String? ?? '',
       provider: state['provider'] as String? ?? '',
+      format: (state['format'] as num?)?.toInt() ?? 1,
       messages: [
         if (rawMessages is List)
           for (final m in rawMessages)
@@ -561,6 +573,7 @@ class _Session {
   final String bookId;
   final String model;
   final String provider;
+  final int format;
   final List<mpa.ChatMessage> messages;
 
   /// Glossary entries already given in this conversation, by term, with a
@@ -597,6 +610,7 @@ class _Session {
   String encodeState() => jsonEncode({
     'model': model,
     'provider': provider,
+    'format': format,
     'glossary': sentGlossary,
     'batches': batches,
     'contextTokens': contextTokens,

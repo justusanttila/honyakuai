@@ -330,7 +330,8 @@ String _retryNote(List<TranslationIssue> issues) {
       .map((i) => '- ${i.describe()}')
       .join('\n');
   return 'A previous attempt at this batch was rejected:\n$errors\n'
-      'Translate every page completely, keep every {{IMG:N}} placeholder, '
+      'Translate every page completely, keep every ⟦n⟧ paragraph marker and '
+      'every {{IMG:N}} placeholder, '
       'and keep the answer short enough to finish.';
 }
 

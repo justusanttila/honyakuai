@@ -74,7 +74,7 @@ TranslationToolSpec buildSubmitTranslationTool({
             'type': 'object',
             'description':
                 'Translated Markdown for each input page, keyed exactly as in '
-                    'the input (p0, p1, ...).',
+                    'the input (p0, p1, ...), with every ⟦n⟧ paragraph marker kept.',
             'properties': {
               for (final key in keys)
                 key: {
@@ -89,7 +89,8 @@ TranslationToolSpec buildSubmitTranslationTool({
       : {
           'content': {
             'type': 'string',
-            'description': 'The translated Markdown.',
+            'description':
+                'The translated Markdown, with every ⟦n⟧ paragraph marker kept.',
           },
         };
 

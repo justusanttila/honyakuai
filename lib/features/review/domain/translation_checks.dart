@@ -101,7 +101,10 @@ abstract final class TranslationChecks {
             severity: IssueSeverity.warning,
             alias: firstOff.alias,
             message:
-                'Page ${page + 1} has $sourceCount source paragraphs but $translatedCount translated ones, so lines were merged, split or dropped.',
+                'Page ${page + 1} has $sourceCount source paragraphs but '
+                '$translatedCount translated ones, so from here on the '
+                'translations may sit next to the wrong source paragraph. '
+                'Translate the batch again to line them up.',
           ),
         );
       }
@@ -166,6 +169,34 @@ abstract final class TranslationChecks {
   ) {
     final issues = <TranslationIssue>[];
     final reported = <String>{};
+    // On a page whose paragraphs do not line up, a paragraph's translation
+    // may belong to another source paragraph, so terms are checked against
+    // the whole page there instead.
+    final misaligned = <int>{
+      for (var page = 0; page < doc.sourcePages.length; page++)
+        if (!doc.isPreserved(page) &&
+            BatchDocument.contentLines(doc.sourcePages[page]).length !=
+                BatchDocument.contentLines(
+                  page < doc.translatedPages.length
+                      ? doc.translatedPages[page] ?? ''
+                      : '',
+                ).length)
+          page,
+    };
+    final checked = [
+      for (final p in paragraphs)
+        if (!misaligned.contains(p.page)) p,
+      for (final page in misaligned)
+        if (page < doc.translatedPages.length &&
+            (doc.translatedPages[page] ?? '').trim().isNotEmpty)
+          BatchParagraph(
+            alias: paragraphs.firstWhere((p) => p.page == page).alias,
+            number: paragraphs.firstWhere((p) => p.page == page).number,
+            page: page,
+            source: BatchDocument.contentLines(doc.sourcePages[page]).join('\n'),
+            translation: doc.translatedPages[page],
+          ),
+    ];
     for (final entry in glossary) {
       final term = entry.term.trim();
       final english = entry.preferredEnglish.trim();
@@ -174,7 +205,7 @@ abstract final class TranslationChecks {
           .split(RegExp(r'[・･·•]'))
           .where((part) => part.isNotEmpty)
           .toList();
-      for (final p in paragraphs) {
+      for (final p in checked) {
         final translation = p.translation;
         if (translation == null || p.source.isEmpty) continue;
         final full = p.source.contains(term) ||
