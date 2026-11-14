@@ -27,8 +27,10 @@ extension AIServiceToolCall on AIService {
     required int maxTokens,
     double temperature = 0.3,
     CancelToken? cancelToken,
+    GenerationProgress? onProgress,
   }) async {
     _checkApiKey();
+    final progress = onProgress ?? _zoneProgress();
     final backend = _backend;
     if (backend == null || !supportsToolCalls) {
       throw UnsupportedError(
@@ -47,6 +49,9 @@ extension AIServiceToolCall on AIService {
       '(${messages.length} messages)',
     );
 
+    progress?.call(GenerationPhase.waiting, 0);
+    var textCharacters = 0;
+    var argumentCharacters = 0;
     try {
       if (capabilities.streamingToolCalls &&
           backend is mpa.StreamingToolTurns) {
@@ -55,7 +60,26 @@ extension AIServiceToolCall on AIService {
               context,
               model: model,
               tools: tools,
-              onText: (_) {},
+              onText: (text) {
+                textCharacters += text.length;
+                progress?.call(
+                  GenerationPhase.writing,
+                  textCharacters + argumentCharacters,
+                );
+              },
+              onThinking: (_) =>
+                  progress?.call(GenerationPhase.thinking, 0),
+              onToolCallStarted: () => progress?.call(
+                GenerationPhase.writing,
+                textCharacters + argumentCharacters,
+              ),
+              onToolArguments: (characters) {
+                argumentCharacters = characters;
+                progress?.call(
+                  GenerationPhase.writing,
+                  textCharacters + argumentCharacters,
+                );
+              },
               cancelToken: cancelToken,
               toolChoice: toolChoice,
               temperature: temperature,
@@ -81,7 +105,7 @@ extension AIServiceToolCall on AIService {
       );
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
-      throw handleApiError(e, provider);
+      throw await handleApiError(e, provider);
     }
   }
 

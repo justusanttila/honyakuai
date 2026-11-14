@@ -25,14 +25,17 @@ extension AIServiceCompletion on AIService {
     return buffer.toString();
   }
 
-  /// Streams the model's answer text. Thinking and usage chunks are dropped.
+  /// Streams the model's answer text. Thinking and usage chunks are dropped,
+  /// though thinking is reported to [onProgress].
   Stream<String> generateCompletionStream({
     required List<Map<String, String>> messages,
     required int maxTokens,
     double temperature = 0.7,
     CancelToken? cancelToken,
+    GenerationProgress? onProgress,
   }) async* {
     _checkApiKey();
+    final progress = onProgress ?? _zoneProgress();
 
     final backend = _backend;
     if (backend == null) {
@@ -41,6 +44,8 @@ extension AIServiceCompletion on AIService {
     }
 
     AppLogger().d('API STREAM CALL: ${provider.name} $model');
+    progress?.call(GenerationPhase.waiting, 0);
+    var characters = 0;
     try {
       await for (final chunk in backend.generateTextStream(
         AIService._context(messages),
@@ -50,14 +55,18 @@ extension AIServiceCompletion on AIService {
         cancelToken: cancelToken,
         type: 'translation',
       )) {
-        if (chunk.type == mpa.ChunkType.text &&
+        if (chunk.type == mpa.ChunkType.thinking) {
+          progress?.call(GenerationPhase.thinking, 0);
+        } else if (chunk.type == mpa.ChunkType.text &&
             (chunk.textContent?.isNotEmpty ?? false)) {
+          characters += chunk.textContent!.length;
+          progress?.call(GenerationPhase.writing, characters);
           yield chunk.textContent!;
         }
       }
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
-      throw handleApiError(e, provider);
+      throw await handleApiError(e, provider);
     }
   }
 

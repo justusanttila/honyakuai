@@ -10,6 +10,38 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   // Store cancel tokens for in-flight batches
   final Map<String, CancelToken> _cancelTokens = {};
 
+  DateTime? _lastActivityUpdate;
+
+  /// Shows what the running request is doing. Writing progress arrives with
+  /// every streamed piece, so it is passed on at most a few times a second.
+  void _reportActivity(GenerationPhase phase, int characters) {
+    if (!mounted) return;
+    final notifier = ref.read(generationActivityProvider.notifier);
+    final current = notifier.state;
+    final now = DateTime.now();
+    if (current != null && current.phase == phase) {
+      final last = _lastActivityUpdate;
+      if (last != null && now.difference(last).inMilliseconds < 250) return;
+      notifier.state = GenerationActivity(
+        phase: phase,
+        characters: characters,
+        since: current.since,
+      );
+    } else {
+      notifier.state = GenerationActivity(
+        phase: phase,
+        characters: characters,
+        since: now,
+      );
+    }
+    _lastActivityUpdate = now;
+  }
+
+  void _clearActivity() {
+    if (!mounted) return;
+    ref.read(generationActivityProvider.notifier).state = null;
+  }
+
   TranslationStateNotifier({
     required this.ref,
     required this.orchestrator,
@@ -102,6 +134,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
     var totalSentTokens = 0;
     var totalReceivedTokens = 0;
+    final failures = <BatchFailure>[];
 
     try {
       // Resolve the input parser for this file
@@ -450,15 +483,18 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             }
 
             try {
-              batchResult = await orchestrator!.translateBatch(
-                bookMetadata,
-                batch,
-                glossary,
-                bookId,
-                epubPath,
-                cancelToken,
-                ref,
-                temperature: ref.read(aiTemperatureProvider),
+              batchResult = await withGenerationProgress(
+                _reportActivity,
+                () => orchestrator!.translateBatch(
+                  bookMetadata,
+                  batch,
+                  glossary,
+                  bookId,
+                  epubPath,
+                  cancelToken,
+                  ref,
+                  temperature: ref.read(aiTemperatureProvider),
+                ),
               );
               succeeded = true;
               break;
@@ -521,6 +557,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             ref.invalidate(translatedChaptersProvider(bookId));
             ref.invalidate(translatedBatchesProvider(bookId));
 
+            final reason = describeBatchFailure(lastError);
+            failures.add(BatchFailure(label: batch.label, message: reason));
+
             if (lastError != null) {
               AppLogger().e(
                 'Batch translation failed after $_maxBatchAttempts attempts: ${batch.label}',
@@ -534,6 +573,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         } finally {
           // Always clean up cancel token.
           _cancelTokens.remove(batch.id.toString());
+          _clearActivity();
         }
       }
 
@@ -548,6 +588,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           completedBatches: metrics.completedBatches,
           totalBatches: metrics.totalBatches,
           wasStopped: false,
+          failures: List.unmodifiable(failures),
         );
         state = TranslationState.completed(
           totalBatches: metrics.totalBatches,
@@ -572,6 +613,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                 completedBatches: completedBatches,
                 totalBatches: totalBatches,
                 wasStopped: true,
+                failures: List.unmodifiable(failures),
               );
           state = TranslationState.completed(
             totalBatches: completedBatches,

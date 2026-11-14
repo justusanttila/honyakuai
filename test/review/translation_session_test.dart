@@ -72,6 +72,44 @@ void main() {
     expect(b.last.content, isNot(contains('刃更 → Basara')));
   });
 
+  test('thinking goes back with its turn and progress is reported', () async {
+    final thinking = {'type': 'thinking', 'thinking': '', 'signature': 's1'};
+    final backend = QueueBackend([
+      submit('c1', {'p0': 'Hello.'}, thinkingBlocks: [thinking]),
+      submit('c2', {'p0': 'Goodbye.'}),
+    ]);
+    final sessions = TranslationSessionService(aiService: service(backend), db: db);
+    final phases = <GenerationPhase>[];
+    var characters = 0;
+
+    await withGenerationProgress((phase, chars) {
+      if (phases.isEmpty || phases.last != phase) phases.add(phase);
+      characters = chars;
+    }, () => sessions.translateBatch(
+          bookId: 'book',
+          batchIndex: 1,
+          batchText: '<p>こんにちは。</p>',
+          glossary: const [],
+          settings: settings,
+        ));
+    await sessions.translateBatch(
+      bookId: 'book',
+      batchIndex: 2,
+      batchText: '<p>さようなら。</p>',
+      glossary: const [],
+      settings: settings,
+    );
+
+    expect(phases, [
+      GenerationPhase.waiting,
+      GenerationPhase.thinking,
+      GenerationPhase.writing,
+    ]);
+    expect(characters, 42);
+    final assistant = backend.requests[1].firstWhere((m) => m.role == 'assistant');
+    expect(assistant.thinkingBlocks, [thinking]);
+  });
+
   test('a rejected submission is retried inside the conversation', () async {
     final backend = QueueBackend([
       submit('c1', {}),

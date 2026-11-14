@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:dio/dio.dart';
@@ -20,6 +21,38 @@ enum AIProvider {
   grok,
   kobolcpp,
   fakeai,
+}
+
+/// What a model request is doing, for the progress shown while it runs.
+enum GenerationPhase {
+  /// Sent; nothing has come back yet. Models that hide their reasoning
+  /// (OpenAI's) stay here while they think.
+  waiting,
+
+  /// The model is reasoning before it answers.
+  thinking,
+
+  /// The answer (text or a tool call) is arriving.
+  writing,
+}
+
+/// Hears what a request is doing: the [phase] and, while writing, how many
+/// [characters] of the answer have arrived.
+typedef GenerationProgress =
+    void Function(GenerationPhase phase, int characters);
+
+/// Zone key under which a [GenerationProgress] can be set for every model
+/// request made inside that zone, so the translation code does not have to
+/// pass it through each layer.
+const Symbol generationProgressZoneKey = #honyakuaiGenerationProgress;
+
+/// Runs [body] with [progress] hearing every model request made inside it.
+R withGenerationProgress<R>(GenerationProgress progress, R Function() body) =>
+    runZoned(body, zoneValues: {generationProgressZoneKey: progress});
+
+GenerationProgress? _zoneProgress() {
+  final value = Zone.current[generationProgressZoneKey];
+  return value is GenerationProgress ? value : null;
 }
 
 /// KoboldCpp's OpenAI-compatible endpoint on the local machine.

@@ -7,6 +7,7 @@ import 'features/projects/presentation/project_controller.dart';
 import 'features/translation/presentation/providers/translation_state.dart';
 import 'features/translation/presentation/providers/translation_state_provider.dart';
 import 'features/translation/presentation/screens/translation_screen.dart';
+import 'features/ai/domain/services/ai_service.dart';
 import 'services/background_work.dart';
 import 'services/work_notices.dart';
 
@@ -67,15 +68,20 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
         },
         completed: (totalBatches, _) {
           final stats = ref.read(lastTranslationRunStatsProvider);
+          final failed = stats?.failures.length ?? 0;
           WorkNotices.instance.show(
             id: WorkNotices.translation,
             title: stats?.wasStopped == true
                 ? 'Translation stopped'
+                : failed > 0
+                ? 'Translation finished with errors'
                 : 'Translation finished',
             message: stats == null
                 ? '$totalBatches batches translated.'
                 : '${stats.completedBatches} of ${stats.totalBatches} '
-                      'batches translated.',
+                      'batches translated'
+                      '${failed > 0 ? ', $failed failed: '
+                                '${stats.failures.first.message}' : '.'}',
           );
         },
         error: (message, _) {
@@ -90,9 +96,29 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     });
   }
 
+  /// Puts what the model is doing in the notification's second line.
+  void _watchActivity() {
+    ref.listen(generationActivityProvider, (_, activity) {
+      BackgroundWork.instance.describe(
+        _translationKey,
+        switch (activity?.phase) {
+          null => null,
+          GenerationPhase.waiting => 'Waiting for the model…',
+          GenerationPhase.thinking => 'The model is thinking…',
+          GenerationPhase.writing =>
+            activity!.characters < 1000
+                ? 'Writing the translation…'
+                : 'Writing the translation… '
+                      '${activity.characters ~/ 1000}k characters',
+        },
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     _watchTranslation();
+    _watchActivity();
 
     // Initialize settings
     ref.watch(apiKeyInitializerProvider);

@@ -68,14 +68,26 @@ class QueueBackend
           required FutureOr<void> Function(String text) onText,
           FutureOr<void> Function(String text)? onThinking,
           FutureOr<void> Function()? onToolCallStarted,
+          FutureOr<void> Function(int characters)? onToolArguments,
           CancelToken? cancelToken,
           mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
           double temperature = 0.6,
-          int maxTokens = 4096}) =>
-      _next(context);
+          int maxTokens = 4096}) async {
+    // Like a thinking model: reasoning first, then the call's arguments.
+    await onThinking?.call('');
+    await onToolCallStarted?.call();
+    await onToolArguments?.call(42);
+    return _next(context);
+  }
 }
 
-mpa.ToolTurn submit(String id, Map<String, String> pages, {int? input}) => mpa.ToolTurn(
+mpa.ToolTurn submit(
+  String id,
+  Map<String, String> pages, {
+  int? input,
+  List<Map<String, dynamic>> thinkingBlocks = const [],
+}) => mpa.ToolTurn(
+      thinkingBlocks: thinkingBlocks,
       toolCalls: [
         mpa.ToolCall(
           id: id,

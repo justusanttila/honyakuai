@@ -171,9 +171,11 @@ class _BackgroundWorkSection extends StatefulWidget {
 
 class _BackgroundWorkSectionState extends State<_BackgroundWorkSection> {
   final _work = BackgroundWork.instance;
+  late Future<bool> _allowed = _work.notificationsAllowed();
 
   @override
   Widget build(BuildContext context) {
+    final problem = _work.problem;
     return _SectionCard(
       title: 'Background',
       children: [
@@ -191,6 +193,38 @@ class _BackgroundWorkSectionState extends State<_BackgroundWorkSection> {
             if (mounted) setState(() {});
           },
         ),
+        FutureBuilder<bool>(
+          future: _allowed,
+          builder: (context, snapshot) {
+            if (snapshot.data != false) return const SizedBox.shrink();
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.notifications_off_outlined),
+              title: const Text('Notifications are off'),
+              subtitle: const Text(
+                'Android hides the progress notification and the notice '
+                'when a run finishes.',
+              ),
+              trailing: TextButton(
+                onPressed: () async {
+                  await _work.requestNotifications();
+                  if (mounted) {
+                    setState(() => _allowed = _work.notificationsAllowed());
+                  }
+                },
+                child: const Text('Allow'),
+              ),
+            );
+          },
+        ),
+        if (problem != null && !problem.startsWith('Notifications are off'))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              problem,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
       ],
     );
   }

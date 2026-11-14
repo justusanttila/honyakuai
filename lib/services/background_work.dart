@@ -24,7 +24,9 @@ class BackgroundWork with WidgetsBindingObserver {
   static final BackgroundWork instance = BackgroundWork._();
 
   static const _enabledKey = 'background_work_enabled';
-  static const _askedNotificationsKey = 'background_work_notifications_asked';
+
+  static const _defaultText =
+      'Keeps going while HonyakuAI is in the background.';
 
   /// The manifest meta-data that names the notification's status bar icon.
   static const _androidIconMetaData = 'fi.justusanttila.honyakuai.WORK_ICON';
@@ -36,12 +38,27 @@ class BackgroundWork with WidgetsBindingObserver {
   /// Held work by key, oldest first; the newest names the notification.
   final LinkedHashMap<Object, String> _holders = LinkedHashMap();
 
-  /// Whether the service is running, and the label it shows.
+  /// The second line of the notification by key, when the work has one.
+  final Map<Object, String> _details = {};
+
+  /// Whether the service is running, and the label and text it shows.
   bool _active = false;
   String? _activeLabel;
+  String? _activeText;
   Future<void> _queue = Future.value();
 
   AppLifecycleState? _lifecycle;
+
+  /// Whether HonyakuAI asked for notifications since it started.
+  bool _askedNotifications = false;
+
+  /// Why the notification could not be shown last time, if it could not.
+  String? problem;
+
+  /// The app's state now. The cached value can be null when HonyakuAI
+  /// started before Flutter heard the first lifecycle event.
+  AppLifecycleState? get _state =>
+      _lifecycle ?? WidgetsBinding.instance.lifecycleState;
 
   /// Whether this device needs (and offers) background work. Desktops keep
   /// running anyway.
@@ -96,10 +113,39 @@ class BackgroundWork with WidgetsBindingObserver {
     _reconcile();
   }
 
+  /// Sets the notification's second line for the work under [key], such as
+  /// what the model is doing now. Null goes back to the default text.
+  void describe(Object key, String? detail) {
+    if (!_holders.containsKey(key) || _details[key] == detail) return;
+    if (detail == null) {
+      _details.remove(key);
+    } else {
+      _details[key] = detail;
+    }
+    _reconcile();
+  }
+
   bool isHeld(Object key) => _holders.containsKey(key);
 
   void release(Object key) {
+    _details.remove(key);
     if (_holders.remove(key) != null) _reconcile();
+  }
+
+  /// Whether Android lets HonyakuAI show notifications. Android 13 and
+  /// later hide even the background work notification without it.
+  Future<bool> notificationsAllowed() async {
+    if (!_initialized) return true;
+    return await FlutterForegroundTask.checkNotificationPermission() ==
+        NotificationPermission.granted;
+  }
+
+  /// Asks Android for notifications; true when they are allowed after.
+  Future<bool> requestNotifications() async {
+    if (!_initialized) return true;
+    _askedNotifications = true;
+    return await FlutterForegroundTask.requestNotificationPermission() ==
+        NotificationPermission.granted;
   }
 
   /// Whether the app is in the background or the screen is off while
@@ -107,8 +153,8 @@ class BackgroundWork with WidgetsBindingObserver {
   bool get isAway =>
       _initialized &&
       _enabled &&
-      (_lifecycle == AppLifecycleState.hidden ||
-          _lifecycle == AppLifecycleState.paused);
+      (_state == AppLifecycleState.hidden ||
+          _state == AppLifecycleState.paused);
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -124,54 +170,84 @@ class BackgroundWork with WidgetsBindingObserver {
 
   Future<void> _apply() async {
     final want = _enabled && _holders.isNotEmpty;
-    final label = want ? _holders.values.last : null;
-    if (want == _active && label == _activeLabel) return;
+    final key = want ? _holders.keys.last : null;
+    final label = want ? _holders[key] : null;
+    final text = want ? (_details[key] ?? _defaultText) : null;
+    if (want == _active && label == _activeLabel && text == _activeText) {
+      return;
+    }
     if (!want) {
       if (_active) await FlutterForegroundTask.stopService();
       _active = false;
       _activeLabel = null;
+      _activeText = null;
       return;
     }
     if (_active) {
-      await FlutterForegroundTask.updateService(notificationTitle: label);
+      await FlutterForegroundTask.updateService(
+        notificationTitle: label,
+        notificationText: text,
+      );
       _activeLabel = label;
+      _activeText = text;
       return;
     }
-    await _askForNotificationsOnce();
-    final result = await FlutterForegroundTask.startService(
-      serviceTypes: const [ForegroundServiceTypes.dataSync],
-      notificationTitle: label!,
-      notificationText: 'Keeps going while HonyakuAI is in the background.',
-      notificationIcon: const NotificationIcon(
-        metaDataName: _androidIconMetaData,
-      ),
-    );
-    if (result is ServiceRequestFailure) {
-      AppLogger().w(
-        'Background work service did not start',
-        error: result.error,
+    await _askForNotifications();
+    // A service left over from a run that ended without stopping it would
+    // make startService fail; take it over instead.
+    if (await FlutterForegroundTask.isRunningService) {
+      await FlutterForegroundTask.updateService(
+        notificationTitle: label,
+        notificationText: text,
       );
-      return;
+    } else {
+      final result = await FlutterForegroundTask.startService(
+        serviceTypes: const [ForegroundServiceTypes.dataSync],
+        notificationTitle: label!,
+        notificationText: text!,
+        notificationIcon: const NotificationIcon(
+          metaDataName: _androidIconMetaData,
+        ),
+      );
+      if (result is ServiceRequestFailure) {
+        problem = 'The background service did not start: ${result.error}';
+        AppLogger().w(
+          'Background work service did not start',
+          error: result.error,
+        );
+        return;
+      }
     }
     _active = true;
     _activeLabel = label;
+    _activeText = text;
   }
 
   /// Android 13 and later hide the service's notification until
   /// notifications are allowed, including the ones saying a run finished.
-  /// The work runs either way, so HonyakuAI asks once and then leaves the
-  /// choice alone.
-  Future<void> _askForNotificationsOnce() async {
-    final prefs = _prefs;
-    if (prefs == null || prefs.getBool(_askedNotificationsKey) == true) {
-      return;
-    }
-    if (_lifecycle != AppLifecycleState.resumed) return;
-    await prefs.setBool(_askedNotificationsKey, true);
+  /// The work runs either way. HonyakuAI asks when work starts with the app
+  /// open, at most once per launch; Android itself stops showing the
+  /// question after it was declined twice.
+  Future<void> _askForNotifications() async {
     final permission =
         await FlutterForegroundTask.checkNotificationPermission();
-    if (permission != NotificationPermission.granted) {
-      await FlutterForegroundTask.requestNotificationPermission();
+    if (permission == NotificationPermission.granted) {
+      problem = null;
+      return;
     }
+    final visible = _state == null || _state == AppLifecycleState.resumed;
+    if (!_askedNotifications &&
+        visible &&
+        permission != NotificationPermission.permanently_denied) {
+      _askedNotifications = true;
+      if (await FlutterForegroundTask.requestNotificationPermission() ==
+          NotificationPermission.granted) {
+        problem = null;
+        return;
+      }
+    }
+    problem =
+        'Notifications are off for HonyakuAI, so Android hides the progress '
+        'notification. The work still runs.';
   }
 }
