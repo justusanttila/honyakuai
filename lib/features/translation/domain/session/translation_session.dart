@@ -128,7 +128,7 @@ class TranslationSessionService {
     // Make room: when this batch would not fit, the oldest batches leave
     // the conversation in one go (see [ContextPruner]).
     final limit = settings.contextLength;
-    final reserve = ContextPruner.outputReserve(limit, translationMaxTokens);
+    final reserve = ContextPruner.outputReserve(limit, translationOutputBudget);
     final fitted = ContextPruner.fit(
       messages: session.messages,
       groupStarts: _batchStarts(session.messages),
@@ -217,7 +217,7 @@ class TranslationSessionService {
           maxTokens: ContextPruner.outputRoom(
             limit: limit,
             promptTokens: promptTokens + _margin,
-            wanted: translationMaxTokens,
+            wanted: translationOutputBudget,
           ),
           temperature: temperature,
           cancelToken: cancelToken,
@@ -225,7 +225,10 @@ class TranslationSessionService {
       } on mpa.ToolFailure catch (e) {
         // Nothing usable came back (usually a reply cut off mid-call), so
         // nothing is added to the conversation; the next attempt says why.
+        // The tokens were still spent and billed.
         AppLogger().w('Batch $batchIndex session attempt failed: $e');
+        inputTokens += _estimate(messages);
+        outputTokens += int.tryParse(e.context['outputTokens'] ?? '') ?? 0;
         final failed = TranslationEngine.failedBatch(
           prepared,
           batchIndex,
@@ -258,6 +261,8 @@ class TranslationSessionService {
           role: 'assistant',
           content: turn.text,
           toolCalls: turn.toolCalls,
+          // Claude's thinking goes back with its turn, unchanged.
+          thinkingBlocks: turn.thinkingBlocks,
         ),
       );
       final call = turn.toolCalls

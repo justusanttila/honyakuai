@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,6 +116,7 @@ class ScriptedBackend
     required FutureOr<void> Function(String text) onText,
     FutureOr<void> Function(String text)? onThinking,
     FutureOr<void> Function()? onToolCallStarted,
+    FutureOr<void> Function(int characters)? onToolArguments,
     CancelToken? cancelToken,
     mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
     double temperature = 0.6,
@@ -175,6 +177,45 @@ void main() {
           (e) => e.toString(),
           'message',
           contains('Rate limit exceeded'),
+        )),
+      );
+    });
+
+    test('a rejected streamed request shows the provider\'s reason', () {
+      // Streamed requests keep the error body as a stream; a 400 used to
+      // read as an API key problem whatever the provider said.
+      final body = utf8.encode(jsonEncode({
+        'type': 'error',
+        'error': {
+          'type': 'invalid_request_error',
+          'message': 'max_tokens: 64000 > 32000, the maximum for this model',
+        },
+      }));
+      final backend = ScriptedBackend(
+        error: DioException(
+          requestOptions: RequestOptions(path: '/messages'),
+          response: Response(
+            statusCode: 400,
+            data: ResponseBody(Stream.value(Uint8List.fromList(body)), 400),
+            requestOptions: RequestOptions(path: ''),
+          ),
+        ),
+      );
+      expect(
+        () => serviceWith(backend).generateCompletion(
+          messages: [
+            {'role': 'user', 'content': 'Hello'},
+          ],
+          maxTokens: 100,
+        ),
+        throwsA(isA<Exception>().having(
+          (e) => e.toString(),
+          'message',
+          allOf(
+            contains('HTTP 400'),
+            contains('the maximum for this model'),
+            isNot(contains('API key')),
+          ),
         )),
       );
     });

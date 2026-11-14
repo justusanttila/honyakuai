@@ -184,7 +184,7 @@ Future<_BatchReply> _requestBatchTranslation({
   final model = aiService.model;
   // The answer gets what the context length leaves after the prompt.
   final maxTokens = contextLength == null
-      ? translationMaxTokens
+      ? translationOutputBudget
       : ContextPruner.outputRoom(
           limit: contextLength,
           promptTokens:
@@ -192,7 +192,7 @@ Future<_BatchReply> _requestBatchTranslation({
               ContextPruner.estimateText(prepared.modelInput) +
               ContextPruner.estimateText(note) +
               600,
-          wanted: translationMaxTokens,
+          wanted: translationOutputBudget,
         );
 
   if (aiService.supportsToolCalls) {
@@ -259,6 +259,7 @@ Future<_BatchReply> _requestBatchTranslation({
       return _BatchReply(
         failure: e.message,
         inputTokens: estimatedInput,
+        outputTokens: int.tryParse(e.context['outputTokens'] ?? '') ?? 0,
         stopReason: e.message.contains('output token limit') ? 'length' : null,
       );
     }

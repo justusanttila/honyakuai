@@ -36,55 +36,81 @@ Future<List<String>> fetchModelsImpl(AIProvider provider, String apiKey) async {
   }
 }
 
-Exception handleApiError(DioException e, AIProvider provider) {
-  if (e.response?.statusCode == 400 || e.response?.statusCode == 401) {
-    final responseData = e.response?.data;
-    if (responseData is Map) {
-      final error = responseData['error'];
-      if (error is Map && error['message'] != null) {
-        final message = error['message'].toString();
-        if (message.contains('API key') ||
-            message.contains('api key') ||
-            message.contains('authentication') ||
-            message.contains('unauthorized')) {
-          return Exception(
-            'Invalid API key for ${provider.name}. Please check your API key in settings.',
-          );
-        }
-      } else if (error is String) {
-        if (error.contains('API key') ||
-            error.contains('api key') ||
-            error.contains('authentication') ||
-            error.contains('unauthorized')) {
-          return Exception(
-            'Invalid API key for ${provider.name}. Please check your API key in settings.',
-          );
-        }
-      }
-    }
+/// Turns a failed model request into an error that says what happened,
+/// including the provider's own explanation when it sent one. Streamed
+/// requests keep their error body in a stream, which is read here.
+Future<Exception> handleApiError(DioException e, AIProvider provider) async {
+  final name = provider.name;
+  final status = e.response?.statusCode;
+  final detail = await providerErrorDetail(e.response?.data);
+  String withDetail(String text) => detail == null ? text : '$text $detail';
+
+  if (status == 401) {
     return Exception(
-      'Authentication failed for ${provider.name}. Please check your API key in settings.',
-    );
-  } else if (e.response?.statusCode == 403) {
-    return Exception(
-      'Access forbidden for ${provider.name}. Please check your API key permissions.',
-    );
-  } else if (e.response?.statusCode == 429) {
-    return Exception(
-      'Rate limit exceeded for ${provider.name}. Please try again later.',
-    );
-  } else if (e.type == DioExceptionType.connectionTimeout ||
-      e.type == DioExceptionType.receiveTimeout ||
-      e.type == DioExceptionType.sendTimeout) {
-    return Exception(
-      'Connection timeout for ${provider.name}. Please check your internet connection.',
-    );
-  } else if (e.type == DioExceptionType.connectionError) {
-    return Exception(
-      'Connection error for ${provider.name}. Please check your internet connection.',
+      withDetail('$name refused the API key (401). Check it in Settings.'),
     );
   }
+  if (status == 403) {
+    return Exception(
+      withDetail('$name refused the request (403). Check the API key and model access.'),
+    );
+  }
+  if (status == 429) {
+    return Exception(withDetail('Rate limit exceeded for $name (429). Try again later.'));
+  }
+  if (status != null && status >= 400) {
+    return Exception(withDetail('$name rejected the request (HTTP $status).'));
+  }
+  switch (e.type) {
+    case DioExceptionType.connectionTimeout:
+    case DioExceptionType.sendTimeout:
+      return Exception('Could not reach $name in time. Check the connection.');
+    case DioExceptionType.receiveTimeout:
+      return Exception(
+        '$name stopped answering (no data for '
+        '${e.requestOptions.receiveTimeout?.inMinutes ?? '?'} min).',
+      );
+    case DioExceptionType.connectionError:
+      return Exception('Connection to $name failed. Check the connection.');
+    default:
+      return Exception('Request to $name failed: ${e.message ?? e.error}');
+  }
+}
 
-  return Exception(
-      'Failed to fetch models from ${provider.name}: ${e.message}');
+/// The provider's own error message in [data], an error response body as
+/// a map, a string or a still unread stream. Null when there is none.
+Future<String?> providerErrorDetail(Object? data) async {
+  Object? body = data;
+  if (body is ResponseBody) {
+    try {
+      final bytes = <int>[];
+      await for (final chunk in body.stream) {
+        bytes.addAll(chunk);
+        if (bytes.length > 64 * 1024) break;
+      }
+      body = utf8.decode(bytes, allowMalformed: true);
+    } on Object {
+      return null;
+    }
+  }
+  if (body is String) {
+    final text = body.trim();
+    if (text.isEmpty) return null;
+    try {
+      body = jsonDecode(text);
+    } on FormatException {
+      return text.length > 500 ? '${text.substring(0, 500)}…' : text;
+    }
+  }
+  if (body is List && body.isNotEmpty) body = body.first;
+  if (body is Map) {
+    final error = body['error'];
+    if (error is Map && error['message'] != null) {
+      return error['message'].toString();
+    }
+    if (error is String && error.isNotEmpty) return error;
+    if (body['message'] != null) return body['message'].toString();
+    if (body['detail'] != null) return body['detail'].toString();
+  }
+  return null;
 }

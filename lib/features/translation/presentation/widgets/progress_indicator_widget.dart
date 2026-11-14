@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../providers/translation_state_provider.dart';
 import '../providers/translation_state.dart';
+import '../../../ai/domain/services/ai_service.dart';
 
 class ProgressIndicatorWidget extends HookConsumerWidget {
   const ProgressIndicatorWidget({super.key});
@@ -13,6 +14,7 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
     final isTranslating = ref.watch(isTranslatingProvider);
     final translationState = ref.watch(translationStateProvider);
     final runStats = ref.watch(lastTranslationRunStatsProvider);
+    final activity = ref.watch(generationActivityProvider);
 
     // Independent rolling timer – ticks every second while translating
     final elapsed = useState(Duration.zero);
@@ -66,6 +68,10 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                 '$current of $total batches completed (${progressPercent.toStringAsFixed(1)}%)',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
+              if (activity != null) ...[
+                const SizedBox(height: 12),
+                _ActivityLine(activity: activity),
+              ],
               const SizedBox(height: 16),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -100,6 +106,15 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
           const SizedBox.shrink(),
       completed: (totalBatches, totalTime) {
         final isStopped = runStats?.wasStopped ?? false;
+        final failures = runStats?.failures ?? const <BatchFailure>[];
+        if (failures.isNotEmpty) {
+          return _FailedRunCard(
+            stopped: isStopped,
+            stats: runStats!,
+            formatDuration: _formatDuration,
+            formatCount: _formatCount,
+          );
+        }
         final dark = Theme.of(context).brightness == Brightness.dark;
         final Color bgColor;
         final Color borderColor;
@@ -258,5 +273,160 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
       }
     }
     return buf.toString();
+  }
+}
+
+/// One line saying what the model is doing for the running batch.
+class _ActivityLine extends HookWidget {
+  const _ActivityLine({required this.activity});
+
+  final GenerationActivity activity;
+
+  @override
+  Widget build(BuildContext context) {
+    // Ticks so the seconds keep counting while nothing new arrives.
+    final tick = useState(0);
+    useEffect(() {
+      final timer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => tick.value++,
+      );
+      return timer.cancel;
+    }, const []);
+    final seconds = DateTime.now().difference(activity.since).inSeconds;
+    final colors = Theme.of(context).colorScheme;
+    final (IconData icon, String text) = switch (activity.phase) {
+      GenerationPhase.waiting => (
+        Icons.hourglass_top,
+        'Waiting for the model… ${seconds}s'
+            '${seconds >= 20 ? ' (it may be thinking without showing it)' : ''}',
+      ),
+      GenerationPhase.thinking => (
+        Icons.psychology_outlined,
+        'Thinking… ${seconds}s',
+      ),
+      GenerationPhase.writing => (
+        Icons.edit_note,
+        activity.characters > 0
+            ? 'Writing… ${formatCharacters(activity.characters)} characters'
+            : 'Writing…',
+      ),
+    };
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: colors.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 1234 as "1.2k", for progress text.
+String formatCharacters(int value) => value < 1000
+    ? '$value'
+    : '${(value / 1000).toStringAsFixed(value < 10000 ? 1 : 0)}k';
+
+/// The end of a run in which batches failed: says so, and why each failed.
+class _FailedRunCard extends StatelessWidget {
+  const _FailedRunCard({
+    required this.stopped,
+    required this.stats,
+    required this.formatDuration,
+    required this.formatCount,
+  });
+
+  final bool stopped;
+  final TranslationRunStats stats;
+  final String Function(Duration) formatDuration;
+  final String Function(int) formatCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final failures = stats.failures;
+    final allFailed = stats.completedBatches == 0;
+    final title = stopped
+        ? 'Translation stopped with errors'
+        : allFailed
+        ? 'Translation failed'
+        : 'Finished with errors';
+    final text = TextStyle(color: colors.onErrorContainer);
+    return Card(
+      color: colors.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.error, color: colors.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: colors.onErrorContainer,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '${failures.length} '
+              '${failures.length == 1 ? 'batch' : 'batches'} failed, '
+              '${stats.completedBatches} of ${stats.totalBatches} translated.',
+              style: text,
+            ),
+            const SizedBox(height: 8),
+            for (final failure in failures)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: colors.outlineVariant),
+                  ),
+                  child: SelectableText.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '${failure.label}\n',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        TextSpan(text: failure.message),
+                      ],
+                    ),
+                    style: TextStyle(fontSize: 13, color: colors.onSurface),
+                  ),
+                ),
+              ),
+            Text(
+              'Total time: ${formatDuration(stats.duration)} · '
+              'Tokens sent: ${formatCount(stats.sentTokens)} · '
+              'received: ${formatCount(stats.receivedTokens)}',
+              style: text,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Failed batches stay selected; Start translation tries them again.',
+              style: text.copyWith(fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

@@ -8,6 +8,7 @@ import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
+import '../../../ai/domain/services/ai_service.dart';
 import '../../../epub/domain/services/epub_batch_builder.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
@@ -18,6 +19,7 @@ import '../../data/models/translation_session.dart';
 import '../../data/repositories/translation_repository.dart';
 import '../../domain/services/translation_orchestrator.dart';
 import '../../domain/services/translation_progress_tracker.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'chapter_status_provider.dart';
 import 'translation_state.dart';
 
@@ -46,8 +48,42 @@ class TranslationRunStats {
     required this.completedBatches,
     required this.totalBatches,
     this.wasStopped = false,
+    this.failures = const [],
   });
+
+  /// Batches that failed in this run, with why.
+  final List<BatchFailure> failures;
+
+  bool get hasFailures => failures.isNotEmpty;
 }
+
+/// A batch that could not be translated in a run, and why.
+class BatchFailure {
+  const BatchFailure({required this.label, required this.message});
+
+  final String label;
+  final String message;
+}
+
+/// What the model request of the running batch is doing right now: waiting
+/// for a first answer, thinking, or writing [characters] of its answer.
+class GenerationActivity {
+  const GenerationActivity({
+    required this.phase,
+    required this.characters,
+    required this.since,
+  });
+
+  final GenerationPhase phase;
+  final int characters;
+
+  /// When this phase began.
+  final DateTime since;
+}
+
+/// The running batch's [GenerationActivity]; null between requests.
+final generationActivityProvider =
+    StateProvider<GenerationActivity?>((ref) => null);
 
 /// Summary from the latest translation run, shown after completion/stop.
 final lastTranslationRunStatsProvider =
