@@ -23,11 +23,13 @@ class EpubPreprocessResult {
 Future<EpubPreprocessResult> preprocessEpubInIsolate({
   required String epubPath,
   bool oneChapterPerContentBatch = false,
+  int maxBatchChars = 10000,
 }) async {
   final payload = await Isolate.run(
     () => _buildEpubPreprocessPayload(
       epubPath,
       oneChapterPerContentBatch,
+      maxBatchChars,
     ),
   );
 
@@ -37,6 +39,7 @@ Future<EpubPreprocessResult> preprocessEpubInIsolate({
 Future<Map<String, dynamic>> _buildEpubPreprocessPayload(
   String epubPath,
   bool oneChapterPerContentBatch,
+  int maxBatchChars,
 ) async {
   final bytes = await File(epubPath).readAsBytes();
   final book = await EpubReader.readBook(bytes);
@@ -51,6 +54,7 @@ Future<Map<String, dynamic>> _buildEpubPreprocessPayload(
     bookTitle: title,
     bookAuthor: author,
     oneChapterPerContentBatch: oneChapterPerContentBatch,
+    maxBatchSizeBytes: maxBatchChars,
   );
 
   final chaptersPayload = chapters.map(_chapterToPayload).toList();

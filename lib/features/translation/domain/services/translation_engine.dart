@@ -17,6 +17,7 @@ import 'html_processor.dart';
 import 'markdown_converter.dart';
 import 'translation_tools.dart';
 
+import '../session/batch_sizing.dart';
 import '../session/context_pruning.dart';
 
 part 'translation_engine_markdown_part.dart';

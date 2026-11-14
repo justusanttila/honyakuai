@@ -106,6 +106,9 @@ String normalizeLanguageCode(
 }
 
 
+String _thousands(int value) =>
+    value >= 1000 ? '${(value / 1000).toStringAsFixed(value % 1000 == 0 ? 0 : 1)}k' : '$value';
+
 /// How batches share context: one long cached conversation per book, or
 /// each batch on its own.
 class _TranslationContextSection extends ConsumerWidget {
@@ -152,6 +155,15 @@ class _TranslationContextSection extends ConsumerWidget {
           'pass it, the oldest batches are dropped in one go and the '
           'instructions always stay, so the requests in between still hit '
           'the prompt cache.',
+          style: small,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Books added from now on are split into batches of up to about '
+          '${_thousands(BatchSizing.batchChars(settings.contextLength))} '
+          'characters, and each request leaves '
+          '${k(BatchSizing.thinkingTokens(settings.contextLength))} tokens '
+          'for the model to think. Books already added keep their batches.',
           style: small,
         ),
         const SizedBox(height: 8),

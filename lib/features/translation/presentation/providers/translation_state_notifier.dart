@@ -37,6 +37,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     _lastActivityUpdate = now;
   }
 
+  /// Batch size for a book split now, from the context length setting.
+  int _batchChars() => BatchSizing.batchChars(
+    ref.read(translationContextSettingsProvider).contextLength,
+  );
+
   void _clearActivity() {
     if (!mounted) return;
     ref.read(generationActivityProvider.notifier).state = null;
@@ -172,6 +177,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           final preprocessed = await orchestrator!.preprocessEpubForTranslation(
             epubPath,
             oneChapterPerContentBatch: false,
+            maxBatchChars: _batchChars(),
           );
           bookMetadata = preprocessed.metadata;
           preprocessedChapters = preprocessed.chapters;
@@ -265,6 +271,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             bookTitle: bookTitle,
             bookAuthor: author,
             oneChapterPerContentBatch: parser.id == 'syosetu_html',
+            maxBatchSizeBytes: _batchChars(),
           );
         }
 

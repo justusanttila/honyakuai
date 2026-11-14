@@ -129,22 +129,6 @@ final RegExp batchPageSeparatorRegex =
 // Numeric constants
 const int defaultGlossaryPriority = 50;
 const int japaneseSpanContext = 25;
-/// Output limit for one batch. Batches are about 4k tokens of Japanese,
-/// which rarely needs more than 8k of English; the headroom keeps a long
-/// batch from being cut off.
-const int translationMaxTokens = 16000;
-
-/// Room for the model to think before it answers. Newer models (Claude
-/// Sonnet and Opus 5 on, Fable, GPT-5, o-series) think by default, and
-/// their thinking counts against the same output limit as the answer: with
-/// no room left, a long batch is cut off in the middle of its tool call.
-const int translationThinkingRoom = 16000;
-
-/// The output limit sent with a batch request: the answer plus thinking.
-/// Only what the model writes is billed, so headroom costs nothing.
-const int translationOutputBudget =
-    translationMaxTokens + translationThinkingRoom;
-
 /// How many more times a batch is sent when its checks find errors.
 const int translationMaxRetries = 2;
 /// Short answers, with room for thinking models to think first.
