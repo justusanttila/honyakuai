@@ -27,10 +27,72 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   DateTime? _lastActivityUpdate;
 
+  /// Expected English length per batch, learned over the run.
+  BatchProgressEstimator _estimator = BatchProgressEstimator();
+
+  /// Japanese characters in the running batch (0 for metadata, which never
+  /// moves the bar).
+  int _batchSource = 0;
+
+  /// The running batch's share so far; never goes back, even when a retry
+  /// starts its answer again.
+  double _batchShare = 0;
+
+  /// Translated characters in the latest request's answer.
+  int _requestTranslated = 0;
+
+  /// Starts the bar's movement within [batch].
+  void _beginBatchProgress(TranslationBatch batch) {
+    _batchSource = batch.batchType == 'metadata'
+        ? 0
+        : batch.chapters.fold(
+            0,
+            (sum, chapter) => sum + sourceTextCharacters(chapter.htmlContent),
+          );
+    _batchShare = 0;
+    _requestTranslated = 0;
+  }
+
+  /// Teaches the estimate how long the finished batch's English was.
+  void _finishBatchProgress() {
+    _estimator.record(_batchSource, _requestTranslated);
+    _batchShare = 0;
+  }
+
+  /// Moves the bar within the running batch as its translation streams in.
+  /// Batch boundaries stay where they were: the batch's share is capped
+  /// below its end ([BatchProgressEstimator.cap]).
+  void _reportBatchShare() {
+    final share = _estimator.share(_batchSource, _requestTranslated);
+    if (share <= _batchShare) return;
+    _batchShare = share;
+    final session = progressTracker.currentSession;
+    if (session == null || session.totalBatches <= 0) return;
+    final current = state;
+    current.maybeWhen(
+      translating: (done, total, chapter, _, elapsed) {
+        state = TranslationState.translating(
+          current: done,
+          total: total,
+          currentChapter: chapter,
+          progressPercent:
+              (session.completedBatches + share) / session.totalBatches * 100,
+          elapsedTime: session.elapsedTime,
+        );
+      },
+      orElse: () {},
+    );
+  }
+
   /// Shows what the running request is doing. Writing progress arrives with
   /// every streamed piece, so it is passed on at most a few times a second.
-  void _reportActivity(GenerationPhase phase, int characters) {
+  void _reportActivity(
+    GenerationPhase phase,
+    int characters,
+    int translatedCharacters,
+  ) {
     if (!mounted) return;
+    _requestTranslated = translatedCharacters;
     final notifier = ref.read(generationActivityProvider.notifier);
     final current = notifier.state;
     final now = DateTime.now();
@@ -42,6 +104,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         characters: characters,
         since: current.since,
       );
+      _reportBatchShare();
     } else {
       notifier.state = GenerationActivity(
         phase: phase,
@@ -246,6 +309,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       progressTracker.setSession(session);
       ref.read(translationSessionProvider.notifier).state = session;
+      _estimator = BatchProgressEstimator();
 
       // Load glossary
       final glossary = <GlossaryEntry>[];
@@ -497,6 +561,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           );
         }
 
+        _beginBatchProgress(batch);
+
         // Create cancel token for this batch
         final cancelToken = CancelToken();
         _cancelTokens[batch.id.toString()] = cancelToken;
@@ -584,6 +650,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             // Invalidate providers so chapter_selection_widget immediately reflects the status change.
             ref.invalidate(translatedChaptersProvider(bookId));
             ref.invalidate(translatedBatchesProvider(bookId));
+
+            _finishBatchProgress();
 
             // Increment completed batches.
             session.completedBatches++;

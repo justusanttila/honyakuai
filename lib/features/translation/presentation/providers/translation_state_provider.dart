@@ -18,6 +18,7 @@ import '../../data/models/translation_batch.dart';
 import '../../data/models/translation_session.dart';
 import '../../data/repositories/translation_repository.dart';
 import '../../domain/services/translation_orchestrator.dart';
+import '../../domain/services/streaming_progress.dart';
 import '../../domain/services/translation_progress_tracker.dart';
 import '../../domain/session/batch_sizing.dart';
 import '../../domain/session/translation_context_settings.dart';
