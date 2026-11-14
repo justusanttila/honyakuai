@@ -49,9 +49,18 @@ extension AIServiceToolCall on AIService {
       '(${messages.length} messages)',
     );
 
-    progress?.call(GenerationPhase.waiting, 0);
+    progress?.call(GenerationPhase.waiting, 0, 0);
     var textCharacters = 0;
     var argumentCharacters = 0;
+    // One counter per tool call, so pieces of two calls never mix.
+    final translated = <int, TranslatedTextCounter>{};
+    int translatedCharacters() =>
+        translated.values.fold(0, (sum, counter) => sum + counter.characters);
+    void writing() => progress?.call(
+      GenerationPhase.writing,
+      textCharacters + argumentCharacters,
+      translatedCharacters(),
+    );
     try {
       if (capabilities.streamingToolCalls &&
           backend is mpa.StreamingToolTurns) {
@@ -62,23 +71,22 @@ extension AIServiceToolCall on AIService {
               tools: tools,
               onText: (text) {
                 textCharacters += text.length;
-                progress?.call(
-                  GenerationPhase.writing,
-                  textCharacters + argumentCharacters,
-                );
+                writing();
               },
-              onThinking: (_) =>
-                  progress?.call(GenerationPhase.thinking, 0),
-              onToolCallStarted: () => progress?.call(
-                GenerationPhase.writing,
-                textCharacters + argumentCharacters,
+              onThinking: (_) => progress?.call(
+                GenerationPhase.thinking,
+                0,
+                translatedCharacters(),
               ),
+              onToolCallStarted: writing,
               onToolArguments: (characters) {
                 argumentCharacters = characters;
-                progress?.call(
-                  GenerationPhase.writing,
-                  textCharacters + argumentCharacters,
-                );
+                writing();
+              },
+              onToolArgumentsDelta: (delta) {
+                translated
+                    .putIfAbsent(delta.callIndex, TranslatedTextCounter.new)
+                    .add(delta.text);
               },
               cancelToken: cancelToken,
               toolChoice: toolChoice,
