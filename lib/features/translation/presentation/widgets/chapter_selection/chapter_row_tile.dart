@@ -197,14 +197,9 @@ class ChapterRowTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Flexible(
-            child: FilterChip(
+            child: _WrappingChip(
               avatar: avatar,
-              label: Text(
-                label,
-                softWrap: false,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              label: label,
               selected: selected,
               selectedColor: selectedColor,
               backgroundColor: backgroundColor,
@@ -223,6 +218,89 @@ class ChapterRowTile extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// A filter chip whose label wraps onto more lines, so a long chapter title
+/// can always be read. Flutter's own chips keep their label to one line.
+class _WrappingChip extends StatelessWidget {
+  const _WrappingChip({
+    required this.avatar,
+    required this.label,
+    required this.selected,
+    required this.selectedColor,
+    required this.backgroundColor,
+    required this.disabledColor,
+    required this.onSelected,
+  });
+
+  final Widget avatar;
+  final String label;
+  final bool selected;
+  final Color? selectedColor;
+  final Color? backgroundColor;
+  final Color? disabledColor;
+  final ValueChanged<bool>? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final enabled = onSelected != null;
+    final Color color;
+    if (!enabled) {
+      color = disabledColor ?? backgroundColor ?? Colors.transparent;
+    } else if (selected) {
+      color = selectedColor ?? scheme.secondaryContainer;
+    } else {
+      color = backgroundColor ?? Colors.transparent;
+    }
+    final textColor = enabled
+        ? scheme.onSurface
+        : scheme.onSurface.withAlpha((0.6 * 255).round());
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: enabled,
+      child: Material(
+        color: color,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: selected && enabled
+              ? BorderSide.none
+              : BorderSide(color: scheme.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? () => onSelected!(!selected) : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 32),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (selected && enabled)
+                    Icon(Icons.check, size: 18, color: scheme.onSurface)
+                  else
+                    SizedBox(width: 18, height: 18, child: Center(child: avatar)),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      softWrap: true,
+                      style: Theme.of(context)
+                          .textTheme
+                          .labelLarge
+                          ?.copyWith(color: textColor),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -63,6 +63,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
 
     // Automatically deselect metadata when it becomes translated
     final previousMetadataTranslated = useRef<bool>(false);
+    // Whether the metadata batch's state has been seen since the batches
+    // loaded, so a load that already had the titles does not reload.
+    final metadataStateSeen = useRef<bool>(false);
+    final reloadRef = useRef<Future<void> Function({bool quiet})?>(null);
+    void reloadTitles() => reloadRef.value?.call(quiet: true);
     useEffect(() {
       translatedBatchesAsync.whenData((translatedBatchSet) {
         // Check if metadata batch is translated
@@ -77,14 +82,26 @@ class BatchSelectionWidget extends HookConsumerWidget {
           });
         }
         
+        // The translated chapter titles come with the metadata batch, and
+        // the list shows titles read when it loaded: load it again so they
+        // show without leaving the screen.
+        if (metadataBatch != null &&
+            metadataStateSeen.value &&
+            isMetadataTranslated &&
+            !previousMetadataTranslated.value) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => reloadTitles());
+        }
+        if (metadataBatch != null) metadataStateSeen.value = true;
+
         // Update previous state
         previousMetadataTranslated.value = isMetadataTranslated;
       });
       return null; // No cleanup needed
     }, [translatedBatchesAsync, batches.value]);
 
-    Future<void> loadBatches() async {
-      isLoading.value = true;
+    /// Loads the batches; [quiet] keeps the list on screen while it does.
+    Future<void> loadBatches({bool quiet = false}) async {
+      if (!quiet) isLoading.value = true;
       errorMessage.value = null;
       try {
         final result = await loadChapterSelectionBatches(
@@ -105,6 +122,8 @@ class BatchSelectionWidget extends HookConsumerWidget {
         isLoading.value = false;
       }
     }
+
+    reloadRef.value = loadBatches;
 
     useEffect(() {
       loadBatches();
