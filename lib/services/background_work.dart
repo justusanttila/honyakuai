@@ -94,7 +94,10 @@ class BackgroundWork with WidgetsBindingObserver {
         // The work lives in the app's own isolate; a service restarted
         // after the app was killed would have nothing to keep alive.
         allowAutoRestart: false,
-        stopWithTask: true,
+        // Left unset on purpose. Setting it makes the plugin (11.0.3) stop
+        // the service as soon as the app's activity pauses, which is the
+        // moment it goes to the background. android:stopWithTask in the
+        // manifest ends the service when the app is swiped away instead.
       ),
     );
   }
@@ -109,6 +112,9 @@ class BackgroundWork with WidgetsBindingObserver {
   /// notification. Holding the same key again only updates its label.
   void hold(Object key, String label) {
     if (_holders[key] == label) return;
+    if (!_holders.containsKey(key)) {
+      AppLogger().i('Background work held: $label');
+    }
     _holders[key] = label;
     _reconcile();
   }
@@ -176,21 +182,26 @@ class BackgroundWork with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycle = state;
     AppLogger().i('App ${state.name}; background work held: ${_holders.length}');
+    // Make sure the service is still there whenever the app comes or goes.
+    if (_holders.isNotEmpty) _reconcile(force: true);
   }
 
-  void _reconcile() {
+  void _reconcile({bool force = false}) {
     if (!_initialized) return;
-    _queue = _queue.then((_) => _apply()).catchError((Object error) {
+    _queue = _queue.then((_) => _apply(force: force)).catchError((Object error) {
       AppLogger().w('Background work could not be updated', error: error);
     });
   }
 
-  Future<void> _apply() async {
+  Future<void> _apply({bool force = false}) async {
     final want = _enabled && _holders.isNotEmpty;
     final key = want ? _holders.keys.last : null;
     final label = want ? _holders[key] : null;
     final text = want ? (_details[key] ?? _defaultText) : null;
-    if (want == _active && label == _activeLabel && text == _activeText) {
+    if (!force &&
+        want == _active &&
+        label == _activeLabel &&
+        text == _activeText) {
       return;
     }
     if (!want) {
@@ -201,6 +212,15 @@ class BackgroundWork with WidgetsBindingObserver {
       _active = false;
       _activeLabel = null;
       _activeText = null;
+      return;
+    }
+    if (_active && !await FlutterForegroundTask.isRunningService) {
+      // Android (or the plugin) ended the service while work still runs:
+      // start it again rather than updating a notification that is gone.
+      AppLogger().w('Background work service was stopped; starting it again');
+      _active = false;
+    }
+    if (want == _active && label == _activeLabel && text == _activeText) {
       return;
     }
     if (_active) {
