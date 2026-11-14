@@ -54,6 +54,16 @@ Future<AppDatabase> seededDatabase() async {
   return db;
 }
 
+/// Takes the screen down before closing [db], so no query of the review
+/// screen still runs against a closed native database (which crashed
+/// flutter_tester when the test was torn down).
+Future<void> closeAfterUnmount(WidgetTester tester, AppDatabase db) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  // Drift ends a cancelled stream query on a zero timer.
+  await tester.pump(const Duration(seconds: 1));
+  await tester.runAsync(db.close);
+}
+
 void main() {
   Future<void> pump(WidgetTester tester, Size size, AppDatabase db) async {
     tester.view.physicalSize = size;
@@ -96,7 +106,7 @@ void main() {
     expect(find.text('Hello there'), findsOneWidget);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
-    await tester.runAsync(db.close);
+    await closeAfterUnmount(tester, db);
   });
 
   testWidgets('narrow layout uses a dropdown and a button for the assistant', (tester) async {
@@ -105,6 +115,6 @@ void main() {
 
     expect(find.byType(DropdownButton<int>), findsOneWidget);
     expect(find.text('Assistant'), findsOneWidget);
-    await tester.runAsync(db.close);
+    await closeAfterUnmount(tester, db);
   });
 }
