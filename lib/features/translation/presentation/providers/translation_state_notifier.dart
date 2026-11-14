@@ -12,6 +12,16 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   static const int _maxBatchAttempts = 3; // Initial try + 2 retries.
 
+  /// Waits before retrying a batch whose request failed in a way that
+  /// passes (see [ProviderTemporaryError]), about four minutes in all.
+  static const _temporaryErrorWaits = [
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+    Duration(seconds: 120),
+  ];
+
   // Store cancel tokens for in-flight batches
   final Map<String, CancelToken> _cancelTokens = {};
 
@@ -489,6 +499,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           var succeeded = false;
           BatchTranslationResult? batchResult;
 
+          var waits = 0;
           for (int attempt = 1; attempt <= _maxBatchAttempts; attempt++) {
             if (cancelToken.isCancelled) {
               throw DioException(
@@ -532,6 +543,21 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                 error: e,
               );
 
+              if (e is ProviderTemporaryError &&
+                  waits < _temporaryErrorWaits.length) {
+                // A dropped connection or a busy provider: wait it out
+                // without using up the batch's attempts.
+                final wait = _temporaryErrorWaits[waits++];
+                AppLogger().i(
+                  'Retrying ${batch.label} in ${wait.inSeconds} s: $e',
+                );
+                attempt--;
+                await Future.any<void>([
+                  Future<void>.delayed(wait),
+                  cancelToken.whenCancel.then((_) {}),
+                ]);
+                continue;
+              }
               final isLastAttempt = attempt >= _maxBatchAttempts;
               if (!isLastAttempt) {
                 await Future<void>.delayed(Duration(milliseconds: 400 * attempt));

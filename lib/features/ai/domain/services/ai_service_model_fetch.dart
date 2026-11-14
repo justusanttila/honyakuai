@@ -36,6 +36,21 @@ Future<List<String>> fetchModelsImpl(AIProvider provider, String apiKey) async {
   }
 }
 
+/// A provider error that waiting can fix: the connection dropped (a phone
+/// in the background often loses it for a moment), the provider was busy
+/// (429, 5xx), or it did not answer in time. A batch that fails with one
+/// is retried after longer waits than other errors.
+class ProviderTemporaryError implements Exception {
+  ProviderTemporaryError(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+const _busyStatuses = {500, 502, 503, 504, 520, 522, 524, 529};
+
 /// Turns a failed model request into an error that says what happened,
 /// including the provider's own explanation when it sent one. Streamed
 /// requests keep their error body in a stream, which is read here.
@@ -56,7 +71,14 @@ Future<Exception> handleApiError(DioException e, AIProvider provider) async {
     );
   }
   if (status == 429) {
-    return Exception(withDetail('Rate limit exceeded for $name (429). Try again later.'));
+    return ProviderTemporaryError(
+      withDetail('Rate limit exceeded for $name (429). Try again later.'),
+    );
+  }
+  if (status != null && _busyStatuses.contains(status)) {
+    return ProviderTemporaryError(
+      withDetail('$name is busy or down for now (HTTP $status).'),
+    );
   }
   if (status != null && status >= 400) {
     return Exception(withDetail('$name rejected the request (HTTP $status).'));
@@ -64,14 +86,18 @@ Future<Exception> handleApiError(DioException e, AIProvider provider) async {
   switch (e.type) {
     case DioExceptionType.connectionTimeout:
     case DioExceptionType.sendTimeout:
-      return Exception('Could not reach $name in time. Check the connection.');
+      return ProviderTemporaryError(
+        'Could not reach $name in time. Check the connection.',
+      );
     case DioExceptionType.receiveTimeout:
-      return Exception(
+      return ProviderTemporaryError(
         '$name stopped answering (no data for '
         '${e.requestOptions.receiveTimeout?.inMinutes ?? '?'} min).',
       );
     case DioExceptionType.connectionError:
-      return Exception('Connection to $name failed. Check the connection.');
+      return ProviderTemporaryError(
+        'Connection to $name failed. Check the connection.',
+      );
     default:
       return Exception('Request to $name failed: ${e.message ?? e.error}');
   }

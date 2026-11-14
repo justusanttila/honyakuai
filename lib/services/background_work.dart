@@ -148,6 +148,22 @@ class BackgroundWork with WidgetsBindingObserver {
         NotificationPermission.granted;
   }
 
+  /// Whether Android's battery saving leaves HonyakuAI alone. When it
+  /// doesn't, Android can cut the network of a run in the background
+  /// ("Connection to … failed") even with the notification showing.
+  Future<bool> batteryUnrestricted() async {
+    if (!_initialized) return true;
+    return FlutterForegroundTask.isIgnoringBatteryOptimizations;
+  }
+
+  /// Asks Android to stop battery saving for HonyakuAI; true when it is
+  /// off after.
+  Future<bool> requestBatteryUnrestricted() async {
+    if (!_initialized) return true;
+    await FlutterForegroundTask.requestIgnoreBatteryOptimization();
+    return FlutterForegroundTask.isIgnoringBatteryOptimizations;
+  }
+
   /// Whether the app is in the background or the screen is off while
   /// background work is allowed, so a finished run is worth a notification.
   bool get isAway =>

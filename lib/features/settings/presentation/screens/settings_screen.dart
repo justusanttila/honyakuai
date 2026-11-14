@@ -177,6 +177,7 @@ class _BackgroundWorkSection extends StatefulWidget {
 class _BackgroundWorkSectionState extends State<_BackgroundWorkSection> {
   final _work = BackgroundWork.instance;
   late Future<bool> _allowed = _work.notificationsAllowed();
+  late Future<bool> _unrestricted = _work.batteryUnrestricted();
 
   @override
   Widget build(BuildContext context) {
@@ -215,6 +216,32 @@ class _BackgroundWorkSectionState extends State<_BackgroundWorkSection> {
                   await _work.requestNotifications();
                   if (mounted) {
                     setState(() => _allowed = _work.notificationsAllowed());
+                  }
+                },
+                child: const Text('Allow'),
+              ),
+            );
+          },
+        ),
+        FutureBuilder<bool>(
+          future: _unrestricted,
+          builder: (context, snapshot) {
+            if (snapshot.data != false) return const SizedBox.shrink();
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.battery_alert_outlined),
+              title: const Text('Battery saving can cut runs short'),
+              subtitle: const Text(
+                'Android may drop the connection of a run in the '
+                'background. Let HonyakuAI run without battery limits.',
+              ),
+              trailing: TextButton(
+                onPressed: () async {
+                  await _work.requestBatteryUnrestricted();
+                  if (mounted) {
+                    setState(
+                      () => _unrestricted = _work.batteryUnrestricted(),
+                    );
                   }
                 },
                 child: const Text('Allow'),

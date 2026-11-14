@@ -139,6 +139,48 @@ mpa.ToolTurn callTurn(String name, Map<String, dynamic> args) => mpa.ToolTurn(
     );
 
 void main() {
+  group('handleApiError', () {
+    DioException failure({int? status, DioExceptionType? type}) =>
+        DioException(
+          requestOptions: RequestOptions(path: '/chat'),
+          type: type ?? DioExceptionType.badResponse,
+          response: status == null
+              ? null
+              : Response(
+                  requestOptions: RequestOptions(path: '/chat'),
+                  statusCode: status,
+                ),
+        );
+
+    test('dropped connections, timeouts and busy providers can wait', () async {
+      for (final e in [
+        failure(type: DioExceptionType.connectionError),
+        failure(type: DioExceptionType.receiveTimeout),
+        failure(status: 429),
+        failure(status: 503),
+      ]) {
+        expect(
+          await handleApiError(e, AIProvider.venice),
+          isA<ProviderTemporaryError>(),
+        );
+      }
+      final dropped = await handleApiError(
+        failure(type: DioExceptionType.connectionError),
+        AIProvider.venice,
+      );
+      expect('$dropped', 'Connection to venice failed. Check the connection.');
+    });
+
+    test('refused keys and bad requests do not', () async {
+      for (final status in [400, 401, 404]) {
+        expect(
+          await handleApiError(failure(status: status), AIProvider.venice),
+          isNot(isA<ProviderTemporaryError>()),
+        );
+      }
+    });
+  });
+
   group('AIService over multi_provider_ai', () {
     test('generateCompletion joins streamed text and drops thinking', () async {
       final backend = ScriptedBackend(textReply: 'Hello world, again.');
