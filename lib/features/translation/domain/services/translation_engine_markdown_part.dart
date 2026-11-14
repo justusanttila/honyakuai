@@ -183,8 +183,12 @@ Future<_BatchReply> _requestBatchTranslation({
   final note = retryNote == null ? '' : '\n\n$retryNote';
   final model = aiService.model;
   // The answer gets what the context length leaves after the prompt.
+  final budget = BatchSizing.outputBudget(
+    sourceChars: prepared.modelInput.length,
+    contextLength: contextLength ?? defaultContextLength,
+  );
   final maxTokens = contextLength == null
-      ? translationOutputBudget
+      ? budget
       : ContextPruner.outputRoom(
           limit: contextLength,
           promptTokens:
@@ -192,7 +196,7 @@ Future<_BatchReply> _requestBatchTranslation({
               ContextPruner.estimateText(prepared.modelInput) +
               ContextPruner.estimateText(note) +
               600,
-          wanted: translationOutputBudget,
+          wanted: budget,
         );
 
   if (aiService.supportsToolCalls) {

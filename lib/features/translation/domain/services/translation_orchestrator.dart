@@ -97,10 +97,12 @@ class TranslationOrchestrator {
   Future<EpubPreprocessResult> preprocessEpubForTranslation(
     String epubPath, {
     bool oneChapterPerContentBatch = false,
+    int maxBatchChars = 10000,
   }) {
     return preprocessEpubForTranslationImpl(
       epubPath,
       oneChapterPerContentBatch: oneChapterPerContentBatch,
+      maxBatchChars: maxBatchChars,
     );
   }
 

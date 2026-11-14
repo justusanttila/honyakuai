@@ -19,6 +19,8 @@ import '../../data/models/translation_session.dart';
 import '../../data/repositories/translation_repository.dart';
 import '../../domain/services/translation_orchestrator.dart';
 import '../../domain/services/translation_progress_tracker.dart';
+import '../../domain/session/batch_sizing.dart';
+import '../../domain/session/translation_context_settings.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'chapter_status_provider.dart';
 import 'translation_state.dart';

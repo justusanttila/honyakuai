@@ -8,6 +8,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../../services/app_logger.dart';
 import '../../../../../core/providers/translation_providers.dart';
 import '../../../../epub/domain/services/epub_batch_builder.dart';
+import '../../../domain/session/batch_sizing.dart';
+import '../../../domain/session/translation_context_settings.dart';
 import '../../../../input/domain/input_style_registry.dart';
 import '../../../../translation/data/models/translatable_chapter.dart';
 import '../../../../translation/data/models/translation_batch.dart';
@@ -196,6 +198,9 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
     bookTitle: metadata['title'] ?? 'Unknown',
     bookAuthor: metadata['author'] ?? 'Unknown',
     oneChapterPerContentBatch: parser.id == 'syosetu_html',
+    maxBatchSizeBytes: BatchSizing.batchChars(
+      ref.read(translationContextSettingsProvider).contextLength,
+    ),
   );
 
   // Persist parsed structure at import/load time so chapter selection and

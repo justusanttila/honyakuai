@@ -11,6 +11,7 @@ import '../../../review/domain/batch_document.dart';
 import '../../../review/domain/translation_issue.dart';
 import '../services/constants.dart';
 import '../services/translation_engine.dart';
+import 'batch_sizing.dart';
 import 'context_pruning.dart';
 import 'translation_context_settings.dart';
 
@@ -128,7 +129,11 @@ class TranslationSessionService {
     // Make room: when this batch would not fit, the oldest batches leave
     // the conversation in one go (see [ContextPruner]).
     final limit = settings.contextLength;
-    final reserve = ContextPruner.outputReserve(limit, translationOutputBudget);
+    final budget = BatchSizing.outputBudget(
+      sourceChars: prepared.modelInput.length,
+      contextLength: limit,
+    );
+    final reserve = ContextPruner.outputReserve(limit, budget);
     final fitted = ContextPruner.fit(
       messages: session.messages,
       groupStarts: _batchStarts(session.messages),
@@ -217,7 +222,7 @@ class TranslationSessionService {
           maxTokens: ContextPruner.outputRoom(
             limit: limit,
             promptTokens: promptTokens + _margin,
-            wanted: translationOutputBudget,
+            wanted: budget,
           ),
           temperature: temperature,
           cancelToken: cancelToken,

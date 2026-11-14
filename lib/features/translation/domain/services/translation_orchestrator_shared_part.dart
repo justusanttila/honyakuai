@@ -15,10 +15,12 @@ Map<String, String> extractMetadataImpl(EpubBook book) {
 Future<EpubPreprocessResult> preprocessEpubForTranslationImpl(
   String epubPath, {
   bool oneChapterPerContentBatch = false,
+  int maxBatchChars = 10000,
 }) {
   return preprocessEpubInIsolate(
     epubPath: epubPath,
     oneChapterPerContentBatch: oneChapterPerContentBatch,
+    maxBatchChars: maxBatchChars,
   );
 }
 
