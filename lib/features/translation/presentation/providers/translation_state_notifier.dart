@@ -144,6 +144,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     required String? yamlPath,
     required List<int> selectedChapterIndices,
     required bool translateMetadata,
+    Set<int>? onlyBatchIds,
   }) async {
     final orchestrator = this.orchestrator;
     if (orchestrator == null) {
@@ -402,6 +403,12 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         }
       }
 
+      // A retry translates only the batches that failed, not the other
+      // parts of their chapters.
+      if (onlyBatchIds != null) {
+        selectedBatches.removeWhere((b) => !onlyBatchIds.contains(b.id));
+      }
+
       // Keep only failed or untranslated batches for this run.
       final failedBatchIds = ref.read(failedBatchIndicesProvider(bookId));
       final eligibleBatches = <TranslationBatch>[];
@@ -599,7 +606,13 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             ref.invalidate(translatedBatchesProvider(bookId));
 
             final reason = describeBatchFailure(lastError);
-            failures.add(BatchFailure(label: batch.label, message: reason));
+            failures.add(BatchFailure(
+              label: batch.label,
+              message: reason,
+              batchId: batch.id,
+              chapterIndices: batch.getChapterIndices(),
+              isMetadata: batch.batchType == 'metadata',
+            ));
 
             if (lastError != null) {
               AppLogger().e(
@@ -630,6 +643,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           totalBatches: metrics.totalBatches,
           wasStopped: false,
           failures: List.unmodifiable(failures),
+          epubPath: epubPath,
         );
         state = TranslationState.completed(
           totalBatches: metrics.totalBatches,
@@ -655,6 +669,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                 totalBatches: totalBatches,
                 wasStopped: true,
                 failures: List.unmodifiable(failures),
+                epubPath: epubPath,
               );
           state = TranslationState.completed(
             totalBatches: completedBatches,
@@ -872,6 +887,28 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         );
       }
     }
+  }
+
+  /// Translates again the batches that failed in the last run, if there
+  /// were any and nothing is running.
+  Future<void> retryFailedBatches() async {
+    final stats = ref.read(lastTranslationRunStatsProvider);
+    final epubPath = stats?.epubPath;
+    if (stats == null || epubPath == null || !stats.hasFailures) return;
+    if (ref.read(isTranslatingProvider)) return;
+    AppLogger().i('Retrying ${stats.failures.length} failed batches');
+    await startTranslation(
+      epubPath: epubPath,
+      yamlPath: null,
+      selectedChapterIndices: {
+        for (final failure in stats.failures) ...failure.chapterIndices,
+      }.toList(),
+      translateMetadata: stats.failures.any((f) => f.isMetadata),
+      onlyBatchIds: {
+        for (final failure in stats.failures)
+          if (failure.batchId != null) failure.batchId!,
+      },
+    );
   }
 
   /// Takes the failed mark off [batchIds] of [bookId], or off every batch

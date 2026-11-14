@@ -113,6 +113,11 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
             stats: runStats!,
             formatDuration: _formatDuration,
             formatCount: _formatCount,
+            onRetry: runStats.epubPath == null
+                ? null
+                : () => ref
+                      .read(translationStateProvider.notifier)
+                      .retryFailedBatches(),
           );
         }
         final dark = Theme.of(context).brightness == Brightness.dark;
@@ -339,8 +344,10 @@ class _FailedRunCard extends StatelessWidget {
     required this.stats,
     required this.formatDuration,
     required this.formatCount,
+    this.onRetry,
   });
 
+  final VoidCallback? onRetry;
   final bool stopped;
   final TranslationRunStats stats;
   final String Function(Duration) formatDuration;
@@ -419,11 +426,18 @@ class _FailedRunCard extends StatelessWidget {
               'received: ${formatCount(stats.receivedTokens)}',
               style: text,
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Failed batches stay selected; Start translation tries them again.',
-              style: text.copyWith(fontSize: 12),
-            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: Text(
+                  failures.length == 1
+                      ? 'Retry failed batch'
+                      : 'Retry ${failures.length} failed batches',
+                ),
+              ),
+            ],
           ],
         ),
       ),
