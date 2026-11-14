@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../../../core/providers/project_provider.dart';
+import '../../../../core/utils/file_names.dart';
 import '../../../../core/utils/platform_files.dart';
 import '../providers/glossary_provider.dart';
 import '../../data/models/glossary.dart';
@@ -183,9 +184,12 @@ class GlossaryEditorDialog extends HookConsumerWidget {
       try {
         final titleAsync = await ref.read(translatedBookTitleProvider.future);
         if (titleAsync.isNotEmpty && titleAsync != 'translated_book') {
-          // Sanitize title for use as filename (remove invalid characters)
-          final sanitized = titleAsync.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
-          defaultFilename = '${sanitized}_glossary.yaml';
+          defaultFilename = safeFileName(
+            titleAsync,
+            suffix: '_glossary',
+            extension: 'yaml',
+            fallback: 'glossary',
+          );
         }
       } catch (e) {
         // Fall back to default if title fetch fails

@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'file_names.dart';
+
 /// Whether the app runs on a phone or tablet, where files are reached
 /// through the system's document picker instead of plain paths.
 bool get isMobilePlatform =>
@@ -75,6 +77,15 @@ Future<String?> saveFileWith({
   String? dialogTitle,
   required Future<void> Function(String path) write,
 }) async {
+  // A long title (a Syosetu novel's, say) would otherwise fail with "file
+  // name too long", on phones before the save dialog even opens.
+  final dotExt = '.$extension';
+  fileName = safeFileName(
+    fileName.toLowerCase().endsWith(dotExt)
+        ? fileName.substring(0, fileName.length - dotExt.length)
+        : fileName,
+    extension: extension,
+  );
   if (!isMobilePlatform) {
     var path = await FilePicker.platform.saveFile(
       dialogTitle: dialogTitle,

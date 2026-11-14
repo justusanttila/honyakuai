@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/utils/book_id.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import '../../../../core/utils/file_names.dart';
 import '../../../../core/utils/platform_files.dart';
 import '../providers/translation_state.dart';
 import '../providers/chapter_status_provider.dart';
@@ -257,9 +258,6 @@ class ActionButtonsWidget extends HookConsumerWidget {
       // Use the translated book title as the suggested file name, falling back
       // to 'translated_book' if the title hasn't been translated yet.
       final bookTitle = await ref.read(translatedBookTitleProvider.future);
-      final safeTitle = bookTitle
-          .replaceAll(RegExp(r'[<>:"/\\|?*]'), '_') // sanitize for filenames
-          .trim();
 
       // Get chapter numbers for the filename
       String chapterSuffix = '';
@@ -292,13 +290,14 @@ class ActionButtonsWidget extends HookConsumerWidget {
         }
       }
 
-      final defaultName = safeTitle.isEmpty
-          ? 'translated_book'
-          : '$safeTitle$chapterSuffix';
-
       final saved = await saveFileWith(
         dialogTitle: 'Save Translated EPUB',
-        fileName: '$defaultName.epub',
+        fileName: safeFileName(
+          bookTitle,
+          suffix: bookTitle.trim().isEmpty ? '' : chapterSuffix,
+          extension: 'epub',
+          fallback: 'translated_book',
+        ),
         extension: 'epub',
         write: (path) => ref
             .read(translationStateProvider.notifier)
@@ -325,8 +324,12 @@ class ActionButtonsWidget extends HookConsumerWidget {
       try {
         final title = await ref.read(translatedBookTitleProvider.future);
         if (title.isNotEmpty && title != 'translated_book') {
-          final sanitized = title.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
-          defaultFilename = '${sanitized}_glossary.yaml';
+          defaultFilename = safeFileName(
+            title,
+            suffix: '_glossary',
+            extension: 'yaml',
+            fallback: 'glossary',
+          );
         }
       } catch (_) {
         // Fall back to default filename.
