@@ -99,3 +99,12 @@ final editorChatProvider =
   chat.load();
   return chat;
 });
+
+/// A paragraph (`b12.3`) the review screen should scroll to and mark, set
+/// when the reader opens a passage in Review & edit.
+final reviewFocusProvider =
+    StateProvider.family<String?, String>((ref, bookId) => null);
+
+/// Asks the main screen to switch to a tab (0 Translate, 1 Review & edit,
+/// 2 Read). The screen clears it once done.
+final mainTabRequestProvider = StateProvider<int?>((ref) => null);

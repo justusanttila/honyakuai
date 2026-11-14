@@ -29,6 +29,11 @@ class BatchReviewView extends ConsumerStatefulWidget {
 class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   int? _editing;
   final _editController = TextEditingController();
+  final _scroll = ScrollController();
+  final _focusKey = GlobalKey();
+
+  /// The paragraph opened from the reader, marked until another is.
+  String? _highlight;
   bool _working = false;
   bool _showSource = true;
 
@@ -41,7 +46,37 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   @override
   void dispose() {
     _editController.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// Scrolls to [alias] (asked for by the reader) and marks it.
+  void _focus(String alias, int index, [int attempt = 0]) {
+    if (!mounted) return;
+    if (attempt == 0) {
+      setState(() => _highlight = alias);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _focus(alias, index, 1));
+      return;
+    }
+    final context = _focusKey.currentContext;
+    if (context != null) {
+      Scrollable.ensureVisible(
+        context,
+        alignment: 0.2,
+        duration: const Duration(milliseconds: 250),
+      );
+      return;
+    }
+    if (!_scroll.hasClients || attempt > 6) return;
+    // Not built yet: jump near it by an estimate, then look again.
+    final position = _scroll.position;
+    final estimate = position.maxScrollExtent <= 0
+        ? 0.0
+        : (index * 72.0).clamp(0.0, position.maxScrollExtent);
+    _scroll.jumpTo(estimate);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _focus(alias, index, attempt + 1),
+    );
   }
 
   ReviewRepository get _repo => ref.read(reviewRepositoryProvider);
@@ -158,6 +193,18 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     }
     final hasLeftover = batch.issues.any((i) => i.code == 'leftover_japanese');
     final paragraphs = batch.document.paragraphs;
+
+    final focus = ref.watch(reviewFocusProvider(widget.bookId));
+    final focusIndex = focus == null
+        ? -1
+        : paragraphs.indexWhere((p) => p.alias == focus);
+    if (focus != null && focusIndex >= 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(reviewFocusProvider(widget.bookId).notifier).state = null;
+        _focus(focus, focusIndex);
+      });
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -276,11 +323,14 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
           child: !batch.hasText
               ? _EmptyBatch(batch: batch, onTranslate: _retranslate)
               : ListView.builder(
+                  controller: _scroll,
                   padding: const EdgeInsets.only(bottom: 48),
                   itemCount: paragraphs.length,
                   itemBuilder: (context, i) {
                     final p = paragraphs[i];
                     return _ParagraphRow(
+                      key: p.alias == _highlight ? _focusKey : null,
+                      highlighted: p.alias == _highlight,
                       paragraph: p,
                       showSource: _showSource,
                       issues: byAlias[p.alias] ?? const [],
@@ -357,6 +407,8 @@ class _EmptyBatch extends StatelessWidget {
 
 class _ParagraphRow extends StatelessWidget {
   const _ParagraphRow({
+    super.key,
+    this.highlighted = false,
     required this.paragraph,
     required this.showSource,
     required this.issues,
@@ -370,6 +422,8 @@ class _ParagraphRow extends StatelessWidget {
     required this.onDismiss,
   });
 
+  /// Opened from the reader.
+  final bool highlighted;
   final BatchParagraph paragraph;
   final bool showSource;
   final List<TranslationIssue> issues;
@@ -418,6 +472,9 @@ class _ParagraphRow extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
+        color: highlighted
+            ? theme.colorScheme.primaryContainer.withValues(alpha: 0.35)
+            : null,
         border: Border(
           left: BorderSide(
             color: worst == null ? Colors.transparent : issueColor(context, worst),
@@ -563,7 +620,11 @@ class _IssueTile extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Icon(
-              issue.origin == IssueOrigin.check ? Icons.rule : Icons.rate_review_outlined,
+              issue.code == readerFlagCode
+                  ? Icons.flag_outlined
+                  : issue.origin == IssueOrigin.check
+                  ? Icons.rule
+                  : Icons.rate_review_outlined,
               size: 16,
               color: color,
             ),

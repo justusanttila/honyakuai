@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../reader/domain/reader_flags.dart';
+import '../domain/editor_tools.dart';
 import 'review_providers.dart';
 import 'widgets/batch_list_panel.dart';
 import 'widgets/batch_review_view.dart';
@@ -40,7 +42,8 @@ class ReviewView extends ConsumerWidget {
             batches.where(needsAttention).firstOrNull ??
             batches.first;
 
-        return LayoutBuilder(
+        final flags = readingFlags(batches);
+        final body = LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 1100;
             final medium = constraints.maxWidth >= 760;
@@ -121,8 +124,66 @@ class ReviewView extends ConsumerWidget {
             );
           },
         );
+        if (flags.isEmpty) return body;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _FlagsBanner(
+              flags: flags,
+              onShow: () => _showFlags(context, ref),
+              onRecheck: () => _recheckFlags(context, ref, flags),
+            ),
+            Expanded(child: body),
+          ],
+        );
       },
     );
+  }
+
+  /// Lists the passages flagged while reading.
+  void _showFlags(BuildContext context, WidgetRef ref) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => FractionallySizedBox(
+        heightFactor: 0.7,
+        child: _FlagsSheet(
+          bookId: bookId,
+          onOpen: (flag) {
+            Navigator.pop(sheetContext);
+            ref.read(selectedReviewBatchProvider(bookId).notifier).state =
+                flag.batchIndex;
+            ref.read(reviewFocusProvider(bookId).notifier).state = flag.alias;
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Asks the assistant to look at every flagged passage again.
+  void _recheckFlags(
+    BuildContext context,
+    WidgetRef ref,
+    List<ReadingFlag> flags,
+  ) {
+    final chat = ref.read(editorChatProvider(bookId));
+    if (chat == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Choose a model that supports tool calls in Settings first.'),
+        ),
+      );
+      return;
+    }
+    chat.setMode(EditorMode.edit);
+    chat.send(recheckRequest(flags));
+    // The same width the layout opens the side panel at.
+    if (MediaQuery.sizeOf(context).width >= 1100) {
+      ref.read(editorPanelOpenProvider.notifier).state = true;
+    } else {
+      _openSheet(context);
+    }
   }
 
   void _openSheet(BuildContext context) {
@@ -168,6 +229,122 @@ class _AssistantRail extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _FlagsBanner extends StatelessWidget {
+  const _FlagsBanner({
+    required this.flags,
+    required this.onShow,
+    required this.onRecheck,
+  });
+
+  final List<ReadingFlag> flags;
+  final VoidCallback onShow;
+  final VoidCallback onRecheck;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final count = flags.length;
+    return Material(
+      color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.5),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.flag_outlined, size: 18),
+                const SizedBox(width: 8),
+                Text(
+                  count == 1
+                      ? '1 passage flagged while reading'
+                      : '$count passages flagged while reading',
+                ),
+              ],
+            ),
+            TextButton(onPressed: onShow, child: const Text('Show')),
+            FilledButton.tonalIcon(
+              onPressed: onRecheck,
+              icon: const Icon(Icons.auto_awesome, size: 18),
+              label: const Text('Recheck with the assistant'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FlagsSheet extends ConsumerWidget {
+  const _FlagsSheet({required this.bookId, required this.onOpen});
+
+  final String bookId;
+  final ValueChanged<ReadingFlag> onOpen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final batches =
+        ref.watch(reviewBatchesProvider(bookId)).valueOrNull ?? const [];
+    final flags = readingFlags(batches);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          child: Text(
+            'Flagged while reading',
+            style: theme.textTheme.titleMedium,
+          ),
+        ),
+        Expanded(
+          child: flags.isEmpty
+              ? const Center(child: Text('No flags left.'))
+              : ListView.builder(
+                  itemCount: flags.length,
+                  itemBuilder: (context, i) {
+                    final flag = flags[i];
+                    final quote = flag.issue.quote;
+                    return ListTile(
+                      leading: Text(
+                        flag.alias,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                      title: Text(
+                        quote == null ? 'Whole paragraph' : '“$quote”',
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: flag.note.isEmpty ? null : Text(flag.note),
+                      onTap: () => onOpen(flag),
+                      trailing: IconButton(
+                        tooltip: 'Remove flag',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => ref
+                            .read(reviewRepositoryProvider)
+                            .dismissIssues(
+                              bookId,
+                              flag.batchIndex,
+                              (issue) =>
+                                  issue.code == readerFlagCode &&
+                                  issue.alias == flag.issue.alias &&
+                                  issue.message == flag.issue.message &&
+                                  issue.quote == flag.issue.quote,
+                            ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }

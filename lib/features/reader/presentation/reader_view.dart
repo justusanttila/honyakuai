@@ -1,0 +1,1167 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../review/presentation/review_providers.dart';
+import '../data/reader_images.dart';
+import '../domain/reader_document.dart';
+import '../domain/reader_flags.dart';
+import 'reader_paginator.dart';
+import 'reader_providers.dart';
+import 'reader_settings.dart';
+import 'reader_settings_sheet.dart';
+import 'reader_typography.dart';
+
+/// Reads the translated book a page at a time, like an e-book reader.
+///
+/// Pages are laid out per chapter for the window and text settings, and
+/// laid out again when either changes, keeping the place. Swiping or
+/// tapping the edges turns pages (arrow keys and the mouse wheel on
+/// desktop). Selected text can be flagged for another translation look or
+/// opened in Review & edit.
+class ReaderView extends ConsumerStatefulWidget {
+  const ReaderView({super.key, required this.bookId, this.fullscreen = false});
+
+  final String bookId;
+
+  /// Shown on its own screen, without the app's tabs.
+  final bool fullscreen;
+
+  /// Opens the reader on its own screen.
+  static Future<void> openFullscreen(BuildContext context, String bookId) =>
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              Scaffold(body: ReaderView(bookId: bookId, fullscreen: true)),
+        ),
+      );
+
+  @override
+  ConsumerState<ReaderView> createState() => _ReaderViewState();
+}
+
+/// Where to land when a chapter is opened.
+sealed class _Target {
+  const _Target();
+}
+
+class _FirstPage extends _Target {
+  const _FirstPage();
+}
+
+class _LastPage extends _Target {
+  const _LastPage();
+}
+
+class _Anchor extends _Target {
+  const _Anchor(this.block, this.offset);
+  final int block;
+  final int offset;
+}
+
+class _ReaderViewState extends ConsumerState<ReaderView> {
+  ReaderBook? _book;
+  int _chapter = -1;
+  _Target? _target;
+  PageController? _controller;
+  int _generation = 0;
+  Object? _layoutKey;
+  Size _pageSize = Size.zero;
+  ReaderTypography? _typography;
+  final _pages = <int, List<ReaderPageLayout>>{};
+  final _loading = <int>{};
+  bool _chrome = true;
+  final _focus = FocusNode(debugLabel: 'reader');
+
+  /// The selected text and the page it is on.
+  String? _selected;
+  ReaderPageLayout? _selectedPage;
+  int _selectionGeneration = 0;
+  DateTime _lastWheel = DateTime(0);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.fullscreen) _setImmersive(true);
+  }
+
+  @override
+  void dispose() {
+    if (widget.fullscreen) _setImmersive(false);
+    _controller?.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  static void _setImmersive(bool on) {
+    final platform = defaultTargetPlatform;
+    if (platform != TargetPlatform.android && platform != TargetPlatform.iOS) {
+      return;
+    }
+    SystemChrome.setEnabledSystemUIMode(
+      on ? SystemUiMode.immersiveSticky : SystemUiMode.manual,
+      overlays: on ? null : SystemUiOverlay.values,
+    );
+  }
+
+  ReaderImageLoader get _images =>
+      ref.read(readerImageLoaderProvider(widget.bookId));
+
+  bool get _hasPrev => _chapter > 0;
+  bool get _hasNext => _book != null && _chapter < _book!.chapters.length - 1;
+  int get _lead => _hasPrev ? 1 : 0;
+
+  // ── Pagination ──────────────────────────────────────────────────────────
+
+  /// The pages of chapter [index], or null while its pictures load.
+  List<ReaderPageLayout>? _pagesFor(int index) {
+    final book = _book;
+    final typography = _typography;
+    if (book == null || typography == null) return null;
+    if (index < 0 || index >= book.chapters.length) return null;
+    final cached = _pages[index];
+    if (cached != null) return cached;
+
+    final chapter = book.chapters[index];
+    final images = _images;
+    final pending = {
+      for (final block in chapter.blocks)
+        if (block is ReaderImageBlock && !images.isDone(block.image))
+          block.image,
+    };
+    if (pending.isNotEmpty) {
+      if (_loading.add(index)) {
+        Future.wait(pending.map(images.load)).whenComplete(() {
+          _loading.remove(index);
+          if (mounted) setState(() {});
+        });
+      }
+      return null;
+    }
+    final pages = ReaderPaginator(
+      typography: typography,
+      pageSize: _pageSize,
+      imageSize: (ref) {
+        final image = images.peek(ref);
+        return image == null
+            ? null
+            : Size(image.width.toDouble(), image.height.toDouble());
+      },
+    ).paginate(chapter);
+    _pages[index] = pages;
+    return pages;
+  }
+
+  /// The page index shown now, within the chapter.
+  int? get _currentPage {
+    final controller = _controller;
+    final pages = _pages[_chapter];
+    if (controller == null || !controller.hasClients || pages == null) {
+      return null;
+    }
+    final index = (controller.page ?? controller.initialPage.toDouble())
+        .round();
+    final page = index - _lead;
+    if (page < 0 || page >= pages.length) return null;
+    return page;
+  }
+
+  _Anchor? get _currentAnchor {
+    final page = _currentPage;
+    if (page == null) return null;
+    final (block, offset) = _pages[_chapter]![page].anchor;
+    return _Anchor(block, offset);
+  }
+
+  /// Lays out again from scratch, keeping the place.
+  void _relayout() {
+    final anchor = _currentAnchor;
+    _pages.clear();
+    _target ??= anchor;
+  }
+
+  void _openChapter(int index, _Target target) {
+    setState(() {
+      _chapter = index;
+      _target = target;
+      _clearSelection();
+    });
+  }
+
+  /// Makes a controller for the current chapter once its pages are ready.
+  void _resolveTarget(List<ReaderPageLayout> pages) {
+    if (_controller != null && _target == null) return;
+    final target = _target ?? const _FirstPage();
+    final page = switch (target) {
+      _FirstPage() => 0,
+      _LastPage() => pages.length - 1,
+      _Anchor(:final block, :final offset) => _pageOf(pages, block, offset),
+    };
+    final old = _controller;
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+    _controller = PageController(initialPage: page + _lead);
+    _generation++;
+    _target = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _savePosition();
+      // The page count and number below the page are known now.
+      setState(() {});
+    });
+  }
+
+  static int _pageOf(List<ReaderPageLayout> pages, int block, int offset) {
+    for (var i = 0; i < pages.length; i++) {
+      if (pages[i].contains(block, offset)) return i;
+    }
+    // Not shown as such (an edit changed it): the last page starting
+    // before it.
+    var best = 0;
+    for (var i = 0; i < pages.length; i++) {
+      final (b, o) = pages[i].anchor;
+      if (b < block || (b == block && o <= offset)) best = i;
+    }
+    return best;
+  }
+
+  void _savePosition() {
+    final book = _book;
+    final anchor = _currentAnchor;
+    if (!mounted || book == null || anchor == null) return;
+    ref
+        .read(readerPositionProvider(widget.bookId).notifier)
+        .save(
+          ReaderPosition(
+            book.chapters[_chapter].key,
+            anchor.block,
+            anchor.offset,
+          ),
+        );
+  }
+
+  /// After a swipe settles: moves into the next or previous chapter when it
+  /// landed on one of their pages, and saves the place.
+  void _settled() {
+    final controller = _controller;
+    final pages = _pages[_chapter];
+    // A chapter is about to open: this controller is on its way out.
+    if (_target != null) return;
+    if (controller == null || !controller.hasClients || pages == null) return;
+    final index = controller.page!.round();
+    if (_hasPrev && index == 0) {
+      _openChapter(_chapter - 1, const _LastPage());
+    } else if (_hasNext && index == pages.length + _lead) {
+      _openChapter(_chapter + 1, const _FirstPage());
+    } else {
+      _savePosition();
+      setState(() {});
+    }
+  }
+
+  void _turn(int delta) {
+    final controller = _controller;
+    if (controller == null || !controller.hasClients) return;
+    _clearSelection();
+    final pages = _pages[_chapter];
+    if (pages == null) return;
+    final index = controller.page!.round();
+    final target = index + delta;
+    final last = pages.length - 1 + _lead + (_hasNext ? 1 : 0);
+    if (target < 0 || target > last) return;
+    controller.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
+  // ── Selection and flags ─────────────────────────────────────────────────
+
+  void _clearSelection() {
+    if (_selected == null) return;
+    _selected = null;
+    _selectedPage = null;
+    _selectionGeneration++;
+  }
+
+  List<SelectedPassage> _selectedPassages() {
+    final selected = _selected;
+    final page = _selectedPage;
+    final book = _book;
+    if (selected == null || page == null || book == null) return const [];
+    final chapter = book.chapters[_chapter];
+    return passagesForSelection([
+      for (final item in page.items)
+        if (item is TextSlice)
+          PageTextPiece(
+            (chapter.blocks[item.block] as ReaderTextBlock).ref,
+            (chapter.blocks[item.block] as ReaderTextBlock).text.plain
+                .substring(item.start, item.end),
+          ),
+    ], selected);
+  }
+
+  Set<ParagraphRef> get _flaggedOnChapter => {
+    for (final block in _book!.chapters[_chapter].blocks)
+      if (block is ReaderTextBlock && block.flagged && block.ref != null)
+        block.ref!,
+  };
+
+  Future<void> _flagSelection() async {
+    final passages = _selectedPassages();
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (passages.isEmpty) {
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Select translated text to flag. Chapter titles and pictures '
+            'cannot be flagged.',
+          ),
+        ),
+      );
+      return;
+    }
+    final flagged = _flaggedOnChapter;
+    final allFlagged = passages.every((p) => flagged.contains(p.ref));
+    final result = await showDialog<_FlagResult>(
+      context: context,
+      builder: (context) =>
+          _FlagDialog(passages: passages, alreadyFlagged: allFlagged),
+    );
+    if (result == null || !mounted) return;
+    final repository = ref.read(reviewRepositoryProvider);
+    try {
+      if (result.remove) {
+        await clearFlags(repository, widget.bookId, passages.map((p) => p.ref));
+      } else {
+        await flagPassages(
+          repository,
+          widget.bookId,
+          passages,
+          note: result.note,
+        );
+      }
+      setState(_clearSelection);
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            result.remove
+                ? 'Flag removed.'
+                : passages.length == 1
+                ? 'Flagged ${passages.first.ref.alias}. It is listed in Review & edit.'
+                : 'Flagged ${passages.length} paragraphs. They are listed in Review & edit.',
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Could not save the flag: $e')),
+      );
+    }
+  }
+
+  void _openInReview() {
+    final passages = _selectedPassages();
+    if (passages.isEmpty) return;
+    final first = passages.first.ref;
+    ref.read(selectedReviewBatchProvider(widget.bookId).notifier).state =
+        first.batchIndex;
+    ref.read(reviewFocusProvider(widget.bookId).notifier).state = first.alias;
+    ref.read(mainTabRequestProvider.notifier).state = 1;
+    setState(_clearSelection);
+    if (widget.fullscreen) Navigator.of(context).pop();
+  }
+
+  // ── Sheets ──────────────────────────────────────────────────────────────
+
+  void _showContents() {
+    final book = _book;
+    if (book == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => FractionallySizedBox(
+        heightFactor: 0.75,
+        child: _ContentsSheet(
+          book: book,
+          current: _chapter,
+          onOpen: (index) {
+            Navigator.pop(context);
+            _openChapter(index, const _FirstPage());
+          },
+        ),
+      ),
+    );
+  }
+
+  void _showSettings() {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (_) => const ReaderSettingsSheet(),
+    );
+  }
+
+  // ── Build ───────────────────────────────────────────────────────────────
+
+  void _takeBook(ReaderBook book) {
+    if (identical(book, _book)) return;
+    final previous = _book;
+    final anchor = _currentAnchor;
+    final key =
+        previous != null && _chapter >= 0 && _chapter < previous.chapters.length
+        ? previous.chapters[_chapter].key
+        : null;
+    _book = book;
+    _pages.clear();
+    if (book.isEmpty) {
+      _chapter = -1;
+      return;
+    }
+    if (key != null) {
+      // The same book changed (an edit or a flag): stay in place.
+      final index = book.indexOfKey(key);
+      _chapter = index >= 0
+          ? index
+          : _chapter.clamp(0, book.chapters.length - 1);
+      _target = _target ?? anchor ?? const _FirstPage();
+      return;
+    }
+    final saved = ref.read(readerPositionProvider(widget.bookId));
+    final index = saved == null ? -1 : book.indexOfKey(saved.chapterKey);
+    if (index >= 0) {
+      _chapter = index;
+      _target = _Anchor(saved!.block, saved.offset);
+    } else {
+      _chapter = 0;
+      _target = const _FirstPage();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bookAsync = ref.watch(readerBookProvider(widget.bookId));
+    final settings = ref.watch(readerSettingsProvider);
+    final colors = ReaderColors.of(
+      settings.theme,
+      Theme.of(context).brightness,
+    );
+
+    // The other reader (tab or full screen) moved: follow it.
+    ref.listen(readerPositionProvider(widget.bookId), (_, next) {
+      final book = _book;
+      if (next == null || book == null) return;
+      final index = book.indexOfKey(next.chapterKey);
+      if (index < 0) return;
+      final page = _currentPage;
+      final pages = _pages[_chapter];
+      if (index == _chapter &&
+          page != null &&
+          pages != null &&
+          (pages[page].contains(next.block, next.offset) ||
+              pages[page].anchor == (next.block, next.offset))) {
+        return;
+      }
+      _openChapter(index, _Anchor(next.block, next.offset));
+    });
+
+    final book = bookAsync.valueOrNull;
+    Widget body;
+    if (book == null) {
+      body = bookAsync.hasError
+          ? _Message('Could not open the book: ${bookAsync.error}', colors)
+          : const Center(child: CircularProgressIndicator());
+    } else {
+      _takeBook(book);
+      body = book.isEmpty
+          ? _Message(
+              'Nothing is translated yet. Translate some chapters, then read '
+              'them here.',
+              colors,
+            )
+          : _reader(context, book, settings, colors);
+    }
+
+    return Theme(
+      data: Theme.of(context).copyWith(
+        brightness: colors.brightness,
+        iconTheme: IconThemeData(color: colors.muted),
+      ),
+      child: ColoredBox(
+        color: colors.background,
+        child: SafeArea(
+          top: widget.fullscreen,
+          bottom: widget.fullscreen,
+          child: body,
+        ),
+      ),
+    );
+  }
+
+  Widget _reader(
+    BuildContext context,
+    ReaderBook book,
+    ReaderSettings settings,
+    ReaderColors colors,
+  ) {
+    final chapter = book.chapters[_chapter];
+    final showChrome = !widget.fullscreen || _chrome;
+    final textScaler = MediaQuery.textScalerOf(context);
+
+    final pageArea = LayoutBuilder(
+      builder: (context, constraints) {
+        // Long lines are tiring to read: on wide windows the text keeps
+        // a book-like measure and the rest becomes margin.
+        final measure = settings.fontSize * 38;
+        final margin = math.max(
+          settings.margin
+              .clamp(ReaderSettings.minMargin, constraints.maxWidth / 4)
+              .toDouble(),
+          (constraints.maxWidth - measure) / 2,
+        );
+        final vertical = (settings.fontSize * 1.1).clamp(12.0, 40.0);
+        final size = Size(
+          (constraints.maxWidth - margin * 2).clamp(40.0, double.infinity),
+          // A little room to spare against rounding in text layout.
+          (constraints.maxHeight - vertical * 2 - 4).clamp(
+            40.0,
+            double.infinity,
+          ),
+        );
+        final typography = ReaderTypography(settings, colors, textScaler);
+        // Colours do not change the layout.
+        final layoutKey = (
+          size,
+          settings.copyWith(theme: ReaderTheme.system),
+          textScaler,
+        );
+        if (layoutKey != _layoutKey) {
+          if (_layoutKey != null) _relayout();
+          _layoutKey = layoutKey;
+          _pageSize = size;
+        }
+        _typography = typography;
+
+        final pages = _pagesFor(_chapter);
+        if (pages == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        _resolveTarget(pages);
+        // Get the neighbours ready, so turning into them is seamless.
+        _pagesFor(_chapter - 1);
+        _pagesFor(_chapter + 1);
+
+        final count = pages.length + _lead + (_hasNext ? 1 : 0);
+        final padding = EdgeInsets.symmetric(
+          horizontal: margin,
+          vertical: vertical,
+        );
+        return NotificationListener<ScrollEndNotification>(
+          onNotification: (_) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => _settled());
+            return false;
+          },
+          child: PageView.builder(
+            key: ValueKey(_generation),
+            controller: _controller,
+            itemCount: count,
+            onPageChanged: (_) {
+              if (_selected != null) setState(_clearSelection);
+            },
+            itemBuilder: (context, index) {
+              if (_hasPrev && index == 0) {
+                final prev = _pages[_chapter - 1];
+                return prev == null
+                    ? const SizedBox.shrink()
+                    : _pageView(
+                        book.chapters[_chapter - 1],
+                        prev.last,
+                        typography,
+                        colors,
+                        padding,
+                        interactive: false,
+                      );
+              }
+              if (_hasNext && index == count - 1) {
+                final next = _pages[_chapter + 1];
+                return next == null
+                    ? const SizedBox.shrink()
+                    : _pageView(
+                        book.chapters[_chapter + 1],
+                        next.first,
+                        typography,
+                        colors,
+                        padding,
+                        interactive: false,
+                      );
+              }
+              return _pageView(
+                chapter,
+                pages[index - _lead],
+                typography,
+                colors,
+                padding,
+              );
+            },
+          ),
+        );
+      },
+    );
+
+    final page = _currentPage;
+    final pages = _pages[_chapter];
+    final status = pages == null
+        ? ''
+        : 'Chapter ${_chapter + 1} of ${book.chapters.length}'
+              ' · page ${(page ?? 0) + 1} of ${pages.length}';
+
+    return Focus(
+      focusNode: _focus,
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.arrowRight ||
+            key == LogicalKeyboardKey.pageDown ||
+            key == LogicalKeyboardKey.space ||
+            key == LogicalKeyboardKey.arrowDown) {
+          _turn(1);
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.pageUp ||
+            key == LogicalKeyboardKey.arrowUp) {
+          _turn(-1);
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.escape && widget.fullscreen) {
+          Navigator.of(context).maybePop();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Column(
+        children: [
+          if (showChrome)
+            _TopBar(
+              title: chapter.title.isEmpty ? book.title : chapter.title,
+              colors: colors,
+              fullscreen: widget.fullscreen,
+              hasSelection: _selected != null,
+              onFlag: _flagSelection,
+              onContents: _showContents,
+              onSettings: _showSettings,
+              onFullscreen: () => widget.fullscreen
+                  ? Navigator.of(context).maybePop()
+                  : ReaderView.openFullscreen(context, widget.bookId),
+            ),
+          Expanded(
+            child: Listener(
+              onPointerSignal: (event) {
+                if (event is! PointerScrollEvent) return;
+                GestureBinding.instance.pointerSignalResolver.register(event, (
+                  e,
+                ) {
+                  final now = DateTime.now();
+                  if (now.difference(_lastWheel) <
+                      const Duration(milliseconds: 250)) {
+                    return;
+                  }
+                  final dy = (e as PointerScrollEvent).scrollDelta.dy;
+                  final dx = e.scrollDelta.dx;
+                  final delta = dy.abs() >= dx.abs() ? dy : dx;
+                  if (delta == 0) return;
+                  _lastWheel = now;
+                  _turn(delta > 0 ? 1 : -1);
+                });
+              },
+              child: pageArea,
+            ),
+          ),
+          if (showChrome)
+            _BottomBar(
+              status: status,
+              colors: colors,
+              onPrevious: () => _turn(-1),
+              onNext: () => _turn(1),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pageView(
+    ReaderChapter chapter,
+    ReaderPageLayout layout,
+    ReaderTypography typography,
+    ReaderColors colors,
+    EdgeInsets padding, {
+    bool interactive = true,
+  }) {
+    final content = _PageContent(
+      chapter: chapter,
+      layout: layout,
+      typography: typography,
+      colors: colors,
+      images: _images,
+    );
+    final page = Padding(
+      padding: padding,
+      child: ClipRect(child: content),
+    );
+    if (!interactive) return page;
+
+    return SelectionArea(
+      key: ValueKey(('selection', _selectionGeneration)),
+      onSelectionChanged: (content) {
+        final text = content?.plainText;
+        final hasText = text != null && text.trim().isNotEmpty;
+        final changed = (_selected != null) != hasText;
+        _selected = hasText ? text : null;
+        _selectedPage = hasText ? layout : null;
+        // Rebuild only to show or hide the flag button.
+        if (changed && mounted) setState(() {});
+      },
+      contextMenuBuilder: (context, state) {
+        return AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: state.contextMenuAnchors,
+          // The reader's own actions first, so a phone's toolbar shows them
+          // without opening its overflow menu.
+          buttonItems: [
+            ContextMenuButtonItem(
+              label: 'Flag',
+              onPressed: () {
+                state.hideToolbar();
+                _flagSelection();
+              },
+            ),
+            ContextMenuButtonItem(
+              label: 'Review & edit',
+              onPressed: () {
+                state.hideToolbar();
+                _openInReview();
+              },
+            ),
+            ...state.contextMenuButtonItems,
+          ],
+        );
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (details) {
+          if (_selected != null) {
+            setState(_clearSelection);
+            return;
+          }
+          final width = context.size?.width ?? 0;
+          final x = details.localPosition.dx;
+          final touch = details.kind != PointerDeviceKind.mouse;
+          if (touch && x < width * 0.3) {
+            _turn(-1);
+          } else if (touch && x > width * 0.7) {
+            _turn(1);
+          } else if (widget.fullscreen) {
+            setState(() => _chrome = !_chrome);
+          }
+        },
+        child: page,
+      ),
+    );
+  }
+}
+
+class _PageContent extends StatelessWidget {
+  const _PageContent({
+    required this.chapter,
+    required this.layout,
+    required this.typography,
+    required this.colors,
+    required this.images,
+  });
+
+  final ReaderChapter chapter;
+  final ReaderPageLayout layout;
+  final ReaderTypography typography;
+  final ReaderColors colors;
+  final ReaderImageLoader images;
+
+  @override
+  Widget build(BuildContext context) {
+    final children = <Widget>[];
+    for (final item in layout.items) {
+      if (item.gapBefore > 0) children.add(SizedBox(height: item.gapBefore));
+      final block = chapter.blocks[item.block];
+      switch (item) {
+        case TextSlice():
+          final text = block as ReaderTextBlock;
+          final widget = Text.rich(
+            typography.span(text, text.text.slice(item.start, item.end)),
+            textAlign: typography.alignFor(text),
+            textScaler: typography.textScaler,
+            textDirection: TextDirection.ltr,
+          );
+          children.add(
+            text.flagged
+                ? DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.flag,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: widget,
+                  )
+                : widget,
+          );
+        case ImageSlot():
+          final image = images.peek((block as ReaderImageBlock).image);
+          children.add(
+            Center(
+              child: image == null
+                  ? SizedBox.fromSize(size: item.size)
+                  : Image.memory(
+                      image.bytes,
+                      width: item.size.width,
+                      height: item.size.height,
+                      fit: BoxFit.contain,
+                      gaplessPlayback: true,
+                    ),
+            ),
+          );
+      }
+    }
+    // Text measured by the paginator must break the same way here: give
+    // it the same default style instead of the app's.
+    return DefaultTextStyle(
+      style: typography.body,
+      child: Column(
+        mainAxisAlignment: layout.centered
+            ? MainAxisAlignment.center
+            : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({
+    required this.title,
+    required this.colors,
+    required this.fullscreen,
+    required this.hasSelection,
+    required this.onFlag,
+    required this.onContents,
+    required this.onSettings,
+    required this.onFullscreen,
+  });
+
+  final String title;
+  final ReaderColors colors;
+  final bool fullscreen;
+  final bool hasSelection;
+  final VoidCallback onFlag;
+  final VoidCallback onContents;
+  final VoidCallback onSettings;
+  final VoidCallback onFullscreen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      height: 48,
+      child: Row(
+        children: [
+          const SizedBox(width: 4),
+          if (fullscreen)
+            IconButton(
+              tooltip: 'Close',
+              icon: const Icon(Icons.arrow_back),
+              color: colors.muted,
+              onPressed: onFullscreen,
+            ),
+          IconButton(
+            tooltip: 'Contents',
+            icon: const Icon(Icons.toc),
+            color: colors.muted,
+            onPressed: onContents,
+          ),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(color: colors.muted),
+            ),
+          ),
+          if (hasSelection)
+            TextButton.icon(
+              onPressed: onFlag,
+              icon: const Icon(Icons.flag_outlined, size: 18),
+              label: const Text('Flag'),
+              style: TextButton.styleFrom(foregroundColor: colors.text),
+            ),
+          IconButton(
+            tooltip: 'Text and page settings',
+            icon: const Icon(Icons.text_fields),
+            color: colors.muted,
+            onPressed: onSettings,
+          ),
+          if (!fullscreen)
+            IconButton(
+              tooltip: 'Full screen',
+              icon: const Icon(Icons.open_in_full),
+              color: colors.muted,
+              onPressed: onFullscreen,
+            ),
+          const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+}
+
+class _BottomBar extends StatelessWidget {
+  const _BottomBar({
+    required this.status,
+    required this.colors,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  final String status;
+  final ReaderColors colors;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: colors.muted);
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Previous page',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.chevron_left),
+            color: colors.muted,
+            onPressed: onPrevious,
+          ),
+          Expanded(
+            child: Text(status, textAlign: TextAlign.center, style: style),
+          ),
+          IconButton(
+            tooltip: 'Next page',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.chevron_right),
+            color: colors.muted,
+            onPressed: onNext,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Message extends StatelessWidget {
+  const _Message(this.text, this.colors);
+  final String text;
+  final ReaderColors colors;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(color: colors.muted),
+      ),
+    ),
+  );
+}
+
+class _ContentsSheet extends StatelessWidget {
+  const _ContentsSheet({
+    required this.book,
+    required this.current,
+    required this.onOpen,
+  });
+
+  final ReaderBook book;
+  final int current;
+  final ValueChanged<int> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          child: Text('Contents', style: theme.textTheme.titleMedium),
+        ),
+        Expanded(
+          child: ListView.builder(
+            itemCount: book.chapters.length,
+            itemBuilder: (context, i) {
+              final chapter = book.chapters[i];
+              final flags = chapter.blocks
+                  .whereType<ReaderTextBlock>()
+                  .where((b) => b.flagged)
+                  .map((b) => b.ref)
+                  .toSet()
+                  .length;
+              return ListTile(
+                selected: i == current,
+                dense: true,
+                title: Text(
+                  chapter.title.isEmpty ? 'Chapter ${i + 1}' : chapter.title,
+                ),
+                trailing: flags == 0
+                    ? null
+                    : Tooltip(
+                        message: '$flags flagged',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.flag_outlined, size: 16),
+                            Text(' $flags'),
+                          ],
+                        ),
+                      ),
+                onTap: () => onOpen(i),
+              );
+            },
+          ),
+        ),
+        if (book.untranslatedChapters > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            child: Text(
+              '${book.untranslatedChapters} chapter'
+              '${book.untranslatedChapters == 1 ? ' is' : 's are'} not '
+              'translated yet and not shown.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _FlagResult {
+  const _FlagResult({this.note = '', this.remove = false});
+  final String note;
+  final bool remove;
+}
+
+class _FlagDialog extends StatefulWidget {
+  const _FlagDialog({required this.passages, required this.alreadyFlagged});
+
+  final List<SelectedPassage> passages;
+  final bool alreadyFlagged;
+
+  @override
+  State<_FlagDialog> createState() => _FlagDialogState();
+}
+
+class _FlagDialogState extends State<_FlagDialog> {
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.pop(context, _FlagResult(note: _note.text));
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Flag for retranslation'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final passage in widget.passages)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '${passage.ref.alias}  ',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                        TextSpan(
+                          text: '“${passage.quote}”',
+                          style: const TextStyle(fontStyle: FontStyle.italic),
+                        ),
+                      ],
+                    ),
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _note,
+                autofocus: true,
+                minLines: 1,
+                maxLines: 4,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                decoration: const InputDecoration(
+                  labelText: 'What seems off? (optional)',
+                  hintText: 'Wrong name, unclear, sounds unnatural…',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Flagged passages are marked in Review & edit, where the '
+                'assistant can recheck them.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        if (widget.alreadyFlagged)
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(context, const _FlagResult(remove: true)),
+            child: const Text('Remove flag'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Flag')),
+      ],
+    );
+  }
+}

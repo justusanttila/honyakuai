@@ -1,0 +1,170 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/providers/database_provider.dart';
+import '../../../core/providers/settings_provider.dart';
+import '../../review/domain/review_repository.dart';
+import '../../review/presentation/review_providers.dart';
+import '../data/reader_images.dart';
+import '../domain/reader_book_builder.dart';
+import '../domain/reader_document.dart';
+
+/// The open book as the reader shows it. Rebuilt when a batch changes,
+/// so edits and flags show at once.
+final readerBookProvider = FutureProvider.autoDispose
+    .family<ReaderBook, String>((ref, bookId) async {
+      final batches = await ref.watch(reviewBatchesProvider(bookId).future);
+      final db = ref.watch(databaseProvider);
+      final book = await db.booksDao.getBook(bookId);
+      final chapterRows = await db.chaptersDao.getChaptersByBook(bookId);
+      final chapters = {
+        for (final c in chapterRows)
+          c.id: ReaderSourceChapter(
+            id: c.id,
+            title: c.title,
+            translatedTitle: c.translatedTitle,
+            sourceHref: c.sourceHref,
+            imageRefs: _imageRefs(c.imageRefs),
+          ),
+      };
+      final sources = <ReaderSourceBatch>[];
+      for (final batch in batches) {
+        final junctions = await db.chapterBatchJunctionDao.getJunctionsForBatch(
+          batch.row.id,
+        );
+        sources.add(
+          _source(batch, [
+            for (final j in junctions)
+              if (chapters[j.chapterId] != null) chapters[j.chapterId]!,
+          ]),
+        );
+      }
+      final translatedTitle = book?.translatedTitle?.trim() ?? '';
+      return buildReaderBook(
+        title: translatedTitle.isNotEmpty ? translatedTitle : book?.title ?? '',
+        batches: sources,
+      );
+    });
+
+ReaderSourceBatch _source(
+  ReviewBatch batch,
+  List<ReaderSourceChapter> chapters,
+) {
+  return ReaderSourceBatch(
+    batchIndex: batch.batchIndex,
+    originalPages: splitStoredPages(batch.row.originalText),
+    document: batch.document,
+    chapters: chapters,
+    issues: batch.issues,
+    legacyPages: batch.isLegacy
+        ? splitStoredPages(batch.row.translatedText)
+        : null,
+  );
+}
+
+List<String> _imageRefs(String json) {
+  try {
+    final decoded = jsonDecode(json);
+    if (decoded is List) return [for (final r in decoded) r.toString()];
+  } catch (_) {}
+  return const [];
+}
+
+/// Pictures of the open book.
+final readerImageLoaderProvider = Provider.autoDispose
+    .family<ReaderImageLoader, String>((ref, bookId) {
+      final loader = ReaderImageLoader(
+        sourcePath: ref.watch(epubPathProvider),
+        cacheDirectory: _imageCache,
+      );
+      ref.onDispose(loader.dispose);
+      return loader;
+    });
+
+Future<Directory?> _imageCache() async {
+  try {
+    final support = await getApplicationSupportDirectory();
+    return Directory(p.join(support.path, 'reader_images'));
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Where the reader is in a book: a chapter, a block in it, and an offset
+/// into that block's text.
+class ReaderPosition {
+  const ReaderPosition(this.chapterKey, this.block, this.offset);
+
+  final String chapterKey;
+  final int block;
+  final int offset;
+
+  Map<String, Object> toJson() => {
+    'chapter': chapterKey,
+    'block': block,
+    'offset': offset,
+  };
+
+  static ReaderPosition? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final chapter = json['chapter'];
+    if (chapter is! String) return null;
+    return ReaderPosition(
+      chapter,
+      (json['block'] as num?)?.toInt() ?? 0,
+      (json['offset'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReaderPosition &&
+      other.chapterKey == chapterKey &&
+      other.block == block &&
+      other.offset == offset;
+
+  @override
+  int get hashCode => Object.hash(chapterKey, block, offset);
+}
+
+class ReaderPositionNotifier extends StateNotifier<ReaderPosition?> {
+  ReaderPositionNotifier(this._prefs, this._bookId)
+    : super(_read(_prefs, _bookId));
+
+  final SharedPreferences _prefs;
+  final String _bookId;
+
+  static String keyFor(String bookId) => 'reader_position_$bookId';
+
+  static ReaderPosition? _read(SharedPreferences prefs, String bookId) {
+    final raw = prefs.getString(keyFor(bookId));
+    if (raw == null) return null;
+    try {
+      return ReaderPosition.fromJson(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void save(ReaderPosition position) {
+    if (position == state) return;
+    state = position;
+    _prefs.setString(keyFor(_bookId), jsonEncode(position.toJson()));
+  }
+}
+
+/// The saved reading position of each book.
+final readerPositionProvider =
+    StateNotifierProvider.family<
+      ReaderPositionNotifier,
+      ReaderPosition?,
+      String
+    >(
+      (ref, bookId) =>
+          ReaderPositionNotifier(ref.watch(sharedPreferencesProvider), bookId),
+    );

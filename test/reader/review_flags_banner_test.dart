@@ -1,0 +1,60 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/core/providers/database_provider.dart';
+import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/reader/domain/reader_document.dart';
+import 'package:honyakuai/features/reader/domain/reader_flags.dart';
+import 'package:honyakuai/features/review/domain/review_repository.dart';
+import 'package:honyakuai/features/review/presentation/review_view.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'reader_view_test.dart' show readerDatabase;
+
+void main() {
+  testWidgets('Review & edit lists passages flagged while reading', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await tester.runAsync(
+      () => flagPassages(ReviewRepository(database: db), 'book', const [
+        SelectedPassage(ParagraphRef(1, 3), 'Paragraph 3'),
+      ], note: 'odd wording'),
+    );
+    SharedPreferences.setMockInitialValues({});
+    final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          databaseProvider.overrideWithValue(db),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: ReviewView(bookId: 'book')),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 passage flagged while reading'), findsOneWidget);
+    await tester.tap(find.text('Show'));
+    await tester.pumpAndSettle();
+    expect(find.text('“Paragraph 3”'), findsOneWidget);
+    expect(find.text('odd wording'), findsOneWidget);
+
+    // Opening it selects its batch.
+    await tester.tap(find.text('“Paragraph 3”'));
+    await tester.pumpAndSettle();
+    expect(find.text('b1.3'), findsWidgets);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+}

@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+/// Issue code of a passage flagged while reading, to be translated again.
+const readerFlagCode = 'reader_flag';
+
 /// How bad a problem is. An error means the batch cannot be used as it is;
 /// a warning is something a person should look at.
 enum IssueSeverity { error, warning, info }

@@ -111,6 +111,29 @@ class SyosetuHtmlParser extends BookInputParser {
     return paragraphs.join();
   }
 
+  /// Replaces each illustration with an `{{IMG:N}}` placeholder (the way
+  /// EPUB pictures are kept) and adds its address to [refs]. Narou wraps
+  /// an illustration in a link to its page on the picture host; only the
+  /// picture is kept.
+  static String extractImages(String html, List<String> refs) {
+    final unlinked = html.replaceAllMapped(
+      RegExp(r'<a\b[^>]*>\s*(<img\b[^>]*>)\s*</a>', caseSensitive: false),
+      (m) => m.group(1)!,
+    );
+    return unlinked.replaceAllMapped(
+      RegExp(
+        r'''<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["'][^>]*>''',
+        caseSensitive: false,
+      ),
+      (m) {
+        var src = m.group(1)!.replaceAll('&amp;', '&').trim();
+        if (src.startsWith('//')) src = 'https:$src';
+        refs.add(src);
+        return '{{IMG:${refs.length - 1}}}';
+      },
+    );
+  }
+
   /// Parse raw HTML [content] — extracted for unit-testability.
   BookParseResult parseContent(String content) {
     final doc = html_parser.parse(content);
@@ -146,7 +169,8 @@ class SyosetuHtmlParser extends BookInputParser {
           htmlParts.add(normalized);
         }
       }
-      final htmlContent = htmlParts.join('<br>');
+      final imageRefs = <String>[];
+      final htmlContent = extractImages(htmlParts.join('<br>'), imageRefs);
 
       if (htmlContent.isEmpty) return;
 
@@ -156,7 +180,7 @@ class SyosetuHtmlParser extends BookInputParser {
         htmlContent: htmlContent,
         htmlPrefix: '',
         htmlSuffix: '',
-        imageRefs: const [],
+        imageRefs: imageRefs,
         originalFilename: 'chapter_$chapterIndex.xhtml',
         pageType: 'chapter',
         sourceHref: 'chapter_$chapterIndex.xhtml',

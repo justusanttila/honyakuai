@@ -291,7 +291,7 @@ class ReviewRepository {
       translatedPages: translatedPages,
     );
     final issues = TranslationChecks.merge(
-      current.issues,
+      _withoutAnsweredFlags(current, document),
       TranslationEngine.checkDocument(document, glossary: glossary),
     );
     final originalPages = PreparedBatch.splitBatchPages(
@@ -314,6 +314,27 @@ class ReviewRepository {
         'Batch ${current.batchIndex} changed while saving. Try again.',
       );
     }
+  }
+
+  /// The batch's issues less the reading flags on paragraphs whose
+  /// translation [document] changes: the edit answers them.
+  static List<TranslationIssue> _withoutAnsweredFlags(
+    ReviewBatch current,
+    BatchDocument document,
+  ) {
+    final before = {
+      for (final p in current.document.paragraphs) p.alias: p.translation,
+    };
+    final changed = {
+      for (final p in document.paragraphs)
+        if (before[p.alias] != p.translation) p.alias,
+    };
+    if (changed.isEmpty) return current.issues;
+    return [
+      for (final issue in current.issues)
+        if (issue.code != readerFlagCode || !changed.contains(issue.alias))
+          issue,
+    ];
   }
 
   static bool _samePages(List<String?> a, List<String?> b) {

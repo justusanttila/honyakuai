@@ -231,10 +231,11 @@ class ExportTranslationUsecase {
       final hasHtmlStructure = _hasFullHtmlStructure(exportData.translatedBody);
 
       // Restore image placeholders to actual img tags before merging
-      final imageRefs = jsonDecode(exportData.imageRefs) as List<dynamic>;
+      final imageRefs = (jsonDecode(exportData.imageRefs) as List<dynamic>)
+          .cast<String>();
       final restoredTranslatedBody = EpubParser.restoreImages(
-        exportData.translatedBody,
-        imageRefs.cast<String>(),
+        _dropWebImages(exportData.translatedBody, imageRefs),
+        imageRefs,
         rebaseRelative: true,
       );
 
@@ -321,6 +322,19 @@ class ExportTranslationUsecase {
     await repository.markBatchesAsExported(uniqueBatchIds);
 
     return file;
+  }
+
+  /// Leaves out pictures on the web (Syosetu illustrations): the book
+  /// only holds files it carries, and readers don't fetch remote ones.
+  static String _dropWebImages(String body, List<String> imageRefs) {
+    var result = body;
+    for (var i = 0; i < imageRefs.length; i++) {
+      final ref = imageRefs[i].toLowerCase();
+      if (ref.startsWith('http://') || ref.startsWith('https://')) {
+        result = result.replaceAll('{{IMG:$i}}', '');
+      }
+    }
+    return result;
   }
 
   /// Helper method to detect if content already has full HTML structure

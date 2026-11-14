@@ -12,7 +12,9 @@ import '../providers/translation_state_provider.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../data/models/translation_batch.dart' as models;
 import '../../../settings/presentation/screens/settings_screen.dart';
+import '../../../review/presentation/review_providers.dart';
 import '../../../review/presentation/review_view.dart';
+import '../../../reader/presentation/reader_view.dart';
 import 'package:path/path.dart' as p;
 
 class TranslationScreen extends HookConsumerWidget {
@@ -181,8 +183,9 @@ class TranslationScreen extends HookConsumerWidget {
     );
 
     return DefaultTabController(
-      length: 2,
-      child: Scaffold(
+      length: 3,
+      child: _TabRequests(
+        child: Scaffold(
         appBar: AppBar(
           title: Text(bookTitle ?? 'HonyakuAI'),
           actions: [
@@ -214,6 +217,7 @@ class TranslationScreen extends HookConsumerWidget {
             tabs: [
               Tab(icon: Icon(Icons.translate), text: 'Translate'),
               Tab(icon: Icon(Icons.fact_check_outlined), text: 'Review & edit'),
+              Tab(icon: Icon(Icons.chrome_reader_mode_outlined), text: 'Read'),
             ],
           ),
         ),
@@ -229,9 +233,15 @@ class TranslationScreen extends HookConsumerWidget {
                       child: Text('Open a book on the Translate tab first.'),
                     )
                   : ReviewView(bookId: bookId),
+              bookId == null
+                  ? const Center(
+                      child: Text('Open a book on the Translate tab first.'),
+                    )
+                  : ReaderView(bookId: bookId),
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -298,5 +308,23 @@ class TranslationScreen extends HookConsumerWidget {
     } catch (e) {
       return null;
     }
+  }
+}
+
+/// Switches tabs when another part of the app asks to, such as the reader
+/// opening a passage in Review & edit.
+class _TabRequests extends ConsumerWidget {
+  const _TabRequests({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen<int?>(mainTabRequestProvider, (_, tab) {
+      if (tab == null) return;
+      DefaultTabController.of(context).animateTo(tab);
+      ref.read(mainTabRequestProvider.notifier).state = null;
+    });
+    return child;
   }
 }
