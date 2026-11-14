@@ -159,6 +159,7 @@ class BackgroundWork with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycle = state;
+    AppLogger().i('App ${state.name}; background work held: ${_holders.length}');
   }
 
   void _reconcile() {
@@ -177,7 +178,10 @@ class BackgroundWork with WidgetsBindingObserver {
       return;
     }
     if (!want) {
-      if (_active) await FlutterForegroundTask.stopService();
+      if (_active) {
+        await FlutterForegroundTask.stopService();
+        AppLogger().i('Background work service stopped');
+      }
       _active = false;
       _activeLabel = null;
       _activeText = null;
@@ -218,6 +222,7 @@ class BackgroundWork with WidgetsBindingObserver {
         return;
       }
     }
+    AppLogger().i('Background work service running: $label');
     _active = true;
     _activeLabel = label;
     _activeText = text;

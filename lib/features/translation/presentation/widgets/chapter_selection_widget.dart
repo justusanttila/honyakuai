@@ -240,6 +240,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                         item.label,
                         item.chapterIndices,
                         translatedChapters,
+                        batchIds: _batchIdsOf(item),
                       );
                     },
                     onResetChapter: (item, chapterIndex) {
@@ -249,6 +250,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                         bookId,
                         item.label,
                         chapterIndex,
+                        batchIds: _batchIdsOf(item),
                       );
                     },
                     onResetMetadata: () {
@@ -344,3 +346,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
     );
   }
 }
+
+/// The batches a list row stands for.
+Set<int> _batchIdsOf(ChapterSelectionDisplayItem item) => {
+  if (item.batch != null) item.batch!.id,
+  for (final batch in item.batches) batch.id,
+};

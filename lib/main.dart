@@ -8,11 +8,15 @@ import 'features/translation/presentation/providers/translation_state.dart';
 import 'features/translation/presentation/providers/translation_state_provider.dart';
 import 'features/translation/presentation/screens/translation_screen.dart';
 import 'features/ai/domain/services/ai_service.dart';
+import 'services/app_logger.dart';
 import 'services/background_work.dart';
 import 'services/work_notices.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Keep a log on disk for failures nobody was watching.
+  await LogFile.instance.open();
 
   // Initialize SharedPreferences
   final prefs = await SharedPreferences.getInstance();

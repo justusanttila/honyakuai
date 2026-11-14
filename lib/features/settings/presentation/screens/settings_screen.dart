@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -11,6 +12,7 @@ import '../../../projects/presentation/project_controller.dart';
 import '../../../translation/domain/session/batch_sizing.dart';
 import '../../../translation/domain/session/context_pruning.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
+import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 
 part 'settings_screen_ai_section.dart';
@@ -86,6 +88,8 @@ class SettingsScreen extends HookConsumerWidget {
           ],
 
           buildImportExportSection(context, ref),
+          const SizedBox(height: 16),
+          const _DiagnosticsSection(),
         ],
       ),
     );
@@ -226,6 +230,48 @@ class _BackgroundWorkSectionState extends State<_BackgroundWorkSection> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// Lets the log be copied, to see why a run failed with nobody watching.
+class _DiagnosticsSection extends StatelessWidget {
+  const _DiagnosticsSection();
+
+  @override
+  Widget build(BuildContext context) {
+    return _SectionCard(
+      title: 'Diagnostics',
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.description_outlined),
+          title: const Text('App log'),
+          subtitle: Text(
+            'What the app did, including errors from translation runs. '
+            'API keys are masked.'
+            '${LogFile.instance.path == null ? '' : '\n${LogFile.instance.path}'}',
+          ),
+          trailing: TextButton(
+            onPressed: () async {
+              final log = await LogFile.instance.read();
+              await Clipboard.setData(ClipboardData(text: log));
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      log.isEmpty
+                          ? 'The log is empty'
+                          : 'Copied ${(log.length / 1000).round()}k characters of log',
+                    ),
+                  ),
+                );
+              }
+            },
+            child: const Text('Copy log'),
+          ),
+        ),
       ],
     );
   }

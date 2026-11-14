@@ -2,7 +2,12 @@ part of 'translation_state_provider.dart';
 
 class TranslationStateNotifier extends StateNotifier<TranslationState> {
   final Ref ref;
-  final TranslationOrchestrator? orchestrator;
+  /// The orchestrator for a new run, built from the current model settings.
+  /// Each run reads it once at its start and keeps it, so changing the model
+  /// or refreshing the model list mid-run neither stops nor rebuilds the run.
+  TranslationOrchestrator? get orchestrator =>
+      _orchestrator ?? ref.read(translationOrchestratorProvider);
+  final TranslationOrchestrator? _orchestrator;
   final TranslationProgressTracker progressTracker;
 
   static const int _maxBatchAttempts = 3; // Initial try + 2 retries.
@@ -49,9 +54,10 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   TranslationStateNotifier({
     required this.ref,
-    required this.orchestrator,
+    TranslationOrchestrator? orchestrator,
     required this.progressTracker,
-  }) : super(const TranslationState.idle());
+  }) : _orchestrator = orchestrator,
+       super(const TranslationState.idle());
 
   /// Reconstruct TranslationBatch objects from database structure but with EPUB content
   Future<List<TranslationBatch>> _reconstructBatchesFromDatabase(
@@ -129,6 +135,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     required List<int> selectedChapterIndices,
     required bool translateMetadata,
   }) async {
+    final orchestrator = this.orchestrator;
     if (orchestrator == null) {
       state = const TranslationState.error(message: 'No AI model selected. Please select a model before starting translation.');
       return;
@@ -174,7 +181,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           state = const TranslationState.loading(
             message: 'Preprocessing EPUB in background isolate...',
           );
-          final preprocessed = await orchestrator!.preprocessEpubForTranslation(
+          final preprocessed = await orchestrator.preprocessEpubForTranslation(
             epubPath,
             oneChapterPerContentBatch: false,
             maxBatchChars: _batchChars(),
@@ -190,8 +197,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
               'author': existingBook.author ?? 'Unknown Author',
             };
           } else {
-            final epubBook = await orchestrator!.loadEpubBook(epubPath);
-            bookMetadata = orchestrator!.extractMetadata(epubBook);
+            final epubBook = await orchestrator.loadEpubBook(epubPath);
+            bookMetadata = orchestrator.extractMetadata(epubBook);
           }
         }
       } else {
@@ -276,14 +283,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         }
 
         // Save all chapters to database on initial load and get chapter ID mapping
-        chapterIdMap = await orchestrator!.saveChaptersToDatabase(
+        chapterIdMap = await orchestrator.saveChaptersToDatabase(
           bookId: bookId,
           chapters: allChapters,
           bookMetadata: bookMetadata,
         );
 
         // Save batches to database with chapter mappings
-        await orchestrator!.saveBatchesToDatabase(
+        await orchestrator.saveBatchesToDatabase(
           bookId: bookId,
           batches: allBatches,
           chapterIdMap: chapterIdMap,
@@ -461,6 +468,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         }
 
         // Update progress
+        AppLogger().i('Batch ${batch.label} starting');
         progressTracker.updateProgress(batch.id, batch.label);
         if (mounted) {
           state = TranslationState.translating(
@@ -492,7 +500,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             try {
               batchResult = await withGenerationProgress(
                 _reportActivity,
-                () => orchestrator!.translateBatch(
+                () => orchestrator.translateBatch(
                   bookMetadata,
                   batch,
                   glossary,
@@ -679,6 +687,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   /// Resume the paused translation
   Future<void> resumeTranslation() async {
+    final orchestrator = this.orchestrator;
     if (orchestrator == null) {
       state = const TranslationState.error(message: 'No AI model selected. Please select a model before resuming translation.');
       return;
@@ -748,6 +757,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   Future<void> exportTranslation({
     required String outputPath,
   }) async {
+    final orchestrator = this.orchestrator;
     if (orchestrator == null) {
       state = const TranslationState.error(message: 'No AI model selected. Please select a model before exporting.');
       return;
@@ -803,7 +813,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // export without a source book.
       final isEpubSource =
           epubPath != null && epubPath.toLowerCase().endsWith('.epub');
-      final sourceBook = isEpubSource ? await orchestrator!.loadEpubBook(epubPath) : null;
+      final sourceBook = isEpubSource ? await orchestrator.loadEpubBook(epubPath) : null;
 
       await exportUsecase.exportAsEpub(
         bookId: bookId,
@@ -838,6 +848,15 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     }
   }
 
+  /// Takes the failed mark off [batchIds] of [bookId], or off every batch
+  /// when null, so the list shows them as ready to translate again.
+  void clearFailedBatches(String bookId, [Iterable<int>? batchIds]) {
+    final failed = ref.read(failedBatchIndicesProvider(bookId).notifier);
+    failed.state = batchIds == null
+        ? <int>{}
+        : failed.state.difference(batchIds.toSet());
+  }
+
   /// Reset translation for a single chapter
   Future<void> resetChapterTranslation(String bookId, int chapterIndex) async {
     try {
@@ -866,6 +885,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Reset metadata translation
       await repository.resetMetadataTranslation(bookId);
+      clearFailedBatches(bookId, const [0]);
 
       // Reset translation state to idle
       state = const TranslationState.idle();
@@ -910,6 +930,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Reset the new schema
       await repository.resetAllTranslations(bookId);
+      clearFailedBatches(bookId);
 
       // Reset translation state to idle
       state = const TranslationState.idle();

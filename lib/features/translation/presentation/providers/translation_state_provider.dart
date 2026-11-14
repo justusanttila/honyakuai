@@ -118,12 +118,14 @@ final translatedBookTitleProvider = FutureProvider<String>((ref) async {
   return book?.title ?? 'translated_book';
 });
 
-/// Provider for translation state
-final translationStateProvider = StateNotifierProvider.autoDispose<
-    TranslationStateNotifier, TranslationState>((ref) {
+/// Provider for translation state. Kept alive for the whole app: a run
+/// lives in this notifier, and rebuilding it (when the model settings
+/// change, or when no screen watches it while the app is in the
+/// background) would cut the run off mid-batch.
+final translationStateProvider =
+    StateNotifierProvider<TranslationStateNotifier, TranslationState>((ref) {
   return TranslationStateNotifier(
     ref: ref,
-    orchestrator: ref.watch(translationOrchestratorProvider),
-    progressTracker: ref.watch(translationProgressTrackerProvider),
+    progressTracker: TranslationProgressTracker(),
   );
 });
