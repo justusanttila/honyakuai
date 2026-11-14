@@ -2,10 +2,25 @@ part of 'translation_state_provider.dart';
 
 class TranslationStateNotifier extends StateNotifier<TranslationState> {
   final Ref ref;
-  final TranslationOrchestrator? orchestrator;
+  /// The orchestrator for a new run, built from the current model settings.
+  /// Each run reads it once at its start and keeps it, so changing the model
+  /// or refreshing the model list mid-run neither stops nor rebuilds the run.
+  TranslationOrchestrator? get orchestrator =>
+      _orchestrator ?? ref.read(translationOrchestratorProvider);
+  final TranslationOrchestrator? _orchestrator;
   final TranslationProgressTracker progressTracker;
 
   static const int _maxBatchAttempts = 3; // Initial try + 2 retries.
+
+  /// Waits before retrying a batch whose request failed in a way that
+  /// passes (see [ProviderTemporaryError]), about four minutes in all.
+  static const _temporaryErrorWaits = [
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+    Duration(seconds: 120),
+  ];
 
   // Store cancel tokens for in-flight batches
   final Map<String, CancelToken> _cancelTokens = {};
@@ -49,9 +64,10 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   TranslationStateNotifier({
     required this.ref,
-    required this.orchestrator,
+    TranslationOrchestrator? orchestrator,
     required this.progressTracker,
-  }) : super(const TranslationState.idle());
+  }) : _orchestrator = orchestrator,
+       super(const TranslationState.idle());
 
   /// Reconstruct TranslationBatch objects from database structure but with EPUB content
   Future<List<TranslationBatch>> _reconstructBatchesFromDatabase(
@@ -128,7 +144,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     required String? yamlPath,
     required List<int> selectedChapterIndices,
     required bool translateMetadata,
+    Set<int>? onlyBatchIds,
   }) async {
+    final orchestrator = this.orchestrator;
     if (orchestrator == null) {
       state = const TranslationState.error(message: 'No AI model selected. Please select a model before starting translation.');
       return;
@@ -174,7 +192,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           state = const TranslationState.loading(
             message: 'Preprocessing EPUB in background isolate...',
           );
-          final preprocessed = await orchestrator!.preprocessEpubForTranslation(
+          final preprocessed = await orchestrator.preprocessEpubForTranslation(
             epubPath,
             oneChapterPerContentBatch: false,
             maxBatchChars: _batchChars(),
@@ -190,8 +208,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
               'author': existingBook.author ?? 'Unknown Author',
             };
           } else {
-            final epubBook = await orchestrator!.loadEpubBook(epubPath);
-            bookMetadata = orchestrator!.extractMetadata(epubBook);
+            final epubBook = await orchestrator.loadEpubBook(epubPath);
+            bookMetadata = orchestrator.extractMetadata(epubBook);
           }
         }
       } else {
@@ -276,14 +294,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         }
 
         // Save all chapters to database on initial load and get chapter ID mapping
-        chapterIdMap = await orchestrator!.saveChaptersToDatabase(
+        chapterIdMap = await orchestrator.saveChaptersToDatabase(
           bookId: bookId,
           chapters: allChapters,
           bookMetadata: bookMetadata,
         );
 
         // Save batches to database with chapter mappings
-        await orchestrator!.saveBatchesToDatabase(
+        await orchestrator.saveBatchesToDatabase(
           bookId: bookId,
           batches: allBatches,
           chapterIdMap: chapterIdMap,
@@ -385,6 +403,12 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         }
       }
 
+      // A retry translates only the batches that failed, not the other
+      // parts of their chapters.
+      if (onlyBatchIds != null) {
+        selectedBatches.removeWhere((b) => !onlyBatchIds.contains(b.id));
+      }
+
       // Keep only failed or untranslated batches for this run.
       final failedBatchIds = ref.read(failedBatchIndicesProvider(bookId));
       final eligibleBatches = <TranslationBatch>[];
@@ -461,6 +485,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         }
 
         // Update progress
+        AppLogger().i('Batch ${batch.label} starting');
         progressTracker.updateProgress(batch.id, batch.label);
         if (mounted) {
           state = TranslationState.translating(
@@ -481,6 +506,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           var succeeded = false;
           BatchTranslationResult? batchResult;
 
+          var waits = 0;
           for (int attempt = 1; attempt <= _maxBatchAttempts; attempt++) {
             if (cancelToken.isCancelled) {
               throw DioException(
@@ -492,7 +518,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             try {
               batchResult = await withGenerationProgress(
                 _reportActivity,
-                () => orchestrator!.translateBatch(
+                () => orchestrator.translateBatch(
                   bookMetadata,
                   batch,
                   glossary,
@@ -524,6 +550,21 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                 error: e,
               );
 
+              if (e is ProviderTemporaryError &&
+                  waits < _temporaryErrorWaits.length) {
+                // A dropped connection or a busy provider: wait it out
+                // without using up the batch's attempts.
+                final wait = _temporaryErrorWaits[waits++];
+                AppLogger().i(
+                  'Retrying ${batch.label} in ${wait.inSeconds} s: $e',
+                );
+                attempt--;
+                await Future.any<void>([
+                  Future<void>.delayed(wait),
+                  cancelToken.whenCancel.then((_) {}),
+                ]);
+                continue;
+              }
               final isLastAttempt = attempt >= _maxBatchAttempts;
               if (!isLastAttempt) {
                 await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
@@ -565,7 +606,13 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             ref.invalidate(translatedBatchesProvider(bookId));
 
             final reason = describeBatchFailure(lastError);
-            failures.add(BatchFailure(label: batch.label, message: reason));
+            failures.add(BatchFailure(
+              label: batch.label,
+              message: reason,
+              batchId: batch.id,
+              chapterIndices: batch.getChapterIndices(),
+              isMetadata: batch.batchType == 'metadata',
+            ));
 
             if (lastError != null) {
               AppLogger().e(
@@ -596,6 +643,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           totalBatches: metrics.totalBatches,
           wasStopped: false,
           failures: List.unmodifiable(failures),
+          epubPath: epubPath,
         );
         state = TranslationState.completed(
           totalBatches: metrics.totalBatches,
@@ -621,6 +669,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                 totalBatches: totalBatches,
                 wasStopped: true,
                 failures: List.unmodifiable(failures),
+                epubPath: epubPath,
               );
           state = TranslationState.completed(
             totalBatches: completedBatches,
@@ -679,6 +728,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   /// Resume the paused translation
   Future<void> resumeTranslation() async {
+    final orchestrator = this.orchestrator;
     if (orchestrator == null) {
       state = const TranslationState.error(message: 'No AI model selected. Please select a model before resuming translation.');
       return;
@@ -748,6 +798,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   Future<void> exportTranslation({
     required String outputPath,
   }) async {
+    final orchestrator = this.orchestrator;
     if (orchestrator == null) {
       state = const TranslationState.error(message: 'No AI model selected. Please select a model before exporting.');
       return;
@@ -803,7 +854,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // export without a source book.
       final isEpubSource =
           epubPath != null && epubPath.toLowerCase().endsWith('.epub');
-      final sourceBook = isEpubSource ? await orchestrator!.loadEpubBook(epubPath) : null;
+      final sourceBook = isEpubSource ? await orchestrator.loadEpubBook(epubPath) : null;
 
       await exportUsecase.exportAsEpub(
         bookId: bookId,
@@ -838,6 +889,37 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     }
   }
 
+  /// Translates again the batches that failed in the last run, if there
+  /// were any and nothing is running.
+  Future<void> retryFailedBatches() async {
+    final stats = ref.read(lastTranslationRunStatsProvider);
+    final epubPath = stats?.epubPath;
+    if (stats == null || epubPath == null || !stats.hasFailures) return;
+    if (ref.read(isTranslatingProvider)) return;
+    AppLogger().i('Retrying ${stats.failures.length} failed batches');
+    await startTranslation(
+      epubPath: epubPath,
+      yamlPath: null,
+      selectedChapterIndices: {
+        for (final failure in stats.failures) ...failure.chapterIndices,
+      }.toList(),
+      translateMetadata: stats.failures.any((f) => f.isMetadata),
+      onlyBatchIds: {
+        for (final failure in stats.failures)
+          if (failure.batchId != null) failure.batchId!,
+      },
+    );
+  }
+
+  /// Takes the failed mark off [batchIds] of [bookId], or off every batch
+  /// when null, so the list shows them as ready to translate again.
+  void clearFailedBatches(String bookId, [Iterable<int>? batchIds]) {
+    final failed = ref.read(failedBatchIndicesProvider(bookId).notifier);
+    failed.state = batchIds == null
+        ? <int>{}
+        : failed.state.difference(batchIds.toSet());
+  }
+
   /// Reset translation for a single chapter
   Future<void> resetChapterTranslation(String bookId, int chapterIndex) async {
     try {
@@ -866,6 +948,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Reset metadata translation
       await repository.resetMetadataTranslation(bookId);
+      clearFailedBatches(bookId, const [0]);
 
       // Reset translation state to idle
       state = const TranslationState.idle();
@@ -910,6 +993,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Reset the new schema
       await repository.resetAllTranslations(bookId);
+      clearFailedBatches(bookId);
 
       // Reset translation state to idle
       state = const TranslationState.idle();

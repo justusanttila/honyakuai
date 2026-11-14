@@ -9,8 +9,9 @@ class ChapterSelectionResetDialogs {
     WidgetRef ref,
     String bookId,
     String chapterTitle,
-    int chapterIndex,
-  ) {
+    int chapterIndex, {
+    Iterable<int> batchIds = const [],
+  }) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -30,6 +31,9 @@ class ChapterSelectionResetDialogs {
                 await ref
                     .read(translationStateProvider.notifier)
                     .resetChapterTranslation(bookId, chapterIndex);
+                ref
+                    .read(translationStateProvider.notifier)
+                    .clearFailedBatches(bookId, batchIds);
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
@@ -159,10 +163,21 @@ class ChapterSelectionResetDialogs {
     String bookId,
     String batchLabel,
     List<int> chapterIndices,
-    Set<int> translatedSet,
-  ) {
+    Set<int> translatedSet, {
+    Iterable<int> batchIds = const [],
+  }) {
     final translatedInBatch = chapterIndices.where(translatedSet.contains).toList();
-    if (translatedInBatch.isEmpty) return;
+    if (translatedInBatch.isEmpty) {
+      // A failed batch with nothing translated has nothing to reset: take
+      // the failed mark off so it can be translated again.
+      ref
+          .read(translationStateProvider.notifier)
+          .clearFailedBatches(bookId, batchIds);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('"$batchLabel" is ready to translate again')),
+      );
+      return;
+    }
 
     showDialog(
       context: context,
@@ -183,6 +198,9 @@ class ChapterSelectionResetDialogs {
                 await ref
                     .read(translationStateProvider.notifier)
                     .resetChaptersTranslation(bookId, translatedInBatch);
+                ref
+                    .read(translationStateProvider.notifier)
+                    .clearFailedBatches(bookId, batchIds);
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(

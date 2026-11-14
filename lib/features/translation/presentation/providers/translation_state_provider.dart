@@ -51,7 +51,11 @@ class TranslationRunStats {
     required this.totalBatches,
     this.wasStopped = false,
     this.failures = const [],
+    this.epubPath,
   });
+
+  /// The book the run translated, so its failed batches can be retried.
+  final String? epubPath;
 
   /// Batches that failed in this run, with why.
   final List<BatchFailure> failures;
@@ -61,10 +65,25 @@ class TranslationRunStats {
 
 /// A batch that could not be translated in a run, and why.
 class BatchFailure {
-  const BatchFailure({required this.label, required this.message});
+  const BatchFailure({
+    required this.label,
+    required this.message,
+    this.batchId,
+    this.chapterIndices = const [],
+    this.isMetadata = false,
+  });
+
+  /// The failed batch, to retry only it.
+  final int? batchId;
 
   final String label;
   final String message;
+
+  /// The chapters the batch held, to translate them again.
+  final List<int> chapterIndices;
+
+  /// Whether this was the book metadata (title, author, chapter titles).
+  final bool isMetadata;
 }
 
 /// What the model request of the running batch is doing right now: waiting
@@ -118,12 +137,14 @@ final translatedBookTitleProvider = FutureProvider<String>((ref) async {
   return book?.title ?? 'translated_book';
 });
 
-/// Provider for translation state
-final translationStateProvider = StateNotifierProvider.autoDispose<
-    TranslationStateNotifier, TranslationState>((ref) {
+/// Provider for translation state. Kept alive for the whole app: a run
+/// lives in this notifier, and rebuilding it (when the model settings
+/// change, or when no screen watches it while the app is in the
+/// background) would cut the run off mid-batch.
+final translationStateProvider =
+    StateNotifierProvider<TranslationStateNotifier, TranslationState>((ref) {
   return TranslationStateNotifier(
     ref: ref,
-    orchestrator: ref.watch(translationOrchestratorProvider),
-    progressTracker: ref.watch(translationProgressTrackerProvider),
+    progressTracker: TranslationProgressTracker(),
   );
 });
