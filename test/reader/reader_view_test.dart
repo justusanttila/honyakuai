@@ -268,6 +268,20 @@ void main() {
       expect(status(), contains('page $page of'));
     }
 
+    // A flag or an edit changes the book under both readers.
+    await tester.runAsync(() async {
+      db.notifyUpdates({TableUpdate.onTable(db.batches)});
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    });
+    for (var i = 0; i < 3; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(status(), contains('page 4 of'));
+
     await unmount(tester);
   });
 
