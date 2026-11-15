@@ -308,8 +308,10 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
             children: [
               const Text(
                 'Paste the link to any page of the novel (the table of '
-                'contents or an episode), or just its code. The episodes '
-                'are downloaded and turned into one book of this project.',
+                'contents or an episode), or just its code. Works for '
+                'Narou and for Nocturne, Moonlight and Midnight. The '
+                'episodes are downloaded and turned into one book of this '
+                'project.',
               ),
               const SizedBox(height: 12),
               TextField(
