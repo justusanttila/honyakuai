@@ -102,6 +102,28 @@ void main() {
       expect(readingFlags([await repo.batch('book', 1)]), isEmpty);
     });
 
+    test('flagging a flagged passage edits its flag', () async {
+      await flagPassages(repo, 'book', const [
+        SelectedPassage(ParagraphRef(1, 2), 'Two.'),
+      ], note: 'name is wrong');
+      expect(
+        await flagNoteOf(repo, 'book', const ParagraphRef(1, 2)),
+        'name is wrong',
+      );
+      await flagPassages(repo, 'book', const [
+        SelectedPassage(ParagraphRef(1, 2), 'Two.'),
+      ], note: 'tense is off');
+      var flags = readingFlags([await repo.batch('book', 1)]);
+      expect(flags, hasLength(1));
+      expect(flags.single.note, 'tense is off');
+
+      await editFlagNote(repo, 'book', flags.single, '');
+      flags = readingFlags([await repo.batch('book', 1)]);
+      expect(flags, hasLength(1));
+      expect(flags.single.note, isEmpty);
+      expect(flags.single.issue.quote, 'Two.');
+    });
+
     test('editing a flagged paragraph answers its flag only', () async {
       await flagPassages(repo, 'book', const [
         SelectedPassage(ParagraphRef(1, 1), 'One.'),

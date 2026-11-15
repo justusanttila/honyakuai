@@ -49,6 +49,18 @@ void main() {
     expect(find.text('“Paragraph 3”'), findsOneWidget);
     expect(find.text('odd wording'), findsOneWidget);
 
+    // The note can be edited.
+    await tester.tap(find.byTooltip('Edit note'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'name is wrong');
+    await tester.tap(find.text('Save'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('name is wrong'), findsOneWidget);
+    expect(find.text('odd wording'), findsNothing);
+
     // Opening it selects its batch.
     await tester.tap(find.text('“Paragraph 3”'));
     await tester.pumpAndSettle();

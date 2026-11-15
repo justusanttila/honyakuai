@@ -197,6 +197,21 @@ class ReviewRepository {
     );
   }
 
+  /// Rewrites the issues of a batch with [update].
+  Future<void> updateIssues(
+    String bookId,
+    int batchIndex,
+    List<TranslationIssue> Function(List<TranslationIssue> issues) update,
+  ) async {
+    final current = await batch(bookId, batchIndex);
+    final issues = update(current.issues);
+    await database.batchesDao.saveReview(
+      current.row.id,
+      reviewStatus: ReviewStatus.fromIssues(issues),
+      issues: TranslationIssue.encodeList(issues),
+    );
+  }
+
   /// Removes issues by their position in the batch's issue list.
   Future<void> dismissIssues(
     String bookId,
