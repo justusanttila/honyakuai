@@ -100,8 +100,13 @@ class FakeAIGenerator {
   /// Generates fake metadata JSON
   static String _generateFakeMetadataJson(String prompt) {
     // Extract all chapter entries, including empty ones
-    final chapterMatches = RegExp(r'Chapter: (.*)').allMatches(prompt);
-    
+    // Numbered titles ("1. プロローグ"), or the older "Chapter: " lines.
+    var chapterMatches =
+        RegExp(r'^\d+\. (.*)$', multiLine: true).allMatches(prompt);
+    if (chapterMatches.isEmpty) {
+      chapterMatches = RegExp(r'Chapter: (.*)').allMatches(prompt);
+    }
+
     // Generate chapters: keep empty ones empty, fake translate non-empty ones
     final chapters = <String>[];
     for (int i = 0; i < chapterMatches.length; i++) {

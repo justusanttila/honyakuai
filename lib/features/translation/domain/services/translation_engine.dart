@@ -87,16 +87,39 @@ class TranslationResult {
   }
 }
 
+/// The answer to one metadata request.
+///
+/// Anything the model left out, or left in Japanese, is null: the caller
+/// keeps the original and reports it, instead of saving it as translated.
 class MetadataTranslationResult {
-  final Map<String, dynamic> translatedMetadata;
+  final String? title;
+  final String? author;
+
+  /// One entry per requested chapter title, in the same order.
+  final List<String?> chapterTitles;
   final int inputTokens;
   final int outputTokens;
 
   const MetadataTranslationResult({
-    required this.translatedMetadata,
+    required this.title,
+    required this.author,
+    required this.chapterTitles,
     this.inputTokens = 0,
     this.outputTokens = 0,
   });
+
+  int get missingChapterTitles =>
+      chapterTitles.where((t) => t == null).length;
+}
+
+/// The model gave no usable metadata answer at all.
+class MetadataTranslationException implements Exception {
+  MetadataTranslationException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 class TranslationEngine {
@@ -270,6 +293,7 @@ class TranslationEngine {
     required List<String> chapterTitles,
     List<GlossaryEntry> glossary = const [],
     double temperature = translationTemperature,
+    CancelToken? cancelToken,
   }) {
     return _translateMetadataImpl(
       aiService: aiService,
@@ -278,6 +302,7 @@ class TranslationEngine {
       chapterTitles: chapterTitles,
       glossary: glossary,
       temperature: temperature,
+      cancelToken: cancelToken,
     );
   }
 

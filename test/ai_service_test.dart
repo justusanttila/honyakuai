@@ -479,7 +479,7 @@ void main() {
         toolTurn: callTurn('submit_metadata', {
           'title': 'The Testament',
           'author': 'Uesu Tetsuto',
-          'chapters': ['Prologue'],
+          'chapters': ['Prologue', 'Chapter One'],
         }),
       );
 
@@ -491,9 +491,59 @@ void main() {
       );
 
       expect(backend.toolRequests.single.tools.single.name, 'submit_metadata');
-      expect(result.translatedMetadata['title'], 'The Testament');
-      // A chapter the model left out keeps its original title.
-      expect(result.translatedMetadata['chapters'], ['Prologue', '第一章']);
+      expect(result.title, 'The Testament');
+      expect(result.chapterTitles, ['Prologue', 'Chapter One']);
+      expect(result.missingChapterTitles, 0);
+    });
+
+    test('metadata left out or left in Japanese counts as not translated',
+        () async {
+      // A cut-off answer: fewer titles than asked for.
+      final short = await TranslationEngine.translateMetadata(
+        aiService: serviceWith(ScriptedBackend(
+          toolTurn: callTurn('submit_metadata', {
+            'title': 'The Testament',
+            'author': 'Uesu Tetsuto',
+            'chapters': ['Prologue'],
+          }),
+        )),
+        originalTitle: '新妹魔王の契約者',
+        originalAuthor: '上栖綴人',
+        chapterTitles: ['プロローグ', '第一章'],
+      );
+      expect(short.chapterTitles, [null, null]);
+
+      // Empty arguments, or the Japanese handed back.
+      final echoed = await TranslationEngine.translateMetadata(
+        aiService: serviceWith(ScriptedBackend(
+          toolTurn: callTurn('submit_metadata', {
+            'title': '新妹魔王の契約者',
+            'chapters': ['Prologue', '第一章'],
+          }),
+        )),
+        originalTitle: '新妹魔王の契約者',
+        originalAuthor: '上栖綴人',
+        chapterTitles: ['プロローグ', '第一章'],
+      );
+      expect(echoed.title, isNull);
+      expect(echoed.author, isNull);
+      expect(echoed.chapterTitles, ['Prologue', null]);
+    });
+
+    test('an unusable text answer for metadata is an error', () {
+      final backend = ScriptedBackend(
+        toolTurn: mpa.ToolTurn(text: 'Sorry.'),
+        textReply: 'Sorry, I cannot.',
+      );
+      expect(
+        () => TranslationEngine.translateMetadata(
+          aiService: serviceWith(backend),
+          originalTitle: '新妹魔王の契約者',
+          originalAuthor: '上栖綴人',
+          chapterTitles: ['プロローグ'],
+        ),
+        throwsA(isA<MetadataTranslationException>()),
+      );
     });
   });
 }
