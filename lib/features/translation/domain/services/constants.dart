@@ -39,7 +39,7 @@ Return ONLY a JSON object (no markdown, no code blocks) with exactly these field
 Original Title: \$originalTitle
 Original Author: \$originalAuthor\$glossarySectionText\$chapterTitlesText''';
 
-const String chapterTitlesTextTemplate = '\n\nChapter Titles:\n\$chapterTitles';
+const String chapterTitlesTextTemplate = '\n\nChapter Titles (\$count, numbered; return exactly \$count translated titles in this order, without the numbers):\n\$chapterTitles';
 
 const String metadataGlossarySectionTemplate = '\n\nGLOSSARY (use these name translations exactly):\n\$glossaryLines';
 
@@ -132,7 +132,12 @@ const int defaultGlossaryPriority = 50;
 const int japaneseSpanContext = 25;
 /// How many more times a batch is sent when its checks find errors.
 const int translationMaxRetries = 2;
-/// Short answers, with room for thinking models to think first.
-const int metadataMaxTokens = 8000;
+/// Short answers, with room for thinking models to think first. One
+/// request holds at most [metadataTitlesPerRequest] chapter titles, about
+/// 3k tokens of answer.
+const int metadataMaxTokens = 16000;
+/// Chapter titles per metadata request. A long web novel has a thousand
+/// chapters, far more than one answer can hold.
+const int metadataTitlesPerRequest = 100;
 const int chapterTitleMaxTokens = 4000;
 const double translationTemperature = 0.3;

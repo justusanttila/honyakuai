@@ -1,5 +1,12 @@
 part of 'translation_orchestrator.dart';
 
+/// Translates the book title and chapter titles.
+///
+/// Titles go in requests of [metadataTitlesPerRequest], since a long web
+/// novel has more chapter titles than one answer can hold. Each request's
+/// titles are saved as they come back. Titles the model left out or left
+/// in Japanese stay untranslated, and the batch then fails with a count of
+/// them, so a retry asks for only those.
 Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
   TranslationOrchestrator orchestrator,
   TranslationBatch batch,
@@ -14,59 +21,116 @@ Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
   final originalTitle = bookMetadata['title'] ?? 'Unknown Title';
   final originalAuthor = bookMetadata['author'] ?? 'Unknown Author';
 
-  final dbChapters = await orchestrator.translationRepository.getChaptersByBook(bookId);
+  final repo = orchestrator.translationRepository;
+  final dbChapters = await repo.getChaptersByBook(bookId);
   final titled = dbChapters
       .where((ch) => ch.chapterIndex >= 0)
       .where((ch) => isMeaningfulMetadataTitle(ch.title))
       .toList();
-  // Chapters added to a book after its titles were translated (a Syosetu
-  // novel loaded in parts): translate only the new titles and keep the
-  // book's title and the titles it has, so nothing already shown changes.
-  final book = await orchestrator.translationRepository.getBook(bookId);
-  final untranslated =
-      titled.where((ch) => ch.translatedTitle.trim().isEmpty).toList();
-  final onlyNewTitles = (book?.translatedTitle?.trim().isNotEmpty ?? false) &&
-      untranslated.isNotEmpty &&
-      untranslated.length < titled.length;
-  final metadataChapters = onlyNewTitles ? untranslated : titled;
-  final chapterTitles = metadataChapters.map((ch) => ch.title.trim()).toList();
+  final book = await repo.getBook(bookId);
+  final hasBookTitle = book?.translatedTitle?.trim().isNotEmpty ?? false;
+  final untranslated = titled
+      .where((ch) => ch.translatedTitle.trim().isEmpty)
+      .toList();
+  // Some titles are translated already: chapters added after the titles
+  // were translated (a Syosetu novel loaded in parts), or titles an earlier
+  // attempt missed. Translate only the rest and keep what is shown. With
+  // nothing left to do, the batch was reset on purpose: start over.
+  final resume =
+      untranslated.length < titled.length &&
+      (untranslated.isNotEmpty || !hasBookTitle);
+  final metadataChapters = resume ? untranslated : titled;
+  final needBookTitle = !resume || !hasBookTitle;
 
-  final metadataResult = await TranslationEngine.translateMetadata(
-    aiService: orchestrator.aiService,
-    originalTitle: originalTitle,
-    originalAuthor: originalAuthor,
-    chapterTitles: chapterTitles,
-    glossary: glossary,
-    temperature: temperature,
-  );
-  final translatedMetadata = metadataResult.translatedMetadata;
+  var sentTokens = 0;
+  var receivedTokens = 0;
+  var translatedCount = 0;
+  var missingCount = 0;
+  String? bookTitle;
+  String? bookAuthor;
 
-  if (!onlyNewTitles) {
-    await orchestrator.translationRepository.updateTranslatedMetadata(
-      bookId,
-      translatedMetadata['title']!,
-      translatedMetadata['author']!,
+  final chunkCount = metadataChapters.isEmpty
+      ? 1
+      : (metadataChapters.length / metadataTitlesPerRequest).ceil();
+  for (var c = 0; c < chunkCount; c++) {
+    if (cancelToken?.isCancelled ?? false) {
+      throw DioException(
+        requestOptions: RequestOptions(path: ''),
+        type: DioExceptionType.cancel,
+      );
+    }
+    final chunk = metadataChapters
+        .skip(c * metadataTitlesPerRequest)
+        .take(metadataTitlesPerRequest)
+        .toList();
+    if (chunkCount > 1) {
+      AppLogger().i(
+        'Metadata request ${c + 1}/$chunkCount (${chunk.length} chapter titles)',
+      );
+    }
+
+    MetadataTranslationResult result;
+    try {
+      result = await TranslationEngine.translateMetadata(
+        aiService: orchestrator.aiService,
+        originalTitle: originalTitle,
+        originalAuthor: originalAuthor,
+        chapterTitles: chunk.map((ch) => ch.title.trim()).toList(),
+        glossary: glossary,
+        temperature: temperature,
+        cancelToken: cancelToken,
+      );
+    } on MetadataTranslationException catch (e) {
+      // Keep going: the other requests' titles are still worth saving.
+      AppLogger().w('Metadata request ${c + 1}/$chunkCount failed: $e');
+      missingCount += chunk.length;
+      if (chunkCount == 1) rethrow;
+      continue;
+    }
+    sentTokens += result.inputTokens;
+    receivedTokens += result.outputTokens;
+
+    if (needBookTitle && bookTitle == null && result.title != null) {
+      final title = result.title!;
+      final author = result.author ?? originalAuthor;
+      bookTitle = title;
+      bookAuthor = author;
+      await repo.updateTranslatedMetadata(bookId, title, author);
+    }
+
+    for (var i = 0; i < chunk.length; i++) {
+      final translated = result.chapterTitles[i];
+      if (translated == null) {
+        missingCount++;
+        continue;
+      }
+      await repo.updateChapterTranslatedTitle(chunk[i].id, translated);
+      translatedCount++;
+    }
+  }
+
+  final problems = [
+    if (needBookTitle && bookTitle == null) 'the book title',
+    if (missingCount > 0)
+      '$missingCount of ${metadataChapters.length} chapter titles',
+  ];
+  if (problems.isNotEmpty) {
+    throw MetadataTranslationException(
+      'Not translated: ${problems.join(' and ')} (the model left them out '
+      'or kept them in Japanese). Retry translates only these.',
     );
   }
 
-  final translatedChapters = translatedMetadata['chapters'] as List<String>;
-  for (int i = 0; i < metadataChapters.length && i < translatedChapters.length; i++) {
-    final chapter = metadataChapters[i];
-    await orchestrator.translationRepository.updateChapterTranslatedTitle(
-      chapter.id,
-      translatedChapters[i],
-    );
-  }
-
-  final dbBatch =
-      await orchestrator.translationRepository.getBatchByBookAndIndex(bookId, batch.batchIndex!);
+  final dbBatch = await repo.getBatchByBookAndIndex(bookId, batch.batchIndex!);
   if (dbBatch != null) {
-    await orchestrator.translationRepository.markBatchAsTranslated(
+    final shownTitle = bookTitle ?? book?.translatedTitle ?? originalTitle;
+    final shownAuthor = bookAuthor ?? book?.translatedAuthor ?? originalAuthor;
+    await repo.markBatchAsTranslated(
       dbBatch.id,
-      'Translated: ${translatedMetadata['title']} by ${translatedMetadata['author']} (${translatedChapters.length} chapters)',
+      'Translated: $shownTitle by $shownAuthor ($translatedCount chapters)',
     );
   }
 
   AppLogger().i('Metadata translation completed');
-  return (metadataResult.inputTokens, metadataResult.outputTokens);
+  return (sentTokens, receivedTokens);
 }
