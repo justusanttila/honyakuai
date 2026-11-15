@@ -87,6 +87,7 @@ class ReaderSettingsSheet extends ConsumerWidget {
               ButtonSegment(value: ReaderTheme.light, label: Text('Light')),
               ButtonSegment(value: ReaderTheme.sepia, label: Text('Sepia')),
               ButtonSegment(value: ReaderTheme.dark, label: Text('Dark')),
+              ButtonSegment(value: ReaderTheme.black, label: Text('Black')),
             ],
             selected: {settings.theme},
             onSelectionChanged: (v) =>
