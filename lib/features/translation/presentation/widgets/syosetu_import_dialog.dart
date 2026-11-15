@@ -34,7 +34,7 @@ Future<Directory> syosetuImportDirectory() async {
 /// How many episodes a sample import takes, and how many "load more" adds.
 const defaultSyosetuEpisodeBatch = 10;
 
-/// Asks for a Syosetu link (or a saved page), downloads the first episodes
+/// Asks for a Syosetu or Kakuyomu link (or a saved page), downloads the first episodes
 /// (or all of them) and adds the result to the open project as a book.
 /// With [initialInput] (a novel imported before) it loads more episodes
 /// into that book.
@@ -121,7 +121,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   /// Finds whether the novel typed in was imported before, so the dialog
   /// can offer to add the next episodes instead of the first ones.
   Future<void> _lookUpPrevious() async {
-    final ncode = SyosetuNovelRef.fromUserInput(_controller.text)?.ncode;
+    final ncode = SyosetuNovelRef.fromUserInput(_controller.text)?.fileKey;
     if (ncode == _previousFor) return;
     _previousFor = ncode;
     SyosetuCombinedFile? previous;
@@ -180,7 +180,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
       _appended = null;
       _progress = null;
     });
-    BackgroundWork.instance.hold(_workKey, 'Importing from Syosetu');
+    BackgroundWork.instance.hold(_workKey, 'Importing a web novel');
     try {
       final importer = SyosetuImporter(
         fetch: dioSyosetuFetch(),
@@ -192,8 +192,10 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
           id: WorkNotices.syosetuImport,
           title: result.title,
           message: result.keptEpisodes > 0
-              ? '${result.addedEpisodes} more episodes loaded from Syosetu.'
-              : '${result.episodeCount} episodes imported from Syosetu.',
+              ? '${result.addedEpisodes} more episodes loaded from '
+                    '${result.novel.siteName}.'
+              : '${result.episodeCount} episodes imported from '
+                    '${result.novel.siteName}.',
         ),
       );
       if (!mounted) return;
@@ -232,7 +234,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
       unawaited(
         WorkNotices.instance.show(
           id: WorkNotices.syosetuImport,
-          title: 'Syosetu import stopped',
+          title: 'Import stopped',
           message:
               'Open HonyakuAI to run it again. Downloaded episodes '
               'are kept.',
@@ -250,8 +252,8 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     BackgroundWork.instance.hold(
       _workKey,
       fraction == null
-          ? 'Importing from Syosetu'
-          : 'Importing from Syosetu: ${(fraction * 100).round()}%',
+          ? 'Importing a web novel'
+          : 'Importing a web novel: ${(fraction * 100).round()}%',
     );
     if (mounted) setState(() => _progress = progress);
   }
@@ -297,7 +299,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
 
     return AlertDialog(
       title: Text(
-        previous != null ? 'Load more episodes' : 'Import from Syosetu',
+        previous != null ? 'Load more episodes' : 'Import a web novel',
       ),
       content: SizedBox(
         width: 520,
@@ -309,7 +311,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
               const Text(
                 'Paste the link to any page of the novel (the table of '
                 'contents or an episode), or just its code. Works for '
-                'Narou and for Nocturne, Moonlight and Midnight. The '
+                'Narou, Nocturne, Moonlight, Midnight and Kakuyomu. The '
                 'episodes are downloaded and turned into one book of this '
                 'project.',
               ),
@@ -319,7 +321,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 enabled: !_running,
                 autofocus: true,
                 decoration: const InputDecoration(
-                  labelText: 'Syosetu link or code',
+                  labelText: 'Novel link or code',
                   hintText: 'https://ncode.syosetu.com/n1234ab/',
                   border: OutlineInputBorder(),
                 ),

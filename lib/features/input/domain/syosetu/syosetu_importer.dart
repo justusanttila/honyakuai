@@ -5,7 +5,18 @@ import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:path/path.dart' as p;
 
+import 'kakuyomu_pages.dart';
 import 'syosetu_pages.dart';
+
+/// Reads [novel]'s table of contents page with its site's parser.
+SyosetuIndexPage parseIndexPageOf(SyosetuNovelRef novel, String html) =>
+    novel.isKakuyomu
+    ? parseKakuyomuWorkPage(html, workId: novel.ncode)
+    : parseIndexPage(html, ncode: novel.ncode);
+
+/// Reads an episode page of [novel] with its site's parser.
+SyosetuEpisode? parseEpisodePageOf(SyosetuNovelRef novel, String html) =>
+    novel.isKakuyomu ? parseKakuyomuEpisodePage(html) : parseEpisodePage(html);
 
 /// A fetched page: the HTTP status and the body text.
 class SyosetuResponse {
@@ -168,6 +179,7 @@ class SyosetuCombinedFile {
         SyosetuEpisode(
           title: article.querySelector('h1.p-novel__title')?.text.trim() ?? '',
           bodyHtml: body.innerHtml,
+          source: article.attributes['data-source'],
         ),
       ));
     }
@@ -235,10 +247,10 @@ class SyosetuImporter {
     final ref = SyosetuNovelRef.fromUserInput(input);
     if (ref == null) {
       throw SyosetuImportException(
-        'That does not look like a Syosetu novel. Paste a link from Narou '
-        '(ncode.syosetu.com) or Nocturne, Moonlight or Midnight '
-        '(novel18.syosetu.com), such as https://ncode.syosetu.com/n1234ab/, '
-        'or just the code n1234ab.',
+        'That does not look like a novel on Syosetu or Kakuyomu. Paste a '
+        'link from Narou (ncode.syosetu.com), Nocturne, Moonlight or '
+        'Midnight (novel18.syosetu.com) or Kakuyomu (kakuyomu.jp/works/…), '
+        'or just the code, such as n1234ab.',
       );
     }
     return importNovel(
@@ -260,12 +272,12 @@ class SyosetuImporter {
     final ref = SyosetuNovelRef.fromHtml(html);
     if (ref == null) {
       throw SyosetuImportException(
-        'Could not find which Syosetu novel this page belongs to. '
-        'Save the page straight from ncode.syosetu.com or '
-        'novel18.syosetu.com, or paste its link.',
+        'Could not find which novel this page belongs to. Save the page '
+        'straight from ncode.syosetu.com, novel18.syosetu.com or '
+        'kakuyomu.jp, or paste its link.',
       );
     }
-    final page = parseIndexPage(html, ncode: ref.ncode);
+    final page = parseIndexPageOf(ref, html);
     return importNovel(
       ref,
       firstIndexPage: page.episodes.isNotEmpty ? page : null,
@@ -275,12 +287,15 @@ class SyosetuImporter {
     );
   }
 
-  /// The combined file of [ncode], where every import writes it.
-  File combinedFile(String ncode) => File(p.join(workDir.path, '$ncode.html'));
+  /// The combined file of the novel named by [fileKey]
+  /// ([SyosetuNovelRef.fileKey]), where every import writes it.
+  File combinedFile(String fileKey) =>
+      File(p.join(workDir.path, '$fileKey.html'));
 
-  /// What an earlier import of [ncode] holds, or `null` when there is none.
-  Future<SyosetuCombinedFile?> previousImport(String ncode) =>
-      SyosetuCombinedFile.read(combinedFile(ncode));
+  /// What an earlier import of [fileKey] holds, or `null` when there is
+  /// none.
+  Future<SyosetuCombinedFile?> previousImport(String fileKey) =>
+      SyosetuCombinedFile.read(combinedFile(fileKey));
 
   /// Imports [novel]. [maxNewEpisodes] stops after that many episodes not
   /// yet in the novel's file (the first ones of a new import); `null`
@@ -336,7 +351,7 @@ class SyosetuImporter {
     ];
     final previous = allLinks.isEmpty
         ? null
-        : await previousImport(novel.ncode);
+        : await previousImport(novel.fileKey);
     final kept = previous?.episodes ?? const <(int, SyosetuEpisode)>[];
     final after = previous?.lastEpisode ?? 0;
     var newLinks = allLinks.where((l) => l.number > after).toList();
@@ -344,7 +359,7 @@ class SyosetuImporter {
       newLinks = newLinks.sublist(0, maxNewEpisodes < 0 ? 0 : maxNewEpisodes);
     }
     final links = newLinks;
-    final cacheDir = Directory(p.join(workDir.path, novel.ncode));
+    final cacheDir = Directory(p.join(workDir.path, novel.fileKey));
     await cacheDir.create(recursive: true);
 
     final episodes = <(int, SyosetuEpisode)>[...kept];
@@ -373,17 +388,19 @@ class SyosetuImporter {
               '${link.title}',
         );
 
-        final cacheFile = File(p.join(cacheDir.path, '${link.number}.html'));
+        final cacheFile = File(
+          p.join(cacheDir.path, '${link.id ?? link.number}.html'),
+        );
         SyosetuEpisode? ep;
         if (await cacheFile.exists()) {
-          ep = parseEpisodePage(await cacheFile.readAsString());
+          ep = parseEpisodePageOf(novel, await cacheFile.readAsString());
           if (ep != null) cached++;
         }
         if (ep == null) {
-          final res = await _get(novel.episodeUri(link.number), checkCancel);
+          final res = await _get(novel.episodeUriOf(link), checkCancel);
           if (res != null) {
             follow(res);
-            ep = parseEpisodePage(res.body);
+            ep = parseEpisodePageOf(novel, res.body);
             if (ep != null) await cacheFile.writeAsString(res.body);
           }
         }
@@ -393,9 +410,11 @@ class SyosetuImporter {
         }
         episodes.add((
           link.number,
-          ep.title.isEmpty
-              ? SyosetuEpisode(title: link.title, bodyHtml: ep.bodyHtml)
-              : ep,
+          SyosetuEpisode(
+            title: ep.title.isEmpty ? link.title : ep.title,
+            bodyHtml: ep.bodyHtml,
+            source: novel.isKakuyomu ? '${novel.episodeUriOf(link)}' : null,
+          ),
         ));
       }
       report('episodes', links.length, links.length, 'Downloaded episodes');
@@ -410,7 +429,7 @@ class SyosetuImporter {
 
     // ── Combined file ──────────────────────────────────────────────────────
     report('writing', 0, 0, 'Writing the translation input…');
-    final out = combinedFile(novel.ncode);
+    final out = combinedFile(novel.fileKey);
     await out.writeAsString(
       buildCombinedHtml(
         novel: novel,
@@ -448,7 +467,7 @@ class SyosetuImporter {
       );
     }
     follow(res);
-    final parsed = parseIndexPage(res.body, ncode: novel.ncode);
+    final parsed = parseIndexPageOf(novel, res.body);
     if (!parsed.looksLikeIndex) {
       throw SyosetuImportException(
         '$uri did not look like a novel page. The novel may be deleted, '
@@ -555,7 +574,7 @@ String buildCombinedHtml({
     b
       ..writeln(
         '<article class="p-novel" data-episode="$number" '
-        'data-source="${novel.episodeUri(number)}">',
+        'data-source="${_escapeAttr(ep.source ?? '${novel.episodeUri(number)}')}">',
       )
       ..writeln(
         '<h1 class="p-novel__title p-novel__title--rensai">'

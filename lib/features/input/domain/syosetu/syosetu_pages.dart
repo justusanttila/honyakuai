@@ -1,31 +1,57 @@
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
-/// Where a novel lives on Shousetsuka ni Narou.
+/// Where a web novel lives: on Shousetsuka ni Narou or on Kakuyomu.
 ///
 /// `ncode.syosetu.com` hosts general novels (Narou); `novel18.syosetu.com`
 /// hosts the R18 sites (Nocturne, Moonlight, Midnight) and needs an age
 /// cookie. Each site redirects a novel of the other one to the right host.
+/// On `kakuyomu.jp` the [ncode] is the work id (a long number).
 class SyosetuNovelRef {
   final String host;
+
+  /// The novel's code on its site: a Narou ncode like `n9669bk`, or a
+  /// Kakuyomu work id.
   final String ncode;
 
   const SyosetuNovelRef({required this.host, required this.ncode});
 
   static const generalHost = 'ncode.syosetu.com';
   static const r18Host = 'novel18.syosetu.com';
+  static const kakuyomuHost = 'kakuyomu.jp';
 
   bool get isR18 => host == r18Host;
+
+  bool get isKakuyomu => host == kakuyomuHost;
+
+  /// The site's name as people know it.
+  String get siteName => isKakuyomu
+      ? 'Kakuyomu'
+      : isR18
+      ? 'Nocturne'
+      : 'Syosetu';
+
+  /// Names the novel's combined file and download cache. Narou keeps the
+  /// bare ncode, as earlier imports did.
+  String get fileKey => isKakuyomu ? 'kakuyomu-$ncode' : ncode;
 
   /// The same novel on [newHost].
   SyosetuNovelRef onHost(String newHost) =>
       SyosetuNovelRef(host: newHost, ncode: ncode);
 
   /// The novel's table of contents (or the story itself for a short story).
-  Uri indexUri({int page = 1}) =>
-      Uri.https(host, '/$ncode/', page > 1 ? {'p': '$page'} : null);
+  /// Kakuyomu shows the whole table of contents on one page.
+  Uri indexUri({int page = 1}) => isKakuyomu
+      ? Uri.https(host, '/works/$ncode')
+      : Uri.https(host, '/$ncode/', page > 1 ? {'p': '$page'} : null);
 
+  /// A Narou episode by its number.
   Uri episodeUri(int number) => Uri.https(host, '/$ncode/$number/');
+
+  /// The page of an episode listed on the table of contents.
+  Uri episodeUriOf(SyosetuEpisodeLink link) => isKakuyomu
+      ? Uri.https(host, '/works/$ncode/episodes/${link.id}')
+      : episodeUri(link.number);
 
   @override
   bool operator ==(Object other) =>
@@ -35,7 +61,7 @@ class SyosetuNovelRef {
   int get hashCode => Object.hash(host, ncode);
 
   @override
-  String toString() => 'https://$host/$ncode/';
+  String toString() => indexUri().toString();
 
   /// Subdomains whose links to a novel mean an R18 novel: the reading host,
   /// the Nocturne / Moonlight / Midnight portals and the R18 comment pages.
@@ -58,6 +84,13 @@ class SyosetuNovelRef {
 
   /// Narou ncodes look like `n9669bk`: an `n`, four digits, then letters.
   static final RegExp _ncode = RegExp(r'^n\d{4}[a-z]{1,3}$');
+
+  /// Kakuyomu work ids are long numbers, like `1177354055027317076`.
+  static final RegExp _workId = RegExp(r'^\d{10,25}$');
+  static final RegExp _kakuyomuWork = RegExp(
+    r'kakuyomu\.jp/works/(\d{10,25})',
+    caseSensitive: false,
+  );
   static final RegExp _absoluteUrl = RegExp(
     r'https?://(ncode|novel18)\.syosetu\.com/(n\d{4}[a-z]{1,3})(?=[/?#"\x27\s]|$)',
     caseSensitive: false,
@@ -75,8 +108,21 @@ class SyosetuNovelRef {
     if (_ncode.hasMatch(lower)) {
       return SyosetuNovelRef(host: generalHost, ncode: lower);
     }
+    if (_workId.hasMatch(lower)) {
+      return SyosetuNovelRef(host: kakuyomuHost, ncode: lower);
+    }
     final uri = Uri.tryParse(text.contains('://') ? text : 'https://$text');
     if (uri == null) return null;
+    final uriHost = uri.host.toLowerCase();
+    if (uriHost == kakuyomuHost || uriHost.endsWith('.$kakuyomuHost')) {
+      final segments = uri.pathSegments;
+      final at = segments.indexOf('works');
+      if (at < 0 || at + 1 >= segments.length) return null;
+      final id = segments[at + 1];
+      return _workId.hasMatch(id)
+          ? SyosetuNovelRef(host: kakuyomuHost, ncode: id)
+          : null;
+    }
     final host = readingHostFor(uri.host);
     if (host == null) return null;
     // The age check page carries the page it guards in `url`.
@@ -126,6 +172,17 @@ class SyosetuNovelRef {
       if (ref != null) return ref;
     }
 
+    // A Kakuyomu page links to its work as /works/<id> (relative).
+    if (html.contains('kakuyomu.jp') ||
+        doc.querySelector('.widget-episodeBody') != null) {
+      final work =
+          _kakuyomuWork.firstMatch(html) ??
+          RegExp(r'href="/works/(\d{10,25})').firstMatch(html);
+      if (work != null) {
+        return SyosetuNovelRef(host: kakuyomuHost, ncode: work.group(1)!);
+      }
+    }
+
     final abs = _absoluteUrl.firstMatch(html);
     if (abs != null) {
       return SyosetuNovelRef(
@@ -171,8 +228,13 @@ class SyosetuNovelRef {
 }
 
 class SyosetuEpisodeLink {
+  /// Narou's episode number; on Kakuyomu, the place in the table of
+  /// contents (1, 2, 3…).
   final int number;
   final String title;
+
+  /// Kakuyomu's episode id, which its page address needs.
+  final String? id;
 
   /// The 章 (part) heading the episode sits under on the index, if any.
   final String? part;
@@ -180,6 +242,7 @@ class SyosetuEpisodeLink {
   const SyosetuEpisodeLink({
     required this.number,
     required this.title,
+    this.id,
     this.part,
   });
 }
@@ -216,7 +279,15 @@ class SyosetuEpisode {
   /// afterword divs exactly as Narou serves them.
   final String bodyHtml;
 
-  const SyosetuEpisode({required this.title, required this.bodyHtml});
+  /// The page the episode came from, when it is not the novel's usual
+  /// address for its number (Kakuyomu).
+  final String? source;
+
+  const SyosetuEpisode({
+    required this.title,
+    required this.bodyHtml,
+    this.source,
+  });
 }
 
 String _clean(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
