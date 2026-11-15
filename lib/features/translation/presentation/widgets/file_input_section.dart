@@ -72,14 +72,14 @@ class FileInputSection extends HookConsumerWidget {
                   },
                 ),
                 Tooltip(
-                  message: 'Download every episode of a Syosetu novel '
+                  message: 'Download a novel from Syosetu or Kakuyomu '
                       'from its link and add it to this project',
                   child: OutlinedButton.icon(
                     onPressed: busy
                         ? null
                         : () => showSyosetuImportDialog(context),
                     icon: const Icon(Icons.cloud_download_outlined),
-                    label: const Text('Import from Syosetu'),
+                    label: const Text('Import web novel'),
                   ),
                 ),
               ],
