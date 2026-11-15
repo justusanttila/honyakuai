@@ -144,4 +144,30 @@ class BatchProgressEstimator {
     _measuredSource += sourceCharacters;
     _measuredTranslated += translatedCharacters;
   }
+
+  int _timedSource = 0;
+  Duration _timed = Duration.zero;
+
+  /// Whether a finished batch has taught how long a batch takes.
+  bool get knowsDuration => _timedSource > 0 && _timed > Duration.zero;
+
+  /// The share of a batch with [sourceCharacters] of Japanese that
+  /// [elapsed] stands for, from the time this run's finished batches took
+  /// per character; 0 until one has finished. For providers that send a
+  /// tool call's text only once it is complete, so nothing streams to count.
+  double timeShare(int sourceCharacters, Duration elapsed) {
+    if (sourceCharacters <= 0 || !knowsDuration) return 0;
+    final expected =
+        _timed.inMilliseconds * sourceCharacters / _timedSource;
+    if (expected <= 0) return 0;
+    final share = elapsed.inMilliseconds / expected;
+    return share > cap ? cap : share;
+  }
+
+  /// Learns how long a finished batch with [sourceCharacters] took.
+  void recordDuration(int sourceCharacters, Duration took) {
+    if (sourceCharacters <= 0 || took <= Duration.zero) return;
+    _timedSource += sourceCharacters;
+    _timed += took;
+  }
 }
