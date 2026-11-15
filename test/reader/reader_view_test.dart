@@ -270,4 +270,121 @@ void main() {
 
     await unmount(tester);
   });
+
+  Future<void> mountWith(
+    WidgetTester tester,
+    AppDatabase db,
+    SharedPreferences prefs, {
+    bool touchBatches = false,
+  }) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          databaseProvider.overrideWithValue(db),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: ReaderView(bookId: 'book')),
+        ),
+      ),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(() async {
+        if (touchBatches) {
+          db.notifyUpdates({TableUpdate.onTable(db.batches)});
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('reopening the reader lands on the page it was on', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    final prefs = await pump(tester, db);
+    for (var i = 0; i < 3; i++) {
+      await tester.tapAt(const Offset(380, 320));
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
+    await unmount(tester);
+
+    // As after a restart: a new scope with the same saved preferences,
+    // and the book's batches change while the reader opens.
+    await mountWith(tester, db, prefs, touchBatches: true);
+    expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('an edit keeps the reader on its page', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db);
+    for (var i = 0; i < 3; i++) {
+      await tester.tapAt(const Offset(380, 320));
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      final batch = (await db.batchesDao.getBatchByBookAndIndex('book', 1))!;
+      final lines = [
+        for (var i = 1; i <= 24; i++)
+          i == 24
+              ? 'Paragraph 24 was edited.'
+              : 'Paragraph $i of the opening, which goes on for a while to fill the page.',
+      ];
+      final source = [for (var i = 0; i < 24; i++) '文$i。'].join('\n');
+      await db.batchesDao.saveReviewedTranslation(
+        batch.id,
+        translatedText: lines.join('\n'),
+        sourceMarkdown: BatchDocument.encodePages([source]),
+        translatedMarkdown: BatchDocument.encodePages([lines.join('\n')]),
+        reviewStatus: ReviewStatus.clean,
+        issues: '[]',
+        isTranslated: true,
+        chapterTitles: jsonEncode(['Opening']),
+      );
+    });
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('opening the reader does not move the saved place', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    tester.view.physicalSize = const Size(400, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final chapters = await tester.runAsync(
+      () => db.chaptersDao.getChaptersByBook('book'),
+    );
+    // Mid-page: the start of the page holding it is somewhere before.
+    final saved = jsonEncode({
+      'chapter': 'c${chapters![0].id}',
+      'block': 14,
+      'offset': 30,
+    });
+    SharedPreferences.setMockInitialValues({'reader_position_book': saved});
+    final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+    await mountWith(tester, db, prefs);
+    expect(find.textContaining('Paragraph 14 of'), findsOneWidget);
+    // Saving the page start instead would move a reader with other page
+    // breaks (the full view, another window size) back a page each time.
+    expect(prefs.getString('reader_position_book'), saved);
+    await unmount(tester);
+  });
 }
