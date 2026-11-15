@@ -174,7 +174,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: b25f02dd8b10e520edb8b03ba3f16a93acbb951c
+      resolved-ref: da01160b3561062bd712eb3861f23a47f506ee98
       url: "https://github.com/justusanttila/conversation_ui.git"
     source: git
     version: "0.1.0"

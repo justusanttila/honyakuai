@@ -118,5 +118,41 @@ void main() {
       final left = readingFlags([await repo.batch('book', 1)]);
       expect(left.map((f) => f.alias), ['b1.1']);
     });
+
+    test('taking a suggestion resolves the issue that made it', () async {
+      TranslationIssue review(String alias, String suggestion) =>
+          TranslationIssue(
+            code: 'review',
+            severity: IssueSeverity.warning,
+            origin: IssueOrigin.review,
+            message: 'Reads oddly',
+            alias: alias,
+            suggestion: suggestion,
+          );
+      await repo.addIssue('book', 1, review('b1.1', 'First.'));
+      await repo.addIssue('book', 1, review('b1.2', 'Second.'));
+      await repo.replaceParagraphs(
+        bookId: 'book',
+        batchIndex: 1,
+        from: 2,
+        to: 2,
+        lines: ['Second.'],
+        glossary: const [],
+      );
+      var issues = (await repo.batch('book', 1)).issues;
+      expect(issues.map((i) => i.alias), ['b1.1']);
+
+      // A different wording leaves the issue for the user.
+      await repo.replaceParagraphs(
+        bookId: 'book',
+        batchIndex: 1,
+        from: 1,
+        to: 1,
+        lines: ['Uno.'],
+        glossary: const [],
+      );
+      issues = (await repo.batch('book', 1)).issues;
+      expect(issues.map((i) => i.alias), ['b1.1']);
+    });
   });
 }

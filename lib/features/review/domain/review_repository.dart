@@ -316,8 +316,9 @@ class ReviewRepository {
     }
   }
 
-  /// The batch's issues less the reading flags on paragraphs whose
-  /// translation [document] changes: the edit answers them.
+  /// The batch's issues less those [document] answers: reading flags on
+  /// paragraphs whose translation it changes, and suggestions it has taken
+  /// (the paragraph now reads as suggested).
   static List<TranslationIssue> _withoutAnsweredFlags(
     ReviewBatch current,
     BatchDocument document,
@@ -325,15 +326,25 @@ class ReviewRepository {
     final before = {
       for (final p in current.document.paragraphs) p.alias: p.translation,
     };
+    final after = {
+      for (final p in document.paragraphs) p.alias: p.translation?.trim(),
+    };
     final changed = {
       for (final p in document.paragraphs)
         if (before[p.alias] != p.translation) p.alias,
     };
-    if (changed.isEmpty) return current.issues;
+    bool answered(TranslationIssue issue) {
+      if (issue.code == readerFlagCode) return changed.contains(issue.alias);
+      final suggestion = issue.suggestion?.trim();
+      return issue.alias != null &&
+          suggestion != null &&
+          suggestion.isNotEmpty &&
+          after[issue.alias] == suggestion;
+    }
+
     return [
       for (final issue in current.issues)
-        if (issue.code != readerFlagCode || !changed.contains(issue.alias))
-          issue,
+        if (!answered(issue)) issue,
     ];
   }
 

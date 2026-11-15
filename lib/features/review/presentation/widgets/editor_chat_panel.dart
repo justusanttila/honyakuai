@@ -35,6 +35,10 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel> {
     if (text.trim().isEmpty) return;
     _text.clear();
     chat.send(text);
+    // Sending is an explicit wish to see the reply, even from higher up.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _conversation.scrollToBottom(animated: false);
+    });
   }
 
   @override
@@ -135,6 +139,16 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel> {
               items: items,
               controller: _conversation,
               isLoading: false,
+              // The newest entry grows in place while the assistant works
+              // (streamed text, a tool row turning done), and whole entries
+              // are added after it; both are followed unless the reader has
+              // scrolled up.
+              streamingItemId: chat.busy && chat.entries.isNotEmpty
+                  ? chat.entries.last.id
+                  : null,
+              behavior: const ConversationBehavior(
+                followAppendedItemsWhenNearBottom: true,
+              ),
               builders: ConversationBuilders(
                 itemBuilder: (context, item, _) =>
                     _EntryView(entry: item.metadata! as EditorEntry, chat: chat),
