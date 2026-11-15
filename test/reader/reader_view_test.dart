@@ -349,6 +349,34 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the black theme makes the page pure black', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    final prefs = await pump(tester, db);
+    // A narrow phone, so the theme buttons must still fit.
+    tester.view.physicalSize = const Size(360, 640);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Text and page settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Black'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final background = tester.widget<ColoredBox>(
+      find
+          .descendant(
+            of: find.byType(ReaderView),
+            matching: find.byType(ColoredBox),
+          )
+          .first,
+    );
+    expect(background.color, const Color(0xFF000000));
+    expect(prefs.getString('reader_settings'), contains('black'));
+
+    await unmount(tester);
+  });
+
   Future<void> mountWith(
     WidgetTester tester,
     AppDatabase db,

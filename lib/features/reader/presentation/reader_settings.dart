@@ -9,7 +9,7 @@ import '../../../core/providers/settings_provider.dart';
 /// The bundled reading font.
 const merriweather = 'Merriweather';
 
-enum ReaderTheme { system, light, sepia, dark }
+enum ReaderTheme { system, light, sepia, dark, black }
 
 enum ReaderFont { merriweather, system }
 
@@ -167,11 +167,21 @@ class ReaderColors {
     brightness: Brightness.dark,
   );
 
+  /// Pure black, for OLED screens and reading in the dark.
+  static const black = ReaderColors(
+    background: Color(0xFF000000),
+    text: Color(0xFFC9C6C0),
+    muted: Color(0xFF7D7A75),
+    flag: Color(0x40F5A623),
+    brightness: Brightness.dark,
+  );
+
   static ReaderColors of(ReaderTheme theme, Brightness appBrightness) =>
       switch (theme) {
         ReaderTheme.light => light,
         ReaderTheme.sepia => sepia,
         ReaderTheme.dark => dark,
+        ReaderTheme.black => black,
         ReaderTheme.system => appBrightness == Brightness.dark ? dark : light,
       };
 }
