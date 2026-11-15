@@ -51,19 +51,67 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           );
     _batchShare = 0;
     _requestTranslated = 0;
+    _batchStarted = DateTime.now();
+    // Some providers (Venice, for one) send a tool call's text only once it
+    // is complete, so no streamed piece moves the bar; a clock does instead.
+    _batchClock?.cancel();
+    _batchClock = Timer.periodic(const Duration(seconds: 1), (_) {
+      final running = mounted &&
+          state.maybeWhen(translating: (_, _, _, _, _) => true, orElse: () => false);
+      if (!running || _batchStarted == null) {
+        _stopBatchClock();
+        return;
+      }
+      if (_requestTranslated == 0) _reportBatchShare();
+    });
   }
 
-  /// Teaches the estimate how long the finished batch's English was.
+  /// When the running batch started, for [_batchClock].
+  DateTime? _batchStarted;
+
+  /// Moves the bar by time while nothing streams; see [_beginBatchProgress].
+  Timer? _batchClock;
+
+  void _stopBatchClock() {
+    _batchClock?.cancel();
+    _batchClock = null;
+    _batchStarted = null;
+  }
+
+  /// Teaches the estimate how long the finished batch's English was and
+  /// how long it took.
   void _finishBatchProgress() {
     _estimator.record(_batchSource, _requestTranslated);
+    final started = _batchStarted;
+    if (started != null) {
+      _estimator.recordDuration(
+        _batchSource,
+        DateTime.now().difference(started),
+      );
+    }
+    _stopBatchClock();
     _batchShare = 0;
+  }
+
+  @override
+  void dispose() {
+    _stopBatchClock();
+    super.dispose();
   }
 
   /// Moves the bar within the running batch as its translation streams in.
   /// Batch boundaries stay where they were: the batch's share is capped
   /// below its end ([BatchProgressEstimator.cap]).
   void _reportBatchShare() {
-    final share = _estimator.share(_batchSource, _requestTranslated);
+    final started = _batchStarted;
+    final share = _requestTranslated > 0
+        ? _estimator.share(_batchSource, _requestTranslated)
+        : started == null
+        ? 0.0
+        : _estimator.timeShare(
+            _batchSource,
+            DateTime.now().difference(started),
+          );
     if (share <= _batchShare) return;
     _batchShare = share;
     final session = progressTracker.currentSession;

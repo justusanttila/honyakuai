@@ -87,5 +87,22 @@ void main() {
       estimator.record(1000, 0);
       expect(estimator.ratio, closeTo(3.2, 1e-9));
     });
+
+    test('moves by time once a batch has shown how long one takes', () {
+      final estimator = BatchProgressEstimator();
+      // Nothing to go by before the first batch finishes.
+      expect(estimator.timeShare(1000, const Duration(seconds: 30)), 0);
+
+      estimator.recordDuration(1000, const Duration(seconds: 60));
+      expect(estimator.knowsDuration, isTrue);
+      expect(
+        estimator.timeShare(2000, const Duration(seconds: 30)),
+        closeTo(0.25, 1e-9),
+      );
+      expect(
+        estimator.timeShare(1000, const Duration(minutes: 10)),
+        BatchProgressEstimator.cap,
+      );
+    });
   });
 }
