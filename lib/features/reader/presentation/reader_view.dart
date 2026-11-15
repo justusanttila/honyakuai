@@ -59,16 +59,20 @@ class _LastPage extends _Target {
 }
 
 class _Anchor extends _Target {
-  const _Anchor(this.block, this.offset, {this.followed = false});
+  const _Anchor(this.block, this.offset, {this.keepSaved = false});
   final int block;
   final int offset;
 
-  /// Taken from the other reader (tab or full screen). Landing on it does
-  /// not save the place: that reader saved it already, and this one's
-  /// pages break elsewhere, so saving its own page start would move the
-  /// other reader back, which would move this one back, and so on until
-  /// both sit at the start of the chapter.
-  final bool followed;
+  /// A place the reader returns to rather than one the reader moved to:
+  /// the saved place on opening, the other reader's place (tab or full
+  /// screen), or the place kept across a new layout or an edit. Landing on
+  /// it does not save the place. Saving would store the start of the page
+  /// holding it, which is earlier, and a reader whose pages break
+  /// elsewhere would then open a page back. Two readers following each
+  /// other that way end up at the start of the chapter.
+  final bool keepSaved;
+
+  _Anchor kept() => _Anchor(block, offset, keepSaved: true);
 }
 
 class _ReaderViewState extends ConsumerState<ReaderView> {
@@ -189,7 +193,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   void _relayout() {
     final anchor = _currentAnchor;
     _pages.clear();
-    _target ??= anchor;
+    _target ??= anchor?.kept();
   }
 
   void _openChapter(int index, _Target target) {
@@ -216,7 +220,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _controller = PageController(initialPage: page + _lead);
     _generation++;
     _target = null;
-    final save = !(target is _Anchor && target.followed);
+    final save = !(target is _Anchor && target.keepSaved);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (save) _savePosition();
@@ -441,18 +445,26 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       _chapter = index >= 0
           ? index
           : _chapter.clamp(0, book.chapters.length - 1);
-      _target = _target ?? anchor ?? const _FirstPage();
+      _target =
+          _target ?? anchor?.kept() ?? _savedAnchor(key) ?? const _FirstPage();
       return;
     }
     final saved = ref.read(readerPositionProvider(widget.bookId));
     final index = saved == null ? -1 : book.indexOfKey(saved.chapterKey);
     if (index >= 0) {
       _chapter = index;
-      _target = _Anchor(saved!.block, saved.offset);
+      _target = _Anchor(saved!.block, saved.offset, keepSaved: true);
     } else {
       _chapter = 0;
       _target = const _FirstPage();
     }
+  }
+
+  /// The saved place, when it is in chapter [key].
+  _Anchor? _savedAnchor(String key) {
+    final saved = ref.read(readerPositionProvider(widget.bookId));
+    if (saved == null || saved.chapterKey != key) return null;
+    return _Anchor(saved.block, saved.offset, keepSaved: true);
   }
 
   @override
@@ -479,7 +491,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
               pages[page].anchor == (next.block, next.offset))) {
         return;
       }
-      _openChapter(index, _Anchor(next.block, next.offset, followed: true));
+      _openChapter(index, _Anchor(next.block, next.offset, keepSaved: true));
     });
 
     final book = bookAsync.valueOrNull;
