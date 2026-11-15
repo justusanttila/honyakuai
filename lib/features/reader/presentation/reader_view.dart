@@ -342,13 +342,26 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     }
     final flagged = _flaggedOnChapter;
     final allFlagged = passages.every((p) => flagged.contains(p.ref));
+    final repository = ref.read(reviewRepositoryProvider);
+    // Flagging a flagged passage again edits its flag: start from its note.
+    String? note;
+    for (final passage in passages) {
+      if (!flagged.contains(passage.ref)) continue;
+      try {
+        note = await flagNoteOf(repository, widget.bookId, passage.ref);
+      } catch (_) {}
+      if (note != null) break;
+    }
+    if (!mounted) return;
     final result = await showDialog<_FlagResult>(
       context: context,
-      builder: (context) =>
-          _FlagDialog(passages: passages, alreadyFlagged: allFlagged),
+      builder: (context) => _FlagDialog(
+        passages: passages,
+        alreadyFlagged: allFlagged,
+        initialNote: note ?? '',
+      ),
     );
     if (result == null || !mounted) return;
-    final repository = ref.read(reviewRepositoryProvider);
     try {
       if (result.remove) {
         await clearFlags(repository, widget.bookId, passages.map((p) => p.ref));
@@ -366,6 +379,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           content: Text(
             result.remove
                 ? 'Flag removed.'
+                : allFlagged
+                ? 'Flag updated.'
                 : passages.length == 1
                 ? 'Flagged ${passages.first.ref.alias}. It is listed in Review & edit.'
                 : 'Flagged ${passages.length} paragraphs. They are listed in Review & edit.',
@@ -1091,17 +1106,24 @@ class _FlagResult {
 }
 
 class _FlagDialog extends StatefulWidget {
-  const _FlagDialog({required this.passages, required this.alreadyFlagged});
+  const _FlagDialog({
+    required this.passages,
+    required this.alreadyFlagged,
+    this.initialNote = '',
+  });
 
   final List<SelectedPassage> passages;
   final bool alreadyFlagged;
+
+  /// The note of the flag being edited.
+  final String initialNote;
 
   @override
   State<_FlagDialog> createState() => _FlagDialogState();
 }
 
 class _FlagDialogState extends State<_FlagDialog> {
-  final _note = TextEditingController();
+  late final _note = TextEditingController(text: widget.initialNote);
 
   @override
   void dispose() {
@@ -1115,7 +1137,9 @@ class _FlagDialogState extends State<_FlagDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: const Text('Flag for retranslation'),
+      title: Text(
+        widget.alreadyFlagged ? 'Edit flag' : 'Flag for retranslation',
+      ),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -1180,7 +1204,10 @@ class _FlagDialogState extends State<_FlagDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('Flag')),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.alreadyFlagged ? 'Save' : 'Flag'),
+        ),
       ],
     );
   }

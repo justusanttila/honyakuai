@@ -287,6 +287,20 @@ class _FlagsSheet extends ConsumerWidget {
   final String bookId;
   final ValueChanged<ReadingFlag> onOpen;
 
+  Future<void> _editNote(
+    BuildContext context,
+    WidgetRef ref,
+    ReadingFlag flag,
+  ) async {
+    final repository = ref.read(reviewRepositoryProvider);
+    final note = await showDialog<String>(
+      context: context,
+      builder: (_) => _FlagNoteDialog(flag: flag),
+    );
+    if (note == null) return;
+    await editFlagNote(repository, bookId, flag, note);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -325,25 +339,102 @@ class _FlagsSheet extends ConsumerWidget {
                       ),
                       subtitle: flag.note.isEmpty ? null : Text(flag.note),
                       onTap: () => onOpen(flag),
-                      trailing: IconButton(
-                        tooltip: 'Remove flag',
-                        icon: const Icon(Icons.close),
-                        onPressed: () => ref
-                            .read(reviewRepositoryProvider)
-                            .dismissIssues(
-                              bookId,
-                              flag.batchIndex,
-                              (issue) =>
-                                  issue.code == readerFlagCode &&
-                                  issue.alias == flag.issue.alias &&
-                                  issue.message == flag.issue.message &&
-                                  issue.quote == flag.issue.quote,
-                            ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Edit note',
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: () => _editNote(context, ref, flag),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove flag',
+                            icon: const Icon(Icons.close),
+                            onPressed: () => ref
+                                .read(reviewRepositoryProvider)
+                                .dismissIssues(
+                                  bookId,
+                                  flag.batchIndex,
+                                  (issue) =>
+                                      issue.code == readerFlagCode &&
+                                      issue.alias == flag.issue.alias &&
+                                      issue.message == flag.issue.message &&
+                                      issue.quote == flag.issue.quote,
+                                ),
+                          ),
+                        ],
                       ),
                     );
                   },
                 ),
         ),
+      ],
+    );
+  }
+}
+
+class _FlagNoteDialog extends StatefulWidget {
+  const _FlagNoteDialog({required this.flag});
+
+  final ReadingFlag flag;
+
+  @override
+  State<_FlagNoteDialog> createState() => _FlagNoteDialogState();
+}
+
+class _FlagNoteDialogState extends State<_FlagNoteDialog> {
+  late final _note = TextEditingController(text: widget.flag.note);
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _save() => Navigator.pop(context, _note.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final quote = widget.flag.issue.quote;
+    return AlertDialog(
+      title: Text('Edit flag ${widget.flag.alias}'),
+      content: SizedBox(
+        width: 480,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (quote != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  '“$quote”',
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontStyle: FontStyle.italic),
+                ),
+              ),
+            TextField(
+              controller: _note,
+              autofocus: true,
+              minLines: 1,
+              maxLines: 4,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _save(),
+              decoration: const InputDecoration(
+                labelText: 'What seems off? (optional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Save')),
       ],
     );
   }

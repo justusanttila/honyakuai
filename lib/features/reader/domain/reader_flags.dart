@@ -97,33 +97,104 @@ List<SelectedPassage> passagesForSelection(
 /// Longest quote kept on a flag.
 const _maxQuote = 400;
 
+const _flagPrefix = 'Flagged while reading';
+
+String _flagMessage(String note) {
+  final trimmed = note.trim();
+  return trimmed.isEmpty ? _flagPrefix : '$_flagPrefix: $trimmed';
+}
+
 /// Stores a flag on each passage, for Review & edit and the assistant.
+/// A passage that is flagged already gets its flag replaced, so flagging
+/// it again edits the note rather than adding a second flag.
 Future<void> flagPassages(
   ReviewRepository repository,
   String bookId,
   List<SelectedPassage> passages, {
   String note = '',
 }) async {
-  final trimmedNote = note.trim();
+  final byBatch = <int, List<SelectedPassage>>{};
   for (final passage in passages) {
-    final quote = passage.quote.length > _maxQuote
-        ? '${passage.quote.substring(0, _maxQuote)}…'
-        : passage.quote;
-    await repository.addIssue(
-      bookId,
-      passage.ref.batchIndex,
-      TranslationIssue(
-        code: readerFlagCode,
-        severity: IssueSeverity.warning,
-        origin: IssueOrigin.note,
-        message: trimmedNote.isEmpty
-            ? 'Flagged while reading'
-            : 'Flagged while reading: $trimmedNote',
-        alias: passage.ref.alias,
-        quote: quote.isEmpty ? null : quote,
-      ),
-    );
+    byBatch.putIfAbsent(passage.ref.batchIndex, () => []).add(passage);
   }
+  for (final entry in byBatch.entries) {
+    await repository.updateIssues(bookId, entry.key, (issues) {
+      final result = [...issues];
+      for (final passage in entry.value) {
+        final quote = passage.quote.length > _maxQuote
+            ? '${passage.quote.substring(0, _maxQuote)}…'
+            : passage.quote;
+        final flag = TranslationIssue(
+          code: readerFlagCode,
+          severity: IssueSeverity.warning,
+          origin: IssueOrigin.note,
+          message: _flagMessage(note),
+          alias: passage.ref.alias,
+          quote: quote.isEmpty ? null : quote,
+        );
+        final existing = result.indexWhere(
+          (i) => i.code == readerFlagCode && i.alias == passage.ref.alias,
+        );
+        if (existing >= 0) {
+          result[existing] = flag;
+          result.removeWhere(
+            (i) =>
+                !identical(i, flag) &&
+                i.code == readerFlagCode &&
+                i.alias == passage.ref.alias,
+          );
+        } else {
+          result.add(flag);
+        }
+      }
+      return result;
+    });
+  }
+}
+
+/// Changes the note of [flag].
+Future<void> editFlagNote(
+  ReviewRepository repository,
+  String bookId,
+  ReadingFlag flag,
+  String note,
+) {
+  final old = flag.issue;
+  return repository.updateIssues(
+    bookId,
+    flag.batchIndex,
+    (issues) => [
+      for (final issue in issues)
+        if (issue.code == readerFlagCode &&
+            issue.alias == old.alias &&
+            issue.message == old.message &&
+            issue.quote == old.quote)
+          TranslationIssue(
+            code: issue.code,
+            severity: issue.severity,
+            origin: issue.origin,
+            message: _flagMessage(note),
+            alias: issue.alias,
+            quote: issue.quote,
+            suggestion: issue.suggestion,
+          )
+        else
+          issue,
+    ],
+  );
+}
+
+/// The note on the flag of [ref], or null when it has none.
+Future<String?> flagNoteOf(
+  ReviewRepository repository,
+  String bookId,
+  ParagraphRef ref,
+) async {
+  final batch = await repository.batch(bookId, ref.batchIndex);
+  for (final flag in readingFlags([batch])) {
+    if (flag.alias == ref.alias) return flag.note;
+  }
+  return null;
 }
 
 /// Removes the reading flags on [refs].
