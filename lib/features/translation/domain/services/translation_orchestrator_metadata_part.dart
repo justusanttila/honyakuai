@@ -15,10 +15,20 @@ Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
   final originalAuthor = bookMetadata['author'] ?? 'Unknown Author';
 
   final dbChapters = await orchestrator.translationRepository.getChaptersByBook(bookId);
-  final metadataChapters = dbChapters
+  final titled = dbChapters
       .where((ch) => ch.chapterIndex >= 0)
       .where((ch) => isMeaningfulMetadataTitle(ch.title))
       .toList();
+  // Chapters added to a book after its titles were translated (a Syosetu
+  // novel loaded in parts): translate only the new titles and keep the
+  // book's title and the titles it has, so nothing already shown changes.
+  final book = await orchestrator.translationRepository.getBook(bookId);
+  final untranslated =
+      titled.where((ch) => ch.translatedTitle.trim().isEmpty).toList();
+  final onlyNewTitles = (book?.translatedTitle?.trim().isNotEmpty ?? false) &&
+      untranslated.isNotEmpty &&
+      untranslated.length < titled.length;
+  final metadataChapters = onlyNewTitles ? untranslated : titled;
   final chapterTitles = metadataChapters.map((ch) => ch.title.trim()).toList();
 
   final metadataResult = await TranslationEngine.translateMetadata(
@@ -31,11 +41,13 @@ Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
   );
   final translatedMetadata = metadataResult.translatedMetadata;
 
-  await orchestrator.translationRepository.updateTranslatedMetadata(
-    bookId,
-    translatedMetadata['title']!,
-    translatedMetadata['author']!,
-  );
+  if (!onlyNewTitles) {
+    await orchestrator.translationRepository.updateTranslatedMetadata(
+      bookId,
+      translatedMetadata['title']!,
+      translatedMetadata['author']!,
+    );
+  }
 
   final translatedChapters = translatedMetadata['chapters'] as List<String>;
   for (int i = 0; i < metadataChapters.length && i < translatedChapters.length; i++) {

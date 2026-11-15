@@ -36,3 +36,7 @@ final hasTranslatedChaptersProvider =
     return batches.any((batch) => batch.batchType == 'content' && batch.isTranslated);
   });
 });
+
+/// Bumped when chapters are added to a book that is already loaded (a
+/// Syosetu novel loaded in parts), so the chapter list reads them again.
+final bookStructureRevisionProvider = StateProvider<int>((ref) => 0);

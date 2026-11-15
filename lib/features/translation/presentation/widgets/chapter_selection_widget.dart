@@ -125,10 +125,17 @@ class BatchSelectionWidget extends HookConsumerWidget {
 
     reloadRef.value = loadBatches;
 
+    // Chapters added to the book (a Syosetu novel loaded in parts) show
+    // without leaving the screen.
+    final structureRevision = ref.watch(bookStructureRevisionProvider);
+    final loadedRevision = useRef(structureRevision);
+
     useEffect(() {
-      loadBatches();
+      final quiet = loadedRevision.value != structureRevision;
+      loadedRevision.value = structureRevision;
+      loadBatches(quiet: quiet);
       return null;
-    }, [epubPath]);
+    }, [epubPath, structureRevision]);
 
     // Get all chapters across all batches
     final allChapters = useMemoized(() {
