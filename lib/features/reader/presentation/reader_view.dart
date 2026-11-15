@@ -59,9 +59,16 @@ class _LastPage extends _Target {
 }
 
 class _Anchor extends _Target {
-  const _Anchor(this.block, this.offset);
+  const _Anchor(this.block, this.offset, {this.followed = false});
   final int block;
   final int offset;
+
+  /// Taken from the other reader (tab or full screen). Landing on it does
+  /// not save the place: that reader saved it already, and this one's
+  /// pages break elsewhere, so saving its own page start would move the
+  /// other reader back, which would move this one back, and so on until
+  /// both sit at the start of the chapter.
+  final bool followed;
 }
 
 class _ReaderViewState extends ConsumerState<ReaderView> {
@@ -209,9 +216,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _controller = PageController(initialPage: page + _lead);
     _generation++;
     _target = null;
+    final save = !(target is _Anchor && target.followed);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _savePosition();
+      if (save) _savePosition();
       // The page count and number below the page are known now.
       setState(() {});
     });
@@ -471,7 +479,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
               pages[page].anchor == (next.block, next.offset))) {
         return;
       }
-      _openChapter(index, _Anchor(next.block, next.offset));
+      _openChapter(index, _Anchor(next.block, next.offset, followed: true));
     });
 
     final book = bookAsync.valueOrNull;
