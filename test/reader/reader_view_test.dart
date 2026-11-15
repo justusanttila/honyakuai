@@ -210,4 +210,64 @@ void main() {
     expect(find.text('The second chapter begins.'), findsOneWidget);
     await unmount(tester);
   });
+
+  testWidgets('turning pages in the full view keeps the place while the tab '
+      'reader is open behind it', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    tester.view.physicalSize = const Size(400, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          databaseProvider.overrideWithValue(db),
+        ],
+        // The tab reader is shorter than the full view, so its pages
+        // break in other places.
+        child: MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(title: const Text('Tabs')),
+            body: const Padding(
+              padding: EdgeInsets.only(bottom: 90),
+              child: ReaderView(bookId: 'book'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    final context = tester.element(find.byType(ReaderView));
+    ReaderView.openFullscreen(context, 'book');
+    await tester.pumpAndSettle();
+    final full = find.byWidgetPredicate((w) => w is ReaderView && w.fullscreen);
+    String status() => tester
+        .widgetList<Text>(
+          find.descendant(
+            of: full,
+            matching: find.textContaining('Chapter 1 of 2 · page'),
+          ),
+        )
+        .single
+        .data!;
+    expect(status(), contains('page 1 of'));
+
+    for (var page = 2; page <= 4; page++) {
+      await tester.tapAt(const Offset(380, 320));
+      await tester.pumpAndSettle();
+      expect(status(), contains('page $page of'));
+    }
+
+    await unmount(tester);
+  });
 }
