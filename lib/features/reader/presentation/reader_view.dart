@@ -86,7 +86,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   ReaderTypography? _typography;
   final _pages = <int, List<ReaderPageLayout>>{};
   final _loading = <int>{};
-  bool _chrome = true;
+
+  /// Whether the full view shows its bars. They float over the page, so
+  /// showing them never changes the page size or the pagination.
+  bool _chrome = false;
   final _focus = FocusNode(debugLabel: 'reader');
 
   /// The selected text and the page it is on.
@@ -549,7 +552,6 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     ReaderColors colors,
   ) {
     final chapter = book.chapters[_chapter];
-    final showChrome = !widget.fullscreen || _chrome;
     final textScaler = MediaQuery.textScalerOf(context);
 
     final pageArea = LayoutBuilder(
@@ -686,53 +688,89 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         }
         return KeyEventResult.ignored;
       },
-      child: Column(
-        children: [
-          if (showChrome)
-            _TopBar(
-              title: chapter.title.isEmpty ? book.title : chapter.title,
-              colors: colors,
-              fullscreen: widget.fullscreen,
-              hasSelection: _selected != null,
-              onFlag: _flagSelection,
-              onContents: _showContents,
-              onSettings: _showSettings,
-              onFullscreen: () => widget.fullscreen
-                  ? Navigator.of(context).maybePop()
-                  : ReaderView.openFullscreen(context, widget.bookId),
-            ),
-          Expanded(
-            child: Listener(
-              onPointerSignal: (event) {
-                if (event is! PointerScrollEvent) return;
-                GestureBinding.instance.pointerSignalResolver.register(event, (
-                  e,
-                ) {
-                  final now = DateTime.now();
-                  if (now.difference(_lastWheel) <
-                      const Duration(milliseconds: 250)) {
-                    return;
-                  }
-                  final dy = (e as PointerScrollEvent).scrollDelta.dy;
-                  final dx = e.scrollDelta.dx;
-                  final delta = dy.abs() >= dx.abs() ? dy : dx;
-                  if (delta == 0) return;
-                  _lastWheel = now;
-                  _turn(delta > 0 ? 1 : -1);
-                });
-              },
-              child: pageArea,
-            ),
-          ),
-          if (showChrome)
-            _BottomBar(
-              status: status,
-              colors: colors,
-              onPrevious: () => _turn(-1),
-              onNext: () => _turn(1),
-            ),
-        ],
+      child: _layout(
+        colors: colors,
+        topBar: _TopBar(
+          title: chapter.title.isEmpty ? book.title : chapter.title,
+          colors: colors,
+          fullscreen: widget.fullscreen,
+          hasSelection: _selected != null,
+          onFlag: _flagSelection,
+          onContents: _showContents,
+          onSettings: _showSettings,
+          onFullscreen: () => widget.fullscreen
+              ? Navigator.of(context).maybePop()
+              : ReaderView.openFullscreen(context, widget.bookId),
+        ),
+        pageArea: Listener(
+          onPointerSignal: (event) {
+            if (event is! PointerScrollEvent) return;
+            GestureBinding.instance.pointerSignalResolver.register(event, (e) {
+              final now = DateTime.now();
+              if (now.difference(_lastWheel) <
+                  const Duration(milliseconds: 250)) {
+                return;
+              }
+              final dy = (e as PointerScrollEvent).scrollDelta.dy;
+              final dx = e.scrollDelta.dx;
+              final delta = dy.abs() >= dx.abs() ? dy : dx;
+              if (delta == 0) return;
+              _lastWheel = now;
+              _turn(delta > 0 ? 1 : -1);
+            });
+          },
+          child: pageArea,
+        ),
+        bottomBar: _BottomBar(
+          status: status,
+          colors: colors,
+          onPrevious: () => _turn(-1),
+          onNext: () => _turn(1),
+        ),
       ),
+    );
+  }
+
+  /// The tab reader stacks its bars above and below the page. The full view
+  /// gives the whole screen to the page and lays the bars over it, shown
+  /// and hidden by a tap in the middle, so they never move the text.
+  Widget _layout({
+    required ReaderColors colors,
+    required Widget topBar,
+    required Widget pageArea,
+    required Widget bottomBar,
+  }) {
+    if (!widget.fullscreen) {
+      return Column(
+        children: [
+          topBar,
+          Expanded(child: pageArea),
+          bottomBar,
+        ],
+      );
+    }
+    Widget bar(Widget child, {required bool top}) => Material(
+      color: colors.background,
+      elevation: 2,
+      shadowColor: Colors.black54,
+      child: Padding(
+        padding: EdgeInsets.only(top: top ? 0 : 4, bottom: top ? 4 : 0),
+        child: child,
+      ),
+    );
+    return Stack(
+      children: [
+        Positioned.fill(child: pageArea),
+        if (_chrome) ...[
+          Positioned(top: 0, left: 0, right: 0, child: bar(topBar, top: true)),
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: bar(bottomBar, top: false),
+          ),
+        ],
+      ],
     );
   }
 

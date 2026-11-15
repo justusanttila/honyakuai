@@ -260,6 +260,16 @@ void main() {
         )
         .single
         .data!;
+    // The full view opens without its bars; a tap in the middle shows them.
+    expect(
+      find.descendant(
+        of: full,
+        matching: find.textContaining('Chapter 1 of 2 · page'),
+      ),
+      findsNothing,
+    );
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
     expect(status(), contains('page 1 of'));
 
     for (var page = 2; page <= 4; page++) {
@@ -281,6 +291,60 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(status(), contains('page 4 of'));
+
+    await unmount(tester);
+  });
+
+  testWidgets('the full view bars float over the page without moving it', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db);
+    ReaderView.openFullscreen(tester.element(find.byType(ReaderView)), 'book');
+    await tester.pumpAndSettle();
+    final full = find.byWidgetPredicate((w) => w is ReaderView && w.fullscreen);
+    final pageView = find.descendant(of: full, matching: find.byType(PageView));
+    final close = find.descendant(of: full, matching: find.byTooltip('Close'));
+    final statusText = find.descendant(
+      of: full,
+      matching: find.textContaining('Chapter 1 of 2 · page'),
+    );
+
+    expect(close, findsNothing);
+    final size = tester.getSize(pageView);
+    expect(size, const Size(400, 640));
+
+    // Side taps turn pages with the bars hidden.
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    String firstLine() => tester
+        .widgetList<RichText>(
+          find.descendant(of: pageView, matching: find.byType(RichText)),
+        )
+        .map((t) => t.text.toPlainText())
+        .firstWhere((t) => t.contains('Paragraph'));
+    final before = firstLine();
+
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    expect(close, findsOneWidget);
+    expect(tester.widget<Text>(statusText).data, contains('page 3 of'));
+    expect(tester.getSize(pageView), size);
+    expect(firstLine(), before);
+
+    // Turning with the bars up keeps them up and keeps counting.
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(statusText).data, contains('page 4 of'));
+
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    expect(close, findsNothing);
+    expect(statusText, findsNothing);
+    expect(tester.getSize(pageView), size);
 
     await unmount(tester);
   });
