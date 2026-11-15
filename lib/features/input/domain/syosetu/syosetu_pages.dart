@@ -3,15 +3,23 @@ import 'package:html/parser.dart' as html_parser;
 
 /// Where a novel lives on Shousetsuka ni Narou.
 ///
-/// `ncode.syosetu.com` hosts general novels; `novel18.syosetu.com` hosts the
-/// R18 sites (Nocturne, Moonlight, Midnight) and needs an age cookie.
+/// `ncode.syosetu.com` hosts general novels (Narou); `novel18.syosetu.com`
+/// hosts the R18 sites (Nocturne, Moonlight, Midnight) and needs an age
+/// cookie. Each site redirects a novel of the other one to the right host.
 class SyosetuNovelRef {
   final String host;
   final String ncode;
 
   const SyosetuNovelRef({required this.host, required this.ncode});
 
-  bool get isR18 => host == 'novel18.syosetu.com';
+  static const generalHost = 'ncode.syosetu.com';
+  static const r18Host = 'novel18.syosetu.com';
+
+  bool get isR18 => host == r18Host;
+
+  /// The same novel on [newHost].
+  SyosetuNovelRef onHost(String newHost) =>
+      SyosetuNovelRef(host: newHost, ncode: ncode);
 
   /// The novel's table of contents (or the story itself for a short story).
   Uri indexUri({int page = 1}) =>
@@ -29,7 +37,24 @@ class SyosetuNovelRef {
   @override
   String toString() => 'https://$host/$ncode/';
 
-  static const _hosts = {'ncode.syosetu.com', 'novel18.syosetu.com'};
+  /// Subdomains whose links to a novel mean an R18 novel: the reading host,
+  /// the Nocturne / Moonlight / Midnight portals and the R18 comment pages.
+  static const _r18Hosts = {
+    'novel18.syosetu.com',
+    'noc.syosetu.com',
+    'mnlt.syosetu.com',
+    'mid.syosetu.com',
+    'novelcom18.syosetu.com',
+  };
+
+  /// Which reading host serves a novel linked from [linkHost], or `null`
+  /// when the link is not on Syosetu at all.
+  static String? readingHostFor(String linkHost) {
+    final h = linkHost.toLowerCase();
+    if (_r18Hosts.contains(h)) return r18Host;
+    if (h == 'syosetu.com' || h.endsWith('.syosetu.com')) return generalHost;
+    return null;
+  }
 
   /// Narou ncodes look like `n9669bk`: an `n`, four digits, then letters.
   static final RegExp _ncode = RegExp(r'^n\d{4}[a-z]{1,3}$');
@@ -38,28 +63,58 @@ class SyosetuNovelRef {
     caseSensitive: false,
   );
 
-  /// Reads a URL (index or episode page) or a bare ncode typed by the user.
+  /// Reads a URL or a bare ncode typed by the user. Takes the novel's
+  /// pages on ncode.syosetu.com and novel18.syosetu.com (table of
+  /// contents, episodes, the info page `/novelview/infotop/ncode/<ncode>/`)
+  /// and links from the Nocturne, Moonlight and Midnight sites. A bare
+  /// ncode is looked up on Narou first; Narou redirects R18 novels.
   static SyosetuNovelRef? fromUserInput(String input) {
     final text = input.trim();
     if (text.isEmpty) return null;
     final lower = text.toLowerCase();
     if (_ncode.hasMatch(lower)) {
-      return SyosetuNovelRef(host: 'ncode.syosetu.com', ncode: lower);
+      return SyosetuNovelRef(host: generalHost, ncode: lower);
     }
     final uri = Uri.tryParse(text.contains('://') ? text : 'https://$text');
-    if (uri == null || !_hosts.contains(uri.host.toLowerCase())) return null;
-    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-    if (segments.isEmpty) return null;
-    final ncode = segments.first.toLowerCase();
-    if (!_ncode.hasMatch(ncode)) return null;
-    return SyosetuNovelRef(host: uri.host.toLowerCase(), ncode: ncode);
+    if (uri == null) return null;
+    final host = readingHostFor(uri.host);
+    if (host == null) return null;
+    // The age check page carries the page it guards in `url`.
+    String? target;
+    try {
+      target = uri.queryParameters['url'];
+    } on FormatException {
+      target = null;
+    }
+    if (target != null && target != text) {
+      final inner = fromUserInput(target);
+      if (inner != null) return inner;
+    }
+    for (final segment in uri.pathSegments) {
+      final s = segment.toLowerCase();
+      if (_ncode.hasMatch(s)) return SyosetuNovelRef(host: host, ncode: s);
+    }
+    return null;
   }
 
   /// Finds which novel a saved page belongs to: the canonical link and
   /// `og:url` first, then any absolute link to the novel, then a relative
   /// link like `/n9669bk/` (assumed to be on ncode.syosetu.com unless the
   /// page says it is an R18 page).
+  ///
+  /// R18 pages give their Narou address in `og:url`, so a novel found on
+  /// ncode.syosetu.com is moved to novel18 when the page links to it there.
   static SyosetuNovelRef? fromHtml(String html) {
+    final ref = _fromHtml(html);
+    if (ref == null || ref.isR18) return ref;
+    final onR18 = RegExp(
+      'novel18\\.syosetu\\.com/(?:[^"\x27\\s<>]*/)?${ref.ncode}(?=[/?#"\x27\\s]|\$)',
+      caseSensitive: false,
+    );
+    return onR18.hasMatch(html) ? ref.onHost(r18Host) : ref;
+  }
+
+  static SyosetuNovelRef? _fromHtml(String html) {
     final doc = html_parser.parse(html);
     final candidates = <String?>[
       doc.querySelector('link[rel="canonical"]')?.attributes['href'],
@@ -79,13 +134,13 @@ class SyosetuNovelRef {
       );
     }
 
-    final isR18 = html.contains('novel18.syosetu.com');
+    final isR18 = html.contains(r18Host);
     for (final a in doc.querySelectorAll('a[href]')) {
       final ep = parseEpisodeHref(a.attributes['href']!);
       final ncode = ep?.ncode ?? _relativeIndexNcode(a.attributes['href']!);
       if (ncode != null) {
         return SyosetuNovelRef(
-          host: isR18 ? 'novel18.syosetu.com' : 'ncode.syosetu.com',
+          host: isR18 ? r18Host : generalHost,
           ncode: ncode,
         );
       }

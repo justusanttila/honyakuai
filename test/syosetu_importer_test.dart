@@ -85,6 +85,55 @@ void main() {
       expect(SyosetuNovelRef.fromUserInput('hello'), isNull);
     });
 
+    test('reads Nocturne, Moonlight and Midnight links', () {
+      const r18 = SyosetuNovelRef(
+        host: 'novel18.syosetu.com',
+        ncode: 'n1294if',
+      );
+      for (final link in [
+        'https://novel18.syosetu.com/n1294if/',
+        'https://novel18.syosetu.com/n1294if/12/',
+        'https://novel18.syosetu.com/novelview/infotop/ncode/n1294if/?ref=x',
+        'https://noc.syosetu.com/novelview/infotop/ncode/N1294IF/',
+        'https://mnlt.syosetu.com/n1294if/',
+        'mid.syosetu.com/novelview/infotop/ncode/n1294if/',
+        'https://nl.syosetu.com/redirect/ageauth/?url=https%3A%2F%2F'
+            'novel18.syosetu.com%2Fn1294if%2F&hash=abc',
+      ]) {
+        expect(SyosetuNovelRef.fromUserInput(link), r18, reason: link);
+      }
+      expect(
+        SyosetuNovelRef.fromUserInput(
+          'https://ncode.syosetu.com/novelview/infotop/ncode/n9669bk/',
+        ),
+        const SyosetuNovelRef(host: 'ncode.syosetu.com', ncode: 'n9669bk'),
+      );
+      expect(
+        SyosetuNovelRef.fromUserInput('https://noc.syosetu.com/rank/top/'),
+        isNull,
+      );
+    });
+
+    test('a saved R18 page whose og:url names Narou is put on novel18', () {
+      // As served by novel18: og:url points at ncode.syosetu.com.
+      const page = '''
+<html><head>
+<meta property="og:url" content="https://ncode.syosetu.com/n1294if/">
+</head><body>
+<a href="https://novel18.syosetu.com/novelview/infotop/ncode/n1294if/">情報</a>
+<a href="https://novel18.syosetu.com/n8307hb/">おすすめ</a>
+</body></html>''';
+      expect(
+        SyosetuNovelRef.fromHtml(page),
+        const SyosetuNovelRef(host: 'novel18.syosetu.com', ncode: 'n1294if'),
+      );
+      // A Narou page stays on Narou.
+      expect(
+        SyosetuNovelRef.fromHtml(episodePage(1, 't', 'b'))?.isR18,
+        isFalse,
+      );
+    });
+
     test('finds the novel in a saved episode page', () {
       expect(
         SyosetuNovelRef.fromHtml(episodePage(2, 't', 'b'))?.ncode,
@@ -374,6 +423,66 @@ void main() {
       final parsed = await SyosetuHtmlParser().parse(result.outputPath);
       expect(parsed.chapters, hasLength(1));
       expect(parsed.chapters.single.title, '短編');
+    });
+
+    test('an R18 novel given by its code is followed to novel18', () async {
+      const r18 = 'https://novel18.syosetu.com/n1234ab';
+      final routes = <String, List<SyosetuResponse>>{
+        '$base/': [const SyosetuResponse(301, '', location: '$r18/')],
+        '$r18/': [
+          SyosetuResponse(200, indexPage(episodes: [(1, '一話'), (2, '二話')])),
+        ],
+        '$r18/1/': [SyosetuResponse(200, episodePage(1, '一話', '本文一'))],
+        '$r18/2/': [SyosetuResponse(200, episodePage(2, '二話', '本文二'))],
+      };
+      final result = await importer(routes).importFromInput('n1234ab');
+
+      expect(result.novel.isR18, isTrue);
+      expect(result.episodeCount, 2);
+      expect(requests.map((u) => u.toString()), [
+        '$base/',
+        '$r18/',
+        '$r18/1/',
+        '$r18/2/',
+      ]);
+      // Every hop waits like any other request.
+      expect(
+        sleeps.where((d) => d == const Duration(milliseconds: 500)),
+        hasLength(3),
+      );
+      final file = await File(result.outputPath).readAsString();
+      expect(file, contains('<link rel="canonical" href="$r18/">'));
+      expect(file, contains('data-source="$r18/2/"'));
+      expect(
+        SyosetuNovelRef.fromHtml(file),
+        const SyosetuNovelRef(host: 'novel18.syosetu.com', ncode: 'n1234ab'),
+      );
+    });
+
+    test('an age check redirect gives a readable error', () async {
+      final routes = <String, List<SyosetuResponse>>{
+        'https://novel18.syosetu.com/n1234ab/': [
+          const SyosetuResponse(
+            302,
+            '',
+            location:
+                'https://nl.syosetu.com/redirect/ageauth/?url=https%3A%2F%2F'
+                'novel18.syosetu.com%2Fn1234ab%2F',
+          ),
+        ],
+      };
+      await expectLater(
+        importer(
+          routes,
+        ).importFromInput('https://novel18.syosetu.com/n1234ab/'),
+        throwsA(
+          isA<SyosetuImportException>().having(
+            (e) => e.message,
+            'message',
+            contains('age check'),
+          ),
+        ),
+      );
     });
 
     test('bad input and missing novels give readable errors', () async {

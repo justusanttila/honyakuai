@@ -11,14 +11,30 @@ import 'syosetu_pages.dart';
 class SyosetuResponse {
   final int status;
   final String body;
-  const SyosetuResponse(this.status, this.body);
+
+  /// The `Location` header of a redirect.
+  final String? location;
+
+  /// The address that answered, after any redirects the importer followed.
+  final Uri? uri;
+
+  const SyosetuResponse(this.status, this.body, {this.location, this.uri});
+
+  bool get isRedirect =>
+      location != null && const {301, 302, 303, 307, 308}.contains(status);
+
+  SyosetuResponse at(Uri finalUri) =>
+      SyosetuResponse(status, body, location: location, uri: finalUri);
 }
 
-/// Fetches one page. Throws on network failure; returns any HTTP status.
+/// Fetches one page without following redirects. Throws on network
+/// failure; returns any HTTP status.
 typedef SyosetuFetch = Future<SyosetuResponse> Function(Uri uri);
 
 /// Default fetcher over Dio with a browser-like User-Agent and the R18 age
-/// cookie (harmless on ncode.syosetu.com, required on novel18).
+/// cookie (harmless on ncode.syosetu.com, required on novel18). Redirects
+/// are left to the importer, so that each hop keeps the cookie and the
+/// polite delay, and the importer learns which site holds the novel.
 SyosetuFetch dioSyosetuFetch({Dio? dio}) {
   final client =
       dio ??
@@ -27,7 +43,7 @@ SyosetuFetch dioSyosetuFetch({Dio? dio}) {
           connectTimeout: const Duration(seconds: 20),
           receiveTimeout: const Duration(seconds: 40),
           responseType: ResponseType.plain,
-          followRedirects: true,
+          followRedirects: false,
           validateStatus: (_) => true,
           headers: {
             'User-Agent':
@@ -41,7 +57,11 @@ SyosetuFetch dioSyosetuFetch({Dio? dio}) {
       );
   return (uri) async {
     final res = await client.getUri<String>(uri);
-    return SyosetuResponse(res.statusCode ?? 0, res.data ?? '');
+    return SyosetuResponse(
+      res.statusCode ?? 0,
+      res.data ?? '',
+      location: res.headers.value('location'),
+    );
   };
 }
 
@@ -215,8 +235,10 @@ class SyosetuImporter {
     final ref = SyosetuNovelRef.fromUserInput(input);
     if (ref == null) {
       throw SyosetuImportException(
-        'That does not look like a Syosetu novel. Paste a link such as '
-        'https://ncode.syosetu.com/n1234ab/ or just the code n1234ab.',
+        'That does not look like a Syosetu novel. Paste a link from Narou '
+        '(ncode.syosetu.com) or Nocturne, Moonlight or Midnight '
+        '(novel18.syosetu.com), such as https://ncode.syosetu.com/n1234ab/, '
+        'or just the code n1234ab.',
       );
     }
     return importNovel(
@@ -239,7 +261,8 @@ class SyosetuImporter {
     if (ref == null) {
       throw SyosetuImportException(
         'Could not find which Syosetu novel this page belongs to. '
-        'Save the page straight from ncode.syosetu.com, or paste its link.',
+        'Save the page straight from ncode.syosetu.com or '
+        'novel18.syosetu.com, or paste its link.',
       );
     }
     final page = parseIndexPage(html, ncode: ref.ncode);
@@ -263,7 +286,7 @@ class SyosetuImporter {
   /// yet in the novel's file (the first ones of a new import); `null`
   /// takes them all.
   Future<SyosetuImportResult> importNovel(
-    SyosetuNovelRef novel, {
+    SyosetuNovelRef requested, {
     SyosetuIndexPage? firstIndexPage,
     int? maxNewEpisodes,
     void Function(SyosetuImportProgress)? onProgress,
@@ -275,10 +298,24 @@ class SyosetuImporter {
       if (cancel?.isCancelled ?? false) throw SyosetuImportCancelled();
     }
 
+    // A bare ncode is tried on Narou, and a saved R18 page may name its
+    // Narou address; the site redirects, and later requests go straight to
+    // the host that answered.
+    var novel = requested;
+    void follow(SyosetuResponse res) {
+      final host = res.uri?.host.toLowerCase();
+      if (host == null || host == novel.host) return;
+      if (host == SyosetuNovelRef.generalHost ||
+          host == SyosetuNovelRef.r18Host) {
+        novel = novel.onHost(host);
+      }
+    }
+
     // ── Table of contents ────────────────────────────────────────────────
     report('index', 0, 0, 'Reading the table of contents…');
     final pages = <SyosetuIndexPage>[];
-    var page = firstIndexPage ?? await _fetchIndex(novel, 1, checkCancel);
+    var page =
+        firstIndexPage ?? await _fetchIndex(novel, 1, checkCancel, follow);
     pages.add(page);
     final visited = {1};
     while (page.nextPage != null && visited.add(page.nextPage!)) {
@@ -288,7 +325,7 @@ class SyosetuImporter {
         0,
         'Reading table of contents page ${page.nextPage}…',
       );
-      page = await _fetchIndex(novel, page.nextPage!, checkCancel);
+      page = await _fetchIndex(novel, page.nextPage!, checkCancel, follow);
       pages.add(page);
     }
 
@@ -345,6 +382,7 @@ class SyosetuImporter {
         if (ep == null) {
           final res = await _get(novel.episodeUri(link.number), checkCancel);
           if (res != null) {
+            follow(res);
             ep = parseEpisodePage(res.body);
             if (ep != null) await cacheFile.writeAsString(res.body);
           }
@@ -400,6 +438,7 @@ class SyosetuImporter {
     SyosetuNovelRef novel,
     int page,
     void Function() checkCancel,
+    void Function(SyosetuResponse) follow,
   ) async {
     final uri = novel.indexUri(page: page);
     final res = await _get(uri, checkCancel);
@@ -408,6 +447,7 @@ class SyosetuImporter {
         'Could not open $uri. Check the link and your connection.',
       );
     }
+    follow(res);
     final parsed = parseIndexPage(res.body, ncode: novel.ncode);
     if (!parsed.looksLikeIndex) {
       throw SyosetuImportException(
@@ -418,8 +458,36 @@ class SyosetuImporter {
     return parsed;
   }
 
-  /// One polite GET. Returns `null` for 404/410 or after the last retry.
+  /// One polite GET, following redirects between Syosetu sites (each hop
+  /// is a request of its own, with the usual delay). Returns `null` for
+  /// 404/410 or after the last retry; the response's `uri` is where it
+  /// ended up.
   Future<SyosetuResponse?> _get(Uri uri, void Function() checkCancel) async {
+    var current = uri;
+    for (var hop = 0; hop <= maxRedirects; hop++) {
+      final res = await _getOnce(current, checkCancel);
+      if (res == null) return null;
+      if (!res.isRedirect) return res.at(current);
+      final next = current.resolve(res.location!.trim());
+      if (next.path.contains('/redirect/ageauth')) {
+        throw SyosetuImportException(
+          'Syosetu asked for an age check before opening $uri. The app '
+          'answers it with the over18 cookie; if this keeps happening, '
+          'the site may have changed how the check works.',
+        );
+      }
+      if (SyosetuNovelRef.readingHostFor(next.host) == null) return null;
+      current = next;
+    }
+    return null;
+  }
+
+  static const maxRedirects = 5;
+
+  Future<SyosetuResponse?> _getOnce(
+    Uri uri,
+    void Function() checkCancel,
+  ) async {
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
       checkCancel();
       if (!_firstRequest) await sleep(requestDelay);
@@ -439,6 +507,7 @@ class SyosetuImporter {
 
       if (res != null) {
         if (res.status >= 200 && res.status < 300) return res;
+        if (res.isRedirect) return res;
         if (res.status == 404 || res.status == 410) return null;
         final retryable = res.status == 429 || res.status >= 500;
         if (!retryable) return null;
