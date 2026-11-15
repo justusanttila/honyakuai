@@ -150,6 +150,20 @@ class TranslationRepository {
     );
   }
 
+  /// Adds [batches] after the book's last batch (see
+  /// [_TranslationRepositoryWriteService.appendBatches]).
+  Future<void> appendBatches({
+    required String bookId,
+    required List<model.TranslationBatch> batches,
+    required Map<int, int> chapterIdMap,
+  }) {
+    return _writeService.appendBatches(
+      bookId: bookId,
+      batches: batches,
+      chapterIdMap: chapterIdMap,
+    );
+  }
+
   Future<void> linkChapterToBatch(
     int chapterId,
     int batchId,

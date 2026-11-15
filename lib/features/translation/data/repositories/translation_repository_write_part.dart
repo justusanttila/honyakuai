@@ -84,9 +84,12 @@ class _TranslationRepositoryWriteService {
     );
 
     return _repo.db.transaction(() async {
-      final existingChapters = await _repo.db.chaptersDao.getChaptersByBook(bookId);
+      final existingChapters = await _repo.db.chaptersDao.getChaptersByBook(
+        bookId,
+      );
       final chapterIdMap = <int, int>{
-        for (final chapter in existingChapters) chapter.chapterIndex: chapter.id,
+        for (final chapter in existingChapters)
+          chapter.chapterIndex: chapter.id,
       };
 
       for (int i = 0; i < chapters.length; i++) {
@@ -145,7 +148,9 @@ class _TranslationRepositoryWriteService {
     required Map<int, int> chapterIdMap,
   }) async {
     await _repo.db.transaction(() async {
-      final existingBatches = await _repo.db.batchesDao.getBatchesByBook(bookId);
+      final existingBatches = await _repo.db.batchesDao.getBatchesByBook(
+        bookId,
+      );
       if (existingBatches.isNotEmpty) {
         final hasPersistedProgress = existingBatches.any(
           (b) => b.isTranslated || b.isExported,
@@ -170,63 +175,102 @@ class _TranslationRepositoryWriteService {
         }
       }
 
-      final junctionRows = <ChapterBatchJunctionCompanion>[];
-      for (int batchIdx = 0; batchIdx < batches.length; batchIdx++) {
-        final batch = batches[batchIdx];
-        final originalText =
-          batch.chapters.map((chapter) => chapter.htmlContent).join(_batchPageSeparator);
+      await _insertBatches(bookId, batches, chapterIdMap, firstIndex: 0);
+    });
+  }
 
-        final insertedBatchId = await _repo.db.batchesDao.insertBatch(
-          BatchesCompanion.insert(
-            bookId: bookId,
-            batchIndex: batchIdx,
-            batchType: batch.batchType,
-            originalText: originalText,
-            translatedText: '',
-            isTranslated: const Value(false),
-            translatedAt: const Value(null),
-            isExported: const Value(false),
+  /// Adds [batches] after the book's last batch, for chapters added to a
+  /// book that already has a structure. Existing batches and their
+  /// translations are not touched; metadata batches in [batches] are
+  /// skipped (the book keeps its own).
+  Future<void> appendBatches({
+    required String bookId,
+    required List<model.TranslationBatch> batches,
+    required Map<int, int> chapterIdMap,
+  }) async {
+    await _repo.db.transaction(() async {
+      final existing = await _repo.db.batchesDao.getBatchesByBook(bookId);
+      final next = existing.isEmpty
+          ? 0
+          : existing.map((b) => b.batchIndex).reduce((a, b) => a > b ? a : b) +
+                1;
+      await _insertBatches(
+        bookId,
+        [
+          for (final b in batches)
+            if (b.batchType != 'metadata') b,
+        ],
+        chapterIdMap,
+        firstIndex: next,
+      );
+    });
+  }
+
+  Future<void> _insertBatches(
+    String bookId,
+    List<model.TranslationBatch> batches,
+    Map<int, int> chapterIdMap, {
+    required int firstIndex,
+  }) async {
+    final junctionRows = <ChapterBatchJunctionCompanion>[];
+    for (int batchIdx = 0; batchIdx < batches.length; batchIdx++) {
+      final batch = batches[batchIdx];
+      final originalText = batch.chapters
+          .map((chapter) => chapter.htmlContent)
+          .join(_batchPageSeparator);
+
+      final insertedBatchId = await _repo.db.batchesDao.insertBatch(
+        BatchesCompanion.insert(
+          bookId: bookId,
+          batchIndex: firstIndex + batchIdx,
+          batchType: batch.batchType,
+          originalText: originalText,
+          translatedText: '',
+          isTranslated: const Value(false),
+          translatedAt: const Value(null),
+          isExported: const Value(false),
+        ),
+      );
+
+      for (
+        int sequenceOrder = 0;
+        sequenceOrder < batch.chapters.length;
+        sequenceOrder++
+      ) {
+        final chapterInBatch = batch.chapters[sequenceOrder];
+        final (chapterIndex, partNumber) = _parseChapterPart(chapterInBatch.id);
+        if (chapterIndex == null) {
+          continue;
+        }
+
+        final chapterId = chapterIdMap[chapterIndex];
+        if (chapterId == null) {
+          AppLogger().w(
+            'Could not find chapter ID for chapter index $chapterIndex while saving batch structure',
+          );
+          continue;
+        }
+
+        junctionRows.add(
+          ChapterBatchJunctionCompanion.insert(
+            chapterId: chapterId,
+            batchId: insertedBatchId,
+            sequenceOrder: sequenceOrder,
+            partNumber: Value(partNumber),
           ),
         );
-
-        for (int sequenceOrder = 0;
-            sequenceOrder < batch.chapters.length;
-            sequenceOrder++) {
-          final chapterInBatch = batch.chapters[sequenceOrder];
-          final (chapterIndex, partNumber) = _parseChapterPart(chapterInBatch.id);
-          if (chapterIndex == null) {
-            continue;
-          }
-
-          final chapterId = chapterIdMap[chapterIndex];
-          if (chapterId == null) {
-            AppLogger().w(
-              'Could not find chapter ID for chapter index $chapterIndex while saving batch structure',
-            );
-            continue;
-          }
-
-          junctionRows.add(
-            ChapterBatchJunctionCompanion.insert(
-              chapterId: chapterId,
-              batchId: insertedBatchId,
-              sequenceOrder: sequenceOrder,
-              partNumber: Value(partNumber),
-            ),
-          );
-        }
       }
+    }
 
-      if (junctionRows.isNotEmpty) {
-        await _repo.db.batch((batch) {
-          batch.insertAll(
-            _repo.db.chapterBatchJunction,
-            junctionRows,
-            mode: InsertMode.insertOrIgnore,
-          );
-        });
-      }
-    });
+    if (junctionRows.isNotEmpty) {
+      await _repo.db.batch((batch) {
+        batch.insertAll(
+          _repo.db.chapterBatchJunction,
+          junctionRows,
+          mode: InsertMode.insertOrIgnore,
+        );
+      });
+    }
   }
 
   Future<void> linkChapterToBatch(
@@ -263,7 +307,10 @@ class _TranslationRepositoryWriteService {
     int chapterId,
     String translatedTitle,
   ) {
-    return _repo.db.chaptersDao.updateTranslatedTitle(chapterId, translatedTitle);
+    return _repo.db.chaptersDao.updateTranslatedTitle(
+      chapterId,
+      translatedTitle,
+    );
   }
 
   Future<void> updateChapterTranslatedHtml(int chapterId, String html) {
@@ -296,9 +343,9 @@ class _TranslationRepositoryWriteService {
       await _repo.db.chaptersDao.deleteChaptersByBook(bookId);
       await _repo.db.batchesDao.deleteBatchesByBook(bookId);
 
-      await (_repo.db.delete(_repo.db.aiSessions)
-            ..where((s) => s.bookId.equals(bookId)))
-          .go();
+      await (_repo.db.delete(
+        _repo.db.aiSessions,
+      )..where((s) => s.bookId.equals(bookId))).go();
       // The glossary belongs to the project, not to the book, so it stays.
       await _repo.db.booksDao.deleteBook(bookId);
     } catch (e) {
@@ -314,7 +361,9 @@ int _parseStoredChapterIndex(String chapterId, int fallbackIndex) {
 }
 
 (int?, int?) _parseChapterPart(String chapterId) {
-  final partMatch = RegExp(r'(?:ch_|chapter[-_])(\d+)_part_(\d+)').firstMatch(chapterId);
+  final partMatch = RegExp(
+    r'(?:ch_|chapter[-_])(\d+)_part_(\d+)',
+  ).firstMatch(chapterId);
   if (partMatch != null) {
     final chapterIndex = int.parse(partMatch.group(1)!);
     final partNumber = int.parse(partMatch.group(2)!);
@@ -468,7 +517,10 @@ Future<void> updateChapterTranslatedTitleImpl(
   int chapterId,
   String translatedTitle,
 ) {
-  return repo._writeService.updateChapterTranslatedTitle(chapterId, translatedTitle);
+  return repo._writeService.updateChapterTranslatedTitle(
+    chapterId,
+    translatedTitle,
+  );
 }
 
 Future<void> updateChapterTranslatedHtmlImpl(

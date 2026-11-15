@@ -14,6 +14,12 @@ import '../../../../services/background_work.dart';
 import '../../../../services/work_notices.dart';
 import '../../../../services/app_logger.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
+import '../../../input/domain/syosetu/syosetu_pages.dart';
+import '../../../input/domain/syosetu_html_parser.dart';
+import '../../domain/services/book_chapter_appender.dart';
+import '../../domain/session/batch_sizing.dart';
+import '../../domain/session/translation_context_settings.dart';
+import '../providers/chapter_status_provider.dart';
 import '../../../projects/domain/project_library.dart';
 import '../../../projects/presentation/project_controller.dart';
 
@@ -25,18 +31,45 @@ Future<Directory> syosetuImportDirectory() async {
   return dir;
 }
 
-/// Asks for a Syosetu link (or a saved page), downloads every episode and
-/// adds the result to the open project as a book.
-Future<void> showSyosetuImportDialog(BuildContext context) {
+/// How many episodes a sample import takes, and how many "load more" adds.
+const defaultSyosetuEpisodeBatch = 10;
+
+/// Asks for a Syosetu link (or a saved page), downloads the first episodes
+/// (or all of them) and adds the result to the open project as a book.
+/// With [initialInput] (a novel imported before) it loads more episodes
+/// into that book.
+Future<void> showSyosetuImportDialog(
+  BuildContext context, {
+  String? initialInput,
+}) {
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => const SyosetuImportDialog(),
+    builder: (_) => SyosetuImportDialog(initialInput: initialInput),
   );
 }
 
+/// The novel a book made by a Syosetu import comes from, read from its
+/// file; `null` for any other book.
+Future<SyosetuNovelRef?> syosetuNovelOfFile(String? path) async {
+  if (path == null || !path.toLowerCase().endsWith('.html')) return null;
+  final file = File(path);
+  try {
+    if (!await file.exists()) return null;
+    final html = await file.readAsString();
+    if (!html.contains(listedEpisodesMeta) && !html.contains('data-episode=')) {
+      return null;
+    }
+    return SyosetuNovelRef.fromHtml(html);
+  } catch (_) {
+    return null;
+  }
+}
+
 class SyosetuImportDialog extends ConsumerStatefulWidget {
-  const SyosetuImportDialog({super.key});
+  const SyosetuImportDialog({super.key, this.initialInput});
+
+  final String? initialInput;
 
   @override
   ConsumerState<SyosetuImportDialog> createState() =>
@@ -44,15 +77,25 @@ class SyosetuImportDialog extends ConsumerStatefulWidget {
 }
 
 class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.initialInput);
+  final _countController = TextEditingController(
+    text: '$defaultSyosetuEpisodeBatch',
+  );
+
+  /// Whether to stop after the first (or next) few episodes.
+  bool _limited = true;
+
+  /// The earlier import of the novel typed in, if there is one.
+  SyosetuCombinedFile? _previous;
+  String? _previousFor;
+
+  /// What adding the new episodes did to the book.
+  AppendChaptersOutcome? _appended;
+
   SyosetuCancelToken? _cancel;
   SyosetuImportProgress? _progress;
   String? _error;
   SyosetuImportResult? _result;
-
-  /// Chapter count of an earlier import of the same novel, when it differs
-  /// from what was just downloaded.
-  int? _staleChapterCount;
 
   bool get _running => _cancel != null;
 
@@ -61,10 +104,68 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   final _workKey = Object();
 
   @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_lookUpPrevious);
+    _lookUpPrevious();
+  }
+
+  @override
   void dispose() {
     _cancel?.cancel();
     _controller.dispose();
+    _countController.dispose();
     super.dispose();
+  }
+
+  /// Finds whether the novel typed in was imported before, so the dialog
+  /// can offer to add the next episodes instead of the first ones.
+  Future<void> _lookUpPrevious() async {
+    final ncode = SyosetuNovelRef.fromUserInput(_controller.text)?.ncode;
+    if (ncode == _previousFor) return;
+    _previousFor = ncode;
+    SyosetuCombinedFile? previous;
+    if (ncode != null) {
+      try {
+        final dir = await syosetuImportDirectory();
+        previous = await SyosetuCombinedFile.read(
+          File(p.join(dir.path, '$ncode.html')),
+        );
+      } catch (e) {
+        AppLogger().w('Could not read an earlier Syosetu import', error: e);
+      }
+    }
+    if (!mounted || _previousFor != ncode) return;
+    setState(() => _previous = previous);
+  }
+
+  int? get _maxNewEpisodes {
+    if (!_limited) return null;
+    final n = int.tryParse(_countController.text.trim());
+    return n == null || n < 1 ? defaultSyosetuEpisodeBatch : n;
+  }
+
+  /// Adds chapters that the file now has after the ones a loaded book
+  /// already has, keeping its translation.
+  Future<AppendChaptersOutcome?> _extendBook(String path) async {
+    try {
+      final parsed = await SyosetuHtmlParser().parse(path);
+      return await appendNewChapters(
+        repository: ref.read(translationRepositoryProvider),
+        bookId: bookIdForPath(path),
+        parsed: parsed,
+        maxBatchChars: BatchSizing.batchChars(
+          ref.read(translationContextSettingsProvider).contextLength,
+        ),
+      );
+    } catch (e, st) {
+      AppLogger().w(
+        'Could not add the new episodes to the book',
+        error: e,
+        stackTrace: st,
+      );
+      return null;
+    }
   }
 
   Future<void> _run(
@@ -76,7 +177,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
       _cancel = token;
       _error = null;
       _result = null;
-      _staleChapterCount = null;
+      _appended = null;
       _progress = null;
     });
     BackgroundWork.instance.hold(_workKey, 'Importing from Syosetu');
@@ -90,21 +191,13 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         WorkNotices.instance.show(
           id: WorkNotices.syosetuImport,
           title: result.title,
-          message: '${result.episodeCount} episodes imported from Syosetu.',
+          message: result.keptEpisodes > 0
+              ? '${result.addedEpisodes} more episodes loaded from Syosetu.'
+              : '${result.episodeCount} episodes imported from Syosetu.',
         ),
       );
       if (!mounted) return;
-      int? stale;
-      try {
-        final existing = await ref
-            .read(translationRepositoryProvider)
-            .getChaptersByBook(bookIdForPath(result.outputPath));
-        if (existing.isNotEmpty && existing.length != result.episodeCount) {
-          stale = existing.length;
-        }
-      } catch (e) {
-        AppLogger().w('Could not compare with an earlier import', error: e);
-      }
+      final appended = await _extendBook(result.outputPath);
       if (!mounted) return;
       ref.read(inputStyleIdProvider.notifier).state = 'syosetu_html';
       // The novel becomes a book of the open project (or opens in the
@@ -116,11 +209,16 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         await projects.select(e.book.projectId!);
         await projects.openBook(e.book);
       }
+      if (appended is ChaptersAppended && appended.added > 0) {
+        ref.read(bookStructureRevisionProvider.notifier).state++;
+      }
       if (!mounted) return;
       setState(() {
         _result = result;
-        _staleChapterCount = stale;
+        _appended = appended;
+        _previousFor = null;
       });
+      unawaited(_lookUpPrevious());
     } on SyosetuImportCancelled {
       if (mounted) {
         setState(
@@ -163,6 +261,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     _run(
       (importer, token) => importer.importFromInput(
         input,
+        maxNewEpisodes: _maxNewEpisodes,
         cancel: token,
         onProgress: _onProgress,
       ),
@@ -182,6 +281,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     _run(
       (importer, token) => importer.importFromSavedHtml(
         html,
+        maxNewEpisodes: _maxNewEpisodes,
         cancel: token,
         onProgress: _onProgress,
       ),
@@ -192,9 +292,13 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final result = _result;
+    final previous = result == null ? _previous : null;
+    final appended = _appended;
 
     return AlertDialog(
-      title: const Text('Import from Syosetu'),
+      title: Text(
+        previous != null ? 'Load more episodes' : 'Import from Syosetu',
+      ),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -204,8 +308,8 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
             children: [
               const Text(
                 'Paste the link to any page of the novel (the table of '
-                'contents or an episode), or just its code. Every episode is '
-                'downloaded and turned into one translation job.',
+                'contents or an episode), or just its code. The episodes '
+                'are downloaded and turned into one book of this project.',
               ),
               const SizedBox(height: 12),
               TextField(
@@ -219,7 +323,24 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 ),
                 onSubmitted: (_) => _running ? null : _importLink(),
               ),
+              if (previous != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Already imported: ${previous.episodes.length} episodes'
+                  '${previous.listedEpisodes == null ? '' : ' of ${previous.listedEpisodes} listed at the last import'}'
+                  '. New episodes are added after them, and the '
+                  'translation so far stays.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
               const SizedBox(height: 8),
+              _EpisodeLimit(
+                enabled: !_running,
+                limited: _limited,
+                next: previous != null,
+                countController: _countController,
+                onLimitedChanged: (v) => setState(() => _limited = v),
+              ),
               TextButton.icon(
                 onPressed: _running ? null : _importSavedPage,
                 icon: const Icon(Icons.file_open_outlined),
@@ -257,25 +378,48 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${result.episodeCount} episodes ready to translate'
-                  '${result.cachedEpisodes > 0 ? ' (${result.cachedEpisodes} from earlier downloads)' : ''}.',
+                  result.keptEpisodes > 0
+                      ? (result.addedEpisodes == 0
+                            ? 'No new episodes to add. The book has all '
+                                  '${result.episodeCount}.'
+                            : 'Added ${result.addedEpisodes} episodes; the '
+                                  'book now has ${result.episodeCount}.')
+                      : '${result.episodeCount} episodes ready to translate'
+                            '${result.cachedEpisodes > 0 ? ' (${result.cachedEpisodes} from earlier downloads)' : ''}.',
                 ),
+                if (result.remainingEpisodes > 0)
+                  Text(
+                    '${result.remainingEpisodes} more episodes are listed. '
+                    'Load them any time with "Load more episodes" in the '
+                    "book's menu, or by importing this novel again.",
+                    style: theme.textTheme.bodySmall,
+                  ),
                 if (result.missingEpisodes.isNotEmpty)
                   Text(
                     'Could not download ${result.missingEpisodes.length} '
                     'episode(s): ${_describe(result.missingEpisodes)}. '
-                    'Import again later to retry them.',
+                    'They are left out of the book.',
                     style: TextStyle(color: theme.colorScheme.error),
                   ),
-                if (_staleChapterCount != null) ...[
+                if (appended is ChaptersAppended && appended.added > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'The new chapters are in the chapter list, after the '
+                      'ones you have. Their titles are translated with '
+                      '"Book metadata".',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                if (appended is ChaptersDoNotMatch) ...[
                   const SizedBox(height: 8),
                   Text(
-                    'This novel was imported before with $_staleChapterCount '
-                    'chapters, and the existing job still uses that list. To '
-                    'pick up the new episodes, delete the book data (the bin '
-                    'icon next to the input file) and load it again. That '
-                    'resets translation progress for this novel.',
-                    style: theme.textTheme.bodySmall,
+                    "The book's stored chapters differ from the downloaded "
+                    'ones from chapter ${appended.firstDifference} on, so the '
+                    'new episodes were not added to it. To use them, delete '
+                    "the book data (book menu) and open it again. That resets "
+                    "this book's translation.",
+                    style: TextStyle(color: theme.colorScheme.error),
                   ),
                 ],
               ],
@@ -295,7 +439,10 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
             child: Text(result == null ? 'Cancel' : 'Done'),
           ),
           if (result == null)
-            FilledButton(onPressed: _importLink, child: const Text('Import')),
+            FilledButton(
+              onPressed: _importLink,
+              child: Text(previous != null ? 'Load' : 'Import'),
+            ),
         ],
       ],
     );
@@ -304,5 +451,79 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   static String _describe(List<int> numbers) {
     final shown = numbers.take(10).join(', ');
     return numbers.length > 10 ? '$shown, …' : shown;
+  }
+}
+
+/// "Only the first [10] episodes" (or "next" for a novel imported before).
+class _EpisodeLimit extends StatelessWidget {
+  const _EpisodeLimit({
+    required this.enabled,
+    required this.limited,
+    required this.next,
+    required this.countController,
+    required this.onLimitedChanged,
+  });
+
+  final bool enabled;
+  final bool limited;
+  final bool next;
+  final TextEditingController countController;
+  final ValueChanged<bool> onLimitedChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Checkbox(
+              key: const Key('syosetu-limit'),
+              value: limited,
+              onChanged: enabled ? (v) => onLimitedChanged(v ?? false) : null,
+            ),
+            GestureDetector(
+              onTap: enabled ? () => onLimitedChanged(!limited) : null,
+              child: Text(next ? 'Only the next' : 'Only the first'),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 64,
+              child: TextField(
+                key: const Key('syosetu-limit-count'),
+                controller: countController,
+                enabled: enabled && limited,
+                keyboardType: TextInputType.number,
+                textAlign: TextAlign.center,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Text('episodes'),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Text(
+            limited
+                ? (next
+                      ? 'Load the rest later the same way.'
+                      : 'A sample to check the story; load more later from '
+                            "the book's menu.")
+                : (next
+                      ? 'Every remaining episode is downloaded.'
+                      : 'Every episode is downloaded.'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.outline,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }

@@ -5,14 +5,21 @@ import '../../../core/database/app_database.dart';
 import '../../../core/providers/project_provider.dart';
 import '../../../core/utils/platform_files.dart';
 import '../../input/domain/input_style_registry.dart';
+import '../../input/domain/syosetu/syosetu_pages.dart';
+import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../domain/project_library.dart';
 import 'project_controller.dart';
 
 /// Whether a book's file is where the app last saw it.
-final bookFileExistsProvider = FutureProvider.autoDispose
-    .family<bool, String?>((ref, path) => ProjectLibrary.fileExists(path));
+final bookFileExistsProvider = FutureProvider.autoDispose.family<bool, String?>(
+  (ref, path) => ProjectLibrary.fileExists(path),
+);
+
+/// The Syosetu novel a book was imported from, or `null`.
+final syosetuNovelOfBookProvider = FutureProvider.autoDispose
+    .family<SyosetuNovelRef?, String?>((ref, path) => syosetuNovelOfFile(path));
 
 /// The open project and its books.
 ///
@@ -175,6 +182,9 @@ class _BookTile extends ConsumerWidget {
         (ref.watch(bookFileExistsProvider(book.epubPath)).valueOrNull ?? true);
     final translated = book.translatedTitle;
     final theme = Theme.of(context);
+    final novel = book.inputStyle == 'syosetu_html' && exists
+        ? ref.watch(syosetuNovelOfBookProvider(book.epubPath)).valueOrNull
+        : null;
 
     return ListTile(
       dense: true,
@@ -207,6 +217,13 @@ class _BookTile extends ConsumerWidget {
             await controller.moveBook(book, action.id);
           } else if (action == 'locate') {
             await _locate(context, ref);
+          } else if (action == 'more' && novel != null) {
+            if (!open) await controller.openBook(book);
+            if (!context.mounted) return;
+            await showSyosetuImportDialog(
+              context,
+              initialInput: novel.toString(),
+            );
           } else if (action == 'delete') {
             final ok = await _confirm(
               context,
@@ -223,6 +240,11 @@ class _BookTile extends ConsumerWidget {
           }
         },
         itemBuilder: (context) => [
+          if (novel != null)
+            const PopupMenuItem(
+              value: 'more',
+              child: Text('Load more episodes…'),
+            ),
           const PopupMenuItem(value: 'locate', child: Text('Locate file…')),
           for (final project in otherProjects)
             PopupMenuItem(

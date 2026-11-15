@@ -273,7 +273,11 @@ void main() {
           ..['$base/3/'] = [SyosetuResponse(200, episodePage(3, '三話', '本文三'))];
         final result = await importer(routes).importFromInput('n1234ab');
 
-        expect(result.cachedEpisodes, 2);
+        // The two episodes in the file are kept as they are; only the
+        // episode after them is downloaded.
+        expect(result.keptEpisodes, 2);
+        expect(result.addedEpisodes, 1);
+        expect(result.episodeCount, 3);
         expect(result.missingEpisodes, isEmpty);
         expect(requests.map((u) => u.toString()), [
           '$base/',
@@ -282,6 +286,64 @@ void main() {
         ]);
       },
     );
+
+    test('imports the first episodes, then the next ones after them', () async {
+      Map<String, List<SyosetuResponse>> routes() => {
+        '$base/': [
+          SyosetuResponse(
+            200,
+            indexPage(episodes: [for (var i = 1; i <= 5; i++) (i, '$i話')]),
+          ),
+        ],
+        for (var i = 1; i <= 5; i++)
+          '$base/$i/': [SyosetuResponse(200, episodePage(i, '$i話', '本文$i'))],
+      };
+
+      final first = await importer(
+        routes(),
+      ).importFromInput('n1234ab', maxNewEpisodes: 2);
+      expect(first.episodeCount, 2);
+      expect(first.listedEpisodes, 5);
+      expect(first.remainingEpisodes, 3);
+      expect(requests.map((u) => u.toString()), [
+        '$base/',
+        '$base/1/',
+        '$base/2/',
+      ]);
+      final sample = await SyosetuHtmlParser().parse(first.outputPath);
+      expect(sample.chapters.map((c) => c.title), ['1話', '2話']);
+
+      // Episode 1 is gone from the cache: it must still come from the
+      // file, not from the site, so the book's first chapters stay as
+      // they were.
+      File('${tmp.path}/n1234ab/1.html').deleteSync();
+      requests.clear();
+      final more = await importer(
+        routes(),
+      ).importFromInput('n1234ab', maxNewEpisodes: 2);
+      expect(more.keptEpisodes, 2);
+      expect(more.addedEpisodes, 2);
+      expect(more.remainingEpisodes, 1);
+      expect(requests.map((u) => u.toString()), [
+        '$base/',
+        '$base/3/',
+        '$base/4/',
+      ]);
+      final parsed = await SyosetuHtmlParser().parse(more.outputPath);
+      expect(parsed.chapters.map((c) => c.title), ['1話', '2話', '3話', '4話']);
+      expect(parsed.chapters.first.htmlContent, contains('本文1'));
+      for (var i = 0; i < 2; i++) {
+        expect(parsed.chapters[i].htmlContent, sample.chapters[i].htmlContent);
+      }
+
+      final rest = await importer(routes()).importFromInput('n1234ab');
+      expect(rest.addedEpisodes, 1);
+      expect(rest.remainingEpisodes, 0);
+
+      final previous = await importer(routes()).previousImport('n1234ab');
+      expect(previous!.episodes.map((e) => e.$1), [1, 2, 3, 4, 5]);
+      expect(previous.listedEpisodes, 5);
+    });
 
     test('a saved index page is used as the first page', () async {
       final saved = indexPage(episodes: [(1, '一話')]);

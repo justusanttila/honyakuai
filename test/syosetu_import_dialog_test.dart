@@ -23,7 +23,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Import from Syosetu'), findsOneWidget);
-    expect(find.byType(TextField), findsOneWidget);
+    // The link, and how many episodes to take (the first 10 by default).
+    expect(find.byType(TextField), findsNWidgets(2));
+    expect(find.text('Only the first'), findsOneWidget);
+    final limit = tester.widget<Checkbox>(
+      find.byKey(const Key('syosetu-limit')),
+    );
+    expect(limit.value, isTrue);
+    expect(find.widgetWithText(TextField, '10'), findsOneWidget);
     expect(find.text('Or use a saved page (.html)'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Import'), findsOneWidget);
 
