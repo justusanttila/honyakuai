@@ -7,11 +7,10 @@ import '../../../projects/domain/project_library.dart';
 import '../../../projects/presentation/project_controller.dart';
 import '../../../projects/presentation/project_section.dart';
 import '../../../../core/utils/platform_files.dart';
-import '../../../glossary/presentation/glossary_import.dart';
 import 'syosetu_import_dialog.dart';
 
-/// The open project with its books, and the ways to add to it: a book
-/// file, or a glossary file for the project's glossary.
+/// The open project with its books, and the ways to add a book to it.
+/// Glossary files are imported on the glossary page.
 class FileInputSection extends HookConsumerWidget {
   const FileInputSection({super.key});
 
@@ -97,15 +96,6 @@ class FileInputSection extends HookConsumerWidget {
                   await _addBook(context, ref, path);
                 }
               },
-            ),
-
-            // YAML File Picker (Optional)
-            ListTile(
-              leading: const Icon(Icons.description),
-              title: const Text('Import glossary YAML (Optional)'),
-              subtitle: const Text("Adds its terms to this project's glossary"),
-              trailing: const Icon(Icons.folder_open),
-              onTap: () => pickAndImportGlossary(context, ref),
             ),
           ],
         ),
