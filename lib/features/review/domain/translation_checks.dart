@@ -193,7 +193,9 @@ abstract final class TranslationChecks {
             alias: paragraphs.firstWhere((p) => p.page == page).alias,
             number: paragraphs.firstWhere((p) => p.page == page).number,
             page: page,
-            source: BatchDocument.contentLines(doc.sourcePages[page]).join('\n'),
+            source: BatchDocument.contentLines(
+              doc.sourcePages[page],
+            ).join('\n'),
             translation: doc.translatedPages[page],
           ),
     ];
@@ -208,10 +210,15 @@ abstract final class TranslationChecks {
       for (final p in checked) {
         final translation = p.translation;
         if (translation == null || p.source.isEmpty) continue;
-        final full = p.source.contains(term) ||
-            (parts.length > 1 && p.source.contains(parts.join()));
-        final partial = !full && parts.length > 1 &&
-            parts.any((part) => part.length > 1 && p.source.contains(part));
+        final full =
+            containsTerm(p.source, term) ||
+            (parts.length > 1 && containsTerm(p.source, parts.join()));
+        final partial =
+            !full &&
+            parts.length > 1 &&
+            parts.any(
+              (part) => part.length > 1 && containsTerm(p.source, part),
+            );
         if (!full && !partial) continue;
         final lower = translation.toLowerCase();
         final used = full
@@ -233,13 +240,84 @@ abstract final class TranslationChecks {
               severity: IssueSeverity.warning,
               alias: p.alias,
               quote: term,
-              message: 'Glossary says "$term" is "$english", but it is not in the translation.',
+              message:
+                  'Glossary says "$term" is "$english", but it is not in the translation.',
             ),
           );
         }
       }
     }
     return issues;
+  }
+
+  /// Kanji that follow a name without making it a different word:
+  /// honorifics, plurals, family and title suffixes.
+  static const _nameSuffixKanji = '様殿君氏達家嬢姫卿王妃兄姉公隊組';
+
+  /// Whether [term] appears in [text] as a word of its own, not as part of
+  /// a longer word: a katakana term must not have katakana right before or
+  /// after it (リン is not in リンゴ), and a kanji term must not have kanji
+  /// around it, except for suffixes such as 様 or 達. Hiragana and other
+  /// edges are not checked, since hiragana particles follow names.
+  ///
+  /// This misses a name written right after another kanji word (山田太郎
+  /// for a term 太郎), which is the price of not flagging every compound.
+  static bool containsTerm(String text, String term) {
+    if (term.isEmpty) return false;
+    final first = _scriptOf(term.runes.first);
+    final last = _scriptOf(term.runes.last);
+    var from = 0;
+    while (true) {
+      final at = text.indexOf(term, from);
+      if (at < 0) return false;
+      from = at + 1;
+      final before = at == 0 ? null : _runeBefore(text, at);
+      final end = at + term.length;
+      final after = end >= text.length ? null : _runeAt(text, end);
+      final joinedBefore =
+          before != null &&
+          first != _Script.other &&
+          _scriptOf(before) == first;
+      final joinedAfter =
+          after != null &&
+          last != _Script.other &&
+          _scriptOf(after) == last &&
+          !(last == _Script.kanji &&
+              _nameSuffixKanji.contains(String.fromCharCode(after)));
+      if (!joinedBefore && !joinedAfter) return true;
+    }
+  }
+
+  static int _runeBefore(String text, int index) {
+    final unit = text.codeUnitAt(index - 1);
+    if (index >= 2 && unit >= 0xdc00 && unit <= 0xdfff) {
+      return text.substring(index - 2, index).runes.first;
+    }
+    return unit;
+  }
+
+  static int _runeAt(String text, int index) {
+    final unit = text.codeUnitAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < text.length) {
+      return text.substring(index, index + 2).runes.first;
+    }
+    return unit;
+  }
+
+  static _Script _scriptOf(int rune) {
+    if ((rune >= 0x30a1 && rune <= 0x30fa) ||
+        rune == 0x30fc ||
+        (rune >= 0xff66 && rune <= 0xff9f) ||
+        (rune >= 0x31f0 && rune <= 0x31ff)) {
+      return _Script.katakana;
+    }
+    if ((rune >= 0x4e00 && rune <= 0x9fff) ||
+        (rune >= 0x3400 && rune <= 0x4dbf) ||
+        (rune >= 0x20000 && rune <= 0x2ffff) ||
+        rune == 0x3005) {
+      return _Script.kanji;
+    }
+    return _Script.other;
   }
 
   static bool _isJapaneseLetter(int rune) =>
@@ -255,12 +333,22 @@ abstract final class TranslationChecks {
       RegExp(r'[A-Za-z]').allMatches(text).length;
 
   /// Keeps issues that do not come from these checks (AI review, notes) and
-  /// replaces the check issues with [fresh].
+  /// replaces the check issues with [fresh], less those the user chose to
+  /// ignore (see [TranslationIssue.ignoring]).
   static List<TranslationIssue> merge(
     List<TranslationIssue> existing,
     List<TranslationIssue> fresh,
-  ) => [
-    ...fresh,
-    ...existing.where((issue) => issue.origin != IssueOrigin.check),
-  ];
+  ) {
+    final ignored = {
+      for (final issue in existing)
+        if (issue.isIgnoreMarker) issue.ignoreKey,
+    };
+    return [
+      for (final issue in fresh)
+        if (!ignored.contains(issue.ignoreKey)) issue,
+      ...existing.where((issue) => issue.origin != IssueOrigin.check),
+    ];
+  }
 }
+
+enum _Script { katakana, kanji, other }

@@ -5,6 +5,7 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../glossary/data/models/glossary.dart';
 import 'batch_document.dart';
+import 'passage_retranslator.dart';
 import 'review_repository.dart';
 import 'translation_issue.dart';
 
@@ -20,6 +21,7 @@ class EditorWorkspace {
     required this.saveGlossary,
     required this.retranslate,
     required this.onEdit,
+    this.retranslatePassages,
   });
 
   final String bookId;
@@ -30,6 +32,15 @@ class EditorWorkspace {
   /// Translates one stored batch again; returns a one-line summary.
   final Future<String> Function(int batchIndex, CancelToken? cancelToken)
   retranslate;
+
+  /// Translates single paragraphs again and saves them; null without a
+  /// model.
+  final Future<PassageFixResult> Function(
+    List<PassageTarget> targets,
+    CancelToken? cancelToken,
+    String? turnId,
+  )?
+  retranslatePassages;
 
   /// Called for every applied edit so the chat can offer to undo it.
   final void Function(TranslationEdit edit) onEdit;
@@ -48,6 +59,7 @@ const editorMutatingTools = {
   'edit_translation',
   'update_glossary',
   'retranslate_batches',
+  'retranslate_passages',
 };
 
 const String editorSystemPrompt = '''
@@ -59,20 +71,20 @@ How to work:
 - Read before you judge: use list_batches, read_batch, search and list_issues to find the text. Quote aliases when you talk about passages so the user can find them.
 - Keep names and terms consistent with the glossary. Natural, fluent English that keeps the voice of the original is the goal; do not flatten the style.
 - To change the translation, call edit_translation with a paragraph range and one new line per paragraph. Each edit is shown to the user as a proposal; keep each proposal small and focused so it is easy to approve.
+- For leftover Japanese, passages flagged while reading or glossary misses, call retranslate_passages: it translates just those paragraphs again from the Japanese, with their context. Use edit_translation when you already know the fix.
 - When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste.
 - If a tool says an edit was rejected, do not repeat it. Ask the user or propose something different.
 - In Discuss mode you cannot edit; explain and flag issues instead.
 - Answer briefly in plain prose.''';
 
-
-mpa.ToolResult _result(mpa.ToolCall call, String content, {bool error = false}) =>
-    mpa.ToolResult(toolCallId: call.id, content: content, isError: error);
+mpa.ToolResult _result(
+  mpa.ToolCall call,
+  String content, {
+  bool error = false,
+}) => mpa.ToolResult(toolCallId: call.id, content: content, isError: error);
 
 /// Builds the editor's tools for [mode].
-List<mpa.RegisteredTool> buildEditorTools(
-  EditorWorkspace ws,
-  EditorMode mode,
-) {
+List<mpa.RegisteredTool> buildEditorTools(EditorWorkspace ws, EditorMode mode) {
   // The same definitions in both modes, so switching modes keeps the
   // cached prompt prefix; Discuss mode only disables the mutating ones.
   final mutating = mode == EditorMode.edit
@@ -98,6 +110,7 @@ List<mpa.RegisteredTool> buildEditorTools(
     capped(_editTranslation(ws), changes: true),
     capped(_updateGlossary(ws), changes: true),
     capped(_retranslate(ws), changes: true),
+    capped(_retranslatePassages(ws), changes: true),
   ];
 }
 
@@ -260,8 +273,8 @@ mpa.RegisteredTool _search(EditorWorkspace ws) => mpa.RegisteredTool(
       for (final p in b.document.paragraphs) {
         final en = (p.translation ?? '');
         final inEn = where != 'source' && en.toLowerCase().contains(query);
-        final inJa = where != 'translation' &&
-            p.source.toLowerCase().contains(query);
+        final inJa =
+            where != 'translation' && p.source.toLowerCase().contains(query);
         if (!inEn && !inJa) continue;
         total++;
         if (hits.length < 40) {
@@ -443,7 +456,8 @@ mpa.RegisteredTool _editTranslation(EditorWorkspace ws) => mpa.RegisteredTool(
         'from': {'type': 'string', 'description': 'First alias, like b12.3.'},
         'to': {
           'type': 'string',
-          'description': 'Last alias in the same batch. Omit for one paragraph.',
+          'description':
+              'Last alias in the same batch. Omit for one paragraph.',
         },
         'lines': {
           'type': 'array',
@@ -556,6 +570,91 @@ mpa.RegisteredTool _retranslate(EditorWorkspace ws) => mpa.RegisteredTool(
   }),
 );
 
+mpa.RegisteredTool _retranslatePassages(
+  EditorWorkspace ws,
+) => mpa.RegisteredTool(
+  policy: mpa.ToolExecutionPolicy.requiresApproval,
+  definition: mpa.ToolDefinition(
+    name: 'retranslate_passages',
+    description:
+        'Translate single paragraphs again from the Japanese, keeping the '
+        'rest of the batch. Either name the paragraphs, or leave them out '
+        'to redo every paragraph with one of the given flags, in one batch '
+        'or the whole book. The new lines are checked again afterwards.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'paragraphs': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'description': 'Aliases like b12.3. Omit to use flags instead.',
+        },
+        'batch': {
+          'type': 'integer',
+          'description': 'Only this batch. Omit for the whole book.',
+        },
+        'flags': {
+          'type': 'array',
+          'items': {'type': 'string', 'enum': PassageFlagKind.all.toList()},
+          'description':
+              'Which flagged paragraphs to redo. Default: all three kinds.',
+        },
+        'note': {
+          'type': 'string',
+          'description': 'What to fix, passed on to the translator.',
+        },
+      },
+    },
+  ),
+  handler: _safe((call, cancelToken) async {
+    final retranslate = ws.retranslatePassages;
+    if (retranslate == null) {
+      return _result(call, 'No model is set up for translating.', error: true);
+    }
+    final args = call.arguments;
+    final rawParagraphs = args['paragraphs'];
+    final aliases = rawParagraphs is List && rawParagraphs.isNotEmpty
+        ? {for (final a in rawParagraphs) '$a'.trim()}
+        : null;
+    final rawFlags = args['flags'];
+    final kinds = rawFlags is List && rawFlags.isNotEmpty
+        ? {for (final f in rawFlags) '$f'}.intersection(PassageFlagKind.all)
+        : PassageFlagKind.all;
+    final note = (args['note'] as String?)?.trim();
+    var targets = flaggedPassages(
+      await ws.repository.batches(ws.bookId),
+      kinds: kinds,
+      onlyBatch: _optInt(args, 'batch'),
+      aliases: aliases,
+    );
+    if (targets.isEmpty) {
+      return _result(
+        call,
+        aliases == null
+            ? 'No flagged paragraphs to translate again.'
+            : 'None of those paragraphs exist or have Japanese to translate.',
+      );
+    }
+    if (note != null && note.isNotEmpty) {
+      targets = [
+        for (final t in targets)
+          PassageTarget(
+            batchIndex: t.batchIndex,
+            number: t.number,
+            source: t.source,
+            translation: t.translation,
+            reasons: [...t.reasons, note],
+          ),
+      ];
+    }
+    final result = await retranslate(targets, cancelToken, ws.turnId);
+    for (final edit in result.edits) {
+      ws.onEdit(edit);
+    }
+    return _result(call, result.summary());
+  }),
+);
+
 /// The batch and paragraph range an `edit_translation` call targets.
 class EditTarget {
   const EditTarget(this.batchIndex, this.from, this.to);
@@ -592,8 +691,7 @@ class EditPreview {
   final String title;
 
   /// (alias, source, old English, new English) per paragraph.
-  final List<({String alias, String source, String before, String after})>
-  rows;
+  final List<({String alias, String source, String before, String after})> rows;
   final String? reason;
 
   /// Why the proposal cannot apply as it stands.
@@ -637,7 +735,11 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
           error: error,
         );
       } on ArgumentError catch (e) {
-        return EditPreview(title: 'Edit', rows: const [], error: '${e.message}');
+        return EditPreview(
+          title: 'Edit',
+          rows: const [],
+          error: '${e.message}',
+        );
       }
     case 'update_glossary':
       return EditPreview(
@@ -645,13 +747,37 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
         rows: const [],
         reason: args['notes'] as String?,
       );
+    case 'retranslate_passages':
+      final paragraphs = args['paragraphs'];
+      final flags = args['flags'];
+      final where = args['batch'] == null
+          ? 'the whole book'
+          : 'batch ${args['batch']}';
+      return EditPreview(
+        title: paragraphs is List && paragraphs.isNotEmpty
+            ? 'Translate again: ${paragraphs.take(12).join(', ')}'
+                  '${paragraphs.length > 12 ? ' and ${paragraphs.length - 12} more' : ''}'
+            : 'Translate flagged passages again in $where',
+        rows: const [],
+        reason: [
+          if (flags is List && flags.isNotEmpty)
+            'Flags: ${flags.map((f) => PassageFlagKind.label('$f').toLowerCase()).join(', ')}.',
+          if (args['note'] is String) args['note'] as String,
+          'Only these paragraphs change; each can be undone.',
+        ].join(' '),
+      );
     case 'retranslate_batches':
       return EditPreview(
-        title: 'Translate again: batch ${(args['batches'] as List?)?.join(', ')}',
+        title:
+            'Translate again: batch ${(args['batches'] as List?)?.join(', ')}',
         rows: const [],
         reason: 'Replaces the current English of these batches.',
       );
     default:
-      return EditPreview(title: call.name, rows: const [], reason: jsonEncode(args));
+      return EditPreview(
+        title: call.name,
+        rows: const [],
+        reason: jsonEncode(args),
+      );
   }
 }

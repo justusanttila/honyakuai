@@ -299,6 +299,7 @@ class EditorChat extends ChangeNotifier {
       loadGlossary: ws.loadGlossary,
       saveGlossary: ws.saveGlossary,
       retranslate: ws.retranslate,
+      retranslatePassages: ws.retranslatePassages,
       onEdit: (edit) {
         _turnEdits.add(edit);
         ws.onEdit(edit);
@@ -509,6 +510,9 @@ String toolLabel(mpa.ToolCall call) {
     'flag_issue' => 'Flagged ${a['paragraph']}: ${a['message']}',
     'edit_translation' => 'Edit ${a['from']}${a['to'] != null ? '–${a['to']}' : ''}',
     'update_glossary' => 'Glossary ${a['term']} → ${a['preferred_en']}',
+    'retranslate_passages' => (a['paragraphs'] as List?)?.isNotEmpty ?? false
+        ? 'Translate ${(a['paragraphs'] as List).take(6).join(', ')} again'
+        : 'Translate flagged passages again${a['batch'] != null ? ' in batch ${a['batch']}' : ''}',
     'retranslate_batches' => 'Translate batch ${(a['batches'] as List?)?.join(', ')} again',
     _ => call.name,
   };

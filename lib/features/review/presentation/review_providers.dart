@@ -13,6 +13,7 @@ import '../../translation/presentation/providers/translation_state_provider.dart
     show activeRunProvider;
 import '../domain/editor_chat.dart';
 import '../domain/editor_tools.dart';
+import '../domain/passage_retranslator.dart';
 import '../domain/review_repository.dart';
 
 export '../../../core/providers/project_provider.dart'
@@ -92,6 +93,20 @@ final editorChatProvider =
       return 'Batch $batchIndex translated again: ${batch.status}, '
           '${batch.issues.length} issue(s).';
     },
+    retranslatePassages: (targets, cancelToken, turnId) =>
+        PassageRetranslator(
+          repository: repository,
+          bookId: bookId,
+          model: passageModelFor(ai),
+        ).run(
+          targets,
+          glossary: () => loadGlossary(
+            ref.read(databaseProvider),
+            ref.read(currentProjectIdProvider),
+          ),
+          cancelToken: cancelToken,
+          turnId: turnId,
+        ),
     onEdit: (_) {},
   );
   final chat = EditorChat(

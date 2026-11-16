@@ -67,4 +67,57 @@ void main() {
     final merged = TranslationChecks.merge([review, oldCheck], const []);
     expect(merged, [review]);
   });
+
+  group('glossary terms inside longer words', () {
+    test('a katakana term inside a longer katakana word is not a match', () {
+      expect(TranslationChecks.containsTerm('リンゴを食べた。', 'リン'), isFalse);
+      expect(TranslationChecks.containsTerm('ベルリンへ行く。', 'リン'), isFalse);
+      expect(TranslationChecks.containsTerm('リーンと鳴る。', 'リン'), isFalse);
+      expect(TranslationChecks.containsTerm('リンは笑った。', 'リン'), isTrue);
+      expect(TranslationChecks.containsTerm('「リン！」', 'リン'), isTrue);
+      expect(TranslationChecks.containsTerm('アリス・リンだ。', 'リン'), isTrue);
+      // A later stand-alone use still counts.
+      expect(TranslationChecks.containsTerm('リンゴとリンが。', 'リン'), isTrue);
+    });
+
+    test('a kanji term inside a compound is not a match, but honorifics are fine', () {
+      expect(TranslationChecks.containsTerm('雪崩が起きた。', '雪'), isFalse);
+      expect(TranslationChecks.containsTerm('大雪だ。', '雪'), isFalse);
+      expect(TranslationChecks.containsTerm('雪が来た。', '雪'), isTrue);
+      expect(TranslationChecks.containsTerm('刃更様が来た。', '刃更'), isTrue);
+      expect(TranslationChecks.containsTerm('刃更達は行く。', '刃更'), isTrue);
+    });
+
+    test('the batch check skips embedded terms', () {
+      final doc = BatchDocument(
+        batchIndex: 0,
+        sourcePages: const ['リンゴを食べた。\nリンは笑った。'],
+        translatedPages: const ['I ate an apple.\nShe laughed.'],
+      );
+      final issues = TranslationChecks.run(
+        doc,
+        glossary: [GlossaryEntry(term: 'リン', preferredEnglish: 'Rin')],
+      ).where((i) => i.code == 'glossary').toList();
+      expect(issues.map((i) => i.alias), ['b0.2']);
+    });
+  });
+
+  test('an ignored check issue stays away when the checks run again', () {
+    final doc = BatchDocument(
+      batchIndex: 0,
+      sourcePages: const ['リンは笑った。'],
+      translatedPages: const ['She laughed.'],
+    );
+    final glossary = [GlossaryEntry(term: 'リン', preferredEnglish: 'Rin')];
+    final first = TranslationChecks.run(doc, glossary: glossary);
+    final flag = first.singleWhere((i) => i.code == 'glossary');
+    final stored = [TranslationIssue.ignoring(flag)];
+    final again = TranslationChecks.merge(
+      stored,
+      TranslationChecks.run(doc, glossary: glossary),
+    );
+    expect(TranslationIssue.visible(again), isEmpty);
+    expect(again.single.isIgnoreMarker, isTrue);
+    expect(ReviewStatus.fromIssues(again), ReviewStatus.clean);
+  });
 }

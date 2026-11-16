@@ -11,9 +11,11 @@ import '../../../translation/presentation/providers/translation_state_provider.d
     show activeRunProvider;
 import '../../domain/batch_document.dart';
 import '../../domain/editor_tools.dart';
+import '../../domain/passage_retranslator.dart';
 import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
 import '../review_providers.dart';
+import 'passage_fix_dialog.dart';
 import 'review_status.dart';
 
 /// One batch side by side: Japanese and English per paragraph, the issues
@@ -57,7 +59,9 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     if (!mounted) return;
     if (attempt == 0) {
       setState(() => _highlight = alias);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _focus(alias, index, 1));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _focus(alias, index, 1),
+      );
       return;
     }
     final context = _focusKey.currentContext;
@@ -94,7 +98,9 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       await action();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
       }
     } finally {
       if (mounted) setState(() => _working = false);
@@ -129,7 +135,9 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     if (chat == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Choose a model that supports tool calls in Settings first.'),
+          content: Text(
+            'Choose a model that supports tool calls in Settings first.',
+          ),
         ),
       );
       return;
@@ -193,7 +201,9 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
         general.add(issue);
       }
     }
-    final hasLeftover = batch.issues.any((i) => i.code == 'leftover_japanese');
+    final hasFlagged = batch.issues.any(
+      (i) => i.alias != null && PassageFlagKind.all.contains(i.code),
+    );
     // A batch the running translation has still to do can't be changed
     // until the run has translated it.
     final busy =
@@ -281,27 +291,38 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                         'fix. Do not edit.',
                         EditorMode.discuss,
                       );
-                    case 'leftover':
-                      _askAssistant(
-                        'Fix the leftover Japanese in batch ${batch.batchIndex}.',
-                        EditorMode.edit,
+                    case 'passages':
+                      await translatePassagesAgain(
+                        context,
+                        ref,
+                        widget.bookId,
+                        onlyBatch: batch.batchIndex,
                       );
+                    case 'book_passages':
+                      await translatePassagesAgain(context, ref, widget.bookId);
                     case 'retranslate':
                       await _retranslate();
                   }
                 },
                 itemBuilder: (context) => [
-                  const PopupMenuItem(value: 'checks', child: Text('Run checks again')),
+                  const PopupMenuItem(
+                    value: 'checks',
+                    child: Text('Run checks again'),
+                  ),
                   if (batch.hasText)
                     const PopupMenuItem(
                       value: 'review',
                       child: Text('Ask the assistant to review'),
                     ),
-                  if (hasLeftover)
+                  if (hasFlagged)
                     const PopupMenuItem(
-                      value: 'leftover',
-                      child: Text('Fix leftover Japanese'),
+                      value: 'passages',
+                      child: Text('Translate flagged passages again'),
                     ),
+                  const PopupMenuItem(
+                    value: 'book_passages',
+                    child: Text('Translate flagged passages in the whole book'),
+                  ),
                   const PopupMenuItem(
                     value: 'retranslate',
                     child: Text('Translate this batch again'),
@@ -345,6 +366,13 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                   _IssueTile(
                     issue: issue,
                     onDismiss: () => _dismiss(issue),
+                    onIgnore:
+                        !_working &&
+                            !busy &&
+                            issue.origin == IssueOrigin.check &&
+                            issue.severity != IssueSeverity.error
+                        ? () => _ignore(issue)
+                        : null,
                   ),
               ],
             ),
@@ -380,6 +408,13 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                         description: 'Applied the suggestion for ${p.alias}',
                       ),
                       onDismiss: _dismiss,
+                      onIgnore: _ignore,
+                      onRetranslate: () => translatePassagesAgain(
+                        context,
+                        ref,
+                        widget.bookId,
+                        aliases: {p.alias},
+                      ),
                     );
                   },
                 ),
@@ -387,6 +422,10 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       ],
     );
   }
+
+  Future<void> _ignore(TranslationIssue issue) => _run(
+    () => _repo.ignoreIssue(widget.bookId, widget.batch.batchIndex, issue),
+  );
 
   Future<void> _dismiss(TranslationIssue issue) => _run(
     () => _repo.dismissIssues(
@@ -414,7 +453,11 @@ class _EmptyBatch extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.article_outlined, size: 40, color: theme.colorScheme.outline),
+            Icon(
+              Icons.article_outlined,
+              size: 40,
+              color: theme.colorScheme.outline,
+            ),
             const SizedBox(height: 12),
             Text(
               batch.isLegacy
@@ -451,6 +494,8 @@ class _ParagraphRow extends StatelessWidget {
     required this.onSave,
     required this.onApplySuggestion,
     required this.onDismiss,
+    required this.onIgnore,
+    required this.onRetranslate,
   });
 
   /// Opened from the reader.
@@ -466,6 +511,8 @@ class _ParagraphRow extends StatelessWidget {
   final ValueChanged<String> onSave;
   final ValueChanged<TranslationIssue> onApplySuggestion;
   final ValueChanged<TranslationIssue> onDismiss;
+  final ValueChanged<TranslationIssue> onIgnore;
+  final VoidCallback onRetranslate;
 
   @override
   Widget build(BuildContext context) {
@@ -508,7 +555,9 @@ class _ParagraphRow extends StatelessWidget {
             : null,
         border: Border(
           left: BorderSide(
-            color: worst == null ? Colors.transparent : issueColor(context, worst),
+            color: worst == null
+                ? Colors.transparent
+                : issueColor(context, worst),
             width: 3,
           ),
           bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.4)),
@@ -532,7 +581,10 @@ class _ParagraphRow extends StatelessWidget {
               if (!showSource) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [alias, Expanded(child: target)],
+                  children: [
+                    alias,
+                    Expanded(child: target),
+                  ],
                 );
               }
               if (constraints.maxWidth < 640) {
@@ -568,7 +620,17 @@ class _ParagraphRow extends StatelessWidget {
                 onApply: issue.suggestion != null && enabled
                     ? () => onApplySuggestion(issue)
                     : null,
+                onRetranslate:
+                    enabled && PassageFlagKind.all.contains(issue.code)
+                    ? onRetranslate
+                    : null,
                 onDismiss: () => onDismiss(issue),
+                onIgnore:
+                    enabled &&
+                        issue.origin == IssueOrigin.check &&
+                        issue.severity != IssueSeverity.error
+                    ? () => onIgnore(issue)
+                    : null,
               ),
             ),
         ],
@@ -628,11 +690,23 @@ class _Editor extends StatelessWidget {
 }
 
 class _IssueTile extends StatelessWidget {
-  const _IssueTile({required this.issue, this.onApply, this.onDismiss});
+  const _IssueTile({
+    required this.issue,
+    this.onApply,
+    this.onDismiss,
+    this.onIgnore,
+    this.onRetranslate,
+  });
 
   final TranslationIssue issue;
   final VoidCallback? onApply;
   final VoidCallback? onDismiss;
+
+  /// Hides a check issue for good (for false alarms).
+  final VoidCallback? onIgnore;
+
+  /// Translates the paragraph again.
+  final VoidCallback? onRetranslate;
 
   @override
   Widget build(BuildContext context) {
@@ -681,6 +755,22 @@ class _IssueTile extends StatelessWidget {
           ),
           if (onApply != null)
             TextButton(onPressed: onApply, child: const Text('Apply')),
+          if (onRetranslate != null)
+            IconButton(
+              tooltip: 'Translate this paragraph again',
+              visualDensity: VisualDensity.compact,
+              iconSize: 16,
+              icon: const Icon(Icons.refresh),
+              onPressed: onRetranslate,
+            ),
+          if (onIgnore != null)
+            IconButton(
+              tooltip: 'Ignore: not a real problem',
+              visualDensity: VisualDensity.compact,
+              iconSize: 16,
+              icon: const Icon(Icons.visibility_off_outlined),
+              onPressed: onIgnore,
+            ),
           if (onDismiss != null && issue.origin != IssueOrigin.check)
             IconButton(
               tooltip: 'Dismiss',
