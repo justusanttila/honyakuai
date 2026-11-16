@@ -311,7 +311,14 @@ void main() {
       ],
       'seen': [novel.toJson()],
     });
-    store.data = {
+    store.searches['search-1'] = {
+      'updatedAt': '2026-11-10T10:00:00',
+      'rounds': [
+        {'request': 'villainess romance', 'picks': []},
+      ],
+    };
+    store.searches['search-2'] = {
+      'updatedAt': '2026-11-16T10:00:00',
       'includeR18': true,
       'rounds': [
         {
@@ -333,10 +340,29 @@ void main() {
     expect(restored.novel.link, novel.link);
     expect(search.isImported(restored), isTrue);
 
-    search.clear();
-    await Future<void>.delayed(Duration.zero);
+    expect(search.currentId, 'search-2');
+    expect(search.saved.map((x) => x.title), [
+      'slow life',
+      'villainess romance',
+    ]);
+
+    // Another search opens without touching this one.
+    await search.open('search-1');
+    expect(search.rounds.single.request, 'villainess romance');
+    expect(search.includeR18, isFalse);
+    expect(search.isImported(restored), isFalse);
+    await search.open('search-2');
+    expect(search.picks!.single.englishTitle, 'Reborn as a High Elf');
+
+    // A new search leaves the open one saved.
+    search.startNew();
     expect(search.rounds, isEmpty);
-    expect((store.data!['rounds'] as List), isEmpty);
+    expect(search.currentId, isNull);
+    expect(store.searches.keys, containsAll(['search-1', 'search-2']));
+
+    await search.delete('search-1');
+    expect(store.searches.keys, ['search-2']);
+    expect(search.saved.single.id, 'search-2');
   });
 
   test('earlier search results are shortened for the next request', () async {
@@ -407,13 +433,29 @@ void main() {
 }
 
 class _MemoryStore implements NovelSearchStore {
-  Map<String, dynamic>? data;
+  final searches = <String, Map<String, dynamic>>{};
 
   @override
-  Future<Map<String, dynamic>?> load() async => data;
+  Future<List<SavedNovelSearch>> list() async {
+    final found = [
+      for (final e in searches.entries)
+        SavedNovelSearch.fromData(e.key, e.value),
+    ].nonNulls.toList();
+    found.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return found;
+  }
 
   @override
-  Future<void> save(Map<String, dynamic>? data) async {
-    this.data = data == null ? null : jsonDecode(jsonEncode(data));
+  Future<Map<String, dynamic>?> load(String id) async =>
+      searches[id] == null ? null : jsonDecode(jsonEncode(searches[id]));
+
+  @override
+  Future<void> save(String id, Map<String, dynamic> data) async {
+    searches[id] = jsonDecode(jsonEncode(data));
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    searches.remove(id);
   }
 }

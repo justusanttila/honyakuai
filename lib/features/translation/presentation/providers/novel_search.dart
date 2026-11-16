@@ -12,9 +12,10 @@ import '../../../ai/domain/services/ai_service.dart';
 import '../../../input/domain/syosetu/narou_search_api.dart';
 import '../../../input/domain/syosetu/novel_search_agent.dart';
 
-/// The novel search. It outlives the search screen and is saved after each
-/// answer, so the last results and the conversation are still there after
-/// importing a novel, reading it, or restarting the app.
+/// The novel searches. The open one outlives the search screen, and each is
+/// saved after every answer, so results and conversations are still there
+/// after importing a novel, reading it, or restarting the app. Several
+/// searches are kept side by side, one per kind of story.
 final novelSearchProvider = ChangeNotifierProvider<NovelSearch>(
   (ref) => NovelSearch(
     api: ref.watch(narouSearchApiProvider),
@@ -22,47 +23,118 @@ final novelSearchProvider = ChangeNotifierProvider<NovelSearch>(
   ),
 );
 
-/// Where the search is saved; tests replace it.
+/// Where searches are saved; tests replace it.
 final novelSearchStoreProvider = Provider<NovelSearchStore>(
   (ref) => FileNovelSearchStore(),
 );
 
-abstract class NovelSearchStore {
-  Future<Map<String, dynamic>?> load();
+/// A saved search as the list of searches shows it.
+class SavedNovelSearch {
+  const SavedNovelSearch({
+    required this.id,
+    required this.title,
+    required this.updatedAt,
+    this.requests = 0,
+  });
 
-  /// Saves [data], or forgets the saved search when it is null.
-  Future<void> save(Map<String, dynamic>? data);
+  final String id;
+
+  /// The first request.
+  final String title;
+  final DateTime updatedAt;
+  final int requests;
+
+  static SavedNovelSearch? fromData(String id, Map<String, dynamic> data) {
+    final rounds = data['rounds'];
+    if (rounds is! List || rounds.isEmpty) return null;
+    final first = rounds.first;
+    return SavedNovelSearch(
+      id: id,
+      title: first is Map ? '${first['request'] ?? ''}' : '',
+      updatedAt:
+          DateTime.tryParse('${data['updatedAt'] ?? ''}') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      requests: rounds.length,
+    );
+  }
 }
 
-/// Keeps the search in Documents/HonyakuAI/novel_search.json.
+abstract class NovelSearchStore {
+  /// Every saved search, most recently used first.
+  Future<List<SavedNovelSearch>> list();
+
+  Future<Map<String, dynamic>?> load(String id);
+
+  Future<void> save(String id, Map<String, dynamic> data);
+
+  Future<void> delete(String id);
+}
+
+/// Keeps each search in Documents/HonyakuAI/novel_searches/`<id>.json`.
 class FileNovelSearchStore implements NovelSearchStore {
-  Future<File> _file() async {
+  Future<Directory> _dir() async {
     final docs = await getApplicationDocumentsDirectory();
-    final dir = Directory(p.join(docs.path, 'HonyakuAI'));
+    final dir = Directory(p.join(docs.path, 'HonyakuAI', 'novel_searches'));
     await dir.create(recursive: true);
-    return File(p.join(dir.path, 'novel_search.json'));
+    // The single search kept before searches were listed.
+    final old = File(p.join(docs.path, 'HonyakuAI', 'novel_search.json'));
+    if (await old.exists()) {
+      await old.rename(p.join(dir.path, '${newNovelSearchId()}.json'));
+    }
+    return dir;
+  }
+
+  Future<File> _file(String id) async =>
+      File(p.join((await _dir()).path, '$id.json'));
+
+  @override
+  Future<List<SavedNovelSearch>> list() async {
+    final dir = await _dir();
+    final found = <SavedNovelSearch>[];
+    await for (final entry in dir.list()) {
+      if (entry is! File || !entry.path.endsWith('.json')) continue;
+      try {
+        final decoded = jsonDecode(await entry.readAsString());
+        if (decoded is! Map) continue;
+        final saved = SavedNovelSearch.fromData(
+          p.basenameWithoutExtension(entry.path),
+          Map<String, dynamic>.from(decoded),
+        );
+        if (saved != null) found.add(saved);
+      } catch (e) {
+        AppLogger().w('Could not read a saved novel search', error: e);
+      }
+    }
+    found.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return found;
   }
 
   @override
-  Future<Map<String, dynamic>?> load() async {
-    final file = await _file();
+  Future<Map<String, dynamic>?> load(String id) async {
+    final file = await _file(id);
     if (!await file.exists()) return null;
     final decoded = jsonDecode(await file.readAsString());
     return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
   }
 
   @override
-  Future<void> save(Map<String, dynamic>? data) async {
-    final file = await _file();
-    if (data == null) {
-      if (await file.exists()) await file.delete();
-      return;
-    }
+  Future<void> save(String id, Map<String, dynamic> data) async {
+    final file = await _file(id);
     final temp = File('${file.path}.tmp');
     await temp.writeAsString(jsonEncode(data));
     await temp.rename(file.path);
   }
+
+  @override
+  Future<void> delete(String id) async {
+    final file = await _file(id);
+    if (await file.exists()) await file.delete();
+  }
 }
+
+/// A new id for a saved search; ids sort by when the search began.
+String newNovelSearchId() =>
+    'search-${DateTime.now().toUtc().microsecondsSinceEpoch}';
 
 /// The API the search uses; tests replace it.
 final narouSearchApiProvider = Provider<NarouSearchApi>(
@@ -126,41 +198,111 @@ class NovelSearch extends ChangeNotifier {
   late final Future<void> _restored;
   late final NovelSearchAgent _agent;
 
-  /// Links of the novels imported from the results.
+  /// The open search's id; null until its first answer is saved.
+  String? currentId;
+
+  /// Every saved search, most recently used first.
+  List<SavedNovelSearch> saved = const [];
+
+  /// Links of the novels imported from the open search's results.
   final Set<String> imported = {};
 
+  /// Opens the most recent search, as the app left it.
   Future<void> _restore() async {
     try {
-      final data = await _store?.load();
-      if (data == null || rounds.isNotEmpty) return;
-      _agent.includeR18 = data['includeR18'] == true;
-      final agent = data['agent'];
-      if (agent is Map) _agent.restore(Map<String, dynamic>.from(agent));
-      rounds.addAll([
-        for (final r in data['rounds'] as List? ?? const [])
-          if (r is Map) NovelSearchRound.fromJson(Map<String, dynamic>.from(r)),
-      ]);
-      imported.addAll([
-        for (final l in data['imported'] as List? ?? const []) '$l',
-      ]);
+      saved = await _store?.list() ?? const [];
+      if (saved.isNotEmpty && rounds.isEmpty && !busy) {
+        await _open(saved.first.id);
+      }
       notifyListeners();
     } catch (e) {
-      AppLogger().w('Could not read the saved novel search', error: e);
+      AppLogger().w('Could not read the saved novel searches', error: e);
+    }
+  }
+
+  Future<void> _open(String id) async {
+    final data = await _store?.load(id);
+    _agent.reset();
+    rounds.clear();
+    imported.clear();
+    error = null;
+    currentId = data == null ? null : id;
+    if (data == null) return;
+    _agent.includeR18 = data['includeR18'] == true;
+    final agent = data['agent'];
+    if (agent is Map) _agent.restore(Map<String, dynamic>.from(agent));
+    rounds.addAll([
+      for (final r in data['rounds'] as List? ?? const [])
+        if (r is Map) NovelSearchRound.fromJson(Map<String, dynamic>.from(r)),
+    ]);
+    imported.addAll([
+      for (final l in data['imported'] as List? ?? const []) '$l',
+    ]);
+  }
+
+  /// Switches to a saved search.
+  Future<void> open(String id) async {
+    await _restored;
+    if (busy) return;
+    try {
+      await _open(id);
+    } catch (e) {
+      error = 'Could not open that search: $e';
+    }
+    notifyListeners();
+  }
+
+  /// Leaves the open search (it stays saved) for an empty one.
+  void startNew() {
+    if (busy) return;
+    _agent.reset();
+    rounds.clear();
+    imported.clear();
+    error = null;
+    currentId = null;
+    notifyListeners();
+  }
+
+  /// Deletes a saved search; deleting the open one empties the screen.
+  Future<void> delete(String id) async {
+    if (busy && id == currentId) return;
+    try {
+      await _store?.delete(id);
+    } catch (e) {
+      AppLogger().w('Could not delete a saved novel search', error: e);
+    }
+    saved = [
+      for (final s in saved)
+        if (s.id != id) s,
+    ];
+    if (id == currentId) {
+      startNew();
+    } else {
+      notifyListeners();
     }
   }
 
   Future<void> _save() async {
+    if (rounds.isEmpty) return;
+    final id = currentId ??= newNovelSearchId();
+    final data = {
+      'updatedAt': DateTime.now().toIso8601String(),
+      'includeR18': includeR18,
+      'rounds': [for (final r in rounds) r.toJson()],
+      'imported': imported.toList(),
+      'agent': _agent.toJson(),
+    };
+    final entry = SavedNovelSearch.fromData(id, data);
+    if (entry != null) {
+      saved = [
+        entry,
+        for (final s in saved)
+          if (s.id != id) s,
+      ];
+      notifyListeners();
+    }
     try {
-      await _store?.save(
-        rounds.isEmpty && imported.isEmpty && !includeR18
-            ? null
-            : {
-                'includeR18': includeR18,
-                'rounds': [for (final r in rounds) r.toJson()],
-                'imported': imported.toList(),
-                'agent': _agent.toJson(),
-              },
-      );
+      await _store?.save(id, data);
     } catch (e) {
       AppLogger().w('Could not save the novel search', error: e);
     }
@@ -198,8 +340,8 @@ class NovelSearch extends ChangeNotifier {
 
   bool get hasResults => picks != null;
 
-  /// Starts a new search for [request] (forgetting the last one), or with
-  /// [refine] asks for changes to the last results.
+  /// Starts a new search for [request] (the open one stays saved), or with
+  /// [refine] asks for changes to the open search's results.
   Future<void> ask(
     String request, {
     required AIService? ai,
@@ -222,10 +364,7 @@ class NovelSearch extends ChangeNotifier {
       return;
     }
     _ai = ai;
-    if (!refine) {
-      _agent.reset();
-      rounds.clear();
-    }
+    if (!refine) startNew();
     final round = NovelSearchRound(label ?? text);
     rounds.add(round);
     busy = true;
@@ -270,15 +409,6 @@ class NovelSearch extends ChangeNotifier {
   );
 
   void stop() => _cancel?.cancel();
-
-  void clear() {
-    if (busy) return;
-    _agent.reset();
-    rounds.clear();
-    error = null;
-    notifyListeners();
-    _save();
-  }
 }
 
 /// A short label for where a novel is published.
