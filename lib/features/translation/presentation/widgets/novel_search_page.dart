@@ -52,12 +52,23 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
       appBar: AppBar(
         title: const Text('Find a web novel'),
         actions: [
+          if (search.saved.isNotEmpty)
+            IconButton(
+              key: const Key('saved-searches'),
+              tooltip: 'Saved searches',
+              icon: Badge.count(
+                count: search.saved.length,
+                child: const Icon(Icons.history),
+              ),
+              onPressed: () => showSavedSearches(context),
+            ),
           if (search.rounds.isNotEmpty && !search.busy)
             IconButton(
-              tooltip: 'Start over',
-              icon: const Icon(Icons.restart_alt),
+              key: const Key('new-search'),
+              tooltip: 'New search (this one stays saved)',
+              icon: const Icon(Icons.add),
               onPressed: () {
-                search.clear();
+                search.startNew();
                 _controller.clear();
               },
             ),
@@ -77,7 +88,8 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                     'searches Syosetu in Japanese and lists the novels that '
                     'fit best, with translated titles and summaries. The '
                     'search is kept, so you can import one, read it and '
-                    'come back for more.',
+                    'come back for more. Start a new search for another kind '
+                    'of story; earlier ones stay under Saved searches.',
                     style: theme.textTheme.bodyMedium,
                   ),
                 ),
@@ -210,6 +222,103 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Lists the saved searches: tap one to open it, or delete it.
+Future<void> showSavedSearches(BuildContext context) =>
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => const _SavedSearches(),
+    );
+
+class _SavedSearches extends ConsumerWidget {
+  const _SavedSearches();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final search = ref.watch(novelSearchProvider);
+    final theme = Theme.of(context);
+    final localizations = MaterialLocalizations.of(context);
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text('Saved searches', style: theme.textTheme.titleMedium),
+          ),
+          if (search.saved.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('No saved searches yet.'),
+            ),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final saved in search.saved)
+                  ListTile(
+                    key: ValueKey(saved.id),
+                    selected: saved.id == search.currentId,
+                    title: Text(
+                      saved.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${saved.requests} '
+                      '${saved.requests == 1 ? 'request' : 'requests'} · '
+                      '${localizations.formatMediumDate(saved.updatedAt.toLocal())}',
+                    ),
+                    onTap: search.busy
+                        ? null
+                        : () {
+                            Navigator.of(context).pop();
+                            search.open(saved.id);
+                          },
+                    trailing: IconButton(
+                      tooltip: 'Delete',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: search.busy && saved.id == search.currentId
+                          ? null
+                          : () async {
+                              final sure = await showDialog<bool>(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: const Text('Delete this search?'),
+                                  content: Text(saved.title),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(context).pop(false),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () =>
+                                          Navigator.of(context).pop(true),
+                                      child: const Text('Delete'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (sure == true) await search.delete(saved.id);
+                            },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
       ),
     );
   }
