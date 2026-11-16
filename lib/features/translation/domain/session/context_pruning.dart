@@ -59,23 +59,45 @@ class PrunedContext {
 /// follow each repeat the one before plus one more group, and are served
 /// from the cache again until the limit comes round the next time.
 class ContextPruner {
-  /// Rough characters per token. Japanese runs nearer one, English nearer
-  /// four; erring low keeps the estimate on the safe side.
+  /// Rough characters per token for text other than Japanese/Chinese.
+  /// English runs nearer four; erring low keeps the estimate on the safe
+  /// side.
   static const charsPerToken = 2.5;
+
+  /// Japanese takes about one token per character (kana and kanji alike)
+  /// on the common tokenizers, so it is counted on its own: at the
+  /// [charsPerToken] rate a Japanese batch would look less than half its
+  /// real size.
+  static const cjkTokensPerChar = 1.0;
 
   static const keepRatio = 0.6;
 
-  static int estimateText(String text) => (text.length / charsPerToken).ceil();
+  static int estimateText(String text) => _tokens(text).ceil();
 
   static int estimate(Iterable<mpa.ChatMessage> messages) {
-    var chars = 0;
+    var tokens = 0.0;
     for (final m in messages) {
-      chars += m.content.length;
+      tokens += _tokens(m.content);
       for (final call in m.toolCalls) {
-        chars += call.name.length + jsonEncode(call.arguments).length;
+        tokens += _tokens(call.name) + _tokens(jsonEncode(call.arguments));
       }
     }
-    return (chars / charsPerToken).ceil();
+    return tokens.ceil();
+  }
+
+  static double _tokens(String text) {
+    var cjk = 0;
+    for (var i = 0; i < text.length; i++) {
+      final c = text.codeUnitAt(i);
+      // Kana, CJK punctuation, kanji and full-width forms.
+      if ((c >= 0x3000 && c <= 0x30FF) ||
+          (c >= 0x3400 && c <= 0x9FFF) ||
+          (c >= 0xF900 && c <= 0xFAFF) ||
+          (c >= 0xFF00 && c <= 0xFFEF)) {
+        cjk++;
+      }
+    }
+    return cjk * cjkTokensPerChar + (text.length - cjk) / charsPerToken;
   }
 
   /// Fits [messages] plus [incoming] tokens (the next request's new text

@@ -39,6 +39,28 @@ void main() {
     expect(issue.severity, IssueSeverity.warning);
   });
 
+  test('a paragraph left in Japanese is an error', () {
+    final doc = BatchDocument(
+      batchIndex: 2,
+      sourcePages: const ['一。\n彼女は静かに窓の外を眺めていた。'],
+      translatedPages: const ['One.\n彼女は静かに窓の外を眺めていた。'],
+    );
+    final issue = TranslationChecks.run(doc).firstWhere((i) => i.code == 'leftover_japanese');
+    expect(issue.alias, 'b2.2');
+    expect(issue.severity, IssueSeverity.error);
+  });
+
+  test('a page that lost most of its text is an error', () {
+    final source = 'あ' * 200;
+    final doc = BatchDocument(
+      batchIndex: 0,
+      sourcePages: [source],
+      translatedPages: const ['Ah, ah, ah.'],
+    );
+    final issue = TranslationChecks.run(doc).firstWhere((i) => i.code == 'too_short');
+    expect(issue.severity, IssueSeverity.error);
+  });
+
   test('flags a glossary term whose English is missing', () {
     final doc = BatchDocument(
       batchIndex: 0,

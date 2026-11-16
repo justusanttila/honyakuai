@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart' hide isNull;
+import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
@@ -6,6 +7,7 @@ import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/translation/domain/session/translation_context_settings.dart';
 import 'package:honyakuai/features/translation/domain/session/translation_session.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../helpers/queue_backend.dart';
 
@@ -133,6 +135,138 @@ void main() {
     final retry = backend.requests[1];
     expect(retry.last.toolCallId, 'c1');
     expect(retry.last.content, contains('Rejected'));
+  });
+
+  test('a batch that fails every attempt leaves the conversation as it was', () async {
+    final backend = QueueBackend([
+      submit('c1', {}),
+      submit('c2', {}),
+      submit('c3', {}),
+      submit('c4', {'p0': 'Goodbye.'}),
+    ]);
+    final sessions = TranslationSessionService(aiService: service(backend), db: db);
+
+    final failed = await sessions.translateBatch(
+      bookId: 'book',
+      batchIndex: 1,
+      batchText: '<p>こんにちは。</p>',
+      glossary: const [],
+      settings: settings,
+    );
+    await sessions.translateBatch(
+      bookId: 'book',
+      batchIndex: 2,
+      batchText: '<p>さようなら。</p>',
+      glossary: const [],
+      settings: settings,
+    );
+
+    expect(failed.output!.hasErrors, isTrue);
+    final next = backend.requests.last;
+    expect(next.map((m) => m.role), ['system', 'user']);
+    expect(next.last.content, contains('Batch 2.'));
+  });
+
+  test('only the accepted answer stays after a retry', () async {
+    final backend = QueueBackend([
+      submit('c1', {}),
+      submit('c2', {'p0': 'Hello.'}),
+      submit('c3', {'p0': 'Goodbye.'}),
+    ]);
+    final sessions = TranslationSessionService(aiService: service(backend), db: db);
+
+    for (final (i, text) in ['<p>こんにちは。</p>', '<p>さようなら。</p>'].indexed) {
+      await sessions.translateBatch(
+        bookId: 'book',
+        batchIndex: i + 1,
+        batchText: text,
+        glossary: const [],
+        settings: settings,
+      );
+    }
+
+    final next = backend.requests.last;
+    expect(next.map((m) => m.role), ['system', 'user', 'assistant', 'tool', 'user']);
+    expect(next[2].toolCalls.single.id, 'c2');
+    expect(next[3].content, isNot(contains('Rejected')));
+  });
+
+  test('an interrupted answer is a temporary error and adds nothing', () async {
+    final backend = QueueBackend(
+      [submit('c2', {'p0': 'Hello.'})],
+      failures: {
+        0: const mpa.ProviderInterruptedFailure(
+          'Anthropic stopped the stream: Overloaded',
+        ),
+      },
+    );
+    final sessions = TranslationSessionService(aiService: service(backend), db: db);
+
+    await expectLater(
+      sessions.translateBatch(
+        bookId: 'book',
+        batchIndex: 1,
+        batchText: '<p>こんにちは。</p>',
+        glossary: const [],
+        settings: settings,
+      ),
+      throwsA(isA<ProviderTemporaryError>()),
+    );
+    await sessions.translateBatch(
+      bookId: 'book',
+      batchIndex: 1,
+      batchText: '<p>こんにちは。</p>',
+      glossary: const [],
+      settings: settings,
+    );
+    // No retry note about a shorter answer, and nothing left over.
+    expect(backend.requests.last.map((m) => m.role), ['system', 'user']);
+    expect(backend.requests.last.last.content, isNot(contains('compact')));
+  });
+
+  test('a prompt too long for the model drops the earlier batches once', () async {
+    final tooLong = DioException(
+      requestOptions: RequestOptions(path: '/chat'),
+      type: DioExceptionType.badResponse,
+      response: Response(
+        requestOptions: RequestOptions(path: '/chat'),
+        statusCode: 400,
+        data: {
+          'error': {'message': 'prompt is too long: 210000 tokens > 200000 maximum'},
+        },
+      ),
+    );
+    final backend = QueueBackend(
+      [
+        submit('c1', {'p0': 'Hello.'}),
+        submit('c2', {'p0': 'Goodbye.'}),
+      ],
+      failures: {1: tooLong},
+    );
+    final sessions = TranslationSessionService(aiService: service(backend), db: db);
+    final glossary = [GlossaryEntry(term: '刃更', preferredEnglish: 'Basara')];
+
+    await sessions.translateBatch(
+      bookId: 'book',
+      batchIndex: 1,
+      batchText: '<p>刃更、こんにちは。</p>',
+      glossary: glossary,
+      settings: settings,
+    );
+    final second = await sessions.translateBatch(
+      bookId: 'book',
+      batchIndex: 2,
+      batchText: '<p>刃更、さようなら。</p>',
+      glossary: glossary,
+      settings: settings,
+    );
+
+    expect(second.output!.hasErrors, isFalse);
+    expect(backend.requests[1].length, 5);
+    final retry = backend.requests[2];
+    expect(retry.map((m) => m.role), ['system', 'user']);
+    // The glossary given with the dropped batch is given again.
+    expect(retry.last.content, contains('刃更 → Basara'));
   });
 
   test('past the context length the oldest batches are dropped, never the system message', () async {

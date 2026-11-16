@@ -281,7 +281,9 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
         item.id,
         (i) => i.copyWith(
           status: QueueItemStatus.waiting,
-          message: 'Stopped. Resume the queue to go on.',
+          message: stats?.haltReason == null
+              ? 'Stopped. Resume the queue to go on.'
+              : 'Paused: ${stats!.haltReason} Resume the queue to go on.',
         ),
       );
       _update(state.copyWith(paused: true));

@@ -169,8 +169,8 @@ class TranslationSessionService {
     }
     session.contextTokens = fitted.tokens;
 
-    final newGlossary = session.unsentGlossary(relevant);
-    final userMessage = mpa.ChatMessage(
+    var newGlossary = session.unsentGlossary(relevant);
+    mpa.ChatMessage buildUserMessage() => mpa.ChatMessage(
       role: 'user',
       content: _batchMessage(
         batchIndex: batchIndex,
@@ -180,11 +180,15 @@ class TranslationSessionService {
         seed: _fitSeed(session.pendingSeed, limit),
       ),
     );
+    var userMessage = buildUserMessage();
+    var shrunk = false;
 
     // Turns of this batch; added to the session only once the batch ends,
     // so a cancelled request leaves the stored conversation untouched.
     final turns = <mpa.ChatMessage>[userMessage];
     BatchOutput? best;
+    /// The accepted answer and its tool results.
+    List<mpa.ChatMessage>? acceptedTurns;
     var inputTokens = 0;
     var outputTokens = 0;
     var cacheReadTokens = 0;
@@ -235,6 +239,24 @@ class TranslationSessionService {
           temperature: temperature,
           cancelToken: cancelToken,
         );
+      } on ProviderContextTooLongError catch (e) {
+        // The provider counts tokens differently from the estimate, and
+        // the conversation no longer fits its window. Drop every earlier
+        // batch once and ask again; a batch too large on its own fails.
+        if (shrunk || !_dropEarlierBatches(session)) rethrow;
+        shrunk = true;
+        AppLogger().w(
+          'Batch $batchIndex was too long for the model ($e); dropped the '
+          'earlier batches from the conversation and trying again.',
+        );
+        newGlossary = session.unsentGlossary(relevant);
+        userMessage = buildUserMessage();
+        turns
+          ..clear()
+          ..add(userMessage);
+        best = null;
+        attempt--;
+        continue;
       } on mpa.ToolFailure catch (e) {
         // Nothing usable came back (usually a reply cut off mid-call), so
         // nothing is added to the conversation; the next attempt says why.
@@ -269,6 +291,7 @@ class TranslationSessionService {
             (turn.outputTokens ?? 0);
       }
 
+      final assistantAt = turns.length;
       turns.add(
         mpa.ChatMessage(
           role: 'assistant',
@@ -325,16 +348,29 @@ class TranslationSessionService {
           isError: output.hasErrors,
         ),
       );
-      if (!output.hasErrors) break;
+      if (!output.hasErrors) {
+        acceptedTurns = turns.sublist(assistantAt);
+        break;
+      }
     }
 
-    session.messages.addAll(turns);
-    session.markSent(newGlossary);
-    session.pendingSeed = null;
-    session.contextTokens =
-        lastPromptTokens ??
-        session.contextTokens + _estimate(turns);
-    session.batches.add(batchIndex);
+    if (best != null && !best.hasErrors && acceptedTurns != null) {
+      // Only the batch and the accepted answer stay in the conversation:
+      // rejected attempts would cost tokens on every later request and
+      // show the model answers that were wrong.
+      final kept = [userMessage, ...acceptedTurns];
+      session.messages.addAll(kept);
+      session.markSent(newGlossary);
+      session.pendingSeed = null;
+      // The provider's count covers the rejected attempts too, so it is
+      // used only when there were none.
+      session.contextTokens = lastPromptTokens != null && kept.length == turns.length
+          ? lastPromptTokens
+          : session.contextTokens + _estimate(kept);
+      session.batches.add(batchIndex);
+    }
+    // A batch that failed leaves the conversation as it was; the next try
+    // at it starts clean.
     await _save(session);
 
     return TranslationResult.fromOutput(
@@ -343,6 +379,18 @@ class TranslationSessionService {
       outputTokens: outputTokens,
       cacheReadTokens: cacheReadTokens,
     );
+  }
+
+  /// Drops every batch from [session], keeping the system message.
+  /// False when there was nothing to drop.
+  bool _dropEarlierBatches(_Session session) {
+    final starts = _batchStarts(session.messages);
+    if (starts.isEmpty) return false;
+    session.messages.removeRange(starts.first, session.messages.length);
+    session.batches.clear();
+    session.sentGlossary.clear();
+    session.contextTokens = _estimate(session.messages);
+    return true;
   }
 
   /// Ends the book's session; the next batch starts a fresh one.

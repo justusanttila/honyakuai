@@ -77,7 +77,9 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
           final failed = stats?.failures.length ?? 0;
           WorkNotices.instance.show(
             id: WorkNotices.translation,
-            title: stats?.wasStopped == true
+            title: stats?.haltReason != null
+                ? 'Translation paused'
+                : stats?.wasStopped == true
                 ? 'Translation stopped'
                 : failed > 0
                 ? 'Translation finished with errors'

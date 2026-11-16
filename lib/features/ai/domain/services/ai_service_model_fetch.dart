@@ -49,7 +49,51 @@ class ProviderTemporaryError implements Exception {
   String toString() => message;
 }
 
+/// The request was larger than the model's context window. The
+/// translation session drops its oldest batches and asks again.
+class ProviderContextTooLongError implements Exception {
+  ProviderContextTooLongError(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// An error no retry can fix while the run goes on: the API key was
+/// refused, or the account is out of credit. The run stops at once
+/// instead of failing every remaining batch the same way.
+class ProviderFatalError implements Exception {
+  ProviderFatalError(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 const _busyStatuses = {500, 502, 503, 504, 520, 522, 524, 529};
+
+final _contextTooLong = RegExp(
+  r'context[ _-]?(length|window)|maximum context|prompt is too long|'
+  r'too many (input )?tokens|input is too long|request too large|'
+  r'exceeds? (the )?(model.?s )?(maximum|context|token)|'
+  r'context_length_exceeded|reduce the length',
+  caseSensitive: false,
+);
+
+final _outOfCredit = RegExp(
+  r'insufficient[ _](quota|balance|credit|funds)|credit balance|'
+  r'out of credits?|not enough credits?|billing|payment required|'
+  r'exceeded your current quota',
+  caseSensitive: false,
+);
+
+/// Whether a 400/413 error body says the prompt did not fit.
+bool isContextTooLong(int? status, String? detail) =>
+    (status == 400 || status == 413 || status == 422) &&
+    detail != null &&
+    _contextTooLong.hasMatch(detail);
 
 /// Turns a failed model request into an error that says what happened,
 /// including the provider's own explanation when it sent one. Streamed
@@ -61,13 +105,23 @@ Future<Exception> handleApiError(DioException e, AIProvider provider) async {
   String withDetail(String text) => detail == null ? text : '$text $detail';
 
   if (status == 401) {
-    return Exception(
+    return ProviderFatalError(
       withDetail('$name refused the API key (401). Check it in Settings.'),
     );
   }
   if (status == 403) {
-    return Exception(
+    return ProviderFatalError(
       withDetail('$name refused the request (403). Check the API key and model access.'),
+    );
+  }
+  if (status == 402 || (detail != null && _outOfCredit.hasMatch(detail))) {
+    return ProviderFatalError(
+      withDetail('$name says the account is out of credit${status == null ? '' : ' ($status)'}.'),
+    );
+  }
+  if (isContextTooLong(status, detail)) {
+    return ProviderContextTooLongError(
+      withDetail('The request was too long for the model (HTTP $status).'),
     );
   }
   if (status == 429) {

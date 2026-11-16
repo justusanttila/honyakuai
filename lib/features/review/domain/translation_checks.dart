@@ -23,6 +23,14 @@ abstract final class TranslationChecks {
   /// English characters per Japanese character outside which a page is
   /// flagged. Japanese packs about two to four times more per character.
   static const minLengthRatio = 0.9;
+
+  /// Below this a page has lost most of its text: an error, not a warning,
+  /// so the batch is asked for again.
+  static const minLengthRatioError = 0.4;
+
+  /// A paragraph with at least this many Japanese letters, and no more
+  /// English letters than Japanese ones, was left untranslated.
+  static const _untranslatedMinChars = 8;
   static const maxLengthRatio = 7.0;
 
   static List<TranslationIssue> run(
@@ -113,13 +121,15 @@ abstract final class TranslationChecks {
       if (sourceChars >= _minCharsForRatio) {
         final ratio = _letters(translated) / sourceChars;
         if (ratio < minLengthRatio) {
+          final lost = ratio < minLengthRatioError;
           issues.add(
             TranslationIssue(
               code: 'too_short',
-              severity: IssueSeverity.warning,
+              severity: lost ? IssueSeverity.error : IssueSeverity.warning,
               alias: firstAlias,
-              message:
-                  'Page ${page + 1} is much shorter than its source (ratio ${ratio.toStringAsFixed(1)}); text may be missing.',
+              message: lost
+                  ? 'Page ${page + 1} is far shorter than its source (ratio ${ratio.toStringAsFixed(1)}); most of its text is missing.'
+                  : 'Page ${page + 1} is much shorter than its source (ratio ${ratio.toStringAsFixed(1)}); text may be missing.',
             ),
           );
         } else if (ratio > maxLengthRatio) {
@@ -146,13 +156,18 @@ abstract final class TranslationChecks {
           .where((span) => span.runes.any(_isJapaneseLetter))
           .toList();
       if (spans.isNotEmpty) {
+        final japanese = _japaneseChars(translation);
+        final untranslated = japanese >= _untranslatedMinChars &&
+            japanese >= _letters(translation);
         issues.add(
           TranslationIssue(
             code: 'leftover_japanese',
-            severity: IssueSeverity.warning,
+            severity: untranslated ? IssueSeverity.error : IssueSeverity.warning,
             alias: p.alias,
             quote: spans.join(' '),
-            message: 'Japanese left in the translation.',
+            message: untranslated
+                ? 'This paragraph was left in Japanese.'
+                : 'Japanese left in the translation.',
           ),
         );
       }

@@ -167,7 +167,9 @@ Future<BatchTranslationResult> translateBatchImpl(
     );
   }
 
-  if (batchTranslationResult.glossaryEntries.isNotEmpty) {
+  // A rejected answer's terms may be as wrong as the answer itself.
+  final answerAccepted = output == null || !output.hasErrors;
+  if (answerAccepted && batchTranslationResult.glossaryEntries.isNotEmpty) {
     try {
       final glossaryManager = ref.read(glossaryManagerProvider.notifier);
       // `glossary` is the same List instance across all batches.
@@ -186,24 +188,31 @@ Future<BatchTranslationResult> translateBatchImpl(
       for (final entry in incomingByTerm.values) {
         if (entry.term.isEmpty) continue;
 
-        // Existing term: update only when preferred_en or notes meaningfully
-        // changes; otherwise skip to keep writes idempotent.
+        // Existing term: its English stays as it is (it may be one typed by
+        // hand, and earlier batches already use it); the model may only
+        // add notes. A different English it suggests is logged.
         if (existingTerms.contains(entry.term)) {
           final idx = glossary.indexWhere((e) => e.term == entry.term);
           if (idx >= 0) {
             final existing = glossary[idx];
             final mergedNotes = _mergeGlossaryNotes(existing.notes, entry.notes);
-            final preferredChanged = _normalizeGlossaryText(existing.preferredEnglish) !=
-                _normalizeGlossaryText(entry.preferredEnglish);
+            if (entry.preferredEnglish.trim().isNotEmpty &&
+                _normalizeGlossaryText(existing.preferredEnglish) !=
+                    _normalizeGlossaryText(entry.preferredEnglish)) {
+              AppLogger().i(
+                'Glossary: kept "${existing.term}" → '
+                '"${existing.preferredEnglish}"; the model suggested '
+                '"${entry.preferredEnglish}".',
+              );
+            }
             final notesChanged =
                 _normalizeGlossaryText(existing.notes) != _normalizeGlossaryText(mergedNotes);
 
-            if ((preferredChanged || notesChanged) && existing.id != null) {
+            if (notesChanged && existing.id != null) {
               final updated = GlossaryEntry(
                 id: existing.id,
                 term: existing.term,
-                preferredEnglish:
-                    preferredChanged ? entry.preferredEnglish : existing.preferredEnglish,
+                preferredEnglish: existing.preferredEnglish,
                 reading: existing.reading,
                 partOfSpeech: existing.partOfSpeech,
                 notes: mergedNotes,
@@ -227,8 +236,14 @@ Future<BatchTranslationResult> translateBatchImpl(
 
         // New entry is a full ・-name that supersedes an existing partial
         // entry (e.g. "野中・柚希" while "野中" is known) – upgrade in place.
+        // Only when the full name keeps the partial's English: otherwise the
+        // model would rename a name already in use.
         final partial = _findPartialToUpgrade(entry.term, glossary);
-        if (partial != null && partial.id != null) {
+        if (partial != null &&
+            partial.id != null &&
+            _normalizeGlossaryText(entry.preferredEnglish).contains(
+              _normalizeGlossaryText(partial.preferredEnglish),
+            )) {
           final upgraded = GlossaryEntry(
             id: partial.id,
             term: entry.term,

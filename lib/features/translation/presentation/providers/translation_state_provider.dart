@@ -117,10 +117,21 @@ class TranslationRunStats {
     required this.totalBatches,
     this.wasStopped = false,
     this.failures = const [],
+    this.haltReason,
+    this.unfinished = const [],
     this.epubPath,
     this.bookId,
     this.bookTitle,
   });
+
+  /// Why the app stopped the run by itself: the API key was refused, the
+  /// account ran out of credit, or the provider stayed out of reach. The
+  /// run also counts as stopped then.
+  final String? haltReason;
+
+  /// Batches a halted run never got to; continuing translates them along
+  /// with the failed ones.
+  final List<BatchFailure> unfinished;
 
   /// The book the run translated.
   final String? bookId;
