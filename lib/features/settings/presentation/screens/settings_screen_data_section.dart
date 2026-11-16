@@ -5,8 +5,27 @@ Widget buildImportExportSection(BuildContext context, WidgetRef ref) {
     title: 'Import / Export & Data',
     children: [
       Text(
-        'Import/export tools will appear here as they are added.',
+        'A backup holds every project, book, translation, glossary, '
+        'setting and API key in one .zip file. Restoring one replaces '
+        'what is in the app now, also on another device.',
         style: Theme.of(context).textTheme.bodySmall,
+      ),
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.archive_outlined),
+            label: const Text('Back up all data'),
+            onPressed: () => backUpAllData(context, ref),
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.unarchive_outlined),
+            label: const Text('Restore backup'),
+            onPressed: () => restoreBackup(context, ref),
+          ),
+        ],
       ),
       const SizedBox(height: 12),
       ElevatedButton.icon(
