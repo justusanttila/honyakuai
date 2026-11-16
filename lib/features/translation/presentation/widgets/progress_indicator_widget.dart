@@ -174,14 +174,19 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                     color: iconColor,
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    isStopped ? 'Translation Stopped' : 'Translation Completed',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: textColor,
+                  Expanded(
+                    child: Text(
+                      isStopped
+                          ? 'Translation Stopped'
+                          : 'Translation Completed',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: textColor,
+                      ),
                     ),
                   ),
+                  _CloseReportButton(color: textColor),
                 ],
               ),
               const SizedBox(height: 16),
@@ -222,14 +227,17 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                 children: [
                   Icon(Icons.error, color: colors.error),
                   const SizedBox(width: 8),
-                  Text(
-                    'Translation Error',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: colors.onErrorContainer,
+                  Expanded(
+                    child: Text(
+                      'Translation Error',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: colors.onErrorContainer,
+                      ),
                     ),
                   ),
+                  _CloseReportButton(color: colors.onErrorContainer),
                 ],
               ),
               const SizedBox(height: 16),
@@ -352,6 +360,25 @@ String formatCharacters(int value) => value < 1000
     : '${(value / 1000).toStringAsFixed(value < 10000 ? 1 : 0)}k';
 
 /// The end of a run in which batches failed: says so, and why each failed.
+/// Closes a finished run's report card.
+class _CloseReportButton extends ConsumerWidget {
+  const _CloseReportButton({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return IconButton(
+      icon: const Icon(Icons.close),
+      color: color,
+      tooltip: 'Close',
+      visualDensity: VisualDensity.compact,
+      onPressed: () =>
+          ref.read(translationStateProvider.notifier).dismissReport(),
+    );
+  }
+}
+
 class _FailedRunCard extends StatelessWidget {
   const _FailedRunCard({
     required this.stopped,
@@ -399,6 +426,7 @@ class _FailedRunCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                _CloseReportButton(color: colors.onErrorContainer),
               ],
             ),
             const SizedBox(height: 12),

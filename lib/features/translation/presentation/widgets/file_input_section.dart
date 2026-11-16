@@ -39,63 +39,70 @@ class FileInputSection extends HookConsumerWidget {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
-            const ProjectSection(),
-            const Divider(),
-
-            // Input style selector
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Text(
-                  'Input Format:',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                DropdownButton<String>(
-                  value: inputStyleId,
-                  items: InputStyleRegistry.all.map((p) {
-                    return DropdownMenuItem<String>(
-                      value: p.id,
-                      child: Text(p.displayName),
-                    );
-                  }).toList(),
-                  onChanged: (value) {
-                    if (value != null) {
-                      ref.read(inputStyleIdProvider.notifier).state = value;
-                    }
-                  },
-                ),
-                Tooltip(
-                  message:
-                      'Download a novel from Syosetu or Kakuyomu '
-                      'from its link and add it to this project',
-                  child: OutlinedButton.icon(
-                    onPressed: () => showSyosetuImportDialog(context),
-                    icon: const Icon(Icons.cloud_download_outlined),
-                    label: const Text('Import web novel'),
+            ProjectSection(
+              addBooks: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Tooltip(
+                    message:
+                        'Download a novel from Syosetu or Kakuyomu '
+                        'from its link and add it to this project',
+                    child: OutlinedButton.icon(
+                      onPressed: () => showSyosetuImportDialog(context),
+                      icon: const Icon(Icons.cloud_download_outlined),
+                      label: const Text('Import web novel'),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
+                  const SizedBox(height: 8),
 
-            // Input File Picker
-            ListTile(
-              leading: const Icon(Icons.add),
-              title: Text(fileLabel),
-              subtitle: const Text('Adds a book to this project'),
-              trailing: const Icon(Icons.folder_open),
-              onTap: () async {
-                final path = await _pick(
-                  context,
-                  filePickerExtensions,
-                  keepIn: 'books',
-                );
-                if (path != null && context.mounted) {
-                  await _addBook(context, ref, path);
-                }
-              },
+                  // Input style selector
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text(
+                        'Input Format:',
+                        style: TextStyle(fontWeight: FontWeight.w500),
+                      ),
+                      DropdownButton<String>(
+                        value: inputStyleId,
+                        items: InputStyleRegistry.all.map((p) {
+                          return DropdownMenuItem<String>(
+                            value: p.id,
+                            child: Text(p.displayName),
+                          );
+                        }).toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            ref.read(inputStyleIdProvider.notifier).state =
+                                value;
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+
+                  // Input File Picker
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.add),
+                    title: Text(fileLabel),
+                    subtitle: const Text('Adds a book to this project'),
+                    trailing: const Icon(Icons.folder_open),
+                    onTap: () async {
+                      final path = await _pick(
+                        context,
+                        filePickerExtensions,
+                        keepIn: 'books',
+                      );
+                      if (path != null && context.mounted) {
+                        await _addBook(context, ref, path);
+                      }
+                    },
+                  ),
+                ],
+              ),
             ),
           ],
         ),
