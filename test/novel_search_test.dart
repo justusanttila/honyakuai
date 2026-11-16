@@ -142,6 +142,7 @@ void main() {
               id: 'b',
               name: NovelSearchAgent.submitTool,
               arguments: {
+                'search_title': 'Finished slow life',
                 'results': [
                   {
                     'site': 'narou',
@@ -163,6 +164,8 @@ void main() {
       expect(searched.single.status, 'finished');
       expect(picks, hasLength(1));
       expect(picks.single.englishTitle, 'Reborn as a High Elf');
+      expect(agent.title, 'Finished slow life');
+      expect(agent.toJson()['title'], 'Finished slow life');
       expect(picks.single.novel.episodes, 400);
       // The search result went back to the model.
       final toolResult = sent[1].last;
@@ -319,6 +322,7 @@ void main() {
     };
     store.searches['search-2'] = {
       'updatedAt': '2026-11-16T10:00:00',
+      'title': 'Slow-life isekai',
       'includeR18': true,
       'rounds': [
         {
@@ -341,8 +345,9 @@ void main() {
     expect(search.isImported(restored), isTrue);
 
     expect(search.currentId, 'search-2');
+    // The model's name for a search, else its first request.
     expect(search.saved.map((x) => x.title), [
-      'slow life',
+      'Slow-life isekai',
       'villainess romance',
     ]);
 

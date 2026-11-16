@@ -50,7 +50,11 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Find a web novel'),
+        title: Text(
+          search.title ?? 'Find a web novel',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           if (search.saved.isNotEmpty)
             IconButton(
