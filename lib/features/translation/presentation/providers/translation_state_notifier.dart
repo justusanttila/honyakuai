@@ -339,6 +339,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     var totalSentTokens = 0;
     var totalReceivedTokens = 0;
     final failures = <BatchFailure>[];
+    final unfinished = <BatchFailure>[];
+    String? haltReason;
     final runBookId = _generateBookId(epubPath);
     String? runTitle;
 
@@ -694,7 +696,20 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       }
 
       // Translate each batch
-      for (final batch in selectedBatches) {
+      for (final (batchNumber, batch) in selectedBatches.indexed) {
+        if (haltReason != null) {
+          unfinished.addAll([
+            for (final rest in selectedBatches.skip(batchNumber))
+              BatchFailure(
+                label: rest.label,
+                message: 'Not started.',
+                batchId: rest.id,
+                chapterIndices: rest.getChapterIndices(),
+                isMetadata: rest.batchType == 'metadata',
+              ),
+          ]);
+          break;
+        }
         if (progressTracker.isCancelled) {
           state = const TranslationState.idle();
           return;
@@ -779,6 +794,19 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                 error: e,
               );
 
+              if (e is ProviderFatalError) {
+                // A refused key or no credit: every batch would fail alike.
+                haltReason = e.message;
+                break;
+              }
+              if (e is ProviderTemporaryError &&
+                  waits >= _temporaryErrorWaits.length) {
+                // Out of reach for minutes: pause the run instead of
+                // failing the rest of the book batch after batch.
+                haltReason =
+                    'Stopped after several minutes of retrying: ${e.message}';
+                break;
+              }
               if (e is ProviderTemporaryError &&
                   waits < _temporaryErrorWaits.length) {
                 // A dropped connection or a busy provider: wait it out
@@ -873,8 +901,10 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           receivedTokens: totalReceivedTokens,
           completedBatches: metrics.completedBatches,
           totalBatches: metrics.totalBatches,
-          wasStopped: false,
+          wasStopped: haltReason != null,
           failures: List.unmodifiable(failures),
+          haltReason: haltReason,
+          unfinished: List.unmodifiable(unfinished),
           epubPath: epubPath,
           bookId: runBookId,
           bookTitle: runTitle,
@@ -1137,16 +1167,18 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     final epubPath = stats?.epubPath;
     if (stats == null || epubPath == null || !stats.hasFailures) return;
     if (ref.read(isTranslatingProvider)) return;
-    AppLogger().i('Retrying ${stats.failures.length} failed batches');
+    // A halted run goes on with the batches it never reached as well.
+    final batches = [...stats.failures, ...stats.unfinished];
+    AppLogger().i('Retrying ${batches.length} failed or unfinished batches');
     await startTranslation(
       epubPath: epubPath,
       yamlPath: null,
       selectedChapterIndices: {
-        for (final failure in stats.failures) ...failure.chapterIndices,
+        for (final failure in batches) ...failure.chapterIndices,
       }.toList(),
-      translateMetadata: stats.failures.any((f) => f.isMetadata),
+      translateMetadata: batches.any((f) => f.isMetadata),
       onlyBatchIds: {
-        for (final failure in stats.failures)
+        for (final failure in batches)
           if (failure.batchId != null) failure.batchId!,
       },
     );

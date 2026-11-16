@@ -172,6 +172,53 @@ void main() {
       expect('$dropped', 'Connection to venice failed. Check the connection.');
     });
 
+    test('refused keys and an empty account stop the run', () async {
+      for (final status in [401, 402, 403]) {
+        expect(
+          await handleApiError(failure(status: status), AIProvider.venice),
+          isA<ProviderFatalError>(),
+        );
+      }
+      final noCredit = DioException(
+        requestOptions: RequestOptions(path: '/chat'),
+        type: DioExceptionType.badResponse,
+        response: Response(
+          requestOptions: RequestOptions(path: '/chat'),
+          statusCode: 400,
+          data: {
+            'error': {
+              'message': 'Your credit balance is too low to access the API.',
+            },
+          },
+        ),
+      );
+      expect(
+        await handleApiError(noCredit, AIProvider.anthropic),
+        isA<ProviderFatalError>(),
+      );
+    });
+
+    test('a prompt too long for the model is told apart', () async {
+      final tooLong = DioException(
+        requestOptions: RequestOptions(path: '/chat'),
+        type: DioExceptionType.badResponse,
+        response: Response(
+          requestOptions: RequestOptions(path: '/chat'),
+          statusCode: 400,
+          data: {
+            'error': {
+              'message':
+                  "This model's maximum context length is 131072 tokens.",
+            },
+          },
+        ),
+      );
+      expect(
+        await handleApiError(tooLong, AIProvider.openai),
+        isA<ProviderContextTooLongError>(),
+      );
+    });
+
     test('refused keys and bad requests do not', () async {
       for (final status in [400, 401, 404]) {
         expect(

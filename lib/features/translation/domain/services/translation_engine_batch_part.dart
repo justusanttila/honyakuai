@@ -238,10 +238,18 @@ BatchOutput _finishBatch(
     glossaryEntries: glossaryEntries,
     issues: [
       ...alignment,
+      // A paragraph that came back empty keeps its Japanese and is already
+      // an error; it is not reported a second time as left in Japanese.
       ...TranslationChecks.run(
         document,
         glossary: relevantGlossary,
         stopReason: stopReason,
+      ).where(
+        (issue) =>
+            issue.code != 'leftover_japanese' ||
+            !alignment.any(
+              (a) => a.code == 'paragraph_missing' && a.alias == issue.alias,
+            ),
       ),
     ],
     stopReason: stopReason,

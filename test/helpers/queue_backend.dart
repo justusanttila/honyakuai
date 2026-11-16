@@ -7,9 +7,13 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 /// Answers tool turns from a queue and records every request's messages.
 class QueueBackend
     implements mpa.AiService, mpa.ToolCapabilitiesProvider, mpa.StreamingToolTurns {
-  QueueBackend(this.turns);
+  QueueBackend(this.turns, {Map<int, Object>? failures})
+    : failures = failures ?? {};
 
   final List<mpa.ToolTurn> turns;
+
+  /// Errors to throw instead of answering, by request number (from 0).
+  final Map<int, Object> failures;
   final List<List<mpa.ChatMessage>> requests = [];
 
   @override
@@ -23,6 +27,8 @@ class QueueBackend
 
   Future<mpa.ToolTurn> _next(mpa.AIContextResult c) async {
     requests.add(List.of(_messages(c)));
+    final failure = failures[requests.length - 1];
+    if (failure != null) throw failure;
     return turns.removeAt(0);
   }
 

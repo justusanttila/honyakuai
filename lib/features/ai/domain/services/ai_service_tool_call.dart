@@ -111,6 +111,10 @@ extension AIServiceToolCall on AIService {
         tools: tools,
         cancelToken: cancelToken,
       );
+    } on mpa.ProviderInterruptedFailure catch (e) {
+      // Overloaded mid-answer, a stream closed early or a dropped
+      // connection: nothing was wrong with the request, so wait and retry.
+      throw ProviderTemporaryError('${provider.name} broke off its answer: ${e.message}');
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
       throw await handleApiError(e, provider);

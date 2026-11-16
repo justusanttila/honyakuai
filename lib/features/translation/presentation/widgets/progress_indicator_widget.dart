@@ -410,7 +410,10 @@ class _FailedRunCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final failures = stats.failures;
     final allFailed = stats.completedBatches == 0;
-    final title = stopped
+    final halt = stats.haltReason;
+    final title = halt != null
+        ? 'Translation paused'
+        : stopped
         ? 'Translation stopped with errors'
         : allFailed
         ? 'Translation failed'
@@ -441,10 +444,15 @@ class _FailedRunCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
+            if (halt != null) ...[
+              Text(halt, style: text),
+              const SizedBox(height: 8),
+            ],
             Text(
               '${failures.length} '
               '${failures.length == 1 ? 'batch' : 'batches'} failed, '
-              '${stats.completedBatches} of ${stats.totalBatches} translated.',
+              '${stats.completedBatches} of ${stats.totalBatches} translated'
+              '${stats.unfinished.isEmpty ? '' : ', ${stats.unfinished.length} not started'}.',
               style: text,
             ),
             const SizedBox(height: 8),
@@ -485,7 +493,9 @@ class _FailedRunCard extends StatelessWidget {
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh),
                 label: Text(
-                  failures.length == 1
+                  stats.unfinished.isNotEmpty
+                      ? 'Continue (${failures.length + stats.unfinished.length} batches)'
+                      : failures.length == 1
                       ? 'Retry failed batch'
                       : 'Retry ${failures.length} failed batches',
                 ),
