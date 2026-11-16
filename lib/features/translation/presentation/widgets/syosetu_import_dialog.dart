@@ -15,6 +15,7 @@ import '../providers/web_novel_imports.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
 import 'book_file_import.dart';
+import 'novel_search_page.dart';
 import '../../../projects/presentation/project_controller.dart';
 
 /// Folder holding downloaded episodes and the combined input files.
@@ -163,6 +164,14 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     );
   }
 
+  /// Opens the search screen; the novel chosen there is imported here.
+  Future<void> _findNovel() async {
+    final link = await showNovelSearch(context);
+    if (link == null || !mounted) return;
+    _controller.text = link;
+    _importLink();
+  }
+
   Future<void> _importSavedPage() async {
     final String? path;
     try {
@@ -294,6 +303,13 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 ),
                 onSubmitted: (_) => running ? null : _importLink(),
               ),
+              if (widget.initialInput == null && !running)
+                TextButton.icon(
+                  key: const Key('find-novel'),
+                  onPressed: _findNovel,
+                  icon: const Icon(Icons.travel_explore),
+                  label: const Text("Don't have a link? Find a novel"),
+                ),
               if (previous != null) ...[
                 const SizedBox(height: 8),
                 Text(

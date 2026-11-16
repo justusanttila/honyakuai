@@ -1,0 +1,504 @@
+import 'package:dio/dio.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
+import '../../../../services/app_logger.dart';
+import 'narou_search_api.dart';
+
+/// One novel the model picked, with its translated description.
+class NovelPick {
+  const NovelPick({
+    required this.novel,
+    required this.englishTitle,
+    required this.summary,
+    required this.tags,
+    required this.why,
+  });
+
+  final NarouNovel novel;
+  final String englishTitle;
+
+  /// A short English summary of the synopsis.
+  final String summary;
+
+  /// The novel's tags in English.
+  final List<String> tags;
+
+  /// Why it fits the request, and anything in it that may not.
+  final String why;
+}
+
+/// What the agent is doing, for the screen.
+typedef NovelSearchActivity = void Function(String message);
+
+/// Runs one model turn; [AIService.runToolTurn] in the app.
+typedef NovelSearchTurn =
+    Future<mpa.ToolTurn> Function({
+      required List<mpa.ChatMessage> messages,
+      required List<mpa.ToolDefinition> tools,
+      String? requiredTool,
+      required int maxTokens,
+      CancelToken? cancelToken,
+    });
+
+/// Runs a search through the API; [NarouSearchApi.search] in the app.
+typedef NovelSearchCall =
+    Future<NarouSearchResult> Function(
+      NarouSearchQuery query, {
+      CancelToken? cancelToken,
+    });
+
+class NovelSearchException implements Exception {
+  const NovelSearchException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Turns an English description of the novel someone wants into Narou
+/// searches, runs them and returns the best matches, ranked and translated.
+///
+/// The conversation is kept, so a follow-up ("no harem", "more like the
+/// second one") refines the last answer.
+class NovelSearchAgent {
+  NovelSearchAgent({
+    required this.runTurn,
+    required this.search,
+    this.includeR18 = false,
+    this.maxSearches = 6,
+  });
+
+  final NovelSearchTurn runTurn;
+  final NovelSearchCall search;
+
+  /// Whether the 18+ sites may be searched.
+  bool includeR18;
+
+  /// Searches allowed per request before the model must answer.
+  final int maxSearches;
+
+  static const searchTool = 'search_novels';
+  static const submitTool = 'submit_results';
+  static const _maxTokens = 12000;
+
+  final List<mpa.ChatMessage> _messages = [];
+
+  /// Every novel a search returned, by site and ncode.
+  final Map<String, NarouNovel> _seen = {};
+
+  bool get hasConversation => _messages.isNotEmpty;
+
+  void reset() {
+    _messages.clear();
+    _seen.clear();
+  }
+
+  static String _key(NarouSite site, String ncode) =>
+      '${site.name}:${ncode.toLowerCase()}';
+
+  /// Answers [request]: a new search when nothing was asked before, or a
+  /// refinement of the last answer.
+  Future<List<NovelPick>> ask(
+    String request, {
+    NovelSearchActivity? onActivity,
+    CancelToken? cancelToken,
+  }) async {
+    if (_messages.isEmpty) {
+      _messages.add(mpa.ChatMessage(role: 'system', content: systemPrompt));
+    }
+    _messages.add(
+      mpa.ChatMessage(
+        role: 'user',
+        content:
+            '$request\n\n(18+ sites ${includeR18 ? 'may' : 'must not'} be '
+            'searched for this request.)',
+      ),
+    );
+    final start = _messages.length;
+    try {
+      return await _loop(onActivity, cancelToken);
+    } catch (_) {
+      // A broken exchange would make the next request fail too.
+      _messages.removeRange(start - 1, _messages.length);
+      rethrow;
+    }
+  }
+
+  Future<List<NovelPick>> _loop(
+    NovelSearchActivity? onActivity,
+    CancelToken? cancelToken,
+  ) async {
+    var searches = 0;
+    var nudges = 0;
+    while (true) {
+      final mustSubmit = searches >= maxSearches;
+      onActivity?.call(
+        searches == 0 ? 'Planning the search…' : 'Reading the results…',
+      );
+      final turn = await runTurn(
+        messages: _messages,
+        tools: mustSubmit
+            ? [submitDefinition]
+            : [searchDefinition, submitDefinition],
+        requiredTool: mustSubmit ? submitTool : null,
+        maxTokens: _maxTokens,
+        cancelToken: cancelToken,
+      );
+      _messages.add(
+        mpa.ChatMessage(
+          role: 'assistant',
+          content: turn.text,
+          toolCalls: turn.toolCalls,
+          thinkingBlocks: turn.thinkingBlocks,
+        ),
+      );
+
+      if (turn.toolCalls.isEmpty) {
+        if (nudges++ >= 1) {
+          throw NovelSearchException(
+            'The model answered without searching or giving results'
+            '${turn.text.trim().isEmpty ? '' : ': ${_preview(turn.text)}'}',
+          );
+        }
+        _messages.add(
+          mpa.ChatMessage(
+            role: 'user',
+            content:
+                'Use $searchTool to search, then give your answer with '
+                '$submitTool.',
+          ),
+        );
+        continue;
+      }
+
+      List<NovelPick>? picks;
+      for (final call in turn.toolCalls) {
+        switch (call.name) {
+          case searchTool when searches < maxSearches:
+            searches++;
+            onActivity?.call(_describeSearch(call.arguments));
+            _messages.add(
+              mpa.ChatMessage.toolResult(
+                toolCallId: call.id,
+                content: await _runSearch(call.arguments, cancelToken),
+              ),
+            );
+          case searchTool:
+            _messages.add(
+              mpa.ChatMessage.toolResult(
+                toolCallId: call.id,
+                content:
+                    'No more searches for this request. Call $submitTool '
+                    'with the best novels found so far.',
+                isError: true,
+              ),
+            );
+          case submitTool:
+            final (found, problem) = _readPicks(call.arguments);
+            if (problem != null && found.isEmpty) {
+              _messages.add(
+                mpa.ChatMessage.toolResult(
+                  toolCallId: call.id,
+                  content: problem,
+                  isError: true,
+                ),
+              );
+            } else {
+              picks = found;
+              _messages.add(
+                mpa.ChatMessage.toolResult(
+                  toolCallId: call.id,
+                  content: 'Shown to the user.',
+                ),
+              );
+            }
+          default:
+            _messages.add(
+              mpa.ChatMessage.toolResult(
+                toolCallId: call.id,
+                content: 'Unknown tool.',
+                isError: true,
+              ),
+            );
+        }
+      }
+      if (picks != null) return picks;
+    }
+  }
+
+  Future<String> _runSearch(
+    Map<String, dynamic> args,
+    CancelToken? cancelToken,
+  ) async {
+    final query = queryFrom(args, includeR18: includeR18);
+    if (query == null) {
+      return 'The 18+ sites are off for this request; search site "narou".';
+    }
+    try {
+      final result = await search(query, cancelToken: cancelToken);
+      for (final novel in result.novels) {
+        _seen[_key(novel.site, novel.ncode)] = novel;
+      }
+      final shown = result.novels.take(15).toList();
+      if (shown.isEmpty) {
+        return 'No novels found (${result.total} matched before the '
+            'episode range). Try fewer or broader words.';
+      }
+      return [
+        '${result.total} novels match these filters'
+            '${query.minEpisodes != null || query.maxEpisodes != null ? ' before the episode range' : ''}; '
+            'the top ${shown.length} by this order:',
+        for (final novel in shown) novel.describe(),
+      ].join('\n\n');
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) rethrow;
+      AppLogger().w('Narou search failed', error: e);
+      return 'The search failed (${e.message ?? e.type.name}). Try again '
+          'or with other filters.';
+    } on FormatException catch (e) {
+      return 'The search API answered oddly: ${e.message}';
+    }
+  }
+
+  /// The query a search call describes; null when it asks for an 18+ site
+  /// while those are off.
+  static NarouSearchQuery? queryFrom(
+    Map<String, dynamic> args, {
+    required bool includeR18,
+  }) {
+    final site = NarouSite.parse(args['site']) ?? NarouSite.narou;
+    if (site == NarouSite.r18 && !includeR18) return null;
+    List<String> words(Object? v) => v is List
+        ? [for (final w in v) '$w'.trim()].where((w) => w.isNotEmpty).toList()
+        : v is String && v.trim().isNotEmpty
+        ? v.trim().split(RegExp(r'\s+'))
+        : const [];
+    List<int> numbers(Object? v) => v is List
+        ? v
+              .map((n) => n is num ? n.toInt() : int.tryParse('$n'))
+              .whereType<int>()
+              .toList()
+        : const [];
+    int? number(Object? v) => v is num
+        ? v.toInt()
+        : v == null
+        ? null
+        : int.tryParse('$v');
+    bool? flag(Object? v) => switch (v) {
+      'only' || true => true,
+      'exclude' || false => false,
+      _ => null,
+    };
+    final status = '${args['status'] ?? 'any'}';
+    final order = '${args['order'] ?? 'best_rated'}';
+    return NarouSearchQuery(
+      site: site,
+      words: words(args['words']),
+      excludeWords: words(args['exclude_words']),
+      tagsOnly: args['tags_only'] == true,
+      genres: numbers(args['genres']).where(narouGenres.containsKey).toList(),
+      r18Sites: numbers(
+        args['r18_sites'],
+      ).where(narouR18Sites.containsKey).toList(),
+      status: narouStatuses.containsKey(status) ? status : 'any',
+      order: narouOrders.containsKey(order) ? order : 'best_rated',
+      minEpisodes: number(args['min_episodes']),
+      maxEpisodes: number(args['max_episodes']),
+      reincarnation: flag(args['reincarnation']),
+      transported: flag(args['transported']),
+      excludePaused: args['exclude_paused'] == true,
+    );
+  }
+
+  /// The picks a submit call names, and what was wrong with it.
+  (List<NovelPick>, String?) _readPicks(Map<String, dynamic> args) {
+    final raw = args['results'];
+    if (raw is! List) {
+      return (const <NovelPick>[], 'results must be a list.');
+    }
+    final picks = <NovelPick>[];
+    final unknown = <String>[];
+    final seenKeys = <String>{};
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final ncode = '${item['ncode'] ?? ''}'.trim().toLowerCase();
+      final site = NarouSite.parse(item['site']);
+      final novel =
+          (site == null ? null : _seen[_key(site, ncode)]) ??
+          _seen[_key(NarouSite.narou, ncode)] ??
+          _seen[_key(NarouSite.r18, ncode)];
+      if (novel == null) {
+        unknown.add(ncode);
+        continue;
+      }
+      if (!seenKeys.add(_key(novel.site, novel.ncode))) continue;
+      final tags = item['tags'];
+      picks.add(
+        NovelPick(
+          novel: novel,
+          englishTitle: '${item['english_title'] ?? ''}'.trim().isEmpty
+              ? novel.title
+              : '${item['english_title']}'.trim(),
+          summary: '${item['summary'] ?? ''}'.trim(),
+          tags: tags is List
+              ? [
+                  for (final t in tags) '$t'.trim(),
+                ].where((t) => t.isNotEmpty).toList()
+              : const [],
+          why: '${item['why'] ?? ''}'.trim(),
+        ),
+      );
+    }
+    if (unknown.isEmpty) return (picks, null);
+    return (
+      picks,
+      'These ncodes were not in any search result: ${unknown.join(', ')}. '
+          'Only submit novels your searches returned.',
+    );
+  }
+
+  static String _describeSearch(Map<String, dynamic> args) {
+    final words = args['words'];
+    final shown = words is List && words.isNotEmpty
+        ? words.join(' ')
+        : words is String && words.isNotEmpty
+        ? words
+        : null;
+    final site = NarouSite.parse(args['site']) == NarouSite.r18
+        ? '18+ sites'
+        : 'Syosetu';
+    return shown == null ? 'Searching $site…' : 'Searching $site for 「$shown」…';
+  }
+
+  static String _preview(String text) {
+    final t = text.trim();
+    return t.length > 200 ? '${t.substring(0, 200)}…' : t;
+  }
+
+  static const systemPrompt = '''
+You help an English-speaking reader find Japanese web novels on Shousetsuka ni Narou (Syosetu) and its 18+ sites (Nocturne, Moonlight, Midnight) to translate and read.
+
+The reader describes what they want in English. Turn that into searches with search_novels:
+- Search in Japanese. Use the words Japanese authors put in titles, synopses and tags (for example スローライフ, 農業, 追放, ざまぁ, 悪役令嬢, 婚約破棄, 内政, 成り上がり, 主人公最強, 勘違い, ハーレム, 女主人公, 男主人公, 冒険者, ダンジョン, 料理, 職人, 現代ファンタジー). Several words must all match, so keep each search to one to three words and run a few different searches to cover synonyms.
+- Use genres, status, the episode range and the reincarnation/transported filters when the request implies them. Put what the reader does not want in exclude_words (e.g. ハーレム for "no harem"), but remember that many novels don't tag everything, so also check synopses and tags yourself.
+- Order by best_rated or most_bookmarked unless the reader asks for something else (new, trending this week, long, etc.).
+- Use up to six searches, then answer with submit_results. Don't stop after one search if the results are thin or off.
+
+Then pick the novels that fit best, best first: usually 5 to 10, fewer if few fit. For each give the site and ncode exactly as the search results show them, the title in natural English, a two or three sentence English summary of the synopsis (don't copy publisher blurbs or links), the important tags in English, and in "why" one or two sentences on why it fits, plus anything that may not fit (e.g. "tagged harem"). Leave out novels that clearly break the reader's wishes. Prefer finished, well rated novels when the reader doesn't say.
+
+When the reader follows up, refine the last answer: search again if needed and submit a new full list.''';
+
+  static final searchDefinition = mpa.ToolDefinition(
+    name: searchTool,
+    description:
+        'Searches Syosetu (or its 18+ sites) and returns the matching novels '
+        'with their ncode, title, author, genre, status, episode count, '
+        'points, tags and the start of the synopsis.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'site': {
+          'type': 'string',
+          'enum': ['narou', 'r18'],
+          'description':
+              'narou: Shousetsuka ni Narou. r18: Nocturne, Moonlight and '
+              'Midnight (only when the reader allows 18+).',
+        },
+        'words': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'description':
+              'Japanese words that must all appear in the title, synopsis or '
+              'tags. One to three words work best.',
+        },
+        'exclude_words': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'description': 'Japanese words that must not appear.',
+        },
+        'tags_only': {
+          'type': 'boolean',
+          'description': 'Match words and exclude_words against the tags only.',
+        },
+        'genres': {
+          'type': 'array',
+          'items': {'type': 'integer'},
+          'description':
+              'Narou genre codes (any of them): ${narouGenres.entries.map((e) => '${e.key} ${e.value}').join(', ')}.',
+        },
+        'r18_sites': {
+          'type': 'array',
+          'items': {'type': 'integer'},
+          'description':
+              'For site r18: ${narouR18Sites.entries.map((e) => '${e.key} ${e.value}').join(', ')}.',
+        },
+        'status': {
+          'type': 'string',
+          'enum': narouStatuses.keys.toList(),
+          'description': 'any means any serialized novel. Default any.',
+        },
+        'order': {
+          'type': 'string',
+          'enum': narouOrders.keys.toList(),
+          'description': 'Default best_rated.',
+        },
+        'min_episodes': {'type': 'integer'},
+        'max_episodes': {'type': 'integer'},
+        'reincarnation': {
+          'type': 'string',
+          'enum': ['only', 'exclude'],
+          'description': 'Reincarnated in another world (異世界転生).',
+        },
+        'transported': {
+          'type': 'string',
+          'enum': ['only', 'exclude'],
+          'description': 'Transported to another world (異世界転移).',
+        },
+        'exclude_paused': {
+          'type': 'boolean',
+          'description': 'Leave out novels on long hiatus.',
+        },
+      },
+    },
+  );
+
+  static final submitDefinition = mpa.ToolDefinition(
+    name: submitTool,
+    description:
+        'Shows the reader the novels that fit their request, best first.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'results': {
+          'type': 'array',
+          'items': {
+            'type': 'object',
+            'properties': {
+              'site': {
+                'type': 'string',
+                'enum': ['narou', 'r18'],
+              },
+              'ncode': {'type': 'string'},
+              'english_title': {'type': 'string'},
+              'summary': {'type': 'string'},
+              'tags': {
+                'type': 'array',
+                'items': {'type': 'string'},
+              },
+              'why': {'type': 'string'},
+            },
+            'required': [
+              'site',
+              'ncode',
+              'english_title',
+              'summary',
+              'tags',
+              'why',
+            ],
+          },
+        },
+      },
+      'required': ['results'],
+    },
+  );
+}

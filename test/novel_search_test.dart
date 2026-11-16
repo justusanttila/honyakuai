@@ -1,0 +1,278 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:honyakuai/features/input/domain/syosetu/narou_search_api.dart';
+import 'package:honyakuai/features/input/domain/syosetu/novel_search_agent.dart';
+import 'package:honyakuai/features/translation/presentation/widgets/novel_search_page.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
+String _apiBody(List<Map<String, Object?>> novels) => jsonEncode([
+  {'allcount': novels.length + 100},
+  ...novels,
+]);
+
+Map<String, Object?> _novel(String ncode, {int episodes = 400, int end = 0}) =>
+    {
+      'title': 'タイトル$ncode',
+      'ncode': ncode.toUpperCase(),
+      'writer': '作者',
+      'story': '　スローライフの物語。\n畑を耕す。',
+      'genre': 201,
+      'keyword': 'R15 異世界転生 スローライフ',
+      'general_lastup': '2024-05-17 00:00:00',
+      'noveltype': 1,
+      'end': end,
+      'general_all_no': episodes,
+      'length': 900000,
+      'global_point': 344158,
+      'fav_novel_cnt': 77998,
+    };
+
+void main() {
+  group('NarouSearchQuery', () {
+    test('maps the filters to API parameters', () {
+      const query = NarouSearchQuery(
+        words: ['スローライフ', '農業'],
+        excludeWords: ['ハーレム'],
+        tagsOnly: true,
+        genres: [201, 202],
+        status: 'finished',
+        order: 'most_bookmarked',
+        minEpisodes: 300,
+        reincarnation: false,
+        excludePaused: true,
+      );
+      final params = query.toParameters();
+      expect(params['word'], 'スローライフ 農業');
+      expect(params['notword'], 'ハーレム');
+      expect(params['keyword'], '1');
+      expect(params['genre'], '201-202');
+      expect(params['type'], 'er');
+      expect(params['order'], 'favnovelcnt');
+      expect(params['nottensei'], '1');
+      expect(params['stop'], '1');
+      expect(params['lim'], '100');
+      expect(params.containsKey('nocgenre'), isFalse);
+    });
+
+    test('R18 queries use nocgenre and not genre', () {
+      const query = NarouSearchQuery(
+        site: NarouSite.r18,
+        genres: [201],
+        r18Sites: [2],
+      );
+      final params = query.toParameters();
+      expect(params['nocgenre'], '2');
+      expect(params.containsKey('genre'), isFalse);
+      expect(params['of'], contains('ng'));
+      expect(query.site.apiPath, 'novel18api');
+    });
+  });
+
+  test('parses API answers and applies the episode range', () {
+    final result = NarouSearchApi.parse(
+      _apiBody([_novel('n0821go'), _novel('n1111aa', episodes: 20, end: 1)]),
+      const NarouSearchQuery(minEpisodes: 100),
+    );
+    expect(result.total, 102);
+    expect(result.novels, hasLength(1));
+    final novel = result.novels.single;
+    expect(novel.ncode, 'n0821go');
+    expect(novel.link, 'https://ncode.syosetu.com/n0821go/');
+    expect(novel.finished, isTrue);
+    expect(novel.genreName, 'High fantasy');
+    expect(novel.keywords, contains('スローライフ'));
+    expect(novel.describe(), contains('[narou:n0821go]'));
+  });
+
+  group('NovelSearchAgent', () {
+    late List<NarouSearchQuery> searched;
+    late List<List<mpa.ChatMessage>> sent;
+
+    NovelSearchAgent agentWith(List<mpa.ToolTurn> turns, {bool r18 = false}) {
+      var i = 0;
+      return NovelSearchAgent(
+        includeR18: r18,
+        runTurn:
+            ({
+              required messages,
+              required tools,
+              requiredTool,
+              required maxTokens,
+              cancelToken,
+            }) async {
+              sent.add(List.of(messages));
+              return turns[i++];
+            },
+        search: (query, {cancelToken}) async {
+          searched.add(query);
+          return NarouSearchApi.parse(
+            _apiBody([_novel('n0821go'), _novel('n2222bb')]),
+            query,
+          );
+        },
+      );
+    }
+
+    setUp(() {
+      searched = [];
+      sent = [];
+    });
+
+    test('searches, then returns the submitted picks with API facts', () async {
+      final agent = agentWith([
+        mpa.ToolTurn(
+          toolCalls: [
+            mpa.ToolCall(
+              id: 'a',
+              name: NovelSearchAgent.searchTool,
+              arguments: {
+                'words': ['スローライフ'],
+                'status': 'finished',
+              },
+            ),
+          ],
+        ),
+        mpa.ToolTurn(
+          toolCalls: [
+            mpa.ToolCall(
+              id: 'b',
+              name: NovelSearchAgent.submitTool,
+              arguments: {
+                'results': [
+                  {
+                    'site': 'narou',
+                    'ncode': 'N0821GO',
+                    'english_title': 'Reborn as a High Elf',
+                    'summary': 'An elf gets bored.',
+                    'tags': ['Slow life'],
+                    'why': 'Finished slow life.',
+                  },
+                  {'site': 'narou', 'ncode': 'n9999zz'},
+                ],
+              },
+            ),
+          ],
+        ),
+      ]);
+      final picks = await agent.ask('finished slow life');
+      expect(searched.single.words, ['スローライフ']);
+      expect(searched.single.status, 'finished');
+      expect(picks, hasLength(1));
+      expect(picks.single.englishTitle, 'Reborn as a High Elf');
+      expect(picks.single.novel.episodes, 400);
+      // The search result went back to the model.
+      final toolResult = sent[1].last;
+      expect(toolResult.role, 'tool');
+      expect(toolResult.content, contains('[narou:n0821go]'));
+    });
+
+    test('refuses 18+ searches while they are off', () async {
+      final agent = agentWith([
+        mpa.ToolTurn(
+          toolCalls: [
+            mpa.ToolCall(
+              id: 'a',
+              name: NovelSearchAgent.searchTool,
+              arguments: {
+                'site': 'r18',
+                'words': ['x'],
+              },
+            ),
+          ],
+        ),
+        mpa.ToolTurn(
+          toolCalls: [
+            mpa.ToolCall(
+              id: 'b',
+              name: NovelSearchAgent.submitTool,
+              arguments: {'results': []},
+            ),
+          ],
+        ),
+      ]);
+      final picks = await agent.ask('anything');
+      expect(searched, isEmpty);
+      expect(picks, isEmpty);
+      expect(sent[1].last.content, contains('18+ sites are off'));
+    });
+
+    test('a failed request leaves no half exchange behind', () async {
+      var calls = 0;
+      final agent = NovelSearchAgent(
+        runTurn:
+            ({
+              required messages,
+              required tools,
+              requiredTool,
+              required maxTokens,
+              cancelToken,
+            }) async {
+              calls++;
+              throw Exception('down');
+            },
+        search: (query, {cancelToken}) async =>
+            const NarouSearchResult(total: 0, novels: []),
+      );
+      await expectLater(agent.ask('x'), throwsException);
+      expect(agent.hasConversation, isTrue); // only the system message
+      expect(calls, 1);
+    });
+  });
+
+  testWidgets('a result card fits a phone', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final novel = NarouSearchApi.parse(
+      _apiBody([_novel('n0821go')]),
+      const NarouSearchQuery(),
+    ).novels.single;
+    String? imported;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              NovelPickCard(
+                rank: 1,
+                pick: NovelPick(
+                  novel: novel,
+                  englishTitle:
+                      "I Was Reborn as a High Elf, but I Got Bored of the "
+                      'Slow Life After 120 Years',
+                  summary: 'A high elf leaves the forest to see the world.',
+                  tags: ['Isekai reincarnation', 'Slow life', 'Male lead'],
+                  why: 'Finished, long, and centred on slow life.',
+                ),
+                onImport: () => imported = novel.link,
+                onMoreLike: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Import'));
+    expect(imported, 'https://ncode.syosetu.com/n0821go/');
+    await tester.tap(find.textContaining('I Was Reborn'));
+    await tester.pump();
+    expect(find.textContaining('スローライフの物語'), findsOneWidget);
+  });
+
+  testWidgets('the search screen fits a phone', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: NovelSearchPage())),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Include 18+ sites'), findsOneWidget);
+  });
+}
