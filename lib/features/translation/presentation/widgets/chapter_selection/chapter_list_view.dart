@@ -14,6 +14,7 @@ class ChapterListView extends StatelessWidget {
   final void Function(ChapterSelectionDisplayItem item, int chapterIndex)
       onResetChapter;
   final VoidCallback onResetMetadata;
+  final void Function(ChapterSelectionDisplayItem item)? onEditTitle;
 
   const ChapterListView({
     super.key,
@@ -26,6 +27,7 @@ class ChapterListView extends StatelessWidget {
     required this.onResetBatch,
     required this.onResetChapter,
     required this.onResetMetadata,
+    this.onEditTitle,
   });
 
   @override
@@ -47,6 +49,9 @@ class ChapterListView extends StatelessWidget {
                     ? () => onResetBatch(item)
                     : () =>
                         onResetChapter(item, item.chapterIndices.first)),
+            onEditTitle: onEditTitle == null || item.isMetadata
+                ? null
+                : () => onEditTitle!(item),
           );
         }),
       ],

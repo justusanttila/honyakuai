@@ -11,6 +11,7 @@ import 'chapter_selection/chapter_selection_header.dart';
 import 'chapter_selection/chapter_selection_loader.dart';
 import 'chapter_selection/chapter_list_view.dart';
 import 'chapter_selection/selection_actions_bar.dart';
+import 'chapter_title_dialog.dart';
 
 class BatchSelectionWidget extends HookConsumerWidget {
   final String epubPath;
@@ -279,6 +280,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
                         batchIds: _batchIdsOf(item),
                       );
                     },
+                    onEditTitle: (item) => editChapterTitles(
+                      context,
+                      bookId: bookId,
+                      chapterIndices: item.chapterIndices,
+                    ),
                     onResetMetadata: () {
                       ChapterSelectionResetDialogs.showResetMetadataDialog(
                         context,

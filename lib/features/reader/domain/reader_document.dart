@@ -256,3 +256,7 @@ class ReaderBook {
 
   int indexOfKey(String key) => chapters.indexWhere((c) => c.key == key);
 }
+
+/// The database id of the chapter a [ReaderChapter.key] names, or null.
+int? chapterIdOfKey(String key) =>
+    key.startsWith('c') ? int.tryParse(key.substring(1)) : null;

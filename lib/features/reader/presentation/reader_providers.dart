@@ -10,14 +10,17 @@ import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../review/domain/review_repository.dart';
 import '../../review/presentation/review_providers.dart';
+import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../data/reader_images.dart';
 import '../domain/reader_book_builder.dart';
 import '../domain/reader_document.dart';
 
 /// The open book as the reader shows it. Rebuilt when a batch changes,
-/// so edits and flags show at once.
+/// so edits and flags show at once, and when chapters or their titles
+/// change.
 final readerBookProvider = FutureProvider.autoDispose
     .family<ReaderBook, String>((ref, bookId) async {
+      ref.watch(bookStructureRevisionProvider);
       final batches = await ref.watch(reviewBatchesProvider(bookId).future);
       final db = ref.watch(databaseProvider);
       final book = await db.booksDao.getBook(bookId);
