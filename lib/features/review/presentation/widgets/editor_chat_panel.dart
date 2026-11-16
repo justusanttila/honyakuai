@@ -99,7 +99,9 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel> {
               children: [
                 SegmentedButton<EditorMode>(
                   showSelectedIcon: false,
-                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                  ),
                   segments: const [
                     ButtonSegment(
                       value: EditorMode.discuss,
@@ -150,8 +152,10 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel> {
                 followAppendedItemsWhenNearBottom: true,
               ),
               builders: ConversationBuilders(
-                itemBuilder: (context, item, _) =>
-                    _EntryView(entry: item.metadata! as EditorEntry, chat: chat),
+                itemBuilder: (context, item, _) => _EntryView(
+                  entry: item.metadata! as EditorEntry,
+                  chat: chat,
+                ),
                 emptyBuilder: (context) => const _Intro(),
               ),
               composer: ChatComposerConfig(
@@ -214,7 +218,11 @@ class _Shell extends StatelessWidget {
             child: Row(
               children: [
                 const SizedBox(width: 16),
-                Icon(Icons.auto_awesome, size: 18, color: theme.colorScheme.primary),
+                Icon(
+                  Icons.auto_awesome,
+                  size: 18,
+                  color: theme.colorScheme.primary,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text('Assistant', style: theme.textTheme.titleSmall),
@@ -318,7 +326,9 @@ class _EntryView extends StatelessWidget {
                   ? Icons.check
                   : Icons.more_horiz,
               size: 14,
-              color: failed ? theme.colorScheme.error : theme.colorScheme.outline,
+              color: failed
+                  ? theme.colorScheme.error
+                  : theme.colorScheme.outline,
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -471,7 +481,9 @@ class _ProposalCard extends StatelessWidget {
                 child: Text(
                   decided ? 'Approved' : 'Rejected',
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: decided ? Colors.green.shade700 : theme.colorScheme.error,
+                    color: decided
+                        ? Colors.green.shade700
+                        : theme.colorScheme.error,
                   ),
                 ),
               ),

@@ -18,11 +18,18 @@ class ReviewBatch {
         sourceJson: row.sourceMarkdown,
         translatedJson: row.translatedMarkdown,
       ),
-      issues = TranslationIssue.decodeList(row.issues);
+      allIssues = TranslationIssue.decodeList(row.issues) {
+    issues = TranslationIssue.visible(allIssues);
+  }
 
   final db.TranslationBatch row;
   final BatchDocument document;
-  final List<TranslationIssue> issues;
+
+  /// Every stored issue, including hidden ignore markers.
+  final List<TranslationIssue> allIssues;
+
+  /// The issues to show and act on.
+  late final List<TranslationIssue> issues;
 
   int get batchIndex => row.batchIndex;
   int get revision => row.revision;
@@ -169,6 +176,38 @@ class ReviewRepository {
     );
   }
 
+  /// Replaces single paragraphs of a batch, by number, in one save.
+  Future<TranslationEdit> replaceLines({
+    required String bookId,
+    required int batchIndex,
+    required Map<int, String> lines,
+    required List<GlossaryEntry> glossary,
+    int? expectedRevision,
+    String? turnId,
+    String? description,
+  }) async {
+    final current = await _writable(bookId, batchIndex);
+    _requireEditable(current);
+    if (expectedRevision != null && expectedRevision != current.revision) {
+      throw StaleEditException(
+        'Batch $batchIndex changed while it was being translated again. '
+        'Try again.',
+      );
+    }
+    var updated = current.document;
+    for (final MapEntry(key: number, value: line) in lines.entries) {
+      updated = updated.replaceParagraphs(number, number, [line]);
+    }
+    await _save(current, updated.translatedPages, glossary);
+    return TranslationEdit(
+      batchIndex: batchIndex,
+      before: current.document.translatedPages,
+      after: updated.translatedPages,
+      description: description ?? 'Edited ${lines.length} paragraph(s)',
+      turnId: turnId,
+    );
+  }
+
   /// Puts back the text from before [edit]. Refuses when the batch was
   /// changed again since, so a later edit is never silently lost.
   Future<void> undo(
@@ -196,7 +235,7 @@ class ReviewRepository {
     final current = await _writable(bookId, batchIndex);
     if (!current.hasText) return current.issues;
     final issues = TranslationChecks.merge(
-      current.issues,
+      current.allIssues,
       TranslationEngine.checkDocument(current.document, glossary: glossary),
     );
     await database.batchesDao.saveReview(
@@ -204,7 +243,7 @@ class ReviewRepository {
       reviewStatus: ReviewStatus.fromIssues(issues),
       issues: TranslationIssue.encodeList(issues),
     );
-    return issues;
+    return TranslationIssue.visible(issues);
   }
 
   Future<void> addIssue(
@@ -213,7 +252,7 @@ class ReviewRepository {
     TranslationIssue issue,
   ) async {
     final current = await _writable(bookId, batchIndex);
-    final issues = [...current.issues, issue];
+    final issues = [...current.allIssues, issue];
     await database.batchesDao.saveReview(
       current.row.id,
       reviewStatus: ReviewStatus.fromIssues(issues),
@@ -228,7 +267,7 @@ class ReviewRepository {
     List<TranslationIssue> Function(List<TranslationIssue> issues) update,
   ) async {
     final current = await _writable(bookId, batchIndex);
-    final issues = update(current.issues);
+    final issues = update(current.allIssues);
     await database.batchesDao.saveReview(
       current.row.id,
       reviewStatus: ReviewStatus.fromIssues(issues),
@@ -243,7 +282,28 @@ class ReviewRepository {
     bool Function(TranslationIssue issue) test,
   ) async {
     final current = await _writable(bookId, batchIndex);
-    final issues = current.issues.where((i) => !test(i)).toList();
+    final issues = current.allIssues.where((i) => !test(i)).toList();
+    await database.batchesDao.saveReview(
+      current.row.id,
+      reviewStatus: ReviewStatus.fromIssues(issues),
+      issues: TranslationIssue.encodeList(issues),
+    );
+  }
+
+  /// Hides the check issue [issue] for good: it is removed now and kept
+  /// out when the checks run again, until the paragraph is translated anew.
+  Future<void> ignoreIssue(
+    String bookId,
+    int batchIndex,
+    TranslationIssue issue,
+  ) async {
+    final current = await _writable(bookId, batchIndex);
+    final marker = TranslationIssue.ignoring(issue);
+    final issues = [
+      for (final i in current.allIssues)
+        if (i.origin != IssueOrigin.check || i.ignoreKey != marker.ignoreKey) i,
+      marker,
+    ];
     await database.batchesDao.saveReview(
       current.row.id,
       reviewStatus: ReviewStatus.fromIssues(issues),
@@ -264,21 +324,24 @@ class ReviewRepository {
     final titles = ReviewBatch._titles(current.row.chapterTitles);
     final TranslationResult result;
     if (settings.longContext && aiService.supportsToolCalls) {
-      result = await TranslationSessionService(
-        aiService: aiService,
-        db: database,
-      ).translateBatch(
-        bookId: bookId,
-        batchIndex: batchIndex,
-        batchText: current.row.originalText,
-        glossary: glossary,
-        settings: settings,
-        cancelToken: cancelToken,
-      );
+      result =
+          await TranslationSessionService(
+            aiService: aiService,
+            db: database,
+          ).translateBatch(
+            bookId: bookId,
+            batchIndex: batchIndex,
+            batchText: current.row.originalText,
+            glossary: glossary,
+            settings: settings,
+            cancelToken: cancelToken,
+          );
     } else {
       result = await TranslationEngine.translateChaptersMarkdown(
         aiService: aiService,
-        chapterHtmlList: PreparedBatch.splitBatchPages(current.row.originalText),
+        chapterHtmlList: PreparedBatch.splitBatchPages(
+          current.row.originalText,
+        ),
         glossary: glossary,
         overallSummary: '',
         priorChapterSummaries: const [],
@@ -290,7 +353,9 @@ class ReviewRepository {
     }
     final output = result.output;
     if (output == null) {
-      throw StateError('The model gave no usable answer for batch $batchIndex.');
+      throw StateError(
+        'The model gave no usable answer for batch $batchIndex.',
+      );
     }
     await database.batchesDao.saveReviewedTranslation(
       current.row.id,
@@ -382,7 +447,7 @@ class ReviewRepository {
     }
 
     return [
-      for (final issue in current.issues)
+      for (final issue in current.allIssues)
         if (!answered(issue)) issue,
     ];
   }

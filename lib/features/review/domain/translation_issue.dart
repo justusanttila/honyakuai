@@ -3,6 +3,10 @@ import 'dart:convert';
 /// Issue code of a passage flagged while reading, to be translated again.
 const readerFlagCode = 'reader_flag';
 
+/// Issue code of a hidden marker that keeps a check issue the user chose
+/// to ignore from coming back when the checks run again.
+const ignoredCheckCode = 'ignored_check';
+
 /// How bad a problem is. An error means the batch cannot be used as it is;
 /// a warning is something a person should look at.
 enum IssueSeverity { error, warning, info }
@@ -73,7 +77,8 @@ class TranslationIssue {
       if (decoded is! List) return const [];
       return [
         for (final item in decoded)
-          if (item is Map) TranslationIssue.fromJson(Map<String, dynamic>.from(item)),
+          if (item is Map)
+            TranslationIssue.fromJson(Map<String, dynamic>.from(item)),
       ];
     } on FormatException {
       return const [];
@@ -82,6 +87,29 @@ class TranslationIssue {
 
   static String encodeList(List<TranslationIssue> issues) =>
       jsonEncode([for (final issue in issues) issue.toJson()]);
+
+  /// A hidden marker saying the check issue [issue] should not be shown
+  /// again for this paragraph and these words.
+  factory TranslationIssue.ignoring(TranslationIssue issue) => TranslationIssue(
+    code: ignoredCheckCode,
+    severity: IssueSeverity.info,
+    origin: IssueOrigin.note,
+    message: issue.code,
+    alias: issue.alias,
+    quote: issue.quote,
+  );
+
+  bool get isIgnoreMarker => code == ignoredCheckCode;
+
+  /// What an ignore marker and the check issue it hides have in common.
+  String get ignoreKey =>
+      '${isIgnoreMarker ? message : code}|${alias ?? ''}|${quote ?? ''}';
+
+  /// Issues people see: everything but ignore markers.
+  static List<TranslationIssue> visible(Iterable<TranslationIssue> issues) => [
+    for (final issue in issues)
+      if (!issue.isIgnoreMarker) issue,
+  ];
 
   /// The text shown to a model for this issue.
   String describe() {

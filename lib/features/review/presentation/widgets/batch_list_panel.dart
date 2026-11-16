@@ -14,7 +14,11 @@ bool needsAttention(ReviewBatch b) =>
 
 /// The book's batches with their status, to pick one to review.
 class BatchListPanel extends ConsumerWidget {
-  const BatchListPanel({super.key, required this.bookId, required this.batches});
+  const BatchListPanel({
+    super.key,
+    required this.bookId,
+    required this.batches,
+  });
 
   final String bookId;
   final List<ReviewBatch> batches;
@@ -23,7 +27,9 @@ class BatchListPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(selectedReviewBatchProvider(bookId));
     final onlyAttention = ref.watch(reviewNeedsAttentionOnlyProvider);
-    final shown = onlyAttention ? batches.where(needsAttention).toList() : batches;
+    final shown = onlyAttention
+        ? batches.where(needsAttention).toList()
+        : batches;
     final translated = batches.where((b) => b.row.isTranslated).length;
     final attention = batches.where(needsAttention).length;
     final theme = Theme.of(context);
@@ -47,13 +53,15 @@ class BatchListPanel extends ConsumerWidget {
                 label: const Text('All'),
                 selected: !onlyAttention,
                 onSelected: (_) =>
-                    ref.read(reviewNeedsAttentionOnlyProvider.notifier).state = false,
+                    ref.read(reviewNeedsAttentionOnlyProvider.notifier).state =
+                        false,
               ),
               ChoiceChip(
                 label: Text('Needs attention ($attention)'),
                 selected: onlyAttention,
                 onSelected: (_) =>
-                    ref.read(reviewNeedsAttentionOnlyProvider.notifier).state = true,
+                    ref.read(reviewNeedsAttentionOnlyProvider.notifier).state =
+                        true,
               ),
             ],
           ),
@@ -63,7 +71,9 @@ class BatchListPanel extends ConsumerWidget {
           child: shown.isEmpty
               ? Center(
                   child: Text(
-                    onlyAttention ? 'Nothing needs attention.' : 'No batches yet.',
+                    onlyAttention
+                        ? 'Nothing needs attention.'
+                        : 'No batches yet.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.outline,
                     ),
@@ -94,9 +104,13 @@ class BatchListPanel extends ConsumerWidget {
                                 '${errors > 0 ? ' ($errors error${errors == 1 ? '' : 's'})' : ''}',
                         ].join(' · '),
                       ),
-                      onTap: () => ref
-                          .read(selectedReviewBatchProvider(bookId).notifier)
-                          .state = b.batchIndex,
+                      onTap: () =>
+                          ref
+                              .read(
+                                selectedReviewBatchProvider(bookId).notifier,
+                              )
+                              .state = b
+                              .batchIndex,
                     );
                   },
                 ),

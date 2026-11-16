@@ -7,6 +7,7 @@ import 'review_providers.dart';
 import 'widgets/batch_list_panel.dart';
 import 'widgets/batch_review_view.dart';
 import 'widgets/editor_chat_panel.dart';
+import 'widgets/passage_fix_dialog.dart';
 
 /// Review and edit the open book: batches on the left, the chosen batch in
 /// the middle, the editing assistant on the right. On narrow windows the
@@ -74,9 +75,15 @@ class ReviewView extends ConsumerWidget {
                                 ),
                               ),
                           ],
-                          onChanged: (v) => ref
-                              .read(selectedReviewBatchProvider(bookId).notifier)
-                              .state = v,
+                          onChanged: (v) =>
+                              ref
+                                      .read(
+                                        selectedReviewBatchProvider(
+                                          bookId,
+                                        ).notifier,
+                                      )
+                                      .state =
+                                  v,
                         ),
                       ),
                       Expanded(child: review),
@@ -111,13 +118,15 @@ class ReviewView extends ConsumerWidget {
                     child: EditorChatPanel(
                       bookId: bookId,
                       onClose: () =>
-                          ref.read(editorPanelOpenProvider.notifier).state = false,
+                          ref.read(editorPanelOpenProvider.notifier).state =
+                              false,
                     ),
                   ),
                 ] else
                   _AssistantRail(
                     onOpen: () => wide
-                        ? ref.read(editorPanelOpenProvider.notifier).state = true
+                        ? ref.read(editorPanelOpenProvider.notifier).state =
+                              true
                         : _openSheet(context),
                   ),
               ],
@@ -132,6 +141,12 @@ class ReviewView extends ConsumerWidget {
               flags: flags,
               onShow: () => _showFlags(context, ref),
               onRecheck: () => _recheckFlags(context, ref, flags),
+              onRetranslate: () => translatePassagesAgain(
+                context,
+                ref,
+                bookId,
+                kinds: {readerFlagCode},
+              ),
             ),
             Expanded(child: body),
           ],
@@ -171,7 +186,9 @@ class ReviewView extends ConsumerWidget {
     if (chat == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Choose a model that supports tool calls in Settings first.'),
+          content: Text(
+            'Choose a model that supports tool calls in Settings first.',
+          ),
         ),
       );
       return;
@@ -238,11 +255,13 @@ class _FlagsBanner extends StatelessWidget {
     required this.flags,
     required this.onShow,
     required this.onRecheck,
+    required this.onRetranslate,
   });
 
   final List<ReadingFlag> flags;
   final VoidCallback onShow;
   final VoidCallback onRecheck;
+  final VoidCallback onRetranslate;
 
   @override
   Widget build(BuildContext context) {
@@ -270,6 +289,11 @@ class _FlagsBanner extends StatelessWidget {
             ),
             TextButton(onPressed: onShow, child: const Text('Show')),
             FilledButton.tonalIcon(
+              onPressed: onRetranslate,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Translate again'),
+            ),
+            OutlinedButton.icon(
               onPressed: onRecheck,
               icon: const Icon(Icons.auto_awesome, size: 18),
               label: const Text('Recheck with the assistant'),
