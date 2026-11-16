@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:honyakuai/features/input/domain/syosetu/narou_search_api.dart';
+import 'package:honyakuai/features/input/domain/syosetu/novel_episode_reader.dart';
 import 'package:honyakuai/features/input/domain/syosetu/novel_search_agent.dart';
 import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/novel_search_page.dart';
@@ -159,7 +160,7 @@ void main() {
           ],
         ),
       ]);
-      final picks = await agent.ask('finished slow life');
+      final picks = (await agent.ask('finished slow life')).picks!;
       expect(searched.single.words, ['スローライフ']);
       expect(searched.single.status, 'finished');
       expect(picks, hasLength(1));
@@ -197,7 +198,7 @@ void main() {
           ],
         ),
       ]);
-      final picks = await agent.ask('anything');
+      final picks = (await agent.ask('anything')).picks!;
       expect(searched, isEmpty);
       expect(picks, isEmpty);
       expect(sent[1].last.content, contains('18+ sites are off'));
@@ -280,7 +281,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Search'), findsOneWidget);
-    expect(find.text('Include 18+ sites'), findsOneWidget);
+    expect(find.text('18+'), findsOneWidget);
   });
 
   test('a search is saved and comes back with its conversation', () async {
@@ -428,7 +429,7 @@ void main() {
           NarouSearchApi.parse(_apiBody([_novel('n0821go')]), query),
     );
     await agent.ask('slow life');
-    final picks = await agent.ask('only finished');
+    final picks = (await agent.ask('only finished')).picks!;
     expect(picks.single.novel.ncode, 'n0821go');
     final searchResult = sent.last.firstWhere((m) => m.role == 'tool');
     expect(searchResult.content, startsWith('(Earlier results'));
@@ -480,6 +481,91 @@ void main() {
     await tester.tap(find.text('slow life'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Old answer'), findsOneWidget);
+  });
+
+  test('a question is answered in words after reading an episode', () async {
+    final sent = <List<mpa.ChatMessage>>[];
+    final read = <int>[];
+    var turn = 0;
+    final turns = [
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'a',
+            name: NovelSearchAgent.searchTool,
+            arguments: {
+              'words': ['スローライフ'],
+            },
+          ),
+        ],
+      ),
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'b',
+            name: NovelSearchAgent.submitTool,
+            arguments: {
+              'search_title': 'Slow life',
+              'results': [
+                {'site': 'narou', 'ncode': 'n0821go'},
+              ],
+            },
+          ),
+        ],
+      ),
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'c',
+            name: NovelSearchAgent.readTool,
+            arguments: {'site': 'narou', 'ncode': 'n0821go', 'part': 'episode'},
+          ),
+          mpa.ToolCall(
+            id: 'd',
+            name: NovelSearchAgent.readTool,
+            arguments: {'ncode': 'n0821go', 'part': 'details'},
+          ),
+        ],
+      ),
+      mpa.ToolTurn(
+        text: 'It stays light: the first episode is a calm farm day.',
+      ),
+    ];
+    final agent = NovelSearchAgent(
+      runTurn:
+          ({
+            required messages,
+            required tools,
+            requiredTool,
+            required maxTokens,
+            cancelToken,
+          }) async {
+            sent.add(List.of(messages));
+            return turns[turn++];
+          },
+      search: (query, {cancelToken}) async =>
+          NarouSearchApi.parse(_apiBody([_novel('n0821go')]), query),
+      readEpisode: (novel, episode) async {
+        read.add(episode);
+        return (title: '第一話', text: '畑を耕した。');
+      },
+    );
+    await agent.ask('slow life');
+    final reply = await agent.ask('About n0821go: does it get dark?');
+    expect(reply.picks, isNull);
+    expect(reply.answer, startsWith('It stays light'));
+    expect(read, [1]);
+    final results = sent.last.where((m) => m.role == 'tool').toList();
+    expect(results[results.length - 2].content, contains('畑を耕した'));
+    expect(results.last.content, contains('Synopsis: スローライフの物語。 畑を耕す。'));
+  });
+
+  test('episode text drops ruby readings and keeps paragraphs', () {
+    final text = NovelEpisodeReader.episodeText(
+      '<div class="p-novel__text"><p>　<ruby>魔法<rp>(</rp><rt>まほう</rt>'
+      '<rp>)</rp></ruby>を使う。</p><p><br></p><p>「はい」</p></div>',
+    );
+    expect(text, '魔法を使う。\n\n「はい」');
   });
 }
 
