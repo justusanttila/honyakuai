@@ -23,6 +23,8 @@ class ReaderSettings {
     this.theme = ReaderTheme.system,
     this.font = ReaderFont.merriweather,
     this.justify = true,
+    this.volumeKeys = true,
+    this.volumeKeysSwapped = false,
   });
 
   static const minFontSize = 12.0;
@@ -39,6 +41,12 @@ class ReaderSettings {
   final ReaderFont font;
   final bool justify;
 
+  /// Whether the volume buttons turn pages in the full view (Android).
+  final bool volumeKeys;
+
+  /// Volume up turns forward instead of volume down.
+  final bool volumeKeysSwapped;
+
   ReaderSettings copyWith({
     double? fontSize,
     double? lineHeight,
@@ -46,6 +54,8 @@ class ReaderSettings {
     ReaderTheme? theme,
     ReaderFont? font,
     bool? justify,
+    bool? volumeKeys,
+    bool? volumeKeysSwapped,
   }) => ReaderSettings(
     fontSize: (fontSize ?? this.fontSize).clamp(minFontSize, maxFontSize),
     lineHeight: (lineHeight ?? this.lineHeight).clamp(1.2, 2.2),
@@ -53,6 +63,8 @@ class ReaderSettings {
     theme: theme ?? this.theme,
     font: font ?? this.font,
     justify: justify ?? this.justify,
+    volumeKeys: volumeKeys ?? this.volumeKeys,
+    volumeKeysSwapped: volumeKeysSwapped ?? this.volumeKeysSwapped,
   );
 
   Map<String, Object> toJson() => {
@@ -62,6 +74,8 @@ class ReaderSettings {
     'theme': theme.name,
     'font': font.name,
     'justify': justify,
+    'volumeKeys': volumeKeys,
+    'volumeKeysSwapped': volumeKeysSwapped,
   };
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
@@ -70,13 +84,16 @@ class ReaderSettings {
         values.firstWhere((v) => v.name == name, orElse: () => fallback);
     double number(Object? v, double fallback) =>
         v is num ? v.toDouble() : fallback;
+    bool flag(Object? v, bool fallback) => v is bool ? v : fallback;
     return d.copyWith(
       fontSize: number(json['fontSize'], d.fontSize),
       lineHeight: number(json['lineHeight'], d.lineHeight),
       margin: number(json['margin'], d.margin),
       theme: byName(ReaderTheme.values, json['theme'], d.theme),
       font: byName(ReaderFont.values, json['font'], d.font),
-      justify: json['justify'] is bool ? json['justify'] as bool : d.justify,
+      justify: flag(json['justify'], d.justify),
+      volumeKeys: flag(json['volumeKeys'], d.volumeKeys),
+      volumeKeysSwapped: flag(json['volumeKeysSwapped'], d.volumeKeysSwapped),
     );
   }
 
@@ -88,11 +105,21 @@ class ReaderSettings {
       other.margin == margin &&
       other.theme == theme &&
       other.font == font &&
-      other.justify == justify;
+      other.justify == justify &&
+      other.volumeKeys == volumeKeys &&
+      other.volumeKeysSwapped == volumeKeysSwapped;
 
   @override
-  int get hashCode =>
-      Object.hash(fontSize, lineHeight, margin, theme, font, justify);
+  int get hashCode => Object.hash(
+    fontSize,
+    lineHeight,
+    margin,
+    theme,
+    font,
+    justify,
+    volumeKeys,
+    volumeKeysSwapped,
+  );
 }
 
 class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {

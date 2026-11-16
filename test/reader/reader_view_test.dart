@@ -7,8 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/platform/volume_keys.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/reader/presentation/reader_settings_sheet.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
 import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
@@ -550,7 +552,10 @@ void main() {
       matching: find.byType(ListTile),
     );
     await tester.tap(
-      find.descendant(of: second, matching: find.byTooltip('Edit chapter title')),
+      find.descendant(
+        of: second,
+        matching: find.byTooltip('Edit chapter title'),
+      ),
     );
     await settle();
     expect(find.text('第2章'), findsOneWidget);
@@ -594,6 +599,96 @@ void main() {
     // Saving the page start instead would move a reader with other page
     // breaks (the full view, another window size) back a page each time.
     expect(prefs.getString('reader_position_book'), saved);
+    await unmount(tester);
+  });
+
+  testWidgets('the volume buttons turn pages while the full view is on top', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    final prefs = await pump(tester, db);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final held = <bool>[];
+    messenger.setMockMethodCallHandler(VolumeKeys.channel, (call) async {
+      if (call.method == 'setEnabled') held.add(call.arguments as bool);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(VolumeKeys.channel, null),
+    );
+    Future<void> press(int direction) async {
+      await messenger.handlePlatformMessage(
+        VolumeKeys.channel.name,
+        VolumeKeys.channel.codec.encodeMethodCall(
+          MethodCall('press', direction),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // The tab reader leaves the buttons alone.
+    expect(held, isEmpty);
+    ReaderView.openFullscreen(tester.element(find.byType(ReaderView)), 'book');
+    await tester.pumpAndSettle();
+    expect(held, [true]);
+    final full = find.byWidgetPredicate((w) => w is ReaderView && w.fullscreen);
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    String status() => tester
+        .widget<Text>(
+          find.descendant(
+            of: full,
+            matching: find.textContaining('Chapter 1 of 2 · page'),
+          ),
+        )
+        .data!;
+    expect(status(), contains('page 1 of'));
+
+    // Volume down goes forward, volume up back.
+    await press(1);
+    await press(1);
+    expect(status(), contains('page 3 of'));
+    await press(-1);
+    expect(status(), contains('page 2 of'));
+
+    // The settings sheet over the reader gives the buttons back; swapping
+    // the direction there takes effect once it closes.
+    await tester.tap(
+      find.descendant(
+        of: full,
+        matching: find.byTooltip('Text and page settings'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(held.last, false);
+    final swap = find.text('Volume up turns forward');
+    await tester.scrollUntilVisible(
+      swap,
+      100,
+      scrollable: find
+          .descendant(
+            of: find.byType(ReaderSettingsSheet),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(swap);
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.byType(ReaderSettingsSheet))).pop();
+    await tester.pumpAndSettle();
+    expect(held.last, true);
+    await press(-1);
+    expect(status(), contains('page 3 of'));
+    final settings =
+        jsonDecode(prefs.getString('reader_settings')!) as Map<String, dynamic>;
+    expect(settings['volumeKeysSwapped'], true);
+
+    // Leaving the full view gives them back.
+    Navigator.of(tester.element(full)).pop();
+    await tester.pumpAndSettle();
+    expect(held.last, false);
     await unmount(tester);
   });
 }

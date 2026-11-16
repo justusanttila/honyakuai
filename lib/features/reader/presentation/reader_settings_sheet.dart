@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/volume_keys.dart';
 import 'reader_settings.dart';
 
 /// Font size, spacing, margins, theme and font of the reader.
@@ -117,6 +118,26 @@ class ReaderSettingsSheet extends ConsumerWidget {
             value: settings.justify,
             onChanged: (v) => notifier.update((s) => s.copyWith(justify: v)),
           ),
+          if (VolumeKeys.supported) ...[
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Turn pages with volume buttons'),
+              subtitle: const Text('In the full view'),
+              value: settings.volumeKeys,
+              onChanged: (v) =>
+                  notifier.update((s) => s.copyWith(volumeKeys: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Volume up turns forward'),
+              subtitle: const Text('Normally volume down turns forward'),
+              value: settings.volumeKeysSwapped,
+              onChanged: settings.volumeKeys
+                  ? (v) =>
+                        notifier.update((s) => s.copyWith(volumeKeysSwapped: v))
+                  : null,
+            ),
+          ],
         ],
       ),
     );
