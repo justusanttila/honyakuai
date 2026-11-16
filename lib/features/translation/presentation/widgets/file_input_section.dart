@@ -12,9 +12,12 @@ class FileInputSection extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final narrow = MediaQuery.sizeOf(context).width < 600;
     return Card(
+      // Phones give the books the width instead of a margin.
+      margin: narrow ? EdgeInsets.zero : null,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(narrow ? 12 : 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

@@ -205,8 +205,14 @@ class _BookTile extends ConsumerWidget {
         ? ref.watch(syosetuNovelOfBookProvider(book.epubPath)).valueOrNull
         : null;
 
+    // Phones keep the text close to the card's edges.
+    final narrow = MediaQuery.sizeOf(context).width < 600;
     return ListTile(
       dense: true,
+      contentPadding: narrow
+          ? const EdgeInsets.symmetric(horizontal: 4)
+          : null,
+      horizontalTitleGap: narrow ? 12 : null,
       selected: open,
       selectedTileColor: theme.colorScheme.secondaryContainer.withValues(
         alpha: 0.5,
