@@ -281,7 +281,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Search'), findsOneWidget);
-    expect(find.text('Include 18+ sites'), findsOneWidget);
+    expect(find.text('18+'), findsOneWidget);
   });
 
   test('a search is saved and comes back with its conversation', () async {

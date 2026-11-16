@@ -183,7 +183,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                             ? null
                             : (v) => search.includeR18 = v,
                       ),
-                      const Text('Include 18+ sites'),
+                      const Text('18+'),
                     ],
                   ),
                 ],
