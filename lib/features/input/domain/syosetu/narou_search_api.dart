@@ -275,6 +275,53 @@ class NarouNovel {
     );
   }
 
+  /// For saving a search; read back with [fromStored].
+  Map<String, dynamic> toJson() => {
+    'site': site.name,
+    'ncode': ncode,
+    'title': title,
+    'writer': writer,
+    'story': story,
+    'keywords': keywords,
+    'episodes': episodes,
+    'characters': characters,
+    'finished': finished,
+    'shortStory': shortStory,
+    'genre': genre,
+    'r18Site': r18Site,
+    'points': points,
+    'bookmarks': bookmarks,
+    'reviews': reviews,
+    'lastUpdate': lastUpdate?.toIso8601String(),
+    'paused': paused,
+  };
+
+  static NarouNovel? fromStored(Map<String, dynamic> json) {
+    final site = NarouSite.parse(json['site']);
+    final ncode = json['ncode'];
+    if (site == null || ncode is! String) return null;
+    int number(Object? v) => v is num ? v.toInt() : 0;
+    return NarouNovel(
+      site: site,
+      ncode: ncode,
+      title: '${json['title'] ?? ''}',
+      writer: '${json['writer'] ?? ''}',
+      story: '${json['story'] ?? ''}',
+      keywords: [for (final k in json['keywords'] as List? ?? const []) '$k'],
+      episodes: number(json['episodes']),
+      characters: number(json['characters']),
+      finished: json['finished'] == true,
+      shortStory: json['shortStory'] == true,
+      genre: (json['genre'] as num?)?.toInt(),
+      r18Site: (json['r18Site'] as num?)?.toInt(),
+      points: number(json['points']),
+      bookmarks: number(json['bookmarks']),
+      reviews: number(json['reviews']),
+      lastUpdate: DateTime.tryParse('${json['lastUpdate'] ?? ''}'),
+      paused: json['paused'] == true,
+    );
+  }
+
   /// A compact description for the model.
   String describe({int storyChars = 260}) {
     final s = story.replaceAll(RegExp(r'\s+'), ' ');

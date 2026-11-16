@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:honyakuai/features/input/domain/syosetu/narou_search_api.dart';
 import 'package:honyakuai/features/input/domain/syosetu/novel_search_agent.dart';
+import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/novel_search_page.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
@@ -269,10 +270,150 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: NovelSearchPage())),
+      ProviderScope(
+        overrides: [novelSearchStoreProvider.overrideWithValue(_MemoryStore())],
+        child: const MaterialApp(home: NovelSearchPage()),
+      ),
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Search'), findsOneWidget);
     expect(find.text('Include 18+ sites'), findsOneWidget);
   });
+
+  test('a search is saved and comes back with its conversation', () async {
+    final store = _MemoryStore();
+    final novel = NarouSearchApi.parse(
+      _apiBody([_novel('n0821go')]),
+      const NarouSearchQuery(),
+    ).novels.single;
+    final pick = NovelPick(
+      novel: novel,
+      englishTitle: 'Reborn as a High Elf',
+      summary: 'An elf gets bored.',
+      tags: const ['Slow life'],
+      why: 'Fits.',
+    );
+    final agent = NovelSearchAgent(
+      runTurn:
+          ({
+            required messages,
+            required tools,
+            requiredTool,
+            required maxTokens,
+            cancelToken,
+          }) async => throw UnimplementedError(),
+      search: (query, {cancelToken}) async => throw UnimplementedError(),
+    );
+    agent.restore({
+      'messages': [
+        mpa.ChatMessage(role: 'system', content: 'sys').toJson(),
+        mpa.ChatMessage(role: 'user', content: 'slow life').toJson(),
+      ],
+      'seen': [novel.toJson()],
+    });
+    store.data = {
+      'includeR18': true,
+      'rounds': [
+        {
+          'request': 'slow life',
+          'picks': [pick.toJson()],
+        },
+      ],
+      'imported': [novel.link],
+      'agent': agent.toJson(),
+    };
+
+    final search = NovelSearch(api: NarouSearchApi(), store: store);
+    await Future<void>.delayed(Duration.zero);
+    expect(search.includeR18, isTrue);
+    expect(search.rounds.single.request, 'slow life');
+    final restored = search.picks!.single;
+    expect(restored.englishTitle, 'Reborn as a High Elf');
+    expect(restored.novel.episodes, 400);
+    expect(restored.novel.link, novel.link);
+    expect(search.isImported(restored), isTrue);
+
+    search.clear();
+    await Future<void>.delayed(Duration.zero);
+    expect(search.rounds, isEmpty);
+    expect((store.data!['rounds'] as List), isEmpty);
+  });
+
+  test('earlier search results are shortened for the next request', () async {
+    final sent = <List<mpa.ChatMessage>>[];
+    var turn = 0;
+    final turns = [
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'a',
+            name: NovelSearchAgent.searchTool,
+            arguments: {
+              'words': ['スローライフ'],
+            },
+          ),
+        ],
+      ),
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'b',
+            name: NovelSearchAgent.submitTool,
+            arguments: {
+              'results': [
+                {'site': 'narou', 'ncode': 'n0821go'},
+              ],
+            },
+          ),
+        ],
+      ),
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'c',
+            name: NovelSearchAgent.submitTool,
+            arguments: {
+              'results': [
+                {'site': 'narou', 'ncode': 'n0821go'},
+              ],
+            },
+          ),
+        ],
+      ),
+    ];
+    final agent = NovelSearchAgent(
+      runTurn:
+          ({
+            required messages,
+            required tools,
+            requiredTool,
+            required maxTokens,
+            cancelToken,
+          }) async {
+            sent.add(List.of(messages));
+            return turns[turn++];
+          },
+      search: (query, {cancelToken}) async =>
+          NarouSearchApi.parse(_apiBody([_novel('n0821go')]), query),
+    );
+    await agent.ask('slow life');
+    final picks = await agent.ask('only finished');
+    expect(picks.single.novel.ncode, 'n0821go');
+    final searchResult = sent.last.firstWhere((m) => m.role == 'tool');
+    expect(searchResult.content, startsWith('(Earlier results'));
+    expect(searchResult.content, contains('[narou:n0821go]'));
+    expect(searchResult.content, isNot(contains('Synopsis')));
+  });
+}
+
+class _MemoryStore implements NovelSearchStore {
+  Map<String, dynamic>? data;
+
+  @override
+  Future<Map<String, dynamic>?> load() async => data;
+
+  @override
+  Future<void> save(Map<String, dynamic>? data) async {
+    this.data = data == null ? null : jsonDecode(jsonEncode(data));
+  }
 }
