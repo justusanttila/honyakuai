@@ -53,10 +53,16 @@ class NovelPick {
 /// What the agent gave back for one request: a ranked list, or an answer
 /// in words to a question.
 class NovelSearchReply {
-  const NovelSearchReply({this.picks, this.answer});
+  const NovelSearchReply({this.picks, this.answer, this.options = const []});
 
   final List<NovelPick>? picks;
+
+  /// What the model said: an answer, a clarifying question, or a short
+  /// note with the results.
   final String? answer;
+
+  /// Quick replies the model offered with a clarifying question.
+  final List<String> options;
 }
 
 /// Reads an episode of a novel; [NovelEpisodeReader.read] in the app.
@@ -124,6 +130,7 @@ class NovelSearchAgent {
   static const searchTool = 'search_novels';
   static const submitTool = 'submit_results';
   static const readTool = 'read_novel';
+  static const clarifyTool = 'ask_reader';
 
   /// Episodes the model may read per request.
   static const maxReads = 6;
@@ -252,7 +259,12 @@ class NovelSearchAgent {
         messages: _messages,
         tools: mustSubmit
             ? [submitDefinition]
-            : [searchDefinition, readDefinition, submitDefinition],
+            : [
+                searchDefinition,
+                readDefinition,
+                clarifyDefinition,
+                submitDefinition,
+              ],
         requiredTool: mustSubmit ? submitTool : null,
         maxTokens: _maxTokens,
         cancelToken: cancelToken,
@@ -289,8 +301,27 @@ class NovelSearchAgent {
       }
 
       List<NovelPick>? picks;
+      String? note;
+      NovelSearchReply? question;
       for (final call in turn.toolCalls) {
         switch (call.name) {
+          case clarifyTool:
+            final text = '${call.arguments['question'] ?? ''}'.trim();
+            final options = call.arguments['options'];
+            question = NovelSearchReply(
+              answer: text.isEmpty ? turn.text.trim() : text,
+              options: options is List
+                  ? [
+                      for (final o in options) '$o'.trim(),
+                    ].where((o) => o.isNotEmpty).take(6).toList()
+                  : const [],
+            );
+            _messages.add(
+              mpa.ChatMessage.toolResult(
+                toolCallId: call.id,
+                content: 'Asked. The reader answers in the next message.',
+              ),
+            );
           case searchTool when searches < maxSearches:
             searches++;
             onActivity?.call(
@@ -344,6 +375,8 @@ class NovelSearchAgent {
               );
             } else {
               picks = found;
+              final message = '${call.arguments['message'] ?? ''}'.trim();
+              if (message.isNotEmpty) note = message;
               final title = '${call.arguments['search_title'] ?? ''}'.trim();
               if (title.isNotEmpty) {
                 this.title = title.length > 60
@@ -367,7 +400,10 @@ class NovelSearchAgent {
             );
         }
       }
-      if (picks != null) return NovelSearchReply(picks: picks);
+      if (picks != null) return NovelSearchReply(picks: picks, answer: note);
+      if (question != null && (question.answer ?? '').isNotEmpty) {
+        return question;
+      }
     }
   }
 
@@ -599,6 +635,10 @@ Also give the search a short name in search_title (2 to 6 words, like a shelf la
 
 When the reader follows up, refine the last answer: search again if needed and submit a new full list.
 
+This is a chat. The reader sees your results as numbered cards (1, 2, 3 in the order you submitted them); "number 2" or "#2" means that novel in your latest list unless they say otherwise. A message may end with "(Attached: ...)" naming novels the reader picked from the cards; that is what "this one" or "these" refers to. Answers in words may use short Markdown (bold, lists).
+
+Ask a clarifying question with ask_reader only when the request is too vague to search well (for example "something good" or "recommend me a novel"), never when it already says what kind of story it is. Ask one short question with two to five short quick-reply options (e.g. "Fantasy", "Romance", "Finished only"), and don't search in the same turn. If the reader's request is clear enough, search right away; you can mention assumptions in the message of submit_results.
+
 When the reader asks a question instead (about one novel or about the results: its premise, tone, whether it gets dark, the romance, how two compare, whether it's worth reading), answer in plain words, without calling submit_results. Base the answer on what you can check: use read_novel for a novel's full synopsis and tags, and to read its first episode (or a later one) when the question is about the writing, tone or content. Say what you read and don't present guesses as facts. Keep answers short and concrete; spoilers only if asked.''';
 
   static final searchDefinition = mpa.ToolDefinition(
@@ -702,6 +742,25 @@ When the reader asks a question instead (about one novel or about the results: i
     },
   );
 
+  static final clarifyDefinition = mpa.ToolDefinition(
+    name: clarifyTool,
+    description:
+        'Asks the reader one short clarifying question, with quick-reply '
+        'options, when the request is too vague to search well.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'question': {'type': 'string'},
+        'options': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'description': 'Two to five short answers the reader can tap.',
+        },
+      },
+      'required': ['question', 'options'],
+    },
+  );
+
   static final submitDefinition = mpa.ToolDefinition(
     name: submitTool,
     description:
@@ -709,6 +768,13 @@ When the reader asks a question instead (about one novel or about the results: i
     inputSchema: {
       'type': 'object',
       'properties': {
+        'message': {
+          'type': 'string',
+          'description':
+              'Optional: one or two sentences to the reader shown above the '
+              'results, such as an assumption you made or what you could '
+              'not find.',
+        },
         'search_title': {
           'type': 'string',
           'description':

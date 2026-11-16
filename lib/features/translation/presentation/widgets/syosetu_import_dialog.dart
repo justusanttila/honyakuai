@@ -41,12 +41,24 @@ Future<void> showImportDialog(BuildContext context) =>
 Future<void> showSyosetuImportDialog(
   BuildContext context, {
   String? initialInput,
+  String? startLink,
 }) {
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => SyosetuImportDialog(initialInput: initialInput),
+    builder: (_) => SyosetuImportDialog(
+      initialInput: initialInput,
+      startLink: startLink,
+    ),
   );
+}
+
+/// Opens the novel search; the novel chosen there is imported right away
+/// in the Import screen.
+Future<void> findAndImportNovel(BuildContext context) async {
+  final link = await showNovelSearch(context);
+  if (link == null || !context.mounted) return;
+  await showSyosetuImportDialog(context, startLink: link);
 }
 
 /// The novel a book made by a Syosetu import comes from, read from its
@@ -67,9 +79,13 @@ Future<SyosetuNovelRef?> syosetuNovelOfFile(String? path) async {
 }
 
 class SyosetuImportDialog extends ConsumerStatefulWidget {
-  const SyosetuImportDialog({super.key, this.initialInput});
+  const SyosetuImportDialog({super.key, this.initialInput, this.startLink});
 
   final String? initialInput;
+
+  /// A novel link to import as soon as the dialog opens (picked in the
+  /// novel search).
+  final String? startLink;
 
   @override
   ConsumerState<SyosetuImportDialog> createState() =>
@@ -77,7 +93,9 @@ class SyosetuImportDialog extends ConsumerStatefulWidget {
 }
 
 class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
-  late final _controller = TextEditingController(text: widget.initialInput);
+  late final _controller = TextEditingController(
+    text: widget.initialInput ?? widget.startLink,
+  );
   final _countController = TextEditingController(
     text: '$defaultSyosetuEpisodeBatch',
   );
@@ -104,6 +122,11 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     super.initState();
     _controller.addListener(_lookUpPrevious);
     _lookUpPrevious();
+    if (widget.startLink != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _importLink();
+      });
+    }
   }
 
   @override
