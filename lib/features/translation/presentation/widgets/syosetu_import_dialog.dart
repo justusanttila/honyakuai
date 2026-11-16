@@ -6,21 +6,12 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import '../../../../core/providers/settings_provider.dart';
-import '../../../../core/providers/translation_providers.dart';
-import '../../../../core/utils/book_id.dart';
 import '../../../../core/utils/platform_files.dart';
-import '../../../../services/background_work.dart';
-import '../../../../services/work_notices.dart';
 import '../../../../services/app_logger.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
 import '../../../input/domain/syosetu/syosetu_pages.dart';
-import '../../../input/domain/syosetu_html_parser.dart';
 import '../../domain/services/book_chapter_appender.dart';
-import '../../domain/session/batch_sizing.dart';
-import '../../domain/session/translation_context_settings.dart';
-import '../providers/chapter_status_provider.dart';
-import '../../../projects/domain/project_library.dart';
+import '../providers/web_novel_imports.dart';
 import '../../../projects/presentation/project_controller.dart';
 
 /// Folder holding downloaded episodes and the combined input files.
@@ -89,19 +80,12 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   SyosetuCombinedFile? _previous;
   String? _previousFor;
 
-  /// What adding the new episodes did to the book.
-  AppendChaptersOutcome? _appended;
+  /// The import this dialog started; it keeps running when the dialog
+  /// is closed.
+  int? _jobId;
 
-  SyosetuCancelToken? _cancel;
-  SyosetuImportProgress? _progress;
+  /// A problem found before an import could start.
   String? _error;
-  SyosetuImportResult? _result;
-
-  bool get _running => _cancel != null;
-
-  /// Names this import to [BackgroundWork], which keeps it going with the
-  /// app in the background.
-  final _workKey = Object();
 
   @override
   void initState() {
@@ -112,7 +96,6 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
 
   @override
   void dispose() {
-    _cancel?.cancel();
     _controller.dispose();
     _countController.dispose();
     super.dispose();
@@ -145,138 +128,26 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     return n == null || n < 1 ? defaultSyosetuEpisodeBatch : n;
   }
 
-  /// Adds chapters that the file now has after the ones a loaded book
-  /// already has, keeping its translation.
-  Future<AppendChaptersOutcome?> _extendBook(String path) async {
-    try {
-      final parsed = await SyosetuHtmlParser().parse(path);
-      return await appendNewChapters(
-        repository: ref.read(translationRepositoryProvider),
-        bookId: bookIdForPath(path),
-        parsed: parsed,
-        maxBatchChars: BatchSizing.batchChars(
-          ref.read(translationContextSettingsProvider).contextLength,
-        ),
-      );
-    } catch (e, st) {
-      AppLogger().w(
-        'Could not add the new episodes to the book',
-        error: e,
-        stackTrace: st,
-      );
-      return null;
-    }
-  }
+  WebNovelImports get _imports => ref.read(webNovelImportsProvider.notifier);
 
-  Future<void> _run(
-    Future<SyosetuImportResult> Function(SyosetuImporter, SyosetuCancelToken)
-    start,
-  ) async {
-    final token = SyosetuCancelToken();
+  void _start(String label, WebNovelImportStart run) {
     setState(() {
-      _cancel = token;
       _error = null;
-      _result = null;
-      _appended = null;
-      _progress = null;
+      _jobId = _imports.start(label, run);
     });
-    BackgroundWork.instance.hold(_workKey, 'Importing a web novel');
-    try {
-      final importer = SyosetuImporter(
-        fetch: dioSyosetuFetch(),
-        workDir: await syosetuImportDirectory(),
-      );
-      final result = await start(importer, token);
-      unawaited(
-        WorkNotices.instance.show(
-          id: WorkNotices.syosetuImport,
-          title: result.title,
-          message: result.keptEpisodes > 0
-              ? '${result.addedEpisodes} more episodes loaded from '
-                    '${result.novel.siteName}.'
-              : '${result.episodeCount} episodes imported from '
-                    '${result.novel.siteName}.',
-        ),
-      );
-      if (!mounted) return;
-      if (ref.read(activeRunProvider)?.bookId ==
-          bookIdForPath(result.outputPath)) {
-        // Its chapters can't change under the run translating it.
-        setState(
-          () => _error =
-              'This novel is being translated right now. The new episodes '
-              'are downloaded; run the import again after the translation '
-              'to add them to the book.',
-        );
-        return;
-      }
-      final appended = await _extendBook(result.outputPath);
-      if (!mounted) return;
-      ref.read(inputStyleIdProvider.notifier).state = 'syosetu_html';
-      // The novel becomes a book of the open project (or opens in the
-      // project it already belongs to).
-      final projects = ref.read(projectControllerProvider);
-      try {
-        await projects.addFile(result.outputPath);
-      } on BookInOtherProjectException catch (e) {
-        await projects.select(e.book.projectId!);
-        await projects.openBook(e.book);
-      }
-      if (appended is ChaptersAppended && appended.added > 0) {
-        ref.read(bookStructureRevisionProvider.notifier).state++;
-      }
-      if (!mounted) return;
-      setState(() {
-        _result = result;
-        _appended = appended;
-        _previousFor = null;
-      });
-      unawaited(_lookUpPrevious());
-    } on SyosetuImportCancelled {
-      if (mounted) {
-        setState(
-          () => _error =
-              'Import stopped. Downloaded episodes are '
-              'kept, so running it again picks up where it left off.',
-        );
-      }
-    } catch (e, st) {
-      AppLogger().w('Syosetu import failed', error: e, stackTrace: st);
-      unawaited(
-        WorkNotices.instance.show(
-          id: WorkNotices.syosetuImport,
-          title: 'Import stopped',
-          message:
-              'Open HonyakuAI to run it again. Downloaded episodes '
-              'are kept.',
-        ),
-      );
-      if (mounted) setState(() => _error = '$e');
-    } finally {
-      BackgroundWork.instance.release(_workKey);
-      if (mounted) setState(() => _cancel = null);
-    }
-  }
-
-  void _onProgress(SyosetuImportProgress progress) {
-    final fraction = progress.fraction;
-    BackgroundWork.instance.hold(
-      _workKey,
-      fraction == null
-          ? 'Importing a web novel'
-          : 'Importing a web novel: ${(fraction * 100).round()}%',
-    );
-    if (mounted) setState(() => _progress = progress);
   }
 
   void _importLink() {
-    final input = _controller.text;
-    _run(
-      (importer, token) => importer.importFromInput(
+    final input = _controller.text.trim();
+    if (input.isEmpty) return;
+    final limit = _maxNewEpisodes;
+    _start(
+      input,
+      (importer, token, onProgress) => importer.importFromInput(
         input,
-        maxNewEpisodes: _maxNewEpisodes,
+        maxNewEpisodes: limit,
         cancel: token,
-        onProgress: _onProgress,
+        onProgress: onProgress,
       ),
     );
   }
@@ -291,22 +162,62 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     }
     if (path == null) return;
     final html = await File(path).readAsString();
-    _run(
-      (importer, token) => importer.importFromSavedHtml(
+    if (!mounted) return;
+    final limit = _maxNewEpisodes;
+    _start(
+      p.basename(path),
+      (importer, token, onProgress) => importer.importFromSavedHtml(
         html,
-        maxNewEpisodes: _maxNewEpisodes,
+        maxNewEpisodes: limit,
         cancel: token,
-        onProgress: _onProgress,
+        onProgress: onProgress,
       ),
     );
+  }
+
+  /// Opens the book once its import is done while this dialog is still
+  /// open, as the dialog did before imports ran in the background.
+  Future<void> _openFinished(WebNovelImport job) async {
+    final bookId = job.bookId;
+    if (bookId != null && job.otherProject == null) {
+      await ref.read(projectControllerProvider).showBook(bookId);
+    }
+    if (!mounted) return;
+    setState(() => _previousFor = null);
+    unawaited(_lookUpPrevious());
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final result = _result;
+    final jobId = _jobId;
+    final job = jobId == null
+        ? null
+        : ref.watch(
+            webNovelImportsProvider.select(
+              (jobs) => jobs.where((j) => j.id == jobId).firstOrNull,
+            ),
+          );
+    if (jobId != null) {
+      ref.listen<WebNovelImportStage?>(
+        webNovelImportsProvider.select(
+          (jobs) => jobs.where((j) => j.id == jobId).firstOrNull?.stage,
+        ),
+        (before, now) {
+          final done = _imports.byId(jobId);
+          if (now == WebNovelImportStage.done && done != null) {
+            _openFinished(done);
+          }
+        },
+      );
+    }
+    final running = job?.running ?? false;
+    final downloading = job?.stage == WebNovelImportStage.downloading;
+    final progress = job?.progress;
+    final error = _error ?? job?.error;
+    final result = job?.stage == WebNovelImportStage.done ? job?.result : null;
     final previous = result == null ? _previous : null;
-    final appended = _appended;
+    final appended = job?.appended;
 
     return AlertDialog(
       title: Text(
@@ -329,14 +240,14 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: _controller,
-                enabled: !_running,
+                enabled: !running,
                 autofocus: true,
                 decoration: const InputDecoration(
                   labelText: 'Novel link or code',
                   hintText: 'https://ncode.syosetu.com/n1234ab/',
                   border: OutlineInputBorder(),
                 ),
-                onSubmitted: (_) => _running ? null : _importLink(),
+                onSubmitted: (_) => running ? null : _importLink(),
               ),
               if (previous != null) ...[
                 const SizedBox(height: 8),
@@ -350,39 +261,56 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
               ],
               const SizedBox(height: 8),
               _EpisodeLimit(
-                enabled: !_running,
+                enabled: !running,
                 limited: _limited,
                 next: previous != null,
                 countController: _countController,
                 onLimitedChanged: (v) => setState(() => _limited = v),
               ),
               TextButton.icon(
-                onPressed: _running ? null : _importSavedPage,
+                onPressed: running ? null : _importSavedPage,
                 icon: const Icon(Icons.file_open_outlined),
                 label: const Text('Or use a saved page (.html)'),
               ),
-              if (_running || _progress != null && result == null) ...[
+              if (downloading || progress != null && result == null && error == null) ...[
                 const SizedBox(height: 12),
-                LinearProgressIndicator(value: _progress?.fraction),
+                LinearProgressIndicator(
+                  value: job?.stage == WebNovelImportStage.waitingForRun
+                      ? 1
+                      : progress?.fraction,
+                ),
                 const SizedBox(height: 6),
                 Text(
-                  _progress?.message ?? 'Starting…',
-                  maxLines: 2,
+                  job?.stage == WebNovelImportStage.waitingForRun
+                      ? 'Downloaded. This book is being translated right '
+                            'now, so the new episodes are added when the '
+                            'translation finishes.'
+                      : progress?.message ?? 'Starting…',
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall,
                 ),
-                if (_running)
+                if (downloading)
                   Text(
                     'Episodes are fetched one at a time with a short pause, '
-                    'so long novels take a while.',
+                    'so long novels take a while. You can close this '
+                    'window: the import goes on in the background.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.outline,
                     ),
                   ),
               ],
-              if (_error != null) ...[
+              if (error != null) ...[
                 const SizedBox(height: 12),
-                Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+                Text(error, style: TextStyle(color: theme.colorScheme.error)),
+              ],
+              if (job?.otherProject != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'This novel is already a book of the project '
+                  '"${job!.otherProject}", so it stays there.',
+                  style: theme.textTheme.bodySmall,
+                ),
               ],
               if (result != null) ...[
                 const SizedBox(height: 12),
@@ -443,10 +371,15 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         ),
       ),
       actions: [
-        if (_running)
+        if (downloading)
           TextButton(
-            onPressed: () => _cancel?.cancel(),
+            onPressed: () => _imports.cancel(jobId!),
             child: const Text('Stop'),
+          ),
+        if (running)
+          FilledButton.tonal(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Hide'),
           )
         else ...[
           TextButton(

@@ -48,12 +48,14 @@ void main() {
   testWidgets('the main screen fits a phone', (tester) async {
     await pump(tester, const TranslationScreen());
     expect(find.text('Start translation'), findsOneWidget);
-    expect(find.text('Import web novel'), findsOneWidget);
+    expect(find.text('Add book'), findsOneWidget);
     await unmount(tester);
   });
 
   testWidgets('the Syosetu import dialog fits a phone', (tester) async {
     await pump(tester, const TranslationScreen());
+    await tester.tap(find.text('Add book'));
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('Import web novel'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(SyosetuImportDialog), findsOneWidget);
