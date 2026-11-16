@@ -98,6 +98,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   int _selectionGeneration = 0;
   DateTime _lastWheel = DateTime(0);
 
+  /// The page the slider is held on while it is dragged. Pages turn as it
+  /// moves, but the place is saved only once it is let go, so the other
+  /// reader does not chase every page in between.
+  double? _scrub;
+
   @override
   void initState() {
     super.initState();
@@ -275,9 +280,26 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     } else if (_hasNext && index == pages.length + _lead) {
       _openChapter(_chapter + 1, const _FirstPage());
     } else {
-      _savePosition();
+      if (_scrub == null) _savePosition();
       setState(() {});
     }
+  }
+
+  /// Shows page [page] of this chapter while the slider is dragged.
+  void _scrubTo(double page) {
+    final controller = _controller;
+    final pages = _pages[_chapter];
+    if (controller == null || !controller.hasClients || pages == null) return;
+    _clearSelection();
+    final index = page.round().clamp(0, pages.length - 1);
+    setState(() => _scrub = index.toDouble());
+    if (index != _currentPage) controller.jumpToPage(index + _lead);
+  }
+
+  void _endScrub(double page) {
+    _scrubTo(page);
+    setState(() => _scrub = null);
+    _savePosition();
   }
 
   void _turn(int delta) {
@@ -726,6 +748,21 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           colors: colors,
           onPrevious: () => _turn(-1),
           onNext: () => _turn(1),
+          scrubber: widget.fullscreen && pages != null
+              ? _Scrubber(
+                  colors: colors,
+                  page: _scrub ?? (page ?? 0).toDouble(),
+                  pageCount: pages.length,
+                  onChanged: _scrubTo,
+                  onChangeEnd: _endScrub,
+                  onPreviousChapter: _hasPrev
+                      ? () => _openChapter(_chapter - 1, const _FirstPage())
+                      : null,
+                  onNextChapter: _hasNext
+                      ? () => _openChapter(_chapter + 1, const _FirstPage())
+                      : null,
+                )
+              : null,
         ),
       ),
     );
@@ -1010,6 +1047,7 @@ class _BottomBar extends StatelessWidget {
     required this.colors,
     required this.onPrevious,
     required this.onNext,
+    this.scrubber,
   });
 
   final String status;
@@ -1017,12 +1055,15 @@ class _BottomBar extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
 
+  /// The page slider, shown above the page buttons in the full view.
+  final Widget? scrubber;
+
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(
       context,
     ).textTheme.bodySmall?.copyWith(color: colors.muted);
-    return SizedBox(
+    final buttons = SizedBox(
       height: 40,
       child: Row(
         children: [
@@ -1042,6 +1083,89 @@ class _BottomBar extends StatelessWidget {
             icon: const Icon(Icons.chevron_right),
             color: colors.muted,
             onPressed: onNext,
+          ),
+        ],
+      ),
+    );
+    final scrubber = this.scrubber;
+    if (scrubber == null) return buttons;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [scrubber, buttons],
+    );
+  }
+}
+
+/// A slider over the pages of the open chapter, with buttons to the start
+/// of the previous and next chapters.
+class _Scrubber extends StatelessWidget {
+  const _Scrubber({
+    required this.colors,
+    required this.page,
+    required this.pageCount,
+    required this.onChanged,
+    required this.onChangeEnd,
+    required this.onPreviousChapter,
+    required this.onNextChapter,
+  });
+
+  final ReaderColors colors;
+
+  /// Zero-based.
+  final double page;
+  final int pageCount;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onChangeEnd;
+  final VoidCallback? onPreviousChapter;
+  final VoidCallback? onNextChapter;
+
+  @override
+  Widget build(BuildContext context) {
+    final last = math.max(pageCount - 1, 0).toDouble();
+    final value = page.clamp(0.0, last);
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Previous chapter',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.skip_previous),
+            color: colors.muted,
+            disabledColor: colors.muted.withValues(alpha: 0.3),
+            onPressed: onPreviousChapter,
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                activeTrackColor: colors.text.withValues(alpha: 0.7),
+                inactiveTrackColor: colors.muted.withValues(alpha: 0.3),
+                thumbColor: colors.text,
+                overlayColor: colors.text.withValues(alpha: 0.12),
+                valueIndicatorColor: colors.text,
+                valueIndicatorTextStyle: TextStyle(color: colors.background),
+                showValueIndicator: ShowValueIndicator.onDrag,
+                trackHeight: 3,
+              ),
+              child: Slider(
+                value: value,
+                max: last,
+                divisions: pageCount > 1 ? pageCount - 1 : null,
+                label: 'Page ${value.round() + 1} of $pageCount',
+                semanticFormatterCallback: (v) =>
+                    'Page ${v.round() + 1} of $pageCount',
+                onChanged: pageCount > 1 ? onChanged : null,
+                onChangeEnd: pageCount > 1 ? onChangeEnd : null,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Next chapter',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.skip_next),
+            color: colors.muted,
+            disabledColor: colors.muted.withValues(alpha: 0.3),
+            onPressed: onNextChapter,
           ),
         ],
       ),

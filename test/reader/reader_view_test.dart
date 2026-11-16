@@ -349,6 +349,65 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the full view slider jumps through the chapter and saves '
+      'the place once let go', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    final prefs = await pump(tester, db);
+    ReaderView.openFullscreen(tester.element(find.byType(ReaderView)), 'book');
+    await tester.pumpAndSettle();
+    final full = find.byWidgetPredicate((w) => w is ReaderView && w.fullscreen);
+    final slider = find.descendant(of: full, matching: find.byType(Slider));
+    final statusText = find.descendant(
+      of: full,
+      matching: find.textContaining('Chapter 1 of 2 · page'),
+    );
+    expect(slider, findsNothing);
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    expect(slider, findsOneWidget);
+    final count = tester.widget<Slider>(slider).max.round() + 1;
+    expect(count, greaterThan(3));
+    final opened = prefs.getString('reader_position_book');
+
+    // Drag to the end: pages follow the thumb, the place is saved on release.
+    final rect = tester.getRect(slider);
+    final gesture = await tester.startGesture(
+      rect.centerLeft + const Offset(24, 0),
+    );
+    await tester.pump();
+    await gesture.moveTo(rect.center);
+    await tester.pump();
+    expect(prefs.getString('reader_position_book'), opened);
+    expect(tester.widget<Text>(statusText).data, isNot(contains('page 1 of')));
+    await gesture.moveTo(rect.centerRight - const Offset(24, 0));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(statusText).data,
+      contains('page $count of $count'),
+    );
+    expect(find.textContaining('Paragraph 24 of'), findsOneWidget);
+    final saved = prefs.getString('reader_position_book');
+    expect(saved, isNot(opened));
+
+    // The bars stay up; the next chapter button opens the next chapter.
+    await tester.tap(
+      find.descendant(of: full, matching: find.byTooltip('Next chapter')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: full,
+        matching: find.textContaining('Chapter 2 of 2'),
+      ),
+      findsOneWidget,
+    );
+    expect(prefs.getString('reader_position_book'), isNot(saved));
+
+    await unmount(tester);
+  });
+
   testWidgets('the black theme makes the page pure black', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
