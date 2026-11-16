@@ -407,8 +407,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
                 : allFlagged
                 ? 'Flag updated.'
                 : passages.length == 1
-                ? 'Flagged ${passages.first.ref.alias}. It is listed in Review & edit.'
-                : 'Flagged ${passages.length} paragraphs. They are listed in Review & edit.',
+                ? 'Flagged ${passages.first.ref.alias}. It is listed on the Review tab.'
+                : 'Flagged ${passages.length} paragraphs. They are listed on the Review tab.',
           ),
         ),
       );
@@ -857,7 +857,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
               },
             ),
             ContextMenuButtonItem(
-              label: 'Review & edit',
+              label: 'Review',
               onPressed: () {
                 state.hideToolbar();
                 _openInReview();
@@ -1347,7 +1347,7 @@ class _FlagDialogState extends State<_FlagDialog> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Flagged passages are marked in Review & edit, where the '
+                'Flagged passages are marked on the Review tab, where the '
                 'assistant can recheck them.',
                 style: theme.textTheme.bodySmall,
               ),

@@ -31,7 +31,11 @@ final syosetuNovelOfBookProvider = FutureProvider.autoDispose
 /// translation runs: the run keeps to its own book and project. Only the
 /// running book can't be moved or deleted, nor its project deleted.
 class ProjectSection extends ConsumerWidget {
-  const ProjectSection({super.key});
+  const ProjectSection({super.key, this.addBooks});
+
+  /// The ways to add a book, shown between the project and its books so
+  /// they stay in reach however long the book list gets.
+  final Widget? addBooks;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -143,11 +147,14 @@ class ProjectSection extends ConsumerWidget {
             ),
           ),
         ),
+        if (addBooks != null) ...[addBooks!, const Divider()],
         if (books.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
-              'No books in this project yet. Add the first one below.',
+              addBooks != null
+                  ? 'No books in this project yet. Add the first one above.'
+                  : 'No books in this project yet.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

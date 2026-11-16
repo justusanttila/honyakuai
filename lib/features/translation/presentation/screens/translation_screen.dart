@@ -225,12 +225,10 @@ class TranslationScreen extends HookConsumerWidget {
             ),
           ],
           bottom: const TabBar(
-            tabAlignment: TabAlignment.start,
-            isScrollable: true,
             tabs: [
-              Tab(icon: Icon(Icons.translate), text: 'Translate'),
-              Tab(icon: Icon(Icons.fact_check_outlined), text: 'Review & edit'),
-              Tab(icon: Icon(Icons.chrome_reader_mode_outlined), text: 'Read'),
+              Tab(text: 'Translate'),
+              Tab(text: 'Review'),
+              Tab(text: 'Read'),
             ],
           ),
         ),

@@ -113,7 +113,7 @@ void main() {
 
     expect(find.text('Dragon series'), findsOneWidget);
     expect(
-      find.text('No books in this project yet. Add the first one below.'),
+      find.text('No books in this project yet. Add the first one above.'),
       findsOneWidget,
     );
     expect(container.read(epubPathProvider), isNull);

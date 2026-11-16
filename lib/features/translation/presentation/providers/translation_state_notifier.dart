@@ -315,6 +315,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     }
   }
 
+  /// Closes the finished or failed run's report.
+  void dismissReport() => _idleUnlessRunning();
+
   Future<void> _translate({
     required String epubPath,
     required String? yamlPath,
