@@ -214,6 +214,11 @@ class ChapterRowTile extends StatelessWidget {
               tooltip: resetTooltip,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              // Without this the button takes a 48 px tap target, making
+              // rows with a reset button taller than rows without one.
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: onReset,
             ),
           ],
