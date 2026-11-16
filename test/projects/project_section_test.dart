@@ -119,16 +119,39 @@ void main() {
     expect(container.read(epubPathProvider), isNull);
   });
 
-  testWidgets('nothing can be switched while a translation runs', (
-    tester,
-  ) async {
+  testWidgets('books and projects can be opened while a translation runs, '
+      'but the running book can\'t be deleted', (tester) async {
     await pump(tester);
+    final running = bookIdForPath('/b/knight 1.epub');
     container.read(isTranslatingProvider.notifier).state = true;
+    container.read(activeRunProvider.notifier).state = ActiveRun(
+      bookId: running,
+      epubPath: '/b/knight 1.epub',
+    );
     await settle(tester);
+    // The running book shows a spinner, which never settles.
 
     await tester.tap(find.text('knight 2'));
     await settle(tester);
+    expect(container.read(epubPathProvider), '/b/knight 2.epub');
 
-    expect(container.read(epubPathProvider), isNull);
+    // The running book's menu offers no delete or move.
+    await tester.tap(find.byTooltip('Book options').first);
+    await tester.pump(const Duration(milliseconds: 400));
+    final delete = tester.widget<PopupMenuItem<Object>>(
+      find.ancestor(
+        of: find.text('Delete book data…'),
+        matching: find.byType(PopupMenuItem<Object>),
+      ),
+    );
+    expect(delete.enabled, isFalse);
+    await tester.tapAt(Offset.zero);
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.byKey(const Key('project-dropdown')));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Slime series').last);
+    await settle(tester);
+    expect(container.read(epubPathProvider), '/b/slime 1.epub');
   });
 }

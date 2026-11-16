@@ -118,6 +118,20 @@ class ProjectController {
     await _db.booksDao.updateLastAccessed(book.id, DateTime.now());
   }
 
+  /// Opens the book stored as [bookId], with its project, wherever the
+  /// app is now. Returns false when there is no such book.
+  Future<bool> showBook(String bookId) async {
+    final book = await _db.booksDao.getBook(bookId);
+    if (book == null) return false;
+    final projectId = book.projectId;
+    if (projectId != null && projectId != ref.read(currentProjectIdProvider)) {
+      ref.read(currentProjectIdProvider.notifier).state = projectId;
+      await ref.read(settingsServiceProvider).setCurrentProjectId(projectId);
+    }
+    await openBook(book);
+    return true;
+  }
+
   /// Adds the file at [path] to the open project as a book, or opens the
   /// book it already is. Throws [BookInOtherProjectException] when it is a
   /// book of another project.

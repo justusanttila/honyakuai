@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import '../../../../core/providers/project_provider.dart';
 import '../providers/translation_state_provider.dart';
+import 'translation_queue_panel.dart';
 import '../providers/translation_state.dart';
 import '../../../ai/domain/services/ai_service.dart';
 
@@ -28,6 +30,18 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
       });
       return timer.cancel;
     }, [isTranslating]);
+
+    // A run of another book shows as a short note here; its full panel is
+    // with its own book. A finished run's result shows only with its book.
+    final viewedBookId = ref.watch(currentBookIdProvider);
+    final run = ref.watch(activeRunProvider);
+    final lastRunBookId = ref.watch(lastRunBookIdProvider);
+    if (run != null && run.bookId != viewedBookId) {
+      return _OtherBookRunCard(run: run, state: translationState);
+    }
+    if (run == null && lastRunBookId != null && lastRunBookId != viewedBookId) {
+      return const SizedBox.shrink();
+    }
 
     return translationState.when(
       idle: () => const SizedBox.shrink(),
@@ -438,6 +452,64 @@ class _FailedRunCard extends StatelessWidget {
                 ),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Says that another book is being translated, and opens it.
+class _OtherBookRunCard extends ConsumerWidget {
+  const _OtherBookRunCard({required this.run, required this.state});
+
+  final ActiveRun run;
+  final TranslationState state;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final percent = state.maybeWhen(
+      translating: (_, _, _, percent, _) => percent,
+      orElse: () => null,
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    percent == null
+                        ? 'Preparing ${run.title ?? 'another book'}…'
+                        : 'Translating ${run.title ?? 'another book'} '
+                              '(${percent.floor()}%)',
+                    style: theme.textTheme.titleSmall,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => goToBook(ref, run.bookId),
+                  child: const Text('Open'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: percent == null ? null : percent / 100,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Chapters of this book can be added to the queue; they are '
+              'translated after it.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
       ),

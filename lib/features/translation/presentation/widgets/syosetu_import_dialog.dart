@@ -199,6 +199,17 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         ),
       );
       if (!mounted) return;
+      if (ref.read(activeRunProvider)?.bookId ==
+          bookIdForPath(result.outputPath)) {
+        // Its chapters can't change under the run translating it.
+        setState(
+          () => _error =
+              'This novel is being translated right now. The new episodes '
+              'are downloaded; run the import again after the translation '
+              'to add them to the book.',
+        );
+        return;
+      }
       final appended = await _extendBook(result.outputPath);
       if (!mounted) return;
       ref.read(inputStyleIdProvider.notifier).state = 'syosetu_html';

@@ -22,6 +22,7 @@ class WorkNotices with WidgetsBindingObserver {
   /// Notice ids, one per kind of work.
   static const translation = 1;
   static const syosetuImport = 2;
+  static const translationQueue = 3;
 
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
@@ -56,6 +57,7 @@ class WorkNotices with WidgetsBindingObserver {
     try {
       await _plugin.cancel(id: translation);
       await _plugin.cancel(id: syosetuImport);
+      await _plugin.cancel(id: translationQueue);
     } on Object catch (error) {
       AppLogger().w('Could not clear work notices', error: error);
     }

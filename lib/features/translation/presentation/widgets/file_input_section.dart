@@ -3,7 +3,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../services/app_logger.dart';
-import '../providers/translation_state_provider.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
 import '../../../projects/domain/project_library.dart';
@@ -21,7 +20,6 @@ class FileInputSection extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final inputStyleId = ref.watch(inputStyleIdProvider);
-    final busy = ref.watch(isTranslatingProvider);
 
     final parser = InputStyleRegistry.findById(inputStyleId);
     final filePickerExtensions = parser?.supportedExtensions
@@ -75,9 +73,7 @@ class FileInputSection extends HookConsumerWidget {
                   message: 'Download a novel from Syosetu or Kakuyomu '
                       'from its link and add it to this project',
                   child: OutlinedButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () => showSyosetuImportDialog(context),
+                    onPressed: () => showSyosetuImportDialog(context),
                     icon: const Icon(Icons.cloud_download_outlined),
                     label: const Text('Import web novel'),
                   ),
@@ -92,7 +88,6 @@ class FileInputSection extends HookConsumerWidget {
               title: Text(fileLabel),
               subtitle: const Text('Adds a book to this project'),
               trailing: const Icon(Icons.folder_open),
-              enabled: !busy,
               onTap: () async {
                 final path = await _pick(
                   context,
@@ -111,7 +106,6 @@ class FileInputSection extends HookConsumerWidget {
               title: const Text('Import glossary YAML (Optional)'),
               subtitle: const Text("Adds its terms to this project's glossary"),
               trailing: const Icon(Icons.folder_open),
-              enabled: !busy,
               onTap: () async {
                 final path = await _pick(
                   context,

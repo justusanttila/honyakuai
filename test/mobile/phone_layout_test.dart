@@ -7,6 +7,8 @@ import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/settings/presentation/screens/settings_screen.dart';
+import 'package:honyakuai/features/translation/presentation/providers/translation_queue_provider.dart';
+import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:honyakuai/features/translation/presentation/screens/translation_screen.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/syosetu_import_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -55,6 +57,30 @@ void main() {
     await tester.tap(find.text('Import web novel'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(SyosetuImportDialog), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('the run bar and the queue fit a phone', (tester) async {
+    await pump(tester, const TranslationScreen());
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(TranslationScreen)),
+    );
+    container.read(activeRunProvider.notifier).state = const ActiveRun(
+      bookId: 'other',
+      epubPath: '/b/other.epub',
+      title: 'A rather long translated title of another book in the series',
+    );
+    container.read(translationQueueProvider.notifier).pause();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      find.textContaining('Preparing A rather long translated title'),
+      findsWidgets,
+    );
+
+    await tester.tap(find.byTooltip('Translation queue'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Translation queue'), findsOneWidget);
+    expect(find.text('Nothing queued.'), findsOneWidget);
     await unmount(tester);
   });
 

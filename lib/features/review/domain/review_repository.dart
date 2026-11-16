@@ -73,11 +73,35 @@ class StaleEditException implements Exception {
   String toString() => message;
 }
 
+/// Thrown when a batch would be changed while a translation run is still
+/// to translate it.
+class BatchBusyException implements Exception {
+  BatchBusyException(this.batchIndex);
+  final int batchIndex;
+  @override
+  String toString() =>
+      'Batch $batchIndex is being translated right now. It can be edited '
+      'once the run has translated it.';
+}
+
 /// Reads, edits and checks stored batches.
 class ReviewRepository {
-  ReviewRepository({required this.database});
+  ReviewRepository({required this.database, this.isBatchBusy});
 
   final db.AppDatabase database;
+
+  /// Whether a translation run still has [batchIndex] of [bookId] to
+  /// translate. Such a batch is not changed here, since the run would
+  /// overwrite the change, or the change the run's answer.
+  final bool Function(String bookId, int batchIndex)? isBatchBusy;
+
+  /// The batch, for changing it.
+  Future<ReviewBatch> _writable(String bookId, int batchIndex) {
+    if (isBatchBusy?.call(bookId, batchIndex) ?? false) {
+      throw BatchBusyException(batchIndex);
+    }
+    return batch(bookId, batchIndex);
+  }
 
   Future<List<ReviewBatch>> batches(String bookId) async {
     final rows = await database.batchesDao.getBatchesByBook(bookId);
@@ -122,7 +146,7 @@ class ReviewRepository {
     String? turnId,
     String? description,
   }) async {
-    final current = await batch(bookId, batchIndex);
+    final current = await _writable(bookId, batchIndex);
     _requireEditable(current);
     if (expectedRevision != null && expectedRevision != current.revision) {
       throw StaleEditException(
@@ -152,7 +176,7 @@ class ReviewRepository {
     TranslationEdit edit,
     List<GlossaryEntry> glossary,
   ) async {
-    final current = await batch(bookId, edit.batchIndex);
+    final current = await _writable(bookId, edit.batchIndex);
     if (!_samePages(current.document.translatedPages, edit.after)) {
       throw StaleEditException(
         'Batch ${edit.batchIndex} was changed again after this edit, so it '
@@ -169,7 +193,7 @@ class ReviewRepository {
     int batchIndex,
     List<GlossaryEntry> glossary,
   ) async {
-    final current = await batch(bookId, batchIndex);
+    final current = await _writable(bookId, batchIndex);
     if (!current.hasText) return current.issues;
     final issues = TranslationChecks.merge(
       current.issues,
@@ -188,7 +212,7 @@ class ReviewRepository {
     int batchIndex,
     TranslationIssue issue,
   ) async {
-    final current = await batch(bookId, batchIndex);
+    final current = await _writable(bookId, batchIndex);
     final issues = [...current.issues, issue];
     await database.batchesDao.saveReview(
       current.row.id,
@@ -203,7 +227,7 @@ class ReviewRepository {
     int batchIndex,
     List<TranslationIssue> Function(List<TranslationIssue> issues) update,
   ) async {
-    final current = await batch(bookId, batchIndex);
+    final current = await _writable(bookId, batchIndex);
     final issues = update(current.issues);
     await database.batchesDao.saveReview(
       current.row.id,
@@ -218,7 +242,7 @@ class ReviewRepository {
     int batchIndex,
     bool Function(TranslationIssue issue) test,
   ) async {
-    final current = await batch(bookId, batchIndex);
+    final current = await _writable(bookId, batchIndex);
     final issues = current.issues.where((i) => !test(i)).toList();
     await database.batchesDao.saveReview(
       current.row.id,
@@ -236,7 +260,7 @@ class ReviewRepository {
     required TranslationContextSettings settings,
     CancelToken? cancelToken,
   }) async {
-    final current = await batch(bookId, batchIndex);
+    final current = await _writable(bookId, batchIndex);
     final titles = ReviewBatch._titles(current.row.chapterTitles);
     final TranslationResult result;
     if (settings.longContext && aiService.supportsToolCalls) {

@@ -3,6 +3,8 @@ import '../../../../core/utils/book_id.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/utils/file_names.dart';
 import '../../../../core/utils/platform_files.dart';
+import '../../../../core/providers/project_provider.dart';
+import '../providers/translation_queue_provider.dart';
 import '../providers/translation_state.dart';
 import '../providers/chapter_status_provider.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
@@ -34,16 +36,11 @@ class ActionButtonsWidget extends HookConsumerWidget {
     final epubPath = ref.watch(epubPathProvider);
     final epubPathValid = ref.watch(epubPathValidProvider);
 
-    // Compute book ID from epub path for checking translated chapters
-    String? bookId;
-    if (epubPath != null) {
-      final normalizedPath = epubPath.toLowerCase();
-      var hash = 5381;
-      for (var i = 0; i < normalizedPath.length; i++) {
-        hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i);
-      }
-      bookId = hash.abs().toString();
-    }
+    final bookId = ref.watch(currentBookIdProvider);
+
+    // Another book's run leaves this one free to queue chapters behind it.
+    final run = ref.watch(activeRunProvider);
+    final runningElsewhere = run != null && run.bookId != bookId;
 
     // Check if any translated chapters exist
     final hasTranslatedChapters = bookId != null
@@ -68,10 +65,12 @@ class ActionButtonsWidget extends HookConsumerWidget {
         (selectedChapters.value.isNotEmpty || selectedMetadata.value) &&
         (!requiresApiKey || (apiKey != null && apiKey.isNotEmpty)) &&
         hasModels;
-    final isTranslatingNow = translationState.maybeWhen(
-      translating: (_, _, _, _, _) => true,
-      orElse: () => false,
-    );
+    final isTranslatingNow =
+        !runningElsewhere &&
+        translationState.maybeWhen(
+          translating: (_, _, _, _, _) => true,
+          orElse: () => false,
+        );
     final isBusy = translationState.maybeWhen(
       loading: (_) => true,
       translating: (_, _, _, _, _) => true,
@@ -101,24 +100,14 @@ class ActionButtonsWidget extends HookConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: FilledButton.icon(
-                  icon: Icon(isTranslatingNow ? Icons.stop : Icons.play_arrow),
-                  label: Text(
-                    isTranslatingNow ? 'Stop translation' : 'Start translation',
-                  ),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.all(14),
-                    backgroundColor: isTranslatingNow
-                        ? Theme.of(context).colorScheme.error
-                        : null,
-                  ),
-                  onPressed: isTranslatingNow
-                      ? () => ref
-                            .read(translationStateProvider.notifier)
-                            .cancelTranslation()
-                      : ((!isBusy && canStart)
-                            ? () => _startTranslation(ref)
-                            : null),
+                child: _primaryButton(
+                  context,
+                  ref,
+                  padding: 14,
+                  isTranslatingNow: isTranslatingNow,
+                  runningElsewhere: runningElsewhere,
+                  canStart: canStart,
+                  isBusy: isBusy,
                 ),
               ),
               const SizedBox(width: 8),
@@ -148,24 +137,14 @@ class ActionButtonsWidget extends HookConsumerWidget {
           children: [
             LayoutBuilder(
               builder: (context, constraints) {
-                final startButton = FilledButton.icon(
-                  icon: Icon(isTranslatingNow ? Icons.stop : Icons.play_arrow),
-                  label: Text(
-                    isTranslatingNow ? 'Stop translation' : 'Start translation',
-                  ),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.all(16),
-                    backgroundColor: isTranslatingNow
-                        ? Theme.of(context).colorScheme.error
-                        : null,
-                  ),
-                  onPressed: isTranslatingNow
-                      ? () => ref
-                            .read(translationStateProvider.notifier)
-                            .cancelTranslation()
-                      : ((!isBusy && canStart)
-                            ? () => _startTranslation(ref)
-                            : null),
+                final startButton = _primaryButton(
+                  context,
+                  ref,
+                  padding: 16,
+                  isTranslatingNow: isTranslatingNow,
+                  runningElsewhere: runningElsewhere,
+                  canStart: canStart,
+                  isBusy: isBusy,
                 );
 
                 final exportEpubButton = FilledButton.tonalIcon(
@@ -234,6 +213,67 @@ class ActionButtonsWidget extends HookConsumerWidget {
             ),
             if (validation != null) ...[const SizedBox(height: 8), validation],
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Start, Stop, or (while another book is being translated) Add to queue.
+  Widget _primaryButton(
+    BuildContext context,
+    WidgetRef ref, {
+    required double padding,
+    required bool isTranslatingNow,
+    required bool runningElsewhere,
+    required bool canStart,
+    required bool isBusy,
+  }) {
+    if (runningElsewhere) {
+      return FilledButton.icon(
+        icon: const Icon(Icons.playlist_add),
+        label: const Text('Add to queue'),
+        style: FilledButton.styleFrom(padding: EdgeInsets.all(padding)),
+        onPressed: canStart ? () => _addToQueue(context, ref) : null,
+      );
+    }
+    return FilledButton.icon(
+      icon: Icon(isTranslatingNow ? Icons.stop : Icons.play_arrow),
+      label: Text(isTranslatingNow ? 'Stop translation' : 'Start translation'),
+      style: FilledButton.styleFrom(
+        padding: EdgeInsets.all(padding),
+        backgroundColor: isTranslatingNow
+            ? Theme.of(context).colorScheme.error
+            : null,
+      ),
+      onPressed: isTranslatingNow
+          ? () => ref.read(translationStateProvider.notifier).cancelTranslation()
+          : ((!isBusy && canStart) ? () => _startTranslation(ref) : null),
+    );
+  }
+
+  /// Queues the chosen chapters to run after the current translation.
+  Future<void> _addToQueue(BuildContext context, WidgetRef ref) async {
+    final bookId = ref.read(currentBookIdProvider);
+    if (bookId == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final chapters = selectedChapters.value.toList();
+    await ref
+        .read(translationQueueProvider.notifier)
+        .add(
+          bookId: bookId,
+          chapterIndices: chapters,
+          translateMetadata: selectedMetadata.value,
+        );
+    selectedChapters.value = {};
+    selectedMetadata.value = false;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          chapters.isEmpty
+              ? 'Queued the book\'s title and chapter titles.'
+              : 'Queued ${chapters.length} '
+                    'chapter${chapters.length == 1 ? '' : 's'}. They are '
+                    'translated after the current run.',
         ),
       ),
     );

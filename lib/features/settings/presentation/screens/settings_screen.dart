@@ -10,6 +10,7 @@ import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../projects/presentation/project_controller.dart';
 import '../../../translation/domain/session/batch_sizing.dart';
+import '../../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../../translation/domain/session/context_pruning.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../../services/app_logger.dart';

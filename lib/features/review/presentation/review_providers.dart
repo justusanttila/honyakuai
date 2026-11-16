@@ -9,6 +9,8 @@ import '../../glossary/data/models/glossary.dart';
 import '../../glossary/data/repositories/glossary_repository.dart';
 import '../../glossary/presentation/providers/glossary_provider.dart';
 import '../../translation/domain/session/translation_context_settings.dart';
+import '../../translation/presentation/providers/translation_state_provider.dart'
+    show activeRunProvider;
 import '../domain/editor_chat.dart';
 import '../domain/editor_tools.dart';
 import '../domain/review_repository.dart';
@@ -17,7 +19,11 @@ export '../../../core/providers/project_provider.dart'
     show currentBookIdProvider;
 
 final reviewRepositoryProvider = Provider<ReviewRepository>(
-  (ref) => ReviewRepository(database: ref.watch(databaseProvider)),
+  (ref) => ReviewRepository(
+    database: ref.watch(databaseProvider),
+    isBatchBusy: (bookId, batchIndex) =>
+        ref.read(activeRunProvider)?.locks(bookId, batchIndex) ?? false,
+  ),
 );
 
 final reviewBatchesProvider =

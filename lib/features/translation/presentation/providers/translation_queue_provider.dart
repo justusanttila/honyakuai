@@ -1,0 +1,344 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/providers/database_provider.dart';
+import '../../../../core/providers/settings_provider.dart';
+import '../../../../core/utils/book_id.dart';
+import '../../../../services/app_logger.dart';
+import '../../../../services/work_notices.dart';
+import '../../../projects/domain/project_library.dart';
+import '../../domain/queue/translation_queue.dart';
+import 'translation_state.dart';
+import 'translation_state_provider.dart';
+
+/// The books waiting to be translated, one after another, by the same
+/// background run.
+final translationQueueProvider =
+    StateNotifierProvider<TranslationQueueController, TranslationQueueState>(
+      (ref) => TranslationQueueController(ref),
+    );
+
+/// Runs queued books one at a time.
+///
+/// Whenever no translation runs and the queue isn't paused, the first
+/// waiting item starts. A book started by hand runs first; the queue goes
+/// on after it. A failed book is flagged and the queue moves on; stopping
+/// a run by hand pauses the queue and puts that book back in line.
+class TranslationQueueController extends StateNotifier<TranslationQueueState> {
+  TranslationQueueController(this.ref) : super(const TranslationQueueState()) {
+    _load();
+    // A run started by hand ending is the queue's cue to go on.
+    ref.listen<bool>(isTranslatingProvider, (was, now) {
+      if (was == true && !now && !_pumping) {
+        final stats = ref.read(lastTranslationRunStatsProvider);
+        if (stats?.wasStopped == true && state.waiting.isNotEmpty) {
+          _update(state.copyWith(paused: true));
+          return;
+        }
+        Timer.run(_pump);
+      }
+    });
+  }
+
+  final Ref ref;
+
+  static const _storageKey = 'translation_queue';
+
+  bool _pumping = false;
+
+  /// The item whose run was stopped because it was removed, so the queue
+  /// goes on instead of pausing.
+  String? _skipping;
+
+  /// Counts for the notice when the queue has gone through.
+  int _done = 0;
+  int _failed = 0;
+
+  final _random = Random();
+
+  void _load() {
+    try {
+      final prefs = ref.read(sharedPreferencesProvider);
+      final items = [
+        // An item that was running when the app closed waits again.
+        for (final item in QueueItem.decodeList(prefs.getString(_storageKey)))
+          item.isRunning
+              ? item.copyWith(status: QueueItemStatus.waiting)
+              : item,
+      ];
+      // Nothing starts on its own when the app opens.
+      state = TranslationQueueState(
+        items: items,
+        paused: items.any((i) => i.isWaiting),
+      );
+    } catch (e) {
+      AppLogger().w('Could not read the translation queue', error: e);
+    }
+  }
+
+  void _update(TranslationQueueState next) {
+    if (!mounted) return;
+    state = next;
+    try {
+      ref
+          .read(sharedPreferencesProvider)
+          .setString(_storageKey, QueueItem.encodeList(next.items));
+    } catch (e) {
+      AppLogger().w('Could not save the translation queue', error: e);
+    }
+  }
+
+  void _setItem(String id, QueueItem Function(QueueItem item) change) {
+    _update(
+      state.copyWith(
+        items: [
+          for (final item in state.items) item.id == id ? change(item) : item,
+        ],
+      ),
+    );
+  }
+
+  String _newId() =>
+      '${DateTime.now().microsecondsSinceEpoch}-${_random.nextInt(1 << 20)}';
+
+  /// Puts a book, or [chapterIndices] of it, at the end of the queue. It
+  /// starts right away when nothing else runs and the queue isn't paused.
+  ///
+  /// With [chapterIndices] null, every chapter not yet translated goes.
+  Future<void> add({
+    required String bookId,
+    List<int>? chapterIndices,
+    bool translateMetadata = true,
+    String? chapterLabel,
+  }) async {
+    final db = ref.read(databaseProvider);
+    final book = await db.booksDao.getBook(bookId);
+    if (book == null) return;
+    final project = book.projectId == null
+        ? null
+        : await db.projectsDao.getProject(book.projectId!);
+    final translated = book.translatedTitle;
+    _update(
+      state.copyWith(
+        items: [
+          ...state.items,
+          QueueItem(
+            id: _newId(),
+            bookId: bookId,
+            title: translated != null && translated.isNotEmpty
+                ? translated
+                : book.title,
+            projectName: project?.name,
+            chapterIndices: chapterIndices == null
+                ? null
+                : (chapterIndices.toSet().toList()..sort()),
+            translateMetadata: translateMetadata,
+            chapterLabel: chapterLabel,
+          ),
+        ],
+      ),
+    );
+    Timer.run(_pump);
+  }
+
+  /// Takes an item out. A running one is stopped, and the queue goes on
+  /// with the next.
+  void remove(String id) {
+    final item = state.items.where((i) => i.id == id).firstOrNull;
+    if (item == null) return;
+    if (item.isRunning) {
+      _skipping = id;
+      ref.read(translationStateProvider.notifier).cancelTranslation();
+    }
+    _update(
+      state.copyWith(items: [...state.items]..removeWhere((i) => i.id == id)),
+    );
+  }
+
+  /// Moves an item from [oldIndex] to [newIndex] of [TranslationQueueState.items],
+  /// as a [ReorderableListView] reports it.
+  void move(int oldIndex, int newIndex) {
+    final items = [...state.items];
+    if (oldIndex < 0 || oldIndex >= items.length) return;
+    if (newIndex > oldIndex) newIndex--;
+    final item = items.removeAt(oldIndex);
+    items.insert(newIndex.clamp(0, items.length), item);
+    _update(state.copyWith(items: items));
+  }
+
+  /// Puts a failed item back in line.
+  void retry(String id) {
+    _setItem(
+      id,
+      (item) =>
+          item.copyWith(status: QueueItemStatus.waiting, clearMessage: true),
+    );
+    Timer.run(_pump);
+  }
+
+  /// Removes the items that are done or failed.
+  void clearFinished() {
+    _update(
+      state.copyWith(items: state.items.where((i) => !i.isFinished).toList()),
+    );
+  }
+
+  /// Empties the queue, stopping the queued book that runs.
+  void clear() {
+    final running = state.running;
+    if (running != null) {
+      _skipping = running.id;
+      ref.read(translationStateProvider.notifier).cancelTranslation();
+    }
+    _update(const TranslationQueueState());
+  }
+
+  /// Lets the waiting items run, starting now when nothing else runs.
+  void resume() {
+    _update(state.copyWith(paused: false));
+    Timer.run(_pump);
+  }
+
+  /// Stops the queue after the book it is on, or, with [stopRun], at once.
+  void pause({bool stopRun = false}) {
+    _update(state.copyWith(paused: true));
+    if (stopRun && state.running != null) {
+      ref.read(translationStateProvider.notifier).cancelTranslation();
+    }
+  }
+
+  /// Starts waiting items one after another until none is left, the queue
+  /// is paused, or a run started elsewhere is going.
+  Future<void> _pump() async {
+    if (_pumping || !mounted) return;
+    _pumping = true;
+    var ranAny = false;
+    try {
+      while (mounted && !state.paused && !ref.read(isTranslatingProvider)) {
+        final next = state.waiting.firstOrNull;
+        if (next == null) break;
+        ranAny = true;
+        await _run(next);
+      }
+    } catch (e, st) {
+      AppLogger().e('The translation queue stopped', error: e, stackTrace: st);
+    } finally {
+      _pumping = false;
+    }
+    if (ranAny && mounted && state.waiting.isEmpty && state.running == null) {
+      _announceEnd();
+    }
+  }
+
+  Future<void> _run(QueueItem item) async {
+    _setItem(
+      item.id,
+      (i) => i.copyWith(status: QueueItemStatus.running, clearMessage: true),
+    );
+
+    final failure = await _bookProblem(item);
+    if (failure != null) {
+      _finish(item.id, QueueItemStatus.failed, failure);
+      return;
+    }
+    final book = (await ref.read(databaseProvider).booksDao.getBook(
+      item.bookId,
+    ))!;
+    final path = ProjectLibrary.pathOf(book);
+    BookPaths.remember(path, book.id);
+
+    final notifier = ref.read(translationStateProvider.notifier);
+    await notifier.startTranslation(
+      epubPath: path,
+      yamlPath: null,
+      selectedChapterIndices: item.chapterIndices ?? const [],
+      translateMetadata: item.translateMetadata,
+      allChapters: item.chapterIndices == null,
+      skipTranslated: true,
+    );
+    if (!mounted) return;
+
+    // Removed while it ran: it's gone from the list already.
+    if (_skipping == item.id) {
+      _skipping = null;
+      return;
+    }
+
+    final stats = ref.read(lastTranslationRunStatsProvider);
+    final runState = ref.read(translationStateProvider);
+    final error = runState.maybeWhen(
+      error: (message, details) =>
+          details == null ? message : '$message: $details',
+      orElse: () => null,
+    );
+    if (error != null) {
+      _finish(item.id, QueueItemStatus.failed, error);
+    } else if (stats == null || stats.wasStopped) {
+      // Stopped by hand: wait in line again, and hold the queue.
+      _setItem(
+        item.id,
+        (i) => i.copyWith(
+          status: QueueItemStatus.waiting,
+          message: 'Stopped. Resume the queue to go on.',
+        ),
+      );
+      _update(state.copyWith(paused: true));
+    } else if (stats.hasFailures) {
+      final first = stats.failures.first;
+      _finish(
+        item.id,
+        QueueItemStatus.failed,
+        '${stats.failures.length} of ${stats.totalBatches} batches failed. '
+        '${first.label}: ${first.message}',
+      );
+    } else {
+      _finish(
+        item.id,
+        QueueItemStatus.done,
+        stats.totalBatches == 0
+            ? 'Nothing left to translate.'
+            : '${stats.completedBatches} batches translated.',
+      );
+    }
+  }
+
+  /// Why [item]'s book can't be translated now, or null when it can.
+  Future<String?> _bookProblem(QueueItem item) async {
+    final book = await ref.read(databaseProvider).booksDao.getBook(item.bookId);
+    if (book == null) return 'The book was deleted.';
+    if (!await ProjectLibrary.fileExists(book.epubPath)) {
+      return book.epubPath == null
+          ? 'The book\'s file is not located. Use "Locate file…" on it.'
+          : 'File not found: ${book.epubPath}';
+    }
+    return null;
+  }
+
+  void _finish(String id, QueueItemStatus status, String message) {
+    if (status == QueueItemStatus.failed) {
+      _failed++;
+    } else {
+      _done++;
+    }
+    _setItem(id, (i) => i.copyWith(status: status, message: message));
+  }
+
+  void _announceEnd() {
+    final done = _done;
+    final failed = _failed;
+    _done = 0;
+    _failed = 0;
+    if (done + failed == 0) return;
+    unawaited(
+      WorkNotices.instance.show(
+        id: WorkNotices.translationQueue,
+        title: failed > 0 ? 'Queue finished with errors' : 'Queue finished',
+        message:
+            '$done book${done == 1 ? '' : 's'} translated'
+            '${failed > 0 ? ', $failed failed' : ''}.',
+      ),
+    );
+  }
+}
