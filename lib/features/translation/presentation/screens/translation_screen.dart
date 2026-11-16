@@ -287,10 +287,9 @@ class TranslationScreen extends HookConsumerWidget {
                       child: TabBarView(
                         physics: const NeverScrollableScrollPhysics(),
                         children: [
-                          // The Translate tab stays built while another
-                          // tab shows, so coming back to it is instant.
-                          _KeepAlive(child: views[0]),
-                          ...views.skip(1),
+                          // Each tab stays built while another shows, so
+                          // switching back is instant.
+                          for (final view in views) _KeepAlive(child: view),
                         ],
                       ),
                     ),
