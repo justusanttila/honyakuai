@@ -12,6 +12,9 @@ import '../../../input/domain/syosetu/syosetu_importer.dart';
 import '../../../input/domain/syosetu/syosetu_pages.dart';
 import '../../domain/services/book_chapter_appender.dart';
 import '../providers/web_novel_imports.dart';
+import '../../../../core/providers/settings_provider.dart';
+import '../../../input/domain/input_style_registry.dart';
+import 'book_file_import.dart';
 import '../../../projects/presentation/project_controller.dart';
 
 /// Folder holding downloaded episodes and the combined input files.
@@ -25,10 +28,15 @@ Future<Directory> syosetuImportDirectory() async {
 /// How many episodes a sample import takes, and how many "load more" adds.
 const defaultSyosetuEpisodeBatch = 10;
 
+/// The import screen: a web novel from its link (downloaded in the
+/// background) or a book file, each with its own settings.
+Future<void> showImportDialog(BuildContext context) =>
+    showSyosetuImportDialog(context);
+
 /// Asks for a Syosetu or Kakuyomu link (or a saved page), downloads the first episodes
 /// (or all of them) and adds the result to the open project as a book.
 /// With [initialInput] (a novel imported before) it loads more episodes
-/// into that book.
+/// into that book; otherwise a book file can be chosen instead.
 Future<void> showSyosetuImportDialog(
   BuildContext context, {
   String? initialInput,
@@ -86,6 +94,9 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
 
   /// A problem found before an import could start.
   String? _error;
+
+  /// Importing a book file instead of a web novel.
+  bool _fromFile = false;
 
   @override
   void initState() {
@@ -219,10 +230,11 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     final previous = result == null ? _previous : null;
     final appended = job?.appended;
 
+    final fromFile = _fromFile && widget.initialInput == null;
+    final showSource = widget.initialInput == null && !running;
+
     return AlertDialog(
-      title: Text(
-        previous != null ? 'Load more episodes' : 'Import a web novel',
-      ),
+      title: Text(widget.initialInput != null ? 'Load more episodes' : 'Import'),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -230,6 +242,31 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (showSource) ...[
+                SegmentedButton<bool>(
+                  key: const Key('import-source'),
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: false,
+                      icon: Icon(Icons.cloud_download_outlined),
+                      label: Text('Web novel'),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      icon: Icon(Icons.folder_open),
+                      label: Text('Book file'),
+                    ),
+                  ],
+                  selected: {fromFile},
+                  onSelectionChanged: (s) =>
+                      setState(() => _fromFile = s.first),
+                ),
+                const SizedBox(height: 16),
+              ],
+              if (fromFile)
+                ..._fileOptions(context)
+              else ...[
               const Text(
                 'Paste the link to any page of the novel (the table of '
                 'contents or an episode), or just its code. Works for '
@@ -366,6 +403,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                   ),
                 ],
               ],
+              ],
             ],
           ),
         ),
@@ -386,7 +424,16 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
             onPressed: () => Navigator.of(context).pop(),
             child: Text(result == null ? 'Cancel' : 'Done'),
           ),
-          if (result == null)
+          if (fromFile)
+            FilledButton(
+              onPressed: () => pickAndAddBookFile(
+                context,
+                ref,
+                onPicked: () => Navigator.of(context).pop(),
+              ),
+              child: const Text('Choose file…'),
+            )
+          else if (result == null)
             FilledButton(
               onPressed: _importLink,
               child: Text(previous != null ? 'Load' : 'Import'),
@@ -394,6 +441,38 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         ],
       ],
     );
+  }
+
+  /// Settings for adding a book file: its format.
+  List<Widget> _fileOptions(BuildContext context) {
+    final inputStyleId = ref.watch(inputStyleIdProvider);
+    return [
+      const Text(
+        'Add a book file from this device to the project, such as an EPUB '
+        'or a saved Syosetu HTML file.',
+      ),
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Text('Format'),
+          DropdownButton<String>(
+            key: const Key('import-format'),
+            value: inputStyleId,
+            items: [
+              for (final p in InputStyleRegistry.all)
+                DropdownMenuItem(value: p.id, child: Text(p.displayName)),
+            ],
+            onChanged: (value) {
+              if (value != null) {
+                ref.read(inputStyleIdProvider.notifier).state = value;
+              }
+            },
+          ),
+        ],
+      ),
+    ];
   }
 
   static String _describe(List<int> numbers) {

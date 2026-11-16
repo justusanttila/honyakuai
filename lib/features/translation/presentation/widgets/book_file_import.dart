@@ -1,0 +1,52 @@
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import '../../../../core/providers/settings_provider.dart';
+import '../../../../core/utils/platform_files.dart';
+import '../../../../services/app_logger.dart';
+import '../../../input/domain/input_style_registry.dart';
+import '../../../projects/domain/project_library.dart';
+import '../../../projects/presentation/project_controller.dart';
+
+/// Picks a book file of the chosen input format and adds it to the open
+/// project. [onPicked] runs once a file is chosen, before it is added (an
+/// import dialog closes itself there). A file that is already a book of
+/// another project opens there instead, so its translation is never split
+/// over two glossaries.
+Future<void> pickAndAddBookFile(
+  BuildContext context,
+  WidgetRef ref, {
+  VoidCallback? onPicked,
+}) async {
+  // Read before any await: the caller may be gone once the file is added.
+  final controller = ref.read(projectControllerProvider);
+  final messenger = ScaffoldMessenger.of(context);
+  final parser = InputStyleRegistry.findById(ref.read(inputStyleIdProvider));
+  final extensions =
+      parser?.supportedExtensions.map((e) => e.replaceAll('.', '')).toList() ??
+      ['epub'];
+
+  final String? path;
+  try {
+    path = await pickFileWithExtensions(extensions, keepIn: 'books');
+  } on WrongFileTypeException catch (e) {
+    // Phones can't filter the picker by extension.
+    messenger.showSnackBar(SnackBar(content: Text('$e')));
+    return;
+  }
+  if (path == null) return;
+  onPicked?.call();
+
+  try {
+    await controller.addFile(path);
+  } on BookInOtherProjectException catch (e) {
+    await controller.select(e.book.projectId!);
+    await controller.openBook(e.book);
+    messenger.showSnackBar(SnackBar(content: Text('$e It is open there now.')));
+  } catch (e) {
+    AppLogger().e('Error adding book $path: $e');
+    messenger.showSnackBar(
+      SnackBar(content: Text('Could not add the book: $e')),
+    );
+  }
+}
