@@ -111,20 +111,27 @@ class NovelSearchAgent {
 
   bool get hasConversation => _messages.isNotEmpty;
 
+  /// A short name for this search that the model gave with its results.
+  String? title;
+
   void reset() {
     _messages.clear();
     _seen.clear();
+    title = null;
   }
 
   /// The conversation and every novel seen, for saving.
   Map<String, dynamic> toJson() => {
     'messages': [for (final m in _messages) m.toJson()],
     'seen': [for (final n in _seen.values) n.toJson()],
+    if (title != null) 'title': title,
   };
 
   /// Continues a conversation saved with [toJson].
   void restore(Map<String, dynamic> json) {
     reset();
+    final saved = json['title'];
+    if (saved is String && saved.trim().isNotEmpty) title = saved.trim();
     for (final m in json['messages'] as List? ?? const []) {
       if (m is Map) {
         _messages.add(mpa.ChatMessage.fromJson(Map<String, dynamic>.from(m)));
@@ -277,6 +284,12 @@ class NovelSearchAgent {
               );
             } else {
               picks = found;
+              final title = '${call.arguments['search_title'] ?? ''}'.trim();
+              if (title.isNotEmpty) {
+                this.title = title.length > 60
+                    ? '${title.substring(0, 60)}…'
+                    : title;
+              }
               _messages.add(
                 mpa.ChatMessage.toolResult(
                   toolCallId: call.id,
@@ -461,6 +474,8 @@ The reader describes what they want in English. Turn that into searches with sea
 
 Then pick the novels that fit best, best first: usually 5 to 10, fewer if few fit. For each give the site and ncode exactly as the search results show them, the title in natural English, a two or three sentence English summary of the synopsis (don't copy publisher blurbs or links), the important tags in English, and in "why" one or two sentences on why it fits, plus anything that may not fit (e.g. "tagged harem"). Leave out novels that clearly break the reader's wishes. Prefer finished, well rated novels when the reader doesn't say.
 
+Also give the search a short name in search_title (2 to 6 words, like a shelf label: "Slow-life farming isekai", "Villainess romance, no harem"), so the reader can find it among their saved searches. Keep the same name on follow-ups unless the search has clearly changed direction.
+
 When the reader follows up, refine the last answer: search again if needed and submit a new full list.''';
 
   static final searchDefinition = mpa.ToolDefinition(
@@ -544,6 +559,12 @@ When the reader follows up, refine the last answer: search again if needed and s
     inputSchema: {
       'type': 'object',
       'properties': {
+        'search_title': {
+          'type': 'string',
+          'description':
+              'A short name for this search, 2 to 6 words, shown in the '
+              "reader's list of saved searches.",
+        },
         'results': {
           'type': 'array',
           'items': {
@@ -573,7 +594,7 @@ When the reader follows up, refine the last answer: search again if needed and s
           },
         },
       },
-      'required': ['results'],
+      'required': ['search_title', 'results'],
     },
   );
 }

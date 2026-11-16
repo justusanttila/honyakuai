@@ -39,7 +39,7 @@ class SavedNovelSearch {
 
   final String id;
 
-  /// The first request.
+  /// The name the model gave the search, or else its first request.
   final String title;
   final DateTime updatedAt;
   final int requests;
@@ -50,7 +50,11 @@ class SavedNovelSearch {
     final first = rounds.first;
     return SavedNovelSearch(
       id: id,
-      title: first is Map ? '${first['request'] ?? ''}' : '',
+      title: '${data['title'] ?? ''}'.trim().isNotEmpty
+          ? '${data['title']}'.trim()
+          : first is Map
+          ? '${first['request'] ?? ''}'
+          : '',
       updatedAt:
           DateTime.tryParse('${data['updatedAt'] ?? ''}') ??
           DateTime.fromMillisecondsSinceEpoch(0),
@@ -287,6 +291,7 @@ class NovelSearch extends ChangeNotifier {
     final id = currentId ??= newNovelSearchId();
     final data = {
       'updatedAt': DateTime.now().toIso8601String(),
+      if (_agent.title != null) 'title': _agent.title,
       'includeR18': includeR18,
       'rounds': [for (final r in rounds) r.toJson()],
       'imported': imported.toList(),
@@ -326,6 +331,9 @@ class NovelSearch extends ChangeNotifier {
   bool busy = false;
   String? activity;
   String? error;
+
+  /// The open search's name, once the model has given one.
+  String? get title => _agent.title;
 
   bool get includeR18 => _agent.includeR18;
   set includeR18(bool value) {
