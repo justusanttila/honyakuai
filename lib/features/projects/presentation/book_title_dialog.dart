@@ -1,0 +1,107 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import 'project_controller.dart';
+
+/// Shows a book's whole title, which the app bar has to cut short, with
+/// the original under the translation.
+Future<void> showBookTitleDialog(
+  BuildContext context,
+  WidgetRef ref,
+  Book book,
+) {
+  final theme = Theme.of(context);
+  final translated = book.translatedTitle ?? '';
+  final title = translated.isNotEmpty ? translated : book.title;
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Title'),
+      content: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SelectableText(title, style: theme.textTheme.titleMedium),
+            if (title != book.title) ...[
+              const SizedBox(height: 12),
+              SelectableText(
+                book.title,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.of(dialogContext).pop();
+            editBookTitle(context, ref, book);
+          },
+          child: const Text('Edit'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Lets the person set the book's English title. Leaving it empty shows
+/// the original title again.
+Future<void> editBookTitle(
+  BuildContext context,
+  WidgetRef ref,
+  Book book,
+) async {
+  final controller = TextEditingController(text: book.translatedTitle ?? '');
+  final result = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Edit title'),
+      content: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const Key('book-title-field'),
+              controller: controller,
+              autofocus: true,
+              minLines: 1,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Title',
+                helperText: 'Leave empty to show the original title.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            SelectableText(
+              book.title,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(controller.text),
+          child: const Text('Save'),
+        ),
+      ],
+    ),
+  );
+  controller.dispose();
+  if (result == null) return;
+  await ref.read(projectControllerProvider).setBookTitle(book, result);
+}

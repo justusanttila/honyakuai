@@ -11,6 +11,7 @@ import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../domain/project_library.dart';
+import 'book_title_dialog.dart';
 import 'project_controller.dart';
 
 /// Whether a book's file is where the app last saw it.
@@ -190,7 +191,8 @@ class _BookTile extends ConsumerWidget {
     final exists =
         book.epubPath != null &&
         (ref.watch(bookFileExistsProvider(book.epubPath)).valueOrNull ?? true);
-    final translated = book.translatedTitle;
+    final translated = book.translatedTitle ?? '';
+    final hasTranslated = translated.isNotEmpty;
     final theme = Theme.of(context);
     final novel = book.inputStyle == 'syosetu_html' && exists
         ? ref.watch(syosetuNovelOfBookProvider(book.epubPath)).valueOrNull
@@ -211,20 +213,26 @@ class _BookTile extends ConsumerWidget {
               ),
             )
           : Icon(open ? Icons.menu_book : Icons.book_outlined),
+      // The whole title wraps: web novel titles are often a sentence long.
       title: Text(
-        translated != null && translated.isNotEmpty ? translated : book.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+        hasTranslated ? translated : book.title,
       ),
-      subtitle: Text(
-        exists
-            ? book.epubPath!
-            : book.epubPath == null
-            ? 'File not located. The translation can still be reviewed.'
-            : 'File not found: ${book.epubPath}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: exists ? null : TextStyle(color: theme.colorScheme.error),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hasTranslated && translated != book.title) Text(book.title),
+          Text(
+            exists
+                ? book.epubPath!
+                : book.epubPath == null
+                ? 'File not located. The translation can still be reviewed.'
+                : 'File not found: ${book.epubPath}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: exists ? null : TextStyle(color: theme.colorScheme.error),
+          ),
+        ],
       ),
       onTap: open ? null : () => controller.openBook(book),
       trailing: PopupMenuButton<Object>(
@@ -245,6 +253,8 @@ class _BookTile extends ConsumerWidget {
             }
           } else if (action is Project) {
             await controller.moveBook(book, action.id);
+          } else if (action == 'title') {
+            await editBookTitle(context, ref, book);
           } else if (action == 'locate') {
             await _locate(context, ref);
           } else if (action == 'more' && novel != null) {
@@ -281,6 +291,7 @@ class _BookTile extends ConsumerWidget {
               enabled: !running,
               child: const Text('Load more episodes…'),
             ),
+          const PopupMenuItem(value: 'title', child: Text('Edit title…')),
           PopupMenuItem(
             value: 'locate',
             enabled: !running,

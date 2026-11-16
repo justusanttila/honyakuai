@@ -159,6 +159,10 @@ class ProjectController {
     if (updated != null && _isOpen(book)) await openBook(updated);
   }
 
+  /// Sets [book]'s English title by hand; empty shows the original again.
+  Future<void> setBookTitle(Book book, String title) =>
+      _db.booksDao.setTranslatedTitle(book.id, title);
+
   Future<void> deleteBook(Book book) async {
     final wasOpen = _isOpen(book);
     await _library.deleteBook(book.id);

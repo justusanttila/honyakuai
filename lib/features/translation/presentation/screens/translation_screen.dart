@@ -17,6 +17,7 @@ import '../../../settings/presentation/screens/settings_screen.dart';
 import '../../../review/presentation/review_providers.dart';
 import '../../../review/presentation/review_view.dart';
 import '../../../reader/presentation/reader_view.dart';
+import '../../../projects/presentation/book_title_dialog.dart';
 import 'package:path/path.dart' as p;
 
 class TranslationScreen extends HookConsumerWidget {
@@ -187,7 +188,18 @@ class TranslationScreen extends HookConsumerWidget {
       child: _TabRequests(
         child: Scaffold(
         appBar: AppBar(
-          title: Text(bookTitle ?? 'HonyakuAI'),
+          title: bookTitle == null
+              ? const Text('HonyakuAI')
+              : Tooltip(
+                  message: 'Show the full title',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: book == null
+                        ? null
+                        : () => showBookTitleDialog(context, ref, book),
+                    child: Text(bookTitle),
+                  ),
+                ),
           actions: [
             const _QueueButton(),
             IconButton(
