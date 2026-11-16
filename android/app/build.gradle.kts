@@ -8,7 +8,7 @@ plugins {
 }
 
 android {
-    namespace = "fi.justusanttila.honyakuai"
+    namespace = "dev.anttila.honyakuai"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -20,7 +20,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "fi.justusanttila.honyakuai"
+        applicationId = "dev.anttila.honyakuai"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

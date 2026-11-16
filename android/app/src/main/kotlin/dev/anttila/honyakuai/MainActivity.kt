@@ -1,4 +1,4 @@
-package fi.justusanttila.honyakuai
+package dev.anttila.honyakuai
 
 import android.content.Context
 import io.flutter.embedding.android.FlutterActivity

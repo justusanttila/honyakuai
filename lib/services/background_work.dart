@@ -29,7 +29,7 @@ class BackgroundWork with WidgetsBindingObserver {
       'Keeps going while HonyakuAI is in the background.';
 
   /// The manifest meta-data that names the notification's status bar icon.
-  static const _androidIconMetaData = 'fi.justusanttila.honyakuai.WORK_ICON';
+  static const _androidIconMetaData = 'dev.anttila.honyakuai.WORK_ICON';
 
   SharedPreferences? _prefs;
   bool _initialized = false;
