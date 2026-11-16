@@ -1,16 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import '../../../../core/providers/project_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../services/app_logger.dart';
-import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
 import '../../../projects/domain/project_library.dart';
 import '../../../projects/presentation/project_controller.dart';
 import '../../../projects/presentation/project_section.dart';
 import '../../../../core/utils/platform_files.dart';
+import '../../../glossary/presentation/glossary_import.dart';
 import 'syosetu_import_dialog.dart';
-
 
 /// The open project with its books, and the ways to add to it: a book
 /// file, or a glossary file for the project's glossary.
@@ -22,7 +20,8 @@ class FileInputSection extends HookConsumerWidget {
     final inputStyleId = ref.watch(inputStyleIdProvider);
 
     final parser = InputStyleRegistry.findById(inputStyleId);
-    final filePickerExtensions = parser?.supportedExtensions
+    final filePickerExtensions =
+        parser?.supportedExtensions
             .map((e) => e.replaceAll('.', ''))
             .toList() ??
         ['epub'];
@@ -38,10 +37,7 @@ class FileInputSection extends HookConsumerWidget {
           children: [
             const Text(
               'Project',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
             const ProjectSection(),
@@ -53,8 +49,10 @@ class FileInputSection extends HookConsumerWidget {
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Text('Input Format:',
-                    style: TextStyle(fontWeight: FontWeight.w500)),
+                const Text(
+                  'Input Format:',
+                  style: TextStyle(fontWeight: FontWeight.w500),
+                ),
                 DropdownButton<String>(
                   value: inputStyleId,
                   items: InputStyleRegistry.all.map((p) {
@@ -70,7 +68,8 @@ class FileInputSection extends HookConsumerWidget {
                   },
                 ),
                 Tooltip(
-                  message: 'Download a novel from Syosetu or Kakuyomu '
+                  message:
+                      'Download a novel from Syosetu or Kakuyomu '
                       'from its link and add it to this project',
                   child: OutlinedButton.icon(
                     onPressed: () => showSyosetuImportDialog(context),
@@ -106,16 +105,7 @@ class FileInputSection extends HookConsumerWidget {
               title: const Text('Import glossary YAML (Optional)'),
               subtitle: const Text("Adds its terms to this project's glossary"),
               trailing: const Icon(Icons.folder_open),
-              onTap: () async {
-                final path = await _pick(
-                  context,
-                  const ['yaml', 'yml'],
-                  keepIn: 'glossaries',
-                );
-                if (path != null && context.mounted) {
-                  await _importGlossary(context, ref, path);
-                }
-              },
+              onTap: () => pickAndImportGlossary(context, ref),
             ),
           ],
         ),
@@ -134,9 +124,9 @@ class FileInputSection extends HookConsumerWidget {
       return await pickFileWithExtensions(extensions, keepIn: keepIn);
     } on WrongFileTypeException catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
       }
       return null;
     }
@@ -166,43 +156,5 @@ class FileInputSection extends HookConsumerWidget {
         SnackBar(content: Text('Could not add the book: $e')),
       );
     }
-  }
-
-  Future<void> _importGlossary(
-    BuildContext context,
-    WidgetRef ref,
-    String yamlPath,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final before =
-        ref.read(userGlossaryEntriesProvider).valueOrNull?.length ?? 0;
-    final manager = ref.read(glossaryManagerProvider.notifier);
-    await manager.importFromYaml(yamlPath);
-    final failure = ref.read(glossaryManagerProvider).error;
-    if (failure != null) {
-      AppLogger().w('Failed to import glossary from $yamlPath', error: failure);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Failed to import glossary: $failure'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-    final projectId = ref.read(currentProjectIdProvider);
-    final after = (await ref
-            .read(glossaryRepositoryProvider)
-            .fetchGlossary(projectId: projectId))
-        .where((e) => !e.isSystem)
-        .length;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          after > before
-              ? 'Added ${after - before} glossary term(s) to this project'
-              : 'No new terms: the project already has them all',
-        ),
-      ),
-    );
   }
 }
