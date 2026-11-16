@@ -71,6 +71,12 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
         .write(ChaptersCompanion(translatedTitle: Value(translatedTitle)));
   }
 
+  /// Sets the chapter's English title by hand. An empty title clears it,
+  /// so the original title shows again and translating the book's titles
+  /// fills it in.
+  Future<void> setTranslatedTitleByHand(int chapterId, String title) =>
+      updateTranslatedTitle(chapterId, title.trim());
+
   /// Update the translated HTML body for a chapter.
   Future<void> updateTranslatedHtml(int chapterId, String html) async {
     await (update(chapters)..where((c) => c.id.equals(chapterId)))

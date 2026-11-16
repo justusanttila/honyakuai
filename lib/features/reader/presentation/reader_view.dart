@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../review/presentation/review_providers.dart';
+import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../data/reader_images.dart';
 import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
@@ -443,6 +444,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       builder: (context) => FractionallySizedBox(
         heightFactor: 0.75,
         child: _ContentsSheet(
+          bookId: widget.bookId,
           book: book,
           current: _chapter,
           onOpen: (index) {
@@ -1191,20 +1193,25 @@ class _Message extends StatelessWidget {
   );
 }
 
-class _ContentsSheet extends StatelessWidget {
+class _ContentsSheet extends ConsumerWidget {
   const _ContentsSheet({
+    required this.bookId,
     required this.book,
     required this.current,
     required this.onOpen,
   });
 
+  final String bookId;
   final ReaderBook book;
   final int current;
   final ValueChanged<int> onOpen;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    // Follows the book, so an edited chapter title shows here at once.
+    final book =
+        ref.watch(readerBookProvider(bookId)).valueOrNull ?? this.book;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1229,9 +1236,11 @@ class _ContentsSheet extends StatelessWidget {
                 title: Text(
                   chapter.title.isEmpty ? 'Chapter ${i + 1}' : chapter.title,
                 ),
-                trailing: flags == 0
-                    ? null
-                    : Tooltip(
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (flags > 0)
+                      Tooltip(
                         message: '$flags flagged',
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -1241,6 +1250,15 @@ class _ContentsSheet extends StatelessWidget {
                           ],
                         ),
                       ),
+                    if (chapterIdOfKey(chapter.key) case final id?)
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        tooltip: 'Edit chapter title',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => editChapterTitleById(context, id),
+                      ),
+                  ],
+                ),
                 onTap: () => onOpen(i),
               );
             },

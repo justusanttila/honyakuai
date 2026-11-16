@@ -12,6 +12,9 @@ class ChapterRowTile extends StatelessWidget {
   final ValueNotifier<bool> selectedMetadata;
   final VoidCallback? onReset;
 
+  /// Opens the chapter title editor; null hides the button.
+  final VoidCallback? onEditTitle;
+
   const ChapterRowTile({
     super.key,
     required this.item,
@@ -21,6 +24,7 @@ class ChapterRowTile extends StatelessWidget {
     required this.selectedChapters,
     required this.selectedMetadata,
     this.onReset,
+    this.onEditTitle,
   });
 
   @override
@@ -179,6 +183,30 @@ class ChapterRowTile extends StatelessWidget {
     );
   }
 
+  bool get isMetadata => item.isMetadata;
+  bool get isBatch => item.isBatchLevel;
+
+  Widget _rowButton({
+    Key? key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onPressed,
+  }) {
+    return IconButton(
+      key: key,
+      icon: Icon(icon, size: 16),
+      tooltip: tooltip,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+      // Without this the button takes a 48 px tap target, making rows with
+      // a button taller than rows without one.
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      onPressed: onPressed,
+    );
+  }
+
   Widget _buildFilterChipRow({
     required String label,
     required Widget avatar,
@@ -207,18 +235,20 @@ class ChapterRowTile extends StatelessWidget {
               onSelected: enabled ? onSelected : null,
             ),
           ),
+          if (onEditTitle != null && !isMetadata) ...[
+            const SizedBox(width: 4),
+            _rowButton(
+              key: const Key('edit-chapter-title'),
+              icon: Icons.edit_outlined,
+              tooltip: isBatch ? 'Edit chapter titles' : 'Edit chapter title',
+              onPressed: onEditTitle,
+            ),
+          ],
           if (showReset) ...[
             const SizedBox(width: 4),
-            IconButton(
-              icon: const Icon(Icons.refresh, size: 16),
+            _rowButton(
+              icon: Icons.refresh,
               tooltip: resetTooltip,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-              // Without this the button takes a 48 px tap target, making
-              // rows with a reset button taller than rows without one.
-              style: IconButton.styleFrom(
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
               onPressed: onReset,
             ),
           ],
