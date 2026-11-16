@@ -7,7 +7,6 @@ import '../../../../core/providers/project_provider.dart';
 import '../providers/translation_queue_provider.dart';
 import '../providers/translation_state.dart';
 import '../providers/chapter_status_provider.dart';
-import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
@@ -17,7 +16,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
   final ValueNotifier<bool> selectedMetadata;
 
   /// On a phone the buttons sit in a bar pinned under the chapter list:
-  /// Start takes the width and the exports shrink to icons.
+  /// Start takes the width and Export EPUB shrinks to an icon.
   final bool compact;
 
   const ActionButtonsWidget({
@@ -118,11 +117,6 @@ class ActionButtonsWidget extends HookConsumerWidget {
                     ? () => _exportEpub(context, ref)
                     : null,
               ),
-              IconButton.outlined(
-                icon: const Icon(Icons.book_outlined),
-                tooltip: 'Export glossary',
-                onPressed: () => _exportGlossary(context, ref),
-              ),
             ],
           ),
         ],
@@ -158,55 +152,24 @@ class ActionButtonsWidget extends HookConsumerWidget {
                       : null,
                 );
 
-                final exportGlossaryButton = OutlinedButton.icon(
-                  icon: const Icon(Icons.book_outlined),
-                  label: const Text('Export glossary'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.all(16),
-                  ),
-                  onPressed: () => _exportGlossary(context, ref),
-                );
-
-                // Wide: all in one row, with Start emphasized.
+                // Wide: one row, with Start emphasized.
                 if (constraints.maxWidth >= 640) {
                   return Row(
                     children: [
                       Expanded(flex: 2, child: startButton),
                       const SizedBox(width: 8),
                       Expanded(child: exportEpubButton),
-                      const SizedBox(width: 8),
-                      Expanded(child: exportGlossaryButton),
                     ],
                   );
                 }
 
-                // Medium: keep Start large, move exports to second row.
-                if (constraints.maxWidth >= 300) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      startButton,
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(child: exportEpubButton),
-                          const SizedBox(width: 8),
-                          Expanded(child: exportGlossaryButton),
-                        ],
-                      ),
-                    ],
-                  );
-                }
-
-                // Narrow: exports stack under Start.
+                // Otherwise Export EPUB sits under Start.
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     startButton,
                     const SizedBox(height: 8),
                     exportEpubButton,
-                    const SizedBox(height: 8),
-                    exportGlossaryButton,
                   ],
                 );
               },
@@ -246,7 +209,8 @@ class ActionButtonsWidget extends HookConsumerWidget {
             : null,
       ),
       onPressed: isTranslatingNow
-          ? () => ref.read(translationStateProvider.notifier).cancelTranslation()
+          ? () =>
+                ref.read(translationStateProvider.notifier).cancelTranslation()
           : ((!isBusy && canStart) ? () => _startTranslation(ref) : null),
     );
   }
@@ -354,44 +318,6 @@ class ActionButtonsWidget extends HookConsumerWidget {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Failed to export EPUB: $e')));
-      }
-    }
-  }
-
-  void _exportGlossary(BuildContext context, WidgetRef ref) async {
-    try {
-      String defaultFilename = 'glossary.yaml';
-      try {
-        final title = await ref.read(translatedBookTitleProvider.future);
-        if (title.isNotEmpty && title != 'translated_book') {
-          defaultFilename = safeFileName(
-            title,
-            suffix: '_glossary',
-            extension: 'yaml',
-            fallback: 'glossary',
-          );
-        }
-      } catch (_) {
-        // Fall back to default filename.
-      }
-
-      final saved = await saveFileWith(
-        fileName: defaultFilename,
-        extension: 'yaml',
-        write: (path) =>
-            ref.read(glossaryManagerProvider.notifier).exportToYaml(path),
-      );
-
-      if (saved != null && context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Glossary exported to: $saved')));
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to export glossary: $e')),
-        );
       }
     }
   }

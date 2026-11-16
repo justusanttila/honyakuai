@@ -4,6 +4,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../../core/utils/file_names.dart';
 import '../../../../core/utils/platform_files.dart';
+import '../glossary_import.dart';
 import '../providers/glossary_provider.dart';
 import '../../data/models/glossary.dart';
 import '../../../../features/translation/presentation/providers/translation_state_provider.dart';
@@ -36,8 +37,13 @@ class GlossaryEditorDialog extends HookConsumerWidget {
             automaticallyImplyLeading: false,
             actions: [
               IconButton(
+                icon: const Icon(Icons.upload_file),
+                tooltip: 'Import glossary',
+                onPressed: () => pickAndImportGlossary(context, ref),
+              ),
+              IconButton(
                 icon: const Icon(Icons.download),
-                tooltip: 'Export Glossary',
+                tooltip: 'Export glossary',
                 onPressed: () => _exportGlossary(context, ref),
               ),
               IconButton(
