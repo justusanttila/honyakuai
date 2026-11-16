@@ -280,7 +280,7 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Tell me what you want to read.'), findsOneWidget);
     expect(find.text('18+'), findsOneWidget);
   });
 
@@ -437,7 +437,7 @@ void main() {
     expect(searchResult.content, isNot(contains('Synopsis')));
   });
 
-  testWidgets('earlier results stay on screen, folded', (tester) async {
+  testWidgets('the chat keeps earlier results, folded', (tester) async {
     tester.view.physicalSize = const Size(360, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -474,13 +474,22 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.textContaining('New answer'), findsOneWidget);
-    expect(find.text('Earlier results'), findsOneWidget);
+    // Both messages, in order, as chat bubbles.
     expect(find.text('slow life'), findsOneWidget);
-    expect(find.textContaining('Old answer'), findsNothing);
-    await tester.tap(find.text('slow life'));
+    expect(find.text('only finished'), findsOneWidget);
+    expect(find.byKey(const ValueKey('narou:n2222bb')), findsOneWidget);
+    // The older answer's cards are folded under a summary.
+    expect(find.text('1 result'), findsOneWidget);
+    expect(find.byKey(const ValueKey('narou:n0821go')), findsNothing);
+    await tester.tap(find.text('1 result'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Old answer'), findsOneWidget);
+    expect(find.byKey(const ValueKey('narou:n0821go')), findsOneWidget);
+
+    // Discuss attaches a novel as a chip above the input.
+    await tester.tap(find.byKey(const Key('discuss-n2222bb')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('attached-n2222bb')), findsOneWidget);
+    expect(find.text('Attached'), findsOneWidget);
   });
 
   test('a question is answered in words after reading an episode', () async {
@@ -566,6 +575,63 @@ void main() {
       '<rp>)</rp></ruby>を使う。</p><p><br></p><p>「はい」</p></div>',
     );
     expect(text, '魔法を使う。\n\n「はい」');
+  });
+
+  test(
+    'a vague request gets a clarifying question with quick replies',
+    () async {
+      final agent = NovelSearchAgent(
+        runTurn:
+            ({
+              required messages,
+              required tools,
+              requiredTool,
+              required maxTokens,
+              cancelToken,
+            }) async {
+              expect(
+                tools.map((t) => t.name),
+                contains(NovelSearchAgent.clarifyTool),
+              );
+              return mpa.ToolTurn(
+                toolCalls: [
+                  mpa.ToolCall(
+                    id: 'q',
+                    name: NovelSearchAgent.clarifyTool,
+                    arguments: {
+                      'question': 'What kind of story?',
+                      'options': ['Fantasy', 'Romance', ''],
+                    },
+                  ),
+                ],
+              );
+            },
+        search: (query, {cancelToken}) async => throw UnimplementedError(),
+      );
+      final reply = await agent.ask('something good');
+      expect(reply.picks, isNull);
+      expect(reply.answer, 'What kind of story?');
+      expect(reply.options, ['Fantasy', 'Romance']);
+    },
+  );
+
+  test('rounds keep quick replies and attached novels when saved', () {
+    final round = NovelSearchRound('is it dark?')
+      ..answer = 'No.'
+      ..options = ['Thanks']
+      ..attached = ['Reborn as a High Elf'];
+    final back = NovelSearchRound.fromJson(
+      Map<String, dynamic>.from(jsonDecode(jsonEncode(round.toJson()))),
+    );
+    expect(back.request, 'is it dark?');
+    expect(back.answer, 'No.');
+    expect(back.options, ['Thanks']);
+    expect(back.attached, ['Reborn as a High Elf']);
+    // Searches saved before the chat still load.
+    final old = NovelSearchRound.fromJson({'request': 'x', 'picks': []});
+    expect(old.picks, isEmpty);
+    expect(old.options, isEmpty);
+    expect(old.attached, isEmpty);
   });
 }
 

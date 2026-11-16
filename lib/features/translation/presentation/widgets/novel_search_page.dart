@@ -1,3 +1,4 @@
+import 'package:conversation_ui/conversation_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -11,8 +12,21 @@ Future<String?> showNovelSearch(BuildContext context) => Navigator.of(
   context,
 ).push<String>(MaterialPageRoute(builder: (_) => const NovelSearchPage()));
 
-/// Finds Syosetu novels from an English description: the model searches
-/// the Narou APIs and lists the best matches, translated.
+/// What one entry of the search chat shows.
+enum _EntryKind { user, assistant, error }
+
+class _Entry {
+  const _Entry(this.kind, {this.round, this.index = 0});
+
+  final _EntryKind kind;
+  final NovelSearchRound? round;
+  final int index;
+}
+
+/// Finds Syosetu novels by chatting: the user describes what they want in
+/// English, the model may ask a short clarifying question, searches the
+/// Narou APIs and answers with result cards, and answers questions about
+/// them. One chat per saved search.
 class NovelSearchPage extends ConsumerStatefulWidget {
   const NovelSearchPage({super.key});
 
@@ -21,70 +35,188 @@ class NovelSearchPage extends ConsumerStatefulWidget {
 }
 
 class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
-  final _controller = TextEditingController();
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+  final _conversation = ConversationController();
 
   @override
   void dispose() {
-    _controller.dispose();
+    _text.dispose();
+    _focus.dispose();
+    _conversation.dispose();
     super.dispose();
   }
 
-  void _ask({required bool refine}) {
-    final text = _controller.text.trim();
-    if (text.isEmpty) return;
-    FocusScope.of(context).unfocus();
-    ref
-        .read(novelSearchProvider)
-        .ask(text, ai: ref.read(aiServiceProvider), refine: refine);
-    _controller.clear();
+  void _send(String text) {
+    if (text.trim().isEmpty) return;
+    ref.read(novelSearchProvider).send(text, ai: ref.read(aiServiceProvider));
+    _text.clear();
+    _conversation.scrollToBottom();
   }
 
-  /// The result cards of one request.
-  List<Widget> _cards(NovelSearchRound round) {
-    final search = ref.read(novelSearchProvider);
-    return [
-      for (final (i, pick) in (round.picks ?? const <NovelPick>[]).indexed)
-        NovelPickCard(
-          key: ValueKey('${pick.novel.site.name}:${pick.novel.ncode}'),
-          rank: i + 1,
-          pick: pick,
-          busy: search.busy,
-          imported: search.isImported(pick),
-          onImport: () {
-            search.markImported(pick);
-            Navigator.of(context).pop(pick.novel.link);
-          },
-          onMoreLike: () =>
-              search.moreLike(pick, ai: ref.read(aiServiceProvider)),
-          onAsk: () => _askAbout(pick),
-        ),
-    ];
-  }
-
-  Future<void> _askAbout(NovelPick pick) async {
-    final question = await showDialog<String>(
-      context: context,
-      builder: (_) => _AskDialog(title: pick.englishTitle),
-    );
-    if (question == null || question.trim().isEmpty || !mounted) return;
-    ref
-        .read(novelSearchProvider)
-        .askAbout(pick, question, ai: ref.read(aiServiceProvider));
-  }
+  /// The result cards of one answer.
+  List<Widget> _cards(NovelSearch search, NovelSearchRound round) => [
+    for (final (i, pick) in (round.picks ?? const <NovelPick>[]).indexed)
+      NovelPickCard(
+        key: ValueKey('${pick.novel.site.name}:${pick.novel.ncode}'),
+        rank: i + 1,
+        pick: pick,
+        busy: search.busy,
+        imported: search.isImported(pick),
+        attached: search.attached.any((a) => a.novel.link == pick.novel.link),
+        onImport: () {
+          search.markImported(pick);
+          Navigator.of(context).pop(pick.novel.link);
+        },
+        onMoreLike: () {
+          search.moreLike(pick, ai: ref.read(aiServiceProvider));
+          _conversation.scrollToBottom();
+        },
+        onDiscuss: () {
+          if (search.attached.any((a) => a.novel.link == pick.novel.link)) {
+            search.detach(pick);
+          } else {
+            search.attach(pick);
+            _focus.requestFocus();
+          }
+        },
+      ),
+  ];
 
   @override
   Widget build(BuildContext context) {
     final search = ref.watch(novelSearchProvider);
     final theme = Theme.of(context);
-    final latest = search.rounds.lastOrNull;
-    // Older answers stay on screen, folded, newest first.
-    final earlier = [
-      for (final round in search.rounds.reversed.skip(1))
-        if (round.answered) round,
+    final failed = search.failedText;
+    if (failed != null) {
+      search.failedText = null;
+      if (_text.text.trim().isEmpty) _text.text = failed;
+    }
+    final rounds = search.rounds;
+    // The newest answer with results shows them open; older ones fold.
+    final openResults = rounds.lastIndexWhere((r) => r.picks != null);
+    final items = <ConversationItem>[
+      for (final (i, round) in rounds.indexed) ...[
+        ConversationItem(
+          id: 'u$i',
+          role: ConversationRole.user,
+          blocks: const [],
+          metadata: _Entry(_EntryKind.user, round: round, index: i),
+        ),
+        if (round.answered || (search.busy && i == rounds.length - 1))
+          ConversationItem(
+            id: 'a$i',
+            role: ConversationRole.assistant,
+            blocks: const [],
+            metadata: _Entry(_EntryKind.assistant, round: round, index: i),
+          ),
+      ],
+      if (search.error != null)
+        ConversationItem(
+          id: 'error',
+          role: ConversationRole.custom,
+          blocks: const [],
+          metadata: const _Entry(_EntryKind.error),
+        ),
     ];
-    final narrow = MediaQuery.sizeOf(context).width < 600;
-    final side = narrow ? 12.0 : 24.0;
-    final refining = search.hasResults;
+
+    Widget entry(_Entry e) {
+      final round = e.round;
+      switch (e.kind) {
+        case _EntryKind.error:
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Text(
+              search.error ?? '',
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          );
+        case _EntryKind.user:
+          return _UserBubble(round!);
+        case _EntryKind.assistant:
+          final latest = e.index == rounds.length - 1;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!round!.answered)
+                  Row(
+                    children: [
+                      const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          search.activity ?? 'Working…',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                if (round.answer != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: MarkdownBlockView(source: round.answer!),
+                  ),
+                if (latest && !search.busy && round.options.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final option in round.options)
+                          ActionChip(
+                            label: Text(option),
+                            onPressed: () => _send(option),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (round.picks != null && round.picks!.isEmpty)
+                  const Text(
+                    'Nothing fit. Try describing it differently, or with '
+                    'fewer conditions.',
+                  ),
+                if (round.picks != null && round.picks!.isNotEmpty)
+                  if (e.index == openResults)
+                    ..._cards(search, round)
+                  else
+                    Card(
+                      margin: EdgeInsets.zero,
+                      clipBehavior: Clip.antiAlias,
+                      child: ExpansionTile(
+                        key: PageStorageKey('results-${e.index}'),
+                        shape: const Border(),
+                        leading: Icon(
+                          Icons.history,
+                          color: theme.colorScheme.outline,
+                        ),
+                        title: Text(
+                          '${round.picks!.length} '
+                          '${round.picks!.length == 1 ? 'result' : 'results'}',
+                        ),
+                        subtitle: Text(
+                          round.picks!
+                              .take(3)
+                              .map((p) => p.englishTitle)
+                              .join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        children: _cards(search, round),
+                      ),
+                    ),
+              ],
+            ),
+          );
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -94,6 +226,16 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: FilterChip(
+              key: const Key('novel-search-r18'),
+              label: const Text('18+'),
+              tooltip: 'Also search Nocturne, Moonlight and Midnight',
+              selected: search.includeR18,
+              onSelected: search.busy ? null : (v) => search.includeR18 = v,
+            ),
+          ),
           if (search.saved.isNotEmpty)
             IconButton(
               key: const Key('saved-searches'),
@@ -111,155 +253,123 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
               icon: const Icon(Icons.add),
               onPressed: () {
                 search.startNew();
-                _controller.clear();
+                _text.clear();
               },
             ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(side, 12, side, 24),
-            children: [
-              if (search.rounds.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'Describe the story you want in English. The model '
-                    'searches Syosetu in Japanese and lists the novels that '
-                    'fit best, with translated titles and summaries. The '
-                    'search is kept, so you can import one, read it and '
-                    'come back for more. Start a new search for another kind '
-                    'of story; earlier ones stay under Saved searches.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ),
-              TextField(
-                key: const Key('novel-search-request'),
-                controller: _controller,
-                enabled: !search.busy,
-                minLines: 1,
-                maxLines: 4,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  labelText: refining
-                      ? 'Refine the results, or ask a question'
-                      : 'What do you want to read?',
-                  hintText: refining
-                      ? 'e.g. only finished ones, no harem'
-                      : 'e.g. finished isekai with slow-life farming, over '
-                            '300 chapters, no harem',
-                  border: const OutlineInputBorder(),
-                ),
-                onSubmitted: (_) => _ask(refine: refining),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: ChatConversationView(
+              items: items,
+              controller: _conversation,
+              streamingItemId: search.busy && rounds.isNotEmpty
+                  ? 'a${rounds.length - 1}'
+                  : null,
+              behavior: const ConversationBehavior(
+                followAppendedItemsWhenNearBottom: true,
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  FilledButton.icon(
-                    key: const Key('novel-search-go'),
-                    onPressed: search.busy
-                        ? null
-                        : () => _ask(refine: refining),
-                    icon: Icon(refining ? Icons.tune : Icons.search),
-                    label: Text(refining ? 'Refine' : 'Search'),
-                  ),
-                  if (refining)
-                    TextButton(
-                      onPressed: search.busy ? null : () => _ask(refine: false),
-                      child: const Text('New search'),
-                    ),
-                  Row(
+              builders: ConversationBuilders(
+                itemBuilder: (context, item, _) =>
+                    entry(item.metadata! as _Entry),
+                emptyBuilder: (context) => _Intro(onExample: _send),
+              ),
+              composer: ChatComposerConfig(
+                textController: _text,
+                focusNode: _focus,
+                mode: search.busy ? ComposerMode.busy : ComposerMode.compose,
+                hintText: rounds.isEmpty
+                    ? 'What do you want to read?'
+                    : 'Reply, refine or ask about a result…',
+                submitOnEnter: true,
+                onSubmit: _send,
+                onCancel: search.stop,
+                above: search.attached.isEmpty
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final pick in search.attached)
+                              InputChip(
+                                key: Key('attached-${pick.novel.ncode}'),
+                                avatar: const Icon(Icons.menu_book, size: 16),
+                                label: Text(
+                                  pick.englishTitle,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onDeleted: () => search.detach(pick),
+                              ),
+                          ],
+                        ),
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The user's message, with the novels it was about.
+class _UserBubble extends StatelessWidget {
+  const _UserBubble(this.round);
+
+  final NovelSearchRound round;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(48, 8, 12, 8),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SelectableText(
+                round.request,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onPrimaryContainer,
+                ),
+              ),
+              for (final title in round.attached)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Switch(
-                        key: const Key('novel-search-r18'),
-                        value: search.includeR18,
-                        onChanged: search.busy
-                            ? null
-                            : (v) => search.includeR18 = v,
+                      Icon(
+                        Icons.menu_book,
+                        size: 14,
+                        color: theme.colorScheme.onPrimaryContainer,
                       ),
-                      const Text('18+'),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          title,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onPrimaryContainer,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
-                ],
-              ),
-              if (search.busy) ...[
-                const SizedBox(height: 16),
-                const LinearProgressIndicator(),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        search.activity ?? 'Working…',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: search.stop,
-                      child: const Text('Stop'),
-                    ),
-                  ],
                 ),
-              ],
-              if (search.error != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  search.error!,
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
-              ],
-              if (latest != null) ...[
-                const SizedBox(height: 16),
-                _RequestLine(latest.request),
-                const SizedBox(height: 8),
-                if (latest.picks?.isEmpty ?? false)
-                  const Text(
-                    'Nothing fit. Try describing it differently, or with '
-                    'fewer conditions.',
-                  ),
-                if (latest.answer != null) _AnswerCard(latest.answer!),
-                ..._cards(latest),
-              ],
-              if (earlier.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text('Earlier results', style: theme.textTheme.titleSmall),
-                const SizedBox(height: 4),
-                for (final round in earlier)
-                  Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    clipBehavior: Clip.antiAlias,
-                    child: ExpansionTile(
-                      key: PageStorageKey(round),
-                      shape: const Border(),
-                      leading: Icon(
-                        Icons.history,
-                        color: theme.colorScheme.outline,
-                      ),
-                      title: Text(
-                        round.request,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        round.picks == null
-                            ? 'Answer'
-                            : '${round.picks!.length} '
-                                  '${round.picks!.length == 1 ? 'result' : 'results'}',
-                      ),
-                      childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                      children: [
-                        if (round.answer != null) _AnswerCard(round.answer!),
-                        ..._cards(round),
-                      ],
-                    ),
-                  ),
-              ],
             ],
           ),
         ),
@@ -268,106 +378,54 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
   }
 }
 
-/// The model's answer to a question.
-class _AnswerCard extends StatelessWidget {
-  const _AnswerCard(this.answer);
+/// Shown before the first message.
+class _Intro extends StatelessWidget {
+  const _Intro({required this.onExample});
 
-  final String answer;
+  final ValueChanged<String> onExample;
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      color: theme.colorScheme.surfaceContainerHigh,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: SelectableText(answer, style: theme.textTheme.bodyMedium),
-      ),
-    );
-  }
-}
-
-/// Asks for a question about one result.
-class _AskDialog extends StatefulWidget {
-  const _AskDialog({required this.title});
-
-  final String title;
-
-  @override
-  State<_AskDialog> createState() => _AskDialogState();
-}
-
-class _AskDialogState extends State<_AskDialog> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final narrow = MediaQuery.sizeOf(context).width < 600;
-    return AlertDialog(
-      insetPadding: narrow
-          ? const EdgeInsets.symmetric(horizontal: 16, vertical: 24)
-          : null,
-      title: Text('Ask about "${widget.title}"'),
-      content: SizedBox(
-        width: 480,
-        child: TextField(
-          key: const Key('ask-about-question'),
-          controller: _controller,
-          autofocus: true,
-          minLines: 2,
-          maxLines: 5,
-          decoration: const InputDecoration(
-            hintText:
-                'e.g. Does it get dark? Is there romance? How is the '
-                'writing in the first episode?',
-            border: OutlineInputBorder(),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: const Text('Ask'),
-        ),
-      ],
-    );
-  }
-}
-
-/// What the user asked, above its results.
-class _RequestLine extends StatelessWidget {
-  const _RequestLine(this.request);
-
-  final String request;
+  static const _examples = [
+    'Finished isekai with slow-life farming, over 300 chapters, no harem',
+    'A villainess romance where she gets her revenge',
+    "What's popular this week?",
+  ];
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(Icons.search, size: 18, color: theme.colorScheme.outline),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            request,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            'Tell me what you want to read.',
+            style: theme.textTheme.titleMedium,
+            textAlign: TextAlign.center,
           ),
-        ),
-      ],
+          const SizedBox(height: 8),
+          Text(
+            'I search Syosetu in Japanese and show the novels that fit, with '
+            'English titles and summaries. Ask about any of them, refine, or '
+            'import one to read. This chat is saved, so you can come back.',
+            style: theme.textTheme.bodyMedium,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final example in _examples)
+                ActionChip(
+                  label: Text(example),
+                  onPressed: () => onExample(example),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -470,8 +528,8 @@ class _SavedSearches extends ConsumerWidget {
 }
 
 /// One result: translated title, facts from the API, summary, tags, why it
-/// fits, and the Import / More like this buttons. Tapping it shows the
-/// original synopsis.
+/// fits, and the Discuss / More like this / Import buttons. Tapping it shows
+/// the original synopsis.
 class NovelPickCard extends StatefulWidget {
   const NovelPickCard({
     super.key,
@@ -479,9 +537,10 @@ class NovelPickCard extends StatefulWidget {
     required this.pick,
     required this.onImport,
     required this.onMoreLike,
-    this.onAsk,
+    this.onDiscuss,
     this.busy = false,
     this.imported = false,
+    this.attached = false,
   });
 
   final int rank;
@@ -489,8 +548,11 @@ class NovelPickCard extends StatefulWidget {
   final VoidCallback onImport;
   final VoidCallback onMoreLike;
 
-  /// Asks the model a question about this novel.
-  final VoidCallback? onAsk;
+  /// Attaches this novel to the next chat message (or takes it off).
+  final VoidCallback? onDiscuss;
+
+  /// Attached to the next message.
+  final bool attached;
   final bool busy;
 
   /// Imported from these results before; Import then loads more episodes.
@@ -607,11 +669,17 @@ class _NovelPickCardState extends State<NovelPickCard> {
                 alignment: MainAxisAlignment.end,
                 spacing: 8,
                 children: [
-                  if (widget.onAsk != null)
-                    TextButton(
-                      key: Key('ask-${novel.ncode}'),
-                      onPressed: widget.busy ? null : widget.onAsk,
-                      child: const Text('Ask'),
+                  if (widget.onDiscuss != null)
+                    TextButton.icon(
+                      key: Key('discuss-${novel.ncode}'),
+                      onPressed: widget.onDiscuss,
+                      icon: Icon(
+                        widget.attached
+                            ? Icons.check
+                            : Icons.chat_bubble_outline,
+                        size: 18,
+                      ),
+                      label: Text(widget.attached ? 'Attached' : 'Discuss'),
                     ),
                   TextButton(
                     onPressed: widget.busy ? null : widget.onMoreLike,
