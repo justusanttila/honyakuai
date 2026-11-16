@@ -85,6 +85,15 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
     );
   }
 
+  /// Sets the book's English title by hand. An empty title clears it, so
+  /// the original title shows again.
+  Future<void> setTranslatedTitle(String bookId, String title) async {
+    final trimmed = title.trim();
+    await (update(books)..where((b) => b.id.equals(bookId))).write(
+      BooksCompanion(translatedTitle: Value(trimmed.isEmpty ? null : trimmed)),
+    );
+  }
+
   /// Get translated metadata
   Future<Map<String, String>?> getTranslatedMetadata(String bookId) async {
     final book = await getBook(bookId);
