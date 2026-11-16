@@ -56,8 +56,20 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
           },
           onMoreLike: () =>
               search.moreLike(pick, ai: ref.read(aiServiceProvider)),
+          onAsk: () => _askAbout(pick),
         ),
     ];
+  }
+
+  Future<void> _askAbout(NovelPick pick) async {
+    final question = await showDialog<String>(
+      context: context,
+      builder: (_) => _AskDialog(title: pick.englishTitle),
+    );
+    if (question == null || question.trim().isEmpty || !mounted) return;
+    ref
+        .read(novelSearchProvider)
+        .askAbout(pick, question, ai: ref.read(aiServiceProvider));
   }
 
   @override
@@ -68,7 +80,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
     // Older answers stay on screen, folded, newest first.
     final earlier = [
       for (final round in search.rounds.reversed.skip(1))
-        if (round.picks != null) round,
+        if (round.answered) round,
     ];
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final side = narrow ? 12.0 : 24.0;
@@ -132,7 +144,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   labelText: refining
-                      ? 'Refine the results, or ask something else'
+                      ? 'Refine the results, or ask a question'
                       : 'What do you want to read?',
                   hintText: refining
                       ? 'e.g. only finished ones, no harem'
@@ -211,6 +223,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                     'Nothing fit. Try describing it differently, or with '
                     'fewer conditions.',
                   ),
+                if (latest.answer != null) _AnswerCard(latest.answer!),
                 ..._cards(latest),
               ],
               if (earlier.isNotEmpty) ...[
@@ -234,11 +247,16 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
-                        '${round.picks!.length} '
-                        '${round.picks!.length == 1 ? 'result' : 'results'}',
+                        round.picks == null
+                            ? 'Answer'
+                            : '${round.picks!.length} '
+                                  '${round.picks!.length == 1 ? 'result' : 'results'}',
                       ),
                       childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                      children: _cards(round),
+                      children: [
+                        if (round.answer != null) _AnswerCard(round.answer!),
+                        ..._cards(round),
+                      ],
                     ),
                   ),
               ],
@@ -246,6 +264,83 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The model's answer to a question.
+class _AnswerCard extends StatelessWidget {
+  const _AnswerCard(this.answer);
+
+  final String answer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: theme.colorScheme.surfaceContainerHigh,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: SelectableText(answer, style: theme.textTheme.bodyMedium),
+      ),
+    );
+  }
+}
+
+/// Asks for a question about one result.
+class _AskDialog extends StatefulWidget {
+  const _AskDialog({required this.title});
+
+  final String title;
+
+  @override
+  State<_AskDialog> createState() => _AskDialogState();
+}
+
+class _AskDialogState extends State<_AskDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    return AlertDialog(
+      insetPadding: narrow
+          ? const EdgeInsets.symmetric(horizontal: 16, vertical: 24)
+          : null,
+      title: Text('Ask about "${widget.title}"'),
+      content: SizedBox(
+        width: 480,
+        child: TextField(
+          key: const Key('ask-about-question'),
+          controller: _controller,
+          autofocus: true,
+          minLines: 2,
+          maxLines: 5,
+          decoration: const InputDecoration(
+            hintText:
+                'e.g. Does it get dark? Is there romance? How is the '
+                'writing in the first episode?',
+            border: OutlineInputBorder(),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Ask'),
+        ),
+      ],
     );
   }
 }
@@ -384,6 +479,7 @@ class NovelPickCard extends StatefulWidget {
     required this.pick,
     required this.onImport,
     required this.onMoreLike,
+    this.onAsk,
     this.busy = false,
     this.imported = false,
   });
@@ -392,6 +488,9 @@ class NovelPickCard extends StatefulWidget {
   final NovelPick pick;
   final VoidCallback onImport;
   final VoidCallback onMoreLike;
+
+  /// Asks the model a question about this novel.
+  final VoidCallback? onAsk;
   final bool busy;
 
   /// Imported from these results before; Import then loads more episodes.
@@ -508,6 +607,12 @@ class _NovelPickCardState extends State<NovelPickCard> {
                 alignment: MainAxisAlignment.end,
                 spacing: 8,
                 children: [
+                  if (widget.onAsk != null)
+                    TextButton(
+                      key: Key('ask-${novel.ncode}'),
+                      onPressed: widget.busy ? null : widget.onAsk,
+                      child: const Text('Ask'),
+                    ),
                   TextButton(
                     onPressed: widget.busy ? null : widget.onMoreLike,
                     child: const Text('More like this'),

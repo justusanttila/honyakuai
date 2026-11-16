@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../../services/app_logger.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../input/domain/syosetu/narou_search_api.dart';
+import '../../../input/domain/syosetu/novel_episode_reader.dart';
 import '../../../input/domain/syosetu/novel_search_agent.dart';
 
 /// The novel searches. The open one outlives the search screen, and each is
@@ -20,6 +21,7 @@ final novelSearchProvider = ChangeNotifierProvider<NovelSearch>(
   (ref) => NovelSearch(
     api: ref.watch(narouSearchApiProvider),
     store: ref.watch(novelSearchStoreProvider),
+    readEpisode: NovelEpisodeReader().read,
   ),
 );
 
@@ -153,9 +155,16 @@ class NovelSearchRound {
   final String request;
   List<NovelPick>? picks;
 
+  /// The model's answer in words, when the request was a question.
+  String? answer;
+
+  /// Whether the request got an answer (results or words).
+  bool get answered => picks != null || answer != null;
+
   Map<String, dynamic> toJson() => {
     'request': request,
     if (picks != null) 'picks': [for (final pick in picks!) pick.toJson()],
+    if (answer != null) 'answer': answer,
   };
 
   static NovelSearchRound fromJson(Map<String, dynamic> json) {
@@ -167,13 +176,18 @@ class NovelSearchRound {
           if (p is Map) NovelPick.fromJson(Map<String, dynamic>.from(p)),
       ].nonNulls.toList();
     }
+    final answer = json['answer'];
+    if (answer is String && answer.isNotEmpty) round.answer = answer;
     return round;
   }
 }
 
 class NovelSearch extends ChangeNotifier {
-  NovelSearch({required NarouSearchApi api, NovelSearchStore? store})
-    : _store = store {
+  NovelSearch({
+    required NarouSearchApi api,
+    NovelSearchStore? store,
+    NovelEpisodeRead? readEpisode,
+  }) : _store = store {
     _agent = NovelSearchAgent(
       runTurn:
           ({
@@ -194,6 +208,7 @@ class NovelSearch extends ChangeNotifier {
             );
           },
       search: api.search,
+      readEpisode: readEpisode,
     );
     _restored = _restore();
   }
@@ -381,7 +396,7 @@ class NovelSearch extends ChangeNotifier {
     _cancel = CancelToken();
     notifyListeners();
     try {
-      round.picks = await _agent.ask(
+      final reply = await _agent.ask(
         text,
         cancelToken: _cancel,
         onActivity: (message) {
@@ -389,6 +404,9 @@ class NovelSearch extends ChangeNotifier {
           notifyListeners();
         },
       );
+      round
+        ..picks = reply.picks
+        ..answer = reply.answer;
     } on DioException catch (e) {
       rounds.remove(round);
       if (e.type != DioExceptionType.cancel) error = '$e';
@@ -414,6 +432,20 @@ class NovelSearch extends ChangeNotifier {
     ai: ai,
     refine: true,
     label: 'More like "${pick.englishTitle}"',
+  );
+
+  /// Asks the model a question about [pick]; it may read the novel's
+  /// synopsis and episodes to answer.
+  Future<void> askAbout(
+    NovelPick pick,
+    String question, {
+    required AIService? ai,
+  }) => ask(
+    'About "${pick.englishTitle}" (${pick.novel.site.name}:${pick.novel.ncode}): '
+    '${question.trim()}',
+    ai: ai,
+    refine: true,
+    label: 'About "${pick.englishTitle}": ${question.trim()}',
   );
 
   void stop() => _cancel?.cancel();
