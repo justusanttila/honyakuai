@@ -9,7 +9,15 @@ import '../providers/translation_state.dart';
 import '../../../ai/domain/services/ai_service.dart';
 
 class ProgressIndicatorWidget extends HookConsumerWidget {
-  const ProgressIndicatorWidget({super.key});
+  const ProgressIndicatorWidget({super.key, this.bottomGap = 0});
+
+  /// Space below the card, left out when there is no card to show, so an
+  /// idle panel leaves no gap above what follows it.
+  final double bottomGap;
+
+  Widget _spaced(Widget card) => bottomGap == 0
+      ? card
+      : Padding(padding: EdgeInsets.only(bottom: bottomGap), child: card);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -37,13 +45,13 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
     final run = ref.watch(activeRunProvider);
     final lastRunBookId = ref.watch(lastRunBookIdProvider);
     if (run != null && run.bookId != viewedBookId) {
-      return _OtherBookRunCard(run: run, state: translationState);
+      return _spaced(_OtherBookRunCard(run: run, state: translationState));
     }
     if (run == null && lastRunBookId != null && lastRunBookId != viewedBookId) {
       return const SizedBox.shrink();
     }
 
-    return translationState.when(
+    final content = translationState.when(
       idle: () => const SizedBox.shrink(),
       loading: (message) => Card(
         child: Padding(
@@ -273,6 +281,9 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
       );
       },
     );
+    return content is SizedBox && content.child == null
+        ? content
+        : _spaced(content);
   }
 
   String _formatDuration(Duration duration) {

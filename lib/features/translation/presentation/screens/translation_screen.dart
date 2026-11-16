@@ -72,8 +72,7 @@ class TranslationScreen extends HookConsumerWidget {
         CostEstimateWidget(selectedBatches: selectedBatchesList),
         const SizedBox(height: 12),
       ],
-      const ProgressIndicatorWidget(),
-      const SizedBox(height: 12),
+      const ProgressIndicatorWidget(bottomGap: 12),
       ActionButtonsWidget(
         selectedChapters: selectedChapters,
         selectedMetadata: selectedMetadata,
@@ -198,23 +197,50 @@ class TranslationScreen extends HookConsumerWidget {
     final canSplit = width >= sidePaneMinWidth;
     final sideView = canSplit ? ref.watch(sidePaneViewProvider) : null;
 
+    // Wide windows put the tabs in the top bar, right after the title;
+    // phones keep them in a row of their own that shares the width.
+    final wideTabs = width >= 840;
+    final Widget titleText = bookTitle == null
+        ? const Text('HonyakuAI')
+        : Tooltip(
+            message: 'Show the full title',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(4),
+              onTap: book == null
+                  ? null
+                  : () => showBookTitleDialog(context, ref, book),
+              child: Text(
+                bookTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          );
+    final tabBar = TabBar(
+      isScrollable: wideTabs,
+      tabAlignment: wideTabs ? TabAlignment.start : null,
+      dividerHeight: wideTabs ? 0 : null,
+      tabs: const [
+        Tab(text: 'Translate'),
+        Tab(text: 'Review'),
+        Tab(text: 'Read'),
+      ],
+    );
+
     return DefaultTabController(
       length: 3,
       child: _TabRequests(
         child: Scaffold(
         appBar: AppBar(
-          title: bookTitle == null
-              ? const Text('HonyakuAI')
-              : Tooltip(
-                  message: 'Show the full title',
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(4),
-                    onTap: book == null
-                        ? null
-                        : () => showBookTitleDialog(context, ref, book),
-                    child: Text(bookTitle),
-                  ),
-                ),
+          title: wideTabs
+              ? Row(
+                  children: [
+                    Flexible(child: titleText),
+                    const SizedBox(width: 24),
+                    Flexible(child: tabBar),
+                  ],
+                )
+              : titleText,
           actions: [
             if (canSplit) _SidePaneButton(open: sideView != null),
             const _QueueButton(),
@@ -240,17 +266,7 @@ class TranslationScreen extends HookConsumerWidget {
               },
             ),
           ],
-          bottom: TabBar(
-            // Phones share the width; wider windows keep the tabs together
-            // on the left.
-            isScrollable: width >= 840,
-            tabAlignment: width >= 840 ? TabAlignment.start : null,
-            tabs: const [
-              Tab(text: 'Translate'),
-              Tab(text: 'Review'),
-              Tab(text: 'Read'),
-            ],
-          ),
+          bottom: wideTabs ? null : tabBar,
         ),
         // Phones draw the app under the system's navigation bar.
         body: SafeArea(
