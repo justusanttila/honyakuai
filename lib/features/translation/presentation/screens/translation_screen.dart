@@ -79,6 +79,45 @@ class TranslationScreen extends HookConsumerWidget {
       ),
     ];
 
+    /// The project and the chapter list, scrolling together. The list is a
+    /// lazy sliver, so a long book does not build every row up front.
+    Widget bookAndChapters(
+      EdgeInsets padding, {
+      required double gap,
+      List<Widget> after = const [],
+    }) {
+      return CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: padding,
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                const SliverToBoxAdapter(child: FileInputSection()),
+                if (selection != null) ...[
+                  SliverToBoxAdapter(child: SizedBox(height: gap)),
+                  // The margin a Card has.
+                  SliverPadding(
+                    padding: const EdgeInsets.all(4),
+                    sliver: selection,
+                  ),
+                ],
+                if (after.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.only(top: gap),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: after,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
     final translateTab = LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= 1000) {
@@ -86,19 +125,7 @@ class TranslationScreen extends HookConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const FileInputSection(),
-                      if (selection != null) ...[
-                        const SizedBox(height: 16),
-                        selection,
-                      ],
-                    ],
-                  ),
-                ),
+                child: bookAndChapters(const EdgeInsets.all(16), gap: 16),
               ),
               SizedBox(
                 width: 400,
@@ -119,19 +146,7 @@ class TranslationScreen extends HookConsumerWidget {
           return Column(
             children: [
               Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const FileInputSection(),
-                      if (selection != null) ...[
-                        const SizedBox(height: 12),
-                        selection,
-                      ],
-                    ],
-                  ),
-                ),
+                child: bookAndChapters(const EdgeInsets.all(8), gap: 12),
               ),
               Material(
                 elevation: 8,
@@ -165,20 +180,10 @@ class TranslationScreen extends HookConsumerWidget {
             ],
           );
         }
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const FileInputSection(),
-              if (selection != null) ...[
-                const SizedBox(height: 16),
-                selection,
-              ],
-              const SizedBox(height: 16),
-              ...runPanel,
-            ],
-          ),
+        return bookAndChapters(
+          const EdgeInsets.all(16),
+          gap: 16,
+          after: runPanel,
         );
       },
     );
@@ -281,7 +286,12 @@ class TranslationScreen extends HookConsumerWidget {
                     Expanded(
                       child: TabBarView(
                         physics: const NeverScrollableScrollPhysics(),
-                        children: views,
+                        children: [
+                          // The Translate tab stays built while another
+                          // tab shows, so coming back to it is instant.
+                          _KeepAlive(child: views[0]),
+                          ...views.skip(1),
+                        ],
                       ),
                     ),
                     if (sideView != null) ...[
@@ -436,5 +446,27 @@ class _TabRequests extends ConsumerWidget {
       ref.read(mainTabRequestProvider.notifier).state = null;
     });
     return child;
+  }
+}
+
+/// Keeps a tab's page alive when it is scrolled out of the tab view.
+class _KeepAlive extends StatefulWidget {
+  const _KeepAlive({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeepAlive> createState() => _KeepAliveState();
+}
+
+class _KeepAliveState extends State<_KeepAlive>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

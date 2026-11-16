@@ -230,22 +230,15 @@ class _BookTile extends ConsumerWidget {
       title: Text(
         hasTranslated ? translated : book.title,
       ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (hasTranslated && translated != book.title) Text(book.title),
-          Text(
-            exists
-                ? book.epubPath!
-                : book.epubPath == null
-                ? 'File not located. The translation can still be reviewed.'
-                : 'File not found: ${book.epubPath}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: exists ? null : TextStyle(color: theme.colorScheme.error),
-          ),
-        ],
+      subtitle: Text(
+        exists
+            ? book.epubPath!
+            : book.epubPath == null
+            ? 'File not located. The translation can still be reviewed.'
+            : 'File not found: ${book.epubPath}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: exists ? null : TextStyle(color: theme.colorScheme.error),
       ),
       onTap: open ? null : () => controller.openBook(book),
       trailing: PopupMenuButton<Object>(

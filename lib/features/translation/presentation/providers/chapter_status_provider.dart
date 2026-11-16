@@ -1,40 +1,33 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/providers/translation_providers.dart';
 
-/// Provider to track which chapters are translated for a specific book
-/// Uses .family to accept bookId as a parameter
-final translatedChaptersProvider =
-    StreamProvider.family<Set<int>, String>((ref, bookId) {
-  final repository = ref.watch(translationRepositoryProvider);
-
-  // Watch the database for changes and map to a Set of chapter indices
-  return repository.watchTranslatedChapters(bookId).map((chapters) {
-    return chapters.map((ch) => ch.chapterIndex).toSet();
-  });
+/// The indices of a book's fully translated chapters. Reads only the
+/// indices, so it stays cheap for books of a thousand chapters.
+final translatedChaptersProvider = StreamProvider.family<Set<int>, String>((
+  ref,
+  bookId,
+) {
+  final db = ref.watch(translationRepositoryProvider).db;
+  return db.chapterBatchJunctionDao.watchTranslatedChapterIndices(bookId);
 });
 
-/// Provider to track which batches are translated for a specific book
-/// Uses .family to accept bookId as a parameter
-final translatedBatchesProvider =
-    StreamProvider.family<Set<int>, String>((ref, bookId) {
-  final repository = ref.watch(translationRepositoryProvider);
-
-  // Watch the database for changes and map to a Set of batch indices
-  return repository.watchTranslatedBatches(bookId).map((batches) {
-    return batches.map((b) => b.batchIndex).toSet();
-  });
+/// The indices of a book's translated batches, without their text.
+final translatedBatchesProvider = StreamProvider.family<Set<int>, String>((
+  ref,
+  bookId,
+) {
+  final db = ref.watch(translationRepositoryProvider).db;
+  return db.chapterBatchJunctionDao.watchTranslatedBatchIndices(bookId);
 });
 
-/// Provider to check if any translated content chapters exist for a book (reactive)
-/// Filters out metadata batches and only counts content batches
-final hasTranslatedChaptersProvider =
-    StreamProvider.family<bool, String>((ref, bookId) {
-  final repository = ref.watch(translationRepositoryProvider);
-
-  // Watch translated batches and filter for content batches only
-  return repository.watchTranslatedBatches(bookId).map((batches) {
-    return batches.any((batch) => batch.batchType == 'content' && batch.isTranslated);
-  });
+/// Whether any content batch of the book is translated (metadata does not
+/// count).
+final hasTranslatedChaptersProvider = StreamProvider.family<bool, String>((
+  ref,
+  bookId,
+) {
+  final db = ref.watch(translationRepositoryProvider).db;
+  return db.chapterBatchJunctionDao.watchHasTranslatedContent(bookId);
 });
 
 /// Bumped when chapters are added to a book that is already loaded (a
