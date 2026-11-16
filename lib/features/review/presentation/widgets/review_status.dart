@@ -66,7 +66,10 @@ class StatusPill extends StatelessWidget {
         children: [
           Icon(style.icon, size: 14, color: style.color),
           const SizedBox(width: 4),
-          Text(style.label, style: TextStyle(fontSize: 12, color: style.color)),
+          Text(
+            style.label,
+            style: TextStyle(fontSize: 12, color: style.color),
+          ),
         ],
       ),
     );

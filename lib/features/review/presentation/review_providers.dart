@@ -27,23 +27,21 @@ final reviewRepositoryProvider = Provider<ReviewRepository>(
   ),
 );
 
-final reviewBatchesProvider = StreamProvider.autoDispose
-    .family<List<ReviewBatch>, String>(
+final reviewBatchesProvider =
+    StreamProvider.autoDispose.family<List<ReviewBatch>, String>(
       (ref, bookId) => ref.watch(reviewRepositoryProvider).watchBatches(bookId),
     );
 
 /// The batch open in the review screen, per book.
-final selectedReviewBatchProvider = StateProvider.family<int?, String>(
-  (ref, bookId) => null,
-);
+final selectedReviewBatchProvider =
+    StateProvider.family<int?, String>((ref, bookId) => null);
 
 /// Only batches with something to look at.
 final reviewNeedsAttentionOnlyProvider = StateProvider<bool>((ref) => false);
 
 /// Edits made by hand in the review screen, newest last, for undo.
-final manualEditsProvider = StateProvider.family<List<TranslationEdit>, String>(
-  (ref, bookId) => [],
-);
+final manualEditsProvider =
+    StateProvider.family<List<TranslationEdit>, String>((ref, bookId) => []);
 
 /// Whether the editing assistant panel is open.
 final editorPanelOpenProvider = StateProvider<bool>((ref) => true);
@@ -56,75 +54,77 @@ Future<List<GlossaryEntry>> loadGlossary(
 ) => GlossaryRepository(database: database).fetchGlossary(projectId: projectId);
 
 /// The editing assistant for a book; null without a model.
-final editorChatProvider = ChangeNotifierProvider.autoDispose
-    .family<EditorChat?, String>((ref, bookId) {
-      final ai = ref.watch(aiServiceProvider);
-      final backend = ai?.toolBackend;
-      if (ai == null || backend == null || !ai.supportsToolCalls) return null;
-      final repository = ref.watch(reviewRepositoryProvider);
-      final workspace = EditorWorkspace(
+final editorChatProvider =
+    ChangeNotifierProvider.autoDispose.family<EditorChat?, String>((
+  ref,
+  bookId,
+) {
+  final ai = ref.watch(aiServiceProvider);
+  final backend = ai?.toolBackend;
+  if (ai == null || backend == null || !ai.supportsToolCalls) return null;
+  final repository = ref.watch(reviewRepositoryProvider);
+  final workspace = EditorWorkspace(
+    bookId: bookId,
+    repository: repository,
+    loadGlossary: () => loadGlossary(
+      ref.read(databaseProvider),
+      ref.read(currentProjectIdProvider),
+    ),
+    saveGlossary: (entry) async {
+      final manager = ref.read(glossaryManagerProvider.notifier);
+      if (entry.id != null) {
+        await manager.updateEntry(entry.id!, entry);
+      } else {
+        await manager.addEntry(entry);
+      }
+    },
+    retranslate: (batchIndex, cancelToken) async {
+      final batch = await repository.retranslate(
         bookId: bookId,
-        repository: repository,
-        loadGlossary: () => loadGlossary(
-          ref.read(databaseProvider),
-          ref.read(currentProjectIdProvider),
+        batchIndex: batchIndex,
+        aiService: ai,
+        glossary: await loadGlossary(
+      ref.read(databaseProvider),
+      ref.read(currentProjectIdProvider),
+    ),
+        settings: ref.read(translationContextSettingsProvider),
+        cancelToken: cancelToken,
+      );
+      return 'Batch $batchIndex translated again: ${batch.status}, '
+          '${batch.issues.length} issue(s).';
+    },
+    retranslatePassages: (targets, cancelToken, turnId) =>
+        PassageRetranslator(
+          repository: repository,
+          bookId: bookId,
+          model: passageModelFor(ai),
+        ).run(
+          targets,
+          glossary: () => loadGlossary(
+            ref.read(databaseProvider),
+            ref.read(currentProjectIdProvider),
+          ),
+          cancelToken: cancelToken,
+          turnId: turnId,
         ),
-        saveGlossary: (entry) async {
-          final manager = ref.read(glossaryManagerProvider.notifier);
-          if (entry.id != null) {
-            await manager.updateEntry(entry.id!, entry);
-          } else {
-            await manager.addEntry(entry);
-          }
-        },
-        retranslate: (batchIndex, cancelToken) async {
-          final batch = await repository.retranslate(
-            bookId: bookId,
-            batchIndex: batchIndex,
-            aiService: ai,
-            glossary: await loadGlossary(
-              ref.read(databaseProvider),
-              ref.read(currentProjectIdProvider),
-            ),
-            settings: ref.read(translationContextSettingsProvider),
-            cancelToken: cancelToken,
-          );
-          return 'Batch $batchIndex translated again: ${batch.status}, '
-              '${batch.issues.length} issue(s).';
-        },
-        retranslatePassages: (targets, cancelToken, turnId) =>
-            PassageRetranslator(
-              repository: repository,
-              bookId: bookId,
-              model: passageModelFor(ai),
-            ).run(
-              targets,
-              glossary: () => loadGlossary(
-                ref.read(databaseProvider),
-                ref.read(currentProjectIdProvider),
-              ),
-              cancelToken: cancelToken,
-              turnId: turnId,
-            ),
-        onEdit: (_) {},
-      );
-      final chat = EditorChat(
-        workspace: workspace,
-        backend: backend,
-        model: ai.model,
-        database: ref.watch(databaseProvider),
-        contextLength: () =>
-            ref.read(translationContextSettingsProvider).contextLength,
-      );
-      chat.load();
-      return chat;
-    });
+    onEdit: (_) {},
+  );
+  final chat = EditorChat(
+    workspace: workspace,
+    backend: backend,
+    model: ai.model,
+    database: ref.watch(databaseProvider),
+    contextLength: () =>
+        ref.read(translationContextSettingsProvider).contextLength,
+  );
+  chat.load();
+  return chat;
+});
 
 /// A paragraph (`b12.3`) the review screen should scroll to and mark, set
 /// when the reader opens a passage in Review & edit.
-final reviewFocusProvider = StateProvider.family<String?, String>(
-  (ref, bookId) => null,
-);
+final reviewFocusProvider =
+    StateProvider.family<String?, String>((ref, bookId) => null);
 
 /// Asks the main screen to switch to a tab (0 Translate, 1 Review & edit,
 /// 2 Read). The screen clears it once done.

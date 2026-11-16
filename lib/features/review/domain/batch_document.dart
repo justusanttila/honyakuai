@@ -138,9 +138,7 @@ class BatchDocument {
     }
     for (final line in lines) {
       if (line.contains('\n')) {
-        throw ArgumentError(
-          'A paragraph is one line; it cannot contain a line break.',
-        );
+        throw ArgumentError('A paragraph is one line; it cannot contain a line break.');
       }
       if (line.trim().isEmpty) {
         throw ArgumentError('A paragraph cannot be empty.');
@@ -148,9 +146,10 @@ class BatchDocument {
     }
 
     final firstOnPage = all.firstWhere((p) => p.page == page).number;
-    final pageLines =
-        (translatedPages.length > page ? translatedPages[page] ?? '' : '')
-            .split('\n');
+    final pageLines = (translatedPages.length > page
+            ? translatedPages[page] ?? ''
+            : '')
+        .split('\n');
     // Index of each content line within the page's raw lines.
     final contentIndex = <int>[];
     for (var i = 0; i < pageLines.length; i++) {

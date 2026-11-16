@@ -183,14 +183,12 @@ class EditorChat extends ChangeNotifier {
     _messages.add(mpa.ChatMessage(role: 'user', content: '$prefix$trimmed'));
     _turnId = _id('turn');
     _turnEdits.clear();
-    await _drive(
-      () => _coordinatorFor().run(
-        mpa.MessagesContext(_messages),
-        model: model,
-        cancelToken: _cancel,
-        onEvent: _onEvent,
-      ),
-    );
+    await _drive(() => _coordinatorFor().run(
+      mpa.MessagesContext(_messages),
+      model: model,
+      cancelToken: _cancel,
+      onEvent: _onEvent,
+    ));
   }
 
   Future<void> approve(String callId) => _decide(callId, approve: true);
@@ -200,11 +198,7 @@ class EditorChat extends ChangeNotifier {
 
   Future<void> approveAll() => _decideAll(approve: true);
 
-  Future<void> _decide(
-    String callId, {
-    required bool approve,
-    String? reason,
-  }) async {
+  Future<void> _decide(String callId, {required bool approve, String? reason}) async {
     final proposal = _proposals[callId];
     if (proposal == null || proposal.approved != null) return;
     proposal.approved = approve;
@@ -244,16 +238,14 @@ class EditorChat extends ChangeNotifier {
         );
       }
     }
-    await _drive(
-      () => _coordinatorFor().resume(
-        paused,
-        model: model,
-        approvedCallIds: approved,
-        rejectedCallResults: rejected,
-        cancelToken: _cancel,
-        onEvent: _onEvent,
-      ),
-    );
+    await _drive(() => _coordinatorFor().resume(
+      paused,
+      model: model,
+      approvedCallIds: approved,
+      rejectedCallResults: rejected,
+      cancelToken: _cancel,
+      onEvent: _onEvent,
+    ));
   }
 
   /// Drops the oldest turns, whole, when the conversation would not fit
@@ -302,22 +294,23 @@ class EditorChat extends ChangeNotifier {
   EditorWorkspace _workspaceForTurn() {
     final ws = workspace;
     return EditorWorkspace(
-        bookId: ws.bookId,
-        repository: ws.repository,
-        loadGlossary: ws.loadGlossary,
-        saveGlossary: ws.saveGlossary,
-        retranslate: ws.retranslate,
-        retranslatePassages: ws.retranslatePassages,
-        onEdit: (edit) {
-          _turnEdits.add(edit);
-          ws.onEdit(edit);
-        },
+      bookId: ws.bookId,
+      repository: ws.repository,
+      loadGlossary: ws.loadGlossary,
+      saveGlossary: ws.saveGlossary,
+      retranslate: ws.retranslate,
+      retranslatePassages: ws.retranslatePassages,
+      onEdit: (edit) {
+        _turnEdits.add(edit);
+        ws.onEdit(edit);
+      },
       )
       ..turnId = _turnId
       // A sixth of the context per result, so a few reads fit in one turn.
-      ..resultCharBudget = (_contextLength() * ContextPruner.charsPerToken / 6)
-          .round()
-          .clamp(3000, 40000);
+      ..resultCharBudget =
+          (_contextLength() * ContextPruner.charsPerToken / 6)
+              .round()
+              .clamp(3000, 40000);
   }
 
   Future<void> _drive(Future<mpa.ToolRunOutcome> Function() run) async {
@@ -393,7 +386,9 @@ class EditorChat extends ChangeNotifier {
               '${entry.edits.map((e) => e.description).join('; ')}.]',
         ),
       );
-      _messages.add(mpa.ChatMessage(role: 'assistant', content: 'Understood.'));
+      _messages.add(
+        mpa.ChatMessage(role: 'assistant', content: 'Understood.'),
+      );
       await _persist();
     } on StaleEditException catch (e) {
       entry.undoError = e.message;
@@ -430,9 +425,7 @@ class EditorChat extends ChangeNotifier {
         final call = event.call;
         final entry = entries
             .whereType<ToolEntry>()
-            .where(
-              (e) => e.id == 'tool-${call?.id ?? event.result?.toolCallId}',
-            )
+            .where((e) => e.id == 'tool-${call?.id ?? event.result?.toolCallId}')
             .firstOrNull;
         if (entry != null) {
           entry
@@ -441,7 +434,9 @@ class EditorChat extends ChangeNotifier {
         }
         final proposal = _proposals[event.result?.toolCallId];
         if (proposal != null && (event.result?.isError ?? false)) {
-          entries.add(ErrorEntry(_id('error'), event.result!.content));
+          entries.add(
+            ErrorEntry(_id('error'), event.result!.content),
+          );
         }
       case mpa.ToolRunEventType.awaitingApproval:
         activity = 'Waiting for your approval';
@@ -476,9 +471,7 @@ class EditorChat extends ChangeNotifier {
       switch (m.role) {
         case 'user':
           if (m.content.startsWith('[The user undid')) continue;
-          final discuss = m.content.startsWith(
-            '[Discuss mode: do not edit.]\n',
-          );
+          final discuss = m.content.startsWith('[Discuss mode: do not edit.]\n');
           out.add(
             UserEntry(
               _id('user'),
@@ -510,24 +503,17 @@ String toolLabel(mpa.ToolCall call) {
       'Read batch ${a['batch']}${a['from'] != null ? ' from ${a['from']}' : ''}',
     'search' => 'Searched for “${a['query']}”',
     'list_issues' =>
-      a['batch'] == null
-          ? 'Listed issues'
-          : 'Listed issues in batch ${a['batch']}',
+      a['batch'] == null ? 'Listed issues' : 'Listed issues in batch ${a['batch']}',
     'run_checks' =>
-      a['batch'] == null
-          ? 'Ran the checks'
-          : 'Ran the checks on batch ${a['batch']}',
+      a['batch'] == null ? 'Ran the checks' : 'Ran the checks on batch ${a['batch']}',
     'find_leftover_japanese' => 'Looked for leftover Japanese',
     'flag_issue' => 'Flagged ${a['paragraph']}: ${a['message']}',
-    'edit_translation' =>
-      'Edit ${a['from']}${a['to'] != null ? '–${a['to']}' : ''}',
+    'edit_translation' => 'Edit ${a['from']}${a['to'] != null ? '–${a['to']}' : ''}',
     'update_glossary' => 'Glossary ${a['term']} → ${a['preferred_en']}',
-    'retranslate_passages' =>
-      (a['paragraphs'] as List?)?.isNotEmpty ?? false
-          ? 'Translate ${(a['paragraphs'] as List).take(6).join(', ')} again'
-          : 'Translate flagged passages again${a['batch'] != null ? ' in batch ${a['batch']}' : ''}',
-    'retranslate_batches' =>
-      'Translate batch ${(a['batches'] as List?)?.join(', ')} again',
+    'retranslate_passages' => (a['paragraphs'] as List?)?.isNotEmpty ?? false
+        ? 'Translate ${(a['paragraphs'] as List).take(6).join(', ')} again'
+        : 'Translate flagged passages again${a['batch'] != null ? ' in batch ${a['batch']}' : ''}',
+    'retranslate_batches' => 'Translate batch ${(a['batches'] as List?)?.join(', ')} again',
     _ => call.name,
   };
 }
