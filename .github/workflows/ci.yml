@@ -30,6 +30,20 @@ jobs:
 
       # flutter test runs half as many files at once as there are cores by
       # default; take all of the runner's.
+      #
+      # flutter_tester has now and then segfaulted while shutting down
+      # after a file's tests had all passed (review_view_test, #13 to #16).
+      # A run that ends in that crash is run once more; a run whose tests
+      # really fail is not, and the second run's result stands.
       - name: Tests
         working-directory: honyakuai
-        run: flutter test -j $(nproc)
+        shell: bash
+        run: |
+          set -o pipefail
+          if flutter test -j $(nproc) 2>&1 | tee test.log; then exit 0; fi
+          if grep -qiE 'segmentation fault|SIGSEGV' test.log; then
+            echo "::warning::flutter_tester crashed; running the tests again"
+            flutter test -j $(nproc)
+          else
+            exit 1
+          fi
