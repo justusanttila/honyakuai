@@ -75,7 +75,9 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                   child: Text(
                     'Describe the story you want in English. The model '
                     'searches Syosetu in Japanese and lists the novels that '
-                    'fit best, with translated titles and summaries.',
+                    'fit best, with translated titles and summaries. The '
+                    'search is kept, so you can import one, read it and '
+                    'come back for more.',
                     style: theme.textTheme.bodyMedium,
                   ),
                 ),
@@ -196,7 +198,11 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                     rank: i + 1,
                     pick: pick,
                     busy: search.busy,
-                    onImport: () => Navigator.of(context).pop(pick.novel.link),
+                    imported: search.isImported(pick),
+                    onImport: () {
+                      search.markImported(pick);
+                      Navigator.of(context).pop(pick.novel.link);
+                    },
                     onMoreLike: () =>
                         search.moreLike(pick, ai: ref.read(aiServiceProvider)),
                   ),
@@ -220,6 +226,7 @@ class NovelPickCard extends StatefulWidget {
     required this.onImport,
     required this.onMoreLike,
     this.busy = false,
+    this.imported = false,
   });
 
   final int rank;
@@ -227,6 +234,9 @@ class NovelPickCard extends StatefulWidget {
   final VoidCallback onImport;
   final VoidCallback onMoreLike;
   final bool busy;
+
+  /// Imported from these results before; Import then loads more episodes.
+  final bool imported;
 
   @override
   State<NovelPickCard> createState() => _NovelPickCardState();
@@ -343,11 +353,19 @@ class _NovelPickCardState extends State<NovelPickCard> {
                     onPressed: widget.busy ? null : widget.onMoreLike,
                     child: const Text('More like this'),
                   ),
-                  FilledButton.tonal(
-                    key: Key('import-${novel.ncode}'),
-                    onPressed: widget.onImport,
-                    child: const Text('Import'),
-                  ),
+                  if (widget.imported)
+                    OutlinedButton.icon(
+                      key: Key('import-${novel.ncode}'),
+                      onPressed: widget.onImport,
+                      icon: const Icon(Icons.check, size: 18),
+                      label: const Text('Imported'),
+                    )
+                  else
+                    FilledButton.tonal(
+                      key: Key('import-${novel.ncode}'),
+                      onPressed: widget.onImport,
+                      child: const Text('Import'),
+                    ),
                 ],
               ),
             ],
