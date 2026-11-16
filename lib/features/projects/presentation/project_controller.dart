@@ -148,6 +148,16 @@ class ProjectController {
     return book;
   }
 
+  /// Adds [path] as a book of [projectId] without opening it, for work
+  /// that finishes in the background. Throws [BookInOtherProjectException]
+  /// when the file is a book of another project.
+  Future<Book> addFileTo(int projectId, String path, {String? inputStyle}) =>
+      _library.addOrOpenFile(
+        projectId: projectId,
+        path: path,
+        inputStyle: inputStyle,
+      );
+
   /// Points a book whose file moved at the file's new place.
   Future<void> locate(Book book, String path) async {
     await _library.locate(

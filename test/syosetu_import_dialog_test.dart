@@ -22,7 +22,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Import a web novel'), findsOneWidget);
+    expect(find.text('Web novel'), findsOneWidget);
     // The link, and how many episodes to take (the first 10 by default).
     expect(find.byType(TextField), findsNWidgets(2));
     expect(find.text('Only the first'), findsOneWidget);
