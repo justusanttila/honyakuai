@@ -51,7 +51,9 @@ Future<void> confirmResetDatabase(BuildContext context, WidgetRef ref) async {
   }
 
   try {
-    // Stop active translation work before replacing the DB file.
+    // Stop active translation work before replacing the DB file; the
+    // queued books go with the data.
+    ref.read(translationQueueProvider.notifier).clear();
     if (ref.read(isTranslatingProvider)) {
       ref.read(translationStateProvider.notifier).cancelTranslation();
     }

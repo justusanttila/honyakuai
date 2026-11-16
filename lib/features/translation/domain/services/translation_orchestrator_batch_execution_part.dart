@@ -10,6 +10,8 @@ Future<BatchTranslationResult> translateBatchImpl(
   CancelToken? cancelToken,
   Ref ref, {
   double temperature = 0.3,
+  /// The project whose glossary takes new terms; the open one when null.
+  int? projectId,
 }) async {
   if (batch.id == 0 && batch.batchType == 'metadata') {
     final metadataTokens = await orchestrator.translateMetadataBatch(
@@ -248,7 +250,7 @@ Future<BatchTranslationResult> translateBatchImpl(
             'Glossary: upgraded "${partial.term}" → "${entry.term}"',
           );
         } else {
-          await glossaryManager.addEntry(entry);
+          await glossaryManager.addEntry(entry, projectId: projectId);
           existingTerms.add(entry.term);
           glossary.add(entry);
         }

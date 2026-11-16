@@ -8,6 +8,7 @@ import '../../input/domain/input_style_registry.dart';
 import '../../input/domain/syosetu/syosetu_pages.dart';
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
+import '../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../domain/project_library.dart';
 import 'project_controller.dart';
@@ -25,8 +26,9 @@ final syosetuNovelOfBookProvider = FutureProvider.autoDispose
 ///
 /// A project is one series with its own glossary. Picking a book opens it
 /// on both tabs, so every book of the project can be translated further,
-/// reviewed and edited. Projects and books can't be switched while a
-/// translation runs, because the run writes to the open project's glossary.
+/// reviewed and edited. Projects and books can be switched while a
+/// translation runs: the run keeps to its own book and project. Only the
+/// running book can't be moved or deleted, nor its project deleted.
 class ProjectSection extends ConsumerWidget {
   const ProjectSection({super.key});
 
@@ -34,7 +36,12 @@ class ProjectSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final projects = ref.watch(projectsProvider).valueOrNull ?? const [];
     final currentId = ref.watch(currentProjectIdProvider);
-    final busy = ref.watch(isTranslatingProvider);
+    final runningBookId = ref.watch(
+      activeRunProvider.select((run) => run?.bookId),
+    );
+    final runningProjectId = ref.watch(
+      activeRunProvider.select((run) => run?.projectId),
+    );
     final books = currentId == null
         ? const <Book>[]
         : ref.watch(projectBooksProvider(currentId)).valueOrNull ?? const [];
@@ -66,18 +73,15 @@ class ProjectSection extends ConsumerWidget {
                       ),
                     ),
                 ],
-                onChanged: busy
-                    ? null
-                    : (id) {
-                        if (id != null && id != currentId) {
-                          controller.select(id);
-                        }
-                      },
+                onChanged: (id) {
+                  if (id != null && id != currentId) {
+                    controller.select(id);
+                  }
+                },
               ),
             ),
             PopupMenuButton<String>(
               tooltip: 'Project options',
-              enabled: !busy,
               onSelected: (action) async {
                 switch (action) {
                   case 'new':
@@ -119,7 +123,10 @@ class ProjectSection extends ConsumerWidget {
                 ),
                 PopupMenuItem(
                   value: 'delete',
-                  enabled: current != null && projects.length > 1,
+                  enabled:
+                      current != null &&
+                      projects.length > 1 &&
+                      current.id != runningProjectId,
                   child: const Text('Delete project…'),
                 ),
               ],
@@ -150,7 +157,7 @@ class ProjectSection extends ConsumerWidget {
             _BookTile(
               book: book,
               open: book.id == openBookId,
-              busy: busy,
+              running: book.id == runningBookId,
               otherProjects: [
                 for (final p in projects)
                   if (p.id != currentId) p,
@@ -165,13 +172,16 @@ class _BookTile extends ConsumerWidget {
   const _BookTile({
     required this.book,
     required this.open,
-    required this.busy,
+    required this.running,
     required this.otherProjects,
   });
 
   final Book book;
   final bool open;
-  final bool busy;
+
+  /// Whether this book is being translated now: it can be opened, but
+  /// not moved, deleted or extended.
+  final bool running;
   final List<Project> otherProjects;
 
   @override
@@ -192,7 +202,15 @@ class _BookTile extends ConsumerWidget {
       selectedTileColor: theme.colorScheme.secondaryContainer.withValues(
         alpha: 0.5,
       ),
-      leading: Icon(open ? Icons.menu_book : Icons.book_outlined),
+      leading: running
+          ? const SizedBox.square(
+              dimension: 24,
+              child: Padding(
+                padding: EdgeInsets.all(3),
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          : Icon(open ? Icons.menu_book : Icons.book_outlined),
       title: Text(
         translated != null && translated.isNotEmpty ? translated : book.title,
         maxLines: 1,
@@ -208,12 +226,24 @@ class _BookTile extends ConsumerWidget {
         overflow: TextOverflow.ellipsis,
         style: exists ? null : TextStyle(color: theme.colorScheme.error),
       ),
-      onTap: busy || open ? null : () => controller.openBook(book),
+      onTap: open ? null : () => controller.openBook(book),
       trailing: PopupMenuButton<Object>(
         tooltip: 'Book options',
-        enabled: !busy,
         onSelected: (action) async {
-          if (action is Project) {
+          if (action == 'queue') {
+            await ref.read(translationQueueProvider.notifier).add(
+              bookId: book.id,
+            );
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Queued the untranslated chapters of "${book.title}".',
+                  ),
+                ),
+              );
+            }
+          } else if (action is Project) {
             await controller.moveBook(book, action.id);
           } else if (action == 'locate') {
             await _locate(context, ref);
@@ -240,20 +270,32 @@ class _BookTile extends ConsumerWidget {
           }
         },
         itemBuilder: (context) => [
+          PopupMenuItem(
+            value: 'queue',
+            enabled: exists,
+            child: const Text('Queue untranslated chapters'),
+          ),
           if (novel != null)
-            const PopupMenuItem(
+            PopupMenuItem(
               value: 'more',
-              child: Text('Load more episodes…'),
+              enabled: !running,
+              child: const Text('Load more episodes…'),
             ),
-          const PopupMenuItem(value: 'locate', child: Text('Locate file…')),
+          PopupMenuItem(
+            value: 'locate',
+            enabled: !running,
+            child: const Text('Locate file…'),
+          ),
           for (final project in otherProjects)
             PopupMenuItem(
               value: project,
+              enabled: !running,
               child: Text('Move to "${project.name}"'),
             ),
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'delete',
-            child: Text('Delete book data…'),
+            enabled: !running,
+            child: const Text('Delete book data…'),
           ),
         ],
       ),

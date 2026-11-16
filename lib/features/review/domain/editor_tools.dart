@@ -127,6 +127,8 @@ mpa.ToolCallHandler _safe(
       return _result(call, '${e.message}', error: true);
     } on StaleEditException catch (e) {
       return _result(call, e.message, error: true);
+    } on BatchBusyException catch (e) {
+      return _result(call, '$e', error: true);
     } on FormatException catch (e) {
       return _result(call, e.message, error: true);
     }

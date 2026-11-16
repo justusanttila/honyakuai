@@ -37,6 +37,70 @@ final translationSessionProvider =
 /// Provider for is translating flag
 final isTranslatingProvider = StateProvider<bool>((ref) => false);
 
+/// The book a translation run is working on, while it runs.
+///
+/// The rest of the app stays free to open other books and projects during
+/// a run; this says which book is busy, so the run can be shown and
+/// reached from anywhere, and so its batches that are still to be
+/// translated are not edited under it.
+class ActiveRun {
+  const ActiveRun({
+    required this.bookId,
+    required this.epubPath,
+    this.projectId,
+    this.title,
+    this.pendingBatches,
+  });
+
+  final String bookId;
+  final String epubPath;
+
+  /// The project whose glossary the run reads and adds to.
+  final int? projectId;
+
+  /// The book's title, translated when it is.
+  final String? title;
+
+  /// Batch indices still to be translated in this run, the running one
+  /// included. Null until the run knows them: the whole book is busy then.
+  final Set<int>? pendingBatches;
+
+  /// Whether [batchIndex] of [bookId] waits for this run, and so must not
+  /// be edited now.
+  bool locks(String bookId, int batchIndex) =>
+      bookId == this.bookId &&
+      (pendingBatches == null || pendingBatches!.contains(batchIndex));
+
+  ActiveRun copyWith({
+    int? projectId,
+    String? title,
+    Set<int>? pendingBatches,
+  }) => ActiveRun(
+    bookId: bookId,
+    epubPath: epubPath,
+    projectId: projectId ?? this.projectId,
+    title: title ?? this.title,
+    pendingBatches: pendingBatches ?? this.pendingBatches,
+  );
+}
+
+/// The running translation's book, or null when nothing runs.
+final activeRunProvider = StateProvider<ActiveRun?>((ref) => null);
+
+/// The book the latest run was for, so its result shows only with it.
+final lastRunBookIdProvider = StateProvider<String?>((ref) => null);
+
+/// Thrown when something would change a book, or a batch of it, that the
+/// running translation is still working on.
+class BookBusyException implements Exception {
+  const BookBusyException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class TranslationRunStats {
   final Duration duration;
   final int sentTokens;
@@ -54,7 +118,13 @@ class TranslationRunStats {
     this.wasStopped = false,
     this.failures = const [],
     this.epubPath,
+    this.bookId,
+    this.bookTitle,
   });
+
+  /// The book the run translated.
+  final String? bookId;
+  final String? bookTitle;
 
   /// The book the run translated, so its failed batches can be retried.
   final String? epubPath;

@@ -8,7 +8,9 @@ import '../widgets/chapter_selection_widget.dart';
 import '../widgets/cost_estimate_widget.dart';
 import '../widgets/progress_indicator_widget.dart';
 import '../widgets/action_buttons_widget.dart';
-import '../providers/translation_state_provider.dart';
+import '../providers/translation_queue_provider.dart';
+import '../widgets/active_run_bar.dart';
+import '../widgets/translation_queue_panel.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../data/models/translation_batch.dart' as models;
 import '../../../settings/presentation/screens/settings_screen.dart';
@@ -33,8 +35,6 @@ class TranslationScreen extends HookConsumerWidget {
       selectedChapters.value = {};
       selectedMetadata.value = false;
       batches.value = [];
-      // Reset translation state when book changes
-      ref.invalidate(translationStateProvider);
       return null;
     }, [epubPath]);
 
@@ -189,6 +189,7 @@ class TranslationScreen extends HookConsumerWidget {
         appBar: AppBar(
           title: Text(bookTitle ?? 'HonyakuAI'),
           actions: [
+            const _QueueButton(),
             IconButton(
               icon: const Icon(Icons.menu_book_outlined),
               tooltip: 'Glossary',
@@ -224,7 +225,11 @@ class TranslationScreen extends HookConsumerWidget {
         // Phones draw the app under the system's navigation bar.
         body: SafeArea(
           top: false,
-          child: TabBarView(
+          child: Column(
+            children: [
+              const _RunBar(),
+              Expanded(
+                child: TabBarView(
             physics: const NeverScrollableScrollPhysics(),
             children: [
               translateTab,
@@ -238,6 +243,9 @@ class TranslationScreen extends HookConsumerWidget {
                       child: Text('Open a book on the Translate tab first.'),
                     )
                   : ReaderView(bookId: bookId),
+            ],
+                ),
+              ),
             ],
           ),
         ),
@@ -308,6 +316,41 @@ class TranslationScreen extends HookConsumerWidget {
     } catch (e) {
       return null;
     }
+  }
+}
+
+/// The running translation's bar, told which tab is shown.
+class _RunBar extends StatelessWidget {
+  const _RunBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final tabs = DefaultTabController.of(context);
+    return AnimatedBuilder(
+      animation: tabs,
+      builder: (context, _) => ActiveRunBar(tabIndex: tabs.index),
+    );
+  }
+}
+
+/// Opens the translation queue; shows how many books wait in it.
+class _QueueButton extends ConsumerWidget {
+  const _QueueButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final waiting = ref.watch(
+      translationQueueProvider.select((q) => q.waiting.length),
+    );
+    return IconButton(
+      tooltip: 'Translation queue',
+      icon: Badge(
+        isLabelVisible: waiting > 0,
+        label: Text('$waiting'),
+        child: const Icon(Icons.queue_outlined),
+      ),
+      onPressed: () => showTranslationQueue(context),
+    );
   }
 }
 

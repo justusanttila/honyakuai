@@ -5,6 +5,7 @@ import 'core/providers/settings_provider.dart';
 import 'core/providers/ai_service_provider.dart';
 import 'features/projects/presentation/project_controller.dart';
 import 'features/translation/presentation/providers/translation_state.dart';
+import 'features/translation/presentation/providers/translation_queue_provider.dart';
 import 'features/translation/presentation/providers/translation_state_provider.dart';
 import 'features/translation/presentation/screens/translation_screen.dart';
 import 'features/ai/domain/services/ai_service.dart';
@@ -83,7 +84,8 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
                 : 'Translation finished',
             message: stats == null
                 ? '$totalBatches batches translated.'
-                : '${stats.completedBatches} of ${stats.totalBatches} '
+                : '${stats.bookTitle == null ? '' : '${stats.bookTitle}: '}'
+                      '${stats.completedBatches} of ${stats.totalBatches} '
                       'batches translated'
                       '${failed > 0 ? ', $failed failed: '
                                 '${stats.failures.first.message}' : '.'}',
@@ -124,6 +126,8 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
   Widget build(BuildContext context) {
     _watchTranslation();
     _watchActivity();
+    // Created now, so the queue goes on after runs started by hand too.
+    ref.watch(translationQueueProvider.select((_) => null));
 
     // Initialize settings
     ref.watch(apiKeyInitializerProvider);

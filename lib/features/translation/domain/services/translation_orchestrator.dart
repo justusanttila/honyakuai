@@ -168,6 +168,7 @@ class TranslationOrchestrator {
     CancelToken? cancelToken,
     Ref ref, {
     double temperature = 0.3,
+    int? projectId,
   }) {
     return translateBatchImpl(
       this,
@@ -179,6 +180,7 @@ class TranslationOrchestrator {
       cancelToken,
       ref,
       temperature: temperature,
+      projectId: projectId,
     );
   }
 }

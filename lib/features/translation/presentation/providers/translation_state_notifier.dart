@@ -249,13 +249,80 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     return match != null ? int.tryParse(match.group(1) ?? '') : null;
   }
 
-  /// Start a new translation
+  /// Translates the chosen chapters of the book at [epubPath], and
+  /// completes when the run has ended.
+  ///
+  /// [allChapters] takes every chapter of the book, and [skipTranslated]
+  /// leaves out batches that are already translated instead of translating
+  /// them again (as a queued book does). Only one run goes at a time: a call
+  /// while one runs does nothing.
   Future<void> startTranslation({
     required String epubPath,
     required String? yamlPath,
     required List<int> selectedChapterIndices,
     required bool translateMetadata,
     Set<int>? onlyBatchIds,
+    bool allChapters = false,
+    bool skipTranslated = false,
+  }) async {
+    if (ref.read(isTranslatingProvider)) return;
+    _stopRequested = false;
+    ref.read(lastRunBookIdProvider.notifier).state = _generateBookId(epubPath);
+    try {
+      await _translate(
+        epubPath: epubPath,
+        yamlPath: yamlPath,
+        selectedChapterIndices: selectedChapterIndices,
+        translateMetadata: translateMetadata,
+        onlyBatchIds: onlyBatchIds,
+        wholeBook: allChapters,
+        skipTranslated: skipTranslated,
+      );
+    } finally {
+      ref.read(activeRunProvider.notifier).state = null;
+      if (ref.read(isTranslatingProvider)) {
+        ref.read(isTranslatingProvider.notifier).state = false;
+      }
+    }
+  }
+
+  /// Marks [batchIndex] of the running book as done with, so it can be
+  /// edited again.
+  void _releaseBatch(int? batchIndex) {
+    final run = ref.read(activeRunProvider);
+    final pending = run?.pendingBatches;
+    if (run == null || pending == null || batchIndex == null) return;
+    ref.read(activeRunProvider.notifier).state = run.copyWith(
+      pendingBatches: {...pending}..remove(batchIndex),
+    );
+  }
+
+  /// Refuses to change [bookId] while the run is translating it.
+  void _requireNotRunning(String bookId) {
+    if (ref.read(activeRunProvider)?.bookId == bookId) {
+      throw const BookBusyException(
+        'This book is being translated right now. Wait for the run to '
+        'finish, or stop it first.',
+      );
+    }
+  }
+
+  /// Shows nothing on the run panel, unless a run is going: changing
+  /// another book must not hide the run's progress.
+  void _idleUnlessRunning() {
+    if (!ref.read(isTranslatingProvider)) {
+      state = const TranslationState.idle();
+    }
+  }
+
+  Future<void> _translate({
+    required String epubPath,
+    required String? yamlPath,
+    required List<int> selectedChapterIndices,
+    required bool translateMetadata,
+    Set<int>? onlyBatchIds,
+    required bool wholeBook,
+    required bool skipTranslated,
   }) async {
     final orchestrator = this.orchestrator;
     if (orchestrator == null) {
@@ -269,6 +336,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     var totalSentTokens = 0;
     var totalReceivedTokens = 0;
     final failures = <BatchFailure>[];
+    final runBookId = _generateBookId(epubPath);
+    String? runTitle;
 
     try {
       // Resolve the input parser for this file
@@ -288,9 +357,26 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       ref.read(isTranslatingProvider.notifier).state = true;
 
       // Generate book ID from source path (deterministic hash).
-      final bookId = _generateBookId(epubPath);
+      final bookId = runBookId;
+      ref.read(activeRunProvider.notifier).state = ActiveRun(
+        bookId: bookId,
+        epubPath: epubPath,
+      );
       final translationRepo = ref.read(translationRepositoryProvider);
       final existingBatches = await translationRepo.getBatchesForBook(bookId);
+
+      // The run keeps to the book's own project, whichever project is open
+      // while it runs.
+      final storedBook = await translationRepo.getBook(bookId);
+      final projectId =
+          storedBook?.projectId ?? ref.read(currentProjectIdProvider);
+      final storedTitle = storedBook?.translatedTitle;
+      runTitle = storedTitle != null && storedTitle.isNotEmpty
+          ? storedTitle
+          : storedBook?.title;
+      ref.read(activeRunProvider.notifier).state = ref
+          .read(activeRunProvider)
+          ?.copyWith(projectId: projectId, title: runTitle);
 
       // Load title and author. For first-time EPUB imports, preprocess in an
       // isolate to avoid blocking the UI thread.
@@ -333,9 +419,12 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       final bookTitle = bookMetadata['title']!;
       final author = bookMetadata['author']!;
-
-      // Save EPUB path to settings
-      await ref.read(settingsServiceProvider).setEpubPath(epubPath);
+      if (runTitle == null) {
+        runTitle = bookTitle;
+        ref.read(activeRunProvider.notifier).state = ref
+            .read(activeRunProvider)
+            ?.copyWith(title: runTitle);
+      }
 
       // Use the StartTranslationUsecase
       final startUsecase = ref.read(startTranslationUsecaseProvider);
@@ -356,12 +445,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       );
 
       progressTracker.setSession(session);
+      // Stop was pressed while the book was being prepared.
+      if (_stopRequested) progressTracker.cancel();
       ref.read(translationSessionProvider.notifier).state = session;
       _estimator = BatchProgressEstimator();
 
       // Load glossary
       final glossary = <GlossaryEntry>[];
-      if (yamlPath != null) {
+      if (yamlPath != null && projectId == ref.read(currentProjectIdProvider)) {
         try {
           await ref
               .read(glossaryManagerProvider.notifier)
@@ -375,9 +466,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Always fetch glossary entries from database (includes imported ones if yamlPath was provided)
       final glossaryRepo = ref.read(glossaryRepositoryProvider);
       glossary.addAll(
-        await glossaryRepo.fetchGlossary(
-          projectId: ref.read(currentProjectIdProvider),
-        ),
+        await glossaryRepo.fetchGlossary(projectId: projectId),
       );
 
       List<TranslatableChapter> allChapters;
@@ -481,7 +570,13 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Group selected chapter indices into filtered batches
       final selectedBatches = <TranslationBatch>[];
-      final chapterIndicesSet = selectedChapterIndices.toSet();
+      final chapterIndicesSet = wholeBook
+          ? {
+              for (final batch in allBatches)
+                if (batch.batchType != 'metadata')
+                  ...batch.getChapterIndices(),
+            }
+          : selectedChapterIndices.toSet();
       AppLogger().i('Grouping batches for ${chapterIndicesSet.length} selected chapters: $chapterIndicesSet');
 
       // First, add the metadata batch if requested and not already translated
@@ -535,6 +630,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
         if (isFailed || isUntranslated) {
           eligibleBatches.add(batch);
+        } else if (skipTranslated) {
+          continue;
         } else {
           // Batch is already translated, but the user explicitly selected it
           // for retranslation. Reset its status so the translation loop will
@@ -559,6 +656,16 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Update session with correct total batches
       session.totalBatches = selectedBatches.length;
 
+      // From here on only the batches this run will translate are busy;
+      // the rest of the book can be reviewed and edited.
+      ref.read(activeRunProvider.notifier).state = ref
+          .read(activeRunProvider)
+          ?.copyWith(
+            pendingBatches: {
+              for (final b in selectedBatches) b.batchIndex ?? b.id,
+            },
+          );
+
       if (selectedBatches.isEmpty) {
         AppLogger().i('No batches selected for translation');
         if (mounted) {
@@ -570,6 +677,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                 completedBatches: 0,
                 totalBatches: 0,
                 wasStopped: false,
+                epubPath: epubPath,
+                bookId: bookId,
+                bookTitle: runTitle,
               );
           state = TranslationState.completed(
             totalBatches: 0,
@@ -593,6 +703,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         if (dbBatch != null && dbBatch.isTranslated) {
           AppLogger().i('Skipping already translated batch: ${batch.label} (batchIndex: ${batch.batchIndex}, isTranslated: ${dbBatch.isTranslated})');
           session.completedBatches++;
+          _releaseBatch(batch.batchIndex);
           continue;
         }
 
@@ -641,6 +752,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                   cancelToken,
                   ref,
                   temperature: ref.read(aiTemperatureProvider),
+                  projectId: projectId,
                 ),
               );
               succeeded = true;
@@ -744,6 +856,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           // Always clean up cancel token.
           _cancelTokens.remove(batch.id.toString());
           _clearActivity();
+          _releaseBatch(batch.batchIndex ?? batch.id);
         }
       }
 
@@ -760,6 +873,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           wasStopped: false,
           failures: List.unmodifiable(failures),
           epubPath: epubPath,
+          bookId: runBookId,
+          bookTitle: runTitle,
         );
         state = TranslationState.completed(
           totalBatches: metrics.totalBatches,
@@ -786,6 +901,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                 wasStopped: true,
                 failures: List.unmodifiable(failures),
                 epubPath: epubPath,
+                bookId: runBookId,
+                bookTitle: runTitle,
               );
           state = TranslationState.completed(
             totalBatches: completedBatches,
@@ -897,7 +1014,12 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   }
 
   /// Cancel the current translation
+  /// Set by Stop, so a run still being prepared (before it has a session
+  /// to cancel) stops too.
+  bool _stopRequested = false;
+
   void cancelTranslation() {
+    _stopRequested = true;
     // Cancel all in-flight AI requests
     for (final token in _cancelTokens.values) {
       token.cancel('user cancelled');
@@ -1038,6 +1160,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   /// Reset translation for a single chapter
   Future<void> resetChapterTranslation(String bookId, int chapterIndex) async {
+    _requireNotRunning(bookId);
     try {
       final repository = ref.read(translationRepositoryProvider);
 
@@ -1045,7 +1168,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       await repository.resetChapterTranslation(bookId, chapterIndex);
 
       // Reset translation state to idle
-      state = const TranslationState.idle();
+      _idleUnlessRunning();
 
       // Invalidate providers so chapter_selection_widget immediately reflects the status change
       ref.invalidate(translatedChaptersProvider(bookId));
@@ -1059,6 +1182,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   }
 
   Future<void> resetMetadataTranslation(String bookId) async {
+    _requireNotRunning(bookId);
     try {
       final repository = ref.read(translationRepositoryProvider);
 
@@ -1067,7 +1191,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       clearFailedBatches(bookId, const [0]);
 
       // Reset translation state to idle
-      state = const TranslationState.idle();
+      _idleUnlessRunning();
 
       // Invalidate providers so chapter_selection_widget immediately reflects the status change
       ref.invalidate(translatedChaptersProvider(bookId));
@@ -1082,6 +1206,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   /// Reset translations for multiple chapters
   Future<void> resetChaptersTranslation(String bookId, List<int> chapterIndices) async {
+    _requireNotRunning(bookId);
     try {
       final repository = ref.read(translationRepositoryProvider);
 
@@ -1089,7 +1214,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       await repository.resetChaptersTranslation(bookId, chapterIndices);
 
       // Reset translation state to idle
-      state = const TranslationState.idle();
+      _idleUnlessRunning();
 
       // Invalidate providers so chapter_selection_widget immediately reflects the status change
       ref.invalidate(translatedChaptersProvider(bookId));
@@ -1104,6 +1229,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   /// Reset all translations for a book
   Future<void> resetAllTranslations(String bookId) async {
+    _requireNotRunning(bookId);
     try {
       final repository = ref.read(translationRepositoryProvider);
 
@@ -1112,7 +1238,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       clearFailedBatches(bookId);
 
       // Reset translation state to idle
-      state = const TranslationState.idle();
+      _idleUnlessRunning();
 
       // Invalidate providers so chapter_selection_widget immediately reflects the status change
       ref.invalidate(translatedChaptersProvider(bookId));

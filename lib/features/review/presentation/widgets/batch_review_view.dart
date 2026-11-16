@@ -7,6 +7,8 @@ import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
+import '../../../translation/presentation/providers/translation_state_provider.dart'
+    show activeRunProvider;
 import '../../domain/batch_document.dart';
 import '../../domain/editor_tools.dart';
 import '../../domain/review_repository.dart';
@@ -192,6 +194,11 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       }
     }
     final hasLeftover = batch.issues.any((i) => i.code == 'leftover_japanese');
+    // A batch the running translation has still to do can't be changed
+    // until the run has translated it.
+    final busy =
+        ref.watch(activeRunProvider)?.locks(widget.bookId, batch.batchIndex) ??
+        false;
     final paragraphs = batch.document.paragraphs;
 
     final focus = ref.watch(reviewFocusProvider(widget.bookId));
@@ -246,7 +253,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                 IconButton(
                   tooltip: 'Undo: ${edits.last.description}',
                   icon: const Icon(Icons.undo),
-                  onPressed: _working ? null : () => _undo(edits.last),
+                  onPressed: _working || busy ? null : () => _undo(edits.last),
                 ),
               IconButton(
                 tooltip: _showSource ? 'Hide Japanese' : 'Show Japanese',
@@ -255,7 +262,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
               ),
               PopupMenuButton<String>(
                 tooltip: 'Batch actions',
-                enabled: !_working,
+                enabled: !_working && !busy,
                 onSelected: (value) async {
                   switch (value) {
                     case 'checks':
@@ -304,6 +311,30 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
             ],
           ),
         ),
+        if (busy)
+          Container(
+            color: theme.colorScheme.secondaryContainer,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.hourglass_top,
+                  size: 18,
+                  color: theme.colorScheme.onSecondaryContainer,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'This batch is being translated right now. It can be '
+                    'edited once the run has translated it.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (general.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -336,7 +367,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                       issues: byAlias[p.alias] ?? const [],
                       editing: _editing == p.number,
                       controller: _editController,
-                      enabled: !_working,
+                      enabled: !_working && !busy,
                       onEdit: () => setState(() {
                         _editing = p.number;
                         _editController.text = p.translation ?? '';
