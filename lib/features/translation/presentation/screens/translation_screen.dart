@@ -10,6 +10,7 @@ import '../widgets/progress_indicator_widget.dart';
 import '../widgets/action_buttons_widget.dart';
 import '../providers/translation_queue_provider.dart';
 import '../widgets/active_run_bar.dart';
+import '../widgets/side_pane.dart';
 import '../widgets/translation_queue_panel.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../data/models/translation_batch.dart' as models;
@@ -183,6 +184,20 @@ class TranslationScreen extends HookConsumerWidget {
       },
     );
 
+    const noBook = Center(
+      child: Text('Open a book on the Translate tab first.'),
+    );
+    final views = <Widget>[
+      translateTab,
+      bookId == null ? noBook : ReviewView(bookId: bookId),
+      bookId == null ? noBook : ReaderView(bookId: bookId),
+    ];
+
+    // Wide windows can show a second view beside the tabs.
+    final width = MediaQuery.sizeOf(context).width;
+    final canSplit = width >= sidePaneMinWidth;
+    final sideView = canSplit ? ref.watch(sidePaneViewProvider) : null;
+
     return DefaultTabController(
       length: 3,
       child: _TabRequests(
@@ -201,6 +216,7 @@ class TranslationScreen extends HookConsumerWidget {
                   ),
                 ),
           actions: [
+            if (canSplit) _SidePaneButton(open: sideView != null),
             const _QueueButton(),
             IconButton(
               icon: const Icon(Icons.menu_book_outlined),
@@ -224,8 +240,12 @@ class TranslationScreen extends HookConsumerWidget {
               },
             ),
           ],
-          bottom: const TabBar(
-            tabs: [
+          bottom: TabBar(
+            // Phones share the width; wider windows keep the tabs together
+            // on the left.
+            isScrollable: width >= 840,
+            tabAlignment: width >= 840 ? TabAlignment.start : null,
+            tabs: const [
               Tab(text: 'Translate'),
               Tab(text: 'Review'),
               Tab(text: 'Read'),
@@ -239,21 +259,22 @@ class TranslationScreen extends HookConsumerWidget {
             children: [
               const _RunBar(),
               Expanded(
-                child: TabBarView(
-            physics: const NeverScrollableScrollPhysics(),
-            children: [
-              translateTab,
-              bookId == null
-                  ? const Center(
-                      child: Text('Open a book on the Translate tab first.'),
-                    )
-                  : ReviewView(bookId: bookId),
-              bookId == null
-                  ? const Center(
-                      child: Text('Open a book on the Translate tab first.'),
-                    )
-                  : ReaderView(bookId: bookId),
-            ],
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: TabBarView(
+                        physics: const NeverScrollableScrollPhysics(),
+                        children: views,
+                      ),
+                    ),
+                    if (sideView != null) ...[
+                      const VerticalDivider(width: 1),
+                      Expanded(
+                        child: SidePane(view: sideView, views: views),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],
@@ -339,6 +360,26 @@ class _RunBar extends StatelessWidget {
     return AnimatedBuilder(
       animation: tabs,
       builder: (context, _) => ActiveRunBar(tabIndex: tabs.index),
+    );
+  }
+}
+
+/// Opens or closes the second pane on wide windows.
+class _SidePaneButton extends ConsumerWidget {
+  const _SidePaneButton({required this.open});
+
+  final bool open;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return IconButton(
+      tooltip: open ? 'Close side pane' : 'Side by side',
+      isSelected: open,
+      icon: const Icon(Icons.vertical_split_outlined),
+      selectedIcon: const Icon(Icons.vertical_split),
+      onPressed: () => ref
+          .read(sidePaneViewProvider.notifier)
+          .toggle(DefaultTabController.of(context).index),
     );
   }
 }
