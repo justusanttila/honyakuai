@@ -39,11 +39,37 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
     _controller.clear();
   }
 
+  /// The result cards of one request.
+  List<Widget> _cards(NovelSearchRound round) {
+    final search = ref.read(novelSearchProvider);
+    return [
+      for (final (i, pick) in (round.picks ?? const <NovelPick>[]).indexed)
+        NovelPickCard(
+          key: ValueKey('${pick.novel.site.name}:${pick.novel.ncode}'),
+          rank: i + 1,
+          pick: pick,
+          busy: search.busy,
+          imported: search.isImported(pick),
+          onImport: () {
+            search.markImported(pick);
+            Navigator.of(context).pop(pick.novel.link);
+          },
+          onMoreLike: () =>
+              search.moreLike(pick, ai: ref.read(aiServiceProvider)),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final search = ref.watch(novelSearchProvider);
     final theme = Theme.of(context);
-    final picks = search.picks;
+    final latest = search.rounds.lastOrNull;
+    // Older answers stay on screen, folded, newest first.
+    final earlier = [
+      for (final round in search.rounds.reversed.skip(1))
+        if (round.picks != null) round,
+    ];
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final side = narrow ? 12.0 : 24.0;
     final refining = search.hasResults;
@@ -95,29 +121,6 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                     'come back for more. Start a new search for another kind '
                     'of story; earlier ones stay under Saved searches.',
                     style: theme.textTheme.bodyMedium,
-                  ),
-                ),
-              for (final round in search.rounds)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.search,
-                        size: 18,
-                        color: theme.colorScheme.outline,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          round.request,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
                 ),
               TextField(
@@ -199,34 +202,77 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                   style: TextStyle(color: theme.colorScheme.error),
                 ),
               ],
-              if (picks != null) ...[
+              if (latest != null) ...[
                 const SizedBox(height: 16),
-                if (picks.isEmpty)
+                _RequestLine(latest.request),
+                const SizedBox(height: 8),
+                if (latest.picks?.isEmpty ?? false)
                   const Text(
                     'Nothing fit. Try describing it differently, or with '
                     'fewer conditions.',
                   ),
-                for (final (i, pick) in picks.indexed)
-                  NovelPickCard(
-                    key: ValueKey(
-                      '${pick.novel.site.name}:${pick.novel.ncode}',
+                ..._cards(latest),
+              ],
+              if (earlier.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text('Earlier results', style: theme.textTheme.titleSmall),
+                const SizedBox(height: 4),
+                for (final round in earlier)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    clipBehavior: Clip.antiAlias,
+                    child: ExpansionTile(
+                      key: PageStorageKey(round),
+                      shape: const Border(),
+                      leading: Icon(
+                        Icons.history,
+                        color: theme.colorScheme.outline,
+                      ),
+                      title: Text(
+                        round.request,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '${round.picks!.length} '
+                        '${round.picks!.length == 1 ? 'result' : 'results'}',
+                      ),
+                      childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      children: _cards(round),
                     ),
-                    rank: i + 1,
-                    pick: pick,
-                    busy: search.busy,
-                    imported: search.isImported(pick),
-                    onImport: () {
-                      search.markImported(pick);
-                      Navigator.of(context).pop(pick.novel.link);
-                    },
-                    onMoreLike: () =>
-                        search.moreLike(pick, ai: ref.read(aiServiceProvider)),
                   ),
               ],
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// What the user asked, above its results.
+class _RequestLine extends StatelessWidget {
+  const _RequestLine(this.request);
+
+  final String request;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.search, size: 18, color: theme.colorScheme.outline),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            request,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

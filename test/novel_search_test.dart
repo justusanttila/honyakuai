@@ -435,6 +435,52 @@ void main() {
     expect(searchResult.content, contains('[narou:n0821go]'));
     expect(searchResult.content, isNot(contains('Synopsis')));
   });
+
+  testWidgets('earlier results stay on screen, folded', (tester) async {
+    tester.view.physicalSize = const Size(360, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final novels = NarouSearchApi.parse(
+      _apiBody([_novel('n0821go'), _novel('n2222bb')]),
+      const NarouSearchQuery(),
+    ).novels;
+    Map<String, dynamic> pick(NarouNovel n, String title) => NovelPick(
+      novel: n,
+      englishTitle: title,
+      summary: '',
+      tags: const [],
+      why: '',
+    ).toJson();
+    final store = _MemoryStore();
+    store.searches['search-1'] = {
+      'updatedAt': '2026-11-16T10:00:00',
+      'rounds': [
+        {
+          'request': 'slow life',
+          'picks': [pick(novels[0], 'Old answer')],
+        },
+        {
+          'request': 'only finished',
+          'picks': [pick(novels[1], 'New answer')],
+        },
+      ],
+    };
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [novelSearchStoreProvider.overrideWithValue(store)],
+        child: const MaterialApp(home: NovelSearchPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('New answer'), findsOneWidget);
+    expect(find.text('Earlier results'), findsOneWidget);
+    expect(find.text('slow life'), findsOneWidget);
+    expect(find.textContaining('Old answer'), findsNothing);
+    await tester.tap(find.text('slow life'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Old answer'), findsOneWidget);
+  });
 }
 
 class _MemoryStore implements NovelSearchStore {
