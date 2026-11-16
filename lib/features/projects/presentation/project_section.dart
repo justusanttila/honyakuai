@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
@@ -235,16 +236,17 @@ class _BookTile extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (hasTranslated && translated != book.title) Text(book.title),
-          Text(
-            exists
-                ? book.epubPath!
-                : book.epubPath == null
-                ? 'File not located. The translation can still be reviewed.'
-                : 'File not found: ${book.epubPath}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: exists ? null : TextStyle(color: theme.colorScheme.error),
-          ),
+          // The file's path is not shown: on phones it is a long private
+          // app folder. Only a missing file gets a line.
+          if (!exists)
+            Text(
+              book.epubPath == null
+                  ? 'File not located. The translation can still be reviewed.'
+                  : 'File not found: ${p.basename(book.epubPath!)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
         ],
       ),
       onTap: open ? null : () => controller.openBook(book),
