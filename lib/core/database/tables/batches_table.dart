@@ -59,6 +59,10 @@ class Batches extends Table {
   /// detected.
   IntColumn get revision => integer().withDefault(const Constant(0))();
 
+  /// The row's id on every device, for sync (`drift_row_sync`). Filled
+  /// when sync is installed; null until then.
+  TextColumn get uid => text().nullable()();
+
   @override
   List<Set<Column>> get uniqueKeys => [
         {bookId, batchIndex},

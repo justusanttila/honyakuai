@@ -123,6 +123,32 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
         await m.addColumn(db.books, db.books.imagesStoredAt);
         await m.createTable(db.bookImages);
       }
+
+      if (from < 20 && to >= 20) {
+        // Ids across devices for sync. A table an earlier step made from
+        // today's definition has the column already.
+        for (final (table, column) in <(TableInfo, GeneratedColumn)>[
+          (db.projects, db.projects.uid),
+          (db.glossaryEntries, db.glossaryEntries.uid),
+          (db.chapters, db.chapters.uid),
+          (db.batches, db.batches.uid),
+          (db.chapterBatchJunction, db.chapterBatchJunction.uid),
+          (db.bookImages, db.bookImages.uid),
+        ]) {
+          final columns = await db
+              .customSelect('PRAGMA table_info(${table.actualTableName})')
+              .get();
+          // No columns: a table this database never had.
+          if (columns.isNotEmpty &&
+              !columns.any((c) => c.read<String>('name') == 'uid')) {
+            await m.addColumn(table, column);
+          }
+        }
+        await db.customStatement(
+          "UPDATE glossary_entries SET uid = 'honorific-' || term "
+          'WHERE is_system = 1',
+        );
+      }
     },
   );
 }

@@ -57,6 +57,12 @@ dependencies:
       url: https://github.com/justusanttila/conversation_ui.git
       ref: main
 
+  # Row-level sync between devices (the registry is in lib/core/sync)
+  drift_row_sync:
+    git:
+      url: https://github.com/justusanttila/drift_row_sync.git
+      ref: main
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -26,6 +26,7 @@ Future<void> addMissingSystemHonorificsImpl(
           lastSeenChapter: const Value(null),
           isSystem: const Value(true),
           updatedAt: DateTime.now(),
+          uid: Value(honorificUid(e.key)),
         ),
       )
       .toList();
@@ -34,6 +35,10 @@ Future<void> addMissingSystemHonorificsImpl(
     await db.glossaryDao.batchInsertEntries(missing);
   }
 }
+
+/// A built-in honorific's id across devices: the same everywhere, so
+/// every device's copy is one row once synced.
+String honorificUid(String term) => 'honorific-$term';
 
 List<GlossaryEntriesCompanion> buildSystemHonorificEntries() {
   final honorifics = {
@@ -71,6 +76,7 @@ List<GlossaryEntriesCompanion> buildSystemHonorificEntries() {
           lastSeenChapter: const Value(null),
           isSystem: const Value(true),
           updatedAt: DateTime.now(),
+          uid: Value(honorificUid(e.key)),
         ),
       )
       .toList();
