@@ -82,6 +82,10 @@ Rules worth knowing:
   so renaming it by hand stops that (`BooksDao._renameSeriesAfter`). A
   book imported again stays in its series. "Move to a new series" on a
   book page copies the old series' glossary into the new one.
+  A series card's "Give each book its own series…"
+  (`ProjectLibrary.splitSeries`) does that for every book but the first,
+  for series made before imports got series of their own; "My books" is
+  then named after the book it keeps.
 - Glossary reads and writes always take a project id. A project holds a
   term once.
 - `batches.revision` is bumped on every change to a translation, so an

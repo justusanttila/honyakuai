@@ -279,11 +279,41 @@ class _SeriesCard extends ConsumerWidget {
                   'book(s). The book files themselves stay.',
             );
             if (ok) await controller.deleteProject(project.id);
+          case 'split':
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Give each book its own series?'),
+                content: Text(
+                  'Each of the ${books.length} books gets a series of its '
+                  'own, named after it, with a copy of this series\' '
+                  'glossary. Use this when the series holds different '
+                  'stories rather than volumes of one.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Split'),
+                  ),
+                ],
+              ),
+            );
+            if (ok == true) await controller.splitSeries(project.id);
         }
       },
       itemBuilder: (context) => [
         const PopupMenuItem(value: 'glossary', child: Text('Glossary…')),
         const PopupMenuItem(value: 'rename', child: Text('Rename…')),
+        if (books.length > 1)
+          PopupMenuItem(
+            value: 'split',
+            enabled: project.id != runningProject,
+            child: const Text('Give each book its own series…'),
+          ),
         PopupMenuItem(
           value: 'delete',
           enabled: canDelete && project.id != runningProject,

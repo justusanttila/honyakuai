@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/database/daos/projects_dao.dart';
 import '../../../core/utils/book_id.dart';
+import '../../books/domain/book_details_service.dart';
 
 /// Thrown when a file is added that is already a book of another project.
 class BookInOtherProjectException implements Exception {
@@ -131,6 +133,25 @@ class ProjectLibrary {
         await db.booksDao.setProject(book.id, id);
         return id;
       });
+
+  /// Gives every book of [projectId] but the first a series of its own,
+  /// named after it, with a copy of the series' glossary, for series that
+  /// held several unrelated stories. The first book keeps the series; when
+  /// that still has the name the app gave it, it is named after the book.
+  /// Returns the books that moved.
+  Future<List<Book>> splitSeries(int projectId) => db.transaction(() async {
+    final books = await db.booksDao.getProjectBooks(projectId);
+    if (books.length < 2) return const <Book>[];
+    final moved = books.skip(1).toList();
+    for (final book in moved) {
+      await moveToNewSeries(book, book.shownTitle);
+    }
+    final project = await db.projectsDao.getProject(projectId);
+    if (project?.name == ProjectsDao.firstProjectName) {
+      await db.projectsDao.renameProject(projectId, books.first.shownTitle);
+    }
+    return moved;
+  });
 
   /// Deletes a book's stored text, translation and chat. The project's
   /// glossary and the file itself stay.
