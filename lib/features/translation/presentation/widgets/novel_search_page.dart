@@ -683,45 +683,82 @@ class _NovelPickCardState extends State<NovelPickCard> {
                   color: theme.colorScheme.outline,
                 ),
               ),
-              OverflowBar(
-                alignment: MainAxisAlignment.end,
-                spacing: 8,
-                children: [
-                  if (widget.onDiscuss != null)
-                    TextButton.icon(
-                      key: Key('discuss-${novel.ncode}'),
-                      onPressed: widget.onDiscuss,
-                      icon: Icon(
-                        widget.attached
-                            ? Icons.check
-                            : Icons.chat_bubble_outline,
-                        size: 18,
-                      ),
-                      label: Text(widget.attached ? 'Attached' : 'Discuss'),
-                    ),
-                  TextButton(
-                    onPressed: widget.busy ? null : widget.onMoreLike,
-                    child: const Text('More like this'),
-                  ),
-                  if (widget.imported)
-                    OutlinedButton.icon(
-                      key: Key('import-${novel.ncode}'),
-                      onPressed: widget.onImport,
-                      icon: const Icon(Icons.check, size: 18),
-                      label: const Text('Imported'),
-                    )
-                  else
-                    FilledButton.tonal(
-                      key: Key('import-${novel.ncode}'),
-                      onPressed: widget.onImport,
-                      child: const Text('Import'),
-                    ),
-                ],
+              LayoutBuilder(
+                builder: (context, constraints) =>
+                    _buttons(constraints.maxWidth < 420),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  /// Discuss, More like this and Import in one row. On phones the row
+  /// gets short labels and tight padding so all three fit side by side.
+  Widget _buttons(bool narrow) {
+    final novel = widget.pick.novel;
+    final style = narrow
+        ? const ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 10),
+            ),
+            minimumSize: WidgetStatePropertyAll(Size(0, 36)),
+          )
+        : null;
+    final iconSize = narrow ? 16.0 : 18.0;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        if (widget.onDiscuss != null)
+          Flexible(
+            child: TextButton.icon(
+              key: Key('discuss-${novel.ncode}'),
+              style: style,
+              onPressed: widget.onDiscuss,
+              icon: Icon(
+                widget.attached ? Icons.check : Icons.chat_bubble_outline,
+                size: iconSize,
+              ),
+              label: Text(
+                widget.attached ? 'Attached' : 'Discuss',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        SizedBox(width: narrow ? 2 : 8),
+        Flexible(
+          child: Tooltip(
+            message: 'More like this',
+            child: TextButton(
+              key: Key('more-like-${novel.ncode}'),
+              style: style,
+              onPressed: widget.busy ? null : widget.onMoreLike,
+              child: Text(
+                narrow ? 'Similar' : 'More like this',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ),
+        SizedBox(width: narrow ? 4 : 8),
+        if (widget.imported)
+          OutlinedButton.icon(
+            key: Key('import-${novel.ncode}'),
+            style: style,
+            onPressed: widget.onImport,
+            icon: Icon(Icons.check, size: iconSize),
+            label: const Text('Imported'),
+          )
+        else
+          FilledButton.tonal(
+            key: Key('import-${novel.ncode}'),
+            style: style,
+            onPressed: widget.onImport,
+            child: const Text('Import'),
+          ),
+      ],
     );
   }
 }
