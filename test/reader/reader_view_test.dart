@@ -383,6 +383,37 @@ void main() {
     }
   });
 
+  testWidgets('the bars reach behind the status and navigation bars', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 16);
+    await tester.pumpAndSettle();
+    final full = find.byType(ReaderView);
+    final pageView = find.descendant(of: full, matching: find.byType(PageView));
+    // The page itself stays clear of them.
+    expect(tester.getRect(pageView), const Rect.fromLTWH(0, 24, 400, 600));
+
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    final bars = find.descendant(
+      of: full,
+      matching: find.byWidgetPredicate(
+        (w) => w is Material && w.color == ReaderColors.light.bar,
+      ),
+    );
+    expect(bars, findsNWidgets(2));
+    expect(tester.getRect(bars.first).top, 0);
+    expect(tester.getRect(bars.last).bottom, 640);
+    final close = find.descendant(of: full, matching: find.byTooltip('Close'));
+    expect(tester.getRect(close).top, greaterThanOrEqualTo(24));
+    expect(tester.getRect(pageView), const Rect.fromLTWH(0, 24, 400, 600));
+
+    await unmount(tester);
+  });
+
   testWidgets('the black theme makes the page pure black', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);

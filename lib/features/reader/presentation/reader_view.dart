@@ -548,16 +548,22 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final book = bookAsync.valueOrNull;
     Widget body;
     if (book == null) {
-      body = bookAsync.hasError
-          ? _Message('Could not open the book: ${bookAsync.error}', colors)
-          : const Center(child: CircularProgressIndicator());
+      body = SafeArea(
+        child: bookAsync.hasError
+            ? _Message('Could not open the book: ${bookAsync.error}', colors)
+            : const Center(child: CircularProgressIndicator()),
+      );
     } else {
       _takeBook(book);
+      // The reader keeps the page inside the safe area itself, while its
+      // bars reach out behind the status and navigation bars.
       body = book.isEmpty
-          ? _Message(
-              'Nothing is translated yet. Translate some chapters, then read '
-              'them here.',
-              colors,
+          ? SafeArea(
+              child: _Message(
+                'Nothing is translated yet. Translate some chapters, then '
+                'read them here.',
+                colors,
+              ),
             )
           : _reader(context, book, settings, colors);
     }
@@ -569,7 +575,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       ),
       child: ColoredBox(
         color: colors.background,
-        child: SafeArea(child: body),
+        child: body,
       ),
     );
   }
@@ -790,14 +796,20 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         bottom: top ? edge : BorderSide.none,
         top: top ? BorderSide.none : edge,
       ),
-      child: Padding(
-        padding: EdgeInsets.only(top: top ? 0 : 4, bottom: top ? 4 : 0),
-        child: child,
+      // The shade runs up behind the status bar (or down behind the
+      // navigation bar); the buttons stay clear of them.
+      child: SafeArea(
+        top: top,
+        bottom: !top,
+        child: Padding(
+          padding: EdgeInsets.only(top: top ? 0 : 4, bottom: top ? 4 : 0),
+          child: child,
+        ),
       ),
     );
     return Stack(
       children: [
-        Positioned.fill(child: pageArea),
+        Positioned.fill(child: SafeArea(child: pageArea)),
         if (_chrome) ...[
           Positioned(top: 0, left: 0, right: 0, child: bar(topBar, top: true)),
           Positioned(
