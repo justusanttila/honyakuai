@@ -85,8 +85,19 @@ Future<AppDatabase> readerDatabase() async {
   return db;
 }
 
+/// A tap in the middle of the page shows the reader's bars.
+Future<void> showBars(WidgetTester tester) async {
+  await tester.tapAt(const Offset(200, 320));
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  Future<SharedPreferences> pump(WidgetTester tester, AppDatabase db) async {
+  /// Opens the reader; with [bars] a tap in the middle shows its bars.
+  Future<SharedPreferences> pump(
+    WidgetTester tester,
+    AppDatabase db, {
+    bool bars = true,
+  }) async {
     tester.view.physicalSize = const Size(400, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -110,6 +121,7 @@ void main() {
       await tester.pump();
     }
     await tester.pumpAndSettle();
+    if (bars) await showBars(tester);
     return prefs;
   }
 
@@ -213,99 +225,13 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('turning pages in the full view keeps the place while the tab '
-      'reader is open behind it', (tester) async {
-    final db = await tester.runAsync(readerDatabase);
-    addTearDown(db!.close);
-    tester.view.physicalSize = const Size(400, 640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({});
-    final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          databaseProvider.overrideWithValue(db),
-        ],
-        // The tab reader is shorter than the full view, so its pages
-        // break in other places.
-        child: MaterialApp(
-          home: Scaffold(
-            appBar: AppBar(title: const Text('Tabs')),
-            body: const Padding(
-              padding: EdgeInsets.only(bottom: 90),
-              child: ReaderView(bookId: 'book'),
-            ),
-          ),
-        ),
-      ),
-    );
-    for (var i = 0; i < 5; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
-      await tester.pump();
-    }
-    await tester.pumpAndSettle();
-
-    final context = tester.element(find.byType(ReaderView));
-    ReaderView.openFullscreen(context, 'book');
-    await tester.pumpAndSettle();
-    final full = find.byWidgetPredicate((w) => w is ReaderView && w.fullscreen);
-    String status() => tester
-        .widgetList<Text>(
-          find.descendant(
-            of: full,
-            matching: find.textContaining('Chapter 1 of 2 · page'),
-          ),
-        )
-        .single
-        .data!;
-    // The full view opens without its bars; a tap in the middle shows them.
-    expect(
-      find.descendant(
-        of: full,
-        matching: find.textContaining('Chapter 1 of 2 · page'),
-      ),
-      findsNothing,
-    );
-    await tester.tapAt(const Offset(200, 320));
-    await tester.pumpAndSettle();
-    expect(status(), contains('page 1 of'));
-
-    for (var page = 2; page <= 4; page++) {
-      await tester.tapAt(const Offset(380, 320));
-      await tester.pumpAndSettle();
-      expect(status(), contains('page $page of'));
-    }
-
-    // A flag or an edit changes the book under both readers.
-    await tester.runAsync(() async {
-      db.notifyUpdates({TableUpdate.onTable(db.batches)});
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-    });
-    for (var i = 0; i < 3; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
-      await tester.pump();
-    }
-    await tester.pumpAndSettle();
-    expect(status(), contains('page 4 of'));
-
-    await unmount(tester);
-  });
-
-  testWidgets('the full view bars float over the page without moving it', (
+  testWidgets('the bars float over the page without moving it', (
     tester,
   ) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
-    await pump(tester, db);
-    ReaderView.openFullscreen(tester.element(find.byType(ReaderView)), 'book');
-    await tester.pumpAndSettle();
-    final full = find.byWidgetPredicate((w) => w is ReaderView && w.fullscreen);
+    await pump(tester, db, bars: false);
+    final full = find.byType(ReaderView);
     final pageView = find.descendant(of: full, matching: find.byType(PageView));
     final close = find.descendant(of: full, matching: find.byTooltip('Close'));
     final statusText = find.descendant(
@@ -351,14 +277,12 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the full view slider jumps through the chapter and saves '
+  testWidgets('the slider jumps through the chapter and saves '
       'the place once let go', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
-    final prefs = await pump(tester, db);
-    ReaderView.openFullscreen(tester.element(find.byType(ReaderView)), 'book');
-    await tester.pumpAndSettle();
-    final full = find.byWidgetPredicate((w) => w is ReaderView && w.fullscreen);
+    final prefs = await pump(tester, db, bars: false);
+    final full = find.byType(ReaderView);
     final slider = find.descendant(of: full, matching: find.byType(Slider));
     final statusText = find.descendant(
       of: full,
@@ -465,6 +389,7 @@ void main() {
       await tester.pump();
     }
     await tester.pumpAndSettle();
+    await showBars(tester);
   }
 
   testWidgets('reopening the reader lands on the page it was on', (
@@ -602,12 +527,11 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the volume buttons turn pages while the full view is on top', (
+  testWidgets('the volume buttons turn pages while the reader is on top', (
     tester,
   ) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
-    final prefs = await pump(tester, db);
     final messenger = tester.binding.defaultBinaryMessenger;
     final held = <bool>[];
     messenger.setMockMethodCallHandler(VolumeKeys.channel, (call) async {
@@ -628,14 +552,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // The tab reader leaves the buttons alone.
-    expect(held, isEmpty);
-    ReaderView.openFullscreen(tester.element(find.byType(ReaderView)), 'book');
-    await tester.pumpAndSettle();
+    final prefs = await pump(tester, db);
     expect(held, [true]);
-    final full = find.byWidgetPredicate((w) => w is ReaderView && w.fullscreen);
-    await tester.tapAt(const Offset(200, 320));
-    await tester.pumpAndSettle();
+    final full = find.byType(ReaderView);
     String status() => tester
         .widget<Text>(
           find.descendant(
@@ -685,10 +604,8 @@ void main() {
         jsonDecode(prefs.getString('reader_settings')!) as Map<String, dynamic>;
     expect(settings['volumeKeysSwapped'], true);
 
-    // Leaving the full view gives them back.
-    Navigator.of(tester.element(full)).pop();
-    await tester.pumpAndSettle();
-    expect(held.last, false);
+    // Leaving the reader gives them back.
     await unmount(tester);
+    expect(held.last, false);
   });
 }

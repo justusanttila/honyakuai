@@ -9,7 +9,11 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/project_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
+import 'package:honyakuai/features/books/domain/book_details_service.dart';
+import 'package:honyakuai/features/books/domain/web_novel_details.dart';
+import 'package:honyakuai/features/books/presentation/book_providers.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
+import 'package:honyakuai/features/input/domain/syosetu/syosetu_pages.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:honyakuai/features/translation/presentation/providers/web_novel_imports.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +21,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../syosetu_importer_test.dart' show indexPage, episodePage;
 
 const base = 'https://ncode.syosetu.com/n1234ab';
+
+class _FakeDetails implements WebNovelDetailsFetcher {
+  @override
+  Future<WebNovelDetails?> fetch(SyosetuNovelRef novel) async =>
+      const WebNovelDetails(
+        synopsis: 'あらすじ',
+        tags: ['異世界'],
+        totalChapters: 40,
+        status: 'ongoing',
+      );
+}
 
 void main() {
   late Directory tmp;
@@ -42,6 +57,9 @@ void main() {
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         databaseProvider.overrideWithValue(db),
+        bookDetailsServiceProvider.overrideWithValue(
+          BookDetailsService(db, fetcher: _FakeDetails()),
+        ),
         syosetuImporterFactoryProvider.overrideWithValue(
           () async => SyosetuImporter(
             workDir: tmp,
@@ -97,6 +115,18 @@ void main() {
     expect(books.map((b) => b.id), [job(id).bookId]);
     // It does not open the book on its own.
     expect(container.read(epubPathProvider), isNull);
+
+    // The novel's details are looked up for its book page.
+    Book? book;
+    for (var i = 0; i < 100; i++) {
+      book = await db.booksDao.getBook(job(id).bookId!);
+      if (book?.synopsis != null) break;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(book!.synopsis, 'あらすじ');
+    expect(book.tagList, ['異世界']);
+    expect(book.totalChapters, 40);
+    expect(book.storyStatus, 'ongoing');
   });
 
   test('a novel being translated waits for the run to finish', () async {

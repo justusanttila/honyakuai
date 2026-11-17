@@ -59,7 +59,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
 
   @override
   MigrationStrategy get migration => buildAppDatabaseMigration(this);

@@ -89,6 +89,36 @@ class ChapterBatchJunctionDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
+  /// Per book: the chapters stored and how many of them are translated.
+  /// Books with no chapters stored yet are left out.
+  Stream<Map<String, ({int stored, int translated})>> watchChapterCounts() {
+    return customSelect(
+      '''
+      SELECT c.book_id AS book_id,
+        COUNT(*) AS stored,
+        SUM(CASE WHEN EXISTS (
+            SELECT 1 FROM chapter_batch_junction j WHERE j.chapter_id = c.id
+          ) AND NOT EXISTS (
+            SELECT 1
+            FROM chapter_batch_junction j
+            INNER JOIN batches b ON b.id = j.batch_id
+            WHERE j.chapter_id = c.id AND b.is_translated = 0
+          ) THEN 1 ELSE 0 END) AS translated
+      FROM chapters c
+      GROUP BY c.book_id
+      ''',
+      readsFrom: {chapters, chapterBatchJunction, batches},
+    ).watch().map(
+      (rows) => {
+        for (final row in rows)
+          row.read<String>('book_id'): (
+            stored: row.read<int>('stored'),
+            translated: row.read<int>('translated'),
+          ),
+      },
+    );
+  }
+
   /// The indices of the book's translated batches, without their text.
   Stream<Set<int>> watchTranslatedBatchIndices(String bookId) {
     return customSelect(

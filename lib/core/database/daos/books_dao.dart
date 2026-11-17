@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import '../app_database.dart';
 import '../tables/books_table.dart';
@@ -102,5 +104,67 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
       'title': book.translatedTitle ?? '',
       'author': book.translatedAuthor ?? '',
     };
+  }
+
+  /// Every book, newest opened first.
+  Stream<List<Book>> watchAllBooks() =>
+      (select(books)..orderBy([(b) => OrderingTerm.desc(b.lastAccessedAt)]))
+          .watch();
+
+  /// Stores what the novel's site says about it. Null fields keep what is
+  /// stored; changed Japanese drops a translation that no longer fits it.
+  Future<void> saveDetails(
+    String bookId, {
+    String? synopsis,
+    List<String>? tags,
+    int? totalChapters,
+    String? storyStatus,
+    String? coverUrl,
+    DateTime? checkedAt,
+  }) => transaction(() async {
+    final book = await getBook(bookId);
+    if (book == null) return;
+    final tagsJson = tags == null ? null : jsonEncode(tags);
+    final synopsisChanged =
+        synopsis != null && synopsis.trim() != (book.synopsis ?? '').trim();
+    final tagsChanged = tagsJson != null && tagsJson != book.tags;
+    await (update(books)..where((b) => b.id.equals(bookId))).write(
+      BooksCompanion(
+        synopsis: synopsis == null ? const Value.absent() : Value(synopsis),
+        tags: tagsJson == null ? const Value.absent() : Value(tagsJson),
+        totalChapters: totalChapters == null
+            ? const Value.absent()
+            : Value(totalChapters),
+        storyStatus: storyStatus == null
+            ? const Value.absent()
+            : Value(storyStatus),
+        coverUrl: coverUrl == null ? const Value.absent() : Value(coverUrl),
+        translatedSynopsis: synopsisChanged
+            ? const Value(null)
+            : const Value.absent(),
+        translatedTags: tagsChanged ? const Value(null) : const Value.absent(),
+        detailsUpdatedAt: checkedAt == null
+            ? const Value.absent()
+            : Value(checkedAt),
+      ),
+    );
+  });
+
+  /// Stores the English synopsis and tags.
+  Future<void> saveTranslatedDetails(
+    String bookId, {
+    String? synopsis,
+    List<String>? tags,
+  }) async {
+    await (update(books)..where((b) => b.id.equals(bookId))).write(
+      BooksCompanion(
+        translatedSynopsis: synopsis == null
+            ? const Value.absent()
+            : Value(synopsis),
+        translatedTags: tags == null
+            ? const Value.absent()
+            : Value(jsonEncode(tags)),
+      ),
+    );
   }
 }

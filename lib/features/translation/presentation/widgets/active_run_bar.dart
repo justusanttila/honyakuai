@@ -59,7 +59,7 @@ class ActiveRunBar extends ConsumerWidget {
     return _Bar(
       color: theme.colorScheme.secondaryContainer,
       progress: percent == null ? null : percent / 100,
-      onTap: () => goToBook(ref, run.bookId),
+      onTap: () => goToBook(context, run.bookId),
       icon: const SizedBox.square(
         dimension: 16,
         child: CircularProgressIndicator(strokeWidth: 2),
@@ -76,7 +76,7 @@ class ActiveRunBar extends ConsumerWidget {
               onPressed: () => showTranslationQueue(context),
             ),
           TextButton(
-            onPressed: () => goToBook(ref, run.bookId),
+            onPressed: () => goToBook(context, run.bookId),
             child: const Text('Open'),
           ),
         ],

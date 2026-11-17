@@ -1,0 +1,40 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/providers/database_provider.dart';
+import '../../input/domain/syosetu/syosetu_importer.dart';
+import '../../input/domain/syosetu/syosetu_pages.dart';
+import '../../projects/domain/project_library.dart';
+import '../domain/book_details_service.dart';
+
+final bookDetailsServiceProvider = Provider<BookDetailsService>(
+  (ref) => BookDetailsService(ref.watch(databaseProvider)),
+);
+
+/// One stored book, kept up to date.
+final bookProvider = StreamProvider.autoDispose.family<Book?, String>(
+  (ref, bookId) => ref.watch(databaseProvider).booksDao.watchBook(bookId),
+);
+
+/// Every book, the one opened last first.
+final allBooksProvider = StreamProvider<List<Book>>(
+  (ref) => ref.watch(databaseProvider).booksDao.watchAllBooks(),
+);
+
+/// Per book: chapters stored in the app and how many are translated.
+final chapterCountsProvider =
+    StreamProvider<Map<String, ({int stored, int translated})>>(
+      (ref) => ref
+          .watch(databaseProvider)
+          .chapterBatchJunctionDao
+          .watchChapterCounts(),
+    );
+
+/// Whether a book's file is where the app last saw it.
+final bookFileExistsProvider = FutureProvider.autoDispose.family<bool, String?>(
+  (ref, path) => ProjectLibrary.fileExists(path),
+);
+
+/// The web novel a book was imported from, or `null`.
+final syosetuNovelOfBookProvider = FutureProvider.autoDispose
+    .family<SyosetuNovelRef?, String?>((ref, path) => syosetuNovelOfFile(path));

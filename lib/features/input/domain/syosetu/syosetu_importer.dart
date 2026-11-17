@@ -590,3 +590,20 @@ String buildCombinedHtml({
     ..writeln('</html>');
   return b.toString();
 }
+
+/// The novel a book made by a Syosetu import comes from, read from its
+/// file; `null` for any other book.
+Future<SyosetuNovelRef?> syosetuNovelOfFile(String? path) async {
+  if (path == null || !path.toLowerCase().endsWith('.html')) return null;
+  final file = File(path);
+  try {
+    if (!await file.exists()) return null;
+    final html = await file.readAsString();
+    if (!html.contains(listedEpisodesMeta) && !html.contains('data-episode=')) {
+      return null;
+    }
+    return SyosetuNovelRef.fromHtml(html);
+  } catch (_) {
+    return null;
+  }
+}
