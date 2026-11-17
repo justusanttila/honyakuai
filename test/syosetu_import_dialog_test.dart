@@ -46,4 +46,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
   });
+
+  testWidgets('a novel picked in the search is filled in, not started', (
+    tester,
+  ) async {
+    const link = 'https://ncode.syosetu.com/n0821go/';
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showSyosetuImportDialog(context, link: link),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(TextField, link), findsOneWidget);
+    // The options can still be set: nothing has started.
+    expect(find.widgetWithText(FilledButton, 'Import'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(
+      tester.widget<Checkbox>(find.byKey(const Key('syosetu-limit'))).onChanged,
+      isNotNull,
+    );
+  });
 }

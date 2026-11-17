@@ -43,34 +43,34 @@ Future<void> showImportDialog(BuildContext context) =>
 Future<void> showSyosetuImportDialog(
   BuildContext context, {
   String? initialInput,
-  String? startLink,
+  String? link,
 }) {
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (_) => SyosetuImportDialog(
       initialInput: initialInput,
-      startLink: startLink,
+      link: link,
     ),
   );
 }
 
-/// Opens the novel search; the novel chosen there is imported right away
-/// in the Import screen.
+/// Opens the novel search; the novel chosen there opens in the Import
+/// screen, filled in, for the import options to be chosen before starting.
 Future<void> findAndImportNovel(BuildContext context) async {
   final link = await showNovelSearch(context);
   if (link == null || !context.mounted) return;
-  await showSyosetuImportDialog(context, startLink: link);
+  await showSyosetuImportDialog(context, link: link);
 }
 
 class SyosetuImportDialog extends ConsumerStatefulWidget {
-  const SyosetuImportDialog({super.key, this.initialInput, this.startLink});
+  const SyosetuImportDialog({super.key, this.initialInput, this.link});
 
   final String? initialInput;
 
-  /// A novel link to import as soon as the dialog opens (picked in the
-  /// novel search).
-  final String? startLink;
+  /// A novel link to fill in (picked in the novel search). Nothing starts
+  /// until Import is pressed, so the options can be set first.
+  final String? link;
 
   @override
   ConsumerState<SyosetuImportDialog> createState() =>
@@ -79,7 +79,7 @@ class SyosetuImportDialog extends ConsumerStatefulWidget {
 
 class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   late final _controller = TextEditingController(
-    text: widget.initialInput ?? widget.startLink,
+    text: widget.initialInput ?? widget.link,
   );
   final _countController = TextEditingController(
     text: '$defaultSyosetuEpisodeBatch',
@@ -113,11 +113,6 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     super.initState();
     _controller.addListener(_lookUpPrevious);
     _lookUpPrevious();
-    if (widget.startLink != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _importLink();
-      });
-    }
   }
 
   @override
@@ -189,12 +184,16 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     );
   }
 
-  /// Opens the search screen; the novel chosen there is imported here.
+  /// Opens the search screen; the novel chosen there is filled in here,
+  /// ready to import with the options set on this screen.
   Future<void> _findNovel() async {
     final link = await showNovelSearch(context);
     if (link == null || !mounted) return;
-    _controller.text = link;
-    _importLink();
+    setState(() {
+      _fromFile = false;
+      _error = null;
+      _controller.text = link;
+    });
   }
 
   Future<void> _importSavedPage() async {
