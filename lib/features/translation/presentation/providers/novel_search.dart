@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../../../services/app_logger.dart';
+import '../../../../services/background_work.dart';
+import '../../../../services/work_notices.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../input/domain/syosetu/narou_search_api.dart';
 import '../../../input/domain/syosetu/novel_episode_reader.dart';
@@ -404,6 +407,9 @@ class NovelSearch extends ChangeNotifier {
   AIService? _ai;
   CancelToken? _cancel;
 
+  /// Names this search's replies to [BackgroundWork].
+  final Object _workKey = Object();
+
   /// The requests of the current search, oldest first.
   final List<NovelSearchRound> rounds = [];
 
@@ -461,6 +467,9 @@ class NovelSearch extends ChangeNotifier {
     activity = 'Starting…';
     _cancel = CancelToken();
     notifyListeners();
+    // Keeps the reply coming (and saved) with the phone locked or another
+    // app in front, like translation runs and imports.
+    BackgroundWork.instance.hold(_workKey, 'Finding a novel');
     try {
       final reply = await _agent.ask(
         text,
@@ -489,6 +498,22 @@ class NovelSearch extends ChangeNotifier {
       notifyListeners();
     }
     await _save();
+    BackgroundWork.instance.release(_workKey);
+    if (ok || error != null) {
+      final count = round.picks?.length;
+      unawaited(
+        WorkNotices.instance.show(
+          id: WorkNotices.novelSearch,
+          title: ok ? 'Find a novel replied' : 'Find a novel failed',
+          message: !ok
+              ? error!
+              : count != null
+              ? '${formatCount(count)} ${count == 1 ? 'result' : 'results'} '
+                    'for "${round.request}"'
+              : 'Answer to "${round.request}"',
+        ),
+      );
+    }
     return ok;
   }
 
