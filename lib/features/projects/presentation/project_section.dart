@@ -231,15 +231,12 @@ class _BookTile extends ConsumerWidget {
       title: Text(
         hasTranslated ? translated : book.title,
       ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (hasTranslated && translated != book.title) Text(book.title),
-          // The file's path is not shown: on phones it is a long private
-          // app folder. Only a missing file gets a line.
-          if (!exists)
-            Text(
+      // The file's path is not shown: on phones it is a long private app
+      // folder. Only a missing file gets a line. The original title shows
+      // only when editing it.
+      subtitle: exists
+          ? null
+          : Text(
               book.epubPath == null
                   ? 'File not located. The translation can still be reviewed.'
                   : 'File not found: ${p.basename(book.epubPath!)}',
@@ -247,8 +244,6 @@ class _BookTile extends ConsumerWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: theme.colorScheme.error),
             ),
-        ],
-      ),
       onTap: open ? null : () => controller.openBook(book),
       trailing: PopupMenuButton<Object>(
         tooltip: 'Book options',

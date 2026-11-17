@@ -37,8 +37,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
     final errorMessage = useState<String?>(null);
 
     // Watch translated chapters from database
-    final translatedChaptersAsync =
-        ref.watch(translatedChaptersProvider(bookId));
+    final translatedChaptersAsync = ref.watch(
+      translatedChaptersProvider(bookId),
+    );
 
     // Watch translated batches from database
     final translatedBatchesAsync = ref.watch(translatedBatchesProvider(bookId));
@@ -72,17 +73,23 @@ class BatchSelectionWidget extends HookConsumerWidget {
     useEffect(() {
       translatedBatchesAsync.whenData((translatedBatchSet) {
         // Check if metadata batch is translated
-        final metadataBatch = batches.value.where((batch) => batch.batchType == 'metadata').firstOrNull;
-        final isMetadataTranslated = metadataBatch != null && translatedBatchSet.contains(metadataBatch.id);
-        
+        final metadataBatch = batches.value
+            .where((batch) => batch.batchType == 'metadata')
+            .firstOrNull;
+        final isMetadataTranslated =
+            metadataBatch != null &&
+            translatedBatchSet.contains(metadataBatch.id);
+
         // Only deselect if metadata just became translated (not if it was already translated)
-        if (isMetadataTranslated && !previousMetadataTranslated.value && selectedMetadata.value) {
+        if (isMetadataTranslated &&
+            !previousMetadataTranslated.value &&
+            selectedMetadata.value) {
           // Defer the update to avoid calling setState during build
           WidgetsBinding.instance.addPostFrameCallback((_) {
             selectedMetadata.value = false;
           });
         }
-        
+
         // The translated chapter titles come with the metadata batch, and
         // the list shows titles read when it loaded: load it again so they
         // show without leaving the screen.
@@ -115,8 +122,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
         errorMessage.value = result.errorMessage;
         onBatchesLoaded?.call(result.batches);
       } catch (e, st) {
-        AppLogger().e('Unhandled error while loading chapter selection batches',
-            error: e, stackTrace: st);
+        AppLogger().e(
+          'Unhandled error while loading chapter selection batches',
+          error: e,
+          stackTrace: st,
+        );
         batches.value = [];
         errorMessage.value = e.toString();
       } finally {
@@ -138,11 +148,17 @@ class BatchSelectionWidget extends HookConsumerWidget {
       return null;
     }, [epubPath, structureRevision]);
 
+    final displayItems = useMemoized(
+      () => groupItemsForDisplay(batches.value),
+      [batches.value],
+    );
+
     // Get all chapters across all batches
     final allChapters = useMemoized(() {
       return batches.value
-          .expand((batch) =>
-              batch.chapters.map((ch) => (batch: batch, chapter: ch)))
+          .expand(
+            (batch) => batch.chapters.map((ch) => (batch: batch, chapter: ch)),
+          )
           .toList();
     }, [batches.value]);
 
@@ -155,105 +171,120 @@ class BatchSelectionWidget extends HookConsumerWidget {
         return selectedMetadata.value;
       }
       final batchChapterIndices = batch.getChapterIndices();
-      return batchChapterIndices
-          .any((index) => selectedChapters.value.contains(index));
+      return batchChapterIndices.any(
+        (index) => selectedChapters.value.contains(index),
+      );
     }).length;
 
-    return Card(
-      child: Padding(
+    // Rows are built only as they scroll into view: a web novel can have
+    // a thousand chapters, and building them all made the tab pause.
+    final theme = Theme.of(context);
+    return DecoratedSliver(
+      decoration: ShapeDecoration(
+        color: theme.cardTheme.color ?? theme.colorScheme.surfaceContainerLow,
+        shape:
+            theme.cardTheme.shape ??
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      sliver: SliverPadding(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ChapterSelectionHeader(
-              actions: SelectionActionsBar(
-                resetAllAction: translatedBatchesAsync.maybeWhen(
-                  data: (translatedBatches) => translatedBatches.isNotEmpty
-                      ? TextButton.icon(
-                          icon: const Icon(Icons.delete_sweep, size: 18),
-                          label: const Text('Reset All'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: Colors.red,
-                          ),
-                          onPressed: () =>
-                              ChapterSelectionResetDialogs.showResetAllDialog(
-                            context,
-                            ref,
-                            bookId,
-                            translatedBatches.length,
-                          ),
-                        )
-                      : null,
-                  orElse: () => null,
-                ),
-                selectAll: selectAll.value,
-                onToggleSelectAll: () {
-                  translatedChaptersAsync.whenData((translatedSet) {
-                    if (selectAll.value) {
-                      selectedChapters.value = {};
-                      selectedMetadata.value = false;
-                    } else {
-                      final untranslatedIndices = <int>{};
-                      for (final item in allChapters) {
-                        final chapterIndex = parseChapterIndex(item.chapter.id);
-                        if (chapterIndex != null &&
-                            !translatedSet.contains(chapterIndex)) {
-                          untranslatedIndices.add(chapterIndex);
+        sliver: SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(
+              child: ChapterSelectionHeader(
+                actions: SelectionActionsBar(
+                  resetAllAction: translatedBatchesAsync.maybeWhen(
+                    data: (translatedBatches) => translatedBatches.isNotEmpty
+                        ? TextButton.icon(
+                            icon: const Icon(Icons.delete_sweep, size: 18),
+                            label: const Text('Reset All'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.red,
+                            ),
+                            onPressed: () =>
+                                ChapterSelectionResetDialogs.showResetAllDialog(
+                                  context,
+                                  ref,
+                                  bookId,
+                                  translatedBatches.length,
+                                ),
+                          )
+                        : null,
+                    orElse: () => null,
+                  ),
+                  selectAll: selectAll.value,
+                  onToggleSelectAll: () {
+                    translatedChaptersAsync.whenData((translatedSet) {
+                      if (selectAll.value) {
+                        selectedChapters.value = {};
+                        selectedMetadata.value = false;
+                      } else {
+                        final untranslatedIndices = <int>{};
+                        for (final item in allChapters) {
+                          final chapterIndex = parseChapterIndex(
+                            item.chapter.id,
+                          );
+                          if (chapterIndex != null &&
+                              !translatedSet.contains(chapterIndex)) {
+                            untranslatedIndices.add(chapterIndex);
+                          }
+                        }
+                        selectedChapters.value = untranslatedIndices;
+
+                        final metadataBatch = batches.value
+                            .where((batch) => batch.batchType == 'metadata')
+                            .firstOrNull;
+                        if (metadataBatch != null &&
+                            !translatedBatchesAsync.maybeWhen(
+                              data: (translatedBatches) =>
+                                  translatedBatches.contains(metadataBatch.id),
+                              orElse: () => false,
+                            )) {
+                          selectedMetadata.value = true;
                         }
                       }
-                      selectedChapters.value = untranslatedIndices;
-
-                      final metadataBatch = batches.value
-                          .where((batch) => batch.batchType == 'metadata')
-                          .firstOrNull;
-                      if (metadataBatch != null &&
-                          !translatedBatchesAsync.maybeWhen(
-                            data: (translatedBatches) =>
-                                translatedBatches.contains(metadataBatch.id),
-                            orElse: () => false,
-                          )) {
-                        selectedMetadata.value = true;
-                      }
-                    }
-                    selectAll.value = !selectAll.value;
-                  });
-                },
+                      selectAll.value = !selectAll.value;
+                    });
+                  },
+                ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SliverToBoxAdapter(child: SizedBox(height: 16)),
             if (isLoading.value)
-              const Center(
-                child: CircularProgressIndicator(),
+              const SliverToBoxAdapter(
+                child: Center(child: CircularProgressIndicator()),
               )
             else if (errorMessage.value != null)
-              Center(
-                child: Column(
-                  children: [
-                    const Icon(Icons.error, color: Colors.red, size: 48),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Failed to load chapters',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      errorMessage.value!,
-                      style: Theme.of(context).textTheme.bodySmall,
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                    ElevatedButton(
-                      onPressed: loadBatches,
-                      child: const Text('Retry'),
-                    ),
-                  ],
+              SliverToBoxAdapter(
+                child: Center(
+                  child: Column(
+                    children: [
+                      const Icon(Icons.error, color: Colors.red, size: 48),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Failed to load chapters',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        errorMessage.value!,
+                        style: Theme.of(context).textTheme.bodySmall,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      ElevatedButton(
+                        onPressed: loadBatches,
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
                 ),
               )
             else if (batches.value.isNotEmpty)
               translatedChaptersAsync.when(
                 data: (translatedChapters) => translatedBatchesAsync.when(
                   data: (translatedBatches) => ChapterListView(
-                    items: groupItemsForDisplay(batches.value),
+                    items: displayItems,
                     translatedChapters: translatedChapters,
                     translatedBatches: translatedBatches,
                     failedBatches: failedBatches,
@@ -293,83 +324,94 @@ class BatchSelectionWidget extends HookConsumerWidget {
                       );
                     },
                   ),
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
+                  loading: () => const SliverToBoxAdapter(
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
                   error: (err, stack) {
-                    AppLogger()
-                        .e('Error loading batch translation status: $err');
-                    return Center(
-                      child:
-                          Text('Error loading batch translation status: $err'),
+                    AppLogger().e(
+                      'Error loading batch translation status: $err',
+                    );
+                    return SliverToBoxAdapter(
+                      child: Text(
+                        'Error loading batch translation status: $err',
+                      ),
                     );
                   },
                 ),
-                loading: () => const Center(child: CircularProgressIndicator()),
+                loading: () => const SliverToBoxAdapter(
+                  child: Center(child: CircularProgressIndicator()),
+                ),
                 error: (err, stack) {
                   AppLogger().e('Error loading translation status: $err');
-                  return Center(
+                  return SliverToBoxAdapter(
                     child: Text('Error loading translation status: $err'),
                   );
                 },
               )
             else
-              Center(
-                child: Column(
-                  children: [
-                    const Icon(Icons.book, color: Colors.grey, size: 48),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'No chapters found',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'This EPUB may contain only front matter (TOC, copyright, etc.) or have an unusual structure.',
-                      style: TextStyle(color: Colors.grey),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                    ElevatedButton(
-                      onPressed: loadBatches,
-                      child: const Text('Retry'),
-                    ),
-                  ],
+              SliverToBoxAdapter(
+                child: Center(
+                  child: Column(
+                    children: [
+                      const Icon(Icons.book, color: Colors.grey, size: 48),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'No chapters found',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'This EPUB may contain only front matter (TOC, copyright, etc.) or have an unusual structure.',
+                        style: TextStyle(color: Colors.grey),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      ElevatedButton(
+                        onPressed: loadBatches,
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            const SizedBox(height: 8),
-            translatedChaptersAsync.when(
-              data: (translatedChapters) => translatedBatchesAsync.when(
-                data: (translatedBatches) => Text(
-                  allChapters.isNotEmpty
-                      ? '$selectedBatchCount of ${batches.value.length} batches selected (${translatedBatches.length} already translated)'
-                      : 'No chapters available',
-                  style: Theme.of(context).textTheme.bodySmall,
+            const SliverToBoxAdapter(child: SizedBox(height: 8)),
+            SliverToBoxAdapter(
+              child: translatedChaptersAsync.when(
+                data: (translatedChapters) => translatedBatchesAsync.when(
+                  data: (translatedBatches) => Text(
+                    allChapters.isNotEmpty
+                        ? '$selectedBatchCount of ${batches.value.length} batches selected (${translatedBatches.length} already translated)'
+                        : 'No chapters available',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  loading: () => Text(
+                    allChapters.isNotEmpty
+                        ? '$selectedBatchCount of ${batches.value.length} batches selected (loading...)'
+                        : 'No chapters available',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  error: (err, stack) => Text(
+                    allChapters.isNotEmpty
+                        ? '$selectedBatchCount of ${batches.value.length} batches selected (error loading status)'
+                        : 'No chapters available',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
                 loading: () => Text(
                   allChapters.isNotEmpty
-                      ? '$selectedBatchCount of ${batches.value.length} batches selected (loading...)'
+                      ? '${selectedChapters.value.length} chapters selected'
                       : 'No chapters available',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 error: (err, stack) => Text(
                   allChapters.isNotEmpty
-                      ? '$selectedBatchCount of ${batches.value.length} batches selected (error loading status)'
+                      ? '${selectedChapters.value.length} chapters selected'
                       : 'No chapters available',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-              ),
-              loading: () => Text(
-                allChapters.isNotEmpty
-                    ? '${selectedChapters.value.length} chapters selected'
-                    : 'No chapters available',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              error: (err, stack) => Text(
-                allChapters.isNotEmpty
-                    ? '${selectedChapters.value.length} chapters selected'
-                    : 'No chapters available',
-                style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
           ],

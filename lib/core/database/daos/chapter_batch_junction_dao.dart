@@ -16,6 +16,105 @@ class ChapterBatchJunctionDao extends DatabaseAccessor<AppDatabase>
     return await into(chapterBatchJunction).insert(junction);
   }
 
+  /// The book's batches with their chapters, in order, without the text:
+  /// what the chapter list shows. One query, so a book of a thousand
+  /// chapters loads quickly and does not read the whole novel's text.
+  Future<List<BatchOutlineRow>> getBatchOutline(String bookId) async {
+    final rows = await customSelect(
+      '''
+      SELECT b.id AS batch_id, b.batch_index, b.batch_type,
+             length(b.original_text) AS original_length,
+             c.chapter_index, c.title, c.translated_title, c.html_prefix,
+             c.html_suffix, c.source_href, c.original_filename, c.image_refs
+      FROM batches b
+      LEFT JOIN chapter_batch_junction j ON j.batch_id = b.id
+      LEFT JOIN chapters c ON c.id = j.chapter_id
+      WHERE b.book_id = ?
+      ORDER BY b.batch_index ASC, j.sequence_order ASC
+      ''',
+      variables: [Variable.withString(bookId)],
+      readsFrom: {batches, chapterBatchJunction, chapters},
+    ).get();
+    return [
+      for (final row in rows)
+        BatchOutlineRow(
+          batchId: row.read<int>('batch_id'),
+          batchIndex: row.read<int>('batch_index'),
+          batchType: row.read<String>('batch_type'),
+          originalLength: row.read<int?>('original_length') ?? 0,
+          chapterIndex: row.read<int?>('chapter_index'),
+          title: row.read<String?>('title') ?? '',
+          translatedTitle: row.read<String?>('translated_title') ?? '',
+          htmlPrefix: row.read<String?>('html_prefix') ?? '',
+          htmlSuffix: row.read<String?>('html_suffix') ?? '',
+          sourceHref: row.read<String?>('source_href') ?? '',
+          originalFilename: row.read<String?>('original_filename'),
+          imageRefs: row.read<String?>('image_refs') ?? '[]',
+        ),
+    ];
+  }
+
+  /// Whether the book has any chapters stored.
+  Future<bool> bookHasChapters(String bookId) async {
+    final row = await customSelect(
+      'SELECT EXISTS(SELECT 1 FROM chapters WHERE book_id = ?) AS has',
+      variables: [Variable.withString(bookId)],
+      readsFrom: {chapters},
+    ).getSingle();
+    return row.read<bool>('has');
+  }
+
+  /// The indices of the book's chapters whose batches are all translated.
+  /// Reads only the indices, so it is cheap to run after every change.
+  Stream<Set<int>> watchTranslatedChapterIndices(String bookId) {
+    return customSelect(
+      '''
+      SELECT c.chapter_index
+      FROM chapters c
+      WHERE c.book_id = ?
+        AND EXISTS (
+          SELECT 1 FROM chapter_batch_junction j WHERE j.chapter_id = c.id
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM chapter_batch_junction j
+          INNER JOIN batches b ON b.id = j.batch_id
+          WHERE j.chapter_id = c.id AND b.is_translated = 0
+        )
+      ''',
+      variables: [Variable.withString(bookId)],
+      readsFrom: {chapters, chapterBatchJunction, batches},
+    ).watch().map(
+      (rows) => {for (final row in rows) row.read<int>('chapter_index')},
+    );
+  }
+
+  /// The indices of the book's translated batches, without their text.
+  Stream<Set<int>> watchTranslatedBatchIndices(String bookId) {
+    return customSelect(
+      'SELECT batch_index FROM batches '
+      'WHERE book_id = ? AND is_translated = 1',
+      variables: [Variable.withString(bookId)],
+      readsFrom: {batches},
+    ).watch().map(
+      (rows) => {for (final row in rows) row.read<int>('batch_index')},
+    );
+  }
+
+  /// Whether any content batch of the book is translated.
+  Stream<bool> watchHasTranslatedContent(String bookId) {
+    return customSelect(
+      '''
+      SELECT EXISTS(
+        SELECT 1 FROM batches
+        WHERE book_id = ? AND batch_type = 'content' AND is_translated = 1
+      ) AS has
+      ''',
+      variables: [Variable.withString(bookId)],
+      readsFrom: {batches},
+    ).watchSingle().map((row) => row.read<bool>('has'));
+  }
+
   /// Get all chapters in a batch (with chapter details)
   Future<List<Chapter>> getChaptersForBatch(int batchId) async {
     final query = select(chapters).join([
@@ -116,4 +215,36 @@ class ChapterBatchJunctionDao extends DatabaseAccessor<AppDatabase>
     final translatedLinks = row.read<int>('translated_links');
     return totalLinks > 0 && translatedLinks == totalLinks;
   }
+}
+
+/// One chapter of one batch in [ChapterBatchJunctionDao.getBatchOutline].
+/// A batch without chapters has one row with a null [chapterIndex].
+class BatchOutlineRow {
+  const BatchOutlineRow({
+    required this.batchId,
+    required this.batchIndex,
+    required this.batchType,
+    required this.originalLength,
+    required this.chapterIndex,
+    required this.title,
+    required this.translatedTitle,
+    required this.htmlPrefix,
+    required this.htmlSuffix,
+    required this.sourceHref,
+    required this.originalFilename,
+    required this.imageRefs,
+  });
+
+  final int batchId;
+  final int batchIndex;
+  final String batchType;
+  final int originalLength;
+  final int? chapterIndex;
+  final String title;
+  final String translatedTitle;
+  final String htmlPrefix;
+  final String htmlSuffix;
+  final String sourceHref;
+  final String? originalFilename;
+  final String imageRefs;
 }

@@ -108,7 +108,6 @@ class _ChapterTitlesDialogState extends ConsumerState<_ChapterTitlesDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return AlertDialog(
       title: const Text('Chapter titles'),
       contentPadding: const EdgeInsets.symmetric(vertical: 12),
@@ -134,9 +133,6 @@ class _ChapterTitlesDialogState extends ConsumerState<_ChapterTitlesDialog> {
                           ? chapter.translatedTitle
                           : chapter.title,
                     ),
-                    subtitle: chapter.translatedTitle.trim().isNotEmpty
-                        ? Text(chapter.title, style: theme.textTheme.bodySmall)
-                        : null,
                     trailing: const Icon(Icons.edit_outlined, size: 18),
                     onTap: () async {
                       final saved = await editChapterTitle(context, chapter);

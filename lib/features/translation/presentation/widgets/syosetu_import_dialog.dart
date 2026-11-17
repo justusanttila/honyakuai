@@ -265,15 +265,17 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     final fromFile = _fromFile && widget.initialInput == null;
     final showSource = widget.initialInput == null && !running;
 
-    // Phones give the form the width; the default dialog insets waste it.
+    // Phones give the form the width and height; the default dialog
+    // insets and paddings waste both.
     final narrow = MediaQuery.sizeOf(context).width < 600;
     return AlertDialog(
       insetPadding: narrow
-          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 16)
           : null,
-      titlePadding: narrow ? const EdgeInsets.fromLTRB(20, 20, 20, 0) : null,
-      contentPadding: narrow ? const EdgeInsets.fromLTRB(20, 16, 20, 0) : null,
-      actionsPadding: narrow ? const EdgeInsets.fromLTRB(20, 16, 20, 16) : null,
+      titlePadding: narrow ? const EdgeInsets.fromLTRB(20, 14, 20, 0) : null,
+      titleTextStyle: narrow ? theme.textTheme.titleLarge : null,
+      contentPadding: narrow ? const EdgeInsets.fromLTRB(20, 10, 20, 0) : null,
+      actionsPadding: narrow ? const EdgeInsets.fromLTRB(16, 4, 16, 8) : null,
       title: Text(widget.initialInput != null ? 'Load more episodes' : 'Import'),
       content: SizedBox(
         width: 520,
