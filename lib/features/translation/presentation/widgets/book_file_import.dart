@@ -9,14 +9,16 @@ import '../../../input/domain/input_style_registry.dart';
 import '../../../projects/domain/project_library.dart';
 import '../../../projects/presentation/project_controller.dart';
 
-/// Picks a book file of the chosen input format and adds it to the open
-/// project. [onPicked] runs once a file is chosen, before it is added (an
+/// Picks a book file of the chosen input format and adds it to series
+/// [projectId], or to a series of its own when that is null, then opens its
+/// page. [onPicked] runs once a file is chosen, before it is added (an
 /// import dialog closes itself there). A file that is already a book of
-/// another project opens there instead, so its translation is never split
+/// another series opens there instead, so its translation is never split
 /// over two glossaries.
 Future<void> pickAndAddBookFile(
   BuildContext context,
   WidgetRef ref, {
+  int? projectId,
   VoidCallback? onPicked,
 }) async {
   // Read before any await: the caller may be gone once the file is added.
@@ -41,7 +43,7 @@ Future<void> pickAndAddBookFile(
   onPicked?.call();
 
   try {
-    final book = await controller.addFile(path);
+    final book = await controller.addFile(path, projectId: projectId);
     await BookRoutes.openPageWith(navigator, container, book.id);
   } on BookInOtherProjectException catch (e) {
     await BookRoutes.openPageWith(navigator, container, e.book.id);

@@ -10,13 +10,13 @@ The current app supports:
 - Long-context translation: a book's batches share one growing conversation, served from the provider's prompt cache, with a context length setting and pruning of old batches
 - Checks on every batch (missing pages, cut-off answers, leftover Japanese, lost paragraphs, length, glossary use) with automatic retries, and clear reasons when a batch fails
 - A library of series and books, and a page per book with its synopsis and tags (translated on request), chapters on the site / loaded / translated, Continue reading, and the ways to translate, review and load more
-- Series (projects): each with its own glossary and any number of books
-- Browsing other books and projects during a run, and a queue that translates books one after another
+- Series: each with its own glossary and any number of books. Every imported web novel or book file gets a series of its own, named after it, unless you add it to an existing one
+- Browsing other books and series during a run, and a queue that translates books one after another
 - Review tab: issues per batch, arrows to step through the paragraphs with notes, hand edits with undo, an editing assistant (Discuss/Edit) whose changes you approve, and "Translate flagged passages again"
 - A full screen paged reader with themes, page slider, reader flags and (on Android) volume button page turns
 - Side by side views on wide windows
 - Web novel import (Narou, Nocturne/Moonlight/Midnight, Kakuyomu), first N chapters now and more later, and an AI-assisted "Find a novel" search chat
-- Glossary editor with YAML import/export per project, and AI-suggested glossary entries
+- Glossary editor with YAML import/export per series, and AI-suggested glossary entries
 - Partial or full translated EPUB export
 - Backup and restore of all app data
 - On Android: translation runs and imports keep going with the screen off or the app in the background, behind a notification, and a second notification says when they finished

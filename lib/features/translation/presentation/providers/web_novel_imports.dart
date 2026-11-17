@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../../core/providers/database_provider.dart';
-import '../../../../core/providers/project_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
@@ -69,8 +67,8 @@ class WebNovelImport {
   /// The book it made or extended, once added.
   final String? bookId;
 
-  /// The project the book already belonged to, when that is not the one
-  /// the import was started in.
+  /// The series the book already belonged to, when that is not the one
+  /// the import was asked to add it to.
   final String? otherProject;
 
   String get title => result?.title ?? label;
@@ -135,13 +133,15 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
   WebNovelImport? byId(int id) =>
       state.where((job) => job.id == id).firstOrNull;
 
-  /// Starts an import into the open project and returns its id.
-  int start(String label, WebNovelImportStart run) {
+  /// Starts an import and returns its id. The novel is added to series
+  /// [projectId], or to a new series of its own when that is null. A novel
+  /// imported before stays in its series either way.
+  int start(String label, WebNovelImportStart run, {int? projectId}) {
     final id = _nextId++;
     final cancel = SyosetuCancelToken();
     _cancels[id] = cancel;
     state = [...state, WebNovelImport(id: id, label: label)];
-    unawaited(_run(id, cancel, run));
+    unawaited(_run(id, cancel, run, projectId));
     return id;
   }
 
@@ -184,9 +184,8 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     int id,
     SyosetuCancelToken cancel,
     WebNovelImportStart run,
+    int? projectId,
   ) async {
-    // The book goes to the project that was open when the import started.
-    final projectId = _ref.read(currentProjectIdProvider);
     _holdBackgroundWork(id);
     try {
       final importer = await _ref.read(syosetuImporterFactoryProvider)();
@@ -210,10 +209,10 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       String? otherProject;
       try {
         await controller.addFileTo(
-          projectId ??
-              await _ref.read(databaseProvider).projectsDao.ensureProject(),
+          projectId,
           result.outputPath,
           inputStyle: 'syosetu_html',
+          seriesName: result.title,
         );
       } on BookInOtherProjectException catch (e) {
         otherProject = e.projectName;

@@ -13,7 +13,7 @@ class BookInOtherProjectException implements Exception {
 
   @override
   String toString() =>
-      '"${book.title}" is already a book in the project "$projectName".';
+      '"${book.title}" is already a book in the series "$projectName".';
 }
 
 /// The projects and the books in them.
@@ -74,6 +74,29 @@ class ProjectLibrary {
     return (await db.booksDao.getBook(id))!;
   }
 
+  /// The book for the file at [path]: a book it already is stays in its
+  /// series; a new one gets a series of its own named [seriesName] (the
+  /// file's title when null).
+  Future<Book> addInNewSeries({
+    required String path,
+    String? seriesName,
+    String? inputStyle,
+  }) async {
+    final existing = await db.booksDao.getBook(bookIdForPath(path));
+    final projectId =
+        existing?.projectId ??
+        await db.projectsDao.createProject(
+          (seriesName ?? '').trim().isNotEmpty
+              ? seriesName!.trim()
+              : fileTitle(path),
+        );
+    return addOrOpenFile(
+      projectId: projectId,
+      path: path,
+      inputStyle: inputStyle,
+    );
+  }
+
   /// Points a book at the file's new place. The book keeps its
   /// translation, review state and chat.
   Future<void> locate(Book book, String path, {String? inputStyle}) async {
@@ -87,6 +110,27 @@ class ProjectLibrary {
 
   Future<void> moveBook(Book book, int projectId) =>
       db.booksDao.setProject(book.id, projectId);
+
+  /// Moves [book] into a new series of its own, named after it, with a copy
+  /// of its old series' glossary so its names keep their English. Returns
+  /// the new series' id.
+  Future<int> moveToNewSeries(Book book, String name) =>
+      db.transaction(() async {
+        final id = await db.projectsDao.createProject(name);
+        final from = book.projectId;
+        if (from != null) {
+          final entries = await db.glossaryDao.getProjectUserEntries(from);
+          await db.glossaryDao.batchInsertEntries([
+            for (final e in entries)
+              e.toCompanion(false).copyWith(
+                id: const Value.absent(),
+                projectId: Value(id),
+              ),
+          ]);
+        }
+        await db.booksDao.setProject(book.id, id);
+        return id;
+      });
 
   /// Deletes a book's stored text, translation and chat. The project's
   /// glossary and the file itself stay.

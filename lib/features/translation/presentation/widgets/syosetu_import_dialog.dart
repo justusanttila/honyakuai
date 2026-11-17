@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../../../core/utils/platform_files.dart';
 import '../../../../services/app_logger.dart';
+import '../../../../core/providers/project_provider.dart';
 import '../../../books/presentation/book_navigation.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
 export '../../../input/domain/syosetu/syosetu_importer.dart' show syosetuNovelOfFile;
@@ -87,6 +88,9 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   /// Whether to stop after the first (or next) few episodes.
   bool _limited = true;
 
+  /// The series a new book joins; null makes it a series of its own.
+  int? _seriesId;
+
   /// The earlier import of the novel typed in, if there is one.
   SyosetuCombinedFile? _previous;
   String? _previousFor;
@@ -152,7 +156,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   void _start(String label, WebNovelImportStart run) {
     setState(() {
       _error = null;
-      _jobId = _imports.start(label, run);
+      _jobId = _imports.start(label, run, projectId: _seriesId);
     });
   }
 
@@ -293,8 +297,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 'Paste the link to any page of the novel (the table of '
                 'contents or a chapter), or just its code. Works for '
                 'Narou, Nocturne, Moonlight, Midnight and Kakuyomu. The '
-                'chapters are downloaded and turned into one book of this '
-                'project.',
+                'chapters are downloaded and turned into one book.',
               ),
               const SizedBox(height: 12),
               TextField(
@@ -323,6 +326,16 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                   '. New chapters are added after them, and the '
                   'translation so far stays.',
                   style: theme.textTheme.bodySmall,
+                ),
+              ],
+              if (widget.initialInput == null &&
+                  previous == null &&
+                  !running &&
+                  result == null) ...[
+                const SizedBox(height: 12),
+                SeriesPicker(
+                  value: _seriesId,
+                  onChanged: (id) => setState(() => _seriesId = id),
                 ),
               ],
               const SizedBox(height: 8),
@@ -373,7 +386,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
               if (job?.otherProject != null) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'This novel is already a book of the project '
+                  'This novel is already a book of the series '
                   '"${job!.otherProject}", so it stays there.',
                   style: theme.textTheme.bodySmall,
                 ),
@@ -458,6 +471,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
               onPressed: () => pickAndAddBookFile(
                 context,
                 ref,
+                projectId: _seriesId,
                 onPicked: () => Navigator.of(context).pop(),
               ),
               child: const Text('Choose file…'),
@@ -483,8 +497,13 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     final inputStyleId = ref.watch(inputStyleIdProvider);
     return [
       const Text(
-        'Add a book file from this device to the project, such as an EPUB '
-        'or a saved Syosetu HTML file.',
+        'Add a book file from this device, such as an EPUB or a saved '
+        'Syosetu HTML file.',
+      ),
+      const SizedBox(height: 12),
+      SeriesPicker(
+        value: _seriesId,
+        onChanged: (id) => setState(() => _seriesId = id),
       ),
       const SizedBox(height: 12),
       Wrap(
@@ -586,6 +605,44 @@ class _EpisodeLimit extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Where a new book goes: a series of its own (the default), or a series
+/// that is there already, for another volume of it.
+class SeriesPicker extends ConsumerWidget {
+  const SeriesPicker({super.key, required this.value, required this.onChanged});
+
+  /// The chosen series, or null for a new one.
+  final int? value;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projects = ref.watch(projectsProvider).valueOrNull ?? const [];
+    final known = value == null || projects.any((p) => p.id == value);
+    return DropdownButtonFormField<int?>(
+      key: const Key('import-series'),
+      initialValue: known ? value : null,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Add to',
+        border: OutlineInputBorder(),
+        isDense: true,
+      ),
+      items: [
+        const DropdownMenuItem<int?>(
+          value: null,
+          child: Text('A new series of its own'),
+        ),
+        for (final project in projects)
+          DropdownMenuItem<int?>(
+            value: project.id,
+            child: Text(project.name, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: onChanged,
     );
   }
 }

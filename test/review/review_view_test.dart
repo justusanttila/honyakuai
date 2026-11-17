@@ -55,11 +55,17 @@ Future<AppDatabase> seededDatabase() async {
 }
 
 /// Takes the screen down so drift ends the review screen's watched
-/// queries (on a zero-length timer) before the test ends; the database
-/// itself is closed by the test's tear-down, as in the other widget tests.
-Future<void> unmount(WidgetTester tester) async {
+/// queries, then closes the in-memory database on real time. Closing it
+/// from the fake-async tear-down could leave sqlite open when the tester
+/// process exits, which crashed flutter_tester on CI.
+Future<void> unmount(WidgetTester tester, AppDatabase db) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pump(Duration.zero);
+  await tester.runAsync(() async {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await db.close();
+  });
+  await tester.pump(const Duration(seconds: 1));
 }
 
 void main() {
@@ -88,8 +94,7 @@ void main() {
 
   testWidgets('wide layout shows batches, paragraphs, issues and the assistant', (tester) async {
     final db = await tester.runAsync(seededDatabase);
-    addTearDown(db!.close);
-    await pump(tester, const Size(1400, 900), db);
+    await pump(tester, const Size(1400, 900), db!);
 
     expect(find.text('2 of 2 translated'), findsOneWidget);
     expect(find.text('b1.2'), findsOneWidget);
@@ -105,23 +110,21 @@ void main() {
     expect(find.text('Hello there'), findsOneWidget);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
-    await unmount(tester);
+    await unmount(tester, db);
   });
 
   testWidgets('narrow layout uses a dropdown and a button for the assistant', (tester) async {
     final db = await tester.runAsync(seededDatabase);
-    addTearDown(db!.close);
-    await pump(tester, const Size(420, 800), db);
+    await pump(tester, const Size(420, 800), db!);
 
     expect(find.byType(DropdownButton<int>), findsOneWidget);
     expect(find.text('Assistant'), findsOneWidget);
-    await unmount(tester);
+    await unmount(tester, db);
   });
 
   testWidgets('arrows step to the paragraph with notes', (tester) async {
     final db = await tester.runAsync(seededDatabase);
-    addTearDown(db!.close);
-    await pump(tester, const Size(1400, 900), db);
+    await pump(tester, const Size(1400, 900), db!);
 
     expect(find.text('1 note'), findsOneWidget);
     await tester.tap(find.byTooltip('Next note'));
@@ -131,6 +134,6 @@ void main() {
     await tester.pump();
     expect(find.text('No more notes after this one.'), findsOneWidget);
     await tester.pumpAndSettle(const Duration(seconds: 3));
-    await unmount(tester);
+    await unmount(tester, db);
   });
 }

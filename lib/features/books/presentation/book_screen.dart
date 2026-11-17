@@ -139,6 +139,16 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     final canRead =
         ref.watch(hasTranslatedChaptersProvider(book.id)).valueOrNull ?? false;
     final wide = MediaQuery.sizeOf(context).width >= 600;
+    // A series of several books is named on the page; a series of one is
+    // the book itself.
+    final seriesBooks = (ref.watch(allBooksProvider).valueOrNull ?? const [])
+        .where((b) => b.projectId == book.projectId)
+        .length;
+    final series = seriesBooks > 1
+        ? (ref.watch(projectsProvider).valueOrNull ?? const [])
+              .where((p) => p.id == book.projectId)
+              .firstOrNull
+        : null;
 
     final stored = counts?.stored;
     final translated = counts?.translated ?? 0;
@@ -199,6 +209,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
+                  if (series != null) _Pill('Series: ${series.name}'),
                   if (novel != null) _Pill(novel.siteName),
                   if (book.storyStatus != null) _Pill(book.storyStatus!),
                   if (running) const _Pill('Translating now'),
@@ -604,12 +615,21 @@ class _BookMenu extends ConsumerWidget {
         if (p.id != book.projectId) p,
     ];
     final controller = ref.read(projectControllerProvider);
+    // The only book of its series has a series of its own already.
+    final alone =
+        (ref.watch(allBooksProvider).valueOrNull ?? const [])
+            .where((b) => b.projectId == book.projectId)
+            .length <=
+        1;
     return PopupMenuButton<Object>(
       tooltip: 'Book options',
       onSelected: (action) async {
         if (action is Project) {
           await controller.moveBook(book, action.id);
           // Moving closes the book; open it again in its new series.
+          if (context.mounted) await BookRoutes.openPage(context, book.id);
+        } else if (action == 'new_series') {
+          await controller.moveToNewSeries(book, book.shownTitle);
           if (context.mounted) await BookRoutes.openPage(context, book.id);
         } else if (action == 'title') {
           await editBookTitle(context, ref, book);
@@ -638,6 +658,12 @@ class _BookMenu extends ConsumerWidget {
           const PopupMenuItem(
             value: 'refresh',
             child: Text('Check the site for news'),
+          ),
+        if (!alone)
+          PopupMenuItem(
+            value: 'new_series',
+            enabled: !running,
+            child: const Text('Move to a new series'),
           ),
         for (final project in others)
           PopupMenuItem(

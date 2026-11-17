@@ -292,19 +292,100 @@ void main() {
     });
   });
 
+  group('series of their own', () {
+    test('a new book gets a series named after it, which follows its '
+        'titles until renamed by hand', () async {
+      await db.projectsDao.ensureProject();
+      final book = await library.addInNewSeries(path: '/books/vol1.epub');
+      final series = (await db.projectsDao.getProject(book.projectId!))!;
+      expect(series.name, 'vol1');
+
+      // Storing the chapters gives the book its real title.
+      await db.booksDao.upsertBook(
+        BooksCompanion.insert(
+          id: book.id,
+          title: '本の題名',
+          language: 'ja',
+          createdAt: DateTime(2026),
+          lastAccessedAt: DateTime(2026),
+        ),
+      );
+      expect((await db.projectsDao.getProject(series.id))!.name, '本の題名');
+      expect((await db.booksDao.getBook(book.id))!.projectId, series.id);
+
+      await db.booksDao.updateTranslatedMetadata(book.id, 'The Title', '');
+      expect((await db.projectsDao.getProject(series.id))!.name, 'The Title');
+      await db.booksDao.setTranslatedTitle(book.id, 'A Better Title');
+      expect(
+        (await db.projectsDao.getProject(series.id))!.name,
+        'A Better Title',
+      );
+
+      // Renamed by hand: the series keeps its name.
+      await db.projectsDao.renameProject(series.id, 'My series');
+      await db.booksDao.setTranslatedTitle(book.id, 'Another Title');
+      expect((await db.projectsDao.getProject(series.id))!.name, 'My series');
+
+      // Adding the same file again keeps it in its series.
+      final again = await library.addInNewSeries(path: '/books/vol1.epub');
+      expect(again.projectId, series.id);
+      expect(await db.projectsDao.getProjects(), hasLength(2));
+    });
+
+    test('a series of several books is not renamed after one of them', () async {
+      final first = await db.projectsDao.createProject('one');
+      final a = await library.addOrOpenFile(projectId: first, path: '/b/one.epub');
+      await library.addOrOpenFile(projectId: first, path: '/b/two.epub');
+      await db.booksDao.updateTranslatedMetadata(a.id, 'One', '');
+      expect((await db.projectsDao.getProject(first))!.name, 'one');
+    });
+
+    test('moving a book to a new series copies the glossary', () async {
+      final first = await db.projectsDao.ensureProject();
+      final book = await library.addOrOpenFile(
+        projectId: first,
+        path: '/b/one.epub',
+      );
+      await library.addOrOpenFile(projectId: first, path: '/b/two.epub');
+      final c = await container(db);
+      c.read(currentProjectIdProvider.notifier).state = first;
+      await c
+          .read(glossaryManagerProvider.notifier)
+          .addEntry(GlossaryEntry(term: '勇者', preferredEnglish: 'Hero'));
+
+      final id = await library.moveToNewSeries(book, 'One');
+      expect((await db.booksDao.getBook(book.id))!.projectId, id);
+      expect((await db.projectsDao.getProject(id))!.name, 'One');
+      final copied = await GlossaryRepository(database: db).fetchGlossary(
+        projectId: id,
+      );
+      expect(userTerms(copied), ['勇者=Hero']);
+      final kept = await GlossaryRepository(database: db).fetchGlossary(
+        projectId: first,
+      );
+      expect(userTerms(kept), ['勇者=Hero']);
+    });
+  });
+
   group('switching', () {
     test('opening a project opens the book last used in it', () async {
       final c = await container(db);
       final controller = c.read(projectControllerProvider);
       await controller.start();
       final first = c.read(currentProjectIdProvider)!;
-      final one = await controller.addFile('/books/one.epub');
+      final one = await controller.addFile(
+        '/books/one.epub',
+        projectId: first,
+      );
       expect(c.read(currentBookIdProvider), one.id);
 
       final second = await controller.create('Other series');
       expect(c.read(currentProjectIdProvider), second);
       expect(c.read(epubPathProvider), isNull);
-      final two = await controller.addFile('/books/two.epub');
+      final two = await controller.addFile(
+        '/books/two.epub',
+        projectId: second,
+      );
       expect(c.read(currentBookIdProvider), two.id);
 
       await controller.select(first);

@@ -58,7 +58,7 @@ lib/
 
 | Table | What it holds |
 | --- | --- |
-| `projects` | One per series. Its books share a glossary no other project sees. |
+| `projects` | One per series (the UI says "series"; code says project). Its books share a glossary no other series sees. |
 | `books` | Title, author, translated title/author, source path, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. |
 | `chapters` | Original and translated title, the HTML around the body, image refs. |
 | `batches` | The unit of translation: source text, translated text, per-page source and translated Markdown, `reviewStatus`, `issues` (JSON), `revision`. Batch 0 of a book is the metadata batch. |
@@ -74,6 +74,14 @@ Rules worth knowing:
   stored batches are never rebuilt from the file.
 - A book id is a hash of its path. Always go through `bookIdForPath`
   (core/utils/book_id.dart), which maps a moved file back to its old id.
+- Every new book gets a series of its own unless the import names one
+  (`ProjectLibrary.addInNewSeries`; the Import screen's "Add to" picker,
+  `SeriesPicker`). A web novel's series is named after the novel, a book
+  file's after the file. A series of one book follows the book's title
+  (stored title, then English title) as long as its name still matches,
+  so renaming it by hand stops that (`BooksDao._renameSeriesAfter`). A
+  book imported again stays in its series. "Move to a new series" on a
+  book page copies the old series' glossary into the new one.
 - Glossary reads and writes always take a project id. A project holds a
   term once.
 - `batches.revision` is bumped on every change to a translation, so an
