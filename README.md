@@ -16,7 +16,7 @@ The current app supports:
 - Review tab: issues per batch, arrows to step through the paragraphs with notes, hand edits with undo, an editing assistant (Discuss/Edit) whose changes you approve, and "Translate flagged passages again"
 - A full screen paged reader with themes, page slider, reader flags and (on Android) volume button page turns
 - Side by side views on wide windows
-- Web novel import (Narou, Nocturne/Moonlight/Midnight, Kakuyomu), first N chapters now (or from a later chapter, skipping ones read elsewhere) and more later, and an AI-assisted "Find a novel" search chat, which can also start from a book in the library to find similar stories
+- Web novel import (Narou, Nocturne/Moonlight/Midnight, Kakuyomu), first N chapters now (or from a later chapter, skipping ones read elsewhere) and more later, and an AI-assisted "Find a novel" search chat, where books from the library can be attached to ask about them or find similar ones
 - Glossary editor with YAML import/export per series, and AI-suggested glossary entries
 - Partial or full translated EPUB export
 - Backup and restore of all app data

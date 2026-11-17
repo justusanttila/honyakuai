@@ -257,10 +257,14 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
           if (search.rounds.isNotEmpty && !search.busy)
             IconButton(
               key: const Key('new-search'),
-              tooltip: 'New search (this one stays saved)',
+              tooltip:
+                  search.attached.isEmpty && search.attachedBooks.isEmpty
+                  ? 'New search (this one stays saved)'
+                  : 'New search with the attached novels (this one stays '
+                        'saved)',
               icon: const Icon(Icons.add),
               onPressed: () {
-                search.startNew();
+                search.startNew(keepAttachments: true);
                 _text.clear();
               },
             ),

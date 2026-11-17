@@ -333,11 +333,15 @@ class NovelSearch extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Leaves the open search (it stays saved) for an empty one.
-  void startNew() {
+  /// Leaves the open search (it stays saved) for an empty one. With
+  /// [keepAttachments] the novels and books attached to the next message
+  /// go along to the new one.
+  void startNew({bool keepAttachments = false}) {
     if (busy) return;
-    attached.clear();
-    attachedBooks.clear();
+    if (!keepAttachments) {
+      attached.clear();
+      attachedBooks.clear();
+    }
     _agent.reset();
     rounds.clear();
     imported.clear();
@@ -598,17 +602,6 @@ class NovelSearch extends ChangeNotifier {
     refine: true,
     label: 'More like "${pick.englishTitle}"',
   );
-
-  /// Starts a new search for stories like a book of the library. The book
-  /// itself is left out of the results.
-  Future<bool> similarTo(LibraryBookContext book, {required AIService? ai}) =>
-      ask(
-        '${book.describe()}\n\nFind other novels with a similar premise and '
-        'feel, and leave this one out.',
-        ai: ai,
-        label: 'Stories like "${book.title}"',
-        attachedTitles: [book.title],
-      );
 
   void stop() => _cancel?.cancel();
 }

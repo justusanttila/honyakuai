@@ -120,11 +120,10 @@ closed first. Opening any of them makes the book the open book
   original title, author, site and status, the chapter counts (on the
   site, loaded, translated), Start/Continue reading with the chapter the
   reader was left at, Translate, Review, Load more chapters (with how
-  many are new on the site, counted from the last chapter held), Find
-  similar, Queue untranslated, the synopsis and tags
+  many are new on the site, counted from the last chapter held), Add to
+  search chat, Queue untranslated, the synopsis and tags
   (English once translated, with a switch back to the Japanese), and a
-  menu (Edit title, Ask about it in Find a novel, Check the site for
-  news, Move to another series,
+  menu (Edit title, Check the site for news, Move to another series,
   Locate file, Delete). Opening it stores the chapters of a book never
   opened before, and looks a web novel's details up again when they are
   more than 6 hours old (`BookDetailsService.refresh`).
@@ -388,9 +387,10 @@ clears its flag.
   requests, and `submit_results` with ranked picks and a name for the
   search. Picks import with one tap. Searches are saved as JSON per
   search (`NovelSearchStore`). It needs a model with tool calling. A
-  book page's Find similar starts a search from the book
-  (`LibraryBookContext`, `NovelSearch.similarTo`), and its menu can
-  attach the book to the next message (`attachBook`).
+  book page's Add to search chat attaches the book (`LibraryBookContext`,
+  `NovelSearch.attachBook`) to the open chat's next message; the new
+  search button (`startNew(keepAttachments: true)`) takes attached
+  novels and books along to a fresh chat.
 - **Start at chapter**: a new import can start at a later chapter
   (`importNovel(firstEpisode:)`). Chapters keep their site numbers, and
   loading more goes on after the last one held; `webNovelChapterRange`
