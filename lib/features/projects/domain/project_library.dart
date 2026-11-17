@@ -36,15 +36,16 @@ class ProjectLibrary {
     }
   }
 
-  /// The book for the file at [path], added to [projectId] when the file
-  /// is new. Throws [BookInOtherProjectException] when the file belongs to
+  /// The book for the file at [path] (or stored as [bookId] when the
+  /// caller already knows it), added to [projectId] when the book is new. Throws [BookInOtherProjectException] when the file belongs to
   /// a book of a different project.
   Future<Book> addOrOpenFile({
     required int projectId,
     required String path,
     String? inputStyle,
+    String? bookId,
   }) async {
-    final id = bookIdForPath(path);
+    final id = bookId ?? await newBookIdForPath(path);
     final existing = await db.booksDao.getBook(id);
     if (existing != null) {
       if (existing.projectId != null && existing.projectId != projectId) {
@@ -83,8 +84,10 @@ class ProjectLibrary {
     required String path,
     String? seriesName,
     String? inputStyle,
+    String? bookId,
   }) async {
-    final existing = await db.booksDao.getBook(bookIdForPath(path));
+    final id = bookId ?? await newBookIdForPath(path);
+    final existing = await db.booksDao.getBook(id);
     final projectId =
         existing?.projectId ??
         await db.projectsDao.createProject(
@@ -96,13 +99,14 @@ class ProjectLibrary {
       projectId: projectId,
       path: path,
       inputStyle: inputStyle,
+      bookId: id,
     );
   }
 
   /// Points a book at the file's new place. The book keeps its
   /// translation, review state and chat.
   Future<void> locate(Book book, String path, {String? inputStyle}) async {
-    final other = await db.booksDao.getBook(bookIdForPath(path));
+    final other = await db.booksDao.getBook(await newBookIdForPath(path));
     if (other != null && other.id != book.id) {
       throw ArgumentError('That file is already the book "${other.title}".');
     }
