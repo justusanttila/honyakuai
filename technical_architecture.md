@@ -105,6 +105,17 @@ under it. With the side pane open (`sidePaneViewProvider`, saved in prefs
 `side_pane_view`; widgets/side_pane.dart) a second view sits beside the
 tabs with its own switch, for example Review beside Read.
 
+Each tab is kept alive (`_KeepAlive` in translation_screen.dart), so
+switching tabs keeps scroll positions and does not rebuild or reload a
+tab.
+
+The Translate tab's chapter list is a lazy sliver
+(`BatchSelectionWidget` returns a sliver inside a `CustomScrollView`), so
+only rows on screen are built. It loads through one light query,
+`ChapterBatchJunctionDao.getBatchOutline` (titles and sizes, no text),
+and the translated-status providers watch index-only queries, so a
+book with a thousand chapters stays quick.
+
 Cross-tab jumps go through `mainTabRequestProvider` and
 `reviewFocusProvider` (the reader opens a flagged paragraph in Review).
 
