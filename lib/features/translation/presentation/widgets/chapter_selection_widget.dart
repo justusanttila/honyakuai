@@ -153,6 +153,34 @@ class BatchSelectionWidget extends HookConsumerWidget {
       [batches.value],
     );
 
+    // Long books show 50 rows at a time. The list opens on the page with
+    // the first untranslated chapter, and stays where the user moved it.
+    final pages = useMemoized(
+      () => chapterListPages(displayItems),
+      [displayItems],
+    );
+    final chosenPage = useState<int?>(null);
+    final translatedNow = translatedChaptersAsync.valueOrNull;
+    final pageIndex = pages.isEmpty
+        ? 0
+        : (chosenPage.value ??
+                  (translatedNow == null
+                      ? 0
+                      : firstUntranslatedPage(
+                          pages,
+                          displayItems,
+                          translatedNow,
+                        )))
+              .clamp(0, pages.length - 1);
+    final pageItems = pages.length <= 1
+        ? displayItems
+        : displayItems.sublist(pages[pageIndex].start, pages[pageIndex].end);
+    Widget pageBar() => _PageBar(
+      pages: pages,
+      index: pageIndex,
+      onChanged: (i) => chosenPage.value = i,
+    );
+
     // Get all chapters across all batches
     final allChapters = useMemoized(() {
       return batches.value
@@ -212,6 +240,25 @@ class BatchSelectionWidget extends HookConsumerWidget {
                         : null,
                     orElse: () => null,
                   ),
+                  onSelectFrom: translatedNow == null || displayItems.isEmpty
+                      ? null
+                      : () async {
+                          final from = await _askStartChapter(
+                            context,
+                            displayItems,
+                          );
+                          if (from == null) return;
+                          selectedChapters.value = untranslatedChaptersFrom(
+                            displayItems,
+                            translatedNow,
+                            from,
+                          );
+                          // Show where the selection starts.
+                          final at = pages.indexWhere(
+                            (p) => from <= p.lastChapter,
+                          );
+                          chosenPage.value = at < 0 ? pages.length - 1 : at;
+                        },
                   selectAll: selectAll.value,
                   onToggleSelectAll: () {
                     translatedChaptersAsync.whenData((translatedSet) {
@@ -280,11 +327,13 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   ),
                 ),
               )
-            else if (batches.value.isNotEmpty)
+            else if (batches.value.isNotEmpty) ...[
+              if (pages.length > 1)
+                SliverToBoxAdapter(child: pageBar()),
               translatedChaptersAsync.when(
                 data: (translatedChapters) => translatedBatchesAsync.when(
                   data: (translatedBatches) => ChapterListView(
-                    items: displayItems,
+                    items: pageItems,
                     translatedChapters: translatedChapters,
                     translatedBatches: translatedBatches,
                     failedBatches: failedBatches,
@@ -347,8 +396,10 @@ class BatchSelectionWidget extends HookConsumerWidget {
                     child: Text('Error loading translation status: $err'),
                   );
                 },
-              )
-            else
+              ),
+              if (pages.length > 1)
+                SliverToBoxAdapter(child: pageBar()),
+            ] else
               SliverToBoxAdapter(
                 child: Center(
                   child: Column(
@@ -416,6 +467,156 @@ class BatchSelectionWidget extends HookConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Asks which chapter to start the selection at; chapters before it are
+/// skipped (read elsewhere, say).
+Future<int?> _askStartChapter(
+  BuildContext context,
+  List<ChapterSelectionDisplayItem> items,
+) {
+  final count = items
+      .where((i) => !i.isMetadata)
+      .fold<int>(0, (n, i) => n + i.chapterIndices.length);
+  return showDialog<int>(
+    context: context,
+    builder: (_) => _StartChapterDialog(count: count),
+  );
+}
+
+class _StartChapterDialog extends StatefulWidget {
+  const _StartChapterDialog({required this.count});
+
+  final int count;
+
+  @override
+  State<_StartChapterDialog> createState() => _StartChapterDialogState();
+}
+
+class _StartChapterDialogState extends State<_StartChapterDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  int? get _value {
+    final n = int.tryParse(_controller.text.trim());
+    return n == null || n < 1 || n > widget.count ? null : n;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Select from chapter'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Selects every untranslated chapter from this one on, skipping '
+            'the ones before it (1 to ${widget.count}).',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('select-from-chapter'),
+            controller: _controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Chapter',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) {
+              if (_value != null) Navigator.of(context).pop(_value);
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _value == null
+              ? null
+              : () => Navigator.of(context).pop(_value),
+          child: const Text('Select'),
+        ),
+      ],
+    );
+  }
+}
+
+/// "‹ Chapters 51–100 ›" with a menu of every page.
+class _PageBar extends StatelessWidget {
+  const _PageBar({
+    required this.pages,
+    required this.index,
+    required this.onChanged,
+  });
+
+  final List<ChapterListPage> pages;
+  final int index;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          IconButton(
+            tooltip: 'Previous chapters',
+            onPressed: index > 0 ? () => onChanged(index - 1) : null,
+            icon: const Icon(Icons.chevron_left),
+          ),
+          Flexible(
+            child: PopupMenuButton<int>(
+              tooltip: 'Go to chapters',
+              initialValue: index,
+              onSelected: onChanged,
+              itemBuilder: (_) => [
+                for (var i = 0; i < pages.length; i++)
+                  PopupMenuItem(value: i, child: Text(pages[i].label)),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 8,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '${pages[index].label} · page ${index + 1} of '
+                        '${pages.length}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const Icon(Icons.arrow_drop_down),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Next chapters',
+            onPressed: index < pages.length - 1
+                ? () => onChanged(index + 1)
+                : null,
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
       ),
     );
   }
