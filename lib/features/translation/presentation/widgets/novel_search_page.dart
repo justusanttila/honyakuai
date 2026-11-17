@@ -596,7 +596,8 @@ class _NovelPickCardState extends State<NovelPickCard> {
                 style: theme.textTheme.titleMedium,
               ),
               const SizedBox(height: 2),
-              Text('${novel.title} · ${novel.writer}', style: muted),
+              // The Japanese title is part of the original, behind a tap.
+              Text(novel.writer, style: muted),
               const SizedBox(height: 4),
               Text(facts, style: muted),
               if (pick.summary.isNotEmpty) ...[
@@ -654,7 +655,8 @@ class _NovelPickCardState extends State<NovelPickCard> {
               if (_original) ...[
                 const SizedBox(height: 8),
                 SelectableText(
-                  '${novel.link}\n${novel.keywords.join(' ')}\n\n${novel.story}',
+                  '${novel.title}\n${novel.link}\n'
+                  '${novel.keywords.join(' ')}\n\n${novel.story}',
                   style: muted,
                 ),
               ],
