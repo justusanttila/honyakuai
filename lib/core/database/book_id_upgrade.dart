@@ -67,11 +67,16 @@ Future<void> renameBook(AppDatabase db, String from, String to) =>
       final book = await db.booksDao.getBook(from);
       if (book == null) return;
       await db.into(db.books).insert(book.copyWith(id: to));
-      for (final table in ['chapters', 'batches', 'ai_sessions']) {
+      for (final table in [
+        'chapters',
+        'batches',
+        'ai_sessions',
+        'book_images',
+      ]) {
         await db.customUpdate(
           'UPDATE $table SET book_id = ? WHERE book_id = ?',
           variables: [Variable.withString(to), Variable.withString(from)],
-          updates: {db.chapters, db.batches, db.aiSessions},
+          updates: {db.chapters, db.batches, db.aiSessions, db.bookImages},
         );
       }
       await (db.delete(db.books)..where((b) => b.id.equals(from))).go();

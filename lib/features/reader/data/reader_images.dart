@@ -19,17 +19,22 @@ class ReaderImage {
   final int height;
 }
 
-/// Loads the pictures of one book: from the source EPUB, or from the web
-/// (Syosetu illustrations), keeping web pictures on disk so they load once.
+/// Loads the pictures of one book: the ones the app kept from its EPUB
+/// ([stored]), else from the EPUB itself, or from the web (Syosetu
+/// illustrations), keeping web pictures on disk so they load once.
 class ReaderImageLoader {
   ReaderImageLoader({
     required this.sourcePath,
     required this.cacheDirectory,
+    this.stored,
     Dio? dio,
   }) : _dio = dio;
 
-  /// The book's input file.
+  /// The book's input file, for a book whose pictures were not kept.
   final String? sourcePath;
+
+  /// The picture the app kept under a path in the book, or null.
+  final Future<Uint8List?> Function(String path)? stored;
 
   /// Where web pictures are kept. Null keeps them in memory only.
   final Future<Directory?> Function() cacheDirectory;
@@ -54,7 +59,8 @@ class ReaderImageLoader {
   Future<ReaderImage?> _load(ReaderImageRef ref) async {
     try {
       final bytes = ref.archivePath != null
-          ? _fromArchive(ref.archivePath!)
+          ? await stored?.call(ref.archivePath!) ??
+                _fromArchive(ref.archivePath!)
           : await _fromUrl(ref.url!);
       if (bytes == null || bytes.isEmpty) {
         _ready[ref] = null;

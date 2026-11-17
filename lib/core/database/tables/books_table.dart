@@ -64,6 +64,11 @@ class Books extends Table {
   /// When the details above were last looked up on the site.
   DateTimeColumn get detailsUpdatedAt => dateTime().nullable()();
 
+  /// When the book's pictures were copied out of its file into
+  /// `book_images`. Null until then (or for a book with nothing to copy,
+  /// such as a web novel, whose pictures are on the web).
+  DateTimeColumn get imagesStoredAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

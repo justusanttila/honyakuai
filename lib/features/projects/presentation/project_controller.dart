@@ -8,6 +8,9 @@ import '../../../core/providers/project_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
+import '../../books/domain/book_structure.dart';
+import '../../translation/domain/session/batch_sizing.dart';
+import '../../translation/domain/session/translation_context_settings.dart';
 import '../domain/project_library.dart';
 
 final projectLibraryProvider = Provider<ProjectLibrary>(
@@ -113,7 +116,7 @@ class ProjectController {
       ref.read(inputStyleIdProvider.notifier).state = style;
     }
     ref.read(epubPathValidProvider.notifier).state =
-        await ProjectLibrary.fileExists(book.epubPath);
+        await ProjectLibrary.isUsable(_db, path);
     ref.read(epubPathProvider.notifier).state = path;
     await _db.booksDao.updateLastAccessed(book.id, DateTime.now());
   }
@@ -151,25 +154,49 @@ class ProjectController {
   /// a series of its own named [seriesName], and a book the file already
   /// is stays where it is. Throws [BookInOtherProjectException] when the
   /// file is a book of another series than [projectId].
+  ///
+  /// A new book's chapters, batches and pictures are stored right away
+  /// (`BookStructure`), so it never needs its file again.
   Future<Book> addFileTo(
     int? projectId,
     String path, {
     String? inputStyle,
     String? seriesName,
     String? bookId,
-  }) => projectId == null
-      ? _library.addInNewSeries(
-          path: path,
-          seriesName: seriesName,
-          inputStyle: inputStyle,
-          bookId: bookId,
-        )
-      : _library.addOrOpenFile(
-          projectId: projectId,
-          path: path,
-          inputStyle: inputStyle,
-          bookId: bookId,
-        );
+  }) async {
+    final book = await (projectId == null
+        ? _library.addInNewSeries(
+            path: path,
+            seriesName: seriesName,
+            inputStyle: inputStyle,
+            bookId: bookId,
+          )
+        : _library.addOrOpenFile(
+            projectId: projectId,
+            path: path,
+            inputStyle: inputStyle,
+            bookId: bookId,
+          ));
+    try {
+      await ref
+          .read(bookStructureProvider)
+          .storeIfMissing(
+            bookId: book.id,
+            path: path,
+            maxBatchChars: BatchSizing.batchChars(
+              ref.read(translationContextSettingsProvider).contextLength,
+            ),
+          );
+    } catch (e, st) {
+      // The book page tries again when it opens.
+      AppLogger().w(
+        'Could not store the chapters of ${book.id}',
+        error: e,
+        stackTrace: st,
+      );
+    }
+    return book;
+  }
 
   /// Points a book whose file moved at the file's new place.
   Future<void> locate(Book book, String path) async {

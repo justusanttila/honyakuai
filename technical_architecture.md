@@ -65,8 +65,20 @@ lib/
 | `chapter_batch_junction` | Which chapters each batch covers; chapter progress is derived from it. |
 | `glossary_entries` | Term, preferred English, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
+| `book_images` | The pictures a book carries (an EPUB's images): book, path in the book, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 
 Rules worth knowing:
+
+- A book needs its file only once. Adding it (`ProjectController.addFileTo`,
+  used by the Import screen and web novel imports) stores its chapters,
+  batches and an EPUB's pictures right away (`BookStructure`,
+  books/domain/book_structure.dart). Reading, translating, reviewing and
+  exporting then work from the database: a book whose file is gone is
+  still "usable" (`ProjectLibrary.isUsable`), the reader takes pictures
+  from `BookImageStore` (copying them out of the EPUB the first time for
+  books stored before pictures were kept), and an export without the
+  file builds the EPUB from the stored chapters and pictures. Only
+  loading more chapters of a web novel reads its download cache again.
 
 - Progress is stored per batch. A book that gains chapters (a web novel
   loaded in parts) gets new chapters and batches appended after the old
@@ -101,7 +113,8 @@ Rules worth knowing:
 - Edits to the translation change `translatedMarkdown`; `translatedText`
   is rendered from it.
 
-Files outside the database: imported books, the web novel cache
+Files outside the database: kept pictures (`book_images`, by hash, in
+the support folder), imported books, the web novel cache
 (`Documents/HonyakuAI/syosetu`) and saved novel searches
 (`Documents/HonyakuAI/novel_searches`) live under the documents folder;
 the database, the app log (`logs/honyakuai.log`) and reader data live in

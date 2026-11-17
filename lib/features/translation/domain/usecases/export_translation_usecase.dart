@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:epubx/epubx.dart';
 import 'package:path/path.dart' as path;
 import '../../data/repositories/translation_repository.dart';
@@ -27,6 +28,7 @@ class ExportTranslationUsecase {
     required String bookId,
     required String outputPath,
     EpubBook? sourceBook,
+    Map<String, Uint8List> images = const {},
   }) async {
     final book = await repository.getBook(bookId);
     if (book == null) {
@@ -276,8 +278,16 @@ class ExportTranslationUsecase {
       pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = chapterId);
     }
 
-    // Copy images from source book (EPUB sources only)
-    final sourceImages = sourceBook?.Content?.Images ?? {};
+    // Copy images from source book (EPUB sources only), or the ones the
+    // app kept from it when the file is gone.
+    final sourceImages = sourceBook?.Content?.Images ??
+        {
+          for (final MapEntry(:key, :value) in images.entries)
+            key: EpubByteContentFile()
+              ..FileName = key
+              ..Content = value
+              ..ContentMimeType = XhtmlBuilder.guessMediaType(key),
+        };
     for (final entry in sourceImages.entries) {
       content.Images![entry.key] = entry.value;
       content.AllFiles![entry.key] = entry.value;

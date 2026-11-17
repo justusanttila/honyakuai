@@ -118,6 +118,11 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           await m.addColumn(db.books, column);
         }
       }
+
+      if (from < 19 && to >= 19) {
+        await m.addColumn(db.books, db.books.imagesStoredAt);
+        await m.createTable(db.bookImages);
+      }
     },
   );
 }

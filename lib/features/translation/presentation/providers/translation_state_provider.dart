@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
 import '../../../ai/domain/services/ai_service.dart';
+import '../../../books/data/book_image_store.dart';
 import '../../../epub/domain/services/epub_batch_builder.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';

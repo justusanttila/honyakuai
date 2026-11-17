@@ -835,6 +835,18 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         type: DriftSqlType.dateTime,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _imagesStoredAtMeta = const VerificationMeta(
+    'imagesStoredAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> imagesStoredAt =
+      GeneratedColumn<DateTime>(
+        'images_stored_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -857,6 +869,7 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     storyStatus,
     coverUrl,
     detailsUpdatedAt,
+    imagesStoredAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1021,6 +1034,15 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         ),
       );
     }
+    if (data.containsKey('images_stored_at')) {
+      context.handle(
+        _imagesStoredAtMeta,
+        imagesStoredAt.isAcceptableOrUnknown(
+          data['images_stored_at']!,
+          _imagesStoredAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1110,6 +1132,10 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}details_updated_at'],
       ),
+      imagesStoredAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}images_stored_at'],
+      ),
     );
   }
 
@@ -1180,6 +1206,11 @@ class Book extends DataClass implements Insertable<Book> {
 
   /// When the details above were last looked up on the site.
   final DateTime? detailsUpdatedAt;
+
+  /// When the book's pictures were copied out of its file into
+  /// `book_images`. Null until then (or for a book with nothing to copy,
+  /// such as a web novel, whose pictures are on the web).
+  final DateTime? imagesStoredAt;
   const Book({
     required this.id,
     required this.title,
@@ -1201,6 +1232,7 @@ class Book extends DataClass implements Insertable<Book> {
     this.storyStatus,
     this.coverUrl,
     this.detailsUpdatedAt,
+    this.imagesStoredAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1255,6 +1287,9 @@ class Book extends DataClass implements Insertable<Book> {
     if (!nullToAbsent || detailsUpdatedAt != null) {
       map['details_updated_at'] = Variable<DateTime>(detailsUpdatedAt);
     }
+    if (!nullToAbsent || imagesStoredAt != null) {
+      map['images_stored_at'] = Variable<DateTime>(imagesStoredAt);
+    }
     return map;
   }
 
@@ -1308,6 +1343,9 @@ class Book extends DataClass implements Insertable<Book> {
       detailsUpdatedAt: detailsUpdatedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(detailsUpdatedAt),
+      imagesStoredAt: imagesStoredAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(imagesStoredAt),
     );
   }
 
@@ -1341,6 +1379,7 @@ class Book extends DataClass implements Insertable<Book> {
       detailsUpdatedAt: serializer.fromJson<DateTime?>(
         json['detailsUpdatedAt'],
       ),
+      imagesStoredAt: serializer.fromJson<DateTime?>(json['imagesStoredAt']),
     );
   }
   @override
@@ -1367,6 +1406,7 @@ class Book extends DataClass implements Insertable<Book> {
       'storyStatus': serializer.toJson<String?>(storyStatus),
       'coverUrl': serializer.toJson<String?>(coverUrl),
       'detailsUpdatedAt': serializer.toJson<DateTime?>(detailsUpdatedAt),
+      'imagesStoredAt': serializer.toJson<DateTime?>(imagesStoredAt),
     };
   }
 
@@ -1391,6 +1431,7 @@ class Book extends DataClass implements Insertable<Book> {
     Value<String?> storyStatus = const Value.absent(),
     Value<String?> coverUrl = const Value.absent(),
     Value<DateTime?> detailsUpdatedAt = const Value.absent(),
+    Value<DateTime?> imagesStoredAt = const Value.absent(),
   }) => Book(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -1424,6 +1465,9 @@ class Book extends DataClass implements Insertable<Book> {
     detailsUpdatedAt: detailsUpdatedAt.present
         ? detailsUpdatedAt.value
         : this.detailsUpdatedAt,
+    imagesStoredAt: imagesStoredAt.present
+        ? imagesStoredAt.value
+        : this.imagesStoredAt,
   );
   Book copyWithCompanion(BooksCompanion data) {
     return Book(
@@ -1465,6 +1509,9 @@ class Book extends DataClass implements Insertable<Book> {
       detailsUpdatedAt: data.detailsUpdatedAt.present
           ? data.detailsUpdatedAt.value
           : this.detailsUpdatedAt,
+      imagesStoredAt: data.imagesStoredAt.present
+          ? data.imagesStoredAt.value
+          : this.imagesStoredAt,
     );
   }
 
@@ -1490,13 +1537,14 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('totalChapters: $totalChapters, ')
           ..write('storyStatus: $storyStatus, ')
           ..write('coverUrl: $coverUrl, ')
-          ..write('detailsUpdatedAt: $detailsUpdatedAt')
+          ..write('detailsUpdatedAt: $detailsUpdatedAt, ')
+          ..write('imagesStoredAt: $imagesStoredAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     title,
     author,
@@ -1517,7 +1565,8 @@ class Book extends DataClass implements Insertable<Book> {
     storyStatus,
     coverUrl,
     detailsUpdatedAt,
-  );
+    imagesStoredAt,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1541,7 +1590,8 @@ class Book extends DataClass implements Insertable<Book> {
           other.totalChapters == this.totalChapters &&
           other.storyStatus == this.storyStatus &&
           other.coverUrl == this.coverUrl &&
-          other.detailsUpdatedAt == this.detailsUpdatedAt);
+          other.detailsUpdatedAt == this.detailsUpdatedAt &&
+          other.imagesStoredAt == this.imagesStoredAt);
 }
 
 class BooksCompanion extends UpdateCompanion<Book> {
@@ -1565,6 +1615,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<String?> storyStatus;
   final Value<String?> coverUrl;
   final Value<DateTime?> detailsUpdatedAt;
+  final Value<DateTime?> imagesStoredAt;
   final Value<int> rowid;
   const BooksCompanion({
     this.id = const Value.absent(),
@@ -1587,6 +1638,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.storyStatus = const Value.absent(),
     this.coverUrl = const Value.absent(),
     this.detailsUpdatedAt = const Value.absent(),
+    this.imagesStoredAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BooksCompanion.insert({
@@ -1610,6 +1662,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.storyStatus = const Value.absent(),
     this.coverUrl = const Value.absent(),
     this.detailsUpdatedAt = const Value.absent(),
+    this.imagesStoredAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -1637,6 +1690,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<String>? storyStatus,
     Expression<String>? coverUrl,
     Expression<DateTime>? detailsUpdatedAt,
+    Expression<DateTime>? imagesStoredAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1660,6 +1714,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (storyStatus != null) 'story_status': storyStatus,
       if (coverUrl != null) 'cover_url': coverUrl,
       if (detailsUpdatedAt != null) 'details_updated_at': detailsUpdatedAt,
+      if (imagesStoredAt != null) 'images_stored_at': imagesStoredAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1685,6 +1740,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<String?>? storyStatus,
     Value<String?>? coverUrl,
     Value<DateTime?>? detailsUpdatedAt,
+    Value<DateTime?>? imagesStoredAt,
     Value<int>? rowid,
   }) {
     return BooksCompanion(
@@ -1708,6 +1764,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       storyStatus: storyStatus ?? this.storyStatus,
       coverUrl: coverUrl ?? this.coverUrl,
       detailsUpdatedAt: detailsUpdatedAt ?? this.detailsUpdatedAt,
+      imagesStoredAt: imagesStoredAt ?? this.imagesStoredAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1775,6 +1832,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
     if (detailsUpdatedAt.present) {
       map['details_updated_at'] = Variable<DateTime>(detailsUpdatedAt.value);
     }
+    if (imagesStoredAt.present) {
+      map['images_stored_at'] = Variable<DateTime>(imagesStoredAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1804,6 +1864,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('storyStatus: $storyStatus, ')
           ..write('coverUrl: $coverUrl, ')
           ..write('detailsUpdatedAt: $detailsUpdatedAt, ')
+          ..write('imagesStoredAt: $imagesStoredAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4560,6 +4621,412 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
   }
 }
 
+class $BookImagesTable extends BookImages
+    with TableInfo<$BookImagesTable, BookImage> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BookImagesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _bookIdMeta = const VerificationMeta('bookId');
+  @override
+  late final GeneratedColumn<String> bookId = GeneratedColumn<String>(
+    'book_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES books (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sha256Meta = const VerificationMeta('sha256');
+  @override
+  late final GeneratedColumn<String> sha256 = GeneratedColumn<String>(
+    'sha256',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _mediaTypeMeta = const VerificationMeta(
+    'mediaType',
+  );
+  @override
+  late final GeneratedColumn<String> mediaType = GeneratedColumn<String>(
+    'media_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _byteSizeMeta = const VerificationMeta(
+    'byteSize',
+  );
+  @override
+  late final GeneratedColumn<int> byteSize = GeneratedColumn<int>(
+    'byte_size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    bookId,
+    path,
+    sha256,
+    mediaType,
+    byteSize,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'book_images';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BookImage> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('book_id')) {
+      context.handle(
+        _bookIdMeta,
+        bookId.isAcceptableOrUnknown(data['book_id']!, _bookIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bookIdMeta);
+    }
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    if (data.containsKey('sha256')) {
+      context.handle(
+        _sha256Meta,
+        sha256.isAcceptableOrUnknown(data['sha256']!, _sha256Meta),
+      );
+    } else if (isInserting) {
+      context.missing(_sha256Meta);
+    }
+    if (data.containsKey('media_type')) {
+      context.handle(
+        _mediaTypeMeta,
+        mediaType.isAcceptableOrUnknown(data['media_type']!, _mediaTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_mediaTypeMeta);
+    }
+    if (data.containsKey('byte_size')) {
+      context.handle(
+        _byteSizeMeta,
+        byteSize.isAcceptableOrUnknown(data['byte_size']!, _byteSizeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_byteSizeMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {bookId, path},
+  ];
+  @override
+  BookImage map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BookImage(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      bookId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}book_id'],
+      )!,
+      path: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}path'],
+      )!,
+      sha256: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sha256'],
+      )!,
+      mediaType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}media_type'],
+      )!,
+      byteSize: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}byte_size'],
+      )!,
+    );
+  }
+
+  @override
+  $BookImagesTable createAlias(String alias) {
+    return $BookImagesTable(attachedDatabase, alias);
+  }
+}
+
+class BookImage extends DataClass implements Insertable<BookImage> {
+  final int id;
+  final String bookId;
+
+  /// The picture's path in the book, relative to the EPUB's package
+  /// document (`Images/cover.jpg`), as the chapters refer to it.
+  final String path;
+
+  /// SHA-256 of the bytes, in hex: names the file holding them.
+  final String sha256;
+  final String mediaType;
+  final int byteSize;
+  const BookImage({
+    required this.id,
+    required this.bookId,
+    required this.path,
+    required this.sha256,
+    required this.mediaType,
+    required this.byteSize,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['book_id'] = Variable<String>(bookId);
+    map['path'] = Variable<String>(path);
+    map['sha256'] = Variable<String>(sha256);
+    map['media_type'] = Variable<String>(mediaType);
+    map['byte_size'] = Variable<int>(byteSize);
+    return map;
+  }
+
+  BookImagesCompanion toCompanion(bool nullToAbsent) {
+    return BookImagesCompanion(
+      id: Value(id),
+      bookId: Value(bookId),
+      path: Value(path),
+      sha256: Value(sha256),
+      mediaType: Value(mediaType),
+      byteSize: Value(byteSize),
+    );
+  }
+
+  factory BookImage.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BookImage(
+      id: serializer.fromJson<int>(json['id']),
+      bookId: serializer.fromJson<String>(json['bookId']),
+      path: serializer.fromJson<String>(json['path']),
+      sha256: serializer.fromJson<String>(json['sha256']),
+      mediaType: serializer.fromJson<String>(json['mediaType']),
+      byteSize: serializer.fromJson<int>(json['byteSize']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'bookId': serializer.toJson<String>(bookId),
+      'path': serializer.toJson<String>(path),
+      'sha256': serializer.toJson<String>(sha256),
+      'mediaType': serializer.toJson<String>(mediaType),
+      'byteSize': serializer.toJson<int>(byteSize),
+    };
+  }
+
+  BookImage copyWith({
+    int? id,
+    String? bookId,
+    String? path,
+    String? sha256,
+    String? mediaType,
+    int? byteSize,
+  }) => BookImage(
+    id: id ?? this.id,
+    bookId: bookId ?? this.bookId,
+    path: path ?? this.path,
+    sha256: sha256 ?? this.sha256,
+    mediaType: mediaType ?? this.mediaType,
+    byteSize: byteSize ?? this.byteSize,
+  );
+  BookImage copyWithCompanion(BookImagesCompanion data) {
+    return BookImage(
+      id: data.id.present ? data.id.value : this.id,
+      bookId: data.bookId.present ? data.bookId.value : this.bookId,
+      path: data.path.present ? data.path.value : this.path,
+      sha256: data.sha256.present ? data.sha256.value : this.sha256,
+      mediaType: data.mediaType.present ? data.mediaType.value : this.mediaType,
+      byteSize: data.byteSize.present ? data.byteSize.value : this.byteSize,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookImage(')
+          ..write('id: $id, ')
+          ..write('bookId: $bookId, ')
+          ..write('path: $path, ')
+          ..write('sha256: $sha256, ')
+          ..write('mediaType: $mediaType, ')
+          ..write('byteSize: $byteSize')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, bookId, path, sha256, mediaType, byteSize);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BookImage &&
+          other.id == this.id &&
+          other.bookId == this.bookId &&
+          other.path == this.path &&
+          other.sha256 == this.sha256 &&
+          other.mediaType == this.mediaType &&
+          other.byteSize == this.byteSize);
+}
+
+class BookImagesCompanion extends UpdateCompanion<BookImage> {
+  final Value<int> id;
+  final Value<String> bookId;
+  final Value<String> path;
+  final Value<String> sha256;
+  final Value<String> mediaType;
+  final Value<int> byteSize;
+  const BookImagesCompanion({
+    this.id = const Value.absent(),
+    this.bookId = const Value.absent(),
+    this.path = const Value.absent(),
+    this.sha256 = const Value.absent(),
+    this.mediaType = const Value.absent(),
+    this.byteSize = const Value.absent(),
+  });
+  BookImagesCompanion.insert({
+    this.id = const Value.absent(),
+    required String bookId,
+    required String path,
+    required String sha256,
+    required String mediaType,
+    required int byteSize,
+  }) : bookId = Value(bookId),
+       path = Value(path),
+       sha256 = Value(sha256),
+       mediaType = Value(mediaType),
+       byteSize = Value(byteSize);
+  static Insertable<BookImage> custom({
+    Expression<int>? id,
+    Expression<String>? bookId,
+    Expression<String>? path,
+    Expression<String>? sha256,
+    Expression<String>? mediaType,
+    Expression<int>? byteSize,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (bookId != null) 'book_id': bookId,
+      if (path != null) 'path': path,
+      if (sha256 != null) 'sha256': sha256,
+      if (mediaType != null) 'media_type': mediaType,
+      if (byteSize != null) 'byte_size': byteSize,
+    });
+  }
+
+  BookImagesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? bookId,
+    Value<String>? path,
+    Value<String>? sha256,
+    Value<String>? mediaType,
+    Value<int>? byteSize,
+  }) {
+    return BookImagesCompanion(
+      id: id ?? this.id,
+      bookId: bookId ?? this.bookId,
+      path: path ?? this.path,
+      sha256: sha256 ?? this.sha256,
+      mediaType: mediaType ?? this.mediaType,
+      byteSize: byteSize ?? this.byteSize,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (bookId.present) {
+      map['book_id'] = Variable<String>(bookId.value);
+    }
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (sha256.present) {
+      map['sha256'] = Variable<String>(sha256.value);
+    }
+    if (mediaType.present) {
+      map['media_type'] = Variable<String>(mediaType.value);
+    }
+    if (byteSize.present) {
+      map['byte_size'] = Variable<int>(byteSize.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookImagesCompanion(')
+          ..write('id: $id, ')
+          ..write('bookId: $bookId, ')
+          ..write('path: $path, ')
+          ..write('sha256: $sha256, ')
+          ..write('mediaType: $mediaType, ')
+          ..write('byteSize: $byteSize')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   _$AppDatabase.connect(DatabaseConnection c) : super.connect(c);
@@ -4574,6 +5041,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $ChapterBatchJunctionTable(this);
   late final $AiSessionsTable aiSessions = $AiSessionsTable(this);
   late final $ProjectsTable projects = $ProjectsTable(this);
+  late final $BookImagesTable bookImages = $BookImagesTable(this);
   late final GlossaryDao glossaryDao = GlossaryDao(this as AppDatabase);
   late final BooksDao booksDao = BooksDao(this as AppDatabase);
   late final ChaptersDao chaptersDao = ChaptersDao(this as AppDatabase);
@@ -4594,6 +5062,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     chapterBatchJunction,
     aiSessions,
     projects,
+    bookImages,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -4631,6 +5100,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('ai_sessions', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'books',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('book_images', kind: UpdateKind.delete)],
     ),
   ]);
   @override
@@ -4960,6 +5436,7 @@ typedef $$BooksTableCreateCompanionBuilder =
       Value<String?> storyStatus,
       Value<String?> coverUrl,
       Value<DateTime?> detailsUpdatedAt,
+      Value<DateTime?> imagesStoredAt,
       Value<int> rowid,
     });
 typedef $$BooksTableUpdateCompanionBuilder =
@@ -4984,6 +5461,7 @@ typedef $$BooksTableUpdateCompanionBuilder =
       Value<String?> storyStatus,
       Value<String?> coverUrl,
       Value<DateTime?> detailsUpdatedAt,
+      Value<DateTime?> imagesStoredAt,
       Value<int> rowid,
     });
 
@@ -5041,6 +5519,24 @@ final class $$BooksTableReferences
     ).filter((f) => f.bookId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_aiSessionsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$BookImagesTable, List<BookImage>>
+  _bookImagesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.bookImages,
+    aliasName: $_aliasNameGenerator(db.books.id, db.bookImages.bookId),
+  );
+
+  $$BookImagesTableProcessedTableManager get bookImagesRefs {
+    final manager = $$BookImagesTableTableManager(
+      $_db,
+      $_db.bookImages,
+    ).filter((f) => f.bookId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_bookImagesRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -5155,6 +5651,11 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<DateTime> get imagesStoredAt => $composableBuilder(
+    column: $table.imagesStoredAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
   Expression<bool> chaptersRefs(
     Expression<bool> Function($$ChaptersTableFilterComposer f) f,
   ) {
@@ -5221,6 +5722,31 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
           }) => $$AiSessionsTableFilterComposer(
             $db: $db,
             $table: $db.aiSessions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> bookImagesRefs(
+    Expression<bool> Function($$BookImagesTableFilterComposer f) f,
+  ) {
+    final $$BookImagesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.bookImages,
+      getReferencedColumn: (t) => t.bookId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BookImagesTableFilterComposer(
+            $db: $db,
+            $table: $db.bookImages,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -5339,6 +5865,11 @@ class $$BooksTableOrderingComposer
     column: $table.detailsUpdatedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get imagesStoredAt => $composableBuilder(
+    column: $table.imagesStoredAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BooksTableAnnotationComposer
@@ -5428,6 +5959,11 @@ class $$BooksTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<DateTime> get imagesStoredAt => $composableBuilder(
+    column: $table.imagesStoredAt,
+    builder: (column) => column,
+  );
+
   Expression<T> chaptersRefs<T extends Object>(
     Expression<T> Function($$ChaptersTableAnnotationComposer a) f,
   ) {
@@ -5502,6 +6038,31 @@ class $$BooksTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> bookImagesRefs<T extends Object>(
+    Expression<T> Function($$BookImagesTableAnnotationComposer a) f,
+  ) {
+    final $$BookImagesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.bookImages,
+      getReferencedColumn: (t) => t.bookId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BookImagesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.bookImages,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$BooksTableTableManager
@@ -5521,6 +6082,7 @@ class $$BooksTableTableManager
             bool chaptersRefs,
             bool batchesRefs,
             bool aiSessionsRefs,
+            bool bookImagesRefs,
           })
         > {
   $$BooksTableTableManager(_$AppDatabase db, $BooksTable table)
@@ -5556,6 +6118,7 @@ class $$BooksTableTableManager
                 Value<String?> storyStatus = const Value.absent(),
                 Value<String?> coverUrl = const Value.absent(),
                 Value<DateTime?> detailsUpdatedAt = const Value.absent(),
+                Value<DateTime?> imagesStoredAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion(
                 id: id,
@@ -5578,6 +6141,7 @@ class $$BooksTableTableManager
                 storyStatus: storyStatus,
                 coverUrl: coverUrl,
                 detailsUpdatedAt: detailsUpdatedAt,
+                imagesStoredAt: imagesStoredAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5602,6 +6166,7 @@ class $$BooksTableTableManager
                 Value<String?> storyStatus = const Value.absent(),
                 Value<String?> coverUrl = const Value.absent(),
                 Value<DateTime?> detailsUpdatedAt = const Value.absent(),
+                Value<DateTime?> imagesStoredAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion.insert(
                 id: id,
@@ -5624,6 +6189,7 @@ class $$BooksTableTableManager
                 storyStatus: storyStatus,
                 coverUrl: coverUrl,
                 detailsUpdatedAt: detailsUpdatedAt,
+                imagesStoredAt: imagesStoredAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5637,6 +6203,7 @@ class $$BooksTableTableManager
                 chaptersRefs = false,
                 batchesRefs = false,
                 aiSessionsRefs = false,
+                bookImagesRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -5644,6 +6211,7 @@ class $$BooksTableTableManager
                     if (chaptersRefs) db.chapters,
                     if (batchesRefs) db.batches,
                     if (aiSessionsRefs) db.aiSessions,
+                    if (bookImagesRefs) db.bookImages,
                   ],
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
@@ -5703,6 +6271,23 @@ class $$BooksTableTableManager
                               ),
                           typedResults: items,
                         ),
+                      if (bookImagesRefs)
+                        await $_getPrefetchedData<Book, $BooksTable, BookImage>(
+                          currentTable: table,
+                          referencedTable: $$BooksTableReferences
+                              ._bookImagesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$BooksTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).bookImagesRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.bookId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -5727,6 +6312,7 @@ typedef $$BooksTableProcessedTableManager =
         bool chaptersRefs,
         bool batchesRefs,
         bool aiSessionsRefs,
+        bool bookImagesRefs,
       })
     >;
 typedef $$ChaptersTableCreateCompanionBuilder =
@@ -7840,6 +8426,337 @@ typedef $$ProjectsTableProcessedTableManager =
       Project,
       PrefetchHooks Function()
     >;
+typedef $$BookImagesTableCreateCompanionBuilder =
+    BookImagesCompanion Function({
+      Value<int> id,
+      required String bookId,
+      required String path,
+      required String sha256,
+      required String mediaType,
+      required int byteSize,
+    });
+typedef $$BookImagesTableUpdateCompanionBuilder =
+    BookImagesCompanion Function({
+      Value<int> id,
+      Value<String> bookId,
+      Value<String> path,
+      Value<String> sha256,
+      Value<String> mediaType,
+      Value<int> byteSize,
+    });
+
+final class $$BookImagesTableReferences
+    extends BaseReferences<_$AppDatabase, $BookImagesTable, BookImage> {
+  $$BookImagesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $BooksTable _bookIdTable(_$AppDatabase db) => db.books.createAlias(
+    $_aliasNameGenerator(db.bookImages.bookId, db.books.id),
+  );
+
+  $$BooksTableProcessedTableManager get bookId {
+    final $_column = $_itemColumn<String>('book_id')!;
+
+    final manager = $$BooksTableTableManager(
+      $_db,
+      $_db.books,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_bookIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$BookImagesTableFilterComposer
+    extends Composer<_$AppDatabase, $BookImagesTable> {
+  $$BookImagesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mediaType => $composableBuilder(
+    column: $table.mediaType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get byteSize => $composableBuilder(
+    column: $table.byteSize,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$BooksTableFilterComposer get bookId {
+    final $$BooksTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.bookId,
+      referencedTable: $db.books,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BooksTableFilterComposer(
+            $db: $db,
+            $table: $db.books,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BookImagesTableOrderingComposer
+    extends Composer<_$AppDatabase, $BookImagesTable> {
+  $$BookImagesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mediaType => $composableBuilder(
+    column: $table.mediaType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get byteSize => $composableBuilder(
+    column: $table.byteSize,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$BooksTableOrderingComposer get bookId {
+    final $$BooksTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.bookId,
+      referencedTable: $db.books,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BooksTableOrderingComposer(
+            $db: $db,
+            $table: $db.books,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BookImagesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $BookImagesTable> {
+  $$BookImagesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<String> get sha256 =>
+      $composableBuilder(column: $table.sha256, builder: (column) => column);
+
+  GeneratedColumn<String> get mediaType =>
+      $composableBuilder(column: $table.mediaType, builder: (column) => column);
+
+  GeneratedColumn<int> get byteSize =>
+      $composableBuilder(column: $table.byteSize, builder: (column) => column);
+
+  $$BooksTableAnnotationComposer get bookId {
+    final $$BooksTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.bookId,
+      referencedTable: $db.books,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BooksTableAnnotationComposer(
+            $db: $db,
+            $table: $db.books,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BookImagesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $BookImagesTable,
+          BookImage,
+          $$BookImagesTableFilterComposer,
+          $$BookImagesTableOrderingComposer,
+          $$BookImagesTableAnnotationComposer,
+          $$BookImagesTableCreateCompanionBuilder,
+          $$BookImagesTableUpdateCompanionBuilder,
+          (BookImage, $$BookImagesTableReferences),
+          BookImage,
+          PrefetchHooks Function({bool bookId})
+        > {
+  $$BookImagesTableTableManager(_$AppDatabase db, $BookImagesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BookImagesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BookImagesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BookImagesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> bookId = const Value.absent(),
+                Value<String> path = const Value.absent(),
+                Value<String> sha256 = const Value.absent(),
+                Value<String> mediaType = const Value.absent(),
+                Value<int> byteSize = const Value.absent(),
+              }) => BookImagesCompanion(
+                id: id,
+                bookId: bookId,
+                path: path,
+                sha256: sha256,
+                mediaType: mediaType,
+                byteSize: byteSize,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String bookId,
+                required String path,
+                required String sha256,
+                required String mediaType,
+                required int byteSize,
+              }) => BookImagesCompanion.insert(
+                id: id,
+                bookId: bookId,
+                path: path,
+                sha256: sha256,
+                mediaType: mediaType,
+                byteSize: byteSize,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$BookImagesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({bookId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (bookId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.bookId,
+                                referencedTable: $$BookImagesTableReferences
+                                    ._bookIdTable(db),
+                                referencedColumn: $$BookImagesTableReferences
+                                    ._bookIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$BookImagesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $BookImagesTable,
+      BookImage,
+      $$BookImagesTableFilterComposer,
+      $$BookImagesTableOrderingComposer,
+      $$BookImagesTableAnnotationComposer,
+      $$BookImagesTableCreateCompanionBuilder,
+      $$BookImagesTableUpdateCompanionBuilder,
+      (BookImage, $$BookImagesTableReferences),
+      BookImage,
+      PrefetchHooks Function({bool bookId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -7858,4 +8775,6 @@ class $AppDatabaseManager {
       $$AiSessionsTableTableManager(_db, _db.aiSessions);
   $$ProjectsTableTableManager get projects =>
       $$ProjectsTableTableManager(_db, _db.projects);
+  $$BookImagesTableTableManager get bookImages =>
+      $$BookImagesTableTableManager(_db, _db.bookImages);
 }
