@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -10,6 +11,7 @@ import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/platform/volume_keys.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/reader/presentation/reader_settings.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings_sheet.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
 import 'package:honyakuai/features/review/domain/batch_document.dart';
@@ -362,6 +364,23 @@ void main() {
     expect(tester.widget<Slider>(slider).value, 1);
 
     await unmount(tester);
+  });
+
+  test('the bars are shaded off the page in every theme', () {
+    for (final colors in [
+      ReaderColors.light,
+      ReaderColors.sepia,
+      ReaderColors.dark,
+      ReaderColors.black,
+    ]) {
+      final page = colors.background.computeLuminance();
+      final bar = colors.bar.computeLuminance();
+      // Contrast ratio: slight, but plain to see.
+      final ratio =
+          (math.max(page, bar) + 0.05) / (math.min(page, bar) + 0.05);
+      expect(ratio, greaterThan(1.1), reason: '${colors.background}');
+      expect(ratio, lessThan(1.6), reason: '${colors.background}');
+    }
   });
 
   testWidgets('the black theme makes the page pure black', (tester) async {

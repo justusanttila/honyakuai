@@ -156,6 +156,7 @@ final readerSettingsProvider =
 class ReaderColors {
   const ReaderColors({
     required this.background,
+    required this.bar,
     required this.text,
     required this.muted,
     required this.flag,
@@ -163,6 +164,10 @@ class ReaderColors {
   });
 
   final Color background;
+
+  /// Behind the bars over the page: a shade off the page, so it is plain
+  /// when they are shown.
+  final Color bar;
   final Color text;
   final Color muted;
 
@@ -172,6 +177,7 @@ class ReaderColors {
 
   static const light = ReaderColors(
     background: Color(0xFFFCFBF8),
+    bar: Color(0xFFECE9E2),
     text: Color(0xFF1D1B18),
     muted: Color(0xFF77736C),
     flag: Color(0x33F5A623),
@@ -180,6 +186,7 @@ class ReaderColors {
 
   static const sepia = ReaderColors(
     background: Color(0xFFF4ECD8),
+    bar: Color(0xFFE6DAC0),
     text: Color(0xFF4B3A2A),
     muted: Color(0xFF8C7660),
     flag: Color(0x40D9822B),
@@ -188,6 +195,7 @@ class ReaderColors {
 
   static const dark = ReaderColors(
     background: Color(0xFF141414),
+    bar: Color(0xFF262626),
     text: Color(0xFFD6D3CD),
     muted: Color(0xFF8D8A85),
     flag: Color(0x40F5A623),
@@ -197,6 +205,7 @@ class ReaderColors {
   /// Pure black, for OLED screens and reading in the dark.
   static const black = ReaderColors(
     background: Color(0xFF000000),
+    bar: Color(0xFF1C1C1C),
     text: Color(0xFFC9C6C0),
     muted: Color(0xFF7D7A75),
     flag: Color(0x40F5A623),

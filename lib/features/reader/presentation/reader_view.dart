@@ -781,10 +781,15 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     required Widget pageArea,
     required Widget bottomBar,
   }) {
+    final edge = BorderSide(color: colors.muted.withValues(alpha: 0.35));
     Widget bar(Widget child, {required bool top}) => Material(
-      color: colors.background,
+      color: colors.bar,
       elevation: 2,
       shadowColor: Colors.black54,
+      shape: Border(
+        bottom: top ? edge : BorderSide.none,
+        top: top ? BorderSide.none : edge,
+      ),
       child: Padding(
         padding: EdgeInsets.only(top: top ? 0 : 4, bottom: top ? 4 : 0),
         child: child,
