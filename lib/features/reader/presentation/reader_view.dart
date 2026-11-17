@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/volume_keys.dart';
+import '../../../core/utils/open_link.dart';
 import '../../books/presentation/book_navigation.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
@@ -136,7 +137,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   // ── Pagination ──────────────────────────────────────────────────────────
 
-  /// The pages of chapter [index], or null while its pictures load.
+  /// The pages of chapter [index], or null for a moment while its
+  /// pictures load. A picture that takes longer gets a "Loading picture"
+  /// place on its page, and the chapter is laid out again once it is in,
+  /// so a slow or dead picture host never stops the reading.
   List<ReaderPageLayout>? _pagesFor(int index) {
     final book = _book;
     final typography = _typography;
@@ -152,27 +156,54 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         if (block is ReaderImageBlock && !images.isDone(block.image))
           block.image,
     };
-    if (pending.isNotEmpty) {
-      if (_loading.add(index)) {
-        Future.wait(pending.map(images.load)).whenComplete(() {
-          _loading.remove(index);
-          if (mounted) setState(() {});
-        });
-      }
-      return null;
+    if (pending.isNotEmpty && _loading.add(index)) {
+      _waited.remove(index);
+      Timer(_pictureWait, () {
+        if (!_loading.contains(index)) return;
+        _waited.add(index);
+        if (mounted) setState(() {});
+      });
+      Future.wait(pending.map(images.load)).whenComplete(() {
+        _loading.remove(index);
+        if (!mounted) return;
+        setState(() => _picturesArrived(index));
+      });
     }
+    if (pending.isNotEmpty && !_waited.contains(index)) return null;
     final pages = ReaderPaginator(
       typography: typography,
       pageSize: _pageSize,
       imageSize: (ref) {
         final image = images.peek(ref);
-        return image == null
-            ? null
-            : Size(image.width.toDouble(), image.height.toDouble());
+        if (image != null) {
+          return Size(image.width.toDouble(), image.height.toDouble());
+        }
+        // A place for the picture while it loads, a slim one if it failed.
+        return images.isDone(ref) ? const Size(4, 1) : const Size(4, 3);
       },
     ).paginate(chapter);
     _pages[index] = pages;
     return pages;
+  }
+
+  /// How long a chapter waits for its pictures before it is laid out
+  /// with places for them.
+  static const _pictureWait = Duration(milliseconds: 800);
+
+  /// Chapters laid out before their pictures were in.
+  final _waited = <int>{};
+
+  /// The pictures of chapter [index] are in: lays it out again with them,
+  /// keeping the place when it is the open chapter.
+  void _picturesArrived(int index) {
+    if (!_waited.remove(index)) return;
+    if (index == _chapter) {
+      final anchor = _currentAnchor;
+      _pages.remove(index);
+      _target ??= anchor?.kept();
+    } else {
+      _pages.remove(index);
+    }
   }
 
   /// The page index shown now, within the chapter.
@@ -538,6 +569,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   @override
   Widget build(BuildContext context) {
     final bookAsync = ref.watch(readerBookProvider(widget.bookId));
+    // Held while the reader is open: unheard, the loader would be dropped
+    // after every frame, forgetting the pictures it loaded, and a chapter
+    // waiting for them would load them again and again.
+    ref.watch(readerImageLoaderProvider(widget.bookId));
     final settings = ref.watch(readerSettingsProvider);
     _holdVolumeKeys(settings);
     final colors = ReaderColors.of(
@@ -625,7 +660,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
         final pages = _pagesFor(_chapter);
         if (pages == null) {
-          return const Center(child: CircularProgressIndicator());
+          return _Message('Loading pictures…', colors, busy: true);
         }
         _resolveTarget(pages);
         // Get the neighbours ready, so turning into them is seamless.
@@ -734,6 +769,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           onContents: _showContents,
           onSettings: _showSettings,
           onClose: () => Navigator.of(context).maybePop(),
+          onOriginal: chapter.sourceUrl == null
+              ? null
+              : () => openInBrowser(context, chapter.sourceUrl!),
         ),
         pageArea: Listener(
           onPointerSignal: (event) {
@@ -945,11 +983,16 @@ class _PageContent extends StatelessWidget {
                 : widget,
           );
         case ImageSlot():
-          final image = images.peek((block as ReaderImageBlock).image);
+          final ref = (block as ReaderImageBlock).image;
+          final image = images.peek(ref);
           children.add(
             Center(
               child: image == null
-                  ? SizedBox.fromSize(size: item.size)
+                  ? _PicturePlace(
+                      size: item.size,
+                      failed: images.isDone(ref),
+                      colors: colors,
+                    )
                   : Image.memory(
                       image.bytes,
                       width: item.size.width,
@@ -976,8 +1019,67 @@ class _PageContent extends StatelessWidget {
   }
 }
 
+/// Where a picture goes while it loads, or when it could not be loaded.
+class _PicturePlace extends StatelessWidget {
+  const _PicturePlace({
+    required this.size,
+    required this.failed,
+    required this.colors,
+  });
+
+  final Size size;
+  final bool failed;
+  final ReaderColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(color: colors.muted, fontSize: 14, height: 1.3);
+    return SizedBox.fromSize(
+      size: size,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(color: colors.muted.withValues(alpha: 0.35)),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: failed
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.broken_image_outlined, color: colors.muted),
+                        const SizedBox(width: 8),
+                        Text('Picture could not be loaded', style: style),
+                      ],
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox.square(
+                          dimension: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: colors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text('Loading picture…', style: style),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TopBar extends StatelessWidget {
   const _TopBar({
+    this.onOriginal,
     required this.title,
     required this.colors,
     required this.hasSelection,
@@ -994,6 +1096,9 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onContents;
   final VoidCallback onSettings;
   final VoidCallback onClose;
+
+  /// Opens the chapter's page on its web novel site.
+  final VoidCallback? onOriginal;
 
   @override
   Widget build(BuildContext context) {
@@ -1029,6 +1134,13 @@ class _TopBar extends StatelessWidget {
               icon: const Icon(Icons.flag_outlined, size: 18),
               label: const Text('Flag'),
               style: TextButton.styleFrom(foregroundColor: colors.text),
+            ),
+          if (onOriginal != null && !hasSelection)
+            IconButton(
+              tooltip: 'Open original chapter',
+              icon: const Icon(Icons.open_in_new),
+              color: colors.muted,
+              onPressed: onOriginal,
             ),
           IconButton(
             tooltip: 'Text and page settings',
@@ -1179,18 +1291,30 @@ class _Scrubber extends StatelessWidget {
 }
 
 class _Message extends StatelessWidget {
-  const _Message(this.text, this.colors);
+  const _Message(this.text, this.colors, {this.busy = false});
   final String text;
   final ReaderColors colors;
+
+  /// Shows a spinner above the text.
+  final bool busy;
 
   @override
   Widget build(BuildContext context) => Center(
     child: Padding(
       padding: const EdgeInsets.all(24),
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: TextStyle(color: colors.muted),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (busy) ...[
+            CircularProgressIndicator(color: colors.muted),
+            const SizedBox(height: 16),
+          ],
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: colors.muted),
+          ),
+        ],
       ),
     ),
   );

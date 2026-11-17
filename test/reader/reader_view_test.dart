@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -11,6 +12,8 @@ import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/platform/volume_keys.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/reader/data/reader_images.dart';
+import 'package:honyakuai/features/reader/presentation/reader_providers.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings_sheet.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
@@ -19,7 +22,7 @@ import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A book of two chapters, the first long enough for several pages.
-Future<AppDatabase> readerDatabase() async {
+Future<AppDatabase> readerDatabase({bool picture = false}) async {
   final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
   await db
       .into(db.books)
@@ -43,7 +46,12 @@ Future<AppDatabase> readerDatabase() async {
     ('Second', ['The second chapter begins.']),
   ];
   for (var c = 0; c < chapters.length; c++) {
-    final (title, lines) = chapters[c];
+    final (title, plain) = chapters[c];
+    final lines = [
+      ...plain.take(2),
+      if (picture && c == 0) '{{IMG:0}}',
+      ...plain.skip(2),
+    ];
     final chapterId = await db.chaptersDao.insertChapter(
       ChaptersCompanion.insert(
         bookId: 'book',
@@ -53,7 +61,9 @@ Future<AppDatabase> readerDatabase() async {
         htmlPrefix: '',
         htmlSuffix: '',
         sourceHref: 'ch$c.xhtml',
-        imageRefs: jsonEncode([]),
+        imageRefs: jsonEncode([
+          if (picture && c == 0) 'https://pictures.example/never/',
+        ]),
       ),
     );
     final source = [for (var i = 0; i < lines.length; i++) '文$i。'].join('\n');
@@ -99,6 +109,8 @@ void main() {
     WidgetTester tester,
     AppDatabase db, {
     bool bars = true,
+    bool settle = true,
+    List<Override> extra = const [],
   }) async {
     tester.view.physicalSize = const Size(400, 640);
     tester.view.devicePixelRatio = 1;
@@ -110,6 +122,7 @@ void main() {
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
           databaseProvider.overrideWithValue(db),
+          ...extra,
         ],
         child: const MaterialApp(
           home: Scaffold(body: ReaderView(bookId: 'book')),
@@ -122,6 +135,7 @@ void main() {
       );
       await tester.pump();
     }
+    if (!settle) return prefs;
     await tester.pumpAndSettle();
     if (bars) await showBars(tester);
     return prefs;
@@ -687,5 +701,79 @@ void main() {
     // Leaving the reader gives them back.
     await unmount(tester);
     expect(held.last, false);
+  });
+
+  testWidgets('a picture that never loads does not hold up the reading', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(() => readerDatabase(picture: true));
+    addTearDown(db!.close);
+    final never = Completer<Uint8List?>();
+    await pump(
+      tester,
+      db,
+      bars: false,
+      settle: false,
+      extra: [
+        readerImageLoaderProvider('book').overrideWith(
+          (ref) => ReaderImageLoader(
+            sourcePath: null,
+            cacheDirectory: () async => null,
+            storedWeb: (_) => never.future,
+            timeout: const Duration(seconds: 20),
+          ),
+        ),
+      ],
+    );
+    expect(find.text('Loading pictures…'), findsOneWidget);
+    // After a moment the page shows, with a place saying what loads.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Loading picture…'), findsOneWidget);
+    expect(find.textContaining('Paragraph 1 of the opening'), findsOneWidget);
+
+    // Pages still turn.
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('page 1 of'), findsOneWidget);
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.textContaining('page 2 of'), findsOneWidget);
+    // Once it gives up, the place says so and the page stays put.
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pumpAndSettle();
+    expect(find.text('Loading picture…'), findsNothing);
+    expect(find.textContaining('page 2 of'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a picture that times out says it could not be loaded', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(() => readerDatabase(picture: true));
+    addTearDown(db!.close);
+    await pump(
+      tester,
+      db,
+      bars: false,
+      settle: false,
+      extra: [
+        readerImageLoaderProvider('book').overrideWith(
+          (ref) => ReaderImageLoader(
+            sourcePath: null,
+            cacheDirectory: () async => null,
+            storedWeb: (_) => Completer<Uint8List?>().future,
+            timeout: const Duration(seconds: 2),
+          ),
+        ),
+      ],
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Picture could not be loaded'), findsOneWidget);
+    expect(find.text('Loading picture…'), findsNothing);
+    await unmount(tester);
   });
 }

@@ -153,7 +153,11 @@ class SyosetuHtmlParser extends BookInputParser {
     final chapters = <TranslatableChapter>[];
     int chapterIndex = 0;
 
-    void tryAppendChapter(String chapterTitle, dom.Element bodyDiv) {
+    void tryAppendChapter(
+      String chapterTitle,
+      dom.Element bodyDiv, {
+      String? sourceUrl,
+    }) {
       // Only parse the plain main-body class form requested by user:
       // div class="js-novel-text p-novel__text"
       final mainDivs = bodyDiv
@@ -184,6 +188,7 @@ class SyosetuHtmlParser extends BookInputParser {
         originalFilename: 'chapter_$chapterIndex.xhtml',
         pageType: 'chapter',
         sourceHref: 'chapter_$chapterIndex.xhtml',
+        sourceUrl: sourceUrl,
       ));
 
       chapterIndex++;
@@ -198,7 +203,11 @@ class SyosetuHtmlParser extends BookInputParser {
         final bodyDiv = container.querySelector('div.p-novel__body');
         if (bodyDiv == null) continue;
 
-        tryAppendChapter(h1.text.trim(), bodyDiv);
+        tryAppendChapter(
+          h1.text.trim(),
+          bodyDiv,
+          sourceUrl: _webAddress(container.attributes['data-source']),
+        );
       }
     } else {
       // Fallback for older tests/inputs that are not wrapped in <article>.
@@ -225,6 +234,20 @@ class SyosetuHtmlParser extends BookInputParser {
       title: bookTitle,
       author: bookAuthor,
       chapters: chapters,
+      sourceUrl: _webAddress(
+        doc.querySelector('link[rel="canonical"]')?.attributes['href'],
+      ),
     );
+  }
+
+  /// [value] when it is a web page's address.
+  static String? _webAddress(String? value) {
+    final v = value?.trim();
+    if (v == null) return null;
+    final uri = Uri.tryParse(v);
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+      return null;
+    }
+    return v;
   }
 }

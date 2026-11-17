@@ -69,6 +69,10 @@ class Books extends Table {
   /// such as a web novel, whose pictures are on the web).
   DateTimeColumn get imagesStoredAt => dateTime().nullable()();
 
+  /// The web novel's page on its site (its table of contents), so the
+  /// original can be opened. Null for a book from a file.
+  TextColumn get sourceUrl => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

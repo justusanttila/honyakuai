@@ -14,7 +14,11 @@ class ReaderSourceChapter {
     required this.translatedTitle,
     required this.sourceHref,
     this.imageRefs = const [],
+    this.sourceUrl,
   });
+
+  /// The chapter's page on a web novel site.
+  final String? sourceUrl;
 
   final int id;
   final String title;
@@ -100,6 +104,7 @@ ReaderBook buildReaderBook({
           key: 'c${chapter.id}',
           title: chapter.displayTitle,
           blocks: blocks,
+          sourceUrl: chapter.sourceUrl,
         ),
       );
     } else {

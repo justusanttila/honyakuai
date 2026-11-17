@@ -231,12 +231,16 @@ class ReaderChapter {
     required this.key,
     required this.title,
     required List<ReaderBlock> blocks,
+    this.sourceUrl,
   }) : blocks = List.unmodifiable(blocks);
 
   /// Stable name for saving the reading position (`c<chapter id>`).
   final String key;
   final String title;
   final List<ReaderBlock> blocks;
+
+  /// The chapter's page on a web novel site, for opening the original.
+  final String? sourceUrl;
 }
 
 class ReaderBook {

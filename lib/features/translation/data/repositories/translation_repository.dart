@@ -118,6 +118,17 @@ class TranslationRepository {
     );
   }
 
+  /// Fills the web pages of a web novel stored before they were kept.
+  Future<void> fillSourceUrls({
+    required String bookId,
+    String? bookUrl,
+    required List<TranslatableChapter> chapters,
+  }) => _writeService.fillSourceUrls(
+    bookId: bookId,
+    bookUrl: bookUrl,
+    chapters: chapters,
+  );
+
   Future<int> saveBatch({
     required String bookId,
     required int batchIndex,

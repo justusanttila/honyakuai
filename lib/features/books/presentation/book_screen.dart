@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,9 +8,12 @@ import '../../../core/database/app_database.dart';
 import '../../../core/providers/ai_service_provider.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/project_provider.dart';
+import '../../../core/providers/translation_providers.dart';
+import '../../../core/utils/open_link.dart';
 import '../../../core/utils/platform_files.dart';
 import '../../../services/app_logger.dart';
 import '../../input/domain/input_style_registry.dart';
+import '../../input/domain/syosetu_html_parser.dart';
 import '../../projects/presentation/book_title_dialog.dart';
 import '../../projects/presentation/project_controller.dart';
 import '../../reader/domain/reader_document.dart';
@@ -16,9 +22,9 @@ import '../../input/domain/syosetu/syosetu_pages.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/novel_search.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
-import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/widgets/chapter_selection/chapter_selection_loader.dart';
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
+import '../data/book_image_store.dart';
 import '../domain/book_details_service.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
@@ -70,11 +76,47 @@ class _BookScreenState extends ConsumerState<BookScreen> {
         AppLogger().w('Could not load the chapters of ${book.id}: $e');
       }
     }
+    // A web novel imported before pictures were stored gets them now, in
+    // the background, so it reads and exports offline.
+    if (book.isWebNovel) {
+      unawaited(
+        ref
+            .read(bookImageStoreProvider)
+            .storeFromWeb(book.id)
+            .then<void>(
+              (_) {},
+              onError: (Object e) =>
+                  AppLogger().w('Could not download pictures: $e'),
+            ),
+      );
+    }
+    if (book.isWebNovel && book.sourceUrl == null) {
+      await _keepSourceUrls(book);
+    }
     final checked = book.detailsUpdatedAt;
     if (book.isWebNovel &&
         (checked == null ||
             DateTime.now().difference(checked) > _detailsKeep)) {
       await _refresh(quiet: true);
+    }
+  }
+
+  /// Notes the site pages of a web novel imported before they were kept,
+  /// from its file, so "Open original page" works for it too.
+  Future<void> _keepSourceUrls(Book book) async {
+    final path = book.epubPath;
+    if (path == null || !await File(path).exists()) return;
+    try {
+      final parsed = await SyosetuHtmlParser().parse(path);
+      await ref
+          .read(translationRepositoryProvider)
+          .fillSourceUrls(
+            bookId: book.id,
+            bookUrl: parsed.sourceUrl,
+            chapters: parsed.chapters,
+          );
+    } catch (e) {
+      AppLogger().w('Could not note the pages of ${book.id}: $e');
     }
   }
 
@@ -662,6 +704,8 @@ class _BookMenu extends ConsumerWidget {
             .where((b) => b.projectId == book.projectId)
             .length <=
         1;
+    // The novel's page on its site, kept at import (or known from its file).
+    final original = book.sourceUrl ?? novel?.indexUri().toString();
     return PopupMenuButton<Object>(
       tooltip: 'Book options',
       onSelected: (action) async {
@@ -681,6 +725,8 @@ class _BookMenu extends ConsumerWidget {
           await searchFromBook(context, ref, book, novel);
         } else if (action == 'refresh') {
           await onRefresh();
+        } else if (action == 'original' && original != null) {
+          await openInBrowser(context, original);
         } else if (action == 'locate') {
           await _locate(context, ref);
         } else if (action == 'delete') {
@@ -709,6 +755,12 @@ class _BookMenu extends ConsumerWidget {
           const PopupMenuItem(
             value: 'refresh',
             child: Text('Check for new chapters'),
+          ),
+        if (original != null)
+          const PopupMenuItem(
+            key: Key('book-open-original'),
+            value: 'original',
+            child: Text('Open original page'),
           ),
         if (!alone || others.isNotEmpty)
           PopupMenuItem(

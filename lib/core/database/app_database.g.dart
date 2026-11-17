@@ -896,6 +896,17 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         type: DriftSqlType.dateTime,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _sourceUrlMeta = const VerificationMeta(
+    'sourceUrl',
+  );
+  @override
+  late final GeneratedColumn<String> sourceUrl = GeneratedColumn<String>(
+    'source_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -919,6 +930,7 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     coverUrl,
     detailsUpdatedAt,
     imagesStoredAt,
+    sourceUrl,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1092,6 +1104,12 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         ),
       );
     }
+    if (data.containsKey('source_url')) {
+      context.handle(
+        _sourceUrlMeta,
+        sourceUrl.isAcceptableOrUnknown(data['source_url']!, _sourceUrlMeta),
+      );
+    }
     return context;
   }
 
@@ -1185,6 +1203,10 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}images_stored_at'],
       ),
+      sourceUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_url'],
+      ),
     );
   }
 
@@ -1260,6 +1282,10 @@ class Book extends DataClass implements Insertable<Book> {
   /// `book_images`. Null until then (or for a book with nothing to copy,
   /// such as a web novel, whose pictures are on the web).
   final DateTime? imagesStoredAt;
+
+  /// The web novel's page on its site (its table of contents), so the
+  /// original can be opened. Null for a book from a file.
+  final String? sourceUrl;
   const Book({
     required this.id,
     required this.title,
@@ -1282,6 +1308,7 @@ class Book extends DataClass implements Insertable<Book> {
     this.coverUrl,
     this.detailsUpdatedAt,
     this.imagesStoredAt,
+    this.sourceUrl,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1339,6 +1366,9 @@ class Book extends DataClass implements Insertable<Book> {
     if (!nullToAbsent || imagesStoredAt != null) {
       map['images_stored_at'] = Variable<DateTime>(imagesStoredAt);
     }
+    if (!nullToAbsent || sourceUrl != null) {
+      map['source_url'] = Variable<String>(sourceUrl);
+    }
     return map;
   }
 
@@ -1395,6 +1425,9 @@ class Book extends DataClass implements Insertable<Book> {
       imagesStoredAt: imagesStoredAt == null && nullToAbsent
           ? const Value.absent()
           : Value(imagesStoredAt),
+      sourceUrl: sourceUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourceUrl),
     );
   }
 
@@ -1429,6 +1462,7 @@ class Book extends DataClass implements Insertable<Book> {
         json['detailsUpdatedAt'],
       ),
       imagesStoredAt: serializer.fromJson<DateTime?>(json['imagesStoredAt']),
+      sourceUrl: serializer.fromJson<String?>(json['sourceUrl']),
     );
   }
   @override
@@ -1456,6 +1490,7 @@ class Book extends DataClass implements Insertable<Book> {
       'coverUrl': serializer.toJson<String?>(coverUrl),
       'detailsUpdatedAt': serializer.toJson<DateTime?>(detailsUpdatedAt),
       'imagesStoredAt': serializer.toJson<DateTime?>(imagesStoredAt),
+      'sourceUrl': serializer.toJson<String?>(sourceUrl),
     };
   }
 
@@ -1481,6 +1516,7 @@ class Book extends DataClass implements Insertable<Book> {
     Value<String?> coverUrl = const Value.absent(),
     Value<DateTime?> detailsUpdatedAt = const Value.absent(),
     Value<DateTime?> imagesStoredAt = const Value.absent(),
+    Value<String?> sourceUrl = const Value.absent(),
   }) => Book(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -1517,6 +1553,7 @@ class Book extends DataClass implements Insertable<Book> {
     imagesStoredAt: imagesStoredAt.present
         ? imagesStoredAt.value
         : this.imagesStoredAt,
+    sourceUrl: sourceUrl.present ? sourceUrl.value : this.sourceUrl,
   );
   Book copyWithCompanion(BooksCompanion data) {
     return Book(
@@ -1561,6 +1598,7 @@ class Book extends DataClass implements Insertable<Book> {
       imagesStoredAt: data.imagesStoredAt.present
           ? data.imagesStoredAt.value
           : this.imagesStoredAt,
+      sourceUrl: data.sourceUrl.present ? data.sourceUrl.value : this.sourceUrl,
     );
   }
 
@@ -1587,7 +1625,8 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('storyStatus: $storyStatus, ')
           ..write('coverUrl: $coverUrl, ')
           ..write('detailsUpdatedAt: $detailsUpdatedAt, ')
-          ..write('imagesStoredAt: $imagesStoredAt')
+          ..write('imagesStoredAt: $imagesStoredAt, ')
+          ..write('sourceUrl: $sourceUrl')
           ..write(')'))
         .toString();
   }
@@ -1615,6 +1654,7 @@ class Book extends DataClass implements Insertable<Book> {
     coverUrl,
     detailsUpdatedAt,
     imagesStoredAt,
+    sourceUrl,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1640,7 +1680,8 @@ class Book extends DataClass implements Insertable<Book> {
           other.storyStatus == this.storyStatus &&
           other.coverUrl == this.coverUrl &&
           other.detailsUpdatedAt == this.detailsUpdatedAt &&
-          other.imagesStoredAt == this.imagesStoredAt);
+          other.imagesStoredAt == this.imagesStoredAt &&
+          other.sourceUrl == this.sourceUrl);
 }
 
 class BooksCompanion extends UpdateCompanion<Book> {
@@ -1665,6 +1706,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<String?> coverUrl;
   final Value<DateTime?> detailsUpdatedAt;
   final Value<DateTime?> imagesStoredAt;
+  final Value<String?> sourceUrl;
   final Value<int> rowid;
   const BooksCompanion({
     this.id = const Value.absent(),
@@ -1688,6 +1730,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.coverUrl = const Value.absent(),
     this.detailsUpdatedAt = const Value.absent(),
     this.imagesStoredAt = const Value.absent(),
+    this.sourceUrl = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BooksCompanion.insert({
@@ -1712,6 +1755,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.coverUrl = const Value.absent(),
     this.detailsUpdatedAt = const Value.absent(),
     this.imagesStoredAt = const Value.absent(),
+    this.sourceUrl = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -1740,6 +1784,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<String>? coverUrl,
     Expression<DateTime>? detailsUpdatedAt,
     Expression<DateTime>? imagesStoredAt,
+    Expression<String>? sourceUrl,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1764,6 +1809,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (coverUrl != null) 'cover_url': coverUrl,
       if (detailsUpdatedAt != null) 'details_updated_at': detailsUpdatedAt,
       if (imagesStoredAt != null) 'images_stored_at': imagesStoredAt,
+      if (sourceUrl != null) 'source_url': sourceUrl,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1790,6 +1836,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<String?>? coverUrl,
     Value<DateTime?>? detailsUpdatedAt,
     Value<DateTime?>? imagesStoredAt,
+    Value<String?>? sourceUrl,
     Value<int>? rowid,
   }) {
     return BooksCompanion(
@@ -1814,6 +1861,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       coverUrl: coverUrl ?? this.coverUrl,
       detailsUpdatedAt: detailsUpdatedAt ?? this.detailsUpdatedAt,
       imagesStoredAt: imagesStoredAt ?? this.imagesStoredAt,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1884,6 +1932,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
     if (imagesStoredAt.present) {
       map['images_stored_at'] = Variable<DateTime>(imagesStoredAt.value);
     }
+    if (sourceUrl.present) {
+      map['source_url'] = Variable<String>(sourceUrl.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1914,6 +1965,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('coverUrl: $coverUrl, ')
           ..write('detailsUpdatedAt: $detailsUpdatedAt, ')
           ..write('imagesStoredAt: $imagesStoredAt, ')
+          ..write('sourceUrl: $sourceUrl, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2036,6 +2088,17 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _sourceUrlMeta = const VerificationMeta(
+    'sourceUrl',
+  );
+  @override
+  late final GeneratedColumn<String> sourceUrl = GeneratedColumn<String>(
+    'source_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _translatedHtmlMeta = const VerificationMeta(
     'translatedHtml',
   );
@@ -2069,6 +2132,7 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     sourceHref,
     originalFilename,
     imageRefs,
+    sourceUrl,
     translatedHtml,
     uid,
   ];
@@ -2166,6 +2230,12 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     } else if (isInserting) {
       context.missing(_imageRefsMeta);
     }
+    if (data.containsKey('source_url')) {
+      context.handle(
+        _sourceUrlMeta,
+        sourceUrl.isAcceptableOrUnknown(data['source_url']!, _sourceUrlMeta),
+      );
+    }
     if (data.containsKey('translated_html')) {
       context.handle(
         _translatedHtmlMeta,
@@ -2234,6 +2304,10 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
         DriftSqlType.string,
         data['${effectivePrefix}image_refs'],
       )!,
+      sourceUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_url'],
+      ),
       translatedHtml: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}translated_html'],
@@ -2282,6 +2356,10 @@ class Chapter extends DataClass implements Insertable<Chapter> {
   /// JSON array of image references
   final String imageRefs;
 
+  /// A web novel chapter's page on its site, so the original can be
+  /// opened. Null for a chapter from a file.
+  final String? sourceUrl;
+
   /// Translated chapter body HTML.
   ///
   /// Optional chapter-scoped storage for translated body content.
@@ -2304,6 +2382,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     required this.sourceHref,
     this.originalFilename,
     required this.imageRefs,
+    this.sourceUrl,
     this.translatedHtml,
     this.uid,
   });
@@ -2322,6 +2401,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       map['original_filename'] = Variable<String>(originalFilename);
     }
     map['image_refs'] = Variable<String>(imageRefs);
+    if (!nullToAbsent || sourceUrl != null) {
+      map['source_url'] = Variable<String>(sourceUrl);
+    }
     if (!nullToAbsent || translatedHtml != null) {
       map['translated_html'] = Variable<String>(translatedHtml);
     }
@@ -2345,6 +2427,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           ? const Value.absent()
           : Value(originalFilename),
       imageRefs: Value(imageRefs),
+      sourceUrl: sourceUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourceUrl),
       translatedHtml: translatedHtml == null && nullToAbsent
           ? const Value.absent()
           : Value(translatedHtml),
@@ -2368,6 +2453,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       sourceHref: serializer.fromJson<String>(json['sourceHref']),
       originalFilename: serializer.fromJson<String?>(json['originalFilename']),
       imageRefs: serializer.fromJson<String>(json['imageRefs']),
+      sourceUrl: serializer.fromJson<String?>(json['sourceUrl']),
       translatedHtml: serializer.fromJson<String?>(json['translatedHtml']),
       uid: serializer.fromJson<String?>(json['uid']),
     );
@@ -2386,6 +2472,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       'sourceHref': serializer.toJson<String>(sourceHref),
       'originalFilename': serializer.toJson<String?>(originalFilename),
       'imageRefs': serializer.toJson<String>(imageRefs),
+      'sourceUrl': serializer.toJson<String?>(sourceUrl),
       'translatedHtml': serializer.toJson<String?>(translatedHtml),
       'uid': serializer.toJson<String?>(uid),
     };
@@ -2402,6 +2489,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     String? sourceHref,
     Value<String?> originalFilename = const Value.absent(),
     String? imageRefs,
+    Value<String?> sourceUrl = const Value.absent(),
     Value<String?> translatedHtml = const Value.absent(),
     Value<String?> uid = const Value.absent(),
   }) => Chapter(
@@ -2417,6 +2505,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
         ? originalFilename.value
         : this.originalFilename,
     imageRefs: imageRefs ?? this.imageRefs,
+    sourceUrl: sourceUrl.present ? sourceUrl.value : this.sourceUrl,
     translatedHtml: translatedHtml.present
         ? translatedHtml.value
         : this.translatedHtml,
@@ -2446,6 +2535,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           ? data.originalFilename.value
           : this.originalFilename,
       imageRefs: data.imageRefs.present ? data.imageRefs.value : this.imageRefs,
+      sourceUrl: data.sourceUrl.present ? data.sourceUrl.value : this.sourceUrl,
       translatedHtml: data.translatedHtml.present
           ? data.translatedHtml.value
           : this.translatedHtml,
@@ -2466,6 +2556,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           ..write('sourceHref: $sourceHref, ')
           ..write('originalFilename: $originalFilename, ')
           ..write('imageRefs: $imageRefs, ')
+          ..write('sourceUrl: $sourceUrl, ')
           ..write('translatedHtml: $translatedHtml, ')
           ..write('uid: $uid')
           ..write(')'))
@@ -2484,6 +2575,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     sourceHref,
     originalFilename,
     imageRefs,
+    sourceUrl,
     translatedHtml,
     uid,
   );
@@ -2501,6 +2593,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           other.sourceHref == this.sourceHref &&
           other.originalFilename == this.originalFilename &&
           other.imageRefs == this.imageRefs &&
+          other.sourceUrl == this.sourceUrl &&
           other.translatedHtml == this.translatedHtml &&
           other.uid == this.uid);
 }
@@ -2516,6 +2609,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
   final Value<String> sourceHref;
   final Value<String?> originalFilename;
   final Value<String> imageRefs;
+  final Value<String?> sourceUrl;
   final Value<String?> translatedHtml;
   final Value<String?> uid;
   const ChaptersCompanion({
@@ -2529,6 +2623,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.sourceHref = const Value.absent(),
     this.originalFilename = const Value.absent(),
     this.imageRefs = const Value.absent(),
+    this.sourceUrl = const Value.absent(),
     this.translatedHtml = const Value.absent(),
     this.uid = const Value.absent(),
   });
@@ -2543,6 +2638,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     required String sourceHref,
     this.originalFilename = const Value.absent(),
     required String imageRefs,
+    this.sourceUrl = const Value.absent(),
     this.translatedHtml = const Value.absent(),
     this.uid = const Value.absent(),
   }) : bookId = Value(bookId),
@@ -2564,6 +2660,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Expression<String>? sourceHref,
     Expression<String>? originalFilename,
     Expression<String>? imageRefs,
+    Expression<String>? sourceUrl,
     Expression<String>? translatedHtml,
     Expression<String>? uid,
   }) {
@@ -2578,6 +2675,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       if (sourceHref != null) 'source_href': sourceHref,
       if (originalFilename != null) 'original_filename': originalFilename,
       if (imageRefs != null) 'image_refs': imageRefs,
+      if (sourceUrl != null) 'source_url': sourceUrl,
       if (translatedHtml != null) 'translated_html': translatedHtml,
       if (uid != null) 'uid': uid,
     });
@@ -2594,6 +2692,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Value<String>? sourceHref,
     Value<String?>? originalFilename,
     Value<String>? imageRefs,
+    Value<String?>? sourceUrl,
     Value<String?>? translatedHtml,
     Value<String?>? uid,
   }) {
@@ -2608,6 +2707,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       sourceHref: sourceHref ?? this.sourceHref,
       originalFilename: originalFilename ?? this.originalFilename,
       imageRefs: imageRefs ?? this.imageRefs,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
       translatedHtml: translatedHtml ?? this.translatedHtml,
       uid: uid ?? this.uid,
     );
@@ -2646,6 +2746,9 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     if (imageRefs.present) {
       map['image_refs'] = Variable<String>(imageRefs.value);
     }
+    if (sourceUrl.present) {
+      map['source_url'] = Variable<String>(sourceUrl.value);
+    }
     if (translatedHtml.present) {
       map['translated_html'] = Variable<String>(translatedHtml.value);
     }
@@ -2668,6 +2771,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
           ..write('sourceHref: $sourceHref, ')
           ..write('originalFilename: $originalFilename, ')
           ..write('imageRefs: $imageRefs, ')
+          ..write('sourceUrl: $sourceUrl, ')
           ..write('translatedHtml: $translatedHtml, ')
           ..write('uid: $uid')
           ..write(')'))
@@ -5745,6 +5849,7 @@ typedef $$BooksTableCreateCompanionBuilder =
       Value<String?> coverUrl,
       Value<DateTime?> detailsUpdatedAt,
       Value<DateTime?> imagesStoredAt,
+      Value<String?> sourceUrl,
       Value<int> rowid,
     });
 typedef $$BooksTableUpdateCompanionBuilder =
@@ -5770,6 +5875,7 @@ typedef $$BooksTableUpdateCompanionBuilder =
       Value<String?> coverUrl,
       Value<DateTime?> detailsUpdatedAt,
       Value<DateTime?> imagesStoredAt,
+      Value<String?> sourceUrl,
       Value<int> rowid,
     });
 
@@ -5961,6 +6067,11 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
 
   ColumnFilters<DateTime> get imagesStoredAt => $composableBuilder(
     column: $table.imagesStoredAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceUrl => $composableBuilder(
+    column: $table.sourceUrl,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6178,6 +6289,11 @@ class $$BooksTableOrderingComposer
     column: $table.imagesStoredAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get sourceUrl => $composableBuilder(
+    column: $table.sourceUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BooksTableAnnotationComposer
@@ -6271,6 +6387,9 @@ class $$BooksTableAnnotationComposer
     column: $table.imagesStoredAt,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get sourceUrl =>
+      $composableBuilder(column: $table.sourceUrl, builder: (column) => column);
 
   Expression<T> chaptersRefs<T extends Object>(
     Expression<T> Function($$ChaptersTableAnnotationComposer a) f,
@@ -6427,6 +6546,7 @@ class $$BooksTableTableManager
                 Value<String?> coverUrl = const Value.absent(),
                 Value<DateTime?> detailsUpdatedAt = const Value.absent(),
                 Value<DateTime?> imagesStoredAt = const Value.absent(),
+                Value<String?> sourceUrl = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion(
                 id: id,
@@ -6450,6 +6570,7 @@ class $$BooksTableTableManager
                 coverUrl: coverUrl,
                 detailsUpdatedAt: detailsUpdatedAt,
                 imagesStoredAt: imagesStoredAt,
+                sourceUrl: sourceUrl,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6475,6 +6596,7 @@ class $$BooksTableTableManager
                 Value<String?> coverUrl = const Value.absent(),
                 Value<DateTime?> detailsUpdatedAt = const Value.absent(),
                 Value<DateTime?> imagesStoredAt = const Value.absent(),
+                Value<String?> sourceUrl = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion.insert(
                 id: id,
@@ -6498,6 +6620,7 @@ class $$BooksTableTableManager
                 coverUrl: coverUrl,
                 detailsUpdatedAt: detailsUpdatedAt,
                 imagesStoredAt: imagesStoredAt,
+                sourceUrl: sourceUrl,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -6635,6 +6758,7 @@ typedef $$ChaptersTableCreateCompanionBuilder =
       required String sourceHref,
       Value<String?> originalFilename,
       required String imageRefs,
+      Value<String?> sourceUrl,
       Value<String?> translatedHtml,
       Value<String?> uid,
     });
@@ -6650,6 +6774,7 @@ typedef $$ChaptersTableUpdateCompanionBuilder =
       Value<String> sourceHref,
       Value<String?> originalFilename,
       Value<String> imageRefs,
+      Value<String?> sourceUrl,
       Value<String?> translatedHtml,
       Value<String?> uid,
     });
@@ -6756,6 +6881,11 @@ class $$ChaptersTableFilterComposer
 
   ColumnFilters<String> get imageRefs => $composableBuilder(
     column: $table.imageRefs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceUrl => $composableBuilder(
+    column: $table.sourceUrl,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6872,6 +7002,11 @@ class $$ChaptersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get sourceUrl => $composableBuilder(
+    column: $table.sourceUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get translatedHtml => $composableBuilder(
     column: $table.translatedHtml,
     builder: (column) => ColumnOrderings(column),
@@ -6953,6 +7088,9 @@ class $$ChaptersTableAnnotationComposer
 
   GeneratedColumn<String> get imageRefs =>
       $composableBuilder(column: $table.imageRefs, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceUrl =>
+      $composableBuilder(column: $table.sourceUrl, builder: (column) => column);
 
   GeneratedColumn<String> get translatedHtml => $composableBuilder(
     column: $table.translatedHtml,
@@ -7050,6 +7188,7 @@ class $$ChaptersTableTableManager
                 Value<String> sourceHref = const Value.absent(),
                 Value<String?> originalFilename = const Value.absent(),
                 Value<String> imageRefs = const Value.absent(),
+                Value<String?> sourceUrl = const Value.absent(),
                 Value<String?> translatedHtml = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
               }) => ChaptersCompanion(
@@ -7063,6 +7202,7 @@ class $$ChaptersTableTableManager
                 sourceHref: sourceHref,
                 originalFilename: originalFilename,
                 imageRefs: imageRefs,
+                sourceUrl: sourceUrl,
                 translatedHtml: translatedHtml,
                 uid: uid,
               ),
@@ -7078,6 +7218,7 @@ class $$ChaptersTableTableManager
                 required String sourceHref,
                 Value<String?> originalFilename = const Value.absent(),
                 required String imageRefs,
+                Value<String?> sourceUrl = const Value.absent(),
                 Value<String?> translatedHtml = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
               }) => ChaptersCompanion.insert(
@@ -7091,6 +7232,7 @@ class $$ChaptersTableTableManager
                 sourceHref: sourceHref,
                 originalFilename: originalFilename,
                 imageRefs: imageRefs,
+                sourceUrl: sourceUrl,
                 translatedHtml: translatedHtml,
                 uid: uid,
               ),

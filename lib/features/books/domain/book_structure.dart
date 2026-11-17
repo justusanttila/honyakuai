@@ -64,6 +64,7 @@ class BookStructure {
     final metadata = <String, String>{
       'title': parseResult.title,
       'author': parseResult.author,
+      if (parseResult.sourceUrl != null) 'sourceUrl': parseResult.sourceUrl!,
     };
 
     EpubBook? epub;

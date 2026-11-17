@@ -6,10 +6,14 @@ class BookParseResult {
   final String author;
   final List<TranslatableChapter> chapters;
 
+  /// The book's page on a web novel site, when it came from one.
+  final String? sourceUrl;
+
   const BookParseResult({
     required this.title,
     required this.author,
     required this.chapters,
+    this.sourceUrl,
   });
 }
 
