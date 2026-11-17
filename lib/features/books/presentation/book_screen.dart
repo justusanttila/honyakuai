@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -19,6 +21,7 @@ import '../../translation/presentation/providers/translation_queue_provider.dart
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/widgets/chapter_selection/chapter_selection_loader.dart';
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
+import '../data/book_image_store.dart';
 import '../domain/book_details_service.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
@@ -69,6 +72,20 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       } catch (e) {
         AppLogger().w('Could not load the chapters of ${book.id}: $e');
       }
+    }
+    // A web novel imported before pictures were stored gets them now, in
+    // the background, so it reads and exports offline.
+    if (book.isWebNovel) {
+      unawaited(
+        ref
+            .read(bookImageStoreProvider)
+            .storeFromWeb(book.id)
+            .then<void>(
+              (_) {},
+              onError: (Object e) =>
+                  AppLogger().w('Could not download pictures: $e'),
+            ),
+      );
     }
     final checked = book.detailsUpdatedAt;
     if (book.isWebNovel &&

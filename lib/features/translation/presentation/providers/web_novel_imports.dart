@@ -7,6 +7,7 @@ import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../../../../services/work_notices.dart';
+import '../../../books/data/book_image_store.dart';
 import '../../../books/presentation/book_providers.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
 import '../../../input/domain/syosetu_html_parser.dart';
@@ -219,6 +220,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         otherProject = e.projectName;
       }
       await _recordDetails(bookId, result);
+      await _storePictures(id, bookId, cancel);
       if (appended is ChaptersAppended && appended.added > 0) {
         _ref.read(bookStructureRevisionProvider.notifier).state++;
       }
@@ -290,6 +292,46 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
             AppLogger().w('Could not look up the novel\'s details: $e'),
       ),
     );
+  }
+
+  /// Downloads the novel's pictures that are not stored yet, so it reads
+  /// and exports with them offline. Stopping the import stops this too;
+  /// the book stays added, and missing pictures come with the next update.
+  Future<void> _storePictures(
+    int id,
+    String bookId,
+    SyosetuCancelToken cancel,
+  ) async {
+    try {
+      final outcome = await _ref
+          .read(bookImageStoreProvider)
+          .storeFromWeb(
+            bookId,
+            cancelled: () => cancel.isCancelled,
+            onProgress: (done, total) {
+              _update(
+                id,
+                (j) => j.copyWith(
+                  progress: SyosetuImportProgress(
+                    'pictures',
+                    done,
+                    total,
+                    'Downloading pictures: $done of $total',
+                  ),
+                ),
+              );
+              _holdBackgroundWork(id);
+            },
+          );
+      if (outcome.failed > 0) {
+        AppLogger().w(
+          '${outcome.failed} of ${outcome.missing} pictures of $bookId '
+          'could not be downloaded',
+        );
+      }
+    } catch (e) {
+      AppLogger().w('Could not download the pictures of $bookId: $e');
+    }
   }
 
   /// Waits until no run is translating [bookId].

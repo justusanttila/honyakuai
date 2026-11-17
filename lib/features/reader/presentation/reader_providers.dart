@@ -92,6 +92,8 @@ final readerImageLoaderProvider = Provider.autoDispose
           await (kept ??= store.ensureStored(bookId));
           return store.find(bookId, path);
         },
+        storedWeb: (url) => store.findWeb(bookId, url),
+        keepWeb: (url, bytes) => store.keepWebPicture(bookId, url, bytes),
       );
       ref.onDispose(loader.dispose);
       return loader;

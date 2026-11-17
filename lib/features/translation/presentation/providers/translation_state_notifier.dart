@@ -1149,15 +1149,33 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           epubPath.toLowerCase().endsWith('.epub') &&
           await File(epubPath).exists();
       final sourceBook = isEpubSource ? await orchestrator.loadEpubBook(epubPath) : null;
+      final imageStore = ref.read(bookImageStoreProvider);
       final storedImages = sourceBook == null
-          ? await ref.read(bookImageStoreProvider).allOf(bookId)
+          ? await imageStore.allOf(bookId)
           : const <String, Uint8List>{};
+      // A web novel's pictures not downloaded yet are fetched now, so the
+      // book carries them; any that fail are left out.
+      if ((await imageStore.missingWebRefs(bookId)).isNotEmpty) {
+        state = const TranslationState.loading(
+          message: 'Downloading pictures...',
+        );
+        try {
+          await imageStore.storeFromWeb(bookId);
+        } catch (e) {
+          AppLogger().w('Could not download the pictures for export: $e');
+        }
+        state = const TranslationState.loading(
+          message: 'Exporting translation...',
+        );
+      }
+      final webImages = await imageStore.webOf(bookId);
 
       await exportUsecase.exportAsEpub(
         bookId: bookId,
         outputPath: outputPath,
         sourceBook: sourceBook,
         images: storedImages,
+        webImages: webImages,
       );
 
       // Only show completion state if we had a session (full export)

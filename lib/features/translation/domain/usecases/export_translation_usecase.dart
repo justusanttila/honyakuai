@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:epubx/epubx.dart';
 import 'package:path/path.dart' as path;
+import '../../../books/data/book_image_store.dart';
 import '../../data/repositories/translation_repository.dart';
 import '../../../epub/domain/services/xhtml_builder.dart';
 import '../../../epub/domain/services/epub_zip_builder.dart';
@@ -29,6 +30,7 @@ class ExportTranslationUsecase {
     required String outputPath,
     EpubBook? sourceBook,
     Map<String, Uint8List> images = const {},
+    Map<String, StoredPicture> webImages = const {},
   }) async {
     final book = await repository.getBook(bookId);
     if (book == null) {
@@ -233,8 +235,13 @@ class ExportTranslationUsecase {
       final hasHtmlStructure = _hasFullHtmlStructure(exportData.translatedBody);
 
       // Restore image placeholders to actual img tags before merging
-      final imageRefs = (jsonDecode(exportData.imageRefs) as List<dynamic>)
+      final storedRefs = (jsonDecode(exportData.imageRefs) as List<dynamic>)
           .cast<String>();
+      // Web pictures go into the book under a path of their own.
+      final imageRefs = [
+        for (final ref in storedRefs)
+          webImages[ref] == null ? ref : webImagePath(webImages[ref]!),
+      ];
       final restoredTranslatedBody = EpubParser.restoreImages(
         _dropWebImages(exportData.translatedBody, imageRefs),
         imageRefs,
@@ -280,19 +287,28 @@ class ExportTranslationUsecase {
 
     // Copy images from source book (EPUB sources only), or the ones the
     // app kept from it when the file is gone.
-    final sourceImages = sourceBook?.Content?.Images ??
-        {
-          for (final MapEntry(:key, :value) in images.entries)
-            key: EpubByteContentFile()
-              ..FileName = key
-              ..Content = value
-              ..ContentMimeType = XhtmlBuilder.guessMediaType(key),
-        };
+    final sourceImages = <String, EpubByteContentFile>{
+      ...?sourceBook?.Content?.Images,
+      if (sourceBook == null)
+        for (final MapEntry(:key, :value) in images.entries)
+          key: EpubByteContentFile()
+            ..FileName = key
+            ..Content = value
+            ..ContentMimeType = XhtmlBuilder.guessMediaType(key),
+    };
+    for (final picture in webImages.values) {
+      final href = webImagePath(picture);
+      sourceImages[href] = EpubByteContentFile()
+        ..FileName = href
+        ..Content = picture.bytes
+        ..ContentMimeType = picture.mediaType;
+    }
     for (final entry in sourceImages.entries) {
       content.Images![entry.key] = entry.value;
       content.AllFiles![entry.key] = entry.value;
 
-      String mediaType = XhtmlBuilder.guessMediaType(entry.key);
+      final mediaType =
+          entry.value.ContentMimeType ?? XhtmlBuilder.guessMediaType(entry.key);
       pkg.Manifest!.Items!.add(EpubManifestItem()
         ..Id = 'img_${entry.key.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}'
         ..Href = entry.key
@@ -334,8 +350,14 @@ class ExportTranslationUsecase {
     return file;
   }
 
-  /// Leaves out pictures on the web (Syosetu illustrations): the book
-  /// only holds files it carries, and readers don't fetch remote ones.
+  /// Where a web picture (a web novel's illustration) goes in the book.
+  static String webImagePath(StoredPicture picture) =>
+      'Images/web/${picture.sha256.substring(0, 24)}'
+      '${BookImageStore.extensionOf(picture.mediaType)}';
+
+  /// Leaves out pictures still on the web (ones that could not be
+  /// downloaded): the book only holds files it carries, and readers don't
+  /// fetch remote ones.
   static String _dropWebImages(String body, List<String> imageRefs) {
     var result = body;
     for (var i = 0; i < imageRefs.length; i++) {

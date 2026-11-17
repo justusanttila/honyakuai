@@ -67,7 +67,7 @@ lib/
 | `chapter_batch_junction` | Which chapters each batch covers; chapter progress is derived from it. |
 | `glossary_entries` | Term, preferred English, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
-| `book_images` | The pictures a book carries (an EPUB's images): book, path in the book, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
+| `book_images` | The pictures a book carries (an EPUB's images, keyed by their path in the book, and a web novel's illustrations, keyed by their https address): book, path, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 
 Rules worth knowing:
 
@@ -357,9 +357,18 @@ because they reject forced tool choice.
 batches (reader/domain/reader_book_builder.dart); chapters with nothing
 translated are skipped. `ReaderPaginator` lays out pages per chapter with
 `TextPainter`, lazily. Settings live in prefs `reader_settings`, the
-place in each book in `reader_position_<bookId>`. Pictures come from the
-EPUB archive or, for web novels, from their https URLs
-(`reader_images.dart`).
+place in each book in `reader_position_<bookId>`. Pictures come from
+`BookImageStore`, else the EPUB archive, else (a web novel whose pictures
+weren't downloaded yet) the web, after which they are kept with the book
+(`reader_images.dart`). A chapter never waits on a picture for more than
+a moment: it is laid out with a "Loading picture…" place and laid out
+again once the picture is in; a picture gives up after 30 s and shows
+"Picture could not be loaded".
+
+Web novel pictures are downloaded into `BookImageStore` at import and on
+Load more (`BookImageStore.storeFromWeb`, one at a time with a 0.5 s
+pause, error pages rejected by their bytes), when a web novel's book
+page opens (for books imported before), and before an export.
 
 The reader is always full screen (`BookRoutes.openReader`). The place
 is kept in `readerPositionProvider`; only moving through the book saves
@@ -426,7 +435,8 @@ clears its flag.
 rebuilds each chapter's XHTML from its batches (`BatchReconstructor`),
 and writes an EPUB (`EpubExporterRefactored`, `EpubZipBuilder`) with
 cover, nav, NCX, CSS and images. Partial exports work when only some
-batches are translated. Web pictures are left out. File names go through
+batches are translated. A web novel's kept pictures go in under
+`Images/web/<hash>.<ext>`; any still missing are left out. File names go through
 `safeFileName` (core/utils/file_names.dart). On phones, export goes
 through the system save dialog.
 

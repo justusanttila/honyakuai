@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../services/app_logger.dart';
+import '../../books/data/book_image_store.dart';
 import '../domain/reader_document.dart';
 
 /// A picture ready to lay out: its bytes and size in pixels.
@@ -19,16 +20,30 @@ class ReaderImage {
   final int height;
 }
 
-/// Loads the pictures of one book: the ones the app kept from its EPUB
-/// ([stored]), else from the EPUB itself, or from the web (Syosetu
-/// illustrations), keeping web pictures on disk so they load once.
+/// Loads the pictures of one book: the ones the app kept with the book
+/// ([stored], [storedWeb]), else from the EPUB itself, or from the web for
+/// a web novel whose pictures were not downloaded yet, keeping them with
+/// the book ([keepWeb]) so they load once.
 class ReaderImageLoader {
   ReaderImageLoader({
     required this.sourcePath,
     required this.cacheDirectory,
     this.stored,
+    this.storedWeb,
+    this.keepWeb,
+    this.timeout = const Duration(seconds: 30),
     Dio? dio,
   }) : _dio = dio;
+
+  /// The web picture kept with the book under an address, or null.
+  final Future<Uint8List?> Function(String url)? storedWeb;
+
+  /// Keeps a web picture downloaded while reading with the book.
+  final Future<void> Function(String url, Uint8List bytes)? keepWeb;
+
+  /// How long one picture may take before it counts as failed, so a
+  /// picture host that never answers can't hold the reader up.
+  final Duration timeout;
 
   /// The book's input file, for a book whose pictures were not kept.
   final String? sourcePath;
@@ -36,7 +51,8 @@ class ReaderImageLoader {
   /// The picture the app kept under a path in the book, or null.
   final Future<Uint8List?> Function(String path)? stored;
 
-  /// Where web pictures are kept. Null keeps them in memory only.
+  /// Where the reader kept web pictures before they were stored with the
+  /// book; read only.
   final Future<Directory?> Function() cacheDirectory;
 
   Dio? _dio;
@@ -58,10 +74,9 @@ class ReaderImageLoader {
 
   Future<ReaderImage?> _load(ReaderImageRef ref) async {
     try {
-      final bytes = ref.archivePath != null
-          ? await stored?.call(ref.archivePath!) ??
-                _fromArchive(ref.archivePath!)
-          : await _fromUrl(ref.url!);
+      final bytes = await (ref.archivePath != null
+          ? _fromBook(ref.archivePath!)
+          : _fromUrl(ref.url!)).timeout(timeout);
       if (bytes == null || bytes.isEmpty) {
         _ready[ref] = null;
         return null;
@@ -79,6 +94,9 @@ class ReaderImageLoader {
       return null;
     }
   }
+
+  Future<Uint8List?> _fromBook(String path) async =>
+      await stored?.call(path) ?? _fromArchive(path);
 
   Uint8List? _fromArchive(String path) {
     final archive = _openArchive();
@@ -134,45 +152,44 @@ class ReaderImageLoader {
     if (url.startsWith('data:')) {
       return UriData.parse(url).contentAsBytes();
     }
+    final kept = await storedWeb?.call(url);
+    if (kept != null) return kept;
+
+    Uint8List? bytes;
     final dir = await cacheDirectory();
-    final file = dir == null ? null : File(p.join(dir.path, _cacheName(url)));
-    if (file != null && await file.exists()) return file.readAsBytes();
-
-    final dio = _dio ??= Dio();
-    final response = await dio.get<List<int>>(
-      url,
-      options: Options(
-        responseType: ResponseType.bytes,
-        // Syosetu's picture host wants a browser-like request.
-        headers: {'User-Agent': 'Mozilla/5.0 (HonyakuAI reader)'},
-      ),
-    );
-    final data = response.data;
-    if (data == null) return null;
-    final bytes = Uint8List.fromList(data);
-    if (file != null) {
-      try {
-        await file.parent.create(recursive: true);
-        await file.writeAsBytes(bytes);
-      } catch (_) {
-        // Keeping a copy is only a convenience.
-      }
+    final file = dir == null
+        ? null
+        : File(p.join(dir.path, BookImageStore.webCacheName(url)));
+    if (file != null && await file.exists()) {
+      bytes = await file.readAsBytes();
+    } else {
+      final dio = _dio ??= Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 25),
+        ),
+      );
+      final response = await dio.get<List<int>>(
+        url,
+        options: Options(
+          responseType: ResponseType.bytes,
+          // Picture hosts want a browser-like request.
+          headers: {
+            'User-Agent':
+                'Mozilla/5.0 (compatible; HonyakuAI/0.1; '
+                'personal translation tool)',
+            'Accept': 'image/*,*/*;q=0.5',
+          },
+        ),
+      );
+      final data = response.data;
+      if (data == null) return null;
+      bytes = Uint8List.fromList(data);
     }
+    // A site's error page is not a picture.
+    if (BookImageStore.pictureTypeOf(bytes) == null) return null;
+    await keepWeb?.call(url, bytes);
     return bytes;
-  }
-
-  /// A stable file name for a web address (FNV-1a of its bytes).
-  static String _cacheName(String url) {
-    var hash = 0xcbf29ce484222325;
-    for (final byte in utf8.encode(url)) {
-      hash ^= byte;
-      hash *= 0x100000001b3;
-    }
-    final ext = p.extension(Uri.tryParse(url)?.path ?? '').toLowerCase();
-    final safeExt = RegExp(r'^\.(jpe?g|png|gif|webp)$').hasMatch(ext)
-        ? ext
-        : '';
-    return '${hash.toUnsigned(64).toRadixString(16)}$safeExt';
   }
 
   void dispose() {
