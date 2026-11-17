@@ -191,4 +191,22 @@ void main() {
     final paragraph = book.chapters.single.blocks[1] as ReaderTextBlock;
     expect(paragraph.ref, isNull);
   });
+
+  test('silent dialogue is not taken for a scene break', () {
+    for (final line in ['* * *', '◇◇◇', '＊＊＊', '◆　◆　◆', '-----']) {
+      expect(isSceneBreak(line), isTrue, reason: line);
+    }
+    for (final line in [
+      '"........"',
+      '“……”',
+      '「……」',
+      '『……！？』',
+      '(...)',
+      '……',
+      '...!?',
+      "'...'",
+    ]) {
+      expect(isSceneBreak(line), isFalse, reason: line);
+    }
+  });
 }

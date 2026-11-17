@@ -241,7 +241,7 @@ List<ReaderBlock> _lineBlocks(
         styled,
         kind: level > 0
             ? TextBlockKind.heading
-            : _isSceneBreak(styled.plain)
+            : isSceneBreak(styled.plain)
             ? TextBlockKind.centered
             : TextBlockKind.paragraph,
         headingLevel: level,
@@ -267,10 +267,23 @@ List<ReaderBlock> _lineBlocks(
 }
 
 /// Lines such as `* * *` or `◇◇◇` that separate scenes.
-bool _isSceneBreak(String text) {
+///
+/// Silent lines of dialogue or thought (`"……"`, `「……」`, `……`, `...!?`)
+/// have no letters either, but they are part of the text and keep the
+/// paragraph's alignment.
+bool isSceneBreak(String text) {
   final t = text.trim();
   if (t.isEmpty || t.length > 24) return false;
-  return !RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(t);
+  if (RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(t)) return false;
+  if (RegExp(
+    '[\\p{Pi}\\p{Pf}\\p{Ps}\\p{Pe}"\'＂＇]',
+    unicode: true,
+  ).hasMatch(t)) {
+    return false;
+  }
+  // Only dots, ellipses and ?! marks: a pause, not a break.
+  if (RegExp(r'^[.．。・･…‥?？!！\s]+$').hasMatch(t)) return false;
+  return true;
 }
 
 bool _isImageOnly(String html) => html

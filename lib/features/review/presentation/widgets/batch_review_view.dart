@@ -57,6 +57,11 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   }
 
   /// Scrolls to [alias] (asked for by the reader) and marks it.
+  ///
+  /// Rows differ a lot in height and the list builds only what is near the
+  /// screen, so this jumps to where the row should be by its share of the
+  /// list (the list's own extent estimate improves with every jump) until
+  /// the row is built, then scrolls it to just below the top.
   void _focus(String alias, int index, [int attempt = 0]) {
     if (!mounted) return;
     if (attempt == 0) {
@@ -66,26 +71,42 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       );
       return;
     }
+    if (_highlight != alias || attempt > 12) return;
     final context = _focusKey.currentContext;
     if (context != null) {
-      Scrollable.ensureVisible(
-        context,
-        alignment: 0.2,
-        duration: const Duration(milliseconds: 250),
+      Scrollable.ensureVisible(context, alignment: _focusAlignment);
+      // Rows laid out for the first time can shift it; settle once more.
+      if (attempt < 12) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final again = _focusKey.currentContext;
+          if (!mounted || again == null || _highlight != alias) return;
+          Scrollable.ensureVisible(again, alignment: _focusAlignment);
+        });
+      }
+      return;
+    }
+    if (!_scroll.hasClients) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _focus(alias, index, attempt + 1),
       );
       return;
     }
-    if (!_scroll.hasClients || attempt > 6) return;
-    // Not built yet: jump near it by an estimate, then look again.
     final position = _scroll.position;
-    final estimate = position.maxScrollExtent <= 0
+    final count = widget.batch.document.paragraphs.length;
+    final total = position.maxScrollExtent + position.viewportDimension;
+    final estimate = count == 0
         ? 0.0
-        : (index * 72.0).clamp(0.0, position.maxScrollExtent);
+        : (total * index / count - position.viewportDimension * 0.2).clamp(
+            0.0,
+            position.maxScrollExtent,
+          );
     _scroll.jumpTo(estimate);
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _focus(alias, index, attempt + 1),
     );
   }
+
+  static const _focusAlignment = 0.1;
 
   /// Moves to the next (or previous) paragraph with notes, going on to the
   /// following (or earlier) batches once this one has no more.
