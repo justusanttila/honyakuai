@@ -201,6 +201,7 @@ class _BookTile extends ConsumerWidget {
         (ref.watch(bookFileExistsProvider(book.epubPath)).valueOrNull ?? true);
     final translated = book.translatedTitle ?? '';
     final hasTranslated = translated.isNotEmpty;
+    final shownTitle = hasTranslated ? translated : book.title;
     final theme = Theme.of(context);
     final novel = book.inputStyle == 'syosetu_html' && exists
         ? ref.watch(syosetuNovelOfBookProvider(book.epubPath)).valueOrNull
@@ -229,7 +230,7 @@ class _BookTile extends ConsumerWidget {
           : Icon(open ? Icons.menu_book : Icons.book_outlined),
       // The whole title wraps: web novel titles are often a sentence long.
       title: Text(
-        hasTranslated ? translated : book.title,
+        shownTitle,
       ),
       // The file's path is not shown: on phones it is a long private app
       // folder. Only a missing file gets a line. The original title shows
@@ -256,7 +257,7 @@ class _BookTile extends ConsumerWidget {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
-                    'Queued the untranslated chapters of "${book.title}".',
+                    'Queued the untranslated chapters of "$shownTitle".',
                   ),
                 ),
               );
@@ -277,7 +278,7 @@ class _BookTile extends ConsumerWidget {
           } else if (action == 'delete') {
             final ok = await _confirm(
               context,
-              title: 'Delete "${book.title}"?',
+              title: 'Delete "$shownTitle"?',
               message:
                   'This deletes the stored text, translation and chat of '
                   'this book. The project\'s glossary and the file itself '
