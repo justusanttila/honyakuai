@@ -63,6 +63,7 @@ dependencies:
       url: https://github.com/justusanttila/drift_row_sync.git
       ref: main
   url_launcher: ^6.3.3
+  super_sliver_list: ^0.4.1
 
 dev_dependencies:
   flutter_test:

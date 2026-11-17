@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:super_sliver_list/super_sliver_list.dart';
 
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/database_provider.dart';
@@ -36,7 +37,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   int? _editing;
   final _editController = TextEditingController();
   final _scroll = ScrollController();
-  final _focusKey = GlobalKey();
+  final _list = ListController();
 
   /// The paragraph opened from the reader, marked until another is.
   String? _highlight;
@@ -53,57 +54,25 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   void dispose() {
     _editController.dispose();
     _scroll.dispose();
+    _list.dispose();
     super.dispose();
   }
 
-  /// Scrolls to [alias] (asked for by the reader) and marks it.
-  ///
-  /// Rows differ a lot in height and the list builds only what is near the
-  /// screen, so this jumps to where the row should be by its share of the
-  /// list (the list's own extent estimate improves with every jump) until
-  /// the row is built, then scrolls it to just below the top.
-  void _focus(String alias, int index, [int attempt = 0]) {
+  /// Scrolls to [alias] (asked for by the reader or a note arrow) and
+  /// marks it. The list knows where each row is, even rows it has not
+  /// built yet, so this lands on the row itself.
+  void _focus(String alias, int index) {
     if (!mounted) return;
-    if (attempt == 0) {
-      setState(() => _highlight = alias);
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _focus(alias, index, 1),
+    setState(() => _highlight = alias);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_list.isAttached || _highlight != alias) return;
+      if (index < 0 || index >= _list.numberOfItems) return;
+      _list.jumpToItem(
+        index: index,
+        scrollController: _scroll,
+        alignment: _focusAlignment,
       );
-      return;
-    }
-    if (_highlight != alias || attempt > 12) return;
-    final context = _focusKey.currentContext;
-    if (context != null) {
-      Scrollable.ensureVisible(context, alignment: _focusAlignment);
-      // Rows laid out for the first time can shift it; settle once more.
-      if (attempt < 12) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final again = _focusKey.currentContext;
-          if (!mounted || again == null || _highlight != alias) return;
-          Scrollable.ensureVisible(again, alignment: _focusAlignment);
-        });
-      }
-      return;
-    }
-    if (!_scroll.hasClients) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _focus(alias, index, attempt + 1),
-      );
-      return;
-    }
-    final position = _scroll.position;
-    final count = widget.batch.document.paragraphs.length;
-    final total = position.maxScrollExtent + position.viewportDimension;
-    final estimate = count == 0
-        ? 0.0
-        : (total * index / count - position.viewportDimension * 0.2).clamp(
-            0.0,
-            position.maxScrollExtent,
-          );
-    _scroll.jumpTo(estimate);
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _focus(alias, index, attempt + 1),
-    );
+    });
   }
 
   static const _focusAlignment = 0.1;
@@ -458,14 +427,14 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
         Expanded(
           child: !batch.hasText
               ? _EmptyBatch(batch: batch, onTranslate: _retranslate)
-              : ListView.builder(
+              : SuperListView.builder(
                   controller: _scroll,
+                  listController: _list,
                   padding: const EdgeInsets.only(bottom: 48),
                   itemCount: paragraphs.length,
                   itemBuilder: (context, i) {
                     final p = paragraphs[i];
                     return _ParagraphRow(
-                      key: p.alias == _highlight ? _focusKey : null,
                       highlighted: p.alias == _highlight,
                       paragraph: p,
                       showSource: _showSource,
@@ -612,7 +581,6 @@ class _EmptyBatch extends StatelessWidget {
 
 class _ParagraphRow extends StatelessWidget {
   const _ParagraphRow({
-    super.key,
     this.highlighted = false,
     required this.paragraph,
     required this.showSource,
