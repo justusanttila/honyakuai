@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/editor_chat.dart';
 import '../../domain/editor_tools.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
+import '../../../ai/presentation/chat_text.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
 import '../review_providers.dart';
 
@@ -306,7 +307,7 @@ class _EntryView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                SelectableText(text),
+                SelectableText(text, style: ChatText.of(context)),
                 if (mode == EditorMode.discuss)
                   Text(
                     'Discuss',
@@ -321,7 +322,7 @@ class _EntryView extends StatelessWidget {
       ),
       AssistantEntry(:final text) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 24, 6),
-        child: MarkdownBlockView(source: text),
+        child: ChatText.sized(context, MarkdownBlockView(source: text)),
       ),
       ToolEntry(:final label, :final failed, :final done) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 1, 16, 1),

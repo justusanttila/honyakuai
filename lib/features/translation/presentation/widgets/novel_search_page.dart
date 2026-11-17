@@ -6,6 +6,7 @@ import '../../../../core/providers/ai_service_provider.dart';
 import '../../../input/domain/syosetu/novel_search_agent.dart';
 import '../providers/novel_search.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
+import '../../../ai/presentation/chat_text.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
 
 /// Opens the search screen; resolves to the link of the novel the user
@@ -197,7 +198,10 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                       _cardTextInset,
                       8,
                     ),
-                    child: MarkdownBlockView(source: round.answer!),
+                    child: ChatText.sized(
+                      context,
+                      MarkdownBlockView(source: round.answer!),
+                    ),
                   ),
                 if (latest && !search.busy && round.options.isNotEmpty)
                   Padding(
@@ -415,7 +419,7 @@ class _UserBubble extends StatelessWidget {
             children: [
               SelectableText(
                 round.request,
-                style: theme.textTheme.bodyMedium?.copyWith(
+                style: ChatText.of(context)?.copyWith(
                   color: theme.colorScheme.onPrimaryContainer,
                 ),
               ),
