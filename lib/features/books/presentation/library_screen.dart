@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/project_provider.dart';
 import '../../glossary/presentation/widgets/glossary_editor_dialog.dart';
+import '../../projects/presentation/book_title_dialog.dart';
 import '../../projects/presentation/project_controller.dart';
+import '../../../core/providers/database_provider.dart';
 import '../../reader/presentation/reader_providers.dart';
 import '../../settings/presentation/screens/settings_screen.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
@@ -260,6 +262,18 @@ class _SeriesCard extends ConsumerWidget {
               context: context,
               builder: (_) => const GlossaryEditorDialog(),
             );
+          case 'title':
+            // A series of one book is that book: renaming it renames the
+            // book, and the series follows.
+            final book = sorted.single;
+            await editBookTitle(context, ref, book);
+            final updated = await ref
+                .read(databaseProvider)
+                .booksDao
+                .getBook(book.id);
+            if (updated != null) {
+              await controller.rename(project.id, updated.shownTitle);
+            }
           case 'rename':
             final name = await askName(
               context,
@@ -307,7 +321,10 @@ class _SeriesCard extends ConsumerWidget {
       },
       itemBuilder: (context) => [
         const PopupMenuItem(value: 'glossary', child: Text('Glossary…')),
-        const PopupMenuItem(value: 'rename', child: Text('Rename…')),
+        if (sorted.length == 1)
+          const PopupMenuItem(value: 'title', child: Text('Edit title…'))
+        else
+          const PopupMenuItem(value: 'rename', child: Text('Rename series…')),
         if (books.length > 1)
           PopupMenuItem(
             value: 'split',

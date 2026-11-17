@@ -67,6 +67,30 @@ void main() {
     expect(find.text('Empty series'), findsOneWidget);
     expect(find.byKey(const Key('library-last-read')), findsOneWidget);
 
+    // A series of one book: its menu edits the book's title, and the
+    // series follows.
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('library-book-book')),
+        matching: find.byTooltip('Series options'),
+      ),
+    );
+    await settle();
+    expect(find.text('Rename series…'), findsNothing);
+    await tester.tap(find.text('Edit title…'));
+    await settle();
+    await tester.enterText(find.byKey(const Key('book-title-field')), 'New Name');
+    await tester.tap(find.text('Save'));
+    await settle();
+    expect(find.text('New Name'), findsWidgets);
+    final renamed = await tester.runAsync(
+      () async => (await db.booksDao.getBook('book'))!.projectId,
+    );
+    final series = await tester.runAsync(
+      () => db.projectsDao.getProject(renamed!),
+    );
+    expect(series!.name, 'New Name');
+
     await tester.tap(find.byKey(const ValueKey('library-book-book')));
     await settle();
     expect(find.byType(BookScreen), findsOneWidget);
@@ -89,7 +113,8 @@ void main() {
     await settle();
     expect(find.byType(TranslationScreen), findsNothing);
     expect(find.byType(BookScreen), findsOneWidget);
-    await tester.tap(find.byTooltip('Library'));
+    expect(find.byTooltip('Library'), findsNothing);
+    await tester.pageBack();
     await settle();
     expect(find.byType(BookScreen), findsNothing);
     expect(find.byType(LibraryScreen), findsOneWidget);

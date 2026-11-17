@@ -38,7 +38,6 @@ class _BookScreenState extends ConsumerState<BookScreen> {
   bool _lookingUp = false;
   bool _translating = false;
   bool _showOriginal = false;
-  bool _synopsisOpen = false;
 
   /// How long details looked up on the site count as fresh. After that,
   /// opening the page looks again, so new chapters show.
@@ -84,14 +83,22 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     setState(() => _lookingUp = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
+      final db = ref.read(databaseProvider);
+      final before = (await db.booksDao.getBook(widget.bookId))?.totalChapters;
       final found = await ref
           .read(bookDetailsServiceProvider)
           .refresh(widget.bookId);
-      if (!found && !quiet) {
+      if (quiet) return;
+      if (!found) {
         messenger.showSnackBar(
           const SnackBar(content: Text('The site did not answer. Try later.')),
         );
+        return;
       }
+      final after = (await db.booksDao.getBook(widget.bookId))?.totalChapters;
+      messenger.showSnackBar(
+        SnackBar(content: Text(refreshSummary(before: before, after: after))),
+      );
     } finally {
       if (mounted) setState(() => _lookingUp = false);
     }
@@ -280,12 +287,6 @@ class _BookScreenState extends ConsumerState<BookScreen> {
             ),
           ),
         OutlinedButton.icon(
-          key: const Key('book-add-to-search'),
-          onPressed: () => searchFromBook(context, ref, book, novel),
-          icon: const Icon(Icons.travel_explore),
-          label: const Text('Add to search chat'),
-        ),
-        OutlinedButton.icon(
           onPressed: stored == null || translated >= stored
               ? null
               : () => _queue(book),
@@ -308,11 +309,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
           ],
         ),
       if ((synopsis ?? '').trim().isNotEmpty)
-        _Synopsis(
-          text: synopsis!.trim(),
-          open: _synopsisOpen,
-          onToggle: () => setState(() => _synopsisOpen = !_synopsisOpen),
-        ),
+        _Synopsis(text: synopsis!.trim()),
       if (tags.isNotEmpty) ...[
         const SizedBox(height: 12),
         Wrap(
@@ -349,16 +346,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     return Scaffold(
       appBar: AppBar(
         actions: [
-          IconButton(
-            tooltip: 'Library',
-            icon: const Icon(Icons.local_library_outlined),
-            onPressed: () =>
-                Navigator.of(context).popUntil((route) => route.isFirst),
-          ),
           _BookMenu(
             book: book,
             running: running,
             webNovel: novel != null,
+            novel: novel,
             onRefresh: _refresh,
           ),
         ],
@@ -580,33 +572,21 @@ class _ChapterStats extends StatelessWidget {
   }
 }
 
+/// The whole synopsis.
 class _Synopsis extends StatelessWidget {
-  const _Synopsis({
-    required this.text,
-    required this.open,
-    required this.onToggle,
-  });
+  const _Synopsis({required this.text});
 
   final String text;
-  final bool open;
-  final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final long = text.length > 280 || '\n'.allMatches(text).length > 5;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 8),
-        SelectableText(
-          text,
-          maxLines: open || !long ? null : 6,
-          style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
-        ),
-        if (long)
-          TextButton(onPressed: onToggle, child: Text(open ? 'Less' : 'More')),
-      ],
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: SelectableText(
+        text,
+        style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+      ),
     );
   }
 }
@@ -642,17 +622,30 @@ Future<void> searchFromBook(
   await findAndImportNovel(context);
 }
 
+/// What a check of the site found, in a line.
+String refreshSummary({int? before, int? after}) {
+  if (after == null) return 'Checked the site; it lists no chapter count.';
+  if (before != null && after > before) {
+    final n = after - before;
+    return '$n new ${n == 1 ? 'chapter' : 'chapters'} on the site '
+        '($after now). Load more chapters to get them.';
+  }
+  return 'Checked the site: $after chapters, nothing new.';
+}
+
 class _BookMenu extends ConsumerWidget {
   const _BookMenu({
     required this.book,
     required this.running,
     required this.webNovel,
     required this.onRefresh,
+    this.novel,
   });
 
   final Book book;
   final bool running;
   final bool webNovel;
+  final SyosetuNovelRef? novel;
   final Future<void> Function() onRefresh;
 
   @override
@@ -672,15 +665,20 @@ class _BookMenu extends ConsumerWidget {
     return PopupMenuButton<Object>(
       tooltip: 'Book options',
       onSelected: (action) async {
-        if (action is Project) {
-          await controller.moveBook(book, action.id);
+        if (action == 'move') {
+          final target = await _pickSeries(context, others, newSeries: !alone);
+          if (target == null) return;
+          if (target is Project) {
+            await controller.moveBook(book, target.id);
+          } else {
+            await controller.moveToNewSeries(book, book.shownTitle);
+          }
           // Moving closes the book; open it again in its new series.
-          if (context.mounted) await BookRoutes.openPage(context, book.id);
-        } else if (action == 'new_series') {
-          await controller.moveToNewSeries(book, book.shownTitle);
           if (context.mounted) await BookRoutes.openPage(context, book.id);
         } else if (action == 'title') {
           await editBookTitle(context, ref, book);
+        } else if (action == 'search') {
+          await searchFromBook(context, ref, book, novel);
         } else if (action == 'refresh') {
           await onRefresh();
         } else if (action == 'locate') {
@@ -702,22 +700,21 @@ class _BookMenu extends ConsumerWidget {
       },
       itemBuilder: (context) => [
         const PopupMenuItem(value: 'title', child: Text('Edit title…')),
+        const PopupMenuItem(
+          key: Key('book-add-to-search'),
+          value: 'search',
+          child: Text('Add to search chat'),
+        ),
         if (webNovel)
           const PopupMenuItem(
             value: 'refresh',
-            child: Text('Check the site for news'),
+            child: Text('Check for new chapters'),
           ),
-        if (!alone)
+        if (!alone || others.isNotEmpty)
           PopupMenuItem(
-            value: 'new_series',
+            value: 'move',
             enabled: !running,
-            child: const Text('Move to a new series'),
-          ),
-        for (final project in others)
-          PopupMenuItem(
-            value: project,
-            enabled: !running,
-            child: Text('Move to "${project.name}"'),
+            child: const Text('Move to…'),
           ),
         PopupMenuItem(
           value: 'locate',
@@ -732,6 +729,41 @@ class _BookMenu extends ConsumerWidget {
       ],
     );
   }
+
+  /// Asks which series to move the book to: another series, or (with
+  /// [newSeries]) a new one of its own. Long names wrap.
+  static Future<Object?> _pickSeries(
+    BuildContext context,
+    List<Project> series, {
+    required bool newSeries,
+  }) => showDialog<Object>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: const Text('Move to'),
+      children: [
+        if (newSeries)
+          SimpleDialogOption(
+            key: const Key('move-new-series'),
+            onPressed: () => Navigator.of(context).pop('new'),
+            child: const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.add),
+              title: Text('A new series of its own'),
+              subtitle: Text('With a copy of this series\' glossary'),
+            ),
+          ),
+        for (final project in series)
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop(project),
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.collections_bookmark_outlined),
+              title: Text(project.name),
+            ),
+          ),
+      ],
+    ),
+  );
 
   Future<void> _locate(BuildContext context, WidgetRef ref) async {
     final String? path;
