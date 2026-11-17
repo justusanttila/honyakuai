@@ -51,10 +51,39 @@ Future<void> editBookTitle(
   WidgetRef ref,
   Book book,
 ) async {
-  final controller = TextEditingController(text: book.translatedTitle ?? '');
   final result = await showDialog<String>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (_) => _EditTitleDialog(book: book),
+  );
+  if (result == null) return;
+  await ref.read(projectControllerProvider).setBookTitle(book, result);
+}
+
+/// Owns its text controller, so it is not disposed while the dialog is
+/// still closing.
+class _EditTitleDialog extends StatefulWidget {
+  const _EditTitleDialog({required this.book});
+
+  final Book book;
+
+  @override
+  State<_EditTitleDialog> createState() => _EditTitleDialogState();
+}
+
+class _EditTitleDialogState extends State<_EditTitleDialog> {
+  late final _controller = TextEditingController(
+    text: widget.book.translatedTitle ?? '',
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
       title: const Text('Edit title'),
       content: SingleChildScrollView(
         child: Column(
@@ -63,7 +92,7 @@ Future<void> editBookTitle(
           children: [
             TextField(
               key: const Key('book-title-field'),
-              controller: controller,
+              controller: _controller,
               autofocus: true,
               minLines: 1,
               maxLines: 4,
@@ -74,7 +103,7 @@ Future<void> editBookTitle(
             ),
             const SizedBox(height: 12),
             SelectableText(
-              book.title,
+              widget.book.title,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
@@ -86,13 +115,10 @@ Future<void> editBookTitle(
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(controller.text),
+          onPressed: () => Navigator.of(context).pop(_controller.text),
           child: const Text('Save'),
         ),
       ],
-    ),
-  );
-  controller.dispose();
-  if (result == null) return;
-  await ref.read(projectControllerProvider).setBookTitle(book, result);
+    );
+  }
 }

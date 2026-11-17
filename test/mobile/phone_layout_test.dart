@@ -97,7 +97,8 @@ void main() {
     expect(find.text('Start reading'), findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('More'), findsOneWidget);
+    // The whole synopsis shows, with no More button.
+    expect(find.text('More'), findsNothing);
     await tester.drag(find.byType(ListView), const Offset(0, -2000));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Translate synopsis and tags'), findsOneWidget);

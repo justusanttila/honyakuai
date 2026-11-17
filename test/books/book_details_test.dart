@@ -1,8 +1,25 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/books/domain/book_details_service.dart';
+import 'package:honyakuai/features/books/presentation/book_screen.dart';
 import 'package:honyakuai/features/input/domain/syosetu/kakuyomu_pages.dart';
 
 void main() {
+  test('a check of the site says what it found', () {
+    expect(
+      refreshSummary(before: 63, after: 66),
+      '3 new chapters on the site (66 now). Load more chapters to get them.',
+    );
+    expect(
+      refreshSummary(before: 63, after: 63),
+      'Checked the site: 63 chapters, nothing new.',
+    );
+    expect(
+      refreshSummary(before: null, after: 10),
+      'Checked the site: 10 chapters, nothing new.',
+    );
+    expect(refreshSummary(), contains('no chapter count'));
+  });
+
   test('reads the model\'s JSON answer around other text', () {
     final parsed = BookDetailsService.parseDetailsAnswer(
       'Here you go:\n{"synopsis": "A hero.", "tags": ["Fantasy", " "]}',

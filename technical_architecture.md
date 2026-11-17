@@ -137,17 +137,18 @@ closed first. Opening any of them makes the book the open book
   running imports, the book opened last with Continue reading, then each
   series as a card with its books (cover, title, translated of total,
   a progress bar) and a menu (Glossary, Rename, Delete). A series of one
-  book shows as that book, with the series menu on its row. Counts come
+  book shows as that book, with the series menu on its row; there
+  "Edit title…" renames the book and its series together. Counts come
   from one grouped query (`ChapterBatchJunctionDao.watchChapterCounts`).
 - **Book page** (`BookScreen`): cover (Kakuyomu gives one), title,
   original title, author, site and status, the chapter counts (on the
   site, loaded, translated), Start/Continue reading with the chapter the
   reader was left at, Translate, Review, Load more chapters (with how
-  many are new on the site, counted from the last chapter held), Add to
-  search chat, Queue untranslated, the synopsis and tags
-  (English once translated, with a switch back to the Japanese), and a
-  menu (Edit title, Check the site for news, Move to another series,
-  Locate file, Delete). Opening it stores the chapters of a book never
+  many are new on the site, counted from the last chapter held), Queue
+  untranslated, the whole synopsis and tags (English once translated,
+  with a switch back to the Japanese), and a menu (Edit title, Add to
+  search chat, Check for new chapters (says what it found), Move to…
+  (a picker of series, or a new one), Locate file, Delete). Opening it stores the chapters of a book never
   opened before, and looks a web novel's details up again when they are
   more than 6 hours old (`BookDetailsService.refresh`).
 - **Translate / Review** (`TranslationScreen`): the book's title in the
@@ -410,7 +411,7 @@ clears its flag.
   requests, and `submit_results` with ranked picks and a name for the
   search. Picks import with one tap. Searches are saved as JSON per
   search (`NovelSearchStore`). It needs a model with tool calling. A
-  book page's Add to search chat attaches the book (`LibraryBookContext`,
+  book page menu's Add to search chat attaches the book (`LibraryBookContext`,
   `NovelSearch.attachBook`) to the open chat's next message; the new
   search button (`startNew(keepAttachments: true)`) takes attached
   novels and books along to a fresh chat.
