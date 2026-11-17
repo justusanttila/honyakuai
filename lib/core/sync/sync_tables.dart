@@ -71,6 +71,8 @@ List<SyncedTable> honyakuSyncTables() => const [
       'total_chapters',
       'story_status',
       'cover_url',
+      // A path in the book's pictures, which sync with it.
+      'cover_picture',
       'details_updated_at',
     ],
     scope: RowScope.own(),

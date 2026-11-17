@@ -25,12 +25,17 @@ class ExportTranslationUsecase {
   /// [sourceBook] is optional.  When present (EPUB source) the original cover
   /// page and any embedded images are copied into the output.  When `null`
   /// (e.g. Syosetu HTML source) the output is built entirely from scratch.
+  ///
+  /// [cover] is the book's cover. When it is one of the source EPUB's own
+  /// pictures, the file's cover page stays and the picture is marked as the
+  /// cover; otherwise the book opens with a cover page showing it.
   Future<File> exportAsEpub({
     required String bookId,
     required String outputPath,
     EpubBook? sourceBook,
     Map<String, Uint8List> images = const {},
     Map<String, StoredPicture> webImages = const {},
+    BookCoverPicture? cover,
   }) async {
     final book = await repository.getBook(bookId);
     if (book == null) {
@@ -83,6 +88,54 @@ class ExportTranslationUsecase {
       ..Href = cssHref
       ..MediaType = 'text/css');
 
+    // The cover picture's place in the book, and whether the book gets a
+    // cover page of its own (rather than the source EPUB's).
+    String? coverImageHref;
+    StoredPicture? addedCover;
+    var ownCoverPage = false;
+    if (cover != null) {
+      final sourceImageKeys = sourceBook?.Content?.Images?.keys ?? const [];
+      final inSource = BookImageStore.isWebRef(cover.path) ||
+              BookImageStore.isPickedCover(cover.path)
+          ? null
+          : BookImageStore.matchPath(sourceImageKeys, cover.path, (k) => k);
+      final web = webImages[cover.path];
+      if (inSource != null) {
+        coverImageHref = inSource;
+      } else if (web != null) {
+        coverImageHref = webImagePath(web);
+        ownCoverPage = true;
+      } else if (sourceBook == null && images.containsKey(cover.path)) {
+        coverImageHref = cover.path;
+        ownCoverPage = true;
+      } else {
+        addedCover = cover.picture;
+        coverImageHref =
+            'Images/cover${BookImageStore.extensionOf(cover.picture.mediaType)}';
+        ownCoverPage = true;
+      }
+    }
+    if (ownCoverPage) {
+      const coverPageHref = 'cover.xhtml';
+      content.AllFiles![coverPageHref] = EpubTextContentFile()
+        ..FileName = coverPageHref
+        ..Content = XhtmlBuilder.buildCoverXhtml(
+          bookTitle,
+          cssHref,
+          coverImageHref,
+        )
+        ..ContentMimeType = 'application/xhtml+xml';
+      pkg.Manifest!.Items!.add(EpubManifestItem()
+        ..Id = 'cover_page'
+        ..Href = coverPageHref
+        ..MediaType = 'application/xhtml+xml');
+      pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'cover_page');
+      pkg.Guide!.Items!.add(EpubGuideReference()
+        ..Href = coverPageHref
+        ..Title = 'Cover'
+        ..Type = 'cover');
+    }
+
     // For EPUB source: copy original front matter and cover pages verbatim
     // (copyright page, title page, original TOC, etc.) in spine order.
     if (sourceBook != null) {
@@ -90,6 +143,10 @@ class ExportTranslationUsecase {
       final frontMatterHrefs = parser.findFrontMatterHrefs();
       final coverHref = parser.findCoverHref();
       if (coverHref != null) frontMatterHrefs.add(coverHref);
+      // A cover chosen in the app replaces the file's cover page.
+      if (ownCoverPage && coverHref != null) {
+        frontMatterHrefs.remove(coverHref);
+      }
 
       final srcManifest =
           sourceBook.Schema?.Package?.Manifest?.Items ?? [];
@@ -303,6 +360,12 @@ class ExportTranslationUsecase {
         ..Content = picture.bytes
         ..ContentMimeType = picture.mediaType;
     }
+    if (addedCover != null && coverImageHref != null) {
+      sourceImages[coverImageHref] = EpubByteContentFile()
+        ..FileName = coverImageHref
+        ..Content = addedCover.bytes
+        ..ContentMimeType = addedCover.mediaType;
+    }
     for (final entry in sourceImages.entries) {
       content.Images![entry.key] = entry.value;
       content.AllFiles![entry.key] = entry.value;
@@ -312,7 +375,8 @@ class ExportTranslationUsecase {
       pkg.Manifest!.Items!.add(EpubManifestItem()
         ..Id = 'img_${entry.key.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}'
         ..Href = entry.key
-        ..MediaType = mediaType);
+        ..MediaType = mediaType
+        ..Properties = entry.key == coverImageHref ? 'cover-image' : null);
     }
 
     // Add NCX for compatibility

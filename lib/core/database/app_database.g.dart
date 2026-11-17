@@ -907,6 +907,17 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _coverPictureMeta = const VerificationMeta(
+    'coverPicture',
+  );
+  @override
+  late final GeneratedColumn<String> coverPicture = GeneratedColumn<String>(
+    'cover_picture',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -931,6 +942,7 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     detailsUpdatedAt,
     imagesStoredAt,
     sourceUrl,
+    coverPicture,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1110,6 +1122,15 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         sourceUrl.isAcceptableOrUnknown(data['source_url']!, _sourceUrlMeta),
       );
     }
+    if (data.containsKey('cover_picture')) {
+      context.handle(
+        _coverPictureMeta,
+        coverPicture.isAcceptableOrUnknown(
+          data['cover_picture']!,
+          _coverPictureMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1207,6 +1228,10 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.string,
         data['${effectivePrefix}source_url'],
       ),
+      coverPicture: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cover_picture'],
+      ),
     );
   }
 
@@ -1286,6 +1311,13 @@ class Book extends DataClass implements Insertable<Book> {
   /// The web novel's page on its site (its table of contents), so the
   /// original can be opened. Null for a book from a file.
   final String? sourceUrl;
+
+  /// The book's cover: the path of one of its pictures in `book_images`
+  /// (an EPUB's own cover, a web novel illustration, or a picture file the
+  /// user chose, stored under [BookImageStore.pickedCoverPrefix]). Empty
+  /// when the book shows no cover; null until an EPUB's cover was looked
+  /// for (a web novel then shows its site's [coverUrl], if any).
+  final String? coverPicture;
   const Book({
     required this.id,
     required this.title,
@@ -1309,6 +1341,7 @@ class Book extends DataClass implements Insertable<Book> {
     this.detailsUpdatedAt,
     this.imagesStoredAt,
     this.sourceUrl,
+    this.coverPicture,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1369,6 +1402,9 @@ class Book extends DataClass implements Insertable<Book> {
     if (!nullToAbsent || sourceUrl != null) {
       map['source_url'] = Variable<String>(sourceUrl);
     }
+    if (!nullToAbsent || coverPicture != null) {
+      map['cover_picture'] = Variable<String>(coverPicture);
+    }
     return map;
   }
 
@@ -1428,6 +1464,9 @@ class Book extends DataClass implements Insertable<Book> {
       sourceUrl: sourceUrl == null && nullToAbsent
           ? const Value.absent()
           : Value(sourceUrl),
+      coverPicture: coverPicture == null && nullToAbsent
+          ? const Value.absent()
+          : Value(coverPicture),
     );
   }
 
@@ -1463,6 +1502,7 @@ class Book extends DataClass implements Insertable<Book> {
       ),
       imagesStoredAt: serializer.fromJson<DateTime?>(json['imagesStoredAt']),
       sourceUrl: serializer.fromJson<String?>(json['sourceUrl']),
+      coverPicture: serializer.fromJson<String?>(json['coverPicture']),
     );
   }
   @override
@@ -1491,6 +1531,7 @@ class Book extends DataClass implements Insertable<Book> {
       'detailsUpdatedAt': serializer.toJson<DateTime?>(detailsUpdatedAt),
       'imagesStoredAt': serializer.toJson<DateTime?>(imagesStoredAt),
       'sourceUrl': serializer.toJson<String?>(sourceUrl),
+      'coverPicture': serializer.toJson<String?>(coverPicture),
     };
   }
 
@@ -1517,6 +1558,7 @@ class Book extends DataClass implements Insertable<Book> {
     Value<DateTime?> detailsUpdatedAt = const Value.absent(),
     Value<DateTime?> imagesStoredAt = const Value.absent(),
     Value<String?> sourceUrl = const Value.absent(),
+    Value<String?> coverPicture = const Value.absent(),
   }) => Book(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -1554,6 +1596,7 @@ class Book extends DataClass implements Insertable<Book> {
         ? imagesStoredAt.value
         : this.imagesStoredAt,
     sourceUrl: sourceUrl.present ? sourceUrl.value : this.sourceUrl,
+    coverPicture: coverPicture.present ? coverPicture.value : this.coverPicture,
   );
   Book copyWithCompanion(BooksCompanion data) {
     return Book(
@@ -1599,6 +1642,9 @@ class Book extends DataClass implements Insertable<Book> {
           ? data.imagesStoredAt.value
           : this.imagesStoredAt,
       sourceUrl: data.sourceUrl.present ? data.sourceUrl.value : this.sourceUrl,
+      coverPicture: data.coverPicture.present
+          ? data.coverPicture.value
+          : this.coverPicture,
     );
   }
 
@@ -1626,7 +1672,8 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('coverUrl: $coverUrl, ')
           ..write('detailsUpdatedAt: $detailsUpdatedAt, ')
           ..write('imagesStoredAt: $imagesStoredAt, ')
-          ..write('sourceUrl: $sourceUrl')
+          ..write('sourceUrl: $sourceUrl, ')
+          ..write('coverPicture: $coverPicture')
           ..write(')'))
         .toString();
   }
@@ -1655,6 +1702,7 @@ class Book extends DataClass implements Insertable<Book> {
     detailsUpdatedAt,
     imagesStoredAt,
     sourceUrl,
+    coverPicture,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1681,7 +1729,8 @@ class Book extends DataClass implements Insertable<Book> {
           other.coverUrl == this.coverUrl &&
           other.detailsUpdatedAt == this.detailsUpdatedAt &&
           other.imagesStoredAt == this.imagesStoredAt &&
-          other.sourceUrl == this.sourceUrl);
+          other.sourceUrl == this.sourceUrl &&
+          other.coverPicture == this.coverPicture);
 }
 
 class BooksCompanion extends UpdateCompanion<Book> {
@@ -1707,6 +1756,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<DateTime?> detailsUpdatedAt;
   final Value<DateTime?> imagesStoredAt;
   final Value<String?> sourceUrl;
+  final Value<String?> coverPicture;
   final Value<int> rowid;
   const BooksCompanion({
     this.id = const Value.absent(),
@@ -1731,6 +1781,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.detailsUpdatedAt = const Value.absent(),
     this.imagesStoredAt = const Value.absent(),
     this.sourceUrl = const Value.absent(),
+    this.coverPicture = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BooksCompanion.insert({
@@ -1756,6 +1807,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.detailsUpdatedAt = const Value.absent(),
     this.imagesStoredAt = const Value.absent(),
     this.sourceUrl = const Value.absent(),
+    this.coverPicture = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -1785,6 +1837,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<DateTime>? detailsUpdatedAt,
     Expression<DateTime>? imagesStoredAt,
     Expression<String>? sourceUrl,
+    Expression<String>? coverPicture,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1810,6 +1863,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (detailsUpdatedAt != null) 'details_updated_at': detailsUpdatedAt,
       if (imagesStoredAt != null) 'images_stored_at': imagesStoredAt,
       if (sourceUrl != null) 'source_url': sourceUrl,
+      if (coverPicture != null) 'cover_picture': coverPicture,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1837,6 +1891,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<DateTime?>? detailsUpdatedAt,
     Value<DateTime?>? imagesStoredAt,
     Value<String?>? sourceUrl,
+    Value<String?>? coverPicture,
     Value<int>? rowid,
   }) {
     return BooksCompanion(
@@ -1862,6 +1917,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       detailsUpdatedAt: detailsUpdatedAt ?? this.detailsUpdatedAt,
       imagesStoredAt: imagesStoredAt ?? this.imagesStoredAt,
       sourceUrl: sourceUrl ?? this.sourceUrl,
+      coverPicture: coverPicture ?? this.coverPicture,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1935,6 +1991,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
     if (sourceUrl.present) {
       map['source_url'] = Variable<String>(sourceUrl.value);
     }
+    if (coverPicture.present) {
+      map['cover_picture'] = Variable<String>(coverPicture.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1966,6 +2025,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('detailsUpdatedAt: $detailsUpdatedAt, ')
           ..write('imagesStoredAt: $imagesStoredAt, ')
           ..write('sourceUrl: $sourceUrl, ')
+          ..write('coverPicture: $coverPicture, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5850,6 +5910,7 @@ typedef $$BooksTableCreateCompanionBuilder =
       Value<DateTime?> detailsUpdatedAt,
       Value<DateTime?> imagesStoredAt,
       Value<String?> sourceUrl,
+      Value<String?> coverPicture,
       Value<int> rowid,
     });
 typedef $$BooksTableUpdateCompanionBuilder =
@@ -5876,6 +5937,7 @@ typedef $$BooksTableUpdateCompanionBuilder =
       Value<DateTime?> detailsUpdatedAt,
       Value<DateTime?> imagesStoredAt,
       Value<String?> sourceUrl,
+      Value<String?> coverPicture,
       Value<int> rowid,
     });
 
@@ -6072,6 +6134,11 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
 
   ColumnFilters<String> get sourceUrl => $composableBuilder(
     column: $table.sourceUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get coverPicture => $composableBuilder(
+    column: $table.coverPicture,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6294,6 +6361,11 @@ class $$BooksTableOrderingComposer
     column: $table.sourceUrl,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get coverPicture => $composableBuilder(
+    column: $table.coverPicture,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BooksTableAnnotationComposer
@@ -6390,6 +6462,11 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<String> get sourceUrl =>
       $composableBuilder(column: $table.sourceUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get coverPicture => $composableBuilder(
+    column: $table.coverPicture,
+    builder: (column) => column,
+  );
 
   Expression<T> chaptersRefs<T extends Object>(
     Expression<T> Function($$ChaptersTableAnnotationComposer a) f,
@@ -6547,6 +6624,7 @@ class $$BooksTableTableManager
                 Value<DateTime?> detailsUpdatedAt = const Value.absent(),
                 Value<DateTime?> imagesStoredAt = const Value.absent(),
                 Value<String?> sourceUrl = const Value.absent(),
+                Value<String?> coverPicture = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion(
                 id: id,
@@ -6571,6 +6649,7 @@ class $$BooksTableTableManager
                 detailsUpdatedAt: detailsUpdatedAt,
                 imagesStoredAt: imagesStoredAt,
                 sourceUrl: sourceUrl,
+                coverPicture: coverPicture,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6597,6 +6676,7 @@ class $$BooksTableTableManager
                 Value<DateTime?> detailsUpdatedAt = const Value.absent(),
                 Value<DateTime?> imagesStoredAt = const Value.absent(),
                 Value<String?> sourceUrl = const Value.absent(),
+                Value<String?> coverPicture = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion.insert(
                 id: id,
@@ -6621,6 +6701,7 @@ class $$BooksTableTableManager
                 detailsUpdatedAt: detailsUpdatedAt,
                 imagesStoredAt: imagesStoredAt,
                 sourceUrl: sourceUrl,
+                coverPicture: coverPicture,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

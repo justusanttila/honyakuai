@@ -165,6 +165,14 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           }
         }
       }
+      if (from < 22 && to >= 22) {
+        // Book covers. EPUBs look theirs up when their book page opens.
+        final columns = await db.customSelect('PRAGMA table_info(books)').get();
+        if (columns.isNotEmpty &&
+            !columns.any((c) => c.read<String>('name') == 'cover_picture')) {
+          await m.addColumn(db.books, db.books.coverPicture);
+        }
+      }
     },
   );
 }

@@ -26,6 +26,7 @@ import '../../translation/presentation/widgets/chapter_selection/chapter_selecti
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../data/book_image_store.dart';
 import '../domain/book_details_service.dart';
+import 'book_cover.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
 
@@ -89,6 +90,14 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                   AppLogger().w('Could not download pictures: $e'),
             ),
       );
+    }
+    // An EPUB stored before covers were kept finds its own now.
+    if (!book.isWebNovel && book.coverPicture == null) {
+      try {
+        await ref.read(bookImageStoreProvider).ensureCover(book.id);
+      } catch (e) {
+        AppLogger().w('Could not find the cover of ${book.id}: $e');
+      }
     }
     if (book.isWebNovel && book.sourceUrl == null) {
       await _keepSourceUrls(book);
@@ -228,7 +237,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     final header = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        BookCover(book: book, width: wide ? 120 : 88),
+        BookCover(
+          book: book,
+          width: wide ? 120 : 88,
+          onTap: () => showCoverSheet(context, ref, book),
+        ),
         const SizedBox(width: 16),
         Expanded(
           child: Column(
@@ -469,57 +482,6 @@ final _chapterProvider = FutureProvider.autoDispose.family<Chapter?, int>(
   (ref, id) => ref.watch(databaseProvider).chaptersDao.getChapter(id),
 );
 
-/// The cover a site gave the book, or a plain book shape.
-class BookCover extends StatelessWidget {
-  const BookCover({super.key, required this.book, this.width = 88});
-
-  final Book book;
-  final double width;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final height = width * 1.42;
-    final placeholder = Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primaryContainer,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      padding: const EdgeInsets.all(8),
-      child: Center(
-        child: width >= 64
-            ? Text(
-                book.shownTitle,
-                maxLines: 5,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onPrimaryContainer,
-                ),
-              )
-            : Icon(
-                Icons.menu_book,
-                color: theme.colorScheme.onPrimaryContainer,
-              ),
-      ),
-    );
-    final url = book.coverUrl;
-    if (url == null || url.isEmpty) return placeholder;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
-      child: Image.network(
-        url,
-        width: width,
-        height: height,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => placeholder,
-      ),
-    );
-  }
-}
-
 class _Pill extends StatelessWidget {
   const _Pill(this.text);
   final String text;
@@ -721,6 +683,8 @@ class _BookMenu extends ConsumerWidget {
           if (context.mounted) await BookRoutes.openPage(context, book.id);
         } else if (action == 'title') {
           await editBookTitle(context, ref, book);
+        } else if (action == 'cover') {
+          await showCoverSheet(context, ref, book);
         } else if (action == 'search') {
           await searchFromBook(context, ref, book, novel);
         } else if (action == 'refresh') {
@@ -746,6 +710,11 @@ class _BookMenu extends ConsumerWidget {
       },
       itemBuilder: (context) => [
         const PopupMenuItem(value: 'title', child: Text('Edit title…')),
+        const PopupMenuItem(
+          key: Key('book-set-cover'),
+          value: 'cover',
+          child: Text('Set cover…'),
+        ),
         const PopupMenuItem(
           key: Key('book-add-to-search'),
           value: 'search',

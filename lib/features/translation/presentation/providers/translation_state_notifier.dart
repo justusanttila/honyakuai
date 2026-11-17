@@ -1169,6 +1169,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         );
       }
       final webImages = await imageStore.webOf(bookId);
+      final bookRow = await repository.getBook(bookId);
+      final cover = bookRow == null ? null : await imageStore.coverOf(bookRow);
 
       await exportUsecase.exportAsEpub(
         bookId: bookId,
@@ -1176,6 +1178,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         sourceBook: sourceBook,
         images: storedImages,
         webImages: webImages,
+        cover: cover,
       );
 
       // Only show completion state if we had a session (full export)
