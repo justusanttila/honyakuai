@@ -156,16 +156,19 @@ class ProjectController {
     String path, {
     String? inputStyle,
     String? seriesName,
+    String? bookId,
   }) => projectId == null
       ? _library.addInNewSeries(
           path: path,
           seriesName: seriesName,
           inputStyle: inputStyle,
+          bookId: bookId,
         )
       : _library.addOrOpenFile(
           projectId: projectId,
           path: path,
           inputStyle: inputStyle,
+          bookId: bookId,
         );
 
   /// Points a book whose file moved at the file's new place.

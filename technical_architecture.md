@@ -72,8 +72,16 @@ Rules worth knowing:
   loaded in parts) gets new chapters and batches appended after the old
   ones by `appendNewChapters` (translation/domain/services/book_chapter_appender.dart);
   stored batches are never rebuilt from the file.
-- A book id is a hash of its path. Always go through `bookIdForPath`
-  (core/utils/book_id.dart), which maps a moved file back to its old id.
+- A book id names the book, not its file, so the same book has the same
+  id on every device (core/utils/book_id.dart): a web novel is its site
+  and code (`syosetu-n9669bk`, `kakuyomu-<work id>`), a book file a hash
+  of its bytes (`file-<32 hex>`), so a copy of the same EPUB opens the
+  same book. New books get theirs from `newBookIdForPath`; the open book
+  is still found by its path through `bookIdForPath`, which reads
+  `BookPaths` (filled from the books table at start). Books stored before
+  this had a hash of their path (digits only); `upgradeBookIds`
+  (core/database/book_id_upgrade.dart) moves them, with their chapters,
+  batches, chats, reader place and queue items, on the first start.
 - Every new book gets a series of its own unless the import names one
   (`ProjectLibrary.addInNewSeries`; the Import screen's "Add to" picker,
   `SeriesPicker`). A web novel's series is named after the novel, a book

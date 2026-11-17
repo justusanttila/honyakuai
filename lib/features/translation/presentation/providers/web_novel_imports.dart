@@ -197,14 +197,14 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
 
       // Chapters can't change under a run translating the book, so the
       // new ones wait for it.
-      final bookId = bookIdForPath(result.outputPath);
+      final bookId = webNovelBookId(result.novel.fileKey);
       if (_ref.read(activeRunProvider)?.bookId == bookId) {
         _update(id, (j) => j.copyWith(stage: WebNovelImportStage.waitingForRun));
         _holdBackgroundWork(id);
         await _runLeaves(bookId);
       }
 
-      final appended = await _extendBook(result.outputPath);
+      final appended = await _extendBook(result.outputPath, bookId);
       final controller = _ref.read(projectControllerProvider);
       String? otherProject;
       try {
@@ -213,6 +213,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
           result.outputPath,
           inputStyle: 'syosetu_html',
           seriesName: result.title,
+          bookId: bookId,
         );
       } on BookInOtherProjectException catch (e) {
         otherProject = e.projectName;
@@ -306,12 +307,15 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
 
   /// Adds chapters that the file now has after the ones a loaded book
   /// already has, keeping its translation.
-  Future<AppendChaptersOutcome?> _extendBook(String path) async {
+  Future<AppendChaptersOutcome?> _extendBook(
+    String path,
+    String bookId,
+  ) async {
     try {
       final parsed = await SyosetuHtmlParser().parse(path);
       return await appendNewChapters(
         repository: _ref.read(translationRepositoryProvider),
-        bookId: bookIdForPath(path),
+        bookId: bookId,
         parsed: parsed,
         maxBatchChars: BatchSizing.batchChars(
           _ref.read(translationContextSettingsProvider).contextLength,

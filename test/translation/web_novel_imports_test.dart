@@ -152,7 +152,7 @@ void main() {
   test('a novel being translated waits for the run to finish', () async {
     final path = '${tmp.path}/n1234ab.html';
     container.read(activeRunProvider.notifier).state = ActiveRun(
-      bookId: bookIdForPath(path),
+      bookId: webNovelBookId('n1234ab'),
       epubPath: path,
     );
     final id = start();

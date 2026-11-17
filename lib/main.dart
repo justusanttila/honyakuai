@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/providers/settings_provider.dart';
 import 'core/providers/ai_service_provider.dart';
+import 'core/database/app_database.dart';
+import 'core/database/book_id_upgrade.dart';
 import 'core/utils/old_app_data.dart';
 import 'features/projects/presentation/project_controller.dart';
 import 'features/translation/presentation/providers/translation_state.dart';
@@ -26,6 +28,10 @@ void main() async {
 
   // Initialize SharedPreferences
   final prefs = await SharedPreferences.getInstance();
+
+  // Books stored under a hash of their file's path move to ids that name
+  // the book, before anything reads them by id.
+  await upgradeBookIds(AppDatabase(), prefs);
 
   // On phones: keep translating and importing with the app in the
   // background, and say when a run finished there.
