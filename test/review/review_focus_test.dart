@@ -18,27 +18,34 @@ import 'review_view_test.dart' show unmount;
 /// several lines, so rows are far taller than any fixed guess.
 Future<AppDatabase> longBatchDatabase(int count) async {
   final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
-  await db.into(db.books).insert(BooksCompanion.insert(
-        id: 'book',
-        title: 'Book',
-        language: 'ja',
-        createdAt: DateTime(2026),
-        lastAccessedAt: DateTime(2026),
-      ));
+  await db
+      .into(db.books)
+      .insert(
+        BooksCompanion.insert(
+          id: 'book',
+          title: 'Book',
+          language: 'ja',
+          createdAt: DateTime(2026),
+          lastAccessedAt: DateTime(2026),
+        ),
+      );
   final source = [
-    for (var i = 1; i <= count; i++) '段落$iです。${'長い文章が続きます。' * (i % 3 == 0 ? 12 : 4)}',
+    for (var i = 1; i <= count; i++)
+      '段落$iです。${'長い文章が続きます。' * (i % 3 == 0 ? 12 : 4)}',
   ].join('\n');
   final translated = [
     for (var i = 1; i <= count; i++)
       'Paragraph $i. ${'The sentence goes on for quite a while. ' * (i % 3 == 0 ? 10 : 3)}',
   ].join('\n');
-  final id = await db.batchesDao.insertBatch(BatchesCompanion.insert(
-    bookId: 'book',
-    batchIndex: 1,
-    batchType: 'content',
-    originalText: '<p>x</p>',
-    translatedText: '',
-  ));
+  final id = await db.batchesDao.insertBatch(
+    BatchesCompanion.insert(
+      bookId: 'book',
+      batchIndex: 1,
+      batchType: 'content',
+      originalText: '<p>x</p>',
+      translatedText: '',
+    ),
+  );
   await db.batchesDao.saveReviewedTranslation(
     id,
     translatedText: '<p>x</p>',
@@ -57,38 +64,49 @@ void main() {
     (const Size(400, 800), 'phone'),
     (const Size(1400, 900), 'wide'),
   ]) {
-    for (final target in [5, 47, 118]) {
-      testWidgets('opening b1.$target from the reader shows it ($label)', (tester) async {
+    for (final target in [5, 47, 90, 118]) {
+      testWidgets('opening b1.$target from the reader shows it ($label)', (
+        tester,
+      ) async {
         final db = (await tester.runAsync(() => longBatchDatabase(120)))!;
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         SharedPreferences.setMockInitialValues({});
         final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
-        final container = ProviderContainer(overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          databaseProvider.overrideWithValue(db),
-        ]);
+        final container = ProviderContainer(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            databaseProvider.overrideWithValue(db),
+          ],
+        );
         addTearDown(container.dispose);
         // What the reader's Review button sets before opening the tab.
         container.read(selectedReviewBatchProvider('book').notifier).state = 1;
-        container.read(reviewFocusProvider('book').notifier).state = 'b1.$target';
-        await tester.pumpWidget(UncontrolledProviderScope(
-          container: container,
-          child: const MaterialApp(
-            home: Scaffold(body: ReviewView(bookId: 'book')),
+        container.read(reviewFocusProvider('book').notifier).state =
+            'b1.$target';
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(body: ReviewView(bookId: 'book')),
+            ),
           ),
-        ));
+        );
         for (var i = 0; i < 5; i++) {
-          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
           await tester.pumpAndSettle();
         }
 
         final row = find.textContaining('Paragraph $target. ');
         expect(row, findsOneWidget);
-        final top = tester.getTopLeft(row).dy;
+        final top = tester.getTopLeft(find.text('b1.$target')).dy;
         expect(top, greaterThan(0));
-        expect(top, lessThan(size.height * 0.6));
+        // Near the top, unless the list ends before it can go that far.
+        expect(top, lessThan(target > 110 ? size.height : size.height * 0.35));
+        expect(tester.getBottomLeft(row).dy, lessThanOrEqualTo(size.height));
         await unmount(tester, db);
       });
     }
