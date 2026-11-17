@@ -1,8 +1,13 @@
 package fi.justusanttila.honyakuai
 
 import android.content.Context
+import android.os.Build
+import android.os.Bundle
 import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
@@ -21,9 +26,67 @@ import io.flutter.plugin.common.MethodChannel
  * The full view reader can also take the volume buttons to turn pages.
  * Flutter never sees them, so they are caught here while Dart asks for
  * them (lib/core/platform/volume_keys.dart) and the volume stays as it is.
+ *
+ * Flutter can also miss the keyboard closing: its keyboard animation sync
+ * holds back inset updates while an animation runs, and when that
+ * animation is cut short (the app going to the background, the keyboard
+ * closed mid-animation) the closed state never reaches Dart. The page then
+ * keeps a blank keyboard-sized space at the bottom until a restart. So
+ * after every inset change, and when the app comes back, the activity
+ * checks again once things settle and hands the real insets to Flutter
+ * whenever the keyboard is hidden.
  */
 class MainActivity : FlutterActivity() {
     private var volumeChannel: MethodChannel? = null
+    private val keyboardCheck = Runnable { syncHiddenKeyboard() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // The content frame sees every inset change before the Flutter view,
+        // even the ones Flutter's keyboard sync holds back.
+        findViewById<View>(android.R.id.content)
+            ?.setOnApplyWindowInsetsListener { view, insets ->
+                scheduleKeyboardCheck()
+                view.onApplyWindowInsets(insets)
+            }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        scheduleKeyboardCheck()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) scheduleKeyboardCheck()
+    }
+
+    override fun onDestroy() {
+        window.decorView.removeCallbacks(keyboardCheck)
+        super.onDestroy()
+    }
+
+    /** Checks once the keyboard animation (about 300 ms) has had time to end. */
+    private fun scheduleKeyboardCheck() {
+        val decor = window.decorView
+        decor.removeCallbacks(keyboardCheck)
+        decor.postDelayed(keyboardCheck, KEYBOARD_SETTLE_MS)
+    }
+
+    /**
+     * While the keyboard is hidden, gives Flutter the window's real insets.
+     * When Flutter already has them this changes nothing; when it still
+     * holds a keyboard that is gone, the blank space goes away.
+     */
+    private fun syncHiddenKeyboard() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val view = findViewById<FlutterView>(FLUTTER_VIEW_ID) ?: return
+        val insets = view.rootWindowInsets ?: return
+        if (insets.isVisible(WindowInsets.Type.ime())) return
+        // Straight to the view: Flutter's own listener may still be holding
+        // updates back for an animation that never finished.
+        view.onApplyWindowInsets(insets)
+    }
 
     override fun provideFlutterEngine(context: Context): FlutterEngine {
         val cache = FlutterEngineCache.getInstance()
@@ -82,6 +145,7 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val ENGINE_ID = "honyakuai_main"
         const val VOLUME_CHANNEL = "honyakuai/volume_keys"
+        const val KEYBOARD_SETTLE_MS = 600L
 
         // Kept with the engine rather than the activity: a new activity
         // attached to the running engine still knows the reader holds them.
