@@ -269,6 +269,58 @@ void main() {
     expect(find.textContaining('スローライフの物語'), findsOneWidget);
   });
 
+  testWidgets('result card buttons sit side by side on a narrow phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final novel = NarouSearchApi.parse(
+      _apiBody([_novel('n0821go')]),
+      const NarouSearchQuery(),
+    ).novels.single;
+    for (final done in [false, true]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              children: [
+                NovelPickCard(
+                  key: ValueKey(done),
+                  rank: 1,
+                  pick: NovelPick(
+                    novel: novel,
+                    englishTitle: 'High Elf',
+                    summary: '',
+                    tags: const [],
+                    why: '',
+                  ),
+                  onImport: () {},
+                  onMoreLike: () {},
+                  onDiscuss: () {},
+                  attached: done,
+                  imported: done,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      final discuss = tester.getRect(find.byKey(const Key('discuss-n0821go')));
+      final more = tester.getRect(find.byKey(const Key('more-like-n0821go')));
+      final import = tester.getRect(find.byKey(const Key('import-n0821go')));
+      expect(more.center.dy, discuss.center.dy);
+      expect(import.center.dy, discuss.center.dy);
+      expect(discuss.right, lessThanOrEqualTo(more.left));
+      expect(more.right, lessThanOrEqualTo(import.left));
+      expect(find.text(done ? 'Attached' : 'Discuss'), findsOneWidget);
+      expect(find.text('Similar'), findsOneWidget);
+      expect(find.text(done ? 'Imported' : 'Import'), findsOneWidget);
+    }
+  });
+
   testWidgets('the search screen fits a phone', (tester) async {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;
