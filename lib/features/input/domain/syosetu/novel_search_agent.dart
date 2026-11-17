@@ -418,10 +418,18 @@ class NovelSearchAgent {
   String _describeRead(Map<String, dynamic> args) {
     final novel = _novelFor(args);
     final name = novel == null ? 'a novel' : '「${novel.title}」';
-    return args['part'] == 'episode'
-        ? 'Reading episode ${args['episode'] ?? 1} of $name…'
+    return _readsChapter(args)
+        ? 'Reading chapter ${_chapterArg(args) ?? 1} of $name…'
         : 'Reading about $name…';
   }
+
+  /// Whether a read_novel call asks for chapter text. Calls saved before
+  /// the tool said "chapter" used "episode".
+  static bool _readsChapter(Map<String, dynamic> args) =>
+      args['part'] == 'chapter' || args['part'] == 'episode';
+
+  static Object? _chapterArg(Map<String, dynamic> args) =>
+      args['chapter'] ?? args['episode'];
 
   /// The full details of a novel from the searches, or the text of one of
   /// its episodes.
@@ -431,7 +439,7 @@ class NovelSearchAgent {
       return 'That ncode is not in any search result. Search for the novel '
           'first.';
     }
-    if (args['part'] != 'episode') {
+    if (!_readsChapter(args)) {
       return [
         novel.describe(storyChars: 100000),
         if (novel.lastUpdate != null)
@@ -440,25 +448,24 @@ class NovelSearchAgent {
       ].join('\n');
     }
     final read = readEpisode;
-    if (read == null) return 'Episodes cannot be read here.';
-    final number = args['episode'] is num
-        ? (args['episode'] as num).toInt()
-        : int.tryParse('${args['episode'] ?? ''}') ?? 1;
+    if (read == null) return 'Chapters cannot be read here.';
+    final arg = _chapterArg(args);
+    final number = arg is num ? arg.toInt() : int.tryParse('${arg ?? ''}') ?? 1;
     if (!novel.shortStory && (number < 1 || number > novel.episodes)) {
-      return 'The novel has episodes 1 to ${novel.episodes}.';
+      return 'The novel has chapters 1 to ${novel.episodes}.';
     }
     try {
       final episode = await read(novel, number);
       if (episode == null) {
-        return 'Episode $number could not be read (deleted or not public).';
+        return 'Chapter $number could not be read (deleted or not public).';
       }
       final cut = episode.text.length > episodeChars;
       return [
-        '[${novel.site.name}:${novel.ncode}] ${novel.title}, episode $number: '
+        '[${novel.site.name}:${novel.ncode}] ${novel.title}, chapter $number: '
             '${episode.title}',
         cut ? episode.text.substring(0, episodeChars) : episode.text,
         if (cut)
-          '(Cut here: the episode is ${episode.text.length} characters long.)',
+          '(Cut here: the chapter is ${episode.text.length} characters long.)',
       ].join('\n\n');
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
@@ -484,11 +491,11 @@ class NovelSearchAgent {
       final shown = result.novels.take(15).toList();
       if (shown.isEmpty) {
         return 'No novels found (${result.total} matched before the '
-            'episode range). Try fewer or broader words.';
+            'chapter range). Try fewer or broader words.';
       }
       return [
         '${result.total} novels match these filters'
-            '${query.minEpisodes != null || query.maxEpisodes != null ? ' before the episode range' : ''}; '
+            '${query.minEpisodes != null || query.maxEpisodes != null ? ' before the chapter range' : ''}; '
             'the top ${shown.length} by this order:',
         for (final novel in shown) novel.describe(),
       ].join('\n\n');
@@ -544,8 +551,8 @@ class NovelSearchAgent {
       ).where(narouR18Sites.containsKey).toList(),
       status: narouStatuses.containsKey(status) ? status : 'any',
       order: narouOrders.containsKey(order) ? order : 'best_rated',
-      minEpisodes: number(args['min_episodes']),
-      maxEpisodes: number(args['max_episodes']),
+      minEpisodes: number(args['min_chapters'] ?? args['min_episodes']),
+      maxEpisodes: number(args['max_chapters'] ?? args['max_episodes']),
       reincarnation: flag(args['reincarnation']),
       transported: flag(args['transported']),
       excludePaused: args['exclude_paused'] == true,
@@ -625,7 +632,7 @@ You help an English-speaking reader find Japanese web novels on Shousetsuka ni N
 
 The reader describes what they want in English. Turn that into searches with search_novels:
 - Search in Japanese. Use the words Japanese authors put in titles, synopses and tags (for example スローライフ, 農業, 追放, ざまぁ, 悪役令嬢, 婚約破棄, 内政, 成り上がり, 主人公最強, 勘違い, ハーレム, 女主人公, 男主人公, 冒険者, ダンジョン, 料理, 職人, 現代ファンタジー). Several words must all match, so keep each search to one to three words and run a few different searches to cover synonyms.
-- Use genres, status, the episode range and the reincarnation/transported filters when the request implies them. Put what the reader does not want in exclude_words (e.g. ハーレム for "no harem"), but remember that many novels don't tag everything, so also check synopses and tags yourself.
+- Use genres, status, the chapter range and the reincarnation/transported filters when the request implies them. Put what the reader does not want in exclude_words (e.g. ハーレム for "no harem"), but remember that many novels don't tag everything, so also check synopses and tags yourself.
 - Order by best_rated or most_bookmarked unless the reader asks for something else (new, trending this week, long, etc.).
 - Search as much as the request needs: easy requests take two or three searches, hard ones (rare themes, words authors may phrase differently) can take ten or more. When results are thin or off, try synonyms, related tags, a single broader word, other genres or another order before giving up. You have at most $maxSearchesLimit searches per request; then answer with submit_results.
 
@@ -639,13 +646,13 @@ This is a chat. The reader sees your results as numbered cards (1, 2, 3 in the o
 
 Ask a clarifying question with ask_reader only when the request is too vague to search well (for example "something good" or "recommend me a novel"), never when it already says what kind of story it is. Ask one short question with two to five short quick-reply options (e.g. "Fantasy", "Romance", "Finished only"), and don't search in the same turn. If the reader's request is clear enough, search right away; you can mention assumptions in the message of submit_results.
 
-When the reader asks a question instead (about one novel or about the results: its premise, tone, whether it gets dark, the romance, how two compare, whether it's worth reading), answer in plain words, without calling submit_results. Base the answer on what you can check: use read_novel for a novel's full synopsis and tags, and to read its first episode (or a later one) when the question is about the writing, tone or content. Say what you read and don't present guesses as facts. Keep answers short and concrete; spoilers only if asked.''';
+When the reader asks a question instead (about one novel or about the results: its premise, tone, whether it gets dark, the romance, how two compare, whether it's worth reading), answer in plain words, without calling submit_results. Base the answer on what you can check: use read_novel for a novel's full synopsis and tags, and to read its first chapter (or a later one) when the question is about the writing, tone or content. Say what you read and don't present guesses as facts. Keep answers short and concrete; spoilers only if asked.''';
 
   static final searchDefinition = mpa.ToolDefinition(
     name: searchTool,
     description:
         'Searches Syosetu (or its 18+ sites) and returns the matching novels '
-        'with their ncode, title, author, genre, status, episode count, '
+        'with their ncode, title, author, genre, status, chapter count, '
         'points, tags and the start of the synopsis.',
     inputSchema: {
       'type': 'object',
@@ -695,8 +702,8 @@ When the reader asks a question instead (about one novel or about the results: i
           'enum': narouOrders.keys.toList(),
           'description': 'Default best_rated.',
         },
-        'min_episodes': {'type': 'integer'},
-        'max_episodes': {'type': 'integer'},
+        'min_chapters': {'type': 'integer'},
+        'max_chapters': {'type': 'integer'},
         'reincarnation': {
           'type': 'string',
           'enum': ['only', 'exclude'],
@@ -719,7 +726,7 @@ When the reader asks a question instead (about one novel or about the results: i
     name: readTool,
     description:
         'Reads one novel from your search results: its full synopsis, tags '
-        'and details, or the text of one episode (in Japanese).',
+        'and details, or the text of one chapter (in Japanese).',
     inputSchema: {
       'type': 'object',
       'properties': {
@@ -730,12 +737,12 @@ When the reader asks a question instead (about one novel or about the results: i
         'ncode': {'type': 'string'},
         'part': {
           'type': 'string',
-          'enum': ['details', 'episode'],
-          'description': 'details: full synopsis and facts. episode: text.',
+          'enum': ['details', 'chapter'],
+          'description': 'details: full synopsis and facts. chapter: text.',
         },
-        'episode': {
+        'chapter': {
           'type': 'integer',
-          'description': 'For part episode: its number, from 1. Default 1.',
+          'description': 'For part chapter: its number, from 1. Default 1.',
         },
       },
       'required': ['ncode', 'part'],

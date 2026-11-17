@@ -592,7 +592,7 @@ class _NovelPickCardState extends State<NovelPickCard> {
     final facts = [
       novelSiteLabel(novel),
       novel.statusLabel,
-      if (!novel.shortStory) '${novel.episodes} episodes',
+      if (!novel.shortStory) '${novel.episodes} chapters',
       '${formatCount(novel.characters)} chars',
       '${formatCount(novel.points)} pts',
     ].join(' · ');

@@ -276,7 +276,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
       titleTextStyle: narrow ? theme.textTheme.titleLarge : null,
       contentPadding: narrow ? const EdgeInsets.fromLTRB(20, 10, 20, 0) : null,
       actionsPadding: narrow ? const EdgeInsets.fromLTRB(16, 4, 16, 8) : null,
-      title: Text(widget.initialInput != null ? 'Load more episodes' : 'Import'),
+      title: Text(widget.initialInput != null ? 'Load more chapters' : 'Import'),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -311,9 +311,9 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
               else ...[
               const Text(
                 'Paste the link to any page of the novel (the table of '
-                'contents or an episode), or just its code. Works for '
+                'contents or a chapter), or just its code. Works for '
                 'Narou, Nocturne, Moonlight, Midnight and Kakuyomu. The '
-                'episodes are downloaded and turned into one book of this '
+                'chapters are downloaded and turned into one book of this '
                 'project.',
               ),
               const SizedBox(height: 12),
@@ -338,9 +338,9 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
               if (previous != null) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'Already imported: ${previous.episodes.length} episodes'
+                  'Already imported: ${previous.episodes.length} chapters'
                   '${previous.listedEpisodes == null ? '' : ' of ${previous.listedEpisodes} listed at the last import'}'
-                  '. New episodes are added after them, and the '
+                  '. New chapters are added after them, and the '
                   'translation so far stays.',
                   style: theme.textTheme.bodySmall,
                 ),
@@ -369,7 +369,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 Text(
                   job?.stage == WebNovelImportStage.waitingForRun
                       ? 'Downloaded. This book is being translated right '
-                            'now, so the new episodes are added when the '
+                            'now, so the new chapters are added when the '
                             'translation finishes.'
                       : progress?.message ?? 'Starting…',
                   maxLines: 3,
@@ -378,7 +378,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 ),
                 if (downloading)
                   Text(
-                    'Episodes are fetched one at a time with a short pause, '
+                    'Chapters are fetched one at a time with a short pause, '
                     'so long novels take a while. You can close this '
                     'window: the import goes on in the background.',
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -409,24 +409,24 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 Text(
                   result.keptEpisodes > 0
                       ? (result.addedEpisodes == 0
-                            ? 'No new episodes to add. The book has all '
+                            ? 'No new chapters to add. The book has all '
                                   '${result.episodeCount}.'
-                            : 'Added ${result.addedEpisodes} episodes; the '
+                            : 'Added ${result.addedEpisodes} chapters; the '
                                   'book now has ${result.episodeCount}.')
-                      : '${result.episodeCount} episodes ready to translate'
+                      : '${result.episodeCount} chapters ready to translate'
                             '${result.cachedEpisodes > 0 ? ' (${result.cachedEpisodes} from earlier downloads)' : ''}.',
                 ),
                 if (result.remainingEpisodes > 0)
                   Text(
-                    '${result.remainingEpisodes} more episodes are listed. '
-                    'Load them any time with "Load more episodes" in the '
+                    '${result.remainingEpisodes} more chapters are listed. '
+                    'Load them any time with "Load more chapters" in the '
                     "book's menu, or by importing this novel again.",
                     style: theme.textTheme.bodySmall,
                   ),
                 if (result.missingEpisodes.isNotEmpty)
                   Text(
                     'Could not download ${result.missingEpisodes.length} '
-                    'episode(s): ${_describe(result.missingEpisodes)}. '
+                    'chapter(s): ${_describe(result.missingEpisodes)}. '
                     'They are left out of the book.',
                     style: TextStyle(color: theme.colorScheme.error),
                   ),
@@ -445,7 +445,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                   Text(
                     "The book's stored chapters differ from the downloaded "
                     'ones from chapter ${appended.firstDifference} on, so the '
-                    'new episodes were not added to it. To use them, delete '
+                    'new chapters were not added to it. To use them, delete '
                     "the book data (book menu) and open it again. That resets "
                     "this book's translation.",
                     style: TextStyle(color: theme.colorScheme.error),
@@ -580,7 +580,7 @@ class _EpisodeLimit extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            const Text('episodes'),
+            const Text('chapters'),
           ],
         ),
         Padding(
@@ -592,8 +592,8 @@ class _EpisodeLimit extends StatelessWidget {
                       : 'A sample to check the story; load more later from '
                             "the book's menu.")
                 : (next
-                      ? 'Every remaining episode is downloaded.'
-                      : 'Every episode is downloaded.'),
+                      ? 'Every remaining chapter is downloaded.'
+                      : 'Every chapter is downloaded.'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.outline,
             ),

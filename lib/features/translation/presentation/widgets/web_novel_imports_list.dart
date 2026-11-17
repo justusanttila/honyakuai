@@ -44,7 +44,7 @@ class _ImportTile extends ConsumerWidget {
         status = job.progress?.message ?? 'Starting…';
       case WebNovelImportStage.waitingForRun:
         status =
-            'Downloaded. The new episodes are added when the translation '
+            'Downloaded. The new chapters are added when the translation '
             'of this book finishes.';
       case WebNovelImportStage.done:
         if (job.otherProject != null) {
@@ -55,11 +55,11 @@ class _ImportTile extends ConsumerWidget {
               '${appended.firstDifference} on, so nothing was added.';
         } else if (result != null && result.keptEpisodes > 0) {
           status = result.addedEpisodes == 0
-              ? 'No new episodes.'
-              : 'Added ${result.addedEpisodes} episodes; '
+              ? 'No new chapters.'
+              : 'Added ${result.addedEpisodes} chapters; '
                     '${result.episodeCount} in all.';
         } else {
-          status = '${result?.episodeCount ?? 0} episodes imported.';
+          status = '${result?.episodeCount ?? 0} chapters imported.';
         }
       case WebNovelImportStage.stopped:
       case WebNovelImportStage.failed:

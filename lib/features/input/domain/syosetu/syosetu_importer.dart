@@ -370,7 +370,7 @@ class SyosetuImporter {
       final story = pages.first.shortStory;
       if (story == null) {
         throw SyosetuImportException(
-          'Found no episodes on ${novel.indexUri()}. The novel may have been '
+          'Found no chapters on ${novel.indexUri()}. The novel may have been '
           'deleted, or the page layout has changed.',
         );
       }
@@ -384,7 +384,7 @@ class SyosetuImporter {
           'episodes',
           i,
           links.length,
-          'Episode ${kept.length + i + 1} of ${allLinks.length}: '
+          'Chapter ${kept.length + i + 1} of ${allLinks.length}: '
               '${link.title}',
         );
 
@@ -417,12 +417,12 @@ class SyosetuImporter {
           ),
         ));
       }
-      report('episodes', links.length, links.length, 'Downloaded episodes');
+      report('episodes', links.length, links.length, 'Downloaded chapters');
     }
 
     if (episodes.length == kept.length && links.isNotEmpty) {
       throw SyosetuImportException(
-        'None of the ${links.length} episodes could be downloaded. '
+        'None of the ${links.length} chapters could be downloaded. '
         'Check your connection and try again; finished downloads are kept.',
       );
     }
