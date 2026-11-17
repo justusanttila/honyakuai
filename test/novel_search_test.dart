@@ -264,9 +264,17 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Import'));
     expect(imported, 'https://ncode.syosetu.com/n0821go/');
+    // A tap on the card only closes the keyboard; the "original" line
+    // shows and hides the Japanese.
     await tester.tap(find.textContaining('I Was Reborn'));
     await tester.pump();
+    expect(find.textContaining('スローライフの物語'), findsNothing);
+    await tester.tap(find.text('Tap for the original'));
+    await tester.pump();
     expect(find.textContaining('スローライフの物語'), findsOneWidget);
+    await tester.tap(find.text('Tap to hide the original'));
+    await tester.pump();
+    expect(find.textContaining('スローライフの物語'), findsNothing);
   });
 
   testWidgets('result card buttons sit side by side on a narrow phone', (

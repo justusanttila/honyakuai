@@ -20,6 +20,9 @@ abstract final class ChatComposerStyle {
     return InputDecoration(
       filled: true,
       fillColor: scheme.surfaceContainerHigh,
+      // Dimmer than the default hint, so it reads as a placeholder and not
+      // as typed text (ChapterAI uses 54 % of the text colour).
+      hintStyle: TextStyle(color: scheme.onSurface.withValues(alpha: 0.4)),
       border: border(scheme.outlineVariant),
       enabledBorder: border(scheme.outlineVariant),
       disabledBorder: border(scheme.outlineVariant.withValues(alpha: 0.5)),
