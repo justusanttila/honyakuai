@@ -334,6 +334,36 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the slider follows a page turn at once', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false);
+    final full = find.byType(ReaderView);
+    final slider = find.descendant(of: full, matching: find.byType(Slider));
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(slider).value, 0);
+    // A discrete slider animates one step over seconds; it must not be one.
+    expect(tester.widget<Slider>(slider).divisions, isNull);
+
+    // Mid-turn, past the middle: the slider and count are already on page 2.
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(tester.widget<Slider>(slider).value, 1);
+    expect(
+      find.descendant(
+        of: full,
+        matching: find.textContaining('· page 2 of'),
+      ),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(slider).value, 1);
+
+    await unmount(tester);
+  });
+
   testWidgets('the black theme makes the page pure black', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);

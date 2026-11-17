@@ -189,6 +189,19 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     return page;
   }
 
+  /// The page the bars count: the page shown now, or while a neighbouring
+  /// chapter's page is turned in, the nearest page of this chapter.
+  int? get _shownPage {
+    final controller = _controller;
+    final pages = _pages[_chapter];
+    if (controller == null || !controller.hasClients || pages == null) {
+      return null;
+    }
+    final index = (controller.page ?? controller.initialPage.toDouble())
+        .round();
+    return (index - _lead).clamp(0, pages.length - 1);
+  }
+
   _Anchor? get _currentAnchor {
     final page = _currentPage;
     if (page == null) return null;
@@ -627,9 +640,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             key: ValueKey(_generation),
             controller: _controller,
             itemCount: count,
-            onPageChanged: (_) {
-              if (_selected != null) setState(_clearSelection);
-            },
+            // Fires as soon as a turn passes the middle of the page, so the
+            // page number and slider follow taps, swipes and the volume
+            // buttons right away rather than after the turn settles.
+            onPageChanged: (_) => setState(_clearSelection),
             itemBuilder: (context, index) {
               if (_hasPrev && index == 0) {
                 final prev = _pages[_chapter - 1];
@@ -670,7 +684,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       },
     );
 
-    final page = _currentPage;
+    final page = _shownPage;
     final pages = _pages[_chapter];
     final status = pages == null
         ? ''
@@ -1094,6 +1108,10 @@ class _Scrubber extends StatelessWidget {
   Widget build(BuildContext context) {
     final last = math.max(pageCount - 1, 0).toDouble();
     final value = page.clamp(0.0, last);
+    // No divisions: Flutter animates a discrete slider's thumb over
+    // 75 ms divided by the share of the track it moves, so one page of a
+    // 40 page chapter took three seconds and the thumb trailed page turns.
+    // The pages are whole numbers anyway (the reader rounds them).
     return SizedBox(
       height: 44,
       child: Row(
@@ -1121,7 +1139,6 @@ class _Scrubber extends StatelessWidget {
               child: Slider(
                 value: value,
                 max: last,
-                divisions: pageCount > 1 ? pageCount - 1 : null,
                 label: 'Page ${value.round() + 1} of $pageCount',
                 semanticFormatterCallback: (v) =>
                     'Page ${v.round() + 1} of $pageCount',
