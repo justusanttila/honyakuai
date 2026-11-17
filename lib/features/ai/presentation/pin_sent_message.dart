@@ -4,11 +4,12 @@ import 'package:flutter/widgets.dart';
 /// Moves a sent message to the top of the chat and keeps it there while the
 /// reply comes in below it, as ChapterAI does.
 ///
-/// While a reply is on its way the view reserves space after the transcript
-/// ([reserveFor]), so the sent message can sit at the top even when nothing
-/// has been written below it yet, and stops following new content to the
-/// bottom ([behaviorFor]), which would fight the pin. The space is given up
-/// when the reply ends, or once the reader drags the list away from its end.
+/// The view reserves space after the transcript ([reserveFor]), so the sent
+/// message can sit at the top even when little has been written below it,
+/// and never follows new content to the bottom on its own ([behaviorFor]):
+/// the reply grows below the message and the view stays put, also when the
+/// reply ends. The space is given up once the reader drags the list away
+/// from its end, or a new message is pinned in its place.
 mixin PinSentMessage<T extends StatefulWidget> on State<T> {
   /// Where the sent message is pinned: a fraction of the viewport height
   /// from its top.
@@ -42,16 +43,16 @@ mixin PinSentMessage<T extends StatefulWidget> on State<T> {
     });
   }
 
-  /// Whether to reserve space for the pin now: only while a reply is coming.
-  bool reserveFor({required bool busy}) => _pinned && busy;
+  /// Whether to reserve space for the pin. It is kept after the reply ends,
+  /// since dropping it under a short reply would move the view.
+  bool reserveFor({required bool busy}) => _pinned;
 
-  ConversationBehavior behaviorFor({required bool busy}) {
-    final pinning = reserveFor(busy: busy);
-    return ConversationBehavior(
-      followAppendedItemsWhenNearBottom: !pinning,
-      followStreamingWhenNearBottom: !pinning,
-    );
-  }
+  /// Nothing scrolls to the bottom by itself, during or after a reply.
+  ConversationBehavior behaviorFor({required bool busy}) =>
+      const ConversationBehavior(
+        followStreamingWhenNearBottom: false,
+        releaseReserveWhenStreamEnds: false,
+      );
 
   /// Wrap the chat with this, to notice the reader dragging the list.
   Widget pinScrollListener({required Widget child}) =>
