@@ -7,7 +7,22 @@ import '../../domain/editor_tools.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
+import '../../../translation/presentation/widgets/side_pane.dart';
 import '../review_providers.dart';
+
+/// The book screen's tab that holds the assistant.
+const assistantTabIndex = 2;
+
+/// Brings the assistant into view: its tab, unless the side pane of a
+/// wide window already shows it.
+void showAssistant(BuildContext context, WidgetRef ref) {
+  final inPane =
+      MediaQuery.sizeOf(context).width >= sidePaneMinWidth &&
+      ref.read(sidePaneViewProvider) == assistantTabIndex;
+  if (!inPane) {
+    ref.read(mainTabRequestProvider.notifier).state = assistantTabIndex;
+  }
+}
 
 /// The editing assistant: a chat that reads the book, flags problems and
 /// proposes edits for the user to approve.

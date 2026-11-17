@@ -7,15 +7,16 @@ import '../providers/translation_state.dart';
 import '../providers/translation_state_provider.dart';
 import 'translation_queue_panel.dart';
 
-/// A thin bar over every tab that shows the running translation while
-/// another book, or another tab, is open, and takes you back to it. With
-/// nothing running it shows a paused queue, to resume it.
+/// A thin bar that shows the running translation while another book is
+/// open, and takes you back to it. In the library it also shows a paused
+/// queue, to resume it.
 class ActiveRunBar extends ConsumerWidget {
-  const ActiveRunBar({super.key, required this.tabIndex});
+  const ActiveRunBar({super.key, required this.onBookScreen});
 
-  /// The main tab now shown; on the running book's Translate tab the run
-  /// panel says it all, so the bar stays away there.
-  final int tabIndex;
+  /// Shown over a book's tabs. There the Translate tab's run panel shows
+  /// the open book's run and the queue, so the bar only shows another
+  /// book's run.
+  final bool onBookScreen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -26,7 +27,9 @@ class ActiveRunBar extends ConsumerWidget {
     final waiting = queue.waiting.length;
 
     if (run == null) {
-      if (waiting == 0 || !queue.paused) return const SizedBox.shrink();
+      if (onBookScreen || waiting == 0 || !queue.paused) {
+        return const SizedBox.shrink();
+      }
       return _Bar(
         color: theme.colorScheme.surfaceContainerHigh,
         onTap: () => showTranslationQueue(context),
@@ -39,7 +42,7 @@ class ActiveRunBar extends ConsumerWidget {
       );
     }
 
-    if (run.bookId == openBookId && tabIndex == 0) {
+    if (onBookScreen && run.bookId == openBookId) {
       return const SizedBox.shrink();
     }
 

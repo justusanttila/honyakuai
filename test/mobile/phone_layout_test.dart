@@ -119,7 +119,7 @@ void main() {
   });
 
   testWidgets('the run bar and the queue fit a phone', (tester) async {
-    await pump(tester, const TranslationScreen());
+    await pump(tester, const TranslationScreen(), seed: seedBook);
     final container = ProviderScope.containerOf(
       tester.element(find.byType(TranslationScreen)),
     );
@@ -128,17 +128,22 @@ void main() {
       epubPath: '/b/other.epub',
       title: 'A rather long translated title of another book in the series',
     );
-    container.read(translationQueueProvider.notifier).pause();
+    final queue = container.read(translationQueueProvider.notifier);
+    queue.pause();
+    await tester.runAsync(() => queue.add(bookId: 'book'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(
       find.textContaining('Preparing A rather long translated title'),
       findsWidgets,
     );
+    // The queue shows in the Translate tab's run panel, not the top bar.
+    expect(find.byTooltip('Translation queue'), findsNothing);
+    expect(find.text('Queue paused: 1 book waiting'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Translation queue'));
+    await tester.tap(find.text('Show queue'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Translation queue'), findsOneWidget);
-    expect(find.text('Nothing queued.'), findsOneWidget);
+    expect(find.text('Paused, 1 waiting.'), findsOneWidget);
     await unmount(tester);
   });
 

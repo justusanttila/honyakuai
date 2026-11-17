@@ -12,8 +12,9 @@ import 'translation_issue.dart';
 
 /// A stored batch as the review screen and the editor see it.
 class ReviewBatch {
-  ReviewBatch(this.row)
-    : document = BatchDocument.decode(
+  ReviewBatch(this.row, {List<String>? chapterTitles})
+    : _chapterTitles = chapterTitles,
+      document = BatchDocument.decode(
         batchIndex: row.batchIndex,
         sourceJson: row.sourceMarkdown,
         translatedJson: row.translatedMarkdown,
@@ -24,6 +25,10 @@ class ReviewBatch {
 
   final db.TranslationBatch row;
   final BatchDocument document;
+
+  /// The chapters' titles as the chapter list shows them (translated where
+  /// they are), or null to use the original titles saved with the batch.
+  final List<String>? _chapterTitles;
 
   /// Every stored issue, including hidden ignore markers.
   final List<TranslationIssue> allIssues;
@@ -41,7 +46,7 @@ class ReviewBatch {
   bool get hasText => row.translatedMarkdown != '[]';
 
   String get label {
-    final titles = _titles(row.chapterTitles);
+    final titles = _chapterTitles ?? _titles(row.chapterTitles);
     if (row.batchType == 'metadata') return 'Book details';
     return titles.isEmpty
         ? 'Batch ${row.batchIndex}'
@@ -110,22 +115,31 @@ class ReviewRepository {
     return batch(bookId, batchIndex);
   }
 
-  Future<List<ReviewBatch>> batches(String bookId) async {
-    final rows = await database.batchesDao.getBatchesByBook(bookId);
-    return [
-      for (final r in rows)
-        if (r.batchType != 'metadata') ReviewBatch(r),
-    ];
-  }
+  Future<List<ReviewBatch>> batches(String bookId) async => _withTitles(
+    await database.batchesDao.getBatchesByBook(bookId),
+    await database.chapterBatchJunctionDao.getChapterTitlesByBatch(bookId),
+  );
 
-  Stream<List<ReviewBatch>> watchBatches(String bookId) => database.batchesDao
-      .watchBatchesByBook(bookId)
-      .map(
-        (rows) => [
-          for (final r in rows)
-            if (r.batchType != 'metadata') ReviewBatch(r),
-        ],
+  /// The book's batches, again whenever one of them or a chapter title
+  /// changes.
+  Stream<List<ReviewBatch>> watchBatches(String bookId) => database
+      .chapterBatchJunctionDao
+      .watchChapterTitlesByBatch(bookId)
+      .asyncMap(
+        (titles) async => _withTitles(
+          await database.batchesDao.getBatchesByBook(bookId),
+          titles,
+        ),
       );
+
+  static List<ReviewBatch> _withTitles(
+    List<db.TranslationBatch> rows,
+    Map<int, List<String>> titles,
+  ) => [
+    for (final r in rows)
+      if (r.batchType != 'metadata')
+        ReviewBatch(r, chapterTitles: titles[r.id]),
+  ];
 
   Future<ReviewBatch> batch(String bookId, int batchIndex) async {
     final row = await database.batchesDao.getBatchByBookAndIndex(
@@ -135,7 +149,9 @@ class ReviewRepository {
     if (row == null || row.batchType == 'metadata') {
       throw ArgumentError('There is no batch $batchIndex.');
     }
-    return ReviewBatch(row);
+    final titles = await database.chapterBatchJunctionDao
+        .getChapterTitlesByBatch(bookId);
+    return ReviewBatch(row, chapterTitles: titles[row.id]);
   }
 
   /// Replaces paragraphs [from]..[to] of a batch with [lines].
