@@ -40,6 +40,30 @@ class Books extends Table {
   /// The input format the file was added with (e.g. `epub`).
   TextColumn get inputStyle => text().nullable()();
 
+  /// The story's synopsis as its site or file gives it.
+  TextColumn get synopsis => text().nullable()();
+
+  /// The story's tags, a JSON list of strings.
+  TextColumn get tags => text().nullable()();
+
+  /// The synopsis in English, once translated.
+  TextColumn get translatedSynopsis => text().nullable()();
+
+  /// The tags in English (a JSON list, in the order of [tags]).
+  TextColumn get translatedTags => text().nullable()();
+
+  /// Chapters the web novel has on its site, as last seen.
+  IntColumn get totalChapters => integer().nullable()();
+
+  /// `finished`, `ongoing`, `on hiatus` or `short story`, when known.
+  TextColumn get storyStatus => text().nullable()();
+
+  /// A cover picture's address, when the site has one.
+  TextColumn get coverUrl => text().nullable()();
+
+  /// When the details above were last looked up on the site.
+  DateTimeColumn get detailsUpdatedAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

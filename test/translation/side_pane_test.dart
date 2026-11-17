@@ -55,9 +55,11 @@ void main() {
     expect(segments.selected, {1});
     expect(prefs.getInt('side_pane_view'), 1);
 
-    await tester.tap(find.descendant(of: pane, matching: find.text('Read')));
+    await tester.tap(
+      find.descendant(of: pane, matching: find.text('Translate')),
+    );
     await tester.pump(const Duration(milliseconds: 100));
-    expect(prefs.getInt('side_pane_view'), 2);
+    expect(prefs.getInt('side_pane_view'), 0);
 
     await tester.tap(find.byTooltip('Close side pane').last);
     await tester.pump(const Duration(milliseconds: 100));

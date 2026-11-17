@@ -103,6 +103,21 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           [id],
         );
       }
+
+      if (from < 18 && to >= 18) {
+        for (final column in [
+          db.books.synopsis,
+          db.books.tags,
+          db.books.translatedSynopsis,
+          db.books.translatedTags,
+          db.books.totalChapters,
+          db.books.storyStatus,
+          db.books.coverUrl,
+          db.books.detailsUpdatedAt,
+        ]) {
+          await m.addColumn(db.books, column);
+        }
+      }
     },
   );
 }

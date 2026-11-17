@@ -132,16 +132,14 @@ class ProjectController {
     return true;
   }
 
-  /// Adds the file at [path] to the open project as a book, or opens the
-  /// book it already is. Throws [BookInOtherProjectException] when it is a
-  /// book of another project.
-  Future<Book> addFile(String path) async {
-    final projectId =
-        ref.read(currentProjectIdProvider) ??
-        await _db.projectsDao.ensureProject();
-    final book = await _library.addOrOpenFile(
-      projectId: projectId,
-      path: path,
+  /// Adds the file at [path] as a book of [projectId], or of a series of
+  /// its own when that is null, and opens it. A file that is a book
+  /// already opens as that book. Throws [BookInOtherProjectException] when
+  /// it is a book of another series than [projectId].
+  Future<Book> addFile(String path, {int? projectId}) async {
+    final book = await addFileTo(
+      projectId,
+      path,
       inputStyle: ref.read(inputStyleIdProvider),
     );
     await openBook(book);
@@ -149,14 +147,26 @@ class ProjectController {
   }
 
   /// Adds [path] as a book of [projectId] without opening it, for work
-  /// that finishes in the background. Throws [BookInOtherProjectException]
-  /// when the file is a book of another project.
-  Future<Book> addFileTo(int projectId, String path, {String? inputStyle}) =>
-      _library.addOrOpenFile(
-        projectId: projectId,
-        path: path,
-        inputStyle: inputStyle,
-      );
+  /// that finishes in the background. With no [projectId] a new book gets
+  /// a series of its own named [seriesName], and a book the file already
+  /// is stays where it is. Throws [BookInOtherProjectException] when the
+  /// file is a book of another series than [projectId].
+  Future<Book> addFileTo(
+    int? projectId,
+    String path, {
+    String? inputStyle,
+    String? seriesName,
+  }) => projectId == null
+      ? _library.addInNewSeries(
+          path: path,
+          seriesName: seriesName,
+          inputStyle: inputStyle,
+        )
+      : _library.addOrOpenFile(
+          projectId: projectId,
+          path: path,
+          inputStyle: inputStyle,
+        );
 
   /// Points a book whose file moved at the file's new place.
   Future<void> locate(Book book, String path) async {
@@ -185,6 +195,24 @@ class ProjectController {
     final wasOpen = _isOpen(book);
     await _library.moveBook(book, projectId);
     if (wasOpen) await _closeBook();
+  }
+
+  /// Moves a book into a series of its own, with a copy of its old
+  /// series' glossary.
+  Future<void> moveToNewSeries(Book book, String name) async {
+    final wasOpen = _isOpen(book);
+    await _library.moveToNewSeries(book, name);
+    if (wasOpen) await _closeBook();
+  }
+
+  /// Gives each book of a series but the first a series of its own. The
+  /// open book, if it moved, stays open in its new series.
+  Future<int> splitSeries(int projectId) async {
+    final moved = await _library.splitSeries(projectId);
+    for (final book in moved) {
+      if (_isOpen(book)) await showBook(book.id);
+    }
+    return moved.length;
   }
 
   bool _isOpen(Book book) {

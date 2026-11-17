@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../../../services/app_logger.dart';
+import '../../../../services/background_work.dart';
+import '../../../../services/work_notices.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../input/domain/syosetu/narou_search_api.dart';
 import '../../../input/domain/syosetu/novel_episode_reader.dart';
@@ -197,6 +200,49 @@ class NovelSearchRound {
   }
 }
 
+/// A book from the library, told to the search so it can find stories
+/// like it or answer questions about it.
+class LibraryBookContext {
+  const LibraryBookContext({
+    required this.title,
+    this.originalTitle,
+    this.site,
+    this.code,
+    this.synopsis,
+    this.tags = const [],
+  });
+
+  /// The title shown in the app (English when there is one).
+  final String title;
+  final String? originalTitle;
+
+  /// Where the novel is published, such as Syosetu or Kakuyomu.
+  final String? site;
+
+  /// The novel's code on [site] (a Narou ncode or a Kakuyomu work id).
+  final String? code;
+  final String? synopsis;
+  final List<String> tags;
+
+  /// What the model is told about the book.
+  String describe() {
+    final parts = <String>[
+      '"$title"',
+      if (originalTitle != null && originalTitle != title)
+        'original title 「$originalTitle」',
+      if (site != null && code != null) 'on $site, code $code',
+    ];
+    final text = StringBuffer('A book from my library: ${parts.join(', ')}.');
+    final about = synopsis?.trim() ?? '';
+    if (about.isNotEmpty) {
+      final short = about.length > 600 ? '${about.substring(0, 600)}…' : about;
+      text.write(' Synopsis: $short');
+    }
+    if (tags.isNotEmpty) text.write(' Tags: ${tags.join(', ')}.');
+    return text.toString();
+  }
+}
+
 class NovelSearch extends ChangeNotifier {
   NovelSearch({
     required NarouSearchApi api,
@@ -287,10 +333,15 @@ class NovelSearch extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Leaves the open search (it stays saved) for an empty one.
-  void startNew() {
+  /// Leaves the open search (it stays saved) for an empty one. With
+  /// [keepAttachments] the novels and books attached to the next message
+  /// go along to the new one.
+  void startNew({bool keepAttachments = false}) {
     if (busy) return;
-    attached.clear();
+    if (!keepAttachments) {
+      attached.clear();
+      attachedBooks.clear();
+    }
     _agent.reset();
     rounds.clear();
     imported.clear();
@@ -370,6 +421,21 @@ class NovelSearch extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Library books the user brought into the chat; they go with the next
+  /// message.
+  final List<LibraryBookContext> attachedBooks = [];
+
+  void attachBook(LibraryBookContext book) {
+    if (attachedBooks.any((b) => b.title == book.title)) return;
+    attachedBooks.add(book);
+    notifyListeners();
+  }
+
+  void detachBook(LibraryBookContext book) {
+    attachedBooks.removeWhere((b) => b.title == book.title);
+    notifyListeners();
+  }
+
   /// A message that could not be answered, for the screen to put back in
   /// the text field.
   String? failedText;
@@ -379,22 +445,34 @@ class NovelSearch extends ChangeNotifier {
     final trimmed = text.trim();
     if (trimmed.isEmpty || busy) return;
     final picked = List.of(attached);
-    final request = picked.isEmpty
-        ? trimmed
-        : '$trimmed\n\n(Attached: ${picked.map(_describePick).join('; ')})';
+    final books = List.of(attachedBooks);
+    final request = StringBuffer(trimmed);
+    if (picked.isNotEmpty) {
+      request.write('\n\n(Attached: ${picked.map(_describePick).join('; ')})');
+    }
+    for (final book in books) {
+      request.write('\n\n(${book.describe()})');
+    }
     attached.clear();
+    attachedBooks.clear();
     final ok = await ask(
-      request,
+      request.toString(),
       ai: ai,
       refine: true,
       label: trimmed,
-      attachedTitles: [for (final p in picked) p.englishTitle],
+      attachedTitles: [
+        for (final p in picked) p.englishTitle,
+        for (final b in books) b.title,
+      ],
     );
     if (!ok) {
       failedText = trimmed;
       attached
         ..clear()
         ..addAll(picked);
+      attachedBooks
+        ..clear()
+        ..addAll(books);
       notifyListeners();
     }
   }
@@ -403,6 +481,9 @@ class NovelSearch extends ChangeNotifier {
       '"${pick.englishTitle}" [${pick.novel.site.name}:${pick.novel.ncode}]';
   AIService? _ai;
   CancelToken? _cancel;
+
+  /// Names this search's replies to [BackgroundWork].
+  final Object _workKey = Object();
 
   /// The requests of the current search, oldest first.
   final List<NovelSearchRound> rounds = [];
@@ -461,6 +542,9 @@ class NovelSearch extends ChangeNotifier {
     activity = 'Starting…';
     _cancel = CancelToken();
     notifyListeners();
+    // Keeps the reply coming (and saved) with the phone locked or another
+    // app in front, like translation runs and imports.
+    BackgroundWork.instance.hold(_workKey, 'Finding a novel');
     try {
       final reply = await _agent.ask(
         text,
@@ -489,6 +573,22 @@ class NovelSearch extends ChangeNotifier {
       notifyListeners();
     }
     await _save();
+    BackgroundWork.instance.release(_workKey);
+    if (ok || error != null) {
+      final count = round.picks?.length;
+      unawaited(
+        WorkNotices.instance.show(
+          id: WorkNotices.novelSearch,
+          title: ok ? 'Find a novel replied' : 'Find a novel failed',
+          message: !ok
+              ? error!
+              : count != null
+              ? '${formatCount(count)} ${count == 1 ? 'result' : 'results'} '
+                    'for "${round.request}"'
+              : 'Answer to "${round.request}"',
+        ),
+      );
+    }
     return ok;
   }
 

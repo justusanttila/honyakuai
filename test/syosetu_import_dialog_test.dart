@@ -23,8 +23,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Web novel'), findsOneWidget);
-    // The link, and how many episodes to take (the first 10 by default).
-    expect(find.byType(TextField), findsNWidgets(2));
+    // The link, how many chapters to take (the first 10 by default), and
+    // the chapter to start at (1 unless chapters were read elsewhere).
+    expect(find.byType(TextField), findsNWidgets(3));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('syosetu-start-chapter')))
+          .controller!
+          .text,
+      '1',
+    );
     expect(find.text('Only the first'), findsOneWidget);
     final limit = tester.widget<Checkbox>(
       find.byKey(const Key('syosetu-limit')),

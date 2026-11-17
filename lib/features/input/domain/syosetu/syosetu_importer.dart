@@ -130,6 +130,10 @@ class SyosetuImportResult {
   /// Episodes listed on the novel's table of contents.
   final int listedEpisodes;
 
+  /// Listed episodes before the first one in the file, left out on
+  /// purpose by starting the import at a later chapter.
+  final int skippedEpisodes;
+
   const SyosetuImportResult({
     required this.novel,
     required this.title,
@@ -139,6 +143,7 @@ class SyosetuImportResult {
     required this.missingEpisodes,
     required this.cachedEpisodes,
     this.keptEpisodes = 0,
+    this.skippedEpisodes = 0,
     int? listedEpisodes,
   }) : listedEpisodes = listedEpisodes ?? episodeCount;
 
@@ -148,7 +153,11 @@ class SyosetuImportResult {
   /// Listed episodes after the last one in the file, still to be loaded.
   /// Episodes that failed to download are not counted.
   int get remainingEpisodes =>
-      (listedEpisodes - episodeCount - missingEpisodes.length).clamp(
+      (listedEpisodes -
+              episodeCount -
+              missingEpisodes.length -
+              skippedEpisodes)
+          .clamp(
         0,
         listedEpisodes,
       );
@@ -241,6 +250,7 @@ class SyosetuImporter {
   Future<SyosetuImportResult> importFromInput(
     String input, {
     int? maxNewEpisodes,
+    int firstEpisode = 1,
     void Function(SyosetuImportProgress)? onProgress,
     SyosetuCancelToken? cancel,
   }) {
@@ -256,6 +266,7 @@ class SyosetuImporter {
     return importNovel(
       ref,
       maxNewEpisodes: maxNewEpisodes,
+      firstEpisode: firstEpisode,
       onProgress: onProgress,
       cancel: cancel,
     );
@@ -266,6 +277,7 @@ class SyosetuImporter {
   Future<SyosetuImportResult> importFromSavedHtml(
     String html, {
     int? maxNewEpisodes,
+    int firstEpisode = 1,
     void Function(SyosetuImportProgress)? onProgress,
     SyosetuCancelToken? cancel,
   }) {
@@ -282,6 +294,7 @@ class SyosetuImporter {
       ref,
       firstIndexPage: page.episodes.isNotEmpty ? page : null,
       maxNewEpisodes: maxNewEpisodes,
+      firstEpisode: firstEpisode,
       onProgress: onProgress,
       cancel: cancel,
     );
@@ -299,11 +312,14 @@ class SyosetuImporter {
 
   /// Imports [novel]. [maxNewEpisodes] stops after that many episodes not
   /// yet in the novel's file (the first ones of a new import); `null`
-  /// takes them all.
+  /// takes them all. A new import with [firstEpisode] above 1 skips the
+  /// chapters before it (ones the reader has read elsewhere); the chapters
+  /// keep their numbers, and loading more later goes on after the last.
   Future<SyosetuImportResult> importNovel(
     SyosetuNovelRef requested, {
     SyosetuIndexPage? firstIndexPage,
     int? maxNewEpisodes,
+    int firstEpisode = 1,
     void Function(SyosetuImportProgress)? onProgress,
     SyosetuCancelToken? cancel,
   }) async {
@@ -354,7 +370,16 @@ class SyosetuImporter {
         : await previousImport(novel.fileKey);
     final kept = previous?.episodes ?? const <(int, SyosetuEpisode)>[];
     final after = previous?.lastEpisode ?? 0;
-    var newLinks = allLinks.where((l) => l.number > after).toList();
+    final from = previous == null ? firstEpisode : 1;
+    var newLinks = allLinks
+        .where((l) => l.number > after && l.number >= from)
+        .toList();
+    if (newLinks.isEmpty && allLinks.isNotEmpty && previous == null) {
+      throw SyosetuImportException(
+        'This novel has ${allLinks.length} chapters, so there is no chapter '
+        '$firstEpisode to start at.',
+      );
+    }
     if (maxNewEpisodes != null && newLinks.length > maxNewEpisodes) {
       newLinks = newLinks.sublist(0, maxNewEpisodes < 0 ? 0 : maxNewEpisodes);
     }
@@ -370,7 +395,7 @@ class SyosetuImporter {
       final story = pages.first.shortStory;
       if (story == null) {
         throw SyosetuImportException(
-          'Found no episodes on ${novel.indexUri()}. The novel may have been '
+          'Found no chapters on ${novel.indexUri()}. The novel may have been '
           'deleted, or the page layout has changed.',
         );
       }
@@ -384,7 +409,7 @@ class SyosetuImporter {
           'episodes',
           i,
           links.length,
-          'Episode ${kept.length + i + 1} of ${allLinks.length}: '
+          'Chapter ${link.number} of ${allLinks.length}: '
               '${link.title}',
         );
 
@@ -417,12 +442,12 @@ class SyosetuImporter {
           ),
         ));
       }
-      report('episodes', links.length, links.length, 'Downloaded episodes');
+      report('episodes', links.length, links.length, 'Downloaded chapters');
     }
 
     if (episodes.length == kept.length && links.isNotEmpty) {
       throw SyosetuImportException(
-        'None of the ${links.length} episodes could be downloaded. '
+        'None of the ${links.length} chapters could be downloaded. '
         'Check your connection and try again; finished downloads are kept.',
       );
     }
@@ -449,6 +474,14 @@ class SyosetuImporter {
       missingEpisodes: missing,
       cachedEpisodes: cached,
       keptEpisodes: kept.length,
+      skippedEpisodes: episodes.isEmpty
+          ? 0
+          : () {
+              final firstHeld = episodes
+                  .map((e) => e.$1)
+                  .reduce((a, b) => a < b ? a : b);
+              return allLinks.where((l) => l.number < firstHeld).length;
+            }(),
       listedEpisodes: allLinks.isEmpty ? episodes.length : allLinks.length,
     );
   }
@@ -589,4 +622,43 @@ String buildCombinedHtml({
     ..writeln('</body>')
     ..writeln('</html>');
   return b.toString();
+}
+
+/// The novel a book made by a Syosetu import comes from, read from its
+/// file; `null` for any other book.
+Future<SyosetuNovelRef?> syosetuNovelOfFile(String? path) async {
+  if (path == null || !path.toLowerCase().endsWith('.html')) return null;
+  final file = File(path);
+  try {
+    if (!await file.exists()) return null;
+    final html = await file.readAsString();
+    if (!html.contains(listedEpisodesMeta) && !html.contains('data-episode=')) {
+      return null;
+    }
+    return SyosetuNovelRef.fromHtml(html);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// The first and last chapter numbers in a web novel's combined file, or
+/// `null` when [path] is not one. A novel imported from a later chapter
+/// starts above 1.
+Future<({int first, int last})?> webNovelChapterRange(String? path) async {
+  if (path == null || !path.toLowerCase().endsWith('.html')) return null;
+  try {
+    final file = File(path);
+    if (!await file.exists()) return null;
+    final html = await file.readAsString();
+    int? first;
+    var last = 0;
+    for (final m in RegExp(r'data-episode="(\d+)"').allMatches(html)) {
+      final n = int.parse(m.group(1)!);
+      if (first == null || n < first) first = n;
+      if (n > last) last = n;
+    }
+    return first == null ? null : (first: first, last: last);
+  } catch (_) {
+    return null;
+  }
 }

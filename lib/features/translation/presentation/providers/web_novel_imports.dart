@@ -2,13 +2,12 @@ import 'dart:async';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../../core/providers/database_provider.dart';
-import '../../../../core/providers/project_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../../../../services/work_notices.dart';
+import '../../../books/presentation/book_providers.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
 import '../../../input/domain/syosetu_html_parser.dart';
 import '../../../projects/domain/project_library.dart';
@@ -32,7 +31,7 @@ enum WebNovelImportStage {
   /// Added to its project.
   done,
 
-  /// Stopped by the user. Downloaded episodes are kept.
+  /// Stopped by the user. Downloaded chapters are kept.
   stopped,
 
   failed,
@@ -68,8 +67,8 @@ class WebNovelImport {
   /// The book it made or extended, once added.
   final String? bookId;
 
-  /// The project the book already belonged to, when that is not the one
-  /// the import was started in.
+  /// The series the book already belonged to, when that is not the one
+  /// the import was asked to add it to.
   final String? otherProject;
 
   String get title => result?.title ?? label;
@@ -134,13 +133,15 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
   WebNovelImport? byId(int id) =>
       state.where((job) => job.id == id).firstOrNull;
 
-  /// Starts an import into the open project and returns its id.
-  int start(String label, WebNovelImportStart run) {
+  /// Starts an import and returns its id. The novel is added to series
+  /// [projectId], or to a new series of its own when that is null. A novel
+  /// imported before stays in its series either way.
+  int start(String label, WebNovelImportStart run, {int? projectId}) {
     final id = _nextId++;
     final cancel = SyosetuCancelToken();
     _cancels[id] = cancel;
     state = [...state, WebNovelImport(id: id, label: label)];
-    unawaited(_run(id, cancel, run));
+    unawaited(_run(id, cancel, run, projectId));
     return id;
   }
 
@@ -183,9 +184,8 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     int id,
     SyosetuCancelToken cancel,
     WebNovelImportStart run,
+    int? projectId,
   ) async {
-    // The book goes to the project that was open when the import started.
-    final projectId = _ref.read(currentProjectIdProvider);
     _holdBackgroundWork(id);
     try {
       final importer = await _ref.read(syosetuImporterFactoryProvider)();
@@ -209,14 +209,15 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       String? otherProject;
       try {
         await controller.addFileTo(
-          projectId ??
-              await _ref.read(databaseProvider).projectsDao.ensureProject(),
+          projectId,
           result.outputPath,
           inputStyle: 'syosetu_html',
+          seriesName: result.title,
         );
       } on BookInOtherProjectException catch (e) {
         otherProject = e.projectName;
       }
+      await _recordDetails(bookId, result);
       if (appended is ChaptersAppended && appended.added > 0) {
         _ref.read(bookStructureRevisionProvider.notifier).state++;
       }
@@ -234,9 +235,9 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
           id: WorkNotices.syosetuImport,
           title: result.title,
           message: result.keptEpisodes > 0
-              ? '${result.addedEpisodes} more episodes loaded from '
+              ? '${result.addedEpisodes} more chapters loaded from '
                     '${result.novel.siteName}.'
-              : '${result.episodeCount} episodes imported from '
+              : '${result.episodeCount} chapters imported from '
                     '${result.novel.siteName}.',
         ),
       );
@@ -246,7 +247,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         (j) => j.copyWith(
           stage: WebNovelImportStage.stopped,
           error:
-              'Import stopped. Downloaded episodes are kept, so running it '
+              'Import stopped. Downloaded chapters are kept, so running it '
               'again picks up where it left off.',
         ),
       );
@@ -261,7 +262,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
           id: WorkNotices.syosetuImport,
           title: 'Import stopped',
           message:
-              'Open HonyakuAI to run it again. Downloaded episodes '
+              'Open HonyakuAI to run it again. Downloaded chapters '
               'are kept.',
         ),
       );
@@ -270,6 +271,24 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       BackgroundWork.instance.release(_workKey(id));
       _workKeys.remove(id);
     }
+  }
+
+  /// Notes how many chapters the novel has, then looks up its synopsis
+  /// and tags in the background.
+  Future<void> _recordDetails(String bookId, SyosetuImportResult result) async {
+    final details = _ref.read(bookDetailsServiceProvider);
+    try {
+      await details.recordImport(bookId, result.listedEpisodes);
+    } catch (e) {
+      AppLogger().w('Could not store the chapter total: $e');
+    }
+    unawaited(
+      details.refresh(bookId).then<void>(
+        (_) {},
+        onError: (Object e) =>
+            AppLogger().w('Could not look up the novel\'s details: $e'),
+      ),
+    );
   }
 
   /// Waits until no run is translating [bookId].
@@ -300,7 +319,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       );
     } catch (e, st) {
       AppLogger().w(
-        'Could not add the new episodes to the book',
+        'Could not add the new chapters to the book',
         error: e,
         stackTrace: st,
       );

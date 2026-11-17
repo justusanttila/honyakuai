@@ -1,0 +1,541 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/providers/project_provider.dart';
+import '../../glossary/presentation/widgets/glossary_editor_dialog.dart';
+import '../../projects/presentation/project_controller.dart';
+import '../../reader/presentation/reader_providers.dart';
+import '../../settings/presentation/screens/settings_screen.dart';
+import '../../translation/presentation/providers/translation_queue_provider.dart';
+import '../../translation/presentation/providers/translation_state_provider.dart';
+import '../../translation/presentation/widgets/active_run_bar.dart';
+import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
+import '../../translation/presentation/widgets/translation_queue_panel.dart';
+import '../../translation/presentation/widgets/web_novel_imports_list.dart';
+import '../domain/book_details_service.dart';
+import 'book_navigation.dart';
+import 'book_providers.dart';
+import 'book_screen.dart';
+
+/// The app's home: every series with its books and how far each is
+/// translated, the book read last at the top, and the ways to add books.
+class LibraryScreen extends ConsumerWidget {
+  const LibraryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projects = ref.watch(projectsProvider).valueOrNull ?? const [];
+    final books = ref.watch(allBooksProvider).valueOrNull ?? const [];
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final byProject = <int?, List<Book>>{};
+    for (final book in books) {
+      byProject.putIfAbsent(book.projectId, () => []).add(book);
+    }
+    // The series read most recently first, empty ones last.
+    final ordered = [...projects]
+      ..sort((a, b) {
+        final la = byProject[a.id]?.first.lastAccessedAt;
+        final lb = byProject[b.id]?.first.lastAccessedAt;
+        if (la == null && lb == null) return a.name.compareTo(b.name);
+        if (la == null) return 1;
+        if (lb == null) return -1;
+        return lb.compareTo(la);
+      });
+    final last = books.firstOrNull;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Library'),
+        actions: [
+          const _QueueButton(),
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Settings',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            const ActiveRunBar(tabIndex: -1),
+            Expanded(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 900),
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      narrow ? 8 : 16,
+                      8,
+                      narrow ? 8 : 16,
+                      32,
+                    ),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.tonalIcon(
+                              key: const Key('library-import'),
+                              onPressed: () => showImportDialog(context),
+                              icon: const Icon(Icons.download),
+                              label: const Text('Import'),
+                            ),
+                            OutlinedButton.icon(
+                              key: const Key('find-novel-button'),
+                              onPressed: () => findAndImportNovel(context),
+                              icon: const Icon(Icons.travel_explore),
+                              label: const Text('Find a novel'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const WebNovelImportsList(),
+                      const SizedBox(height: 8),
+                      if (last != null) _LastRead(book: last),
+                      if (books.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'No books yet. Import a web novel by its link, '
+                            'find one by describing it, or add a book file.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      for (final project in ordered)
+                        if (byProject[project.id]?.isNotEmpty ?? false)
+                          _SeriesCard(
+                            project: project,
+                            books: byProject[project.id]!,
+                            canDelete: projects.length > 1,
+                          ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () => _newSeries(context, ref),
+                            icon: const Icon(Icons.create_new_folder_outlined),
+                            label: const Text('New series'),
+                          ),
+                        ),
+                      ),
+                      for (final project in ordered)
+                        if (!(byProject[project.id]?.isNotEmpty ?? false))
+                          _SeriesCard(
+                            project: project,
+                            books: const [],
+                            canDelete: projects.length > 1,
+                          ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _newSeries(BuildContext context, WidgetRef ref) async {
+    final name = await askName(
+      context,
+      title: 'New series',
+      hint: 'The series name',
+    );
+    if (name != null) await ref.read(projectControllerProvider).create(name);
+  }
+}
+
+/// The book opened last, to go back to it in one tap.
+class _LastRead extends ConsumerWidget {
+  const _LastRead({required this.book});
+
+  final Book book;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final counts = ref.watch(chapterCountsProvider).valueOrNull?[book.id];
+    final position = ref.watch(readerPositionProvider(book.id));
+    final translated = counts?.translated ?? 0;
+    return Card(
+      key: const Key('library-last-read'),
+      color: theme.colorScheme.secondaryContainer,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => BookRoutes.openPage(context, book.id),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              BookCover(book: book, width: 56),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      position == null ? 'Opened last' : 'Reading',
+                      style: theme.textTheme.labelMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      book.shownTitle,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: translated == 0
+                              ? null
+                              : () => BookRoutes.openReader(context, book.id),
+                          icon: const Icon(
+                            Icons.chrome_reader_mode_outlined,
+                            size: 18,
+                          ),
+                          label: Text(
+                            position == null
+                                ? 'Start reading'
+                                : 'Continue reading',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One series: its name, its glossary, and its books.
+class _SeriesCard extends ConsumerWidget {
+  const _SeriesCard({
+    required this.project,
+    required this.books,
+    required this.canDelete,
+  });
+
+  final Project project;
+  final List<Book> books;
+  final bool canDelete;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final runningProject = ref.watch(
+      activeRunProvider.select((run) => run?.projectId),
+    );
+    final controller = ref.read(projectControllerProvider);
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    // Books in reading order within the series: the order they were added.
+    final sorted = [...books]
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final menu = PopupMenuButton<String>(
+      tooltip: 'Series options',
+      onSelected: (action) async {
+        switch (action) {
+          case 'glossary':
+            await controller.select(project.id);
+            if (!context.mounted) return;
+            await showDialog<void>(
+              context: context,
+              builder: (_) => const GlossaryEditorDialog(),
+            );
+          case 'rename':
+            final name = await askName(
+              context,
+              title: 'Rename series',
+              initial: project.name,
+            );
+            if (name != null) {
+              await controller.rename(project.id, name);
+            }
+          case 'delete':
+            final ok = await confirmDelete(
+              context,
+              title: 'Delete "${project.name}"?',
+              message:
+                  'This deletes the series\' glossary and the '
+                  'stored translations of its ${books.length} '
+                  'book(s). The book files themselves stay.',
+            );
+            if (ok) await controller.deleteProject(project.id);
+          case 'split':
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Give each book its own series?'),
+                content: Text(
+                  'Each of the ${books.length} books gets a series of its '
+                  'own, named after it, with a copy of this series\' '
+                  'glossary. Use this when the series holds different '
+                  'stories rather than volumes of one.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Split'),
+                  ),
+                ],
+              ),
+            );
+            if (ok == true) await controller.splitSeries(project.id);
+        }
+      },
+      itemBuilder: (context) => [
+        const PopupMenuItem(value: 'glossary', child: Text('Glossary…')),
+        const PopupMenuItem(value: 'rename', child: Text('Rename…')),
+        if (books.length > 1)
+          PopupMenuItem(
+            value: 'split',
+            enabled: project.id != runningProject,
+            child: const Text('Give each book its own series…'),
+          ),
+        PopupMenuItem(
+          value: 'delete',
+          enabled: canDelete && project.id != runningProject,
+          child: const Text('Delete series…'),
+        ),
+      ],
+    );
+    // A series of one book is that book: no heading of its own.
+    if (sorted.length == 1) {
+      return Card(
+        key: ValueKey('series-${project.id}'),
+        margin: EdgeInsets.symmetric(vertical: 6, horizontal: narrow ? 0 : 4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: _BookRow(book: sorted.single, trailing: menu),
+        ),
+      );
+    }
+    return Card(
+      key: ValueKey('series-${project.id}'),
+      margin: EdgeInsets.symmetric(vertical: 6, horizontal: narrow ? 0 : 4),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const SizedBox(width: 12),
+                Icon(
+                  Icons.collections_bookmark_outlined,
+                  size: 20,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    project.name,
+                    style: theme.textTheme.titleMedium,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                menu,
+              ],
+            ),
+            if (sorted.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  'No books in this series yet.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            for (final book in sorted) _BookRow(book: book),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A book in the library: its cover, title and how far it is translated.
+class _BookRow extends ConsumerWidget {
+  const _BookRow({required this.book, this.trailing});
+
+  final Book book;
+
+  /// The series menu, for a series of this one book.
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final counts = ref.watch(chapterCountsProvider).valueOrNull?[book.id];
+    final running =
+        ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
+    final translated = counts?.translated ?? 0;
+    final stored = counts?.stored;
+    final total = book.totalChapters ?? stored;
+    final parts = <String>[
+      if (total != null) '$translated of $total translated',
+      if (stored != null && book.totalChapters != null && stored < total!)
+        '$stored loaded',
+      if (counts == null && total == null) 'Not opened yet',
+    ];
+    return InkWell(
+      key: ValueKey('library-book-${book.id}'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => BookRoutes.openPage(context, book.id),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(12, 8, trailing == null ? 12 : 0, 8),
+        child: Row(
+          children: [
+            BookCover(book: book, width: 40),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(book.shownTitle, style: theme.textTheme.bodyLarge),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      if (running) ...[
+                        const SizedBox.square(
+                          dimension: 12,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        child: Text(
+                          parts.join(' · '),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (total != null && total > 0) ...[
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: LinearProgressIndicator(
+                        minHeight: 3,
+                        value: (translated / total).clamp(0.0, 1.0),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            ?trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens the translation queue; shows how many books wait in it.
+class _QueueButton extends ConsumerWidget {
+  const _QueueButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final waiting = ref.watch(
+      translationQueueProvider.select((q) => q.waiting.length),
+    );
+    return IconButton(
+      tooltip: 'Translation queue',
+      icon: Badge(
+        isLabelVisible: waiting > 0,
+        label: Text('$waiting'),
+        child: const Icon(Icons.queue_outlined),
+      ),
+      onPressed: () => showTranslationQueue(context),
+    );
+  }
+}
+
+/// Asks for a name, such as a series'.
+Future<String?> askName(
+  BuildContext context, {
+  required String title,
+  String? initial,
+  String? hint,
+}) async {
+  final name = await showDialog<String>(
+    context: context,
+    builder: (context) =>
+        _NameDialog(title: title, initial: initial, hint: hint),
+  );
+  final trimmed = name?.trim();
+  return trimmed == null || trimmed.isEmpty ? null : trimmed;
+}
+
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.title, this.initial, this.hint});
+
+  final String title;
+  final String? initial;
+  final String? hint;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        key: const Key('project-name-field'),
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(labelText: 'Name', hintText: widget.hint),
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}

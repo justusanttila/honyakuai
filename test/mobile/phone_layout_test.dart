@@ -6,6 +6,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/books/presentation/book_screen.dart';
+import 'package:honyakuai/features/books/presentation/library_screen.dart';
 import 'package:honyakuai/features/settings/presentation/screens/settings_screen.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_queue_provider.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
@@ -18,7 +20,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 const phone = Size(360, 640);
 
 void main() {
-  Future<void> pump(WidgetTester tester, Widget home) async {
+  Future<void> pump(
+    WidgetTester tester,
+    Widget home, {
+    Future<void> Function(AppDatabase db)? seed,
+  }) async {
     tester.view.physicalSize = phone;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -26,6 +32,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
     addTearDown(db.close);
+    if (seed != null) await seed(db);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -45,15 +52,61 @@ void main() {
     await tester.pump(Duration.zero);
   }
 
-  testWidgets('the main screen fits a phone', (tester) async {
+  testWidgets('the translate screen fits a phone', (tester) async {
     await pump(tester, const TranslationScreen());
     expect(find.text('Start translation'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  Future<void> seedBook(AppDatabase db) async {
+    final project = await db.projectsDao.ensureProject();
+    await db.into(db.books).insert(
+      BooksCompanion.insert(
+        id: 'book',
+        title: '転生したらとても長いタイトルの小説の主人公だった件について',
+        translatedTitle: const Value(
+          'I Was Reincarnated as the Hero of a Novel With a Very Long Title',
+        ),
+        language: 'ja',
+        createdAt: DateTime(2026),
+        lastAccessedAt: DateTime(2026),
+        projectId: Value(project),
+        inputStyle: const Value('epub'),
+        synopsis: Value('あらすじ。' * 80),
+        tags: const Value('["異世界転生","ファンタジー","主人公最強","ざまぁ"]'),
+        totalChapters: const Value(240),
+        storyStatus: const Value('ongoing'),
+      ),
+    );
+  }
+
+  testWidgets('the library fits a phone', (tester) async {
+    await pump(tester, const LibraryScreen(), seed: seedBook);
+    await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Import'), findsOneWidget);
+    expect(find.textContaining('I Was Reincarnated'), findsWidgets);
+    expect(find.text('Continue reading'), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('a book page fits a phone', (tester) async {
+    await pump(tester, const BookScreen(bookId: 'book'), seed: seedBook);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('I Was Reincarnated'), findsWidgets);
+    expect(find.text('240'), findsOneWidget);
+    expect(find.text('Start reading'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('More'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -2000));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Translate synopsis and tags'), findsOneWidget);
+    expect(find.text('主人公最強'), findsOneWidget);
     await unmount(tester);
   });
 
   testWidgets('the Syosetu import dialog fits a phone', (tester) async {
-    await pump(tester, const TranslationScreen());
+    await pump(tester, const LibraryScreen());
     await tester.tap(find.text('Import'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(SyosetuImportDialog), findsOneWidget);

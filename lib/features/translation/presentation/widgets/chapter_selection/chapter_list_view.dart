@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'chapter_row_tile.dart';
 import 'chapter_selection_display_utils.dart';
 
+/// The chapter list, as a sliver for a [CustomScrollView].
 class ChapterListView extends StatelessWidget {
   final List<ChapterSelectionDisplayItem> items;
   final Set<int> translatedChapters;
@@ -30,31 +31,31 @@ class ChapterListView extends StatelessWidget {
     this.onEditTitle,
   });
 
+  /// A lazy sliver: only the rows on screen are built, so books of a
+  /// thousand chapters open and update without a pause.
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ...items.map((item) {
-          return ChapterRowTile(
-            item: item,
-            translatedChapters: translatedChapters,
-            translatedBatches: translatedBatches,
-            failedBatches: failedBatches,
-            selectedChapters: selectedChapters,
-            selectedMetadata: selectedMetadata,
-            onReset: item.isMetadata
-                ? onResetMetadata
-                : (item.isBatchLevel
+    return SliverList.builder(
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        final item = items[index];
+        return ChapterRowTile(
+          item: item,
+          translatedChapters: translatedChapters,
+          translatedBatches: translatedBatches,
+          failedBatches: failedBatches,
+          selectedChapters: selectedChapters,
+          selectedMetadata: selectedMetadata,
+          onReset: item.isMetadata
+              ? onResetMetadata
+              : (item.isBatchLevel
                     ? () => onResetBatch(item)
-                    : () =>
-                        onResetChapter(item, item.chapterIndices.first)),
-            onEditTitle: onEditTitle == null || item.isMetadata
-                ? null
-                : () => onEditTitle!(item),
-          );
-        }),
-      ],
+                    : () => onResetChapter(item, item.chapterIndices.first)),
+          onEditTitle: onEditTitle == null || item.isMetadata
+              ? null
+              : () => onEditTitle!(item),
+        );
+      },
     );
   }
 }

@@ -47,8 +47,8 @@ Future<void> pickAndImportGlossary(BuildContext context, WidgetRef ref) async {
     SnackBar(
       content: Text(
         after > before
-            ? 'Added ${after - before} glossary term(s) to this project'
-            : 'No new terms: the project already has them all',
+            ? 'Added ${after - before} glossary term(s) to this series'
+            : 'No new terms: the series already has them all',
       ),
     ),
   );

@@ -9,7 +9,11 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/project_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
+import 'package:honyakuai/features/books/domain/book_details_service.dart';
+import 'package:honyakuai/features/books/domain/web_novel_details.dart';
+import 'package:honyakuai/features/books/presentation/book_providers.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
+import 'package:honyakuai/features/input/domain/syosetu/syosetu_pages.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:honyakuai/features/translation/presentation/providers/web_novel_imports.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +21,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../syosetu_importer_test.dart' show indexPage, episodePage;
 
 const base = 'https://ncode.syosetu.com/n1234ab';
+
+class _FakeDetails implements WebNovelDetailsFetcher {
+  @override
+  Future<WebNovelDetails?> fetch(SyosetuNovelRef novel) async =>
+      const WebNovelDetails(
+        synopsis: 'あらすじ',
+        tags: ['異世界'],
+        totalChapters: 40,
+        status: 'ongoing',
+      );
+}
 
 void main() {
   late Directory tmp;
@@ -42,6 +57,9 @@ void main() {
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         databaseProvider.overrideWithValue(db),
+        bookDetailsServiceProvider.overrideWithValue(
+          BookDetailsService(db, fetcher: _FakeDetails()),
+        ),
         syosetuImporterFactoryProvider.overrideWithValue(
           () async => SyosetuImporter(
             workDir: tmp,
@@ -63,7 +81,7 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  int start() {
+  int start({int? into}) {
     return container
         .read(webNovelImportsProvider.notifier)
         .start(
@@ -73,6 +91,7 @@ void main() {
             cancel: cancel,
             onProgress: onProgress,
           ),
+          projectId: into,
         );
   }
 
@@ -86,17 +105,48 @@ void main() {
     expect(done(), isTrue);
   }
 
-  test('an import adds the novel to the project without a dialog', () async {
+  test('an import makes the novel a series of its own', () async {
     final id = start();
     expect(job(id).running, isTrue);
     await until(() => !job(id).running);
 
     expect(job(id).stage, WebNovelImportStage.done);
     expect(job(id).result!.episodeCount, 2);
-    final books = await db.booksDao.getProjectBooks(projectId);
+    expect(await db.booksDao.getProjectBooks(projectId), isEmpty);
+    final books = await db.booksDao.getAllBooks();
     expect(books.map((b) => b.id), [job(id).bookId]);
+    final series = await db.projectsDao.getProject(books.single.projectId!);
+    expect(series!.name, job(id).result!.title);
+    expect(series.id, isNot(projectId));
     // It does not open the book on its own.
     expect(container.read(epubPathProvider), isNull);
+
+    // The novel's details are looked up for its book page.
+    Book? book;
+    for (var i = 0; i < 100; i++) {
+      book = await db.booksDao.getBook(job(id).bookId!);
+      if (book?.synopsis != null) break;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(book!.synopsis, 'あらすじ');
+    expect(book.tagList, ['異世界']);
+    expect(book.totalChapters, 40);
+    expect(book.storyStatus, 'ongoing');
+  });
+
+  test('an import can join a series, and loading more keeps it there', () async {
+    final id = start(into: projectId);
+    await until(() => !job(id).running);
+    final books = await db.booksDao.getProjectBooks(projectId);
+    expect(books.map((b) => b.id), [job(id).bookId]);
+
+    // Importing it again with "a new series" keeps it where it is.
+    final again = start();
+    await until(() => !job(again).running);
+    expect(job(again).stage, WebNovelImportStage.done);
+    expect(job(again).otherProject, isNull);
+    expect(await db.booksDao.getProjectBooks(projectId), hasLength(1));
+    expect(await db.projectsDao.getProjects(), hasLength(1));
   });
 
   test('a novel being translated waits for the run to finish', () async {
@@ -109,11 +159,11 @@ void main() {
     await until(() => job(id).stage == WebNovelImportStage.waitingForRun);
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(job(id).stage, WebNovelImportStage.waitingForRun);
-    expect(await db.booksDao.getProjectBooks(projectId), isEmpty);
+    expect(await db.booksDao.getAllBooks(), isEmpty);
 
     container.read(activeRunProvider.notifier).state = null;
     await until(() => job(id).stage == WebNovelImportStage.done);
-    expect(await db.booksDao.getProjectBooks(projectId), hasLength(1));
+    expect(await db.booksDao.getAllBooks(), hasLength(1));
   });
 
   test('a stopped import says so and can be removed', () async {

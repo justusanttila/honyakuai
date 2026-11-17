@@ -748,6 +748,93 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _synopsisMeta = const VerificationMeta(
+    'synopsis',
+  );
+  @override
+  late final GeneratedColumn<String> synopsis = GeneratedColumn<String>(
+    'synopsis',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _tagsMeta = const VerificationMeta('tags');
+  @override
+  late final GeneratedColumn<String> tags = GeneratedColumn<String>(
+    'tags',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _translatedSynopsisMeta =
+      const VerificationMeta('translatedSynopsis');
+  @override
+  late final GeneratedColumn<String> translatedSynopsis =
+      GeneratedColumn<String>(
+        'translated_synopsis',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _translatedTagsMeta = const VerificationMeta(
+    'translatedTags',
+  );
+  @override
+  late final GeneratedColumn<String> translatedTags = GeneratedColumn<String>(
+    'translated_tags',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _totalChaptersMeta = const VerificationMeta(
+    'totalChapters',
+  );
+  @override
+  late final GeneratedColumn<int> totalChapters = GeneratedColumn<int>(
+    'total_chapters',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _storyStatusMeta = const VerificationMeta(
+    'storyStatus',
+  );
+  @override
+  late final GeneratedColumn<String> storyStatus = GeneratedColumn<String>(
+    'story_status',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _coverUrlMeta = const VerificationMeta(
+    'coverUrl',
+  );
+  @override
+  late final GeneratedColumn<String> coverUrl = GeneratedColumn<String>(
+    'cover_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _detailsUpdatedAtMeta = const VerificationMeta(
+    'detailsUpdatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> detailsUpdatedAt =
+      GeneratedColumn<DateTime>(
+        'details_updated_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -762,6 +849,14 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     lastAccessedAt,
     projectId,
     inputStyle,
+    synopsis,
+    tags,
+    translatedSynopsis,
+    translatedTags,
+    totalChapters,
+    storyStatus,
+    coverUrl,
+    detailsUpdatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -863,6 +958,69 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         inputStyle.isAcceptableOrUnknown(data['input_style']!, _inputStyleMeta),
       );
     }
+    if (data.containsKey('synopsis')) {
+      context.handle(
+        _synopsisMeta,
+        synopsis.isAcceptableOrUnknown(data['synopsis']!, _synopsisMeta),
+      );
+    }
+    if (data.containsKey('tags')) {
+      context.handle(
+        _tagsMeta,
+        tags.isAcceptableOrUnknown(data['tags']!, _tagsMeta),
+      );
+    }
+    if (data.containsKey('translated_synopsis')) {
+      context.handle(
+        _translatedSynopsisMeta,
+        translatedSynopsis.isAcceptableOrUnknown(
+          data['translated_synopsis']!,
+          _translatedSynopsisMeta,
+        ),
+      );
+    }
+    if (data.containsKey('translated_tags')) {
+      context.handle(
+        _translatedTagsMeta,
+        translatedTags.isAcceptableOrUnknown(
+          data['translated_tags']!,
+          _translatedTagsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('total_chapters')) {
+      context.handle(
+        _totalChaptersMeta,
+        totalChapters.isAcceptableOrUnknown(
+          data['total_chapters']!,
+          _totalChaptersMeta,
+        ),
+      );
+    }
+    if (data.containsKey('story_status')) {
+      context.handle(
+        _storyStatusMeta,
+        storyStatus.isAcceptableOrUnknown(
+          data['story_status']!,
+          _storyStatusMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cover_url')) {
+      context.handle(
+        _coverUrlMeta,
+        coverUrl.isAcceptableOrUnknown(data['cover_url']!, _coverUrlMeta),
+      );
+    }
+    if (data.containsKey('details_updated_at')) {
+      context.handle(
+        _detailsUpdatedAtMeta,
+        detailsUpdatedAt.isAcceptableOrUnknown(
+          data['details_updated_at']!,
+          _detailsUpdatedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -920,6 +1078,38 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.string,
         data['${effectivePrefix}input_style'],
       ),
+      synopsis: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}synopsis'],
+      ),
+      tags: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tags'],
+      ),
+      translatedSynopsis: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}translated_synopsis'],
+      ),
+      translatedTags: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}translated_tags'],
+      ),
+      totalChapters: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_chapters'],
+      ),
+      storyStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}story_status'],
+      ),
+      coverUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cover_url'],
+      ),
+      detailsUpdatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}details_updated_at'],
+      ),
     );
   }
 
@@ -966,6 +1156,30 @@ class Book extends DataClass implements Insertable<Book> {
 
   /// The input format the file was added with (e.g. `epub`).
   final String? inputStyle;
+
+  /// The story's synopsis as its site or file gives it.
+  final String? synopsis;
+
+  /// The story's tags, a JSON list of strings.
+  final String? tags;
+
+  /// The synopsis in English, once translated.
+  final String? translatedSynopsis;
+
+  /// The tags in English (a JSON list, in the order of [tags]).
+  final String? translatedTags;
+
+  /// Chapters the web novel has on its site, as last seen.
+  final int? totalChapters;
+
+  /// `finished`, `ongoing`, `on hiatus` or `short story`, when known.
+  final String? storyStatus;
+
+  /// A cover picture's address, when the site has one.
+  final String? coverUrl;
+
+  /// When the details above were last looked up on the site.
+  final DateTime? detailsUpdatedAt;
   const Book({
     required this.id,
     required this.title,
@@ -979,6 +1193,14 @@ class Book extends DataClass implements Insertable<Book> {
     required this.lastAccessedAt,
     this.projectId,
     this.inputStyle,
+    this.synopsis,
+    this.tags,
+    this.translatedSynopsis,
+    this.translatedTags,
+    this.totalChapters,
+    this.storyStatus,
+    this.coverUrl,
+    this.detailsUpdatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1008,6 +1230,30 @@ class Book extends DataClass implements Insertable<Book> {
     }
     if (!nullToAbsent || inputStyle != null) {
       map['input_style'] = Variable<String>(inputStyle);
+    }
+    if (!nullToAbsent || synopsis != null) {
+      map['synopsis'] = Variable<String>(synopsis);
+    }
+    if (!nullToAbsent || tags != null) {
+      map['tags'] = Variable<String>(tags);
+    }
+    if (!nullToAbsent || translatedSynopsis != null) {
+      map['translated_synopsis'] = Variable<String>(translatedSynopsis);
+    }
+    if (!nullToAbsent || translatedTags != null) {
+      map['translated_tags'] = Variable<String>(translatedTags);
+    }
+    if (!nullToAbsent || totalChapters != null) {
+      map['total_chapters'] = Variable<int>(totalChapters);
+    }
+    if (!nullToAbsent || storyStatus != null) {
+      map['story_status'] = Variable<String>(storyStatus);
+    }
+    if (!nullToAbsent || coverUrl != null) {
+      map['cover_url'] = Variable<String>(coverUrl);
+    }
+    if (!nullToAbsent || detailsUpdatedAt != null) {
+      map['details_updated_at'] = Variable<DateTime>(detailsUpdatedAt);
     }
     return map;
   }
@@ -1040,6 +1286,28 @@ class Book extends DataClass implements Insertable<Book> {
       inputStyle: inputStyle == null && nullToAbsent
           ? const Value.absent()
           : Value(inputStyle),
+      synopsis: synopsis == null && nullToAbsent
+          ? const Value.absent()
+          : Value(synopsis),
+      tags: tags == null && nullToAbsent ? const Value.absent() : Value(tags),
+      translatedSynopsis: translatedSynopsis == null && nullToAbsent
+          ? const Value.absent()
+          : Value(translatedSynopsis),
+      translatedTags: translatedTags == null && nullToAbsent
+          ? const Value.absent()
+          : Value(translatedTags),
+      totalChapters: totalChapters == null && nullToAbsent
+          ? const Value.absent()
+          : Value(totalChapters),
+      storyStatus: storyStatus == null && nullToAbsent
+          ? const Value.absent()
+          : Value(storyStatus),
+      coverUrl: coverUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(coverUrl),
+      detailsUpdatedAt: detailsUpdatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(detailsUpdatedAt),
     );
   }
 
@@ -1061,6 +1329,18 @@ class Book extends DataClass implements Insertable<Book> {
       lastAccessedAt: serializer.fromJson<DateTime>(json['lastAccessedAt']),
       projectId: serializer.fromJson<int?>(json['projectId']),
       inputStyle: serializer.fromJson<String?>(json['inputStyle']),
+      synopsis: serializer.fromJson<String?>(json['synopsis']),
+      tags: serializer.fromJson<String?>(json['tags']),
+      translatedSynopsis: serializer.fromJson<String?>(
+        json['translatedSynopsis'],
+      ),
+      translatedTags: serializer.fromJson<String?>(json['translatedTags']),
+      totalChapters: serializer.fromJson<int?>(json['totalChapters']),
+      storyStatus: serializer.fromJson<String?>(json['storyStatus']),
+      coverUrl: serializer.fromJson<String?>(json['coverUrl']),
+      detailsUpdatedAt: serializer.fromJson<DateTime?>(
+        json['detailsUpdatedAt'],
+      ),
     );
   }
   @override
@@ -1079,6 +1359,14 @@ class Book extends DataClass implements Insertable<Book> {
       'lastAccessedAt': serializer.toJson<DateTime>(lastAccessedAt),
       'projectId': serializer.toJson<int?>(projectId),
       'inputStyle': serializer.toJson<String?>(inputStyle),
+      'synopsis': serializer.toJson<String?>(synopsis),
+      'tags': serializer.toJson<String?>(tags),
+      'translatedSynopsis': serializer.toJson<String?>(translatedSynopsis),
+      'translatedTags': serializer.toJson<String?>(translatedTags),
+      'totalChapters': serializer.toJson<int?>(totalChapters),
+      'storyStatus': serializer.toJson<String?>(storyStatus),
+      'coverUrl': serializer.toJson<String?>(coverUrl),
+      'detailsUpdatedAt': serializer.toJson<DateTime?>(detailsUpdatedAt),
     };
   }
 
@@ -1095,6 +1383,14 @@ class Book extends DataClass implements Insertable<Book> {
     DateTime? lastAccessedAt,
     Value<int?> projectId = const Value.absent(),
     Value<String?> inputStyle = const Value.absent(),
+    Value<String?> synopsis = const Value.absent(),
+    Value<String?> tags = const Value.absent(),
+    Value<String?> translatedSynopsis = const Value.absent(),
+    Value<String?> translatedTags = const Value.absent(),
+    Value<int?> totalChapters = const Value.absent(),
+    Value<String?> storyStatus = const Value.absent(),
+    Value<String?> coverUrl = const Value.absent(),
+    Value<DateTime?> detailsUpdatedAt = const Value.absent(),
   }) => Book(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -1112,6 +1408,22 @@ class Book extends DataClass implements Insertable<Book> {
     lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
     projectId: projectId.present ? projectId.value : this.projectId,
     inputStyle: inputStyle.present ? inputStyle.value : this.inputStyle,
+    synopsis: synopsis.present ? synopsis.value : this.synopsis,
+    tags: tags.present ? tags.value : this.tags,
+    translatedSynopsis: translatedSynopsis.present
+        ? translatedSynopsis.value
+        : this.translatedSynopsis,
+    translatedTags: translatedTags.present
+        ? translatedTags.value
+        : this.translatedTags,
+    totalChapters: totalChapters.present
+        ? totalChapters.value
+        : this.totalChapters,
+    storyStatus: storyStatus.present ? storyStatus.value : this.storyStatus,
+    coverUrl: coverUrl.present ? coverUrl.value : this.coverUrl,
+    detailsUpdatedAt: detailsUpdatedAt.present
+        ? detailsUpdatedAt.value
+        : this.detailsUpdatedAt,
   );
   Book copyWithCompanion(BooksCompanion data) {
     return Book(
@@ -1135,6 +1447,24 @@ class Book extends DataClass implements Insertable<Book> {
       inputStyle: data.inputStyle.present
           ? data.inputStyle.value
           : this.inputStyle,
+      synopsis: data.synopsis.present ? data.synopsis.value : this.synopsis,
+      tags: data.tags.present ? data.tags.value : this.tags,
+      translatedSynopsis: data.translatedSynopsis.present
+          ? data.translatedSynopsis.value
+          : this.translatedSynopsis,
+      translatedTags: data.translatedTags.present
+          ? data.translatedTags.value
+          : this.translatedTags,
+      totalChapters: data.totalChapters.present
+          ? data.totalChapters.value
+          : this.totalChapters,
+      storyStatus: data.storyStatus.present
+          ? data.storyStatus.value
+          : this.storyStatus,
+      coverUrl: data.coverUrl.present ? data.coverUrl.value : this.coverUrl,
+      detailsUpdatedAt: data.detailsUpdatedAt.present
+          ? data.detailsUpdatedAt.value
+          : this.detailsUpdatedAt,
     );
   }
 
@@ -1152,7 +1482,15 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('createdAt: $createdAt, ')
           ..write('lastAccessedAt: $lastAccessedAt, ')
           ..write('projectId: $projectId, ')
-          ..write('inputStyle: $inputStyle')
+          ..write('inputStyle: $inputStyle, ')
+          ..write('synopsis: $synopsis, ')
+          ..write('tags: $tags, ')
+          ..write('translatedSynopsis: $translatedSynopsis, ')
+          ..write('translatedTags: $translatedTags, ')
+          ..write('totalChapters: $totalChapters, ')
+          ..write('storyStatus: $storyStatus, ')
+          ..write('coverUrl: $coverUrl, ')
+          ..write('detailsUpdatedAt: $detailsUpdatedAt')
           ..write(')'))
         .toString();
   }
@@ -1171,6 +1509,14 @@ class Book extends DataClass implements Insertable<Book> {
     lastAccessedAt,
     projectId,
     inputStyle,
+    synopsis,
+    tags,
+    translatedSynopsis,
+    translatedTags,
+    totalChapters,
+    storyStatus,
+    coverUrl,
+    detailsUpdatedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -1187,7 +1533,15 @@ class Book extends DataClass implements Insertable<Book> {
           other.createdAt == this.createdAt &&
           other.lastAccessedAt == this.lastAccessedAt &&
           other.projectId == this.projectId &&
-          other.inputStyle == this.inputStyle);
+          other.inputStyle == this.inputStyle &&
+          other.synopsis == this.synopsis &&
+          other.tags == this.tags &&
+          other.translatedSynopsis == this.translatedSynopsis &&
+          other.translatedTags == this.translatedTags &&
+          other.totalChapters == this.totalChapters &&
+          other.storyStatus == this.storyStatus &&
+          other.coverUrl == this.coverUrl &&
+          other.detailsUpdatedAt == this.detailsUpdatedAt);
 }
 
 class BooksCompanion extends UpdateCompanion<Book> {
@@ -1203,6 +1557,14 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<DateTime> lastAccessedAt;
   final Value<int?> projectId;
   final Value<String?> inputStyle;
+  final Value<String?> synopsis;
+  final Value<String?> tags;
+  final Value<String?> translatedSynopsis;
+  final Value<String?> translatedTags;
+  final Value<int?> totalChapters;
+  final Value<String?> storyStatus;
+  final Value<String?> coverUrl;
+  final Value<DateTime?> detailsUpdatedAt;
   final Value<int> rowid;
   const BooksCompanion({
     this.id = const Value.absent(),
@@ -1217,6 +1579,14 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.lastAccessedAt = const Value.absent(),
     this.projectId = const Value.absent(),
     this.inputStyle = const Value.absent(),
+    this.synopsis = const Value.absent(),
+    this.tags = const Value.absent(),
+    this.translatedSynopsis = const Value.absent(),
+    this.translatedTags = const Value.absent(),
+    this.totalChapters = const Value.absent(),
+    this.storyStatus = const Value.absent(),
+    this.coverUrl = const Value.absent(),
+    this.detailsUpdatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BooksCompanion.insert({
@@ -1232,6 +1602,14 @@ class BooksCompanion extends UpdateCompanion<Book> {
     required DateTime lastAccessedAt,
     this.projectId = const Value.absent(),
     this.inputStyle = const Value.absent(),
+    this.synopsis = const Value.absent(),
+    this.tags = const Value.absent(),
+    this.translatedSynopsis = const Value.absent(),
+    this.translatedTags = const Value.absent(),
+    this.totalChapters = const Value.absent(),
+    this.storyStatus = const Value.absent(),
+    this.coverUrl = const Value.absent(),
+    this.detailsUpdatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -1251,6 +1629,14 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<DateTime>? lastAccessedAt,
     Expression<int>? projectId,
     Expression<String>? inputStyle,
+    Expression<String>? synopsis,
+    Expression<String>? tags,
+    Expression<String>? translatedSynopsis,
+    Expression<String>? translatedTags,
+    Expression<int>? totalChapters,
+    Expression<String>? storyStatus,
+    Expression<String>? coverUrl,
+    Expression<DateTime>? detailsUpdatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1266,6 +1652,14 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (lastAccessedAt != null) 'last_accessed_at': lastAccessedAt,
       if (projectId != null) 'project_id': projectId,
       if (inputStyle != null) 'input_style': inputStyle,
+      if (synopsis != null) 'synopsis': synopsis,
+      if (tags != null) 'tags': tags,
+      if (translatedSynopsis != null) 'translated_synopsis': translatedSynopsis,
+      if (translatedTags != null) 'translated_tags': translatedTags,
+      if (totalChapters != null) 'total_chapters': totalChapters,
+      if (storyStatus != null) 'story_status': storyStatus,
+      if (coverUrl != null) 'cover_url': coverUrl,
+      if (detailsUpdatedAt != null) 'details_updated_at': detailsUpdatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1283,6 +1677,14 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<DateTime>? lastAccessedAt,
     Value<int?>? projectId,
     Value<String?>? inputStyle,
+    Value<String?>? synopsis,
+    Value<String?>? tags,
+    Value<String?>? translatedSynopsis,
+    Value<String?>? translatedTags,
+    Value<int?>? totalChapters,
+    Value<String?>? storyStatus,
+    Value<String?>? coverUrl,
+    Value<DateTime?>? detailsUpdatedAt,
     Value<int>? rowid,
   }) {
     return BooksCompanion(
@@ -1298,6 +1700,14 @@ class BooksCompanion extends UpdateCompanion<Book> {
       lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
       projectId: projectId ?? this.projectId,
       inputStyle: inputStyle ?? this.inputStyle,
+      synopsis: synopsis ?? this.synopsis,
+      tags: tags ?? this.tags,
+      translatedSynopsis: translatedSynopsis ?? this.translatedSynopsis,
+      translatedTags: translatedTags ?? this.translatedTags,
+      totalChapters: totalChapters ?? this.totalChapters,
+      storyStatus: storyStatus ?? this.storyStatus,
+      coverUrl: coverUrl ?? this.coverUrl,
+      detailsUpdatedAt: detailsUpdatedAt ?? this.detailsUpdatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1341,6 +1751,30 @@ class BooksCompanion extends UpdateCompanion<Book> {
     if (inputStyle.present) {
       map['input_style'] = Variable<String>(inputStyle.value);
     }
+    if (synopsis.present) {
+      map['synopsis'] = Variable<String>(synopsis.value);
+    }
+    if (tags.present) {
+      map['tags'] = Variable<String>(tags.value);
+    }
+    if (translatedSynopsis.present) {
+      map['translated_synopsis'] = Variable<String>(translatedSynopsis.value);
+    }
+    if (translatedTags.present) {
+      map['translated_tags'] = Variable<String>(translatedTags.value);
+    }
+    if (totalChapters.present) {
+      map['total_chapters'] = Variable<int>(totalChapters.value);
+    }
+    if (storyStatus.present) {
+      map['story_status'] = Variable<String>(storyStatus.value);
+    }
+    if (coverUrl.present) {
+      map['cover_url'] = Variable<String>(coverUrl.value);
+    }
+    if (detailsUpdatedAt.present) {
+      map['details_updated_at'] = Variable<DateTime>(detailsUpdatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1362,6 +1796,14 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('lastAccessedAt: $lastAccessedAt, ')
           ..write('projectId: $projectId, ')
           ..write('inputStyle: $inputStyle, ')
+          ..write('synopsis: $synopsis, ')
+          ..write('tags: $tags, ')
+          ..write('translatedSynopsis: $translatedSynopsis, ')
+          ..write('translatedTags: $translatedTags, ')
+          ..write('totalChapters: $totalChapters, ')
+          ..write('storyStatus: $storyStatus, ')
+          ..write('coverUrl: $coverUrl, ')
+          ..write('detailsUpdatedAt: $detailsUpdatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4510,6 +4952,14 @@ typedef $$BooksTableCreateCompanionBuilder =
       required DateTime lastAccessedAt,
       Value<int?> projectId,
       Value<String?> inputStyle,
+      Value<String?> synopsis,
+      Value<String?> tags,
+      Value<String?> translatedSynopsis,
+      Value<String?> translatedTags,
+      Value<int?> totalChapters,
+      Value<String?> storyStatus,
+      Value<String?> coverUrl,
+      Value<DateTime?> detailsUpdatedAt,
       Value<int> rowid,
     });
 typedef $$BooksTableUpdateCompanionBuilder =
@@ -4526,6 +4976,14 @@ typedef $$BooksTableUpdateCompanionBuilder =
       Value<DateTime> lastAccessedAt,
       Value<int?> projectId,
       Value<String?> inputStyle,
+      Value<String?> synopsis,
+      Value<String?> tags,
+      Value<String?> translatedSynopsis,
+      Value<String?> translatedTags,
+      Value<int?> totalChapters,
+      Value<String?> storyStatus,
+      Value<String?> coverUrl,
+      Value<DateTime?> detailsUpdatedAt,
       Value<int> rowid,
     });
 
@@ -4654,6 +5112,46 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
 
   ColumnFilters<String> get inputStyle => $composableBuilder(
     column: $table.inputStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get synopsis => $composableBuilder(
+    column: $table.synopsis,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tags => $composableBuilder(
+    column: $table.tags,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get translatedSynopsis => $composableBuilder(
+    column: $table.translatedSynopsis,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get translatedTags => $composableBuilder(
+    column: $table.translatedTags,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalChapters => $composableBuilder(
+    column: $table.totalChapters,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get storyStatus => $composableBuilder(
+    column: $table.storyStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get coverUrl => $composableBuilder(
+    column: $table.coverUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get detailsUpdatedAt => $composableBuilder(
+    column: $table.detailsUpdatedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4801,6 +5299,46 @@ class $$BooksTableOrderingComposer
     column: $table.inputStyle,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get synopsis => $composableBuilder(
+    column: $table.synopsis,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tags => $composableBuilder(
+    column: $table.tags,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get translatedSynopsis => $composableBuilder(
+    column: $table.translatedSynopsis,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get translatedTags => $composableBuilder(
+    column: $table.translatedTags,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalChapters => $composableBuilder(
+    column: $table.totalChapters,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get storyStatus => $composableBuilder(
+    column: $table.storyStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get coverUrl => $composableBuilder(
+    column: $table.coverUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get detailsUpdatedAt => $composableBuilder(
+    column: $table.detailsUpdatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BooksTableAnnotationComposer
@@ -4853,6 +5391,40 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<String> get inputStyle => $composableBuilder(
     column: $table.inputStyle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get synopsis =>
+      $composableBuilder(column: $table.synopsis, builder: (column) => column);
+
+  GeneratedColumn<String> get tags =>
+      $composableBuilder(column: $table.tags, builder: (column) => column);
+
+  GeneratedColumn<String> get translatedSynopsis => $composableBuilder(
+    column: $table.translatedSynopsis,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get translatedTags => $composableBuilder(
+    column: $table.translatedTags,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalChapters => $composableBuilder(
+    column: $table.totalChapters,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get storyStatus => $composableBuilder(
+    column: $table.storyStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get coverUrl =>
+      $composableBuilder(column: $table.coverUrl, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get detailsUpdatedAt => $composableBuilder(
+    column: $table.detailsUpdatedAt,
     builder: (column) => column,
   );
 
@@ -4976,6 +5548,14 @@ class $$BooksTableTableManager
                 Value<DateTime> lastAccessedAt = const Value.absent(),
                 Value<int?> projectId = const Value.absent(),
                 Value<String?> inputStyle = const Value.absent(),
+                Value<String?> synopsis = const Value.absent(),
+                Value<String?> tags = const Value.absent(),
+                Value<String?> translatedSynopsis = const Value.absent(),
+                Value<String?> translatedTags = const Value.absent(),
+                Value<int?> totalChapters = const Value.absent(),
+                Value<String?> storyStatus = const Value.absent(),
+                Value<String?> coverUrl = const Value.absent(),
+                Value<DateTime?> detailsUpdatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion(
                 id: id,
@@ -4990,6 +5570,14 @@ class $$BooksTableTableManager
                 lastAccessedAt: lastAccessedAt,
                 projectId: projectId,
                 inputStyle: inputStyle,
+                synopsis: synopsis,
+                tags: tags,
+                translatedSynopsis: translatedSynopsis,
+                translatedTags: translatedTags,
+                totalChapters: totalChapters,
+                storyStatus: storyStatus,
+                coverUrl: coverUrl,
+                detailsUpdatedAt: detailsUpdatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5006,6 +5594,14 @@ class $$BooksTableTableManager
                 required DateTime lastAccessedAt,
                 Value<int?> projectId = const Value.absent(),
                 Value<String?> inputStyle = const Value.absent(),
+                Value<String?> synopsis = const Value.absent(),
+                Value<String?> tags = const Value.absent(),
+                Value<String?> translatedSynopsis = const Value.absent(),
+                Value<String?> translatedTags = const Value.absent(),
+                Value<int?> totalChapters = const Value.absent(),
+                Value<String?> storyStatus = const Value.absent(),
+                Value<String?> coverUrl = const Value.absent(),
+                Value<DateTime?> detailsUpdatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion.insert(
                 id: id,
@@ -5020,6 +5616,14 @@ class $$BooksTableTableManager
                 lastAccessedAt: lastAccessedAt,
                 projectId: projectId,
                 inputStyle: inputStyle,
+                synopsis: synopsis,
+                tags: tags,
+                translatedSynopsis: translatedSynopsis,
+                translatedTags: translatedTags,
+                totalChapters: totalChapters,
+                storyStatus: storyStatus,
+                coverUrl: coverUrl,
+                detailsUpdatedAt: detailsUpdatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

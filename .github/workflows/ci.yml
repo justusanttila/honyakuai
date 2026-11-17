@@ -31,19 +31,30 @@ jobs:
       # flutter test runs half as many files at once as there are cores by
       # default; take all of the runner's.
       #
-      # flutter_tester has now and then segfaulted while shutting down
-      # after a file's tests had all passed (review_view_test, #13 to #16).
-      # A run that ends in that crash is run once more; a run whose tests
-      # really fail is not, and the second run's result stands.
+      # flutter_tester now and then segfaults while shutting down after a
+      # file's tests have all passed (review_view_test most often, but any
+      # file can). When the only trouble in a run is that crash, each file
+      # it hit is run again on its own, up to three times; a run with a
+      # failing test (❌) fails straight away.
       - name: Tests
         working-directory: honyakuai
         shell: bash
         run: |
           set -o pipefail
           if flutter test -j $(nproc) 2>&1 | tee test.log; then exit 0; fi
-          if grep -qiE 'segmentation fault|SIGSEGV' test.log; then
-            echo "::warning::flutter_tester crashed; running the tests again"
-            flutter test -j $(nproc)
-          else
+          if grep -q '❌' test.log || ! grep -qiE 'segmentation fault|SIGSEGV' test.log; then
             exit 1
           fi
+          # The crashed file's path is on a line of its own, though passing
+          # tests from other files can print between it and the error.
+          crashed=$(grep -A3 'unhandled error during finalization of test:' test.log \
+            | grep -oE '^\S*test/\S+_test\.dart$' | sed 's|.*/honyakuai/test/|test/|' | sort -u)
+          if [ -z "$crashed" ]; then exit 1; fi
+          for file in $crashed; do
+            echo "::warning::flutter_tester crashed after $file; running it again"
+            ok=
+            for attempt in 1 2 3; do
+              if flutter test "$file"; then ok=1; break; fi
+            done
+            if [ -z "$ok" ]; then exit 1; fi
+          done

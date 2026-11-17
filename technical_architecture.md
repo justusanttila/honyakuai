@@ -1,185 +1,455 @@
 # Technical Architecture
 
-This document describes the current internal architecture of HonyakuAI.
+How HonyakuAI is put together: where each part lives and how a book gets
+from a Japanese file to English you can review, read and export.
+For what the app does and how to build it, see [README.md](README.md).
 
-## 1. Runtime Stack
+## 1. Runtime stack
 
-- **UI framework**: Flutter
-- **State management**: Riverpod + Hooks
-- **Persistence**: Drift (SQLite)
-- **Network client**: Dio
-- **EPUB processing**: `epubx`
+- **UI**: Flutter (Material 3), on Android, Windows and Linux.
+- **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 18),
+  SharedPreferences for settings, `flutter_secure_storage` for API keys.
+- **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
+  package (provider-neutral chat, streaming, tool use, prompt caching),
+  plus Dio for model lists and web novel downloads.
+- **Chat surfaces**: the [`conversation_ui`](https://github.com/justusanttila/conversation_ui)
+  package (editing assistant, novel search).
+- **Books**: `epubx` and `archive` for EPUB, `html` for HTML parsing.
+- **Phones**: `flutter_foreground_task` and `flutter_local_notifications`
+  for background runs.
 
-## 2. High-Level Module Layout
+Both packages are git dependencies on `main`. For local work a
+`pubspec_overrides.yaml` (never committed) points them at `../` checkouts;
+CI does the same through `.github/actions/setup`.
 
-- `lib/main.dart`
-  - App bootstrap, SharedPreferences initialization, ProviderScope wiring.
-- `lib/core/`
-  - Cross-cutting providers, constants, and database setup.
-- `lib/features/ai/`
-  - AI provider abstraction and provider-specific request/stream handling.
-- `lib/features/translation/`
-  - Translation domain logic, orchestration, UI state, and screens/widgets.
-- `lib/features/epub/`
-  - EPUB parsing, batching, XHTML composition, and EPUB packaging/export helpers.
-- `lib/features/glossary/`
-  - Glossary domain models, YAML conversion, persistence, and UI editor.
-- `lib/services/`
-  - Shared utilities (logging, HTTP service wrapper, matching helpers, settings service).
+## 2. Module layout
 
-## 3. UI and State Flow
+```
+lib/
+  main.dart            bootstrap, background work wiring, MaterialApp
+  core/
+    database/          AppDatabase, tables, DAOs, migrations, seed
+    platform/          volume_keys.dart (Android volume buttons)
+    providers/         settings, database, AI service, project, orchestrator
+    utils/             book ids, safe file names, phone file handling
+  features/
+    ai/                AIService over multi_provider_ai, FakeAI
+    epub/              EPUB parsing, batching, XHTML and EPUB building
+    input/             input formats (EPUB, web novel HTML) and web novel
+                       importers + the novel search agent (input/domain/syosetu)
+    books/             the library (home), book pages, web novel details
+                       (synopsis, tags, chapter total) and book navigation
+    translation/       orchestration, long-context session, checks, queue,
+                       the book's Translate/Review screen and Translate tab
+    review/            batch documents, checks, review repository, editing
+                       assistant, passage retranslation, the Review tab
+    reader/            reader book model, paginator, the full screen reader
+    glossary/          glossary model, YAML import/export, editor
+    projects/          projects (series) and their books
+    settings/          Settings screen, backup and restore
+  services/            logging (and the on-disk log), background work,
+                       finished notices, HTTP helper, glossary matcher
+```
 
-### Entry
+## 3. Data model
 
-- `main()` initializes Flutter bindings and `SharedPreferences`.
-- `TranslatorApp` watches settings/model initialization providers and auto model fetch.
-- `TranslationScreen` is the main shell.
+`AppDatabase` (lib/core/database) holds these tables:
 
-### Main screen composition
+| Table | What it holds |
+| --- | --- |
+| `projects` | One per series (the UI says "series"; code says project). Its books share a glossary no other series sees. |
+| `books` | Title, author, translated title/author, source path, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. |
+| `chapters` | Original and translated title, the HTML around the body, image refs. |
+| `batches` | The unit of translation: source text, translated text, per-page source and translated Markdown, `reviewStatus`, `issues` (JSON), `revision`. Batch 0 of a book is the metadata batch. |
+| `chapter_batch_junction` | Which chapters each batch covers; chapter progress is derived from it. |
+| `glossary_entries` | Term, preferred English, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
+| `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
 
-`TranslationScreen` composes:
+Rules worth knowing:
 
-1. AI configuration (provider/model/API key)
-2. File input section (EPUB + optional YAML)
-3. Batch/chapter selection
-4. Cost estimate panel
-5. Progress indicator
-6. Action buttons (start/pause/resume/cancel/export)
+- Progress is stored per batch. A book that gains chapters (a web novel
+  loaded in parts) gets new chapters and batches appended after the old
+  ones by `appendNewChapters` (translation/domain/services/book_chapter_appender.dart);
+  stored batches are never rebuilt from the file.
+- A book id is a hash of its path. Always go through `bookIdForPath`
+  (core/utils/book_id.dart), which maps a moved file back to its old id.
+- Every new book gets a series of its own unless the import names one
+  (`ProjectLibrary.addInNewSeries`; the Import screen's "Add to" picker,
+  `SeriesPicker`). A web novel's series is named after the novel, a book
+  file's after the file. A series of one book follows the book's title
+  (stored title, then English title) as long as its name still matches,
+  so renaming it by hand stops that (`BooksDao._renameSeriesAfter`). A
+  book imported again stays in its series. "Move to a new series" on a
+  book page copies the old series' glossary into the new one.
+  A series card's "Give each book its own series…"
+  (`ProjectLibrary.splitSeries`) does that for every book but the first,
+  for series made before imports got series of their own; "My books" is
+  then named after the book it keeps.
+- Glossary reads and writes always take a project id. A project holds a
+  term once.
+- `batches.revision` is bumped on every change to a translation, so an
+  edit made against an older text is refused (`StaleEditException`).
+- Edits to the translation change `translatedMarkdown`; `translatedText`
+  is rendered from it.
 
-### Primary state notifier
+Files outside the database: imported books, the web novel cache
+(`Documents/HonyakuAI/syosetu`) and saved novel searches
+(`Documents/HonyakuAI/novel_searches`) live under the documents folder;
+the database, the app log (`logs/honyakuai.log`) and reader data live in
+the app support folder.
 
-- `TranslationStateNotifier` (`translation_state_provider.dart`) owns translation lifecycle transitions:
-  - idle → loading → translating → paused/completed/error
-- Uses `TranslationOrchestrator` for domain operations and `TranslationProgressTracker` for progress bookkeeping.
+## 4. Screens and navigation
 
-## 4. Translation Pipeline (Domain)
+Screens stack as **Library → book page → the book's Translate / Review
+screen**, with the reader opened over a book page or the Translate /
+Review screen. `BookRoutes` (books/presentation/book_navigation.dart)
+opens each of them from anywhere (the run bar's Open, the queue, imports,
+the reader's Review button) and keeps that order: a screen of the same
+book already on the stack is gone back to, and another book's screens are
+closed first. Opening any of them makes the book the open book
+(`ProjectController.showBook`), so its series is the open project.
 
-### Orchestration
+- **Library** (`LibraryScreen`, the home): Import and Find a novel, the
+  running imports, the book opened last with Continue reading, then each
+  series as a card with its books (cover, title, translated of total,
+  a progress bar) and a menu (Glossary, Rename, Delete). A series of one
+  book shows as that book, with the series menu on its row. Counts come
+  from one grouped query (`ChapterBatchJunctionDao.watchChapterCounts`).
+- **Book page** (`BookScreen`): cover (Kakuyomu gives one), title,
+  original title, author, site and status, the chapter counts (on the
+  site, loaded, translated), Start/Continue reading with the chapter the
+  reader was left at, Translate, Review, Load more chapters (with how
+  many are new on the site, counted from the last chapter held), Add to
+  search chat, Queue untranslated, the synopsis and tags
+  (English once translated, with a switch back to the Japanese), and a
+  menu (Edit title, Check the site for news, Move to another series,
+  Locate file, Delete). Opening it stores the chapters of a book never
+  opened before, and looks a web novel's details up again when they are
+  more than 6 hours old (`BookDetailsService.refresh`).
+- **Translate / Review** (`TranslationScreen`): the book's title in the
+  app bar (tap for the full title and Edit title), buttons for Read, the
+  queue, the glossary and Settings, a **Side by side** button on windows
+  at least 1200 px wide, the run bar, and two text-only tabs:
+  1. **Translate**: chapter and batch selection, cost estimate, progress
+     and the run report.
+  2. **Review**: `ReviewView`, batch list plus batch review with issues,
+     arrows to step through the paragraphs with notes, and the editing
+     assistant.
 
-`TranslationOrchestrator` coordinates end-to-end flow:
+On windows of 840 px or more the tabs sit after the title instead of
+under it. With the side pane open (`sidePaneViewProvider`, saved in prefs
+`side_pane_view`; widgets/side_pane.dart) the other tab sits beside the
+one shown.
 
-1. Load EPUB (`EpubReader.readBook`)
-2. Extract metadata
-3. Parse chapters and build translation batches (`EpubPipelineRefactored` + `EpubBatchBuilder`)
-4. Persist books/chapters/batches and chapter↔batch junction mapping
-5. Translate metadata batch (optional)
-6. Translate selected content batches
-7. Parse AI response and persist translated text, summaries, and glossary suggestions
+Each tab is kept alive (`_KeepAlive` in translation_screen.dart), so
+switching tabs keeps scroll positions and does not rebuild or reload a
+tab.
 
-### Markdown Translation Flow
+The Translate tab's chapter list is a lazy sliver
+(`BatchSelectionWidget` returns a sliver inside a `CustomScrollView`), so
+only rows on screen are built. It loads through one light query,
+`ChapterBatchJunctionDao.getBatchOutline` (titles and sizes, no text),
+and the translated-status providers watch index-only queries, so a
+book with a thousand chapters stays quick. Rows come in pages of 50
+(`chapterListPages`, with a `_PageBar` above and below); the list opens
+on the page of the first untranslated chapter, and "Select from
+chapter…" (`untranslatedChaptersFrom`) selects the untranslated
+chapters from a chapter on, for skipping ones read elsewhere.
 
-The app now uses a single translation path: **HTML → Markdown → AI → Markdown → XHTML**.
+Tab switches on an open Translate / Review screen go through
+`mainTabRequestProvider`; `reviewFocusProvider` scrolls Review to a
+paragraph (the reader opens a flagged paragraph in Review).
 
-**Preprocessing and conversion**:
-- Each chapter body is converted from XHTML/HTML into Markdown with `MarkdownConverter.htmlToMarkdown`.
-- Image placeholders (`{{IMG:N}}`) are preserved.
-- Multi-page batches use `<!-- PAGE_SEPARATOR -->` to preserve page boundaries.
+Theme is System / Light / Dark (`themeModeProvider`); the reader has its
+own themes, including Black.
 
-**AI request/response envelope**:
-- Single page: `{"content": "...markdown..."}`
-- Multi-page: `{"pages": {"p0": "...", "p1": "..."}}`
-- AI is instructed to return the same envelope plus optional `glossary_entries`.
+## 5. Translation run
 
-**Postprocessing**:
-- `TranslationEngine.parseMarkdownResponse` handles malformed JSON variants, normalizes common model artifacts, and validates page envelopes.
-- Markdown is converted back to XHTML with `MarkdownConverter.markdownToXhtml`.
-- Preserved pages (image-only/empty-content pages) are restored from originals.
+### Who does what
 
-### Glossary Filtering and Response Handling
+- `TranslationStateNotifier` (translation/presentation/providers) owns a
+  run: it picks the batches, loops over them, retries, collects
+  `TranslationRunStats` and moves the state through
+  idle → loading → translating → completed / error. It is not autoDispose,
+  and it reads the orchestrator once per run, so changing the model
+  mid-run does not rebuild the run.
+- `TranslationOrchestrator` (translation/domain/services) loads a book
+  through its input parser, builds and stores chapters and batches,
+  translates the metadata batch and translates one content batch at a time,
+  then stores the result and merges new glossary terms.
+- `TranslationSessionService` (translation/domain/session) handles a batch
+  when long-context mode is on and the model can call tools.
+  Otherwise `TranslationEngine.translateChaptersMarkdown` sends the batch
+  as a request of its own.
 
-`TranslationEngine` handles batch-specific optimizations and response processing:
+### Browsing during a run
 
-**Pre-translation Glossary Filtering**:
-- Combines all Japanese text from batch chapter content
-- Calls `filterRelevantGlossary()` to scan and match only terms actually present
-- Uses `GlossaryMatcher` for intelligent term matching (aliases, name components)
-- Keeps English-only suggestions (glossary entries with no Japanese term)
-- **Result**: Only relevant glossary entries are included in system prompt, reducing token usage and AI cognitive load
+A run is bound to its book, not to what is on screen.
+`activeRunProvider` names the busy book, and the user can open other
+books and projects meanwhile. The run bar (`ActiveRunBar`) shows the run
+from anywhere and offers Open. Only the running book's unfinished batches
+are locked; changing them throws `BookBusyException`, and
+`ReviewRepository` refuses edits to a batch the run still has to
+translate.
 
-**System Prompt Construction**:
-- Builds glossary table with filtered entries
-- Includes prior chapter summaries and overall story context
-- Embeds Markdown-specific translation rules (format preservation, placeholder handling)
+### Queue
 
-**Response Processing**:
-- Extracts JSON from streamed model output
-- Attempts direct JSON parsing; if it fails, uses `json_repair_flutter` library
-- **Cleans malformed responses**: Normalizes malformed keys, over-escaped quotes, and common envelope corruption patterns
-- Normalizes `PAGE_SEPARATOR` comment markers that may have been corrupted during streaming
-- Falls back to original Markdown pages when expected page fields are missing
+`TranslationQueue` (translation/domain/queue, provider in
+translation_queue_provider.dart) holds books, or chosen chapters of books,
+from any project. Whenever nothing runs and the queue is not paused, the
+first waiting item starts. A failed book is flagged and the queue moves
+on; stopping a run by hand pauses the queue and puts the book back in
+line. The queue is saved, and comes back paused after a restart.
 
-**Post-translation Glossary Integration**:
-- Extracts new glossary suggestions from AI response
-- Persists new entries for future reuse
-- Applies glossary-aware capitalization fixes to final translation output
+### Batches and sizing
 
-### Content Preprocessing
+`EpubPipelineRefactored` and `EpubBatchBuilder` split a book into
+batches when it is first loaded. `BatchSizing`
+(session/batch_sizing.dart) derives the sizes from the context length
+setting: batch characters are 8% of the context length (3k to 20k), the
+thinking room is a eighth of it (4k to 16k), and the answer limit is 1.6
+times the batch's source characters (4k to 32k). Existing books keep the
+batches they were split into.
 
-- Removes carriage returns (`\r`) for consistent line handling
-- Preserves HTML structure comments like `<!-- PAGE_SEPARATOR -->` for batch boundary marking
+### What a batch request looks like
 
-## 5. AI Provider Layer
+- Chapter HTML is turned into Markdown (`MarkdownConverter`), keeping
+  `{{IMG:N}}` image placeholders. Pages are keyed `p0`, `p1`, ….
+- Every paragraph is sent as `⟦n⟧ text` (`ParagraphMarkers`,
+  translation/domain/services/paragraph_markers.dart), and the answer is
+  rebuilt by marker, so a model that splits or merges a paragraph cannot
+  shift the lines after it.
+- The model answers with a `submit_translation` tool call (pages plus new
+  or changed glossary entries). Models without tool calling (for example
+  KoboldCpp) get the old JSON-in-text prompt, parsed with repair
+  heuristics.
+- The metadata batch uses `submit_metadata`. Chapter titles go in requests
+  of 100, and any title left untranslated fails the batch.
 
-`AIService` provides a unified API:
+### Long-context session
 
-- `generateCompletion(...)`
-- `generateCompletionStream(...)`
-- `fetchModels(...)`
+With long-context mode on (the default), each book is translated inside
+one growing conversation, stored in `ai_sessions`:
 
-Provider support:
+- The system message and the tool schema never change between batches,
+  so each request is the previous one byte for byte plus the new batch
+  and the provider serves the prefix from its prompt cache.
+- Glossary entries ride in each batch's message, and only those for terms
+  in that batch that were not given yet or have changed. They never go in
+  the system message, so a glossary change does not break the cache.
+- `ContextPruner` (session/context_pruning.dart) drops the oldest whole
+  batches only when the next request would not fit, down to 60% of the
+  context length, so requests between prunes stay append-only. Japanese
+  is counted at one token per character. Glossary entries are given again
+  after a prune.
+- A new session can be seeded with the last few batches (English only, or
+  source and English), cut from the front to at most a quarter of the
+  context.
+- Claude thinking blocks are kept on the messages and replayed unchanged.
+- A batch that fails every attempt leaves no turns behind in the session.
 
-- OpenAI-compatible endpoints (OpenAI, Venice, OpenRouter, Grok, KoboldCPP)
-- Anthropic message API
-- FakeAI local generator for development/testing behavior
+### Checks and retries
 
-`ai_service_provider.dart` binds user-selected settings to concrete `AIService` instances.
+`TranslationChecks` (review/domain/translation_checks.dart) run on every
+answer with no model call: missing pages, answers cut off at the output
+limit, Japanese left in the English, lost image placeholders, merged or
+split paragraphs, pages far shorter or longer than their source, and
+glossary terms not used. Errors send the batch back to the model inside
+the same request loop; warnings are stored as issues on the batch for
+review. A batch that still fails its checks is saved with its issues and
+marked failed.
 
-## 6. Persistence Model
+Around that, the notifier retries a batch up to three times. Provider
+errors are told apart in `ai_service_model_fetch.dart`:
 
-Database is managed by `AppDatabase` (Drift), with schema versioned migrations.
+- `ProviderTemporaryError` (dropped connection, timeout, 429, 5xx, a
+  stream broken off mid-answer) waits 5, 15, 30, 60 and 120 s without
+  using up attempts. After that the run pauses with a reason instead of
+  failing batch after batch.
+- `ProviderFatalError` (refused key, no credit) stops the run at once.
+- `ProviderContextTooLongError`: the session drops every earlier batch
+  once and asks again; a batch too large on its own fails with that
+  reason, so the context length setting can be lowered.
 
-Core normalized tables:
+A paused run (`TranslationRunStats.haltReason`) shows a Continue button,
+and a run with failed batches offers "Retry N failed batches".
 
-- `books`
-- `chapters`
-- `batches`
-- `chapter_batch_junction`
-- `glossary_entries`
-- `book_metadata` (legacy compatibility support)
+### Glossary merge
 
-Key characteristics:
+New terms from an answer are added to the book's project. An existing
+term keeps its English, which may have been typed by hand; the model may
+only add notes, and a different English it suggests is logged. Glossary
+entries from a batch that was rejected are not saved.
 
-- Translation progress is stored at **batch** level.
-- Chapter completion is derived via chapter↔batch junction completion.
-- System honorific glossary entries are seeded on database creation.
-- Reset operations support chapter-level, metadata-only, and full-book resets.
+### Progress
 
-## 7. Export Path
+Model requests run inside `withGenerationProgress` (a zone value), which
+feeds `generationActivityProvider` (waiting, thinking, writing plus
+characters). The progress bar moves within a batch as page text streams
+(`TranslatedTextCounter`, expected length about 2.5 times the Japanese
+characters, refined from finished batches, capped at 95%). For providers
+that send tool arguments only at the end (Venice), it moves by elapsed
+time instead.
 
-Export is handled by `ExportTranslationUsecase`:
+## 6. AI layer
 
-1. Load translated chapters and metadata from repository
-2. Reconstruct chapter export bodies (with batch-aware reconstruction)
-3. Merge translated body with HTML structure when needed
-4. Rebuild EPUB package (cover/nav/chapters/NCX/CSS/images)
-5. Write `.epub` output and mark exported batches
+`AIService` (features/ai/domain/services) wraps `multi_provider_ai` for
+the providers the app offers: OpenAI, Anthropic, Venice, OpenRouter, Grok,
+KoboldCpp and FakeAI (a local generator for testing without cost).
+`ai_service_provider.dart` builds it from the chosen provider, model and
+key. It covers plain and streamed completions, tool turns
+(`ai_service_tool_call.dart`), model lists, and turning provider errors
+into the classes above. Anthropic requests use prompt caching and eager
+tool input streaming; the newest Claude models get `auto` tool choice
+because they reject forced tool choice.
 
-This enables both complete exports and partial exports when translated content exists.
+## 7. Review and editing
 
-## 8. Glossary Subsystem
+- `ReviewRepository` (review/domain) reads batches as `ReviewBatch`
+  (paragraphs with aliases such as `b12.4`, issues), applies range and
+  single paragraph edits with per-edit undo, and reruns checks.
+  `ReviewBatch.allIssues` keeps hidden "ignored" markers; `issues` leaves
+  them out, so a warning can be ignored per paragraph.
+- **Editing assistant**: `EditorChat` (review/domain/editor_chat.dart)
+  runs a tool loop with Discuss and Edit modes. Its tools
+  (`editor_tools.dart`) are `list_batches`, `read_batch`, `search`,
+  `list_issues`, `run_checks`, `find_leftover_japanese`, `flag_issue`,
+  `edit_translation`, `update_glossary`, `retranslate_batches` and
+  `retranslate_passages`. Edits arrive as proposals to approve or reject,
+  and each turn can be undone. The conversation is stored in
+  `ai_sessions` and pruned whole turns at a time to fit the context
+  length. The chat UI comes from `conversation_ui`.
+- **Translate flagged passages again**: `PassageRetranslator`
+  (review/domain/passage_retranslator.dart) sends only the paragraphs
+  that carry chosen kinds of flags, with the reason for each, and puts
+  the new English back by alias. It is reachable from the batch and book
+  menus, per issue, from the reader flags banner, and as the assistant's
+  `retranslate_passages` tool.
 
-- Glossary entries are persisted in Drift.
-- YAML import/export is handled through `GlossaryRepository` + `GlossaryYaml`.
-- Glossary editor dialog supports CRUD operations.
-- Translation responses can contribute AI-suggested glossary entries, which are saved for reuse.
+## 8. Reader
 
-## 9. Dependency Injection Pattern
+`readerBookProvider` builds a `ReaderBook` from the book's translated
+batches (reader/domain/reader_book_builder.dart); chapters with nothing
+translated are skipped. `ReaderPaginator` lays out pages per chapter with
+`TextPainter`, lazily. Settings live in prefs `reader_settings`, the
+place in each book in `reader_position_<bookId>`. Pictures come from the
+EPUB archive or, for web novels, from their https URLs
+(`reader_images.dart`).
 
-Riverpod providers in `lib/core/providers/` assemble runtime dependencies:
+The reader is always full screen (`BookRoutes.openReader`). The place
+is kept in `readerPositionProvider`; only moving through the book saves
+it, opening or laying out again never does. It opens without bars, shows
+them over the page on a center tap, and has a page slider for the
+current chapter plus chapter skip buttons. On Android the volume buttons
+turn its pages: `MainActivity` consumes volume keys only while Dart holds
+them through the `honyakuai/volume_keys` channel
+(core/platform/volume_keys.dart), and the reader holds them only while it
+is the current route.
 
-- settings + persistence providers
-- `AIService` provider
-- repository providers
-- orchestrator/usecase providers
+Readers can flag a paragraph with a note (`reader_flags.dart`, issue code
+`reader_flag`); flags show up in Review, and editing a flagged paragraph
+clears its flag.
 
-This keeps UI widgets thin and allows domain services to remain testable and composable.
+## 9. Input and imports
+
+- **Input formats**: `InputStyleRegistry` lists the `BookInputParser`s,
+  `EpubInputParser` and `SyosetuHtmlParser`. A book remembers which one
+  it was added with.
+- **Import screen**: one Import button opens a screen with a Web novel /
+  Book file switch (`SyosetuImportDialog`, `book_file_import.dart`).
+- **Web novels**: `SyosetuImporter` (input/domain/syosetu) downloads a
+  novel from a link, ncode or saved page into one HTML file, cached per
+  novel. It handles Narou, Nocturne / Moonlight / Midnight
+  (novel18.syosetu.com) and Kakuyomu (`kakuyomu_pages.dart`, table of
+  contents from the page's Next.js data). Requests are 0.5 s apart.
+  Imports can stop after the first N chapters; "Load more chapters"
+  later adds only the chapters after the last one stored and appends them
+  to the book. The UI says "chapters" throughout; the sites' word
+  "episode" survives only in code names (`SyosetuEpisode`, the
+  `episodes` import phase, the `data-episode` file attribute).
+- **Details**: after an import, `BookDetailsService`
+  (books/domain/book_details_service.dart) stores the chapter total the
+  table of contents listed, then looks up the synopsis, tags, status and
+  total through `WebNovelDetailsFetcher`: the Narou API by ncode
+  (`NarouSearchApi.lookup`, also for Nocturne) or Kakuyomu's work page
+  data (`parseKakuyomuWorkDetails`, which also gives a cover). The book
+  page translates synopsis and tags with the chosen model on request.
+- Imports run in the background in `webNovelImportsProvider`
+  (translation/presentation/providers/web_novel_imports.dart), apart from
+  any dialog. A novel that is being translated waits for its run, then
+  gets its new chapters.
+- **Find a novel**: `NovelSearchPage` is a chat (one per saved search)
+  over `NovelSearchAgent` (input/domain/syosetu/novel_search_agent.dart).
+  The model calls `search_novels` against the Narou APIs
+  (`NarouSearchApi`, up to 15 searches per request), `read_novel` for a
+  synopsis or a chapter's text, `ask_reader` for a clarifying question on vague
+  requests, and `submit_results` with ranked picks and a name for the
+  search. Picks import with one tap. Searches are saved as JSON per
+  search (`NovelSearchStore`). It needs a model with tool calling. A
+  book page's Add to search chat attaches the book (`LibraryBookContext`,
+  `NovelSearch.attachBook`) to the open chat's next message; the new
+  search button (`startNew(keepAttachments: true)`) takes attached
+  novels and books along to a fresh chat.
+- **Start at chapter**: a new import can start at a later chapter
+  (`importNovel(firstEpisode:)`). Chapters keep their site numbers, and
+  loading more goes on after the last one held; `webNovelChapterRange`
+  reads the file's first and last number for the book page.
+
+## 10. Export
+
+`ExportTranslationUsecase` loads translated chapters and metadata,
+rebuilds each chapter's XHTML from its batches (`BatchReconstructor`),
+and writes an EPUB (`EpubExporterRefactored`, `EpubZipBuilder`) with
+cover, nav, NCX, CSS and images. Partial exports work when only some
+batches are translated. Web pictures are left out. File names go through
+`safeFileName` (core/utils/file_names.dart). On phones, export goes
+through the system save dialog.
+
+## 11. Glossary
+
+Entries live in `glossary_entries`, per project, with the built-in
+honorifics shared. `GlossaryMatcher` picks the entries a batch needs
+(aliases and name parts). Import and export of YAML happen only on the
+glossary page (`pickAndImportGlossary`,
+glossary/presentation/glossary_import.dart). The glossary check skips a
+term found only inside a longer katakana or kanji word
+(`TranslationChecks.containsTerm`).
+
+## 12. Background work, logs, backup
+
+- **Background work** (Android): `BackgroundWork`
+  (services/background_work.dart) holds a foreground service with a
+  notification while a run or import is going, with progress and what
+  the model is doing on its second line. `WorkNotices` says when work
+  finished while nobody was looking. `MainActivity` caches the Flutter
+  engine so a run outlives the activity. Settings can turn it off and
+  offer to lift battery limits.
+- **Log**: `AppLogger` also writes to `<appSupport>/logs/honyakuai.log`
+  (`LogFile`); Settings > Diagnostics copies it.
+- **Backup and restore**: `AppBackup`
+  (settings/domain/services/app_backup.dart) writes one zip with the
+  database, the app's own files, every setting and the API keys. Restore
+  puts them back, moves stored paths to the new install's folders and
+  closes the app.
+
+## 13. Dependency wiring
+
+Riverpod providers in `lib/core/providers` assemble the runtime:
+settings (`settings_provider.dart`, with initializer and auto-save
+providers watched by `TranslatorApp`), the database, the AI service, the
+open project (`currentProjectIdProvider`) and the orchestrator
+(`translation_providers.dart`). Feature providers sit next to their
+features. Widgets stay thin; domain classes take their dependencies in
+constructors and are tested without Flutter where possible.
+
+## 14. Builds and tests
+
+- `CI` (pull requests) runs `flutter analyze` and `flutter test`, with
+  one rerun when the run ended only in a `flutter_tester` segfault.
+- `Build` (manual) makes an Android APK, a Windows installer and a Linux
+  bundle. Both check out the two packages beside the app with the
+  `PACKAGES_TOKEN` secret; signing secrets are listed in the README.
+- Tests live under `test/`, grouped by feature. Drift widget tests close
+  their database inside `runAsync` after pumping an empty widget, or the
+  test hangs.

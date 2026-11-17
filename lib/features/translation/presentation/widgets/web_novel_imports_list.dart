@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../projects/presentation/project_controller.dart';
+import '../../../books/presentation/book_navigation.dart';
 import '../../domain/services/book_chapter_appender.dart';
 import '../providers/web_novel_imports.dart';
 
@@ -18,9 +18,7 @@ class WebNovelImportsList extends ConsumerWidget {
       padding: const EdgeInsets.only(top: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final job in jobs.reversed) _ImportTile(job: job),
-        ],
+        children: [for (final job in jobs.reversed) _ImportTile(job: job)],
       ),
     );
   }
@@ -44,22 +42,22 @@ class _ImportTile extends ConsumerWidget {
         status = job.progress?.message ?? 'Starting…';
       case WebNovelImportStage.waitingForRun:
         status =
-            'Downloaded. The new episodes are added when the translation '
+            'Downloaded. The new chapters are added when the translation '
             'of this book finishes.';
       case WebNovelImportStage.done:
         if (job.otherProject != null) {
-          status = 'Already a book of "${job.otherProject}".';
+          status = 'Already in the series "${job.otherProject}".';
         } else if (appended is ChaptersDoNotMatch) {
           status =
               'Downloaded, but the stored chapters differ from chapter '
               '${appended.firstDifference} on, so nothing was added.';
         } else if (result != null && result.keptEpisodes > 0) {
           status = result.addedEpisodes == 0
-              ? 'No new episodes.'
-              : 'Added ${result.addedEpisodes} episodes; '
+              ? 'No new chapters.'
+              : 'Added ${result.addedEpisodes} chapters; '
                     '${result.episodeCount} in all.';
         } else {
-          status = '${result?.episodeCount ?? 0} episodes imported.';
+          status = '${result?.episodeCount ?? 0} chapters imported.';
         }
       case WebNovelImportStage.stopped:
       case WebNovelImportStage.failed:
@@ -70,12 +68,12 @@ class _ImportTile extends ConsumerWidget {
         appended is ChaptersDoNotMatch;
 
     final Widget leading = switch (job.stage) {
-      WebNovelImportStage.downloading || WebNovelImportStage.waitingForRun =>
-        const SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+      WebNovelImportStage.downloading ||
+      WebNovelImportStage.waitingForRun => const SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      ),
       WebNovelImportStage.done when !failed => Icon(
         Icons.check_circle,
         color: theme.colorScheme.primary,
@@ -127,9 +125,7 @@ class _ImportTile extends ConsumerWidget {
             ),
           if (job.stage == WebNovelImportStage.done && job.bookId != null)
             TextButton(
-              onPressed: () => ref
-                  .read(projectControllerProvider)
-                  .showBook(job.bookId!),
+              onPressed: () => BookRoutes.openPage(context, job.bookId!),
               child: const Text('Open'),
             ),
           if (!job.running)

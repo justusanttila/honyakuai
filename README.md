@@ -6,27 +6,31 @@ HonyakuAI is a Flutter app (Linux, Windows and Android) for translating Japanese
 
 The current app supports:
 
-- Multi-provider AI translation (OpenAI, Anthropic, Venice, OpenRouter, Grok, KoboldCPP, FakeAI)
-- Streaming translation with pause/resume/cancel
-- Batch-based chapter translation with persisted progress in SQLite (Drift)
-- Optional metadata translation (book title, author, chapter titles)
-- Projects: one per series, each with its own glossary and any number of books, all open for review and editing
-- Built-in glossary editor plus optional YAML glossary import (per project)
-- AI-suggested glossary entry capture during translation
+- Multi-provider AI translation (OpenAI, Anthropic, Venice, OpenRouter, Grok, KoboldCPP, FakeAI) through the `multi_provider_ai` package, with tool calls where the model has them
+- Long-context translation: a book's batches share one growing conversation, served from the provider's prompt cache, with a context length setting and pruning of old batches
+- Checks on every batch (missing pages, cut-off answers, leftover Japanese, lost paragraphs, length, glossary use) with automatic retries, and clear reasons when a batch fails
+- A library of series and books, and a page per book with its synopsis and tags (translated on request), chapters on the site / loaded / translated, Continue reading, and the ways to translate, review and load more
+- Series: each with its own glossary and any number of books. Every imported web novel or book file gets a series of its own, named after it, unless you add it to an existing one; a series holding several stories can be split into one per book
+- A paged chapter list (50 at a time) that opens where translating left off, with "Select from chapter…"
+- Browsing other books and series during a run, and a queue that translates books one after another
+- Review tab: issues per batch, arrows to step through the paragraphs with notes, hand edits with undo, an editing assistant (Discuss/Edit) whose changes you approve, and "Translate flagged passages again"
+- A full screen paged reader with themes, page slider, reader flags and (on Android) volume button page turns
+- Side by side views on wide windows
+- Web novel import (Narou, Nocturne/Moonlight/Midnight, Kakuyomu), first N chapters now (or from a later chapter, skipping ones read elsewhere) and more later, and an AI-assisted "Find a novel" search chat, where books from the library can be attached to ask about them or find similar ones
+- Glossary editor with YAML import/export per series, and AI-suggested glossary entries
 - Partial or full translated EPUB export
-- Syosetu import: paste a link to any page of a Narou novel (or pick a saved page) and every episode is downloaded into one translation job
-- Chapter/batch reset controls for reruns
-- On Android: translation runs and Syosetu imports keep going with the screen off or the app in the background, behind a notification, and a second notification says when they finished
+- Backup and restore of all app data
+- On Android: translation runs and imports keep going with the screen off or the app in the background, behind a notification, and a second notification says when they finished
 
 For an implementation-level walkthrough, see [`technical_architecture.md`](technical_architecture.md).
 
 ## Translation Workflow
 
 1. Configure AI provider, API key (if required), and model.
-2. Pick or create a project, add an EPUB file to it and optionally import a glossary YAML file.
-3. Choose metadata and/or content batches to translate.
+2. Import a web novel or an EPUB from the library, open its book page, and optionally import a glossary YAML file for its series.
+3. Choose metadata and/or content batches to translate (or queue several books).
 4. Start translation and monitor progress.
-5. Export translated output to EPUB.
+5. Review and fix the translation, read it from the book page, and export it to EPUB.
 
 ## Development
 

@@ -330,7 +330,7 @@ class NarouNovel {
         : s;
     return [
       '[${site.name}:$ncode] $title / $writer',
-      '${genreName ?? '?'}; $statusLabel; $episodes episodes; '
+      '${genreName ?? '?'}; $statusLabel; $episodes chapters; '
           '${characters ~/ 1000}k chars; $points points; $bookmarks bookmarks'
           '${lastUpdate == null ? '' : '; last update ${lastUpdate!.year}-${lastUpdate!.month.toString().padLeft(2, '0')}'}',
       'Tags: ${keywords.join(' ')}',
@@ -389,6 +389,26 @@ class NarouSearchApi {
       cancelToken: cancelToken,
     );
     return parse(res.data ?? '', query);
+  }
+
+  /// Looks one novel up by its ncode; null when the API does not know it.
+  Future<NarouNovel?> lookup(
+    NarouSite site,
+    String ncode, {
+    CancelToken? cancelToken,
+  }) async {
+    const query = NarouSearchQuery();
+    final params = query.toParameters(limit: 1)
+      ..remove('order')
+      ..remove('type')
+      ..['ncode'] = ncode.toLowerCase();
+    final res = await _dio.get<String>(
+      '${site.apiPath}/api/',
+      queryParameters: params,
+      cancelToken: cancelToken,
+    );
+    final result = parse(res.data ?? '', NarouSearchQuery(site: site));
+    return result.novels.firstOrNull;
   }
 
   /// Reads the API's answer: a count, then the novels.

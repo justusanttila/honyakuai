@@ -269,6 +269,58 @@ void main() {
     expect(find.textContaining('スローライフの物語'), findsOneWidget);
   });
 
+  testWidgets('result card buttons sit side by side on a narrow phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final novel = NarouSearchApi.parse(
+      _apiBody([_novel('n0821go')]),
+      const NarouSearchQuery(),
+    ).novels.single;
+    for (final done in [false, true]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              children: [
+                NovelPickCard(
+                  key: ValueKey(done),
+                  rank: 1,
+                  pick: NovelPick(
+                    novel: novel,
+                    englishTitle: 'High Elf',
+                    summary: '',
+                    tags: const [],
+                    why: '',
+                  ),
+                  onImport: () {},
+                  onMoreLike: () {},
+                  onDiscuss: () {},
+                  attached: done,
+                  imported: done,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      final discuss = tester.getRect(find.byKey(const Key('discuss-n0821go')));
+      final more = tester.getRect(find.byKey(const Key('more-like-n0821go')));
+      final import = tester.getRect(find.byKey(const Key('import-n0821go')));
+      expect(more.center.dy, discuss.center.dy);
+      expect(import.center.dy, discuss.center.dy);
+      expect(discuss.right, lessThanOrEqualTo(more.left));
+      expect(more.right, lessThanOrEqualTo(import.left));
+      expect(find.text(done ? 'Attached' : 'Discuss'), findsOneWidget);
+      expect(find.text('Similar'), findsOneWidget);
+      expect(find.text(done ? 'Imported' : 'Import'), findsOneWidget);
+    }
+  });
+
   testWidgets('the search screen fits a phone', (tester) async {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;
@@ -527,7 +579,7 @@ void main() {
           mpa.ToolCall(
             id: 'c',
             name: NovelSearchAgent.readTool,
-            arguments: {'site': 'narou', 'ncode': 'n0821go', 'part': 'episode'},
+            arguments: {'site': 'narou', 'ncode': 'n0821go', 'part': 'chapter'},
           ),
           mpa.ToolCall(
             id: 'd',
@@ -632,6 +684,41 @@ void main() {
     expect(old.picks, isEmpty);
     expect(old.options, isEmpty);
     expect(old.attached, isEmpty);
+  });
+
+  test('a library book is described to the search and kept on failure', () async {
+    const book = LibraryBookContext(
+      title: 'Reborn as a High Elf',
+      originalTitle: 'ハイエルフに転生',
+      site: 'Syosetu',
+      code: 'n0821go',
+      synopsis: 'An elf gets bored.',
+      tags: ['Slow life', 'Elves'],
+    );
+    final text = book.describe();
+    expect(text, contains('"Reborn as a High Elf"'));
+    expect(text, contains('ハイエルフに転生'));
+    expect(text, contains('on Syosetu, code n0821go'));
+    expect(text, contains('Synopsis: An elf gets bored.'));
+    expect(text, contains('Tags: Slow life, Elves.'));
+
+    final search = NovelSearch(api: NarouSearchApi(), store: _MemoryStore());
+    await Future<void>.delayed(Duration.zero);
+    search.attachBook(book);
+    search.attachBook(book);
+    expect(search.attachedBooks, hasLength(1));
+
+    // Without a model the message fails; the book stays attached for the
+    // next try.
+    await search.send('Is it finished?', ai: null);
+    expect(search.failedText, 'Is it finished?');
+    expect(search.attachedBooks.single.title, 'Reborn as a High Elf');
+
+    // A new chat can take the attachments along, or start empty.
+    search.startNew(keepAttachments: true);
+    expect(search.attachedBooks.single.title, 'Reborn as a High Elf');
+    search.startNew();
+    expect(search.attachedBooks, isEmpty);
   });
 }
 

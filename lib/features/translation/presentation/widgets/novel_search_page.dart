@@ -87,6 +87,9 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
   Widget build(BuildContext context) {
     final search = ref.watch(novelSearchProvider);
     final theme = Theme.of(context);
+    // Phones give the cards the width instead of side padding.
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final side = narrow ? 0.0 : 12.0;
     final failed = search.failedText;
     if (failed != null) {
       search.failedText = null;
@@ -125,18 +128,18 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
       switch (e.kind) {
         case _EntryKind.error:
           return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            padding: EdgeInsets.fromLTRB(side, 4, side, 8),
             child: Text(
               search.error ?? '',
               style: TextStyle(color: theme.colorScheme.error),
             ),
           );
         case _EntryKind.user:
-          return _UserBubble(round!);
+          return _UserBubble(round!, narrow: narrow);
         case _EntryKind.assistant:
           final latest = e.index == rounds.length - 1;
           return Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            padding: EdgeInsets.fromLTRB(side, 4, side, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -208,7 +211,12 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        childrenPadding: EdgeInsets.fromLTRB(
+                          narrow ? 4 : 8,
+                          0,
+                          narrow ? 4 : 8,
+                          8,
+                        ),
                         children: _cards(search, round),
                       ),
                     ),
@@ -249,10 +257,14 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
           if (search.rounds.isNotEmpty && !search.busy)
             IconButton(
               key: const Key('new-search'),
-              tooltip: 'New search (this one stays saved)',
+              tooltip:
+                  search.attached.isEmpty && search.attachedBooks.isEmpty
+                  ? 'New search (this one stays saved)'
+                  : 'New search with the attached novels (this one stays '
+                        'saved)',
               icon: const Icon(Icons.add),
               onPressed: () {
-                search.startNew();
+                search.startNew(keepAttachments: true);
                 _text.clear();
               },
             ),
@@ -264,6 +276,13 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 820),
             child: ChatConversationView(
+              theme: ConversationThemeData(
+                viewportPadding: EdgeInsets.symmetric(
+                  horizontal: narrow ? 8 : 16,
+                  vertical: 12,
+                ),
+                itemPadding: const EdgeInsets.only(bottom: 4),
+              ),
               items: items,
               controller: _conversation,
               streamingItemId: search.busy && rounds.isNotEmpty
@@ -287,7 +306,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                 submitOnEnter: true,
                 onSubmit: _send,
                 onCancel: search.stop,
-                above: search.attached.isEmpty
+                above: search.attached.isEmpty && search.attachedBooks.isEmpty
                     ? null
                     : Padding(
                         padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
@@ -305,6 +324,19 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                                 ),
                                 onDeleted: () => search.detach(pick),
                               ),
+                            for (final book in search.attachedBooks)
+                              InputChip(
+                                key: Key('attached-book-${book.title}'),
+                                avatar: const Icon(
+                                  Icons.local_library_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  book.title,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onDeleted: () => search.detachBook(book),
+                              ),
                           ],
                         ),
                       ),
@@ -319,15 +351,16 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
 
 /// The user's message, with the novels it was about.
 class _UserBubble extends StatelessWidget {
-  const _UserBubble(this.round);
+  const _UserBubble(this.round, {this.narrow = false});
 
   final NovelSearchRound round;
+  final bool narrow;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(48, 8, 12, 8),
+      padding: EdgeInsets.fromLTRB(narrow ? 40 : 48, 8, narrow ? 0 : 12, 8),
       child: Align(
         alignment: Alignment.centerRight,
         child: Container(
@@ -576,7 +609,7 @@ class _NovelPickCardState extends State<NovelPickCard> {
     final facts = [
       novelSiteLabel(novel),
       novel.statusLabel,
-      if (!novel.shortStory) '${novel.episodes} episodes',
+      if (!novel.shortStory) '${novel.episodes} chapters',
       '${formatCount(novel.characters)} chars',
       '${formatCount(novel.points)} pts',
     ].join(' · ');
@@ -596,7 +629,8 @@ class _NovelPickCardState extends State<NovelPickCard> {
                 style: theme.textTheme.titleMedium,
               ),
               const SizedBox(height: 2),
-              Text('${novel.title} · ${novel.writer}', style: muted),
+              // The Japanese title is part of the original, behind a tap.
+              Text(novel.writer, style: muted),
               const SizedBox(height: 4),
               Text(facts, style: muted),
               if (pick.summary.isNotEmpty) ...[
@@ -654,7 +688,8 @@ class _NovelPickCardState extends State<NovelPickCard> {
               if (_original) ...[
                 const SizedBox(height: 8),
                 SelectableText(
-                  '${novel.link}\n${novel.keywords.join(' ')}\n\n${novel.story}',
+                  '${novel.title}\n${novel.link}\n'
+                  '${novel.keywords.join(' ')}\n\n${novel.story}',
                   style: muted,
                 ),
               ],
@@ -665,45 +700,82 @@ class _NovelPickCardState extends State<NovelPickCard> {
                   color: theme.colorScheme.outline,
                 ),
               ),
-              OverflowBar(
-                alignment: MainAxisAlignment.end,
-                spacing: 8,
-                children: [
-                  if (widget.onDiscuss != null)
-                    TextButton.icon(
-                      key: Key('discuss-${novel.ncode}'),
-                      onPressed: widget.onDiscuss,
-                      icon: Icon(
-                        widget.attached
-                            ? Icons.check
-                            : Icons.chat_bubble_outline,
-                        size: 18,
-                      ),
-                      label: Text(widget.attached ? 'Attached' : 'Discuss'),
-                    ),
-                  TextButton(
-                    onPressed: widget.busy ? null : widget.onMoreLike,
-                    child: const Text('More like this'),
-                  ),
-                  if (widget.imported)
-                    OutlinedButton.icon(
-                      key: Key('import-${novel.ncode}'),
-                      onPressed: widget.onImport,
-                      icon: const Icon(Icons.check, size: 18),
-                      label: const Text('Imported'),
-                    )
-                  else
-                    FilledButton.tonal(
-                      key: Key('import-${novel.ncode}'),
-                      onPressed: widget.onImport,
-                      child: const Text('Import'),
-                    ),
-                ],
+              LayoutBuilder(
+                builder: (context, constraints) =>
+                    _buttons(constraints.maxWidth < 420),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  /// Discuss, More like this and Import in one row. On phones the row
+  /// gets short labels and tight padding so all three fit side by side.
+  Widget _buttons(bool narrow) {
+    final novel = widget.pick.novel;
+    final style = narrow
+        ? const ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 10),
+            ),
+            minimumSize: WidgetStatePropertyAll(Size(0, 36)),
+          )
+        : null;
+    final iconSize = narrow ? 16.0 : 18.0;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        if (widget.onDiscuss != null)
+          Flexible(
+            child: TextButton.icon(
+              key: Key('discuss-${novel.ncode}'),
+              style: style,
+              onPressed: widget.onDiscuss,
+              icon: Icon(
+                widget.attached ? Icons.check : Icons.chat_bubble_outline,
+                size: iconSize,
+              ),
+              label: Text(
+                widget.attached ? 'Attached' : 'Discuss',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        SizedBox(width: narrow ? 2 : 8),
+        Flexible(
+          child: Tooltip(
+            message: 'More like this',
+            child: TextButton(
+              key: Key('more-like-${novel.ncode}'),
+              style: style,
+              onPressed: widget.busy ? null : widget.onMoreLike,
+              child: Text(
+                narrow ? 'Similar' : 'More like this',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ),
+        SizedBox(width: narrow ? 4 : 8),
+        if (widget.imported)
+          OutlinedButton.icon(
+            key: Key('import-${novel.ncode}'),
+            style: style,
+            onPressed: widget.onImport,
+            icon: Icon(Icons.check, size: iconSize),
+            label: const Text('Imported'),
+          )
+        else
+          FilledButton.tonal(
+            key: Key('import-${novel.ncode}'),
+            style: style,
+            onPressed: widget.onImport,
+            child: const Text('Import'),
+          ),
+      ],
     );
   }
 }

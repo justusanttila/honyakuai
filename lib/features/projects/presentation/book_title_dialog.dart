@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import 'project_controller.dart';
 
-/// Shows a book's whole title, which the app bar has to cut short, with
-/// the original under the translation.
+/// Shows a book's whole title, which the app bar has to cut short. The
+/// original shows only when editing it.
 Future<void> showBookTitleDialog(
   BuildContext context,
   WidgetRef ref,
@@ -24,15 +24,6 @@ Future<void> showBookTitleDialog(
           mainAxisSize: MainAxisSize.min,
           children: [
             SelectableText(title, style: theme.textTheme.titleMedium),
-            if (title != book.title) ...[
-              const SizedBox(height: 12),
-              SelectableText(
-                book.title,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
           ],
         ),
       ),
