@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/providers/settings_provider.dart';
 import 'core/providers/ai_service_provider.dart';
+import 'core/utils/old_app_data.dart';
 import 'features/projects/presentation/project_controller.dart';
 import 'features/translation/presentation/providers/translation_state.dart';
 import 'features/translation/presentation/providers/translation_queue_provider.dart';
@@ -15,6 +16,10 @@ import 'services/work_notices.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Desktop data from before the dev.anttila id moves over on first start,
+  // before anything opens files in the new folder.
+  await moveOldDesktopData();
 
   // Keep a log on disk for failures nobody was watching.
   await LogFile.instance.open();

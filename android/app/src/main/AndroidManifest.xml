@@ -51,7 +51,7 @@
             tools:node="remove" />
         <!-- The status bar icon of the background work notification. -->
         <meta-data
-            android:name="fi.justusanttila.honyakuai.WORK_ICON"
+            android:name="dev.anttila.honyakuai.WORK_ICON"
             android:resource="@drawable/ic_stat_honyakuai" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
