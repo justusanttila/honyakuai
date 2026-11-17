@@ -11,6 +11,7 @@ import '../../../translation/presentation/providers/translation_state_provider.d
     show activeRunProvider;
 import '../../domain/batch_document.dart';
 import '../../domain/editor_tools.dart';
+import '../../domain/note_navigation.dart';
 import '../../domain/passage_retranslator.dart';
 import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
@@ -83,6 +84,45 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _focus(alias, index, attempt + 1),
     );
+  }
+
+  /// Moves to the next (or previous) paragraph with notes, going on to the
+  /// following (or earlier) batches once this one has no more.
+  void _goToNote({required bool forward}) {
+    final batches =
+        ref.read(reviewBatchesProvider(widget.bookId)).valueOrNull ??
+        [widget.batch];
+    final stop = nextNote(
+      batches,
+      widget.batch.batchIndex,
+      _highlight,
+      forward: forward,
+    );
+    if (stop == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              forward
+                  ? 'No more notes after this one.'
+                  : 'No notes before this one.',
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      return;
+    }
+    if (stop.batchIndex == widget.batch.batchIndex) {
+      final index = widget.batch.document.paragraphs.indexWhere(
+        (p) => p.alias == stop.alias,
+      );
+      _focus(stop.alias, index);
+      return;
+    }
+    ref.read(selectedReviewBatchProvider(widget.bookId).notifier).state =
+        stop.batchIndex;
+    ref.read(reviewFocusProvider(widget.bookId).notifier).state = stop.alias;
   }
 
   ReviewRepository get _repo => ref.read(reviewRepositoryProvider);
@@ -210,6 +250,14 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
         ref.watch(activeRunProvider)?.locks(widget.bookId, batch.batchIndex) ??
         false;
     final paragraphs = batch.document.paragraphs;
+    final noted = notedAliases(batch);
+    final bookHasNotes =
+        noted.isNotEmpty ||
+        (ref
+                .watch(reviewBatchesProvider(widget.bookId))
+                .valueOrNull
+                ?.any((b) => notedAliases(b).isNotEmpty) ??
+            false);
 
     final focus = ref.watch(reviewFocusProvider(widget.bookId));
     final focusIndex = focus == null
@@ -245,6 +293,13 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                           Text(
                             '${paragraphs.length} paragraphs',
                             style: theme.textTheme.bodySmall,
+                          ),
+                        if (bookHasNotes)
+                          _NoteNavigator(
+                            noted: noted,
+                            current: _highlight,
+                            onPrevious: () => _goToNote(forward: false),
+                            onNext: () => _goToNote(forward: true),
                           ),
                       ],
                     ),
@@ -437,6 +492,60 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
           i.message == issue.message,
     ),
   );
+}
+
+/// Previous / next arrows that step through the paragraphs with notes.
+class _NoteNavigator extends StatelessWidget {
+  const _NoteNavigator({
+    required this.noted,
+    required this.current,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  final List<String> noted;
+  final String? current;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final at = current == null ? -1 : noted.indexOf(current!);
+    final label = noted.isEmpty
+        ? 'No notes here'
+        : at >= 0
+        ? 'Note ${at + 1} of ${noted.length}'
+        : noted.length == 1
+        ? '1 note'
+        : '${noted.length} notes';
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: 'Previous note',
+            visualDensity: VisualDensity.compact,
+            iconSize: 20,
+            icon: const Icon(Icons.keyboard_arrow_up),
+            onPressed: onPrevious,
+          ),
+          Text(label, style: theme.textTheme.labelMedium),
+          IconButton(
+            tooltip: 'Next note',
+            visualDensity: VisualDensity.compact,
+            iconSize: 20,
+            icon: const Icon(Icons.keyboard_arrow_down),
+            onPressed: onNext,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _EmptyBatch extends StatelessWidget {

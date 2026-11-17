@@ -117,4 +117,20 @@ void main() {
     expect(find.text('Assistant'), findsOneWidget);
     await unmount(tester);
   });
+
+  testWidgets('arrows step to the paragraph with notes', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    addTearDown(db!.close);
+    await pump(tester, const Size(1400, 900), db);
+
+    expect(find.text('1 note'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next note'));
+    await tester.pumpAndSettle();
+    expect(find.text('Note 1 of 1'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next note'));
+    await tester.pump();
+    expect(find.text('No more notes after this one.'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+    await unmount(tester);
+  });
 }
