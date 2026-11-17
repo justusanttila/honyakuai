@@ -5,11 +5,15 @@ class SelectionActionsBar extends StatelessWidget {
   final bool selectAll;
   final VoidCallback onToggleSelectAll;
 
+  /// Selects the untranslated chapters from a chapter the user names on.
+  final VoidCallback? onSelectFrom;
+
   const SelectionActionsBar({
     super.key,
     this.resetAllAction,
     required this.selectAll,
     required this.onToggleSelectAll,
+    this.onSelectFrom,
   });
 
   @override
@@ -25,6 +29,13 @@ class SelectionActionsBar extends StatelessWidget {
           label: Text(selectAll ? 'Deselect All' : 'Select All'),
           onPressed: onToggleSelectAll,
         ),
+        if (onSelectFrom != null)
+          TextButton.icon(
+            key: const Key('select-from'),
+            icon: const Icon(Icons.skip_next),
+            label: const Text('Select from chapter…'),
+            onPressed: onSelectFrom,
+          ),
       ],
     );
   }

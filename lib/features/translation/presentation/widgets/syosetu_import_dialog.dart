@@ -85,6 +85,9 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     text: '$defaultSyosetuEpisodeBatch',
   );
 
+  /// The chapter a new import starts at, to skip ones read elsewhere.
+  final _startController = TextEditingController(text: '1');
+
   /// Whether to stop after the first (or next) few episodes.
   bool _limited = true;
 
@@ -121,6 +124,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   void dispose() {
     _controller.dispose();
     _countController.dispose();
+    _startController.dispose();
     super.dispose();
   }
 
@@ -151,6 +155,14 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     return n == null || n < 1 ? defaultSyosetuEpisodeBatch : n;
   }
 
+  /// The chapter a new import starts at; an import that continues an
+  /// earlier one goes on after its last chapter instead.
+  int get _firstEpisode {
+    if (_previous != null) return 1;
+    final n = int.tryParse(_startController.text.trim());
+    return n == null || n < 1 ? 1 : n;
+  }
+
   WebNovelImports get _imports => ref.read(webNovelImportsProvider.notifier);
 
   void _start(String label, WebNovelImportStart run) {
@@ -164,11 +176,13 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     final input = _controller.text.trim();
     if (input.isEmpty) return;
     final limit = _maxNewEpisodes;
+    final first = _firstEpisode;
     _start(
       input,
       (importer, token, onProgress) => importer.importFromInput(
         input,
         maxNewEpisodes: limit,
+        firstEpisode: first,
         cancel: token,
         onProgress: onProgress,
       ),
@@ -195,11 +209,13 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     final html = await File(path).readAsString();
     if (!mounted) return;
     final limit = _maxNewEpisodes;
+    final first = _firstEpisode;
     _start(
       p.basename(path),
       (importer, token, onProgress) => importer.importFromSavedHtml(
         html,
         maxNewEpisodes: limit,
+        firstEpisode: first,
         cancel: token,
         onProgress: onProgress,
       ),
@@ -346,6 +362,8 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 countController: _countController,
                 onLimitedChanged: (v) => setState(() => _limited = v),
               ),
+              if (previous == null && widget.initialInput == null)
+                _StartChapter(enabled: !running, controller: _startController),
               TextButton.icon(
                 onPressed: running ? null : _importSavedPage,
                 icon: const Icon(Icons.file_open_outlined),
@@ -532,6 +550,55 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   static String _describe(List<int> numbers) {
     final shown = numbers.take(10).join(', ');
     return numbers.length > 10 ? '$shown, …' : shown;
+  }
+}
+
+/// "Start at chapter [1]", for skipping the chapters read elsewhere.
+class _StartChapter extends StatelessWidget {
+  const _StartChapter({required this.enabled, required this.controller});
+
+  final bool enabled;
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(left: 12, top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text('Start at chapter'),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 64,
+                child: TextField(
+                  key: const Key('syosetu-start-chapter'),
+                  controller: controller,
+                  enabled: enabled,
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.center,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            'Skips the chapters before it, for a story you have started '
+            'reading elsewhere.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.outline,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -35,6 +35,13 @@ final bookFileExistsProvider = FutureProvider.autoDispose.family<bool, String?>(
   (ref, path) => ProjectLibrary.fileExists(path),
 );
 
+/// The chapter numbers a web novel's file holds, keyed by the file and how
+/// many chapters are stored, so loading more reads it again.
+final webNovelChapterRangeProvider = FutureProvider.autoDispose
+    .family<({int first, int last})?, (String?, int?)>(
+      (ref, key) => webNovelChapterRange(key.$1),
+    );
+
 /// The web novel a book was imported from, or `null`.
 final syosetuNovelOfBookProvider = FutureProvider.autoDispose
     .family<SyosetuNovelRef?, String?>((ref, path) => syosetuNovelOfFile(path));

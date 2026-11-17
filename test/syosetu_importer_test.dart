@@ -336,6 +336,65 @@ void main() {
       },
     );
 
+    test('a new import can start at a later chapter', () async {
+      Map<String, List<SyosetuResponse>> routes() => {
+        '$base/': [
+          SyosetuResponse(
+            200,
+            indexPage(episodes: [for (var i = 1; i <= 6; i++) (i, '$i話')]),
+          ),
+        ],
+        for (var i = 1; i <= 6; i++)
+          '$base/$i/': [SyosetuResponse(200, episodePage(i, '$i話', '本文$i'))],
+      };
+
+      final first = await importer(
+        routes(),
+      ).importFromInput('n1234ab', maxNewEpisodes: 2, firstEpisode: 3);
+      expect(first.episodeCount, 2);
+      expect(first.skippedEpisodes, 2);
+      expect(first.remainingEpisodes, 2);
+      expect(requests.map((u) => u.toString()), [
+        '$base/',
+        '$base/3/',
+        '$base/4/',
+      ]);
+      final book = await SyosetuHtmlParser().parse(first.outputPath);
+      expect(book.chapters.map((c) => c.title), ['3話', '4話']);
+      expect(await webNovelChapterRange(first.outputPath), (first: 3, last: 4));
+
+      // Loading more goes on after the last chapter, not back to 1.
+      requests.clear();
+      final more = await importer(
+        routes(),
+      ).importFromInput('n1234ab', maxNewEpisodes: 2, firstEpisode: 1);
+      expect(more.addedEpisodes, 2);
+      expect(more.remainingEpisodes, 0);
+      expect(requests.map((u) => u.toString()), [
+        '$base/',
+        '$base/5/',
+        '$base/6/',
+      ]);
+    });
+
+    test('starting past the last chapter is a readable error', () async {
+      final routes = {
+        '$base/': [
+          SyosetuResponse(200, indexPage(episodes: [(1, '1話'), (2, '2話')])),
+        ],
+      };
+      await expectLater(
+        importer(routes).importFromInput('n1234ab', firstEpisode: 9),
+        throwsA(
+          isA<SyosetuImportException>().having(
+            (e) => e.toString(),
+            'message',
+            contains('no chapter 9'),
+          ),
+        ),
+      );
+    });
+
     test('imports the first episodes, then the next ones after them', () async {
       Map<String, List<SyosetuResponse>> routes() => {
         '$base/': [

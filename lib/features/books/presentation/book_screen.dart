@@ -157,8 +157,15 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     final stored = counts?.stored;
     final translated = counts?.translated ?? 0;
     final total = book.totalChapters;
-    final more = total != null && stored != null && total > stored
-        ? total - stored
+    // A novel imported from a later chapter goes on after its last one.
+    final range = novel == null
+        ? null
+        : ref
+              .watch(webNovelChapterRangeProvider((book.epubPath, stored)))
+              .valueOrNull;
+    final loadedUpTo = range?.last ?? stored;
+    final more = total != null && loadedUpTo != null && total > loadedUpTo
+        ? total - loadedUpTo
         : 0;
 
     final synopsis = _showOriginal
@@ -215,6 +222,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                 children: [
                   if (series != null) _Pill('Series: ${series.name}'),
                   if (novel != null) _Pill(novel.siteName),
+                  if (range != null && range.first > 1)
+                    _Pill('From chapter ${range.first}'),
                   if (book.storyStatus != null) _Pill(book.storyStatus!),
                   if (running) const _Pill('Translating now'),
                 ],

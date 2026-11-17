@@ -116,9 +116,11 @@ closed first. Opening any of them makes the book the open book
   original title, author, site and status, the chapter counts (on the
   site, loaded, translated), Start/Continue reading with the chapter the
   reader was left at, Translate, Review, Load more chapters (with how
-  many are new on the site), Queue untranslated, the synopsis and tags
+  many are new on the site, counted from the last chapter held), Find
+  similar, Queue untranslated, the synopsis and tags
   (English once translated, with a switch back to the Japanese), and a
-  menu (Edit title, Check the site for news, Move to another series,
+  menu (Edit title, Ask about it in Find a novel, Check the site for
+  news, Move to another series,
   Locate file, Delete). Opening it stores the chapters of a book never
   opened before, and looks a web novel's details up again when they are
   more than 6 hours old (`BookDetailsService.refresh`).
@@ -146,7 +148,11 @@ The Translate tab's chapter list is a lazy sliver
 only rows on screen are built. It loads through one light query,
 `ChapterBatchJunctionDao.getBatchOutline` (titles and sizes, no text),
 and the translated-status providers watch index-only queries, so a
-book with a thousand chapters stays quick.
+book with a thousand chapters stays quick. Rows come in pages of 50
+(`chapterListPages`, with a `_PageBar` above and below); the list opens
+on the page of the first untranslated chapter, and "Select from
+chapter…" (`untranslatedChaptersFrom`) selects the untranslated
+chapters from a chapter on, for skipping ones read elsewhere.
 
 Tab switches on an open Translate / Review screen go through
 `mainTabRequestProvider`; `reviewFocusProvider` scrolls Review to a
@@ -377,7 +383,14 @@ clears its flag.
   synopsis or a chapter's text, `ask_reader` for a clarifying question on vague
   requests, and `submit_results` with ranked picks and a name for the
   search. Picks import with one tap. Searches are saved as JSON per
-  search (`NovelSearchStore`). It needs a model with tool calling.
+  search (`NovelSearchStore`). It needs a model with tool calling. A
+  book page's Find similar starts a search from the book
+  (`LibraryBookContext`, `NovelSearch.similarTo`), and its menu can
+  attach the book to the next message (`attachBook`).
+- **Start at chapter**: a new import can start at a later chapter
+  (`importNovel(firstEpisode:)`). Chapters keep their site numbers, and
+  loading more goes on after the last one held; `webNovelChapterRange`
+  reads the file's first and last number for the book page.
 
 ## 10. Export
 

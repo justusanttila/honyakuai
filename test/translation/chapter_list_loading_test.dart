@@ -175,6 +175,64 @@ void main() {
     await tester.runAsync(longDb.close);
   });
 
+  testWidgets('a long chapter list is paged, and can be selected from a chapter on', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final longDb = (await tester.runAsync(() => longBookDatabase(120)))!;
+    final selected = ValueNotifier<Set<int>>({});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(longDb)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                BatchSelectionWidget(
+                  epubPath: '/nowhere/book.html',
+                  bookId: 'book',
+                  selectedChapters: selected,
+                  selectedMetadata: ValueNotifier(false),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+    }
+    expect(
+      find.text('Chapters 1–50 · page 1 of 3'),
+      findsNWidgets(2),
+    );
+    expect(find.text('Episode 51', findRichText: true), findsNothing);
+
+    await tester.tap(find.byTooltip('Next chapters').first);
+    await tester.pump();
+    expect(find.text('Chapters 51–100 · page 2 of 3'), findsNWidgets(2));
+    expect(find.textContaining('Episode 51', findRichText: true), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('select-from')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('select-from-chapter')), '110');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Select'));
+    await tester.pumpAndSettle();
+    expect(selected.value, {for (var i = 109; i < 120; i++) i});
+    expect(find.text('Chapters 101–120 · page 3 of 3'), findsNWidgets(2));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+    await tester.runAsync(longDb.close);
+  });
+
   group('database', () {
     setUp(() async => db = await bookDatabase());
     tearDown(() => db.close());
