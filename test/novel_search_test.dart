@@ -714,6 +714,9 @@ void main() {
     expect(search.failedText, 'Is it finished?');
     expect(search.attachedBooks.single.title, 'Reborn as a High Elf');
 
+    // A new chat can take the attachments along, or start empty.
+    search.startNew(keepAttachments: true);
+    expect(search.attachedBooks.single.title, 'Reborn as a High Elf');
     search.startNew();
     expect(search.attachedBooks, isEmpty);
   });

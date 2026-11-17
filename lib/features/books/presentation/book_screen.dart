@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -282,10 +280,10 @@ class _BookScreenState extends ConsumerState<BookScreen> {
             ),
           ),
         OutlinedButton.icon(
-          key: const Key('book-find-similar'),
+          key: const Key('book-add-to-search'),
           onPressed: () => searchFromBook(context, ref, book, novel),
           icon: const Icon(Icons.travel_explore),
-          label: const Text('Find similar'),
+          label: const Text('Add to search chat'),
         ),
         OutlinedButton.icon(
           onPressed: stored == null || translated >= stored
@@ -361,7 +359,6 @@ class _BookScreenState extends ConsumerState<BookScreen> {
             book: book,
             running: running,
             webNovel: novel != null,
-            novel: novel,
             onRefresh: _refresh,
           ),
         ],
@@ -632,33 +629,16 @@ LibraryBookContext libraryBookContext(Book book, SyosetuNovelRef? novel) {
   );
 }
 
-/// Opens Find a novel with [book] in it: a new search for stories like it,
-/// or, with [similar] false, the open search with the book attached to the
-/// next message. A novel picked there is imported as usual.
+/// Opens Find a novel with [book] attached to the open chat's next
+/// message, to ask about it or for stories like it. A new chat started
+/// there keeps it attached. A novel picked there is imported as usual.
 Future<void> searchFromBook(
   BuildContext context,
   WidgetRef ref,
   Book book,
-  SyosetuNovelRef? novel, {
-  bool similar = true,
-}) async {
-  final search = ref.read(novelSearchProvider);
-  final about = libraryBookContext(book, novel);
-  if (similar) {
-    if (search.busy) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Find a novel is still answering; try again after.'),
-        ),
-      );
-    } else {
-      // The reply comes while the search screen is open (or in the
-      // background); the screen shows its progress.
-      unawaited(search.similarTo(about, ai: ref.read(aiServiceProvider)));
-    }
-  } else {
-    search.attachBook(about);
-  }
+  SyosetuNovelRef? novel,
+) async {
+  ref.read(novelSearchProvider).attachBook(libraryBookContext(book, novel));
   await findAndImportNovel(context);
 }
 
@@ -668,13 +648,11 @@ class _BookMenu extends ConsumerWidget {
     required this.running,
     required this.webNovel,
     required this.onRefresh,
-    this.novel,
   });
 
   final Book book;
   final bool running;
   final bool webNovel;
-  final SyosetuNovelRef? novel;
   final Future<void> Function() onRefresh;
 
   @override
@@ -703,8 +681,6 @@ class _BookMenu extends ConsumerWidget {
           if (context.mounted) await BookRoutes.openPage(context, book.id);
         } else if (action == 'title') {
           await editBookTitle(context, ref, book);
-        } else if (action == 'discuss') {
-          await searchFromBook(context, ref, book, novel, similar: false);
         } else if (action == 'refresh') {
           await onRefresh();
         } else if (action == 'locate') {
@@ -726,10 +702,6 @@ class _BookMenu extends ConsumerWidget {
       },
       itemBuilder: (context) => [
         const PopupMenuItem(value: 'title', child: Text('Edit title…')),
-        const PopupMenuItem(
-          value: 'discuss',
-          child: Text('Ask about it in Find a novel'),
-        ),
         if (webNovel)
           const PopupMenuItem(
             value: 'refresh',
