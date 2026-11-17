@@ -5,6 +5,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:io';
 import '../../features/settings/domain/services/settings_service.dart';
 import '../../services/app_logger.dart';
+import '../utils/book_id.dart';
+import 'database_provider.dart';
 
 /// Provides SharedPreferences instance
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
@@ -230,7 +232,17 @@ final filePathInitializerProvider = FutureProvider<void>((ref) async {
     }
 
     if (epubPath != null) {
-      final epubExists = await File(epubPath).exists();
+      // A stored book reads from the database, with or without its file.
+      var epubExists =
+          !isMissingFilePath(epubPath) && await File(epubPath).exists();
+      if (!epubExists) {
+        final db = ref.read(databaseProvider);
+        final id = isMissingFilePath(epubPath)
+            ? epubPath.substring('missing-file:'.length)
+            : (await db.booksDao.getBookByPath(epubPath))?.id;
+        epubExists =
+            id != null && await db.chapterBatchJunctionDao.bookHasChapters(id);
+      }
       Future.microtask(() {
         try {
           ref.read(epubPathProvider.notifier).state = epubPath;

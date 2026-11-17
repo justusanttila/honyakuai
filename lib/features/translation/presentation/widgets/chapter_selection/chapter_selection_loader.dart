@@ -1,17 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:epubx/epubx.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../../services/app_logger.dart';
 import '../../../../../core/database/daos/chapter_batch_junction_dao.dart';
 import '../../../../../core/providers/translation_providers.dart';
-import '../../../../epub/domain/services/epub_batch_builder.dart';
+import '../../../../books/domain/book_structure.dart';
 import '../../../domain/session/batch_sizing.dart';
 import '../../../domain/session/translation_context_settings.dart';
-import '../../../../input/domain/input_style_registry.dart';
 import '../../../../translation/data/models/translatable_chapter.dart';
 import '../../../../translation/data/models/translation_batch.dart';
 
@@ -143,66 +140,16 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
     }
   }
 
-  final file = File(epubPath);
-  if (!await file.exists()) {
-    throw Exception(
-      'Input file not found: $epubPath. Please ensure the file exists or load a different book.',
-    );
-  }
-
-  final parser = InputStyleRegistry.findForFile(epubPath);
-  if (parser == null) {
-    throw Exception(
-      'Unsupported file format: $epubPath. Please select a supported input format.',
-    );
-  }
-
-  final parseResult = await parser
-      .parse(epubPath)
-      .timeout(
-        const Duration(seconds: 30),
-        onTimeout: () => throw TimeoutException('File parsing timed out'),
+  // A book never opened: read its file once and keep what it holds.
+  final createdBatches = await ref
+      .read(bookStructureProvider)
+      .storeFromFile(
+        bookId: bookId,
+        path: epubPath,
+        maxBatchChars: BatchSizing.batchChars(
+          ref.read(translationContextSettingsProvider).contextLength,
+        ),
       );
-
-  final extractedChapters = parseResult.chapters;
-  final metadata = <String, String>{
-    'title': parseResult.title,
-    'author': parseResult.author,
-  };
-
-  if (parser.id == 'epub') {
-    final bytes = await file.readAsBytes();
-    final sourceBook = await EpubReader.readBook(bytes);
-    final epubMetadata = <String, String>{
-      'title': sourceBook.Title ?? 'Unknown Title',
-      'author': sourceBook.Author ?? 'Unknown Author',
-    };
-    metadata.addAll(epubMetadata);
-  }
-
-  final batchBuilder = EpubBatchBuilder();
-  final createdBatches = await batchBuilder.buildTranslationBatches(
-    allPages: extractedChapters,
-    bookTitle: metadata['title'] ?? 'Unknown',
-    bookAuthor: metadata['author'] ?? 'Unknown',
-    oneChapterPerContentBatch: parser.id == 'syosetu_html',
-    maxBatchSizeBytes: BatchSizing.batchChars(
-      ref.read(translationContextSettingsProvider).contextLength,
-    ),
-  );
-
-  // Persist parsed structure at import/load time so chapter selection and
-  // later translation runs share a single DB-backed structure.
-  final chapterIdMap = await repository.saveChaptersBulk(
-    bookId: bookId,
-    chapters: extractedChapters,
-    bookMetadata: metadata,
-  );
-  await repository.saveBatchesBulk(
-    bookId: bookId,
-    batches: createdBatches,
-    chapterIdMap: chapterIdMap,
-  );
 
   return ChapterSelectionLoadResult(batches: createdBatches);
 }

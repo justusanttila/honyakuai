@@ -346,6 +346,9 @@ class _TranslationRepositoryWriteService {
       await (_repo.db.delete(
         _repo.db.aiSessions,
       )..where((s) => s.bookId.equals(bookId))).go();
+      await (_repo.db.delete(
+        _repo.db.bookImages,
+      )..where((i) => i.bookId.equals(bookId))).go();
       // The glossary belongs to the project, not to the book, so it stays.
       await _repo.db.booksDao.deleteBook(bookId);
     } catch (e) {

@@ -5,6 +5,8 @@ import 'package:drift/drift.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/daos/projects_dao.dart';
 import '../../../core/utils/book_id.dart';
+import '../../../services/app_logger.dart';
+import '../../books/data/book_image_store.dart';
 import '../../books/domain/book_details_service.dart';
 
 /// Thrown when a file is added that is already a book of another project.
@@ -166,9 +168,17 @@ class ProjectLibrary {
       await db.batchesDao.deleteBatchesByBook(bookId);
       await (db.delete(db.aiSessions)..where((s) => s.bookId.equals(bookId)))
           .go();
+      await (db.delete(
+        db.bookImages,
+      )..where((i) => i.bookId.equals(bookId))).go();
       await db.booksDao.deleteBook(bookId);
     });
     BookPaths.forget(bookId);
+    try {
+      await BookImageStore(db).removeUnused();
+    } catch (e) {
+      AppLogger().w('Could not remove unused pictures: $e');
+    }
   }
 
   /// Deletes a project with its books and its glossary.
@@ -202,4 +212,14 @@ class ProjectLibrary {
 
   static Future<bool> fileExists(String? path) async =>
       path != null && await File(path).exists();
+
+  /// Whether the book opened by [path] can be read and translated: its
+  /// file is there, or its chapters are stored, which is all it needs.
+  static Future<bool> isUsable(AppDatabase db, String path) async {
+    if (!isMissingFilePath(path) && await fileExists(path)) return true;
+    final id = isMissingFilePath(path)
+        ? path.substring('missing-file:'.length)
+        : (await db.booksDao.getBookByPath(path))?.id ?? bookIdForPath(path);
+    return db.chapterBatchJunctionDao.bookHasChapters(id);
+  }
 }

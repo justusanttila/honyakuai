@@ -345,8 +345,17 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     String? runTitle;
 
     try {
-      // Resolve the input parser for this file
-      final parser = InputStyleRegistry.findForFile(epubPath);
+      // Resolve the input parser for this file. A stored book whose file
+      // is gone keeps the kind it was added as; it runs from the database.
+      final storedStyle = (await ref
+              .read(translationRepositoryProvider)
+              .getBook(runBookId))
+          ?.inputStyle;
+      final parser =
+          InputStyleRegistry.findForFile(epubPath) ??
+          (storedStyle == null
+              ? null
+              : InputStyleRegistry.findById(storedStyle));
       if (parser == null) {
         state = const TranslationState.error(
           message: 'Unsupported file format. '
@@ -415,11 +424,22 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           }
         }
       } else {
-        final parseResult = await parser.parse(epubPath);
-        bookMetadata = {
-          'title': parseResult.title,
-          'author': parseResult.author,
-        };
+        // A stored book runs from the database; its file may be gone.
+        final existingBook = existingBatches.isEmpty
+            ? null
+            : await translationRepo.getBook(bookId);
+        if (existingBook != null) {
+          bookMetadata = {
+            'title': existingBook.title,
+            'author': existingBook.author ?? 'Unknown Author',
+          };
+        } else {
+          final parseResult = await parser.parse(epubPath);
+          bookMetadata = {
+            'title': parseResult.title,
+            'author': parseResult.author,
+          };
+        }
       }
 
       final bookTitle = bookMetadata['title']!;
@@ -1123,14 +1143,21 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Load the original EPUB as source book only if the input was an EPUB
       // (needed for cover/images).  Non-EPUB sources (e.g. Syosetu HTML)
       // export without a source book.
+      // Without the file, the pictures kept at import go in instead.
       final isEpubSource =
-          epubPath != null && epubPath.toLowerCase().endsWith('.epub');
+          epubPath != null &&
+          epubPath.toLowerCase().endsWith('.epub') &&
+          await File(epubPath).exists();
       final sourceBook = isEpubSource ? await orchestrator.loadEpubBook(epubPath) : null;
+      final storedImages = sourceBook == null
+          ? await ref.read(bookImageStoreProvider).allOf(bookId)
+          : const <String, Uint8List>{};
 
       await exportUsecase.exportAsEpub(
         bookId: bookId,
         outputPath: outputPath,
         sourceBook: sourceBook,
+        images: storedImages,
       );
 
       // Only show completion state if we had a session (full export)

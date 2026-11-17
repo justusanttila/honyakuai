@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
+import '../../books/data/book_image_store.dart';
 import '../../review/domain/review_repository.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
@@ -81,9 +82,16 @@ List<String> _imageRefs(String json) {
 /// Pictures of the open book.
 final readerImageLoaderProvider = Provider.autoDispose
     .family<ReaderImageLoader, String>((ref, bookId) {
+      final store = ref.watch(bookImageStoreProvider);
+      // A book stored before pictures were kept gets them on first use.
+      Future<void>? kept;
       final loader = ReaderImageLoader(
         sourcePath: ref.watch(epubPathProvider),
         cacheDirectory: _imageCache,
+        stored: (path) async {
+          await (kept ??= store.ensureStored(bookId));
+          return store.find(bookId, path);
+        },
       );
       ref.onDispose(loader.dispose);
       return loader;
