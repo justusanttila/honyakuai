@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/editor_chat.dart';
 import '../../domain/editor_tools.dart';
+import '../../../ai/presentation/chat_composer_style.dart';
+import '../../../ai/presentation/chat_text.dart';
+import '../../../ai/presentation/pin_sent_message.dart';
 import '../review_providers.dart';
 
 /// The editing assistant: a chat that reads the book, flags problems and
@@ -18,10 +21,14 @@ class EditorChatPanel extends ConsumerStatefulWidget {
   ConsumerState<EditorChatPanel> createState() => _EditorChatPanelState();
 }
 
-class _EditorChatPanelState extends ConsumerState<EditorChatPanel> {
+class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
+    with PinSentMessage {
   final _text = TextEditingController();
   final _focus = FocusNode();
   final _conversation = ConversationController();
+
+  @override
+  ConversationController get pinController => _conversation;
 
   @override
   void dispose() {
@@ -35,11 +42,12 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel> {
     if (text.trim().isEmpty) return;
     _text.clear();
     chat.send(text);
-    // Sending is an explicit wish to see the reply, even from higher up.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _conversation.scrollToBottom(animated: false);
-    });
+    // The sent message moves to the top and the reply appears under it.
+    pinSentMessage(() => _lastUserEntryId(chat));
   }
+
+  static String? _lastUserEntryId(EditorChat chat) =>
+      chat.entries.whereType<UserEntry>().lastOrNull?.id;
 
   @override
   Widget build(BuildContext context) {
@@ -135,57 +143,66 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel> {
           ),
           const Divider(height: 1),
           Expanded(
-            child: ChatConversationView(
-              items: items,
-              controller: _conversation,
-              isLoading: false,
-              // The newest entry grows in place while the assistant works
-              // (streamed text, a tool row turning done), and whole entries
-              // are added after it; both are followed unless the reader has
-              // scrolled up.
-              streamingItemId: chat.busy && chat.entries.isNotEmpty
-                  ? chat.entries.last.id
-                  : null,
-              behavior: const ConversationBehavior(
-                followAppendedItemsWhenNearBottom: true,
-              ),
-              builders: ConversationBuilders(
-                itemBuilder: (context, item, _) =>
-                    _EntryView(entry: item.metadata! as EditorEntry, chat: chat),
-                emptyBuilder: (context) => const _Intro(),
-              ),
-              composer: ChatComposerConfig(
-                textController: _text,
-                focusNode: _focus,
-                mode: chat.busy && !chat.awaitingApproval
-                    ? ComposerMode.busy
-                    : ComposerMode.compose,
-                hintText: chat.mode == EditorMode.edit
-                    ? 'Ask for a change, a check or a fix…'
-                    : 'Ask about the translation…',
-                status: chat.activity,
-                submitOnEnter: true,
-                onSubmit: (text) => _send(chat, text),
-                onCancel: chat.cancel,
-                above: pending.length > 1
-                    ? Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${pending.length} changes waiting',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: chat.approveAll,
-                              child: const Text('Approve all'),
-                            ),
-                          ],
-                        ),
-                      )
+            child: pinScrollListener(
+              child: ChatConversationView(
+                items: items,
+                controller: _conversation,
+                isLoading: false,
+                // The newest entry grows in place while the assistant works
+                // (streamed text, a tool row turning done), and whole entries
+                // are added after it; both are followed unless the reader has
+                // scrolled up.
+                streamingItemId: chat.busy && chat.entries.isNotEmpty
+                    ? chat.entries.last.id
                     : null,
+                behavior: behaviorFor(busy: chat.busy),
+                reserveTrailingViewport: reserveFor(busy: chat.busy),
+                reserveAnchorItemId: _lastUserEntryId(chat),
+                reserveAnchorAlignment: PinSentMessage.alignment,
+                onNearBottomChanged: onPinNearBottomChanged,
+                builders: ConversationBuilders(
+                  itemBuilder: (context, item, _) => _EntryView(
+                    entry: item.metadata! as EditorEntry,
+                    chat: chat,
+                  ),
+                  emptyBuilder: (context) => const _Intro(),
+                ),
+                composer: ChatComposerConfig(
+                  textController: _text,
+                  focusNode: _focus,
+                  mode: chat.busy && !chat.awaitingApproval
+                      ? ComposerMode.busy
+                      : ComposerMode.compose,
+                  hintText: chat.mode == EditorMode.edit
+                      ? 'Ask for a change, a check or a fix…'
+                      : 'Ask about the translation…',
+                  status: chat.activity,
+                  submitInsideField: true,
+                  decoration: ChatComposerStyle.decoration(context),
+                  actionBuilder: ChatComposerStyle.action,
+                  submitOnEnter: true,
+                  onSubmit: (text) => _send(chat, text),
+                  onCancel: chat.cancel,
+                  above: pending.length > 1
+                      ? Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${pending.length} changes waiting',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: chat.approveAll,
+                                child: const Text('Approve all'),
+                              ),
+                            ],
+                          ),
+                        )
+                      : null,
+                ),
               ),
             ),
           ),
@@ -290,7 +307,7 @@ class _EntryView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                SelectableText(text),
+                SelectableText(text, style: ChatText.of(context)),
                 if (mode == EditorMode.discuss)
                   Text(
                     'Discuss',
@@ -305,7 +322,7 @@ class _EntryView extends StatelessWidget {
       ),
       AssistantEntry(:final text) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 24, 6),
-        child: MarkdownBlockView(source: text),
+        child: ChatText.sized(context, MarkdownBlockView(source: text)),
       ),
       ToolEntry(:final label, :final failed, :final done) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 1, 16, 1),

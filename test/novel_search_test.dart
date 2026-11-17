@@ -333,7 +333,8 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Tell me what you want to read.'), findsOneWidget);
-    expect(find.text('18+'), findsOneWidget);
+    // The 18+ switch lives in Settings, not in the top bar.
+    expect(find.text('18+'), findsNothing);
   });
 
   test('a search is saved and comes back with its conversation', () async {
@@ -376,7 +377,6 @@ void main() {
     store.searches['search-2'] = {
       'updatedAt': '2026-11-16T10:00:00',
       'title': 'Slow-life isekai',
-      'includeR18': true,
       'rounds': [
         {
           'request': 'slow life',
@@ -389,7 +389,6 @@ void main() {
 
     final search = NovelSearch(api: NarouSearchApi(), store: store);
     await Future<void>.delayed(Duration.zero);
-    expect(search.includeR18, isTrue);
     expect(search.rounds.single.request, 'slow life');
     final restored = search.picks!.single;
     expect(restored.englishTitle, 'Reborn as a High Elf');
@@ -407,7 +406,6 @@ void main() {
     // Another search opens without touching this one.
     await search.open('search-1');
     expect(search.rounds.single.request, 'villainess romance');
-    expect(search.includeR18, isFalse);
     expect(search.isImported(restored), isFalse);
     await search.open('search-2');
     expect(search.picks!.single.englishTitle, 'Reborn as a High Elf');

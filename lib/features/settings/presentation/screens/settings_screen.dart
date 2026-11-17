@@ -10,6 +10,7 @@ import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../projects/presentation/project_controller.dart';
 import '../../../translation/domain/session/batch_sizing.dart';
+import '../../../translation/presentation/providers/novel_search.dart';
 import '../../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../../translation/domain/session/context_pruning.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
@@ -82,6 +83,9 @@ class SettingsScreen extends HookConsumerWidget {
           const SizedBox(height: 16),
 
           const _AppearanceSection(),
+          const SizedBox(height: 16),
+
+          const _FindNovelSection(),
           const SizedBox(height: 16),
 
           if (BackgroundWork.instance.isSupported) ...[
@@ -161,6 +165,29 @@ class _AppearanceSection extends ConsumerWidget {
           selected: {mode},
           onSelectionChanged: (selection) =>
               ref.read(themeModeProvider.notifier).state = selection.first,
+        ),
+      ],
+    );
+  }
+}
+
+/// Find a novel's options.
+class _FindNovelSection extends ConsumerWidget {
+  const _FindNovelSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return _SectionCard(
+      title: 'Find a novel',
+      children: [
+        SwitchListTile(
+          key: const Key('settings-novel-search-r18'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Include 18+ sites'),
+          subtitle: const Text('Also search Nocturne, Moonlight and Midnight.'),
+          value: ref.watch(novelSearchIncludeR18Provider),
+          onChanged: (value) =>
+              ref.read(novelSearchIncludeR18Provider.notifier).state = value,
         ),
       ],
     );

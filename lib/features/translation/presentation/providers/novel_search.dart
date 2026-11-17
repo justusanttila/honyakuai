@@ -7,7 +7,9 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/providers/settings_provider.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../../../../services/work_notices.dart';
@@ -20,13 +22,40 @@ import '../../../input/domain/syosetu/novel_search_agent.dart';
 /// saved after every answer, so results and conversations are still there
 /// after importing a novel, reading it, or restarting the app. Several
 /// searches are kept side by side, one per kind of story.
-final novelSearchProvider = ChangeNotifierProvider<NovelSearch>(
-  (ref) => NovelSearch(
+final novelSearchProvider = ChangeNotifierProvider<NovelSearch>((ref) {
+  final search = NovelSearch(
     api: ref.watch(narouSearchApiProvider),
     store: ref.watch(novelSearchStoreProvider),
     readEpisode: NovelEpisodeReader().read,
-  ),
-);
+  );
+  ref.listen<bool>(
+    novelSearchIncludeR18Provider,
+    (_, include) => search.includeR18 = include,
+    fireImmediately: true,
+  );
+  return search;
+});
+
+const _includeR18Key = 'novel_search_include_r18';
+
+SharedPreferences? _prefs(Ref ref) {
+  try {
+    return ref.read(sharedPreferencesProvider);
+  } catch (_) {
+    return null; // Tests without saved settings.
+  }
+}
+
+/// Whether Find a novel also searches the 18+ sites (Nocturne, Moonlight,
+/// Midnight). Set in Settings and used by every search.
+final novelSearchIncludeR18Provider = StateProvider<bool>((ref) {
+  ref.listenSelf((previous, next) {
+    if (previous != null && previous != next) {
+      _prefs(ref)?.setBool(_includeR18Key, next);
+    }
+  });
+  return _prefs(ref)?.getBool(_includeR18Key) ?? false;
+});
 
 /// Where searches are saved; tests replace it.
 final novelSearchStoreProvider = Provider<NovelSearchStore>(
@@ -309,7 +338,6 @@ class NovelSearch extends ChangeNotifier {
     error = null;
     currentId = data == null ? null : id;
     if (data == null) return;
-    _agent.includeR18 = data['includeR18'] == true;
     final agent = data['agent'];
     if (agent is Map) _agent.restore(Map<String, dynamic>.from(agent));
     rounds.addAll([
@@ -375,7 +403,6 @@ class NovelSearch extends ChangeNotifier {
     final data = {
       'updatedAt': DateTime.now().toIso8601String(),
       if (_agent.title != null) 'title': _agent.title,
-      'includeR18': includeR18,
       'rounds': [for (final r in rounds) r.toJson()],
       'imported': imported.toList(),
       'agent': _agent.toJson(),
@@ -495,12 +522,9 @@ class NovelSearch extends ChangeNotifier {
   /// The open search's name, once the model has given one.
   String? get title => _agent.title;
 
+  /// Follows the setting ([novelSearchIncludeR18Provider]).
   bool get includeR18 => _agent.includeR18;
-  set includeR18(bool value) {
-    _agent.includeR18 = value;
-    notifyListeners();
-    _save();
-  }
+  set includeR18(bool value) => _agent.includeR18 = value;
 
   /// The newest results.
   List<NovelPick>? get picks =>
