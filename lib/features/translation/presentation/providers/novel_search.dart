@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../../services/app_logger.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../input/domain/syosetu/narou_search_api.dart';
+import '../../../input/domain/syosetu/novel_episode_reader.dart';
 import '../../../input/domain/syosetu/novel_search_agent.dart';
 
 /// The novel searches. The open one outlives the search screen, and each is
@@ -20,6 +21,7 @@ final novelSearchProvider = ChangeNotifierProvider<NovelSearch>(
   (ref) => NovelSearch(
     api: ref.watch(narouSearchApiProvider),
     store: ref.watch(novelSearchStoreProvider),
+    readEpisode: NovelEpisodeReader().read,
   ),
 );
 
@@ -153,9 +155,25 @@ class NovelSearchRound {
   final String request;
   List<NovelPick>? picks;
 
+  /// What the model said in words: an answer, a clarifying question, or a
+  /// note with its results.
+  String? answer;
+
+  /// Quick replies offered with a clarifying question.
+  List<String> options = const [];
+
+  /// Titles of the novels the user attached to this message.
+  List<String> attached = const [];
+
+  /// Whether the request got an answer (results or words).
+  bool get answered => picks != null || answer != null;
+
   Map<String, dynamic> toJson() => {
     'request': request,
     if (picks != null) 'picks': [for (final pick in picks!) pick.toJson()],
+    if (answer != null) 'answer': answer,
+    if (options.isNotEmpty) 'options': options,
+    if (attached.isNotEmpty) 'attached': attached,
   };
 
   static NovelSearchRound fromJson(Map<String, dynamic> json) {
@@ -167,13 +185,24 @@ class NovelSearchRound {
           if (p is Map) NovelPick.fromJson(Map<String, dynamic>.from(p)),
       ].nonNulls.toList();
     }
+    final answer = json['answer'];
+    if (answer is String && answer.isNotEmpty) round.answer = answer;
+    round.options = [
+      for (final o in json['options'] as List? ?? const []) '$o',
+    ];
+    round.attached = [
+      for (final a in json['attached'] as List? ?? const []) '$a',
+    ];
     return round;
   }
 }
 
 class NovelSearch extends ChangeNotifier {
-  NovelSearch({required NarouSearchApi api, NovelSearchStore? store})
-    : _store = store {
+  NovelSearch({
+    required NarouSearchApi api,
+    NovelSearchStore? store,
+    NovelEpisodeRead? readEpisode,
+  }) : _store = store {
     _agent = NovelSearchAgent(
       runTurn:
           ({
@@ -194,6 +223,7 @@ class NovelSearch extends ChangeNotifier {
             );
           },
       search: api.search,
+      readEpisode: readEpisode,
     );
     _restored = _restore();
   }
@@ -229,6 +259,7 @@ class NovelSearch extends ChangeNotifier {
     _agent.reset();
     rounds.clear();
     imported.clear();
+    attached.clear();
     error = null;
     currentId = data == null ? null : id;
     if (data == null) return;
@@ -259,6 +290,7 @@ class NovelSearch extends ChangeNotifier {
   /// Leaves the open search (it stays saved) for an empty one.
   void startNew() {
     if (busy) return;
+    attached.clear();
     _agent.reset();
     rounds.clear();
     imported.clear();
@@ -322,6 +354,53 @@ class NovelSearch extends ChangeNotifier {
   }
 
   bool isImported(NovelPick pick) => imported.contains(pick.novel.link);
+
+  /// Novels the user picked from the cards to talk about; they go with the
+  /// next message.
+  final List<NovelPick> attached = [];
+
+  void attach(NovelPick pick) {
+    if (attached.any((a) => a.novel.link == pick.novel.link)) return;
+    attached.add(pick);
+    notifyListeners();
+  }
+
+  void detach(NovelPick pick) {
+    attached.removeWhere((a) => a.novel.link == pick.novel.link);
+    notifyListeners();
+  }
+
+  /// A message that could not be answered, for the screen to put back in
+  /// the text field.
+  String? failedText;
+
+  /// Sends a chat message, with the attached novels, in the open search.
+  Future<void> send(String text, {required AIService? ai}) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || busy) return;
+    final picked = List.of(attached);
+    final request = picked.isEmpty
+        ? trimmed
+        : '$trimmed\n\n(Attached: ${picked.map(_describePick).join('; ')})';
+    attached.clear();
+    final ok = await ask(
+      request,
+      ai: ai,
+      refine: true,
+      label: trimmed,
+      attachedTitles: [for (final p in picked) p.englishTitle],
+    );
+    if (!ok) {
+      failedText = trimmed;
+      attached
+        ..clear()
+        ..addAll(picked);
+      notifyListeners();
+    }
+  }
+
+  static String _describePick(NovelPick pick) =>
+      '"${pick.englishTitle}" [${pick.novel.site.name}:${pick.novel.ncode}]';
   AIService? _ai;
   CancelToken? _cancel;
 
@@ -349,39 +428,41 @@ class NovelSearch extends ChangeNotifier {
   bool get hasResults => picks != null;
 
   /// Starts a new search for [request] (the open one stays saved), or with
-  /// [refine] asks for changes to the open search's results.
-  Future<void> ask(
+  /// [refine] continues the open one. Returns whether it got an answer.
+  Future<bool> ask(
     String request, {
     required AIService? ai,
     bool refine = false,
     String? label,
+    List<String> attachedTitles = const [],
   }) async {
     final text = request.trim();
     await _restored;
-    if (text.isEmpty || busy) return;
+    if (text.isEmpty || busy) return false;
     if (ai == null) {
       error = 'Choose a model in Settings first.';
       notifyListeners();
-      return;
+      return false;
     }
     if (!ai.supportsToolCalls) {
       error =
           'The chosen model (${ai.provider.name}) cannot use tools, which '
           'the search needs. Pick another provider or model in Settings.';
       notifyListeners();
-      return;
+      return false;
     }
     _ai = ai;
     if (!refine) startNew();
-    final round = NovelSearchRound(label ?? text);
+    final round = NovelSearchRound(label ?? text)..attached = attachedTitles;
     rounds.add(round);
+    var ok = false;
     busy = true;
     error = null;
     activity = 'Starting…';
     _cancel = CancelToken();
     notifyListeners();
     try {
-      round.picks = await _agent.ask(
+      final reply = await _agent.ask(
         text,
         cancelToken: _cancel,
         onActivity: (message) {
@@ -389,6 +470,11 @@ class NovelSearch extends ChangeNotifier {
           notifyListeners();
         },
       );
+      round
+        ..picks = reply.picks
+        ..answer = reply.answer
+        ..options = reply.options;
+      ok = true;
     } on DioException catch (e) {
       rounds.remove(round);
       if (e.type != DioExceptionType.cancel) error = '$e';
@@ -403,11 +489,12 @@ class NovelSearch extends ChangeNotifier {
       notifyListeners();
     }
     await _save();
+    return ok;
   }
 
   /// Searches for novels like [pick] (keeping the conversation, so the
   /// model knows what the user asked for).
-  Future<void> moreLike(NovelPick pick, {required AIService? ai}) => ask(
+  Future<bool> moreLike(NovelPick pick, {required AIService? ai}) => ask(
     'More like "${pick.englishTitle}" (${pick.novel.site.name}:${pick.novel.ncode}): '
     '${pick.summary} Tags: ${pick.tags.join(', ')}. Find other novels with a '
     'similar premise and feel, and leave this one out.',

@@ -30,10 +30,22 @@ class FileInputSection extends HookConsumerWidget {
               addBooks: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  FilledButton.tonalIcon(
-                    onPressed: () => showImportDialog(context),
-                    icon: const Icon(Icons.download),
-                    label: const Text('Import'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: () => showImportDialog(context),
+                        icon: const Icon(Icons.download),
+                        label: const Text('Import'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('find-novel-button'),
+                        onPressed: () => findAndImportNovel(context),
+                        icon: const Icon(Icons.travel_explore),
+                        label: const Text('Find a novel'),
+                      ),
+                    ],
                   ),
                   const WebNovelImportsList(),
                 ],

@@ -69,11 +69,18 @@ class AppDatabase extends _$AppDatabase {
   static Future<AppDatabase> resetDatabase() => resetDatabaseImpl();
 
   static Future<void> deleteDatabaseFile() => deleteDatabaseFileImpl();
+
+  /// Closes the shared instance, so its file can be replaced (a backup
+  /// being restored). The next [AppDatabase()] opens the file again.
+  static Future<void> closeShared() => _closeExistingInstanceImpl();
 }
+
+/// The folder that holds the database file.
+Future<Directory> databaseFolder() => getApplicationSupportDirectory();
 
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {
-    final dbFolder = await getApplicationSupportDirectory();
+    final dbFolder = await databaseFolder();
     final file = File(p.join(dbFolder.path, 'app_database.sqlite'));
 
     if (const bool.fromEnvironment('dart.vm.product')) {

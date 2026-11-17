@@ -15,6 +15,7 @@ import '../../../translation/domain/session/context_pruning.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
+import '../backup_actions.dart';
 
 part 'settings_screen_ai_section.dart';
 part 'settings_screen_translation_section.dart';

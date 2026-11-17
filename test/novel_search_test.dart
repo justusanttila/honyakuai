@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:honyakuai/features/input/domain/syosetu/narou_search_api.dart';
+import 'package:honyakuai/features/input/domain/syosetu/novel_episode_reader.dart';
 import 'package:honyakuai/features/input/domain/syosetu/novel_search_agent.dart';
 import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/novel_search_page.dart';
@@ -159,7 +160,7 @@ void main() {
           ],
         ),
       ]);
-      final picks = await agent.ask('finished slow life');
+      final picks = (await agent.ask('finished slow life')).picks!;
       expect(searched.single.words, ['スローライフ']);
       expect(searched.single.status, 'finished');
       expect(picks, hasLength(1));
@@ -197,7 +198,7 @@ void main() {
           ],
         ),
       ]);
-      final picks = await agent.ask('anything');
+      final picks = (await agent.ask('anything')).picks!;
       expect(searched, isEmpty);
       expect(picks, isEmpty);
       expect(sent[1].last.content, contains('18+ sites are off'));
@@ -279,8 +280,8 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.text('Search'), findsOneWidget);
-    expect(find.text('Include 18+ sites'), findsOneWidget);
+    expect(find.text('Tell me what you want to read.'), findsOneWidget);
+    expect(find.text('18+'), findsOneWidget);
   });
 
   test('a search is saved and comes back with its conversation', () async {
@@ -428,12 +429,209 @@ void main() {
           NarouSearchApi.parse(_apiBody([_novel('n0821go')]), query),
     );
     await agent.ask('slow life');
-    final picks = await agent.ask('only finished');
+    final picks = (await agent.ask('only finished')).picks!;
     expect(picks.single.novel.ncode, 'n0821go');
     final searchResult = sent.last.firstWhere((m) => m.role == 'tool');
     expect(searchResult.content, startsWith('(Earlier results'));
     expect(searchResult.content, contains('[narou:n0821go]'));
     expect(searchResult.content, isNot(contains('Synopsis')));
+  });
+
+  testWidgets('the chat keeps earlier results, folded', (tester) async {
+    tester.view.physicalSize = const Size(360, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final novels = NarouSearchApi.parse(
+      _apiBody([_novel('n0821go'), _novel('n2222bb')]),
+      const NarouSearchQuery(),
+    ).novels;
+    Map<String, dynamic> pick(NarouNovel n, String title) => NovelPick(
+      novel: n,
+      englishTitle: title,
+      summary: '',
+      tags: const [],
+      why: '',
+    ).toJson();
+    final store = _MemoryStore();
+    store.searches['search-1'] = {
+      'updatedAt': '2026-11-16T10:00:00',
+      'rounds': [
+        {
+          'request': 'slow life',
+          'picks': [pick(novels[0], 'Old answer')],
+        },
+        {
+          'request': 'only finished',
+          'picks': [pick(novels[1], 'New answer')],
+        },
+      ],
+    };
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [novelSearchStoreProvider.overrideWithValue(store)],
+        child: const MaterialApp(home: NovelSearchPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    // Both messages, in order, as chat bubbles.
+    expect(find.text('slow life'), findsOneWidget);
+    expect(find.text('only finished'), findsOneWidget);
+    expect(find.byKey(const ValueKey('narou:n2222bb')), findsOneWidget);
+    // The older answer's cards are folded under a summary.
+    expect(find.text('1 result'), findsOneWidget);
+    expect(find.byKey(const ValueKey('narou:n0821go')), findsNothing);
+    await tester.tap(find.text('1 result'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('narou:n0821go')), findsOneWidget);
+
+    // Discuss attaches a novel as a chip above the input.
+    await tester.tap(find.byKey(const Key('discuss-n2222bb')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('attached-n2222bb')), findsOneWidget);
+    expect(find.text('Attached'), findsOneWidget);
+  });
+
+  test('a question is answered in words after reading an episode', () async {
+    final sent = <List<mpa.ChatMessage>>[];
+    final read = <int>[];
+    var turn = 0;
+    final turns = [
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'a',
+            name: NovelSearchAgent.searchTool,
+            arguments: {
+              'words': ['スローライフ'],
+            },
+          ),
+        ],
+      ),
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'b',
+            name: NovelSearchAgent.submitTool,
+            arguments: {
+              'search_title': 'Slow life',
+              'results': [
+                {'site': 'narou', 'ncode': 'n0821go'},
+              ],
+            },
+          ),
+        ],
+      ),
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'c',
+            name: NovelSearchAgent.readTool,
+            arguments: {'site': 'narou', 'ncode': 'n0821go', 'part': 'episode'},
+          ),
+          mpa.ToolCall(
+            id: 'd',
+            name: NovelSearchAgent.readTool,
+            arguments: {'ncode': 'n0821go', 'part': 'details'},
+          ),
+        ],
+      ),
+      mpa.ToolTurn(
+        text: 'It stays light: the first episode is a calm farm day.',
+      ),
+    ];
+    final agent = NovelSearchAgent(
+      runTurn:
+          ({
+            required messages,
+            required tools,
+            requiredTool,
+            required maxTokens,
+            cancelToken,
+          }) async {
+            sent.add(List.of(messages));
+            return turns[turn++];
+          },
+      search: (query, {cancelToken}) async =>
+          NarouSearchApi.parse(_apiBody([_novel('n0821go')]), query),
+      readEpisode: (novel, episode) async {
+        read.add(episode);
+        return (title: '第一話', text: '畑を耕した。');
+      },
+    );
+    await agent.ask('slow life');
+    final reply = await agent.ask('About n0821go: does it get dark?');
+    expect(reply.picks, isNull);
+    expect(reply.answer, startsWith('It stays light'));
+    expect(read, [1]);
+    final results = sent.last.where((m) => m.role == 'tool').toList();
+    expect(results[results.length - 2].content, contains('畑を耕した'));
+    expect(results.last.content, contains('Synopsis: スローライフの物語。 畑を耕す。'));
+  });
+
+  test('episode text drops ruby readings and keeps paragraphs', () {
+    final text = NovelEpisodeReader.episodeText(
+      '<div class="p-novel__text"><p>　<ruby>魔法<rp>(</rp><rt>まほう</rt>'
+      '<rp>)</rp></ruby>を使う。</p><p><br></p><p>「はい」</p></div>',
+    );
+    expect(text, '魔法を使う。\n\n「はい」');
+  });
+
+  test(
+    'a vague request gets a clarifying question with quick replies',
+    () async {
+      final agent = NovelSearchAgent(
+        runTurn:
+            ({
+              required messages,
+              required tools,
+              requiredTool,
+              required maxTokens,
+              cancelToken,
+            }) async {
+              expect(
+                tools.map((t) => t.name),
+                contains(NovelSearchAgent.clarifyTool),
+              );
+              return mpa.ToolTurn(
+                toolCalls: [
+                  mpa.ToolCall(
+                    id: 'q',
+                    name: NovelSearchAgent.clarifyTool,
+                    arguments: {
+                      'question': 'What kind of story?',
+                      'options': ['Fantasy', 'Romance', ''],
+                    },
+                  ),
+                ],
+              );
+            },
+        search: (query, {cancelToken}) async => throw UnimplementedError(),
+      );
+      final reply = await agent.ask('something good');
+      expect(reply.picks, isNull);
+      expect(reply.answer, 'What kind of story?');
+      expect(reply.options, ['Fantasy', 'Romance']);
+    },
+  );
+
+  test('rounds keep quick replies and attached novels when saved', () {
+    final round = NovelSearchRound('is it dark?')
+      ..answer = 'No.'
+      ..options = ['Thanks']
+      ..attached = ['Reborn as a High Elf'];
+    final back = NovelSearchRound.fromJson(
+      Map<String, dynamic>.from(jsonDecode(jsonEncode(round.toJson()))),
+    );
+    expect(back.request, 'is it dark?');
+    expect(back.answer, 'No.');
+    expect(back.options, ['Thanks']);
+    expect(back.attached, ['Reborn as a High Elf']);
+    // Searches saved before the chat still load.
+    final old = NovelSearchRound.fromJson({'request': 'x', 'picks': []});
+    expect(old.picks, isEmpty);
+    expect(old.options, isEmpty);
+    expect(old.attached, isEmpty);
   });
 }
 

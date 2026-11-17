@@ -58,7 +58,8 @@ Future<void> _deleteDatabaseFilesImpl() async {
   try {
     AppLogger().i('Attempting to delete database file...');
 
-    final dbFolder = await getApplicationDocumentsDirectory();
+    // The database lives in the support folder (see _openConnection).
+    final dbFolder = await databaseFolder();
     final file = File(p.join(dbFolder.path, 'app_database.sqlite'));
 
     if (await file.exists()) {

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/volume_keys.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../data/reader_images.dart';
@@ -113,6 +114,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   @override
   void dispose() {
     if (widget.fullscreen) _setImmersive(false);
+    VolumeKeys.release(this);
     _controller?.dispose();
     _focus.dispose();
     super.dispose();
@@ -301,6 +303,22 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _scrubTo(page);
     setState(() => _scrub = null);
     _savePosition();
+  }
+
+  /// The full view holds the volume buttons while it is the screen on top
+  /// and the setting is on; a sheet or another screen over it gives them
+  /// back, so the volume works there.
+  void _holdVolumeKeys(ReaderSettings settings) {
+    final onTop = ModalRoute.of(context)?.isCurrent ?? true;
+    if (widget.fullscreen && settings.volumeKeys && onTop) {
+      final swapped = settings.volumeKeysSwapped;
+      VolumeKeys.take(this, (direction) {
+        if (!mounted) return;
+        _turn(swapped ? -direction : direction);
+      });
+    } else {
+      VolumeKeys.release(this);
+    }
   }
 
   void _turn(int delta) {
@@ -513,6 +531,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   Widget build(BuildContext context) {
     final bookAsync = ref.watch(readerBookProvider(widget.bookId));
     final settings = ref.watch(readerSettingsProvider);
+    if (widget.fullscreen) _holdVolumeKeys(settings);
     final colors = ReaderColors.of(
       settings.theme,
       Theme.of(context).brightness,
@@ -1210,8 +1229,7 @@ class _ContentsSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     // Follows the book, so an edited chapter title shows here at once.
-    final book =
-        ref.watch(readerBookProvider(bookId)).valueOrNull ?? this.book;
+    final book = ref.watch(readerBookProvider(bookId)).valueOrNull ?? this.book;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

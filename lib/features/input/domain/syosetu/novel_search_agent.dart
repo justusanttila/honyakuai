@@ -50,6 +50,28 @@ class NovelPick {
   }
 }
 
+/// What the agent gave back for one request: a ranked list, or an answer
+/// in words to a question.
+class NovelSearchReply {
+  const NovelSearchReply({this.picks, this.answer, this.options = const []});
+
+  final List<NovelPick>? picks;
+
+  /// What the model said: an answer, a clarifying question, or a short
+  /// note with the results.
+  final String? answer;
+
+  /// Quick replies the model offered with a clarifying question.
+  final List<String> options;
+}
+
+/// Reads an episode of a novel; [NovelEpisodeReader.read] in the app.
+typedef NovelEpisodeRead =
+    Future<({String title, String text})?> Function(
+      NarouNovel novel,
+      int episode,
+    );
+
 /// What the agent is doing, for the screen.
 typedef NovelSearchActivity = void Function(String message);
 
@@ -87,12 +109,17 @@ class NovelSearchAgent {
   NovelSearchAgent({
     required this.runTurn,
     required this.search,
+    this.readEpisode,
     this.includeR18 = false,
     this.maxSearches = maxSearchesLimit,
   });
 
   final NovelSearchTurn runTurn;
   final NovelSearchCall search;
+
+  /// Fetches episode text for [readTool]; without it only synopses can be
+  /// read.
+  final NovelEpisodeRead? readEpisode;
 
   /// Whether the 18+ sites may be searched.
   bool includeR18;
@@ -102,6 +129,14 @@ class NovelSearchAgent {
 
   static const searchTool = 'search_novels';
   static const submitTool = 'submit_results';
+  static const readTool = 'read_novel';
+  static const clarifyTool = 'ask_reader';
+
+  /// Episodes the model may read per request.
+  static const maxReads = 6;
+
+  /// Episode text sent to the model is cut after this many characters.
+  static const episodeChars = 8000;
   static const _maxTokens = 12000;
 
   final List<mpa.ChatMessage> _messages = [];
@@ -130,11 +165,19 @@ class NovelSearchAgent {
   /// Continues a conversation saved with [toJson].
   void restore(Map<String, dynamic> json) {
     reset();
+    var first = true;
     final saved = json['title'];
     if (saved is String && saved.trim().isNotEmpty) title = saved.trim();
     for (final m in json['messages'] as List? ?? const []) {
       if (m is Map) {
-        _messages.add(mpa.ChatMessage.fromJson(Map<String, dynamic>.from(m)));
+        final message = mpa.ChatMessage.fromJson(Map<String, dynamic>.from(m));
+        // Saved searches pick up the current instructions.
+        _messages.add(
+          first && message.role == 'system'
+              ? mpa.ChatMessage(role: 'system', content: systemPrompt)
+              : message,
+        );
+        first = false;
       }
     }
     for (final n in json['seen'] as List? ?? const []) {
@@ -170,9 +213,9 @@ class NovelSearchAgent {
   static String _key(NarouSite site, String ncode) =>
       '${site.name}:${ncode.toLowerCase()}';
 
-  /// Answers [request]: a new search when nothing was asked before, or a
-  /// refinement of the last answer.
-  Future<List<NovelPick>> ask(
+  /// Answers [request]: a new search when nothing was asked before, a
+  /// refinement of the last answer, or an answer to a question.
+  Future<NovelSearchReply> ask(
     String request, {
     NovelSearchActivity? onActivity,
     CancelToken? cancelToken,
@@ -200,11 +243,12 @@ class NovelSearchAgent {
     }
   }
 
-  Future<List<NovelPick>> _loop(
+  Future<NovelSearchReply> _loop(
     NovelSearchActivity? onActivity,
     CancelToken? cancelToken,
   ) async {
     var searches = 0;
+    var reads = 0;
     var nudges = 0;
     while (true) {
       final mustSubmit = searches >= maxSearches;
@@ -215,7 +259,12 @@ class NovelSearchAgent {
         messages: _messages,
         tools: mustSubmit
             ? [submitDefinition]
-            : [searchDefinition, submitDefinition],
+            : [
+                searchDefinition,
+                readDefinition,
+                clarifyDefinition,
+                submitDefinition,
+              ],
         requiredTool: mustSubmit ? submitTool : null,
         maxTokens: _maxTokens,
         cancelToken: cancelToken,
@@ -230,6 +279,10 @@ class NovelSearchAgent {
       );
 
       if (turn.toolCalls.isEmpty) {
+        // An answer in words, to a question about the results.
+        if (turn.text.trim().isNotEmpty) {
+          return NovelSearchReply(answer: turn.text.trim());
+        }
         if (nudges++ >= 1) {
           throw NovelSearchException(
             'The model answered without searching or giving results'
@@ -241,15 +294,34 @@ class NovelSearchAgent {
             role: 'user',
             content:
                 'Use $searchTool to search, then give your answer with '
-                '$submitTool.',
+                '$submitTool, or answer the question in words.',
           ),
         );
         continue;
       }
 
       List<NovelPick>? picks;
+      String? note;
+      NovelSearchReply? question;
       for (final call in turn.toolCalls) {
         switch (call.name) {
+          case clarifyTool:
+            final text = '${call.arguments['question'] ?? ''}'.trim();
+            final options = call.arguments['options'];
+            question = NovelSearchReply(
+              answer: text.isEmpty ? turn.text.trim() : text,
+              options: options is List
+                  ? [
+                      for (final o in options) '$o'.trim(),
+                    ].where((o) => o.isNotEmpty).take(6).toList()
+                  : const [],
+            );
+            _messages.add(
+              mpa.ChatMessage.toolResult(
+                toolCallId: call.id,
+                content: 'Asked. The reader answers in the next message.',
+              ),
+            );
           case searchTool when searches < maxSearches:
             searches++;
             onActivity?.call(
@@ -272,6 +344,25 @@ class NovelSearchAgent {
                 isError: true,
               ),
             );
+          case readTool when reads < maxReads:
+            reads++;
+            onActivity?.call(_describeRead(call.arguments));
+            _messages.add(
+              mpa.ChatMessage.toolResult(
+                toolCallId: call.id,
+                content: await _read(call.arguments),
+              ),
+            );
+          case readTool:
+            _messages.add(
+              mpa.ChatMessage.toolResult(
+                toolCallId: call.id,
+                content:
+                    'No more reading for this request. Answer with what '
+                    'you have.',
+                isError: true,
+              ),
+            );
           case submitTool:
             final (found, problem) = _readPicks(call.arguments);
             if (problem != null && found.isEmpty) {
@@ -284,6 +375,8 @@ class NovelSearchAgent {
               );
             } else {
               picks = found;
+              final message = '${call.arguments['message'] ?? ''}'.trim();
+              if (message.isNotEmpty) note = message;
               final title = '${call.arguments['search_title'] ?? ''}'.trim();
               if (title.isNotEmpty) {
                 this.title = title.length > 60
@@ -307,7 +400,71 @@ class NovelSearchAgent {
             );
         }
       }
-      if (picks != null) return picks;
+      if (picks != null) return NovelSearchReply(picks: picks, answer: note);
+      if (question != null && (question.answer ?? '').isNotEmpty) {
+        return question;
+      }
+    }
+  }
+
+  NarouNovel? _novelFor(Map<String, dynamic> args) {
+    final ncode = '${args['ncode'] ?? ''}'.trim().toLowerCase();
+    final site = NarouSite.parse(args['site']);
+    return (site == null ? null : _seen[_key(site, ncode)]) ??
+        _seen[_key(NarouSite.narou, ncode)] ??
+        _seen[_key(NarouSite.r18, ncode)];
+  }
+
+  String _describeRead(Map<String, dynamic> args) {
+    final novel = _novelFor(args);
+    final name = novel == null ? 'a novel' : '「${novel.title}」';
+    return args['part'] == 'episode'
+        ? 'Reading episode ${args['episode'] ?? 1} of $name…'
+        : 'Reading about $name…';
+  }
+
+  /// The full details of a novel from the searches, or the text of one of
+  /// its episodes.
+  Future<String> _read(Map<String, dynamic> args) async {
+    final novel = _novelFor(args);
+    if (novel == null) {
+      return 'That ncode is not in any search result. Search for the novel '
+          'first.';
+    }
+    if (args['part'] != 'episode') {
+      return [
+        novel.describe(storyChars: 100000),
+        if (novel.lastUpdate != null)
+          'Last updated: ${novel.lastUpdate!.toIso8601String().substring(0, 10)}',
+        'Reviews: ${novel.reviews}',
+      ].join('\n');
+    }
+    final read = readEpisode;
+    if (read == null) return 'Episodes cannot be read here.';
+    final number = args['episode'] is num
+        ? (args['episode'] as num).toInt()
+        : int.tryParse('${args['episode'] ?? ''}') ?? 1;
+    if (!novel.shortStory && (number < 1 || number > novel.episodes)) {
+      return 'The novel has episodes 1 to ${novel.episodes}.';
+    }
+    try {
+      final episode = await read(novel, number);
+      if (episode == null) {
+        return 'Episode $number could not be read (deleted or not public).';
+      }
+      final cut = episode.text.length > episodeChars;
+      return [
+        '[${novel.site.name}:${novel.ncode}] ${novel.title}, episode $number: '
+            '${episode.title}',
+        cut ? episode.text.substring(0, episodeChars) : episode.text,
+        if (cut)
+          '(Cut here: the episode is ${episode.text.length} characters long.)',
+      ].join('\n\n');
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) rethrow;
+      return 'Reading failed (${e.message ?? e.type.name}).';
+    } catch (e) {
+      return 'Reading failed ($e).';
     }
   }
 
@@ -476,7 +633,13 @@ Then pick the novels that fit best, best first: usually 5 to 10, fewer if few fi
 
 Also give the search a short name in search_title (2 to 6 words, like a shelf label: "Slow-life farming isekai", "Villainess romance, no harem"), so the reader can find it among their saved searches. Keep the same name on follow-ups unless the search has clearly changed direction.
 
-When the reader follows up, refine the last answer: search again if needed and submit a new full list.''';
+When the reader follows up, refine the last answer: search again if needed and submit a new full list.
+
+This is a chat. The reader sees your results as numbered cards (1, 2, 3 in the order you submitted them); "number 2" or "#2" means that novel in your latest list unless they say otherwise. A message may end with "(Attached: ...)" naming novels the reader picked from the cards; that is what "this one" or "these" refers to. Answers in words may use short Markdown (bold, lists).
+
+Ask a clarifying question with ask_reader only when the request is too vague to search well (for example "something good" or "recommend me a novel"), never when it already says what kind of story it is. Ask one short question with two to five short quick-reply options (e.g. "Fantasy", "Romance", "Finished only"), and don't search in the same turn. If the reader's request is clear enough, search right away; you can mention assumptions in the message of submit_results.
+
+When the reader asks a question instead (about one novel or about the results: its premise, tone, whether it gets dark, the romance, how two compare, whether it's worth reading), answer in plain words, without calling submit_results. Base the answer on what you can check: use read_novel for a novel's full synopsis and tags, and to read its first episode (or a later one) when the question is about the writing, tone or content. Say what you read and don't present guesses as facts. Keep answers short and concrete; spoilers only if asked.''';
 
   static final searchDefinition = mpa.ToolDefinition(
     name: searchTool,
@@ -552,6 +715,52 @@ When the reader follows up, refine the last answer: search again if needed and s
     },
   );
 
+  static final readDefinition = mpa.ToolDefinition(
+    name: readTool,
+    description:
+        'Reads one novel from your search results: its full synopsis, tags '
+        'and details, or the text of one episode (in Japanese).',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'site': {
+          'type': 'string',
+          'enum': ['narou', 'r18'],
+        },
+        'ncode': {'type': 'string'},
+        'part': {
+          'type': 'string',
+          'enum': ['details', 'episode'],
+          'description': 'details: full synopsis and facts. episode: text.',
+        },
+        'episode': {
+          'type': 'integer',
+          'description': 'For part episode: its number, from 1. Default 1.',
+        },
+      },
+      'required': ['ncode', 'part'],
+    },
+  );
+
+  static final clarifyDefinition = mpa.ToolDefinition(
+    name: clarifyTool,
+    description:
+        'Asks the reader one short clarifying question, with quick-reply '
+        'options, when the request is too vague to search well.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'question': {'type': 'string'},
+        'options': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'description': 'Two to five short answers the reader can tap.',
+        },
+      },
+      'required': ['question', 'options'],
+    },
+  );
+
   static final submitDefinition = mpa.ToolDefinition(
     name: submitTool,
     description:
@@ -559,6 +768,13 @@ When the reader follows up, refine the last answer: search again if needed and s
     inputSchema: {
       'type': 'object',
       'properties': {
+        'message': {
+          'type': 'string',
+          'description':
+              'Optional: one or two sentences to the reader shown above the '
+              'results, such as an assumption you made or what you could '
+              'not find.',
+        },
         'search_title': {
           'type': 'string',
           'description':
