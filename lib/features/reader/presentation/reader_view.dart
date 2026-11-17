@@ -89,6 +89,12 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   /// Whether the bars show. They float over the page, so
   /// showing them never changes the page size or the pagination.
   bool _chrome = false;
+
+  /// The insets the page keeps clear of. They are held while the bars
+  /// show and for a moment after, so the phone's status bar coming and
+  /// going with them never changes the page size or the pagination.
+  EdgeInsets? _pagePadding;
+  DateTime _chromeChangedAt = DateTime(0);
   final _focus = FocusNode(debugLabel: 'reader');
 
   /// The selected text and the page it is on.
@@ -117,15 +123,44 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     super.dispose();
   }
 
-  static void _setImmersive(bool on) {
+  /// Full screen while reading. With the bars open the phone's status
+  /// bar (clock, notifications) shows too; the navigation bar stays away.
+  static void _setImmersive(bool on, {bool statusBar = false}) {
     final platform = defaultTargetPlatform;
     if (platform != TargetPlatform.android && platform != TargetPlatform.iOS) {
       return;
     }
-    SystemChrome.setEnabledSystemUIMode(
-      on ? SystemUiMode.immersiveSticky : SystemUiMode.manual,
-      overlays: on ? null : SystemUiOverlay.values,
-    );
+    if (!on) {
+      SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.manual,
+        overlays: SystemUiOverlay.values,
+      );
+    } else if (statusBar) {
+      SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.manual,
+        overlays: const [SystemUiOverlay.top],
+      );
+    } else {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
+  }
+
+  void _setChrome(bool on) {
+    if (on == _chrome) return;
+    setState(() {
+      _chrome = on;
+      _chromeChangedAt = DateTime.now();
+    });
+    _setImmersive(true, statusBar: on);
+  }
+
+  EdgeInsets _pageInsets(BuildContext context) {
+    final padding = MediaQuery.paddingOf(context);
+    final settled =
+        DateTime.now().difference(_chromeChangedAt) >
+        const Duration(milliseconds: 800);
+    if (_pagePadding == null || (!_chrome && settled)) _pagePadding = padding;
+    return _pagePadding!;
   }
 
   ReaderImageLoader get _images =>
@@ -608,9 +643,16 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         brightness: colors.brightness,
         iconTheme: IconThemeData(color: colors.muted),
       ),
-      child: ColoredBox(
-        color: colors.background,
-        child: body,
+      // Status bar icons that read on the bar's shade.
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarBrightness: colors.brightness,
+          statusBarIconBrightness: colors.brightness == Brightness.dark
+              ? Brightness.light
+              : Brightness.dark,
+        ),
+        child: ColoredBox(color: colors.background, child: body),
       ),
     );
   }
@@ -847,7 +889,19 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     );
     return Stack(
       children: [
-        Positioned.fill(child: SafeArea(child: pageArea)),
+        Positioned.fill(
+          child: Padding(
+            padding: _pageInsets(context),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeLeft: true,
+              removeTop: true,
+              removeRight: true,
+              removeBottom: true,
+              child: pageArea,
+            ),
+          ),
+        ),
         if (_chrome) ...[
           Positioned(top: 0, left: 0, right: 0, child: bar(topBar, top: true)),
           Positioned(
@@ -932,7 +986,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           } else if (touch && x > width * 0.7) {
             _turn(1);
           } else {
-            setState(() => _chrome = !_chrome);
+            _setChrome(!_chrome);
           }
         },
         child: page,
