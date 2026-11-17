@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,7 +14,9 @@ import '../../projects/presentation/book_title_dialog.dart';
 import '../../projects/presentation/project_controller.dart';
 import '../../reader/domain/reader_document.dart';
 import '../../reader/presentation/reader_providers.dart';
+import '../../input/domain/syosetu/syosetu_pages.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
+import '../../translation/presentation/providers/novel_search.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/widgets/chapter_selection/chapter_selection_loader.dart';
@@ -269,6 +273,12 @@ class _BookScreenState extends ConsumerState<BookScreen> {
             ),
           ),
         OutlinedButton.icon(
+          key: const Key('book-find-similar'),
+          onPressed: () => searchFromBook(context, ref, book, novel),
+          icon: const Icon(Icons.travel_explore),
+          label: const Text('Find similar'),
+        ),
+        OutlinedButton.icon(
           onPressed: stored == null || translated >= stored
               ? null
               : () => _queue(book),
@@ -342,6 +352,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
             book: book,
             running: running,
             webNovel: novel != null,
+            novel: novel,
             onRefresh: _refresh,
           ),
         ],
@@ -594,17 +605,67 @@ class _Synopsis extends StatelessWidget {
   }
 }
 
+/// What the novel search is told about [book].
+LibraryBookContext libraryBookContext(Book book, SyosetuNovelRef? novel) {
+  final tags = book.translatedTagList.isNotEmpty
+      ? book.translatedTagList
+      : book.tagList;
+  final synopsis = (book.translatedSynopsis ?? '').trim().isNotEmpty
+      ? book.translatedSynopsis
+      : book.synopsis;
+  return LibraryBookContext(
+    title: book.shownTitle,
+    originalTitle: book.title,
+    site: novel?.siteName,
+    code: novel?.ncode,
+    synopsis: synopsis,
+    tags: tags,
+  );
+}
+
+/// Opens Find a novel with [book] in it: a new search for stories like it,
+/// or, with [similar] false, the open search with the book attached to the
+/// next message. A novel picked there is imported as usual.
+Future<void> searchFromBook(
+  BuildContext context,
+  WidgetRef ref,
+  Book book,
+  SyosetuNovelRef? novel, {
+  bool similar = true,
+}) async {
+  final search = ref.read(novelSearchProvider);
+  final about = libraryBookContext(book, novel);
+  if (similar) {
+    if (search.busy) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Find a novel is still answering; try again after.'),
+        ),
+      );
+    } else {
+      // The reply comes while the search screen is open (or in the
+      // background); the screen shows its progress.
+      unawaited(search.similarTo(about, ai: ref.read(aiServiceProvider)));
+    }
+  } else {
+    search.attachBook(about);
+  }
+  await findAndImportNovel(context);
+}
+
 class _BookMenu extends ConsumerWidget {
   const _BookMenu({
     required this.book,
     required this.running,
     required this.webNovel,
     required this.onRefresh,
+    this.novel,
   });
 
   final Book book;
   final bool running;
   final bool webNovel;
+  final SyosetuNovelRef? novel;
   final Future<void> Function() onRefresh;
 
   @override
@@ -633,6 +694,8 @@ class _BookMenu extends ConsumerWidget {
           if (context.mounted) await BookRoutes.openPage(context, book.id);
         } else if (action == 'title') {
           await editBookTitle(context, ref, book);
+        } else if (action == 'discuss') {
+          await searchFromBook(context, ref, book, novel, similar: false);
         } else if (action == 'refresh') {
           await onRefresh();
         } else if (action == 'locate') {
@@ -654,6 +717,10 @@ class _BookMenu extends ConsumerWidget {
       },
       itemBuilder: (context) => [
         const PopupMenuItem(value: 'title', child: Text('Edit title…')),
+        const PopupMenuItem(
+          value: 'discuss',
+          child: Text('Ask about it in Find a novel'),
+        ),
         if (webNovel)
           const PopupMenuItem(
             value: 'refresh',
