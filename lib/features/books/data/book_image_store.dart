@@ -84,6 +84,10 @@ class BookImageStore {
       await (db.update(db.books)..where((b) => b.id.equals(bookId))).write(
         BooksCompanion(imagesStoredAt: Value(DateTime.now())),
       );
+      // The file's own cover, unless one was chosen already.
+      await (db.update(db.books)
+            ..where((b) => b.id.equals(bookId) & b.coverPicture.isNull()))
+          .write(BooksCompanion(coverPicture: Value(epubCoverOf(book) ?? '')));
     });
     return rows.length;
   }
@@ -387,7 +391,7 @@ class BookImageStore {
     final dir = await _directory();
     final result = <String, Uint8List>{};
     for (final row in rows) {
-      if (isWebRef(row.path) != web) continue;
+      if (isWebRef(row.path) != web || isPickedCover(row.path)) continue;
       final file = File(p.join(dir.path, row.sha256));
       if (await file.exists()) result[row.path] = await file.readAsBytes();
     }
@@ -404,6 +408,206 @@ class BookImageStore {
     final file = File(p.join((await _directory()).path, row.sha256));
     if (!await file.exists()) return null;
     return file.readAsBytes();
+  }
+
+  /// Where a picture file chosen as a book's cover is kept among its
+  /// pictures, before its hash and extension. Chapters never refer to it.
+  static const pickedCoverPrefix = 'HonyakuAI/cover-';
+
+  /// Whether [path] names a picture file chosen as a cover.
+  static bool isPickedCover(String path) => path.startsWith(pickedCoverPrefix);
+
+  /// The picture [book] shows as its cover, or null when it has none
+  /// stored (a web novel may still show its site's cover address).
+  Future<BookCoverPicture?> coverOf(Book book) async {
+    final path = book.coverPicture;
+    if (path == null || path.isEmpty) return null;
+    final row =
+        await (db.select(db.bookImages)
+              ..where((i) => i.bookId.equals(book.id) & i.path.equals(path)))
+            .getSingleOrNull();
+    if (row == null) return null;
+    final bytes = await bytesOf(row);
+    if (bytes == null) return null;
+    return BookCoverPicture(
+      path,
+      StoredPicture(bytes, row.mediaType, row.sha256),
+    );
+  }
+
+  /// The bytes of a stored picture, or null when its file is gone.
+  Future<Uint8List?> bytesOf(BookImage row) async {
+    final file = File(p.join((await _directory()).path, row.sha256));
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  /// The pictures [bookId] carries that could be its cover: an EPUB's in
+  /// the order of their paths, then web novel illustrations in reading
+  /// order. A picture file chosen as cover is not one of them.
+  Future<List<BookImage>> picturesOf(String bookId) async {
+    final rows = await (db.select(
+      db.bookImages,
+    )..where((i) => i.bookId.equals(bookId))).get();
+    final own = [
+      for (final row in rows)
+        if (!isWebRef(row.path) && !isPickedCover(row.path)) row,
+    ]..sort((a, b) => a.path.compareTo(b.path));
+    final web = {
+      for (final row in rows)
+        if (isWebRef(row.path)) row.path: row,
+    };
+    final ordered = <BookImage>[
+      for (final ref in await webRefsOf(bookId))
+        if (web.remove(ref) case final row?) row,
+      ...web.values,
+    ];
+    return [...own, ...ordered];
+  }
+
+  /// Makes the stored picture at [path] the cover of [bookId].
+  Future<void> setCover(String bookId, String path) => _setCover(bookId, path);
+
+  /// Stores picture [bytes] (a file the user picked) as the cover of
+  /// [bookId]. Throws [NotAPictureException] when they are not a picture.
+  Future<void> setCoverFromBytes(String bookId, List<int> bytes) async {
+    final type = pictureTypeOf(bytes);
+    if (type == null) throw const NotAPictureException();
+    final hash = sha256.convert(bytes).toString();
+    final path =
+        '$pickedCoverPrefix${hash.substring(0, 16)}${extensionOf(type)}';
+    final row = await _writeFile(bookId, path, bytes, type);
+    await _insertRows([row]);
+    await _setCover(bookId, path);
+  }
+
+  /// Leaves [bookId] without a cover.
+  Future<void> clearCover(String bookId) => _setCover(bookId, '');
+
+  /// Gives an EPUB back the cover its file has, and a web novel its site's.
+  Future<void> resetCover(String bookId) async {
+    await _setCover(bookId, null);
+    await ensureCover(bookId);
+  }
+
+  Future<void> _setCover(String bookId, String? path) async {
+    await db.transaction(() async {
+      await (db.update(db.books)..where((b) => b.id.equals(bookId))).write(
+        BooksCompanion(coverPicture: Value(path)),
+      );
+      // A picture file chosen before is not kept once another cover is.
+      await (db.delete(db.bookImages)..where(
+            (i) =>
+                i.bookId.equals(bookId) &
+                i.path.like('$pickedCoverPrefix%') &
+                (path == null
+                    ? const Constant(true)
+                    : i.path.equals(path).not()),
+          ))
+          .go();
+    });
+  }
+
+  /// Looks up the cover of an EPUB stored before covers were kept: from
+  /// its file while it is where it was, else by a stored picture's name.
+  /// A book whose cover was looked for, or a web novel, is left as it is.
+  Future<void> ensureCover(String bookId) async {
+    final book = await db.booksDao.getBook(bookId);
+    if (book == null ||
+        book.coverPicture != null ||
+        book.inputStyle == 'syosetu_html') {
+      return;
+    }
+    String? found;
+    var readFile = false;
+    final path = book.epubPath;
+    if (path != null &&
+        path.toLowerCase().endsWith('.epub') &&
+        await File(path).exists()) {
+      try {
+        final epub = await EpubReader.readBook(await File(path).readAsBytes());
+        found = epubCoverOf(epub);
+        readFile = true;
+      } catch (e) {
+        AppLogger().w('Could not read the cover of $path: $e');
+      }
+    }
+    if (found == null) {
+      final rows = await (db.select(
+        db.bookImages,
+      )..where((i) => i.bookId.equals(bookId))).get();
+      found = rows
+          .where((r) => !isWebRef(r.path) && !isPickedCover(r.path))
+          .map((r) => r.path)
+          .where((p0) => p.posix.basename(p0).toLowerCase().contains('cover'))
+          .firstOrNull;
+    }
+    if (found == null && !readFile && book.imagesStoredAt == null) return;
+    await (db.update(db.books)
+          ..where((b) => b.id.equals(bookId) & b.coverPicture.isNull()))
+        .write(BooksCompanion(coverPicture: Value(found ?? '')));
+  }
+
+  /// The path (as a key of the book's pictures) of [book]'s cover picture:
+  /// the one its package names, else the picture on its cover page, else
+  /// one named "cover". Null when it has none.
+  static String? epubCoverOf(EpubBook book) {
+    final images = book.Content?.Images?.keys.toList() ?? const <String>[];
+    if (images.isEmpty) return null;
+    String? inBook(String? href) {
+      if (href == null || href.isEmpty) return null;
+      final decoded = Uri.decodeFull(href);
+      return matchPath(images, decoded, (k) => k);
+    }
+
+    final pkg = book.Schema?.Package;
+    final items = pkg?.Manifest?.Items ?? const <EpubManifestItem>[];
+    for (final item in items) {
+      final props = (item.Properties ?? '').split(RegExp(r'\s+'));
+      if (props.contains('cover-image')) {
+        final found = inBook(item.Href);
+        if (found != null) return found;
+      }
+    }
+    for (final meta in pkg?.Metadata?.MetaItems ?? const []) {
+      if ((meta.Name ?? '').toLowerCase() != 'cover') continue;
+      final id = meta.Content;
+      final item = items.where((i) => i.Id == id).firstOrNull;
+      final found = inBook(item?.Href ?? id);
+      if (found != null) return found;
+    }
+    // The first page, when it is a cover page, shows the cover.
+    final spine = pkg?.Spine?.Items ?? const <EpubSpineItemRef>[];
+    if (spine.isNotEmpty) {
+      final firstHref = items
+          .where((i) => i.Id == spine.first.IdRef)
+          .firstOrNull
+          ?.Href;
+      final html = firstHref == null
+          ? null
+          : book.Content?.Html?[firstHref]?.Content;
+      if (html != null) {
+        final lower = html.toLowerCase();
+        final looksCover =
+            firstHref!.toLowerCase().contains('cover') ||
+            lower.contains('epub:type="cover"') ||
+            lower.contains('p-cover');
+        final src = RegExp(
+          r'''<(?:img[^>]+src|image[^>]+(?:xlink:)?href)\s*=\s*["']([^"']+)["']''',
+          caseSensitive: false,
+        ).firstMatch(html)?.group(1);
+        if (looksCover && src != null) {
+          final resolved = p.posix.normalize(
+            p.posix.join(p.posix.dirname(firstHref), src),
+          );
+          final found = inBook(resolved) ?? inBook(src);
+          if (found != null) return found;
+        }
+      }
+    }
+    return images
+        .where((k) => p.posix.basename(k).toLowerCase().contains('cover'))
+        .firstOrNull;
   }
 
   /// Removes picture files no book refers to any more, after books were
@@ -477,6 +681,23 @@ class StoredPicture {
   final Uint8List bytes;
   final String mediaType;
   final String sha256;
+}
+
+/// A book's cover: its path among the book's pictures, and the picture.
+class BookCoverPicture {
+  const BookCoverPicture(this.path, this.picture);
+
+  final String path;
+  final StoredPicture picture;
+}
+
+/// Thrown when a file chosen as a cover is not a picture.
+class NotAPictureException implements Exception {
+  const NotAPictureException();
+
+  @override
+  String toString() =>
+      'That file is not a JPEG, PNG, GIF, WebP or BMP picture.';
 }
 
 /// What [BookImageStore.storeFromWeb] did: how many pictures were missing,

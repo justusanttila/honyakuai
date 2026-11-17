@@ -5,10 +5,12 @@ import 'package:archive/archive.dart';
 
 /// A small EPUB 2 with two chapters, written to [path]: chapter one shows
 /// `Images/pic.png` ([picture] bytes), as a light novel shows an
-/// illustration.
+/// illustration. With [cover], it also carries `Images/front.jpg` named as
+/// its cover by an EPUB 2 `<meta name="cover">`.
 Future<File> writeTinyEpub(
   String path, {
   List<int> picture = const [1, 2, 3],
+  List<int>? cover,
 }) async {
   final archive = Archive();
   void add(String name, List<int> bytes) =>
@@ -28,13 +30,13 @@ Future<File> writeTinyEpub(
     <dc:title>小さな本</dc:title>
     <dc:creator>作者</dc:creator>
     <dc:language>ja</dc:language>
-    <dc:identifier id="id">tiny</dc:identifier>
+    <dc:identifier id="id">tiny</dc:identifier>${cover == null ? '' : '\n    <meta name="cover" content="front"/>'}
   </metadata>
   <manifest>
     <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
     <item id="c1" href="Text/c1.xhtml" media-type="application/xhtml+xml"/>
     <item id="c2" href="Text/c2.xhtml" media-type="application/xhtml+xml"/>
-    <item id="pic" href="Images/pic.png" media-type="image/png"/>
+    <item id="pic" href="Images/pic.png" media-type="image/png"/>${cover == null ? '' : '\n    <item id="front" href="Images/front.jpg" media-type="image/jpeg"/>'}
   </manifest>
   <spine toc="ncx">
     <itemref idref="c1"/>
@@ -63,6 +65,7 @@ Future<File> writeTinyEpub(
   );
   text('OEBPS/Text/c2.xhtml', chapter('第二章', '<p>${'夜が来た。' * 40}</p>'));
   add('OEBPS/Images/pic.png', picture);
+  if (cover != null) add('OEBPS/Images/front.jpg', cover);
 
   final file = File(path);
   await file.writeAsBytes(ZipEncoder().encode(archive)!);

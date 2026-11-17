@@ -94,6 +94,16 @@ class EpubZipBuilder {
 
     final tocId = pkg.Spine?.TableOfContents ?? 'ncx';
 
+    // EPUB 2 readers find the cover picture by this meta.
+    final coverItem = pkg.Manifest?.Items
+        ?.where(
+          (i) => (i.Properties ?? '').split(' ').contains('cover-image'),
+        )
+        .firstOrNull;
+    final coverMeta = coverItem?.Id == null
+        ? ''
+        : '\n    <meta name="cover" content="${escape(coverItem!.Id!)}"/>';
+
     return '''<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
@@ -101,7 +111,7 @@ class EpubZipBuilder {
     <dc:title>$title</dc:title>
     <dc:creator>$author</dc:creator>
     <dc:language>en</dc:language>
-    <meta property="dcterms:modified">${DateTime.now().toUtc().toIso8601String().split('.')[0]}Z</meta>
+    <meta property="dcterms:modified">${DateTime.now().toUtc().toIso8601String().split('.')[0]}Z</meta>$coverMeta
   </metadata>
   <manifest>
 $manifestItems

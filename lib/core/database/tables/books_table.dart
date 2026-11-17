@@ -73,6 +73,13 @@ class Books extends Table {
   /// original can be opened. Null for a book from a file.
   TextColumn get sourceUrl => text().nullable()();
 
+  /// The book's cover: the path of one of its pictures in `book_images`
+  /// (an EPUB's own cover, a web novel illustration, or a picture file the
+  /// user chose, stored under [BookImageStore.pickedCoverPrefix]). Empty
+  /// when the book shows no cover; null until an EPUB's cover was looked
+  /// for (a web novel then shows its site's [coverUrl], if any).
+  TextColumn get coverPicture => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
