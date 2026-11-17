@@ -302,7 +302,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                 submitOnEnter: true,
                 onSubmit: _send,
                 onCancel: search.stop,
-                above: search.attached.isEmpty
+                above: search.attached.isEmpty && search.attachedBooks.isEmpty
                     ? null
                     : Padding(
                         padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
@@ -319,6 +319,19 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 onDeleted: () => search.detach(pick),
+                              ),
+                            for (final book in search.attachedBooks)
+                              InputChip(
+                                key: Key('attached-book-${book.title}'),
+                                avatar: const Icon(
+                                  Icons.local_library_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  book.title,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onDeleted: () => search.detachBook(book),
                               ),
                           ],
                         ),

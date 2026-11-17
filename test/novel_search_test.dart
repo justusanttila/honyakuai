@@ -685,6 +685,38 @@ void main() {
     expect(old.options, isEmpty);
     expect(old.attached, isEmpty);
   });
+
+  test('a library book is described to the search and kept on failure', () async {
+    const book = LibraryBookContext(
+      title: 'Reborn as a High Elf',
+      originalTitle: 'ハイエルフに転生',
+      site: 'Syosetu',
+      code: 'n0821go',
+      synopsis: 'An elf gets bored.',
+      tags: ['Slow life', 'Elves'],
+    );
+    final text = book.describe();
+    expect(text, contains('"Reborn as a High Elf"'));
+    expect(text, contains('ハイエルフに転生'));
+    expect(text, contains('on Syosetu, code n0821go'));
+    expect(text, contains('Synopsis: An elf gets bored.'));
+    expect(text, contains('Tags: Slow life, Elves.'));
+
+    final search = NovelSearch(api: NarouSearchApi(), store: _MemoryStore());
+    await Future<void>.delayed(Duration.zero);
+    search.attachBook(book);
+    search.attachBook(book);
+    expect(search.attachedBooks, hasLength(1));
+
+    // Without a model the message fails; the book stays attached for the
+    // next try.
+    await search.send('Is it finished?', ai: null);
+    expect(search.failedText, 'Is it finished?');
+    expect(search.attachedBooks.single.title, 'Reborn as a High Elf');
+
+    search.startNew();
+    expect(search.attachedBooks, isEmpty);
+  });
 }
 
 class _MemoryStore implements NovelSearchStore {

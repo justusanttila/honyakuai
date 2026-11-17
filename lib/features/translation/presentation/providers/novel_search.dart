@@ -200,6 +200,49 @@ class NovelSearchRound {
   }
 }
 
+/// A book from the library, told to the search so it can find stories
+/// like it or answer questions about it.
+class LibraryBookContext {
+  const LibraryBookContext({
+    required this.title,
+    this.originalTitle,
+    this.site,
+    this.code,
+    this.synopsis,
+    this.tags = const [],
+  });
+
+  /// The title shown in the app (English when there is one).
+  final String title;
+  final String? originalTitle;
+
+  /// Where the novel is published, such as Syosetu or Kakuyomu.
+  final String? site;
+
+  /// The novel's code on [site] (a Narou ncode or a Kakuyomu work id).
+  final String? code;
+  final String? synopsis;
+  final List<String> tags;
+
+  /// What the model is told about the book.
+  String describe() {
+    final parts = <String>[
+      '"$title"',
+      if (originalTitle != null && originalTitle != title)
+        'original title 「$originalTitle」',
+      if (site != null && code != null) 'on $site, code $code',
+    ];
+    final text = StringBuffer('A book from my library: ${parts.join(', ')}.');
+    final about = synopsis?.trim() ?? '';
+    if (about.isNotEmpty) {
+      final short = about.length > 600 ? '${about.substring(0, 600)}…' : about;
+      text.write(' Synopsis: $short');
+    }
+    if (tags.isNotEmpty) text.write(' Tags: ${tags.join(', ')}.');
+    return text.toString();
+  }
+}
+
 class NovelSearch extends ChangeNotifier {
   NovelSearch({
     required NarouSearchApi api,
@@ -294,6 +337,7 @@ class NovelSearch extends ChangeNotifier {
   void startNew() {
     if (busy) return;
     attached.clear();
+    attachedBooks.clear();
     _agent.reset();
     rounds.clear();
     imported.clear();
@@ -373,6 +417,21 @@ class NovelSearch extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Library books the user brought into the chat; they go with the next
+  /// message.
+  final List<LibraryBookContext> attachedBooks = [];
+
+  void attachBook(LibraryBookContext book) {
+    if (attachedBooks.any((b) => b.title == book.title)) return;
+    attachedBooks.add(book);
+    notifyListeners();
+  }
+
+  void detachBook(LibraryBookContext book) {
+    attachedBooks.removeWhere((b) => b.title == book.title);
+    notifyListeners();
+  }
+
   /// A message that could not be answered, for the screen to put back in
   /// the text field.
   String? failedText;
@@ -382,22 +441,34 @@ class NovelSearch extends ChangeNotifier {
     final trimmed = text.trim();
     if (trimmed.isEmpty || busy) return;
     final picked = List.of(attached);
-    final request = picked.isEmpty
-        ? trimmed
-        : '$trimmed\n\n(Attached: ${picked.map(_describePick).join('; ')})';
+    final books = List.of(attachedBooks);
+    final request = StringBuffer(trimmed);
+    if (picked.isNotEmpty) {
+      request.write('\n\n(Attached: ${picked.map(_describePick).join('; ')})');
+    }
+    for (final book in books) {
+      request.write('\n\n(${book.describe()})');
+    }
     attached.clear();
+    attachedBooks.clear();
     final ok = await ask(
-      request,
+      request.toString(),
       ai: ai,
       refine: true,
       label: trimmed,
-      attachedTitles: [for (final p in picked) p.englishTitle],
+      attachedTitles: [
+        for (final p in picked) p.englishTitle,
+        for (final b in books) b.title,
+      ],
     );
     if (!ok) {
       failedText = trimmed;
       attached
         ..clear()
         ..addAll(picked);
+      attachedBooks
+        ..clear()
+        ..addAll(books);
       notifyListeners();
     }
   }
@@ -527,6 +598,17 @@ class NovelSearch extends ChangeNotifier {
     refine: true,
     label: 'More like "${pick.englishTitle}"',
   );
+
+  /// Starts a new search for stories like a book of the library. The book
+  /// itself is left out of the results.
+  Future<bool> similarTo(LibraryBookContext book, {required AIService? ai}) =>
+      ask(
+        '${book.describe()}\n\nFind other novels with a similar premise and '
+        'feel, and leave this one out.',
+        ai: ai,
+        label: 'Stories like "${book.title}"',
+        attachedTitles: [book.title],
+      );
 
   void stop() => _cancel?.cancel();
 }
