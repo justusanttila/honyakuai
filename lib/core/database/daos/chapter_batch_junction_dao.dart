@@ -54,6 +54,47 @@ class ChapterBatchJunctionDao extends DatabaseAccessor<AppDatabase>
     ];
   }
 
+  /// The chapter titles of each of the book's batches, by batch id, in
+  /// chapter order: the translated title where there is one, else the
+  /// original. Batches without linked chapters are left out.
+  Selectable<(int, String)> _batchTitles(String bookId) {
+    return customSelect(
+      '''
+      SELECT j.batch_id, c.title, c.translated_title
+      FROM batches b
+      JOIN chapter_batch_junction j ON j.batch_id = b.id
+      JOIN chapters c ON c.id = j.chapter_id
+      WHERE b.book_id = ?
+      ORDER BY j.batch_id ASC, j.sequence_order ASC
+      ''',
+      variables: [Variable.withString(bookId)],
+      readsFrom: {batches, chapterBatchJunction, chapters},
+    ).map((row) {
+      final translated = (row.read<String?>('translated_title') ?? '').trim();
+      return (
+        row.read<int>('batch_id'),
+        translated.isNotEmpty ? translated : row.read<String?>('title') ?? '',
+      );
+    });
+  }
+
+  static Map<int, List<String>> _byBatch(List<(int, String)> rows) {
+    final titles = <int, List<String>>{};
+    for (final (batchId, title) in rows) {
+      (titles[batchId] ??= []).add(title);
+    }
+    return titles;
+  }
+
+  /// See [_batchTitles].
+  Future<Map<int, List<String>>> getChapterTitlesByBatch(String bookId) async =>
+      _byBatch(await _batchTitles(bookId).get());
+
+  /// [getChapterTitlesByBatch], again whenever a batch, link or chapter
+  /// changes, such as a title translated or edited by hand.
+  Stream<Map<int, List<String>>> watchChapterTitlesByBatch(String bookId) =>
+      _batchTitles(bookId).watch().map(_byBatch);
+
   /// Whether the book has any chapters stored.
   Future<bool> bookHasChapters(String bookId) async {
     final row = await customSelect(

@@ -64,7 +64,7 @@ class LibraryScreen extends ConsumerWidget {
         top: false,
         child: Column(
           children: [
-            const ActiveRunBar(tabIndex: -1),
+            const ActiveRunBar(onBookScreen: false),
             Expanded(
               child: Align(
                 alignment: Alignment.topCenter,

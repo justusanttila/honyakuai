@@ -68,6 +68,17 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the book screen has an Assistant tab and no reader or queue '
+      'buttons', (tester) async {
+    await pump(tester, const Size(360, 640));
+    expect(find.widgetWithText(Tab, 'Translate'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Review'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Assistant'), findsOneWidget);
+    expect(find.byTooltip('Read'), findsNothing);
+    expect(find.byTooltip('Translation queue'), findsNothing);
+    await unmount(tester);
+  });
+
   testWidgets('a phone has no side pane', (tester) async {
     await pump(tester, const Size(360, 640));
     expect(find.byTooltip('Side by side'), findsNothing);

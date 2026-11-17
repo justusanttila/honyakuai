@@ -151,15 +151,21 @@ closed first. Opening any of them makes the book the open book
   (a picker of series, or a new one), Locate file, Delete). Opening it stores the chapters of a book never
   opened before, and looks a web novel's details up again when they are
   more than 6 hours old (`BookDetailsService.refresh`).
-- **Translate / Review** (`TranslationScreen`): the book's title in the
-  app bar (tap for the full title and Edit title), buttons for Read, the
-  queue, the glossary and Settings, a **Side by side** button on windows
-  at least 1200 px wide, the run bar, and two text-only tabs:
-  1. **Translate**: chapter and batch selection, cost estimate, progress
-     and the run report.
-  2. **Review**: `ReviewView`, batch list plus batch review with issues,
-     arrows to step through the paragraphs with notes, and the editing
-     assistant.
+- **Translate / Review / Assistant** (`TranslationScreen`): the book's
+  title in the app bar (tap for the full title and Edit title), buttons
+  for the glossary and Settings, a **Side by side** button on windows at
+  least 1200 px wide, the run bar (only for another book's run), and three
+  text-only tabs:
+  1. **Translate**: chapter and batch selection, cost estimate, progress,
+     the queue line (`TranslationQueueLine`: waiting count, Resume, Show
+     queue) and the run report.
+  2. **Review**: `ReviewView`, batch list plus batch review with issues
+     and arrows to step through the paragraphs with notes. Batch names use
+     the chapters' translated titles (`ChapterBatchJunctionDao.
+     watchChapterTitlesByBatch`), the original where none.
+  3. **Assistant**: the editing assistant (`EditorChatPanel`). Asking the
+     assistant from Review (`showAssistant`) switches to this tab unless
+     the side pane already shows it; Side by side from Review opens it.
 
 On windows of 840 px or more the tabs sit after the title instead of
 under it. With the side pane open (`sidePaneViewProvider`, saved in prefs
@@ -212,7 +218,8 @@ own themes, including Black.
 A run is bound to its book, not to what is on screen.
 `activeRunProvider` names the busy book, and the user can open other
 books and projects meanwhile. The run bar (`ActiveRunBar`) shows the run
-from anywhere and offers Open. Only the running book's unfinished batches
+in the library and over other books' tabs, and offers Open; the running
+book's own run and the queue show in its Translate tab. Only the running book's unfinished batches
 are locked; changing them throws `BookBusyException`, and
 `ReviewRepository` refuses edits to a batch the run still has to
 translate.

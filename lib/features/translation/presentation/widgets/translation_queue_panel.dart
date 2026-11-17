@@ -237,3 +237,62 @@ class _QueueTile extends StatelessWidget {
     );
   }
 }
+
+/// One line about the queue for the Translate tab's run panel: how many
+/// books wait, Pause or Resume, and a button that shows the whole queue.
+/// Shows nothing while the queue is empty.
+class TranslationQueueLine extends ConsumerWidget {
+  const TranslationQueueLine({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queue = ref.watch(translationQueueProvider);
+    if (queue.items.isEmpty) return const SizedBox.shrink();
+    final controller = ref.read(translationQueueProvider.notifier);
+    final theme = Theme.of(context);
+    final waiting = queue.waiting.length;
+    final books = '$waiting book${waiting == 1 ? '' : 's'}';
+    final String text;
+    if (waiting == 0) {
+      text = queue.running != null
+          ? 'Queue: translating the last book'
+          : 'Queue: all books have run';
+    } else if (queue.paused) {
+      text = 'Queue paused: $books waiting';
+    } else {
+      text = 'Queue: $books waiting';
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Icon(
+            queue.paused && waiting > 0
+                ? Icons.pause_circle_outline
+                : Icons.queue_outlined,
+            size: 20,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
+          if (waiting > 0 && queue.paused)
+            TextButton(
+              onPressed: controller.resume,
+              child: const Text('Resume'),
+            ),
+          TextButton(
+            onPressed: () => showTranslationQueue(context),
+            child: const Text('Show queue'),
+          ),
+        ],
+      ),
+    );
+  }
+}

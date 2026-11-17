@@ -7,7 +7,6 @@ import '../widgets/chapter_selection_widget.dart';
 import '../widgets/cost_estimate_widget.dart';
 import '../widgets/progress_indicator_widget.dart';
 import '../widgets/action_buttons_widget.dart';
-import '../providers/translation_queue_provider.dart';
 import '../widgets/active_run_bar.dart';
 import '../widgets/side_pane.dart';
 import '../widgets/translation_queue_panel.dart';
@@ -16,7 +15,7 @@ import '../../data/models/translation_batch.dart' as models;
 import '../../../settings/presentation/screens/settings_screen.dart';
 import '../../../review/presentation/review_providers.dart';
 import '../../../review/presentation/review_view.dart';
-import '../../../books/presentation/book_navigation.dart';
+import '../../../review/presentation/widgets/editor_chat_panel.dart';
 import '../../../projects/presentation/book_title_dialog.dart';
 import 'package:path/path.dart' as p;
 
@@ -24,7 +23,7 @@ import 'package:path/path.dart' as p;
 class TranslationScreen extends HookConsumerWidget {
   const TranslationScreen({super.key, this.initialTab = 0});
 
-  /// 0 opens on Translate, 1 on Review.
+  /// 0 opens on Translate, 1 on Review, 2 on the assistant.
   final int initialTab;
 
   @override
@@ -80,6 +79,7 @@ class TranslationScreen extends HookConsumerWidget {
         const SizedBox(height: 12),
       ],
       const ProgressIndicatorWidget(bottomGap: 12),
+      const TranslationQueueLine(),
       ActionButtonsWidget(
         selectedChapters: selectedChapters,
         selectedMetadata: selectedMetadata,
@@ -181,6 +181,7 @@ class TranslationScreen extends HookConsumerWidget {
                           ),
                         const ProgressIndicatorWidget(),
                         const SizedBox(height: 4),
+                        const TranslationQueueLine(),
                         ActionButtonsWidget(
                           selectedChapters: selectedChapters,
                           selectedMetadata: selectedMetadata,
@@ -206,6 +207,7 @@ class TranslationScreen extends HookConsumerWidget {
     final views = <Widget>[
       translateTab,
       bookId == null ? noBook : ReviewView(bookId: bookId),
+      bookId == null ? noBook : _AssistantTab(bookId: bookId),
     ];
 
     // Wide windows can show a second view beside the tabs.
@@ -239,12 +241,13 @@ class TranslationScreen extends HookConsumerWidget {
       tabs: const [
         Tab(text: 'Translate'),
         Tab(text: 'Review'),
+        Tab(text: 'Assistant'),
       ],
     );
 
     return DefaultTabController(
-      length: 2,
-      initialIndex: initialTab.clamp(0, 1),
+      length: views.length,
+      initialIndex: initialTab.clamp(0, views.length - 1),
       child: _TabRequests(
         child: Scaffold(
           appBar: AppBar(
@@ -258,14 +261,7 @@ class TranslationScreen extends HookConsumerWidget {
                   )
                 : titleText,
             actions: [
-              if (bookId != null)
-                IconButton(
-                  icon: const Icon(Icons.chrome_reader_mode_outlined),
-                  tooltip: 'Read',
-                  onPressed: () => BookRoutes.openReader(context, bookId),
-                ),
               if (canSplit) _SidePaneButton(open: sideView != null),
-              const _QueueButton(),
               IconButton(
                 icon: const Icon(Icons.menu_book_outlined),
                 tooltip: 'Glossary',
@@ -295,7 +291,7 @@ class TranslationScreen extends HookConsumerWidget {
             top: false,
             child: Column(
               children: [
-                const _RunBar(),
+                const ActiveRunBar(onBookScreen: true),
                 Expanded(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -401,20 +397,6 @@ class TranslationScreen extends HookConsumerWidget {
   }
 }
 
-/// The running translation's bar, told which tab is shown.
-class _RunBar extends StatelessWidget {
-  const _RunBar();
-
-  @override
-  Widget build(BuildContext context) {
-    final tabs = DefaultTabController.of(context);
-    return AnimatedBuilder(
-      animation: tabs,
-      builder: (context, _) => ActiveRunBar(tabIndex: tabs.index),
-    );
-  }
-}
-
 /// Opens or closes the second pane on wide windows.
 class _SidePaneButton extends ConsumerWidget {
   const _SidePaneButton({required this.open});
@@ -435,27 +417,6 @@ class _SidePaneButton extends ConsumerWidget {
   }
 }
 
-/// Opens the translation queue; shows how many books wait in it.
-class _QueueButton extends ConsumerWidget {
-  const _QueueButton();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final waiting = ref.watch(
-      translationQueueProvider.select((q) => q.waiting.length),
-    );
-    return IconButton(
-      tooltip: 'Translation queue',
-      icon: Badge(
-        isLabelVisible: waiting > 0,
-        label: Text('$waiting'),
-        child: const Icon(Icons.queue_outlined),
-      ),
-      onPressed: () => showTranslationQueue(context),
-    );
-  }
-}
-
 /// Switches tabs when another part of the app asks to, such as the reader
 /// opening a passage in Review & edit.
 class _TabRequests extends ConsumerWidget {
@@ -471,6 +432,25 @@ class _TabRequests extends ConsumerWidget {
       ref.read(mainTabRequestProvider.notifier).state = null;
     });
     return child;
+  }
+}
+
+/// The editing assistant as a tab of its own. Wide windows keep the
+/// conversation to a readable width.
+class _AssistantTab extends StatelessWidget {
+  const _AssistantTab({required this.bookId});
+
+  final String bookId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: EditorChatPanel(bookId: bookId),
+      ),
+    );
   }
 }
 

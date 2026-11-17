@@ -13,7 +13,8 @@ The current app supports:
 - Series: each with its own glossary and any number of books. Every imported web novel or book file gets a series of its own, named after it, unless you add it to an existing one; a series holding several stories can be split into one per book
 - A paged chapter list (50 at a time) that opens where translating left off, with "Select from chapter…"
 - Browsing other books and series during a run, and a queue that translates books one after another
-- Review tab: issues per batch, arrows to step through the paragraphs with notes, hand edits with undo, an editing assistant (Discuss/Edit) whose changes you approve, and "Translate flagged passages again"
+- Review tab: issues per batch, arrows to step through the paragraphs with notes, hand edits with undo, and "Translate flagged passages again"
+- Assistant tab: an editing assistant (Discuss/Edit) whose changes you approve
 - A full screen paged reader with themes, page slider, reader flags and (on Android) volume button page turns
 - Side by side views on wide windows
 - Web novel import (Narou, Nocturne/Moonlight/Midnight, Kakuyomu), first N chapters now (or from a later chapter, skipping ones read elsewhere) and more later, and an AI-assisted "Find a novel" search chat, where books from the library can be attached to ask about them or find similar ones

@@ -16,6 +16,7 @@ import '../../domain/passage_retranslator.dart';
 import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
 import '../review_providers.dart';
+import 'editor_chat_panel.dart';
 import 'passage_fix_dialog.dart';
 import 'review_status.dart';
 
@@ -182,7 +183,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       );
       return;
     }
-    ref.read(editorPanelOpenProvider.notifier).state = true;
+    showAssistant(context, ref);
     chat.setMode(mode);
     chat.send(message);
   }
