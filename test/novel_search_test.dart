@@ -579,7 +579,7 @@ void main() {
           mpa.ToolCall(
             id: 'c',
             name: NovelSearchAgent.readTool,
-            arguments: {'site': 'narou', 'ncode': 'n0821go', 'part': 'episode'},
+            arguments: {'site': 'narou', 'ncode': 'n0821go', 'part': 'chapter'},
           ),
           mpa.ToolCall(
             id: 'd',

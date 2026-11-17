@@ -300,7 +300,7 @@ class _BookTile extends ConsumerWidget {
             PopupMenuItem(
               value: 'more',
               enabled: !running,
-              child: const Text('Load more episodes…'),
+              child: const Text('Load more chapters…'),
             ),
           const PopupMenuItem(value: 'title', child: Text('Edit title…')),
           PopupMenuItem(

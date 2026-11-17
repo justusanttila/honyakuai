@@ -32,7 +32,7 @@ enum WebNovelImportStage {
   /// Added to its project.
   done,
 
-  /// Stopped by the user. Downloaded episodes are kept.
+  /// Stopped by the user. Downloaded chapters are kept.
   stopped,
 
   failed,
@@ -234,9 +234,9 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
           id: WorkNotices.syosetuImport,
           title: result.title,
           message: result.keptEpisodes > 0
-              ? '${result.addedEpisodes} more episodes loaded from '
+              ? '${result.addedEpisodes} more chapters loaded from '
                     '${result.novel.siteName}.'
-              : '${result.episodeCount} episodes imported from '
+              : '${result.episodeCount} chapters imported from '
                     '${result.novel.siteName}.',
         ),
       );
@@ -246,7 +246,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         (j) => j.copyWith(
           stage: WebNovelImportStage.stopped,
           error:
-              'Import stopped. Downloaded episodes are kept, so running it '
+              'Import stopped. Downloaded chapters are kept, so running it '
               'again picks up where it left off.',
         ),
       );
@@ -261,7 +261,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
           id: WorkNotices.syosetuImport,
           title: 'Import stopped',
           message:
-              'Open HonyakuAI to run it again. Downloaded episodes '
+              'Open HonyakuAI to run it again. Downloaded chapters '
               'are kept.',
         ),
       );
@@ -300,7 +300,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       );
     } catch (e, st) {
       AppLogger().w(
-        'Could not add the new episodes to the book',
+        'Could not add the new chapters to the book',
         error: e,
         stackTrace: st,
       );

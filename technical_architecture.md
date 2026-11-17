@@ -321,9 +321,11 @@ clears its flag.
   novel. It handles Narou, Nocturne / Moonlight / Midnight
   (novel18.syosetu.com) and Kakuyomu (`kakuyomu_pages.dart`, table of
   contents from the page's Next.js data). Requests are 0.5 s apart.
-  Imports can stop after the first N episodes; "Load more episodes"
-  later adds only the episodes after the last one stored and appends them
-  to the book.
+  Imports can stop after the first N chapters; "Load more chapters"
+  later adds only the chapters after the last one stored and appends them
+  to the book. The UI says "chapters" throughout; the sites' word
+  "episode" survives only in code names (`SyosetuEpisode`, the
+  `episodes` import phase, the `data-episode` file attribute).
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
   any dialog. A novel that is being translated waits for its run, then
@@ -332,7 +334,7 @@ clears its flag.
   over `NovelSearchAgent` (input/domain/syosetu/novel_search_agent.dart).
   The model calls `search_novels` against the Narou APIs
   (`NarouSearchApi`, up to 15 searches per request), `read_novel` for a
-  synopsis or an episode, `ask_reader` for a clarifying question on vague
+  synopsis or a chapter's text, `ask_reader` for a clarifying question on vague
   requests, and `submit_results` with ranked picks and a name for the
   search. Picks import with one tap. Searches are saved as JSON per
   search (`NovelSearchStore`). It needs a model with tool calling.

@@ -330,7 +330,7 @@ class NarouNovel {
         : s;
     return [
       '[${site.name}:$ncode] $title / $writer',
-      '${genreName ?? '?'}; $statusLabel; $episodes episodes; '
+      '${genreName ?? '?'}; $statusLabel; $episodes chapters; '
           '${characters ~/ 1000}k chars; $points points; $bookmarks bookmarks'
           '${lastUpdate == null ? '' : '; last update ${lastUpdate!.year}-${lastUpdate!.month.toString().padLeft(2, '0')}'}',
       'Tags: ${keywords.join(' ')}',
