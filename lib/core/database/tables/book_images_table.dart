@@ -24,6 +24,10 @@ class BookImages extends Table {
 
   IntColumn get byteSize => integer()();
 
+  /// The row's id on every device, for sync (`drift_row_sync`). Filled
+  /// when sync is installed; null until then.
+  TextColumn get uid => text().nullable()();
+
   @override
   List<Set<Column>> get uniqueKeys => [
     {bookId, path},

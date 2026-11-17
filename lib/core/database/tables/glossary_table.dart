@@ -31,4 +31,9 @@ class GlossaryEntries extends Table {
   /// The project the entry belongs to. Null for the built-in honorifics,
   /// which every project uses.
   IntColumn get projectId => integer().nullable()();
+
+  /// The row's id on every device, for sync (`drift_row_sync`). Filled
+  /// when sync is installed; null until then. A built-in honorific's is
+  /// `honorific-<term>` on every device, so devices share one row each.
+  TextColumn get uid => text().nullable()();
 }

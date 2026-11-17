@@ -39,6 +39,7 @@ List<GlossaryEntriesCompanion> buildSystemHonorificEntries() {
           lastSeenChapter: const Value(null),
           isSystem: const Value(true),
           updatedAt: DateTime.now(),
+          uid: Value(honorificUid(e.key)),
         ),
       )
       .toList();

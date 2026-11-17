@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, Windows and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 18),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 20),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
@@ -18,8 +18,10 @@ For what the app does and how to build it, see [README.md](README.md).
 - **Books**: `epubx` and `archive` for EPUB, `html` for HTML parsing.
 - **Phones**: `flutter_foreground_task` and `flutter_local_notifications`
   for background runs.
+- **Sync (groundwork)**: the [`drift_row_sync`](https://github.com/justusanttila/drift_row_sync)
+  package, which ChapterAI also uses (section 12).
 
-Both packages are git dependencies on `main`. For local work a
+The three packages are git dependencies on `main`. For local work a
 `pubspec_overrides.yaml` (never committed) points them at `../` checkouts;
 CI does the same through `.github/actions/setup`.
 
@@ -453,6 +455,25 @@ term found only inside a longer katakana or kanji word
   database, the app's own files, every setting and the API keys. Restore
   puts them back, moves stored paths to the new install's folders and
   closes the app.
+
+- **Sync between devices (groundwork, not switched on)**: the registry
+  in core/sync/sync_tables.dart (`honyakuSyncTables`) lists what
+  `drift_row_sync` would sync. Each book is a log of its own, named by
+  its id (see the book id rule in section 3), holding its chapters,
+  batches, the chapters' places in batches and its pictures' rows, one row
+  each; the series and the glossary share the `library` log. Left on the
+  device: file paths, `images_stored_at`, `batches.is_exported` and the
+  model conversations. The synced tables carry a `uid` column (schema 20),
+  filled by `RowSync.install()`; a built-in honorific's is
+  `honorific-<term>` everywhere, so devices share one row each. A row from
+  another device carries only synced columns, so every NOT NULL column
+  without a default must be in the registry (test/core/sync_tables_test.dart
+  checks this and syncs two databases through an in-memory log).
+  Not done yet: an account and the server (`encrypted_sync`,
+  `anttila_supabase`), sending pictures' bytes by hash (Storage), the
+  reader's place (still in prefs, keyed by local chapter ids), and the
+  same book imported on two devices before they synced (both store their
+  own chapters and batches, which would clash on `(book_id, batch_index)`).
 
 ## 13. Dependency wiring
 

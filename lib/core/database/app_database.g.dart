@@ -120,6 +120,15 @@ class $GlossaryEntriesTable extends GlossaryEntries
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -132,6 +141,7 @@ class $GlossaryEntriesTable extends GlossaryEntries
     isSystem,
     updatedAt,
     projectId,
+    uid,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -208,6 +218,12 @@ class $GlossaryEntriesTable extends GlossaryEntries
         projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta),
       );
     }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
     return context;
   }
 
@@ -259,6 +275,10 @@ class $GlossaryEntriesTable extends GlossaryEntries
         DriftSqlType.int,
         data['${effectivePrefix}project_id'],
       ),
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
     );
   }
 
@@ -286,6 +306,11 @@ class GlossaryEntryData extends DataClass
   /// The project the entry belongs to. Null for the built-in honorifics,
   /// which every project uses.
   final int? projectId;
+
+  /// The row's id on every device, for sync (`drift_row_sync`). Filled
+  /// when sync is installed; null until then. A built-in honorific's is
+  /// `honorific-<term>` on every device, so devices share one row each.
+  final String? uid;
   const GlossaryEntryData({
     required this.id,
     required this.term,
@@ -297,6 +322,7 @@ class GlossaryEntryData extends DataClass
     required this.isSystem,
     required this.updatedAt,
     this.projectId,
+    this.uid,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -321,6 +347,9 @@ class GlossaryEntryData extends DataClass
     if (!nullToAbsent || projectId != null) {
       map['project_id'] = Variable<int>(projectId);
     }
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
     return map;
   }
 
@@ -342,6 +371,7 @@ class GlossaryEntryData extends DataClass
       projectId: projectId == null && nullToAbsent
           ? const Value.absent()
           : Value(projectId),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
     );
   }
 
@@ -361,6 +391,7 @@ class GlossaryEntryData extends DataClass
       isSystem: serializer.fromJson<bool>(json['isSystem']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       projectId: serializer.fromJson<int?>(json['projectId']),
+      uid: serializer.fromJson<String?>(json['uid']),
     );
   }
   @override
@@ -377,6 +408,7 @@ class GlossaryEntryData extends DataClass
       'isSystem': serializer.toJson<bool>(isSystem),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'projectId': serializer.toJson<int?>(projectId),
+      'uid': serializer.toJson<String?>(uid),
     };
   }
 
@@ -391,6 +423,7 @@ class GlossaryEntryData extends DataClass
     bool? isSystem,
     DateTime? updatedAt,
     Value<int?> projectId = const Value.absent(),
+    Value<String?> uid = const Value.absent(),
   }) => GlossaryEntryData(
     id: id ?? this.id,
     term: term ?? this.term,
@@ -404,6 +437,7 @@ class GlossaryEntryData extends DataClass
     isSystem: isSystem ?? this.isSystem,
     updatedAt: updatedAt ?? this.updatedAt,
     projectId: projectId.present ? projectId.value : this.projectId,
+    uid: uid.present ? uid.value : this.uid,
   );
   GlossaryEntryData copyWithCompanion(GlossaryEntriesCompanion data) {
     return GlossaryEntryData(
@@ -421,6 +455,7 @@ class GlossaryEntryData extends DataClass
       isSystem: data.isSystem.present ? data.isSystem.value : this.isSystem,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      uid: data.uid.present ? data.uid.value : this.uid,
     );
   }
 
@@ -436,7 +471,8 @@ class GlossaryEntryData extends DataClass
           ..write('lastSeenChapter: $lastSeenChapter, ')
           ..write('isSystem: $isSystem, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('projectId: $projectId')
+          ..write('projectId: $projectId, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
@@ -453,6 +489,7 @@ class GlossaryEntryData extends DataClass
     isSystem,
     updatedAt,
     projectId,
+    uid,
   );
   @override
   bool operator ==(Object other) =>
@@ -467,7 +504,8 @@ class GlossaryEntryData extends DataClass
           other.lastSeenChapter == this.lastSeenChapter &&
           other.isSystem == this.isSystem &&
           other.updatedAt == this.updatedAt &&
-          other.projectId == this.projectId);
+          other.projectId == this.projectId &&
+          other.uid == this.uid);
 }
 
 class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
@@ -481,6 +519,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
   final Value<bool> isSystem;
   final Value<DateTime> updatedAt;
   final Value<int?> projectId;
+  final Value<String?> uid;
   const GlossaryEntriesCompanion({
     this.id = const Value.absent(),
     this.term = const Value.absent(),
@@ -492,6 +531,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     this.isSystem = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.projectId = const Value.absent(),
+    this.uid = const Value.absent(),
   });
   GlossaryEntriesCompanion.insert({
     this.id = const Value.absent(),
@@ -504,6 +544,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     this.isSystem = const Value.absent(),
     required DateTime updatedAt,
     this.projectId = const Value.absent(),
+    this.uid = const Value.absent(),
   }) : term = Value(term),
        preferredEn = Value(preferredEn),
        aliases = Value(aliases),
@@ -519,6 +560,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     Expression<bool>? isSystem,
     Expression<DateTime>? updatedAt,
     Expression<int>? projectId,
+    Expression<String>? uid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -531,6 +573,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
       if (isSystem != null) 'is_system': isSystem,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (projectId != null) 'project_id': projectId,
+      if (uid != null) 'uid': uid,
     });
   }
 
@@ -545,6 +588,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     Value<bool>? isSystem,
     Value<DateTime>? updatedAt,
     Value<int?>? projectId,
+    Value<String?>? uid,
   }) {
     return GlossaryEntriesCompanion(
       id: id ?? this.id,
@@ -557,6 +601,7 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
       isSystem: isSystem ?? this.isSystem,
       updatedAt: updatedAt ?? this.updatedAt,
       projectId: projectId ?? this.projectId,
+      uid: uid ?? this.uid,
     );
   }
 
@@ -595,6 +640,9 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     if (projectId.present) {
       map['project_id'] = Variable<int>(projectId.value);
     }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
     return map;
   }
 
@@ -610,7 +658,8 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
           ..write('lastSeenChapter: $lastSeenChapter, ')
           ..write('isSystem: $isSystem, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('projectId: $projectId')
+          ..write('projectId: $projectId, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
@@ -1999,6 +2048,15 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     requiredDuringInsert: false,
     defaultValue: const Constant(null),
   );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2012,6 +2070,7 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     originalFilename,
     imageRefs,
     translatedHtml,
+    uid,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2116,6 +2175,12 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
         ),
       );
     }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
     return context;
   }
 
@@ -2173,6 +2238,10 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
         DriftSqlType.string,
         data['${effectivePrefix}translated_html'],
       ),
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
     );
   }
 
@@ -2220,6 +2289,10 @@ class Chapter extends DataClass implements Insertable<Chapter> {
   /// The current Markdown batch workflow primarily stores translated content
   /// in [Batches.translatedText] and uses [ChapterBatchJunction] for mapping.
   final String? translatedHtml;
+
+  /// The row's id on every device, for sync (`drift_row_sync`). Filled
+  /// when sync is installed; null until then.
+  final String? uid;
   const Chapter({
     required this.id,
     required this.bookId,
@@ -2232,6 +2305,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     this.originalFilename,
     required this.imageRefs,
     this.translatedHtml,
+    this.uid,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2250,6 +2324,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     map['image_refs'] = Variable<String>(imageRefs);
     if (!nullToAbsent || translatedHtml != null) {
       map['translated_html'] = Variable<String>(translatedHtml);
+    }
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
     }
     return map;
   }
@@ -2271,6 +2348,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       translatedHtml: translatedHtml == null && nullToAbsent
           ? const Value.absent()
           : Value(translatedHtml),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
     );
   }
 
@@ -2291,6 +2369,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       originalFilename: serializer.fromJson<String?>(json['originalFilename']),
       imageRefs: serializer.fromJson<String>(json['imageRefs']),
       translatedHtml: serializer.fromJson<String?>(json['translatedHtml']),
+      uid: serializer.fromJson<String?>(json['uid']),
     );
   }
   @override
@@ -2308,6 +2387,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       'originalFilename': serializer.toJson<String?>(originalFilename),
       'imageRefs': serializer.toJson<String>(imageRefs),
       'translatedHtml': serializer.toJson<String?>(translatedHtml),
+      'uid': serializer.toJson<String?>(uid),
     };
   }
 
@@ -2323,6 +2403,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     Value<String?> originalFilename = const Value.absent(),
     String? imageRefs,
     Value<String?> translatedHtml = const Value.absent(),
+    Value<String?> uid = const Value.absent(),
   }) => Chapter(
     id: id ?? this.id,
     bookId: bookId ?? this.bookId,
@@ -2339,6 +2420,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     translatedHtml: translatedHtml.present
         ? translatedHtml.value
         : this.translatedHtml,
+    uid: uid.present ? uid.value : this.uid,
   );
   Chapter copyWithCompanion(ChaptersCompanion data) {
     return Chapter(
@@ -2367,6 +2449,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       translatedHtml: data.translatedHtml.present
           ? data.translatedHtml.value
           : this.translatedHtml,
+      uid: data.uid.present ? data.uid.value : this.uid,
     );
   }
 
@@ -2383,7 +2466,8 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           ..write('sourceHref: $sourceHref, ')
           ..write('originalFilename: $originalFilename, ')
           ..write('imageRefs: $imageRefs, ')
-          ..write('translatedHtml: $translatedHtml')
+          ..write('translatedHtml: $translatedHtml, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
@@ -2401,6 +2485,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     originalFilename,
     imageRefs,
     translatedHtml,
+    uid,
   );
   @override
   bool operator ==(Object other) =>
@@ -2416,7 +2501,8 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           other.sourceHref == this.sourceHref &&
           other.originalFilename == this.originalFilename &&
           other.imageRefs == this.imageRefs &&
-          other.translatedHtml == this.translatedHtml);
+          other.translatedHtml == this.translatedHtml &&
+          other.uid == this.uid);
 }
 
 class ChaptersCompanion extends UpdateCompanion<Chapter> {
@@ -2431,6 +2517,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
   final Value<String?> originalFilename;
   final Value<String> imageRefs;
   final Value<String?> translatedHtml;
+  final Value<String?> uid;
   const ChaptersCompanion({
     this.id = const Value.absent(),
     this.bookId = const Value.absent(),
@@ -2443,6 +2530,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.originalFilename = const Value.absent(),
     this.imageRefs = const Value.absent(),
     this.translatedHtml = const Value.absent(),
+    this.uid = const Value.absent(),
   });
   ChaptersCompanion.insert({
     this.id = const Value.absent(),
@@ -2456,6 +2544,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.originalFilename = const Value.absent(),
     required String imageRefs,
     this.translatedHtml = const Value.absent(),
+    this.uid = const Value.absent(),
   }) : bookId = Value(bookId),
        chapterIndex = Value(chapterIndex),
        title = Value(title),
@@ -2476,6 +2565,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Expression<String>? originalFilename,
     Expression<String>? imageRefs,
     Expression<String>? translatedHtml,
+    Expression<String>? uid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -2489,6 +2579,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       if (originalFilename != null) 'original_filename': originalFilename,
       if (imageRefs != null) 'image_refs': imageRefs,
       if (translatedHtml != null) 'translated_html': translatedHtml,
+      if (uid != null) 'uid': uid,
     });
   }
 
@@ -2504,6 +2595,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Value<String?>? originalFilename,
     Value<String>? imageRefs,
     Value<String?>? translatedHtml,
+    Value<String?>? uid,
   }) {
     return ChaptersCompanion(
       id: id ?? this.id,
@@ -2517,6 +2609,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       originalFilename: originalFilename ?? this.originalFilename,
       imageRefs: imageRefs ?? this.imageRefs,
       translatedHtml: translatedHtml ?? this.translatedHtml,
+      uid: uid ?? this.uid,
     );
   }
 
@@ -2556,6 +2649,9 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     if (translatedHtml.present) {
       map['translated_html'] = Variable<String>(translatedHtml.value);
     }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
     return map;
   }
 
@@ -2572,7 +2668,8 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
           ..write('sourceHref: $sourceHref, ')
           ..write('originalFilename: $originalFilename, ')
           ..write('imageRefs: $imageRefs, ')
-          ..write('translatedHtml: $translatedHtml')
+          ..write('translatedHtml: $translatedHtml, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
@@ -2776,6 +2873,15 @@ class $BatchesTable extends Batches
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2794,6 +2900,7 @@ class $BatchesTable extends Batches
     reviewStatus,
     issues,
     revision,
+    uid,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2934,6 +3041,12 @@ class $BatchesTable extends Batches
         revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
       );
     }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
     return context;
   }
 
@@ -3011,6 +3124,10 @@ class $BatchesTable extends Batches
         DriftSqlType.int,
         data['${effectivePrefix}revision'],
       )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
     );
   }
 
@@ -3073,6 +3190,10 @@ class TranslationBatch extends DataClass
   /// Bumped on every change to the translation, so a stale edit can be
   /// detected.
   final int revision;
+
+  /// The row's id on every device, for sync (`drift_row_sync`). Filled
+  /// when sync is installed; null until then.
+  final String? uid;
   const TranslationBatch({
     required this.id,
     required this.bookId,
@@ -3090,6 +3211,7 @@ class TranslationBatch extends DataClass
     required this.reviewStatus,
     required this.issues,
     required this.revision,
+    this.uid,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3112,6 +3234,9 @@ class TranslationBatch extends DataClass
     map['review_status'] = Variable<String>(reviewStatus);
     map['issues'] = Variable<String>(issues);
     map['revision'] = Variable<int>(revision);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
     return map;
   }
 
@@ -3135,6 +3260,7 @@ class TranslationBatch extends DataClass
       reviewStatus: Value(reviewStatus),
       issues: Value(issues),
       revision: Value(revision),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
     );
   }
 
@@ -3162,6 +3288,7 @@ class TranslationBatch extends DataClass
       reviewStatus: serializer.fromJson<String>(json['reviewStatus']),
       issues: serializer.fromJson<String>(json['issues']),
       revision: serializer.fromJson<int>(json['revision']),
+      uid: serializer.fromJson<String?>(json['uid']),
     );
   }
   @override
@@ -3184,6 +3311,7 @@ class TranslationBatch extends DataClass
       'reviewStatus': serializer.toJson<String>(reviewStatus),
       'issues': serializer.toJson<String>(issues),
       'revision': serializer.toJson<int>(revision),
+      'uid': serializer.toJson<String?>(uid),
     };
   }
 
@@ -3204,6 +3332,7 @@ class TranslationBatch extends DataClass
     String? reviewStatus,
     String? issues,
     int? revision,
+    Value<String?> uid = const Value.absent(),
   }) => TranslationBatch(
     id: id ?? this.id,
     bookId: bookId ?? this.bookId,
@@ -3221,6 +3350,7 @@ class TranslationBatch extends DataClass
     reviewStatus: reviewStatus ?? this.reviewStatus,
     issues: issues ?? this.issues,
     revision: revision ?? this.revision,
+    uid: uid.present ? uid.value : this.uid,
   );
   TranslationBatch copyWithCompanion(BatchesCompanion data) {
     return TranslationBatch(
@@ -3260,6 +3390,7 @@ class TranslationBatch extends DataClass
           : this.reviewStatus,
       issues: data.issues.present ? data.issues.value : this.issues,
       revision: data.revision.present ? data.revision.value : this.revision,
+      uid: data.uid.present ? data.uid.value : this.uid,
     );
   }
 
@@ -3281,7 +3412,8 @@ class TranslationBatch extends DataClass
           ..write('translatedMarkdown: $translatedMarkdown, ')
           ..write('reviewStatus: $reviewStatus, ')
           ..write('issues: $issues, ')
-          ..write('revision: $revision')
+          ..write('revision: $revision, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
@@ -3304,6 +3436,7 @@ class TranslationBatch extends DataClass
     reviewStatus,
     issues,
     revision,
+    uid,
   );
   @override
   bool operator ==(Object other) =>
@@ -3324,7 +3457,8 @@ class TranslationBatch extends DataClass
           other.translatedMarkdown == this.translatedMarkdown &&
           other.reviewStatus == this.reviewStatus &&
           other.issues == this.issues &&
-          other.revision == this.revision);
+          other.revision == this.revision &&
+          other.uid == this.uid);
 }
 
 class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
@@ -3344,6 +3478,7 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
   final Value<String> reviewStatus;
   final Value<String> issues;
   final Value<int> revision;
+  final Value<String?> uid;
   const BatchesCompanion({
     this.id = const Value.absent(),
     this.bookId = const Value.absent(),
@@ -3361,6 +3496,7 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
     this.reviewStatus = const Value.absent(),
     this.issues = const Value.absent(),
     this.revision = const Value.absent(),
+    this.uid = const Value.absent(),
   });
   BatchesCompanion.insert({
     this.id = const Value.absent(),
@@ -3379,6 +3515,7 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
     this.reviewStatus = const Value.absent(),
     this.issues = const Value.absent(),
     this.revision = const Value.absent(),
+    this.uid = const Value.absent(),
   }) : bookId = Value(bookId),
        batchIndex = Value(batchIndex),
        batchType = Value(batchType),
@@ -3401,6 +3538,7 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
     Expression<String>? reviewStatus,
     Expression<String>? issues,
     Expression<int>? revision,
+    Expression<String>? uid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3419,6 +3557,7 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
       if (reviewStatus != null) 'review_status': reviewStatus,
       if (issues != null) 'issues': issues,
       if (revision != null) 'revision': revision,
+      if (uid != null) 'uid': uid,
     });
   }
 
@@ -3439,6 +3578,7 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
     Value<String>? reviewStatus,
     Value<String>? issues,
     Value<int>? revision,
+    Value<String?>? uid,
   }) {
     return BatchesCompanion(
       id: id ?? this.id,
@@ -3457,6 +3597,7 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
       reviewStatus: reviewStatus ?? this.reviewStatus,
       issues: issues ?? this.issues,
       revision: revision ?? this.revision,
+      uid: uid ?? this.uid,
     );
   }
 
@@ -3511,6 +3652,9 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
     if (revision.present) {
       map['revision'] = Variable<int>(revision.value);
     }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
     return map;
   }
 
@@ -3532,7 +3676,8 @@ class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
           ..write('translatedMarkdown: $translatedMarkdown, ')
           ..write('reviewStatus: $reviewStatus, ')
           ..write('issues: $issues, ')
-          ..write('revision: $revision')
+          ..write('revision: $revision, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
@@ -3607,6 +3752,15 @@ class $ChapterBatchJunctionTable extends ChapterBatchJunction
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3614,6 +3768,7 @@ class $ChapterBatchJunctionTable extends ChapterBatchJunction
     batchId,
     sequenceOrder,
     partNumber,
+    uid,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3663,6 +3818,12 @@ class $ChapterBatchJunctionTable extends ChapterBatchJunction
         partNumber.isAcceptableOrUnknown(data['part_number']!, _partNumberMeta),
       );
     }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
     return context;
   }
 
@@ -3699,6 +3860,10 @@ class $ChapterBatchJunctionTable extends ChapterBatchJunction
         DriftSqlType.int,
         data['${effectivePrefix}part_number'],
       ),
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
     );
   }
 
@@ -3725,12 +3890,17 @@ class ChapterBatchJunctionData extends DataClass
   /// Part number if chapter is split (nullable)
   /// e.g., 1, 2, 3 for "Chapter 5 Part 1", "Chapter 5 Part 2", etc.
   final int? partNumber;
+
+  /// The row's id on every device, for sync (`drift_row_sync`). Filled
+  /// when sync is installed; null until then.
+  final String? uid;
   const ChapterBatchJunctionData({
     required this.id,
     required this.chapterId,
     required this.batchId,
     required this.sequenceOrder,
     this.partNumber,
+    this.uid,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3741,6 +3911,9 @@ class ChapterBatchJunctionData extends DataClass
     map['sequence_order'] = Variable<int>(sequenceOrder);
     if (!nullToAbsent || partNumber != null) {
       map['part_number'] = Variable<int>(partNumber);
+    }
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
     }
     return map;
   }
@@ -3754,6 +3927,7 @@ class ChapterBatchJunctionData extends DataClass
       partNumber: partNumber == null && nullToAbsent
           ? const Value.absent()
           : Value(partNumber),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
     );
   }
 
@@ -3768,6 +3942,7 @@ class ChapterBatchJunctionData extends DataClass
       batchId: serializer.fromJson<int>(json['batchId']),
       sequenceOrder: serializer.fromJson<int>(json['sequenceOrder']),
       partNumber: serializer.fromJson<int?>(json['partNumber']),
+      uid: serializer.fromJson<String?>(json['uid']),
     );
   }
   @override
@@ -3779,6 +3954,7 @@ class ChapterBatchJunctionData extends DataClass
       'batchId': serializer.toJson<int>(batchId),
       'sequenceOrder': serializer.toJson<int>(sequenceOrder),
       'partNumber': serializer.toJson<int?>(partNumber),
+      'uid': serializer.toJson<String?>(uid),
     };
   }
 
@@ -3788,12 +3964,14 @@ class ChapterBatchJunctionData extends DataClass
     int? batchId,
     int? sequenceOrder,
     Value<int?> partNumber = const Value.absent(),
+    Value<String?> uid = const Value.absent(),
   }) => ChapterBatchJunctionData(
     id: id ?? this.id,
     chapterId: chapterId ?? this.chapterId,
     batchId: batchId ?? this.batchId,
     sequenceOrder: sequenceOrder ?? this.sequenceOrder,
     partNumber: partNumber.present ? partNumber.value : this.partNumber,
+    uid: uid.present ? uid.value : this.uid,
   );
   ChapterBatchJunctionData copyWithCompanion(
     ChapterBatchJunctionCompanion data,
@@ -3808,6 +3986,7 @@ class ChapterBatchJunctionData extends DataClass
       partNumber: data.partNumber.present
           ? data.partNumber.value
           : this.partNumber,
+      uid: data.uid.present ? data.uid.value : this.uid,
     );
   }
 
@@ -3818,14 +3997,15 @@ class ChapterBatchJunctionData extends DataClass
           ..write('chapterId: $chapterId, ')
           ..write('batchId: $batchId, ')
           ..write('sequenceOrder: $sequenceOrder, ')
-          ..write('partNumber: $partNumber')
+          ..write('partNumber: $partNumber, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode =>
-      Object.hash(id, chapterId, batchId, sequenceOrder, partNumber);
+      Object.hash(id, chapterId, batchId, sequenceOrder, partNumber, uid);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3834,7 +4014,8 @@ class ChapterBatchJunctionData extends DataClass
           other.chapterId == this.chapterId &&
           other.batchId == this.batchId &&
           other.sequenceOrder == this.sequenceOrder &&
-          other.partNumber == this.partNumber);
+          other.partNumber == this.partNumber &&
+          other.uid == this.uid);
 }
 
 class ChapterBatchJunctionCompanion
@@ -3844,12 +4025,14 @@ class ChapterBatchJunctionCompanion
   final Value<int> batchId;
   final Value<int> sequenceOrder;
   final Value<int?> partNumber;
+  final Value<String?> uid;
   const ChapterBatchJunctionCompanion({
     this.id = const Value.absent(),
     this.chapterId = const Value.absent(),
     this.batchId = const Value.absent(),
     this.sequenceOrder = const Value.absent(),
     this.partNumber = const Value.absent(),
+    this.uid = const Value.absent(),
   });
   ChapterBatchJunctionCompanion.insert({
     this.id = const Value.absent(),
@@ -3857,6 +4040,7 @@ class ChapterBatchJunctionCompanion
     required int batchId,
     required int sequenceOrder,
     this.partNumber = const Value.absent(),
+    this.uid = const Value.absent(),
   }) : chapterId = Value(chapterId),
        batchId = Value(batchId),
        sequenceOrder = Value(sequenceOrder);
@@ -3866,6 +4050,7 @@ class ChapterBatchJunctionCompanion
     Expression<int>? batchId,
     Expression<int>? sequenceOrder,
     Expression<int>? partNumber,
+    Expression<String>? uid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3873,6 +4058,7 @@ class ChapterBatchJunctionCompanion
       if (batchId != null) 'batch_id': batchId,
       if (sequenceOrder != null) 'sequence_order': sequenceOrder,
       if (partNumber != null) 'part_number': partNumber,
+      if (uid != null) 'uid': uid,
     });
   }
 
@@ -3882,6 +4068,7 @@ class ChapterBatchJunctionCompanion
     Value<int>? batchId,
     Value<int>? sequenceOrder,
     Value<int?>? partNumber,
+    Value<String?>? uid,
   }) {
     return ChapterBatchJunctionCompanion(
       id: id ?? this.id,
@@ -3889,6 +4076,7 @@ class ChapterBatchJunctionCompanion
       batchId: batchId ?? this.batchId,
       sequenceOrder: sequenceOrder ?? this.sequenceOrder,
       partNumber: partNumber ?? this.partNumber,
+      uid: uid ?? this.uid,
     );
   }
 
@@ -3910,6 +4098,9 @@ class ChapterBatchJunctionCompanion
     if (partNumber.present) {
       map['part_number'] = Variable<int>(partNumber.value);
     }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
     return map;
   }
 
@@ -3920,7 +4111,8 @@ class ChapterBatchJunctionCompanion
           ..write('chapterId: $chapterId, ')
           ..write('batchId: $batchId, ')
           ..write('sequenceOrder: $sequenceOrder, ')
-          ..write('partNumber: $partNumber')
+          ..write('partNumber: $partNumber, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
@@ -4412,8 +4604,17 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
   @override
-  List<GeneratedColumn> get $columns => [id, name, createdAt];
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, createdAt, uid];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -4445,6 +4646,12 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
     return context;
   }
 
@@ -4466,6 +4673,10 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
     );
   }
 
@@ -4479,10 +4690,15 @@ class Project extends DataClass implements Insertable<Project> {
   final int id;
   final String name;
   final DateTime createdAt;
+
+  /// The row's id on every device, for sync (`drift_row_sync`). Filled
+  /// when sync is installed; null until then.
+  final String? uid;
   const Project({
     required this.id,
     required this.name,
     required this.createdAt,
+    this.uid,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4490,6 +4706,9 @@ class Project extends DataClass implements Insertable<Project> {
     map['id'] = Variable<int>(id);
     map['name'] = Variable<String>(name);
     map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
     return map;
   }
 
@@ -4498,6 +4717,7 @@ class Project extends DataClass implements Insertable<Project> {
       id: Value(id),
       name: Value(name),
       createdAt: Value(createdAt),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
     );
   }
 
@@ -4510,6 +4730,7 @@ class Project extends DataClass implements Insertable<Project> {
       id: serializer.fromJson<int>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      uid: serializer.fromJson<String?>(json['uid']),
     );
   }
   @override
@@ -4519,19 +4740,27 @@ class Project extends DataClass implements Insertable<Project> {
       'id': serializer.toJson<int>(id),
       'name': serializer.toJson<String>(name),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'uid': serializer.toJson<String?>(uid),
     };
   }
 
-  Project copyWith({int? id, String? name, DateTime? createdAt}) => Project(
+  Project copyWith({
+    int? id,
+    String? name,
+    DateTime? createdAt,
+    Value<String?> uid = const Value.absent(),
+  }) => Project(
     id: id ?? this.id,
     name: name ?? this.name,
     createdAt: createdAt ?? this.createdAt,
+    uid: uid.present ? uid.value : this.uid,
   );
   Project copyWithCompanion(ProjectsCompanion data) {
     return Project(
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      uid: data.uid.present ? data.uid.value : this.uid,
     );
   }
 
@@ -4540,46 +4769,53 @@ class Project extends DataClass implements Insertable<Project> {
     return (StringBuffer('Project(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, createdAt);
+  int get hashCode => Object.hash(id, name, createdAt, uid);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is Project &&
           other.id == this.id &&
           other.name == this.name &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.uid == this.uid);
 }
 
 class ProjectsCompanion extends UpdateCompanion<Project> {
   final Value<int> id;
   final Value<String> name;
   final Value<DateTime> createdAt;
+  final Value<String?> uid;
   const ProjectsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.uid = const Value.absent(),
   });
   ProjectsCompanion.insert({
     this.id = const Value.absent(),
     required String name,
     required DateTime createdAt,
+    this.uid = const Value.absent(),
   }) : name = Value(name),
        createdAt = Value(createdAt);
   static Insertable<Project> custom({
     Expression<int>? id,
     Expression<String>? name,
     Expression<DateTime>? createdAt,
+    Expression<String>? uid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (createdAt != null) 'created_at': createdAt,
+      if (uid != null) 'uid': uid,
     });
   }
 
@@ -4587,11 +4823,13 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Value<int>? id,
     Value<String>? name,
     Value<DateTime>? createdAt,
+    Value<String?>? uid,
   }) {
     return ProjectsCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       createdAt: createdAt ?? this.createdAt,
+      uid: uid ?? this.uid,
     );
   }
 
@@ -4607,6 +4845,9 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
     return map;
   }
 
@@ -4615,7 +4856,8 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     return (StringBuffer('ProjectsCompanion(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
@@ -4692,6 +4934,15 @@ class $BookImagesTable extends BookImages
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -4700,6 +4951,7 @@ class $BookImagesTable extends BookImages
     sha256,
     mediaType,
     byteSize,
+    uid,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4756,6 +5008,12 @@ class $BookImagesTable extends BookImages
     } else if (isInserting) {
       context.missing(_byteSizeMeta);
     }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
     return context;
   }
 
@@ -4793,6 +5051,10 @@ class $BookImagesTable extends BookImages
         DriftSqlType.int,
         data['${effectivePrefix}byte_size'],
       )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
     );
   }
 
@@ -4814,6 +5076,10 @@ class BookImage extends DataClass implements Insertable<BookImage> {
   final String sha256;
   final String mediaType;
   final int byteSize;
+
+  /// The row's id on every device, for sync (`drift_row_sync`). Filled
+  /// when sync is installed; null until then.
+  final String? uid;
   const BookImage({
     required this.id,
     required this.bookId,
@@ -4821,6 +5087,7 @@ class BookImage extends DataClass implements Insertable<BookImage> {
     required this.sha256,
     required this.mediaType,
     required this.byteSize,
+    this.uid,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4831,6 +5098,9 @@ class BookImage extends DataClass implements Insertable<BookImage> {
     map['sha256'] = Variable<String>(sha256);
     map['media_type'] = Variable<String>(mediaType);
     map['byte_size'] = Variable<int>(byteSize);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
     return map;
   }
 
@@ -4842,6 +5112,7 @@ class BookImage extends DataClass implements Insertable<BookImage> {
       sha256: Value(sha256),
       mediaType: Value(mediaType),
       byteSize: Value(byteSize),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
     );
   }
 
@@ -4857,6 +5128,7 @@ class BookImage extends DataClass implements Insertable<BookImage> {
       sha256: serializer.fromJson<String>(json['sha256']),
       mediaType: serializer.fromJson<String>(json['mediaType']),
       byteSize: serializer.fromJson<int>(json['byteSize']),
+      uid: serializer.fromJson<String?>(json['uid']),
     );
   }
   @override
@@ -4869,6 +5141,7 @@ class BookImage extends DataClass implements Insertable<BookImage> {
       'sha256': serializer.toJson<String>(sha256),
       'mediaType': serializer.toJson<String>(mediaType),
       'byteSize': serializer.toJson<int>(byteSize),
+      'uid': serializer.toJson<String?>(uid),
     };
   }
 
@@ -4879,6 +5152,7 @@ class BookImage extends DataClass implements Insertable<BookImage> {
     String? sha256,
     String? mediaType,
     int? byteSize,
+    Value<String?> uid = const Value.absent(),
   }) => BookImage(
     id: id ?? this.id,
     bookId: bookId ?? this.bookId,
@@ -4886,6 +5160,7 @@ class BookImage extends DataClass implements Insertable<BookImage> {
     sha256: sha256 ?? this.sha256,
     mediaType: mediaType ?? this.mediaType,
     byteSize: byteSize ?? this.byteSize,
+    uid: uid.present ? uid.value : this.uid,
   );
   BookImage copyWithCompanion(BookImagesCompanion data) {
     return BookImage(
@@ -4895,6 +5170,7 @@ class BookImage extends DataClass implements Insertable<BookImage> {
       sha256: data.sha256.present ? data.sha256.value : this.sha256,
       mediaType: data.mediaType.present ? data.mediaType.value : this.mediaType,
       byteSize: data.byteSize.present ? data.byteSize.value : this.byteSize,
+      uid: data.uid.present ? data.uid.value : this.uid,
     );
   }
 
@@ -4906,14 +5182,15 @@ class BookImage extends DataClass implements Insertable<BookImage> {
           ..write('path: $path, ')
           ..write('sha256: $sha256, ')
           ..write('mediaType: $mediaType, ')
-          ..write('byteSize: $byteSize')
+          ..write('byteSize: $byteSize, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode =>
-      Object.hash(id, bookId, path, sha256, mediaType, byteSize);
+      Object.hash(id, bookId, path, sha256, mediaType, byteSize, uid);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4923,7 +5200,8 @@ class BookImage extends DataClass implements Insertable<BookImage> {
           other.path == this.path &&
           other.sha256 == this.sha256 &&
           other.mediaType == this.mediaType &&
-          other.byteSize == this.byteSize);
+          other.byteSize == this.byteSize &&
+          other.uid == this.uid);
 }
 
 class BookImagesCompanion extends UpdateCompanion<BookImage> {
@@ -4933,6 +5211,7 @@ class BookImagesCompanion extends UpdateCompanion<BookImage> {
   final Value<String> sha256;
   final Value<String> mediaType;
   final Value<int> byteSize;
+  final Value<String?> uid;
   const BookImagesCompanion({
     this.id = const Value.absent(),
     this.bookId = const Value.absent(),
@@ -4940,6 +5219,7 @@ class BookImagesCompanion extends UpdateCompanion<BookImage> {
     this.sha256 = const Value.absent(),
     this.mediaType = const Value.absent(),
     this.byteSize = const Value.absent(),
+    this.uid = const Value.absent(),
   });
   BookImagesCompanion.insert({
     this.id = const Value.absent(),
@@ -4948,6 +5228,7 @@ class BookImagesCompanion extends UpdateCompanion<BookImage> {
     required String sha256,
     required String mediaType,
     required int byteSize,
+    this.uid = const Value.absent(),
   }) : bookId = Value(bookId),
        path = Value(path),
        sha256 = Value(sha256),
@@ -4960,6 +5241,7 @@ class BookImagesCompanion extends UpdateCompanion<BookImage> {
     Expression<String>? sha256,
     Expression<String>? mediaType,
     Expression<int>? byteSize,
+    Expression<String>? uid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -4968,6 +5250,7 @@ class BookImagesCompanion extends UpdateCompanion<BookImage> {
       if (sha256 != null) 'sha256': sha256,
       if (mediaType != null) 'media_type': mediaType,
       if (byteSize != null) 'byte_size': byteSize,
+      if (uid != null) 'uid': uid,
     });
   }
 
@@ -4978,6 +5261,7 @@ class BookImagesCompanion extends UpdateCompanion<BookImage> {
     Value<String>? sha256,
     Value<String>? mediaType,
     Value<int>? byteSize,
+    Value<String?>? uid,
   }) {
     return BookImagesCompanion(
       id: id ?? this.id,
@@ -4986,6 +5270,7 @@ class BookImagesCompanion extends UpdateCompanion<BookImage> {
       sha256: sha256 ?? this.sha256,
       mediaType: mediaType ?? this.mediaType,
       byteSize: byteSize ?? this.byteSize,
+      uid: uid ?? this.uid,
     );
   }
 
@@ -5010,6 +5295,9 @@ class BookImagesCompanion extends UpdateCompanion<BookImage> {
     if (byteSize.present) {
       map['byte_size'] = Variable<int>(byteSize.value);
     }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
     return map;
   }
 
@@ -5021,7 +5309,8 @@ class BookImagesCompanion extends UpdateCompanion<BookImage> {
           ..write('path: $path, ')
           ..write('sha256: $sha256, ')
           ..write('mediaType: $mediaType, ')
-          ..write('byteSize: $byteSize')
+          ..write('byteSize: $byteSize, ')
+          ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
@@ -5126,6 +5415,7 @@ typedef $$GlossaryEntriesTableCreateCompanionBuilder =
       Value<bool> isSystem,
       required DateTime updatedAt,
       Value<int?> projectId,
+      Value<String?> uid,
     });
 typedef $$GlossaryEntriesTableUpdateCompanionBuilder =
     GlossaryEntriesCompanion Function({
@@ -5139,6 +5429,7 @@ typedef $$GlossaryEntriesTableUpdateCompanionBuilder =
       Value<bool> isSystem,
       Value<DateTime> updatedAt,
       Value<int?> projectId,
+      Value<String?> uid,
     });
 
 class $$GlossaryEntriesTableFilterComposer
@@ -5198,6 +5489,11 @@ class $$GlossaryEntriesTableFilterComposer
 
   ColumnFilters<int> get projectId => $composableBuilder(
     column: $table.projectId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5260,6 +5556,11 @@ class $$GlossaryEntriesTableOrderingComposer
     column: $table.projectId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$GlossaryEntriesTableAnnotationComposer
@@ -5304,6 +5605,9 @@ class $$GlossaryEntriesTableAnnotationComposer
 
   GeneratedColumn<int> get projectId =>
       $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
 }
 
 class $$GlossaryEntriesTableTableManager
@@ -5353,6 +5657,7 @@ class $$GlossaryEntriesTableTableManager
                 Value<bool> isSystem = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int?> projectId = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
               }) => GlossaryEntriesCompanion(
                 id: id,
                 term: term,
@@ -5364,6 +5669,7 @@ class $$GlossaryEntriesTableTableManager
                 isSystem: isSystem,
                 updatedAt: updatedAt,
                 projectId: projectId,
+                uid: uid,
               ),
           createCompanionCallback:
               ({
@@ -5377,6 +5683,7 @@ class $$GlossaryEntriesTableTableManager
                 Value<bool> isSystem = const Value.absent(),
                 required DateTime updatedAt,
                 Value<int?> projectId = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
               }) => GlossaryEntriesCompanion.insert(
                 id: id,
                 term: term,
@@ -5388,6 +5695,7 @@ class $$GlossaryEntriesTableTableManager
                 isSystem: isSystem,
                 updatedAt: updatedAt,
                 projectId: projectId,
+                uid: uid,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
@@ -6328,6 +6636,7 @@ typedef $$ChaptersTableCreateCompanionBuilder =
       Value<String?> originalFilename,
       required String imageRefs,
       Value<String?> translatedHtml,
+      Value<String?> uid,
     });
 typedef $$ChaptersTableUpdateCompanionBuilder =
     ChaptersCompanion Function({
@@ -6342,6 +6651,7 @@ typedef $$ChaptersTableUpdateCompanionBuilder =
       Value<String?> originalFilename,
       Value<String> imageRefs,
       Value<String?> translatedHtml,
+      Value<String?> uid,
     });
 
 final class $$ChaptersTableReferences
@@ -6454,6 +6764,11 @@ class $$ChaptersTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$BooksTableFilterComposer get bookId {
     final $$BooksTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -6562,6 +6877,11 @@ class $$ChaptersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$BooksTableOrderingComposer get bookId {
     final $$BooksTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -6638,6 +6958,9 @@ class $$ChaptersTableAnnotationComposer
     column: $table.translatedHtml,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
 
   $$BooksTableAnnotationComposer get bookId {
     final $$BooksTableAnnotationComposer composer = $composerBuilder(
@@ -6728,6 +7051,7 @@ class $$ChaptersTableTableManager
                 Value<String?> originalFilename = const Value.absent(),
                 Value<String> imageRefs = const Value.absent(),
                 Value<String?> translatedHtml = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
               }) => ChaptersCompanion(
                 id: id,
                 bookId: bookId,
@@ -6740,6 +7064,7 @@ class $$ChaptersTableTableManager
                 originalFilename: originalFilename,
                 imageRefs: imageRefs,
                 translatedHtml: translatedHtml,
+                uid: uid,
               ),
           createCompanionCallback:
               ({
@@ -6754,6 +7079,7 @@ class $$ChaptersTableTableManager
                 Value<String?> originalFilename = const Value.absent(),
                 required String imageRefs,
                 Value<String?> translatedHtml = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
               }) => ChaptersCompanion.insert(
                 id: id,
                 bookId: bookId,
@@ -6766,6 +7092,7 @@ class $$ChaptersTableTableManager
                 originalFilename: originalFilename,
                 imageRefs: imageRefs,
                 translatedHtml: translatedHtml,
+                uid: uid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -6877,6 +7204,7 @@ typedef $$BatchesTableCreateCompanionBuilder =
       Value<String> reviewStatus,
       Value<String> issues,
       Value<int> revision,
+      Value<String?> uid,
     });
 typedef $$BatchesTableUpdateCompanionBuilder =
     BatchesCompanion Function({
@@ -6896,6 +7224,7 @@ typedef $$BatchesTableUpdateCompanionBuilder =
       Value<String> reviewStatus,
       Value<String> issues,
       Value<int> revision,
+      Value<String?> uid,
     });
 
 final class $$BatchesTableReferences
@@ -7033,6 +7362,11 @@ class $$BatchesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$BooksTableFilterComposer get bookId {
     final $$BooksTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -7166,6 +7500,11 @@ class $$BatchesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$BooksTableOrderingComposer get bookId {
     final $$BooksTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -7264,6 +7603,9 @@ class $$BatchesTableAnnotationComposer
   GeneratedColumn<int> get revision =>
       $composableBuilder(column: $table.revision, builder: (column) => column);
 
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
+
   $$BooksTableAnnotationComposer get bookId {
     final $$BooksTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -7358,6 +7700,7 @@ class $$BatchesTableTableManager
                 Value<String> reviewStatus = const Value.absent(),
                 Value<String> issues = const Value.absent(),
                 Value<int> revision = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
               }) => BatchesCompanion(
                 id: id,
                 bookId: bookId,
@@ -7375,6 +7718,7 @@ class $$BatchesTableTableManager
                 reviewStatus: reviewStatus,
                 issues: issues,
                 revision: revision,
+                uid: uid,
               ),
           createCompanionCallback:
               ({
@@ -7394,6 +7738,7 @@ class $$BatchesTableTableManager
                 Value<String> reviewStatus = const Value.absent(),
                 Value<String> issues = const Value.absent(),
                 Value<int> revision = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
               }) => BatchesCompanion.insert(
                 id: id,
                 bookId: bookId,
@@ -7411,6 +7756,7 @@ class $$BatchesTableTableManager
                 reviewStatus: reviewStatus,
                 issues: issues,
                 revision: revision,
+                uid: uid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -7511,6 +7857,7 @@ typedef $$ChapterBatchJunctionTableCreateCompanionBuilder =
       required int batchId,
       required int sequenceOrder,
       Value<int?> partNumber,
+      Value<String?> uid,
     });
 typedef $$ChapterBatchJunctionTableUpdateCompanionBuilder =
     ChapterBatchJunctionCompanion Function({
@@ -7519,6 +7866,7 @@ typedef $$ChapterBatchJunctionTableUpdateCompanionBuilder =
       Value<int> batchId,
       Value<int> sequenceOrder,
       Value<int?> partNumber,
+      Value<String?> uid,
     });
 
 final class $$ChapterBatchJunctionTableReferences
@@ -7597,6 +7945,11 @@ class $$ChapterBatchJunctionTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$ChaptersTableFilterComposer get chapterId {
     final $$ChaptersTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -7668,6 +8021,11 @@ class $$ChapterBatchJunctionTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$ChaptersTableOrderingComposer get chapterId {
     final $$ChaptersTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -7736,6 +8094,9 @@ class $$ChapterBatchJunctionTableAnnotationComposer
     column: $table.partNumber,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
 
   $$ChaptersTableAnnotationComposer get chapterId {
     final $$ChaptersTableAnnotationComposer composer = $composerBuilder(
@@ -7825,12 +8186,14 @@ class $$ChapterBatchJunctionTableTableManager
                 Value<int> batchId = const Value.absent(),
                 Value<int> sequenceOrder = const Value.absent(),
                 Value<int?> partNumber = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
               }) => ChapterBatchJunctionCompanion(
                 id: id,
                 chapterId: chapterId,
                 batchId: batchId,
                 sequenceOrder: sequenceOrder,
                 partNumber: partNumber,
+                uid: uid,
               ),
           createCompanionCallback:
               ({
@@ -7839,12 +8202,14 @@ class $$ChapterBatchJunctionTableTableManager
                 required int batchId,
                 required int sequenceOrder,
                 Value<int?> partNumber = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
               }) => ChapterBatchJunctionCompanion.insert(
                 id: id,
                 chapterId: chapterId,
                 batchId: batchId,
                 sequenceOrder: sequenceOrder,
                 partNumber: partNumber,
+                uid: uid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -8285,12 +8650,14 @@ typedef $$ProjectsTableCreateCompanionBuilder =
       Value<int> id,
       required String name,
       required DateTime createdAt,
+      Value<String?> uid,
     });
 typedef $$ProjectsTableUpdateCompanionBuilder =
     ProjectsCompanion Function({
       Value<int> id,
       Value<String> name,
       Value<DateTime> createdAt,
+      Value<String?> uid,
     });
 
 class $$ProjectsTableFilterComposer
@@ -8314,6 +8681,11 @@ class $$ProjectsTableFilterComposer
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -8341,6 +8713,11 @@ class $$ProjectsTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ProjectsTableAnnotationComposer
@@ -8360,6 +8737,9 @@ class $$ProjectsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
 }
 
 class $$ProjectsTableTableManager
@@ -8393,16 +8773,24 @@ class $$ProjectsTableTableManager
                 Value<int> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
-              }) => ProjectsCompanion(id: id, name: name, createdAt: createdAt),
+                Value<String?> uid = const Value.absent(),
+              }) => ProjectsCompanion(
+                id: id,
+                name: name,
+                createdAt: createdAt,
+                uid: uid,
+              ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 required String name,
                 required DateTime createdAt,
+                Value<String?> uid = const Value.absent(),
               }) => ProjectsCompanion.insert(
                 id: id,
                 name: name,
                 createdAt: createdAt,
+                uid: uid,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
@@ -8434,6 +8822,7 @@ typedef $$BookImagesTableCreateCompanionBuilder =
       required String sha256,
       required String mediaType,
       required int byteSize,
+      Value<String?> uid,
     });
 typedef $$BookImagesTableUpdateCompanionBuilder =
     BookImagesCompanion Function({
@@ -8443,6 +8832,7 @@ typedef $$BookImagesTableUpdateCompanionBuilder =
       Value<String> sha256,
       Value<String> mediaType,
       Value<int> byteSize,
+      Value<String?> uid,
     });
 
 final class $$BookImagesTableReferences
@@ -8499,6 +8889,11 @@ class $$BookImagesTableFilterComposer
 
   ColumnFilters<int> get byteSize => $composableBuilder(
     column: $table.byteSize,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8560,6 +8955,11 @@ class $$BookImagesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$BooksTableOrderingComposer get bookId {
     final $$BooksTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -8607,6 +9007,9 @@ class $$BookImagesTableAnnotationComposer
 
   GeneratedColumn<int> get byteSize =>
       $composableBuilder(column: $table.byteSize, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
 
   $$BooksTableAnnotationComposer get bookId {
     final $$BooksTableAnnotationComposer composer = $composerBuilder(
@@ -8666,6 +9069,7 @@ class $$BookImagesTableTableManager
                 Value<String> sha256 = const Value.absent(),
                 Value<String> mediaType = const Value.absent(),
                 Value<int> byteSize = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
               }) => BookImagesCompanion(
                 id: id,
                 bookId: bookId,
@@ -8673,6 +9077,7 @@ class $$BookImagesTableTableManager
                 sha256: sha256,
                 mediaType: mediaType,
                 byteSize: byteSize,
+                uid: uid,
               ),
           createCompanionCallback:
               ({
@@ -8682,6 +9087,7 @@ class $$BookImagesTableTableManager
                 required String sha256,
                 required String mediaType,
                 required int byteSize,
+                Value<String?> uid = const Value.absent(),
               }) => BookImagesCompanion.insert(
                 id: id,
                 bookId: bookId,
@@ -8689,6 +9095,7 @@ class $$BookImagesTableTableManager
                 sha256: sha256,
                 mediaType: mediaType,
                 byteSize: byteSize,
+                uid: uid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
