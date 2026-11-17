@@ -167,3 +167,67 @@ SyosetuEpisode? parseKakuyomuEpisodePage(String html) {
         '<div class="js-novel-text p-novel__text">${body.innerHtml.trim()}</div>',
   );
 }
+
+/// What a Kakuyomu work page says about the story, beyond its chapters.
+class KakuyomuWorkDetails {
+  const KakuyomuWorkDetails({
+    this.introduction,
+    this.catchphrase,
+    this.tags = const [],
+    this.episodeCount,
+    this.status,
+    this.coverUrl,
+  });
+
+  final String? introduction;
+  final String? catchphrase;
+  final List<String> tags;
+  final int? episodeCount;
+
+  /// `finished` or `ongoing`.
+  final String? status;
+  final String? coverUrl;
+}
+
+/// Reads the synopsis, tags, chapter count, status and cover from a work
+/// page's `__NEXT_DATA__`. Null when the page has no such data.
+KakuyomuWorkDetails? parseKakuyomuWorkDetails(
+  String html, {
+  required String workId,
+}) {
+  final doc = html_parser.parse(html);
+  final script = doc.querySelector('script#__NEXT_DATA__');
+  if (script == null) return null;
+  Map<String, dynamic> work;
+  try {
+    final data = jsonDecode(script.text) as Map<String, dynamic>;
+    final state =
+        ((data['props'] as Map)['pageProps'] as Map)['__APOLLO_STATE__']
+            as Map<String, dynamic>;
+    work = state['Work:$workId'] as Map<String, dynamic>;
+  } catch (_) {
+    return null;
+  }
+  String? text(Object? v) {
+    final s = v is String ? v.trim() : '';
+    return s.isEmpty ? null : s;
+  }
+
+  final status = switch (work['serialStatus']) {
+    'COMPLETED' => 'finished',
+    'RUNNING' => 'ongoing',
+    _ => null,
+  };
+  final count = work['publicEpisodeCount'];
+  return KakuyomuWorkDetails(
+    introduction: text(work['introduction']),
+    catchphrase: text(work['catchphrase']),
+    tags: [
+      for (final t in work['tagLabels'] as List? ?? const [])
+        if (t is String && t.trim().isNotEmpty) t.trim(),
+    ],
+    episodeCount: count is num ? count.toInt() : null,
+    status: status,
+    coverUrl: text(work['adminCoverImageUrl']),
+  );
+}

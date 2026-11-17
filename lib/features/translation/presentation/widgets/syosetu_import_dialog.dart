@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../../core/utils/platform_files.dart';
 import '../../../../services/app_logger.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
+export '../../../input/domain/syosetu/syosetu_importer.dart' show syosetuNovelOfFile;
 import '../../../input/domain/syosetu/syosetu_pages.dart';
 import '../../domain/services/book_chapter_appender.dart';
 import '../providers/web_novel_imports.dart';
@@ -59,23 +60,6 @@ Future<void> findAndImportNovel(BuildContext context) async {
   final link = await showNovelSearch(context);
   if (link == null || !context.mounted) return;
   await showSyosetuImportDialog(context, startLink: link);
-}
-
-/// The novel a book made by a Syosetu import comes from, read from its
-/// file; `null` for any other book.
-Future<SyosetuNovelRef?> syosetuNovelOfFile(String? path) async {
-  if (path == null || !path.toLowerCase().endsWith('.html')) return null;
-  final file = File(path);
-  try {
-    if (!await file.exists()) return null;
-    final html = await file.readAsString();
-    if (!html.contains(listedEpisodesMeta) && !html.contains('data-episode=')) {
-      return null;
-    }
-    return SyosetuNovelRef.fromHtml(html);
-  } catch (_) {
-    return null;
-  }
 }
 
 class SyosetuImportDialog extends ConsumerStatefulWidget {

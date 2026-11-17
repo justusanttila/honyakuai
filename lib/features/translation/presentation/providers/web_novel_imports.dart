@@ -9,6 +9,7 @@ import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../../../../services/work_notices.dart';
+import '../../../books/presentation/book_providers.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
 import '../../../input/domain/syosetu_html_parser.dart';
 import '../../../projects/domain/project_library.dart';
@@ -217,6 +218,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       } on BookInOtherProjectException catch (e) {
         otherProject = e.projectName;
       }
+      await _recordDetails(bookId, result);
       if (appended is ChaptersAppended && appended.added > 0) {
         _ref.read(bookStructureRevisionProvider.notifier).state++;
       }
@@ -270,6 +272,24 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       BackgroundWork.instance.release(_workKey(id));
       _workKeys.remove(id);
     }
+  }
+
+  /// Notes how many chapters the novel has, then looks up its synopsis
+  /// and tags in the background.
+  Future<void> _recordDetails(String bookId, SyosetuImportResult result) async {
+    final details = _ref.read(bookDetailsServiceProvider);
+    try {
+      await details.recordImport(bookId, result.listedEpisodes);
+    } catch (e) {
+      AppLogger().w('Could not store the chapter total: $e');
+    }
+    unawaited(
+      details.refresh(bookId).then<void>(
+        (_) {},
+        onError: (Object e) =>
+            AppLogger().w('Could not look up the novel\'s details: $e'),
+      ),
+    );
   }
 
   /// Waits until no run is translating [bookId].

@@ -1,0 +1,164 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../../../core/database/app_database.dart';
+import '../../ai/domain/services/ai_service.dart';
+import '../../input/domain/syosetu/syosetu_importer.dart';
+import 'web_novel_details.dart';
+
+/// The details of a book as the book page shows them.
+extension BookDetailsOf on Book {
+  List<String> get tagList => _decodeList(tags);
+  List<String> get translatedTagList => _decodeList(translatedTags);
+
+  /// The English title when there is one, else the original.
+  String get shownTitle {
+    final english = translatedTitle?.trim() ?? '';
+    return english.isEmpty ? title : english;
+  }
+
+  bool get isWebNovel => inputStyle == 'syosetu_html';
+
+  /// Whether the synopsis or tags still wait for an English version.
+  bool get detailsNeedTranslation =>
+      ((synopsis ?? '').trim().isNotEmpty &&
+          (translatedSynopsis ?? '').trim().isEmpty) ||
+      (tagList.isNotEmpty && translatedTagList.isEmpty);
+}
+
+List<String> _decodeList(String? json) {
+  if (json == null || json.isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(json);
+    if (decoded is! List) return const [];
+    return [for (final v in decoded) '$v'];
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// Looks up and translates the synopsis, tags and chapter total of books.
+class BookDetailsService {
+  BookDetailsService(this._db, {WebNovelDetailsFetcher? fetcher})
+    : _fetcher = fetcher;
+
+  final AppDatabase _db;
+  WebNovelDetailsFetcher? _fetcher;
+
+  WebNovelDetailsFetcher get fetcher => _fetcher ??= WebNovelDetailsFetcher();
+
+  /// Asks a web novel's site for its details and stores them. Without an
+  /// answer, the chapter total falls back to the one the last import saw.
+  /// Returns false when the book is no web novel.
+  Future<bool> refresh(String bookId) async {
+    final book = await _db.booksDao.getBook(bookId);
+    if (book == null) return false;
+    final novel = await syosetuNovelOfFile(book.epubPath);
+    if (novel == null) return false;
+    WebNovelDetails? details;
+    try {
+      details = await fetcher.fetch(novel);
+    } catch (_) {
+      details = null;
+    }
+    final listed = details?.totalChapters ?? await _listedInFile(book);
+    await _db.booksDao.saveDetails(
+      bookId,
+      synopsis: details?.synopsis,
+      tags: details?.tags,
+      totalChapters: listed,
+      storyStatus: details?.status,
+      coverUrl: details?.coverUrl,
+      checkedAt: details == null ? null : DateTime.now(),
+    );
+    return details != null;
+  }
+
+  /// Stores what an import learnt: the chapters its table of contents
+  /// listed.
+  Future<void> recordImport(String bookId, int listedChapters) =>
+      _db.booksDao.saveDetails(bookId, totalChapters: listedChapters);
+
+  static Future<int?> _listedInFile(Book book) async {
+    final path = book.epubPath;
+    if (path == null) return null;
+    try {
+      final file = await SyosetuCombinedFile.read(File(path));
+      return file?.listedEpisodes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Translates the synopsis and tags into English with [ai].
+  Future<void> translate(String bookId, AIService ai) async {
+    final book = await _db.booksDao.getBook(bookId);
+    if (book == null) return;
+    final synopsis = (book.synopsis ?? '').trim();
+    final tags = book.tagList;
+    if (synopsis.isEmpty && tags.isEmpty) return;
+    final answer = await ai.generateCompletion(
+      messages: [
+        {
+          'role': 'user',
+          'content': detailsPrompt(book.shownTitle, synopsis, tags),
+        },
+      ],
+      // Room for a thinking model to think before it answers.
+      maxTokens: 8000,
+      temperature: 0.3,
+    );
+    final parsed = parseDetailsAnswer(answer, tagCount: tags.length);
+    if (parsed == null) {
+      throw const FormatException(
+        'The model did not answer with the synopsis and tags as JSON.',
+      );
+    }
+    await _db.booksDao.saveTranslatedDetails(
+      bookId,
+      synopsis: synopsis.isEmpty ? null : parsed.synopsis,
+      tags: tags.isEmpty ? null : parsed.tags,
+    );
+  }
+
+  static String detailsPrompt(
+    String title,
+    String synopsis,
+    List<String> tags,
+  ) =>
+      '''
+Translate the synopsis and tags of the Japanese web novel "$title" into natural English for a reader deciding whether to read it.
+
+Keep names as they are romanised elsewhere, keep the synopsis's paragraphs, and leave out links and notices about books, comics or anime adaptations. Translate each tag as a short English tag (for example 異世界転生 → Reincarnated in another world, 主人公最強 → Overpowered protagonist), in the same order, one for one.
+
+Answer with JSON only, in this shape:
+{"synopsis": "…", "tags": ["…", "…"]}
+
+Synopsis:
+${synopsis.isEmpty ? '(none)' : synopsis}
+
+Tags:
+${tags.isEmpty ? '(none)' : jsonEncode(tags)}''';
+
+  /// Reads the model's JSON answer; null when it isn't one.
+  static ({String synopsis, List<String> tags})? parseDetailsAnswer(
+    String answer, {
+    required int tagCount,
+  }) {
+    final start = answer.indexOf('{');
+    final end = answer.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    try {
+      final decoded = jsonDecode(answer.substring(start, end + 1));
+      if (decoded is! Map) return null;
+      final synopsis = '${decoded['synopsis'] ?? ''}'.trim();
+      final tags = [
+        for (final t in decoded['tags'] as List? ?? const []) '$t'.trim(),
+      ].where((t) => t.isNotEmpty).toList();
+      if (synopsis.isEmpty && tags.isEmpty) return null;
+      return (synopsis: synopsis, tags: tags);
+    } catch (_) {
+      return null;
+    }
+  }
+}
