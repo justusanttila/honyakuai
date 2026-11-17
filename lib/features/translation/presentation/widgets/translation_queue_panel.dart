@@ -103,7 +103,7 @@ class TranslationQueuePanel extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Text(
             'Queued books are translated one at a time, each with its own '
-            'project\'s glossary. Chapters that are already translated are '
+            'series\' glossary. Chapters that are already translated are '
             'skipped. Pause lets the current book finish first.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,

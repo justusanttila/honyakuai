@@ -12,6 +12,18 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
 
   /// Insert or update book
   Future<void> upsertBook(BooksCompanion book) async {
+    // A series named after the file follows the title the book turns out
+    // to have, until it has an English one.
+    final title = book.title.present ? book.title.value : null;
+    final id = book.id.present ? book.id.value : null;
+    if (title != null && id != null) {
+      final existing = await getBook(id);
+      if (existing != null &&
+          existing.title != title &&
+          (existing.translatedTitle ?? '').isEmpty) {
+        await _renameSeriesAfter(id, title);
+      }
+    }
     await into(books).insertOnConflictUpdate(book);
   }
 
@@ -79,6 +91,7 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
     String translatedTitle,
     String translatedAuthor,
   ) async {
+    await _renameSeriesAfter(bookId, translatedTitle);
     await (update(books)..where((b) => b.id.equals(bookId))).write(
       BooksCompanion(
         translatedTitle: Value(translatedTitle),
@@ -91,8 +104,33 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
   /// the original title shows again.
   Future<void> setTranslatedTitle(String bookId, String title) async {
     final trimmed = title.trim();
+    if (trimmed.isNotEmpty) await _renameSeriesAfter(bookId, trimmed);
     await (update(books)..where((b) => b.id.equals(bookId))).write(
       BooksCompanion(translatedTitle: Value(trimmed.isEmpty ? null : trimmed)),
+    );
+  }
+
+  /// A series made for one book is named after it: when that book gets a
+  /// new English title, so does the series, unless it was renamed by hand
+  /// or holds other books too.
+  Future<void> _renameSeriesAfter(String bookId, String newTitle) async {
+    final book = await getBook(bookId);
+    final projectId = book?.projectId;
+    final title = newTitle.trim();
+    if (book == null || projectId == null || title.isEmpty) return;
+    await customUpdate(
+      'UPDATE projects SET name = ? '
+      'WHERE id = ? AND name IN (?, ?) '
+      'AND (SELECT COUNT(*) FROM books WHERE project_id = ?) = 1',
+      variables: [
+        Variable.withString(title),
+        Variable.withInt(projectId),
+        Variable.withString(book.title),
+        Variable.withString(book.translatedTitle ?? book.title),
+        Variable.withInt(projectId),
+      ],
+      updates: {attachedDatabase.projects},
+      updateKind: UpdateKind.update,
     );
   }
 

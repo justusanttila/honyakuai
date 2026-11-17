@@ -46,7 +46,7 @@ class _ImportTile extends ConsumerWidget {
             'of this book finishes.';
       case WebNovelImportStage.done:
         if (job.otherProject != null) {
-          status = 'Already a book of "${job.otherProject}".';
+          status = 'Already in the series "${job.otherProject}".';
         } else if (appended is ChaptersDoNotMatch) {
           status =
               'Downloaded, but the stored chapters differ from chapter '
