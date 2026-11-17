@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -619,6 +620,55 @@ void main() {
     // breaks (the full view, another window size) back a page each time.
     expect(prefs.getString('reader_position_book'), saved);
     await unmount(tester);
+  });
+
+  testWidgets('the status bar shows with the bars without moving the page', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final modes = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method.startsWith('SystemChrome.setEnabledSystemUI')) {
+          modes.add('${call.method.split('.').last} ${call.arguments}');
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false);
+    final full = find.byType(ReaderView);
+    final pageView = find.descendant(of: full, matching: find.byType(PageView));
+    expect(tester.getRect(pageView), const Rect.fromLTWH(0, 0, 400, 640));
+    modes.clear();
+
+    await showBars(tester);
+    expect(modes.last, contains('SystemUiOverlay.top'));
+    expect(modes.last, isNot(contains('SystemUiOverlay.bottom')));
+    // The status bar comes in: the top bar's buttons move clear of it, the
+    // page does not move or change size.
+    tester.view.padding = const FakeViewPadding(top: 24);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(pageView), const Rect.fromLTWH(0, 0, 400, 640));
+    final close = find.descendant(of: full, matching: find.byTooltip('Close'));
+    expect(tester.getRect(close).top, greaterThanOrEqualTo(24));
+
+    await showBars(tester);
+    expect(modes.last, contains('immersiveSticky'));
+    tester.view.padding = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    expect(tester.getRect(pageView), const Rect.fromLTWH(0, 0, 400, 640));
+
+    await unmount(tester);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('the volume buttons turn pages while the reader is on top', (
