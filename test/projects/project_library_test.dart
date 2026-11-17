@@ -365,6 +365,53 @@ void main() {
       );
       expect(userTerms(kept), ['勇者=Hero']);
     });
+
+    test('splitting a series gives each book but the first its own', () async {
+      final first = await db.projectsDao.ensureProject();
+      final one = await library.addOrOpenFile(
+        projectId: first,
+        path: '/b/one.epub',
+      );
+      final two = await library.addOrOpenFile(
+        projectId: first,
+        path: '/b/two.epub',
+      );
+      final three = await library.addOrOpenFile(
+        projectId: first,
+        path: '/b/three.epub',
+      );
+      await db.booksDao.setTranslatedTitle(two.id, 'Two');
+      await db.glossaryDao.upsertEntry(
+        GlossaryEntriesCompanion.insert(
+          term: '勇者',
+          preferredEn: 'Hero',
+          aliases: [],
+          updatedAt: DateTime(2026),
+          projectId: Value(first),
+        ),
+      );
+
+      final moved = await library.splitSeries(first);
+      expect(moved.map((b) => b.id), [two.id, three.id]);
+      expect((await db.booksDao.getBook(one.id))!.projectId, first);
+      final twoSeries = (await db.booksDao.getBook(two.id))!.projectId!;
+      final threeSeries = (await db.booksDao.getBook(three.id))!.projectId!;
+      expect({first, twoSeries, threeSeries}, hasLength(3));
+      expect((await db.projectsDao.getProject(twoSeries))!.name, 'Two');
+      // The app's own "My books" is named after the book it keeps.
+      expect(
+        (await db.projectsDao.getProject(first))!.name,
+        isNot('My books'),
+      );
+      for (final id in [first, twoSeries, threeSeries]) {
+        final glossary = await GlossaryRepository(
+          database: db,
+        ).fetchGlossary(projectId: id);
+        expect(userTerms(glossary), ['勇者=Hero']);
+      }
+      // A series of one book has nothing to split.
+      expect(await library.splitSeries(twoSeries), isEmpty);
+    });
   });
 
   group('switching', () {

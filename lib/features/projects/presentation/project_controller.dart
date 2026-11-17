@@ -205,6 +205,16 @@ class ProjectController {
     if (wasOpen) await _closeBook();
   }
 
+  /// Gives each book of a series but the first a series of its own. The
+  /// open book, if it moved, stays open in its new series.
+  Future<int> splitSeries(int projectId) async {
+    final moved = await _library.splitSeries(projectId);
+    for (final book in moved) {
+      if (_isOpen(book)) await showBook(book.id);
+    }
+    return moved.length;
+  }
+
   bool _isOpen(Book book) {
     final path = ref.read(epubPathProvider);
     return path != null && bookIdForPath(path) == book.id;
