@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
@@ -9,6 +8,7 @@ import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
 import 'package:honyakuai/features/books/domain/book_structure.dart';
+import 'package:honyakuai/features/input/domain/syosetu_html_parser.dart';
 import 'package:honyakuai/features/projects/domain/project_library.dart';
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
 import 'package:honyakuai/features/translation/domain/usecases/export_translation_usecase.dart';
@@ -20,15 +20,17 @@ const _pic1 = 'https://1.mitemin.net/userpageimage/viewimagebig/icode/i1/';
 const _pic2 = 'https://2.mitemin.net/userpageimage/viewimagebig/icode/i2/';
 
 String _novel() => '''
-<html><head><title>T</title></head><body>
-<article class="p-novel" data-episode="1">
+<html><head><title>T</title>
+<link rel="canonical" href="https://ncode.syosetu.com/n1234/">
+</head><body>
+<article class="p-novel" data-episode="1" data-source="https://ncode.syosetu.com/n1234/1/">
 <h1 class="p-novel__title p-novel__title--rensai">第一話</h1>
 <div class="p-novel__body">
 <div class="js-novel-text p-novel__text">
 <p id="L1">朝が来た。</p>
 <p id="L2"><a href="//1.mitemin.net/i1/"><img src="//1.mitemin.net/userpageimage/viewimagebig/icode/i1/"></a></p>
 </div></div></article>
-<article class="p-novel" data-episode="2">
+<article class="p-novel" data-episode="2" data-source="https://ncode.syosetu.com/n1234/2/">
 <h1 class="p-novel__title p-novel__title--rensai">第二話</h1>
 <div class="p-novel__body">
 <div class="js-novel-text p-novel__text">
@@ -204,5 +206,38 @@ void main() {
     expect(BookImageStore.pictureTypeOf(_jpg), 'image/jpeg');
     expect(BookImageStore.pictureTypeOf('GIF89a'.codeUnits), 'image/gif');
     expect(BookImageStore.pictureTypeOf('<!DOCTYPE'.codeUnits), isNull);
+  });
+
+  test('import keeps the novel\'s and each chapter\'s page', () async {
+    final bookId = await addNovel(store());
+    final book = await db.booksDao.getBook(bookId);
+    expect(book!.sourceUrl, 'https://ncode.syosetu.com/n1234/');
+    final chapters = await db.chaptersDao.getChaptersByBook(bookId);
+    expect(chapters.map((c) => c.sourceUrl), [
+      'https://ncode.syosetu.com/n1234/1/',
+      'https://ncode.syosetu.com/n1234/2/',
+    ]);
+  });
+
+  test('a book from before gets its pages from its file', () async {
+    final bookId = await addNovel(store());
+    await db.update(db.books).write(const BooksCompanion(sourceUrl: Value(null)));
+    await db
+        .update(db.chapters)
+        .write(const ChaptersCompanion(sourceUrl: Value(null)));
+
+    final parsed = await SyosetuHtmlParser().parse('${tmp.path}/n1234.html');
+    await TranslationRepository(db: db).fillSourceUrls(
+      bookId: bookId,
+      bookUrl: parsed.sourceUrl,
+      chapters: parsed.chapters,
+    );
+
+    expect(
+      (await db.booksDao.getBook(bookId))!.sourceUrl,
+      'https://ncode.syosetu.com/n1234/',
+    );
+    final chapters = await db.chaptersDao.getChaptersByBook(bookId);
+    expect(chapters.last.sourceUrl, 'https://ncode.syosetu.com/n1234/2/');
   });
 }

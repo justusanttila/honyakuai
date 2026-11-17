@@ -34,6 +34,7 @@ final readerBookProvider = FutureProvider.autoDispose
             translatedTitle: c.translatedTitle,
             sourceHref: c.sourceHref,
             imageRefs: _imageRefs(c.imageRefs),
+            sourceUrl: c.sourceUrl,
           ),
       };
       final sources = <ReaderSourceBatch>[];

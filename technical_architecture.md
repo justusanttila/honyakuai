@@ -370,6 +370,14 @@ Load more (`BookImageStore.storeFromWeb`, one at a time with a 0.5 s
 pause, error pages rejected by their bytes), when a web novel's book
 page opens (for books imported before), and before an export.
 
+Web novels keep their pages on the site: `books.sourceUrl` (the table of
+contents, from the combined file's canonical link) and
+`chapters.sourceUrl` (each article's `data-source`), schema 21. Books
+imported before fill them from their file when their book page opens
+(`TranslationRepository.fillSourceUrls`). The book menu has "Open
+original page" and the reader's top bar an "Open original chapter"
+button (`openInBrowser`, core/utils/open_link.dart, url_launcher).
+
 The reader is always full screen (`BookRoutes.openReader`). The place
 is kept in `readerPositionProvider`; only moving through the book saves
 it, opening or laying out again never does. It opens without bars, shows

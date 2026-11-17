@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/volume_keys.dart';
+import '../../../core/utils/open_link.dart';
 import '../../books/presentation/book_navigation.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
@@ -768,6 +769,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           onContents: _showContents,
           onSettings: _showSettings,
           onClose: () => Navigator.of(context).maybePop(),
+          onOriginal: chapter.sourceUrl == null
+              ? null
+              : () => openInBrowser(context, chapter.sourceUrl!),
         ),
         pageArea: Listener(
           onPointerSignal: (event) {
@@ -1075,6 +1079,7 @@ class _PicturePlace extends StatelessWidget {
 
 class _TopBar extends StatelessWidget {
   const _TopBar({
+    this.onOriginal,
     required this.title,
     required this.colors,
     required this.hasSelection,
@@ -1091,6 +1096,9 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onContents;
   final VoidCallback onSettings;
   final VoidCallback onClose;
+
+  /// Opens the chapter's page on its web novel site.
+  final VoidCallback? onOriginal;
 
   @override
   Widget build(BuildContext context) {
@@ -1126,6 +1134,13 @@ class _TopBar extends StatelessWidget {
               icon: const Icon(Icons.flag_outlined, size: 18),
               label: const Text('Flag'),
               style: TextButton.styleFrom(foregroundColor: colors.text),
+            ),
+          if (onOriginal != null && !hasSelection)
+            IconButton(
+              tooltip: 'Open original chapter',
+              icon: const Icon(Icons.open_in_new),
+              color: colors.muted,
+              onPressed: onOriginal,
             ),
           IconButton(
             tooltip: 'Text and page settings',

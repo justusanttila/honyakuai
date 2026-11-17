@@ -111,14 +111,46 @@ class _TranslationRepositoryWriteService {
             sourceHref: chapter.sourceHref,
             originalFilename: Value(chapter.originalFilename),
             imageRefs: jsonEncode(chapter.imageRefs),
+            sourceUrl: Value(chapter.sourceUrl),
           ),
         );
         chapterIdMap[chapterIndex] = insertedId;
       }
+      await _fillBookSourceUrl(bookId, bookMetadata['sourceUrl']);
 
       return chapterIdMap;
     });
   }
+
+  Future<void> _fillBookSourceUrl(String bookId, String? url) async {
+    if (url == null || url.isEmpty) return;
+    await (_repo.db.update(_repo.db.books)
+          ..where((b) => b.id.equals(bookId) & b.sourceUrl.isNull()))
+        .write(BooksCompanion(sourceUrl: Value(url)));
+  }
+
+  /// Notes the site pages of a web novel stored before they were kept:
+  /// the book's from [bookUrl], each chapter's from the chapter parsed
+  /// from the same file at its place. Only empty ones are filled.
+  Future<void> fillSourceUrls({
+    required String bookId,
+    String? bookUrl,
+    required List<TranslatableChapter> chapters,
+  }) => _repo.db.transaction(() async {
+    await _fillBookSourceUrl(bookId, bookUrl);
+    for (var i = 0; i < chapters.length; i++) {
+      final url = chapters[i].sourceUrl;
+      if (url == null) continue;
+      final index = _parseStoredChapterIndex(chapters[i].id, i);
+      await (_repo.db.update(_repo.db.chapters)..where(
+            (c) =>
+                c.bookId.equals(bookId) &
+                c.chapterIndex.equals(index) &
+                c.sourceUrl.isNull(),
+          ))
+          .write(ChaptersCompanion(sourceUrl: Value(url)));
+    }
+  });
 
   Future<int> saveBatch({
     required String bookId,

@@ -35,6 +35,10 @@ class Chapters extends Table {
   /// JSON array of image references
   TextColumn get imageRefs => text()();
 
+  /// A web novel chapter's page on its site, so the original can be
+  /// opened. Null for a chapter from a file.
+  TextColumn get sourceUrl => text().nullable()();
+
   /// Translated chapter body HTML.
   ///
   /// Optional chapter-scoped storage for translated body content.

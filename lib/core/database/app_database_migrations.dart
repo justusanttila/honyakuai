@@ -149,6 +149,22 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           'WHERE is_system = 1',
         );
       }
+      if (from < 21 && to >= 21) {
+        // Web novels' pages on their sites. Filled at import; books from
+        // before fill them when their book page opens.
+        for (final (table, column) in <(TableInfo, GeneratedColumn)>[
+          (db.books, db.books.sourceUrl),
+          (db.chapters, db.chapters.sourceUrl),
+        ]) {
+          final columns = await db
+              .customSelect('PRAGMA table_info(${table.actualTableName})')
+              .get();
+          if (columns.isNotEmpty &&
+              !columns.any((c) => c.read<String>('name') == 'source_url')) {
+            await m.addColumn(table, column);
+          }
+        }
+      }
     },
   );
 }
