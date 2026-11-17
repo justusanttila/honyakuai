@@ -87,6 +87,9 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
   Widget build(BuildContext context) {
     final search = ref.watch(novelSearchProvider);
     final theme = Theme.of(context);
+    // Phones give the cards the width instead of side padding.
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final side = narrow ? 0.0 : 12.0;
     final failed = search.failedText;
     if (failed != null) {
       search.failedText = null;
@@ -125,18 +128,18 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
       switch (e.kind) {
         case _EntryKind.error:
           return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            padding: EdgeInsets.fromLTRB(side, 4, side, 8),
             child: Text(
               search.error ?? '',
               style: TextStyle(color: theme.colorScheme.error),
             ),
           );
         case _EntryKind.user:
-          return _UserBubble(round!);
+          return _UserBubble(round!, narrow: narrow);
         case _EntryKind.assistant:
           final latest = e.index == rounds.length - 1;
           return Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            padding: EdgeInsets.fromLTRB(side, 4, side, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -208,7 +211,12 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        childrenPadding: EdgeInsets.fromLTRB(
+                          narrow ? 4 : 8,
+                          0,
+                          narrow ? 4 : 8,
+                          8,
+                        ),
                         children: _cards(search, round),
                       ),
                     ),
@@ -264,6 +272,13 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 820),
             child: ChatConversationView(
+              theme: ConversationThemeData(
+                viewportPadding: EdgeInsets.symmetric(
+                  horizontal: narrow ? 8 : 16,
+                  vertical: 12,
+                ),
+                itemPadding: const EdgeInsets.only(bottom: 4),
+              ),
               items: items,
               controller: _conversation,
               streamingItemId: search.busy && rounds.isNotEmpty
@@ -319,15 +334,16 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
 
 /// The user's message, with the novels it was about.
 class _UserBubble extends StatelessWidget {
-  const _UserBubble(this.round);
+  const _UserBubble(this.round, {this.narrow = false});
 
   final NovelSearchRound round;
+  final bool narrow;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(48, 8, 12, 8),
+      padding: EdgeInsets.fromLTRB(narrow ? 40 : 48, 8, narrow ? 0 : 12, 8),
       child: Align(
         alignment: Alignment.centerRight,
         child: Container(
