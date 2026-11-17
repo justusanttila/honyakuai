@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../input/domain/syosetu/novel_search_agent.dart';
 import '../providers/novel_search.dart';
+import '../../../ai/presentation/chat_composer_style.dart';
 
 /// Opens the search screen; resolves to the link of the novel the user
 /// chose to import, or null.
@@ -14,6 +15,16 @@ Future<String?> showNovelSearch(BuildContext context) => Navigator.of(
 
 /// What one entry of the search chat shows.
 enum _EntryKind { user, assistant, error }
+
+/// How far text sits from a result card's edge. Plain chat text (answers,
+/// progress, errors) is inset by the same amount so it lines up with the
+/// text in the cards.
+const _cardTextInset = 14.0;
+
+Widget _plain(Widget child) => Padding(
+  padding: const EdgeInsets.symmetric(horizontal: _cardTextInset),
+  child: child,
+);
 
 class _Entry {
   const _Entry(this.kind, {this.round, this.index = 0});
@@ -128,7 +139,12 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
       switch (e.kind) {
         case _EntryKind.error:
           return Padding(
-            padding: EdgeInsets.fromLTRB(side, 4, side, 8),
+            padding: EdgeInsets.fromLTRB(
+              side + _cardTextInset,
+              4,
+              side + _cardTextInset,
+              8,
+            ),
             child: Text(
               search.error ?? '',
               style: TextStyle(color: theme.colorScheme.error),
@@ -144,30 +160,42 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (!round!.answered)
-                  Row(
-                    children: [
-                      const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          search.activity ?? 'Working…',
-                          style: theme.textTheme.bodySmall,
+                  _plain(
+                    Row(
+                      children: [
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            search.activity ?? 'Working…',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 if (round.answer != null)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.fromLTRB(
+                      _cardTextInset,
+                      0,
+                      _cardTextInset,
+                      8,
+                    ),
                     child: MarkdownBlockView(source: round.answer!),
                   ),
                 if (latest && !search.busy && round.options.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.fromLTRB(
+                      _cardTextInset,
+                      0,
+                      _cardTextInset,
+                      8,
+                    ),
                     child: Wrap(
                       spacing: 8,
                       runSpacing: 6,
@@ -181,9 +209,11 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                     ),
                   ),
                 if (round.picks != null && round.picks!.isEmpty)
-                  const Text(
-                    'Nothing fit. Try describing it differently, or with '
-                    'fewer conditions.',
+                  _plain(
+                    const Text(
+                      'Nothing fit. Try describing it differently, or with '
+                      'fewer conditions.',
+                    ),
                   ),
                 if (round.picks != null && round.picks!.isNotEmpty)
                   if (e.index == openResults)
@@ -303,6 +333,9 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                 hintText: rounds.isEmpty
                     ? 'What do you want to read?'
                     : 'Reply, refine or ask about a result…',
+                submitInsideField: true,
+                decoration: ChatComposerStyle.decoration(context),
+                actionBuilder: ChatComposerStyle.action,
                 submitOnEnter: true,
                 onSubmit: _send,
                 onCancel: search.stop,
@@ -620,7 +653,12 @@ class _NovelPickCardState extends State<NovelPickCard> {
       child: InkWell(
         onTap: () => setState(() => _original = !_original),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+          padding: const EdgeInsets.fromLTRB(
+            _cardTextInset,
+            12,
+            _cardTextInset,
+            8,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

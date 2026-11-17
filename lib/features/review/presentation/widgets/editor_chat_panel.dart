@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/editor_chat.dart';
 import '../../domain/editor_tools.dart';
+import '../../../ai/presentation/chat_composer_style.dart';
 import '../review_providers.dart';
 
 /// The editing assistant: a chat that reads the book, flags problems and
@@ -164,6 +165,9 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel> {
                     ? 'Ask for a change, a check or a fix…'
                     : 'Ask about the translation…',
                 status: chat.activity,
+                submitInsideField: true,
+                decoration: ChatComposerStyle.decoration(context),
+                actionBuilder: ChatComposerStyle.action,
                 submitOnEnter: true,
                 onSubmit: (text) => _send(chat, text),
                 onCancel: chat.cancel,
