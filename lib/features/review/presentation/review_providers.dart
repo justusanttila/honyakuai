@@ -43,8 +43,6 @@ final reviewNeedsAttentionOnlyProvider = StateProvider<bool>((ref) => false);
 final manualEditsProvider =
     StateProvider.family<List<TranslationEdit>, String>((ref, bookId) => []);
 
-/// Whether the editing assistant panel is open.
-final editorPanelOpenProvider = StateProvider<bool>((ref) => true);
 
 /// The open project's glossary, which is the one the open book is checked
 /// and edited against.

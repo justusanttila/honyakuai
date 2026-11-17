@@ -10,9 +10,11 @@ import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/review/domain/batch_document.dart';
+import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:honyakuai/features/review/presentation/review_view.dart';
+import 'package:honyakuai/features/review/presentation/widgets/editor_chat_panel.dart';
 
 import '../helpers/queue_backend.dart';
 
@@ -69,7 +71,62 @@ Future<void> unmount(WidgetTester tester, AppDatabase db) async {
 }
 
 void main() {
-  Future<void> pump(WidgetTester tester, Size size, AppDatabase db) async {
+  test('batch names use translated chapter titles', () async {
+    final db = await seededDatabase();
+    addTearDown(db.close);
+    final batches = await db.batchesDao.getBatchesByBook('book');
+    for (final (i, title, translated) in [
+      (0, 'プロローグ', 'Prologue'),
+      (1, '第1話', ''),
+    ]) {
+      final chapter = await db.chaptersDao.insertChapter(
+        ChaptersCompanion.insert(
+          bookId: 'book',
+          chapterIndex: i,
+          title: title,
+          translatedTitle: translated,
+          htmlPrefix: '',
+          htmlSuffix: '',
+          sourceHref: 'ep$i',
+          imageRefs: '[]',
+        ),
+      );
+      await db.chapterBatchJunctionDao.insertJunction(
+        ChapterBatchJunctionCompanion.insert(
+          chapterId: chapter,
+          batchId: batches[i].id,
+          sequenceOrder: 0,
+        ),
+      );
+    }
+    final repository = ReviewRepository(database: db);
+    // Untranslated titles fall back to the original.
+    expect((await repository.batches('book')).map((b) => b.label), [
+      'Batch 1 · Prologue',
+      'Batch 2 · 第1話',
+    ]);
+    expect((await repository.batch('book', 2)).label, 'Batch 2 · 第1話');
+
+    final updates = repository.watchBatches('book').map(
+      (list) => list.map((b) => b.label).toList(),
+    );
+    final seen = expectLater(
+      updates,
+      emitsThrough(['Batch 1 · Prologue', 'Batch 2 · Episode 1']),
+    );
+    await db.chaptersDao.setTranslatedTitleByHand(
+      (await db.chaptersDao.getChaptersByBook('book'))[1].id,
+      'Episode 1',
+    );
+    await seen;
+  });
+
+  Future<void> pump(
+    WidgetTester tester,
+    Size size,
+    AppDatabase db, {
+    Widget view = const ReviewView(bookId: 'book'),
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -86,13 +143,13 @@ void main() {
               backend: QueueBackend([]),
             )),
       ],
-      child: const MaterialApp(home: Scaffold(body: ReviewView(bookId: 'book'))),
+      child: MaterialApp(home: Scaffold(body: view)),
     ));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
   }
 
-  testWidgets('wide layout shows batches, paragraphs, issues and the assistant', (tester) async {
+  testWidgets('wide layout shows batches, paragraphs and issues, without the assistant', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(1400, 900), db!);
 
@@ -100,6 +157,20 @@ void main() {
     expect(find.text('b1.2'), findsOneWidget);
     expect(find.text('二です。'), findsNWidgets(2));
     expect(find.textContaining('Japanese'), findsWidgets);
+    // The assistant has a tab of its own on the book screen.
+    expect(find.text('Assistant'), findsNothing);
+    expect(find.byTooltip('Open the assistant'), findsNothing);
+    await unmount(tester, db);
+  });
+
+  testWidgets('the assistant panel takes a message', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(
+      tester,
+      const Size(900, 900),
+      db!,
+      view: const EditorChatPanel(bookId: 'book'),
+    );
     expect(find.text('Assistant'), findsOneWidget);
     expect(find.text('Discuss'), findsOneWidget);
 
@@ -113,12 +184,12 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('narrow layout uses a dropdown and a button for the assistant', (tester) async {
+  testWidgets('narrow layout uses a dropdown and no assistant button', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(420, 800), db!);
 
     expect(find.byType(DropdownButton<int>), findsOneWidget);
-    expect(find.text('Assistant'), findsOneWidget);
+    expect(find.text('Assistant'), findsNothing);
     await unmount(tester, db);
   });
 
