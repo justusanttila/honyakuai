@@ -310,79 +310,91 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 820),
-            child: pinScrollListener(
-              child: ChatConversationView(
-                theme: ConversationThemeData(
-                  viewportPadding: EdgeInsets.symmetric(
-                    horizontal: narrow ? 8 : 16,
-                    vertical: 12,
+            child: GestureDetector(
+              // A tap on the chat (not on a button or the field) closes the
+              // keyboard.
+              behavior: HitTestBehavior.translucent,
+              onTap: () => FocusScope.of(context).unfocus(),
+              child: pinScrollListener(
+                child: ChatConversationView(
+                  theme: ConversationThemeData(
+                    viewportPadding: EdgeInsets.symmetric(
+                      horizontal: narrow ? 8 : 16,
+                      vertical: 12,
+                    ),
+                    itemPadding: const EdgeInsets.only(bottom: 4),
                   ),
-                  itemPadding: const EdgeInsets.only(bottom: 4),
-                ),
-                items: items,
-                controller: _conversation,
-                streamingItemId: search.busy && rounds.isNotEmpty
-                    ? 'a${rounds.length - 1}'
-                    : null,
-                behavior: behaviorFor(busy: search.busy),
-                reserveTrailingViewport: reserveFor(busy: search.busy),
-                reserveAnchorItemId: rounds.isEmpty
-                    ? null
-                    : 'u${rounds.length - 1}',
-                reserveAnchorAlignment: PinSentMessage.alignment,
-                onNearBottomChanged: onPinNearBottomChanged,
-                builders: ConversationBuilders(
-                  itemBuilder: (context, item, _) =>
-                      entry(item.metadata! as _Entry),
-                  emptyBuilder: (context) => _Intro(onExample: _send),
-                ),
-                composer: ChatComposerConfig(
-                  textController: _text,
-                  focusNode: _focus,
-                  mode: search.busy ? ComposerMode.busy : ComposerMode.compose,
-                  hintText: rounds.isEmpty
-                      ? 'What do you want to read?'
-                      : 'Reply, refine or ask about a result…',
-                  submitInsideField: true,
-                  decoration: ChatComposerStyle.decoration(context),
-                  actionBuilder: ChatComposerStyle.action,
-                  submitOnEnter: true,
-                  onSubmit: _send,
-                  onCancel: search.stop,
-                  above: search.attached.isEmpty && search.attachedBooks.isEmpty
+                  items: items,
+                  controller: _conversation,
+                  streamingItemId: search.busy && rounds.isNotEmpty
+                      ? 'a${rounds.length - 1}'
+                      : null,
+                  behavior: behaviorFor(busy: search.busy),
+                  reserveTrailingViewport: reserveFor(busy: search.busy),
+                  reserveAnchorItemId: rounds.isEmpty
                       ? null
-                      : Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              for (final pick in search.attached)
-                                InputChip(
-                                  key: Key('attached-${pick.novel.ncode}'),
-                                  avatar: const Icon(Icons.menu_book, size: 16),
-                                  label: Text(
-                                    pick.englishTitle,
-                                    overflow: TextOverflow.ellipsis,
+                      : 'u${rounds.length - 1}',
+                  reserveAnchorAlignment: PinSentMessage.alignment,
+                  onNearBottomChanged: onPinNearBottomChanged,
+                  builders: ConversationBuilders(
+                    itemBuilder: (context, item, _) =>
+                        entry(item.metadata! as _Entry),
+                    emptyBuilder: (context) => _Intro(onExample: _send),
+                  ),
+                  composer: ChatComposerConfig(
+                    textController: _text,
+                    focusNode: _focus,
+                    mode: search.busy
+                        ? ComposerMode.busy
+                        : ComposerMode.compose,
+                    hintText: rounds.isEmpty
+                        ? 'What do you want to read?'
+                        : 'Reply, refine or ask about a result…',
+                    submitInsideField: true,
+                    decoration: ChatComposerStyle.decoration(context),
+                    actionBuilder: ChatComposerStyle.action,
+                    submitOnEnter: true,
+                    onSubmit: _send,
+                    onCancel: search.stop,
+                    above:
+                        search.attached.isEmpty && search.attachedBooks.isEmpty
+                        ? null
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                for (final pick in search.attached)
+                                  InputChip(
+                                    key: Key('attached-${pick.novel.ncode}'),
+                                    avatar: const Icon(
+                                      Icons.menu_book,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      pick.englishTitle,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    onDeleted: () => search.detach(pick),
                                   ),
-                                  onDeleted: () => search.detach(pick),
-                                ),
-                              for (final book in search.attachedBooks)
-                                InputChip(
-                                  key: Key('attached-book-${book.title}'),
-                                  avatar: const Icon(
-                                    Icons.local_library_outlined,
-                                    size: 16,
+                                for (final book in search.attachedBooks)
+                                  InputChip(
+                                    key: Key('attached-book-${book.title}'),
+                                    avatar: const Icon(
+                                      Icons.local_library_outlined,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      book.title,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    onDeleted: () => search.detachBook(book),
                                   ),
-                                  label: Text(
-                                    book.title,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  onDeleted: () => search.detachBook(book),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
+                  ),
                 ),
               ),
             ),
@@ -661,8 +673,11 @@ class _NovelPickCardState extends State<NovelPickCard> {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => setState(() => _original = !_original),
+      // Only the "original" line shows the Japanese; a tap anywhere else on
+      // the card just closes the keyboard, as elsewhere in the chat.
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusScope.of(context).unfocus(),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             _cardTextInset,
@@ -742,11 +757,21 @@ class _NovelPickCardState extends State<NovelPickCard> {
                   style: muted,
                 ),
               ],
-              const SizedBox(height: 6),
-              Text(
-                _original ? 'Tap to hide the original' : 'Tap for the original',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.outline,
+              const SizedBox(height: 2),
+              InkWell(
+                key: const Key('novel-pick-original'),
+                borderRadius: BorderRadius.circular(4),
+                onTap: () => setState(() => _original = !_original),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    _original
+                        ? 'Tap to hide the original'
+                        : 'Tap for the original',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
                 ),
               ),
               LayoutBuilder(
