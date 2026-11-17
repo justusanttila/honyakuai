@@ -7,7 +7,7 @@ import 'features/projects/presentation/project_controller.dart';
 import 'features/translation/presentation/providers/translation_state.dart';
 import 'features/translation/presentation/providers/translation_queue_provider.dart';
 import 'features/translation/presentation/providers/translation_state_provider.dart';
-import 'features/translation/presentation/screens/translation_screen.dart';
+import 'features/books/presentation/library_screen.dart';
 import 'features/ai/domain/services/ai_service.dart';
 import 'services/app_logger.dart';
 import 'services/background_work.dart';
@@ -159,7 +159,7 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
         useMaterial3: true,
       ),
       themeMode: ref.watch(themeModeProvider),
-      home: const TranslationScreen(),
+      home: const LibraryScreen(),
       debugShowCheckedModeBanner: false,
     );
   }

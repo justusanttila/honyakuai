@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/volume_keys.dart';
+import '../../books/presentation/book_navigation.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../data/reader_images.dart';
@@ -19,7 +20,8 @@ import 'reader_settings.dart';
 import 'reader_settings_sheet.dart';
 import 'reader_typography.dart';
 
-/// Reads the translated book a page at a time, like an e-book reader.
+/// Reads the translated book a page at a time, like an e-book reader, on a
+/// screen of its own with the bars hidden until the middle is tapped.
 ///
 /// Pages are laid out per chapter for the window and text settings, and
 /// laid out again when either changes, keeping the place. Swiping or
@@ -27,19 +29,15 @@ import 'reader_typography.dart';
 /// desktop). Selected text can be flagged for another translation look or
 /// opened in Review & edit.
 class ReaderView extends ConsumerStatefulWidget {
-  const ReaderView({super.key, required this.bookId, this.fullscreen = false});
+  const ReaderView({super.key, required this.bookId});
 
   final String bookId;
 
-  /// Shown on its own screen, without the app's tabs.
-  final bool fullscreen;
-
   /// Opens the reader on its own screen.
-  static Future<void> openFullscreen(BuildContext context, String bookId) =>
+  static Future<void> open(BuildContext context, String bookId) =>
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              Scaffold(body: ReaderView(bookId: bookId, fullscreen: true)),
+          builder: (_) => Scaffold(body: ReaderView(bookId: bookId)),
         ),
       );
 
@@ -66,12 +64,10 @@ class _Anchor extends _Target {
   final int offset;
 
   /// A place the reader returns to rather than one the reader moved to:
-  /// the saved place on opening, the other reader's place (tab or full
-  /// screen), or the place kept across a new layout or an edit. Landing on
-  /// it does not save the place. Saving would store the start of the page
-  /// holding it, which is earlier, and a reader whose pages break
-  /// elsewhere would then open a page back. Two readers following each
-  /// other that way end up at the start of the chapter.
+  /// the saved place on opening, or the place kept across a new layout or
+  /// an edit. Landing on it does not save the place. Saving would store the
+  /// start of the page holding it, which is earlier, so each reopening
+  /// (with pages broken elsewhere, say after a rotation) would creep back.
   final bool keepSaved;
 
   _Anchor kept() => _Anchor(block, offset, keepSaved: true);
@@ -89,7 +85,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   final _pages = <int, List<ReaderPageLayout>>{};
   final _loading = <int>{};
 
-  /// Whether the full view shows its bars. They float over the page, so
+  /// Whether the bars show. They float over the page, so
   /// showing them never changes the page size or the pagination.
   bool _chrome = false;
   final _focus = FocusNode(debugLabel: 'reader');
@@ -108,12 +104,12 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   @override
   void initState() {
     super.initState();
-    if (widget.fullscreen) _setImmersive(true);
+    _setImmersive(true);
   }
 
   @override
   void dispose() {
-    if (widget.fullscreen) _setImmersive(false);
+    _setImmersive(false);
     VolumeKeys.release(this);
     _controller?.dispose();
     _focus.dispose();
@@ -305,12 +301,12 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _savePosition();
   }
 
-  /// The full view holds the volume buttons while it is the screen on top
+  /// The reader holds the volume buttons while it is the screen on top
   /// and the setting is on; a sheet or another screen over it gives them
   /// back, so the volume works there.
   void _holdVolumeKeys(ReaderSettings settings) {
     final onTop = ModalRoute.of(context)?.isCurrent ?? true;
-    if (widget.fullscreen && settings.volumeKeys && onTop) {
+    if (settings.volumeKeys && onTop) {
       final swapped = settings.volumeKeysSwapped;
       VolumeKeys.take(this, (direction) {
         if (!mounted) return;
@@ -445,9 +441,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     ref.read(selectedReviewBatchProvider(widget.bookId).notifier).state =
         first.batchIndex;
     ref.read(reviewFocusProvider(widget.bookId).notifier).state = first.alias;
-    ref.read(mainTabRequestProvider.notifier).state = 1;
     setState(_clearSelection);
-    if (widget.fullscreen) Navigator.of(context).pop();
+    BookRoutes.openWork(context, widget.bookId, tab: 1);
   }
 
   // ── Sheets ──────────────────────────────────────────────────────────────
@@ -531,29 +526,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   Widget build(BuildContext context) {
     final bookAsync = ref.watch(readerBookProvider(widget.bookId));
     final settings = ref.watch(readerSettingsProvider);
-    if (widget.fullscreen) _holdVolumeKeys(settings);
+    _holdVolumeKeys(settings);
     final colors = ReaderColors.of(
       settings.theme,
       Theme.of(context).brightness,
     );
-
-    // The other reader (tab or full screen) moved: follow it.
-    ref.listen(readerPositionProvider(widget.bookId), (_, next) {
-      final book = _book;
-      if (next == null || book == null) return;
-      final index = book.indexOfKey(next.chapterKey);
-      if (index < 0) return;
-      final page = _currentPage;
-      final pages = _pages[_chapter];
-      if (index == _chapter &&
-          page != null &&
-          pages != null &&
-          (pages[page].contains(next.block, next.offset) ||
-              pages[page].anchor == (next.block, next.offset))) {
-        return;
-      }
-      _openChapter(index, _Anchor(next.block, next.offset, keepSaved: true));
-    });
 
     final book = bookAsync.valueOrNull;
     Widget body;
@@ -579,11 +556,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       ),
       child: ColoredBox(
         color: colors.background,
-        child: SafeArea(
-          top: widget.fullscreen,
-          bottom: widget.fullscreen,
-          child: body,
-        ),
+        child: SafeArea(child: body),
       ),
     );
   }
@@ -725,7 +698,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           _turn(-1);
           return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.escape && widget.fullscreen) {
+        if (key == LogicalKeyboardKey.escape) {
           Navigator.of(context).maybePop();
           return KeyEventResult.handled;
         }
@@ -736,14 +709,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         topBar: _TopBar(
           title: chapter.title.isEmpty ? book.title : chapter.title,
           colors: colors,
-          fullscreen: widget.fullscreen,
           hasSelection: _selected != null,
           onFlag: _flagSelection,
           onContents: _showContents,
           onSettings: _showSettings,
-          onFullscreen: () => widget.fullscreen
-              ? Navigator.of(context).maybePop()
-              : ReaderView.openFullscreen(context, widget.bookId),
+          onClose: () => Navigator.of(context).maybePop(),
         ),
         pageArea: Listener(
           onPointerSignal: (event) {
@@ -769,7 +739,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           colors: colors,
           onPrevious: () => _turn(-1),
           onNext: () => _turn(1),
-          scrubber: widget.fullscreen && pages != null
+          scrubber: pages != null
               ? _Scrubber(
                   colors: colors,
                   page: _scrub ?? (page ?? 0).toDouble(),
@@ -789,24 +759,14 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     );
   }
 
-  /// The tab reader stacks its bars above and below the page. The full view
-  /// gives the whole screen to the page and lays the bars over it, shown
-  /// and hidden by a tap in the middle, so they never move the text.
+  /// The page has the whole screen; the bars lie over it, shown and hidden
+  /// by a tap in the middle, so they never move the text.
   Widget _layout({
     required ReaderColors colors,
     required Widget topBar,
     required Widget pageArea,
     required Widget bottomBar,
   }) {
-    if (!widget.fullscreen) {
-      return Column(
-        children: [
-          topBar,
-          Expanded(child: pageArea),
-          bottomBar,
-        ],
-      );
-    }
     Widget bar(Widget child, {required bool top}) => Material(
       color: colors.background,
       elevation: 2,
@@ -902,7 +862,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             _turn(-1);
           } else if (touch && x > width * 0.7) {
             _turn(1);
-          } else if (widget.fullscreen) {
+          } else {
             setState(() => _chrome = !_chrome);
           }
         },
@@ -989,22 +949,20 @@ class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.title,
     required this.colors,
-    required this.fullscreen,
     required this.hasSelection,
     required this.onFlag,
     required this.onContents,
     required this.onSettings,
-    required this.onFullscreen,
+    required this.onClose,
   });
 
   final String title;
   final ReaderColors colors;
-  final bool fullscreen;
   final bool hasSelection;
   final VoidCallback onFlag;
   final VoidCallback onContents;
   final VoidCallback onSettings;
-  final VoidCallback onFullscreen;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -1014,13 +972,12 @@ class _TopBar extends StatelessWidget {
       child: Row(
         children: [
           const SizedBox(width: 4),
-          if (fullscreen)
-            IconButton(
-              tooltip: 'Close',
-              icon: const Icon(Icons.arrow_back),
-              color: colors.muted,
-              onPressed: onFullscreen,
-            ),
+          IconButton(
+            tooltip: 'Close',
+            icon: const Icon(Icons.arrow_back),
+            color: colors.muted,
+            onPressed: onClose,
+          ),
           IconButton(
             tooltip: 'Contents',
             icon: const Icon(Icons.toc),
@@ -1048,13 +1005,6 @@ class _TopBar extends StatelessWidget {
             color: colors.muted,
             onPressed: onSettings,
           ),
-          if (!fullscreen)
-            IconButton(
-              tooltip: 'Full screen',
-              icon: const Icon(Icons.open_in_full),
-              color: colors.muted,
-              onPressed: onFullscreen,
-            ),
           const SizedBox(width: 4),
         ],
       ),
@@ -1076,7 +1026,7 @@ class _BottomBar extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
 
-  /// The page slider, shown above the page buttons in the full view.
+  /// The page slider, shown above the page buttons.
   final Widget? scrubber;
 
   @override

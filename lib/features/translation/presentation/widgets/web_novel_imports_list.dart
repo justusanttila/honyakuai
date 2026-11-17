@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../projects/presentation/project_controller.dart';
+import '../../../books/presentation/book_navigation.dart';
 import '../../domain/services/book_chapter_appender.dart';
 import '../providers/web_novel_imports.dart';
 
@@ -18,9 +18,7 @@ class WebNovelImportsList extends ConsumerWidget {
       padding: const EdgeInsets.only(top: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final job in jobs.reversed) _ImportTile(job: job),
-        ],
+        children: [for (final job in jobs.reversed) _ImportTile(job: job)],
       ),
     );
   }
@@ -70,12 +68,12 @@ class _ImportTile extends ConsumerWidget {
         appended is ChaptersDoNotMatch;
 
     final Widget leading = switch (job.stage) {
-      WebNovelImportStage.downloading || WebNovelImportStage.waitingForRun =>
-        const SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+      WebNovelImportStage.downloading ||
+      WebNovelImportStage.waitingForRun => const SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      ),
       WebNovelImportStage.done when !failed => Icon(
         Icons.check_circle,
         color: theme.colorScheme.primary,
@@ -127,9 +125,7 @@ class _ImportTile extends ConsumerWidget {
             ),
           if (job.stage == WebNovelImportStage.done && job.bookId != null)
             TextButton(
-              onPressed: () => ref
-                  .read(projectControllerProvider)
-                  .showBook(job.bookId!),
+              onPressed: () => BookRoutes.openPage(context, job.bookId!),
               child: const Text('Open'),
             ),
           if (!job.running)

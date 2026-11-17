@@ -7,7 +7,7 @@ import '../../../../core/providers/settings_provider.dart';
 const sidePaneMinWidth = 1200.0;
 
 /// The main views, in tab order.
-const mainViewNames = ['Translate', 'Review', 'Read'];
+const mainViewNames = ['Translate', 'Review'];
 
 const _prefsKey = 'side_pane_view';
 
@@ -47,13 +47,12 @@ class SidePaneView extends StateNotifier<int?> {
     } catch (_) {}
   }
 
-  /// Opens the pane on a view other than [currentTab] (Read beside
-  /// Review, Review beside the others), or closes it.
+  /// Opens the pane on the view [currentTab] doesn't show, or closes it.
   void toggle(int currentTab) {
     if (state != null) {
       show(null);
     } else {
-      show(currentTab == 1 ? 2 : 1);
+      show(currentTab == 1 ? 0 : 1);
     }
   }
 }

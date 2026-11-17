@@ -542,7 +542,7 @@ class _OtherBookRunCard extends ConsumerWidget {
                   ),
                 ),
                 TextButton(
-                  onPressed: () => goToBook(ref, run.bookId),
+                  onPressed: () => goToBook(context, run.bookId),
                   child: const Text('Open'),
                 ),
               ],

@@ -3,7 +3,6 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
-import '../widgets/file_input_section.dart';
 import '../widgets/chapter_selection_widget.dart';
 import '../widgets/cost_estimate_widget.dart';
 import '../widgets/progress_indicator_widget.dart';
@@ -17,12 +16,16 @@ import '../../data/models/translation_batch.dart' as models;
 import '../../../settings/presentation/screens/settings_screen.dart';
 import '../../../review/presentation/review_providers.dart';
 import '../../../review/presentation/review_view.dart';
-import '../../../reader/presentation/reader_view.dart';
+import '../../../books/presentation/book_navigation.dart';
 import '../../../projects/presentation/book_title_dialog.dart';
 import 'package:path/path.dart' as p;
 
+/// The open book's Translate and Review tabs, opened from its book page.
 class TranslationScreen extends HookConsumerWidget {
-  const TranslationScreen({super.key});
+  const TranslationScreen({super.key, this.initialTab = 0});
+
+  /// 0 opens on Translate, 1 on Review.
+  final int initialTab;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,7 +45,11 @@ class TranslationScreen extends HookConsumerWidget {
 
     // Group selected chapters back into batches for cost estimation
     final selectedBatchesList = useMemoized(() {
-      return _groupChaptersByBatch(selectedChapters.value, batches.value, selectedMetadata.value);
+      return _groupChaptersByBatch(
+        selectedChapters.value,
+        batches.value,
+        selectedMetadata.value,
+      );
     }, [batches.value, selectedChapters.value, selectedMetadata.value]);
 
     final book = ref.watch(currentBookProvider).valueOrNull;
@@ -79,8 +86,8 @@ class TranslationScreen extends HookConsumerWidget {
       ),
     ];
 
-    /// The project and the chapter list, scrolling together. The list is a
-    /// lazy sliver, so a long book does not build every row up front.
+    /// The chapter list. It is a lazy sliver, so a long book does not
+    /// build every row up front.
     Widget bookAndChapters(
       EdgeInsets padding, {
       required double gap,
@@ -92,15 +99,22 @@ class TranslationScreen extends HookConsumerWidget {
             padding: padding,
             sliver: SliverMainAxisGroup(
               slivers: [
-                const SliverToBoxAdapter(child: FileInputSection()),
-                if (selection != null) ...[
-                  SliverToBoxAdapter(child: SizedBox(height: gap)),
+                if (selection != null)
                   // The margin a Card has.
                   SliverPadding(
                     padding: const EdgeInsets.all(4),
                     sliver: selection,
+                  )
+                else
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Open a book from the library first.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
                   ),
-                ],
                 if (after.isNotEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
@@ -188,13 +202,10 @@ class TranslationScreen extends HookConsumerWidget {
       },
     );
 
-    const noBook = Center(
-      child: Text('Open a book on the Translate tab first.'),
-    );
+    const noBook = Center(child: Text('Open a book from the library first.'));
     final views = <Widget>[
       translateTab,
       bookId == null ? noBook : ReviewView(bookId: bookId),
-      bookId == null ? noBook : ReaderView(bookId: bookId),
     ];
 
     // Wide windows can show a second view beside the tabs.
@@ -228,95 +239,106 @@ class TranslationScreen extends HookConsumerWidget {
       tabs: const [
         Tab(text: 'Translate'),
         Tab(text: 'Review'),
-        Tab(text: 'Read'),
       ],
     );
 
     return DefaultTabController(
-      length: 3,
+      length: 2,
+      initialIndex: initialTab.clamp(0, 1),
       child: _TabRequests(
         child: Scaffold(
-        appBar: AppBar(
-          title: wideTabs
-              ? Row(
-                  children: [
-                    Flexible(child: titleText),
-                    const SizedBox(width: 24),
-                    Flexible(child: tabBar),
-                  ],
-                )
-              : titleText,
-          actions: [
-            if (canSplit) _SidePaneButton(open: sideView != null),
-            const _QueueButton(),
-            IconButton(
-              icon: const Icon(Icons.menu_book_outlined),
-              tooltip: 'Glossary',
-              onPressed: () {
-                showDialog(
-                  context: context,
-                  builder: (context) => const GlossaryEditorDialog(),
-                );
-              },
-            ),
-            IconButton(
-              icon: const Icon(Icons.settings_outlined),
-              tooltip: 'Settings',
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const SettingsScreen(),
-                  ),
-                );
-              },
-            ),
-          ],
-          bottom: wideTabs ? null : tabBar,
-        ),
-        // Phones draw the app under the system's navigation bar.
-        body: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              const _RunBar(),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: TabBarView(
-                        physics: const NeverScrollableScrollPhysics(),
-                        children: [
-                          // Each tab stays built while another shows, so
-                          // switching back is instant.
-                          for (final view in views) _KeepAlive(child: view),
-                        ],
-                      ),
-                    ),
-                    if (sideView != null) ...[
-                      const VerticalDivider(width: 1),
-                      Expanded(
-                        child: SidePane(view: sideView, views: views),
-                      ),
+          appBar: AppBar(
+            title: wideTabs
+                ? Row(
+                    children: [
+                      Flexible(child: titleText),
+                      const SizedBox(width: 24),
+                      Flexible(child: tabBar),
                     ],
-                  ],
+                  )
+                : titleText,
+            actions: [
+              if (bookId != null)
+                IconButton(
+                  icon: const Icon(Icons.chrome_reader_mode_outlined),
+                  tooltip: 'Read',
+                  onPressed: () => BookRoutes.openReader(context, bookId),
                 ),
+              if (canSplit) _SidePaneButton(open: sideView != null),
+              const _QueueButton(),
+              IconButton(
+                icon: const Icon(Icons.menu_book_outlined),
+                tooltip: 'Glossary',
+                onPressed: () {
+                  showDialog(
+                    context: context,
+                    builder: (context) => const GlossaryEditorDialog(),
+                  );
+                },
+              ),
+              IconButton(
+                icon: const Icon(Icons.settings_outlined),
+                tooltip: 'Settings',
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SettingsScreen(),
+                    ),
+                  );
+                },
               ),
             ],
+            bottom: wideTabs ? null : tabBar,
+          ),
+          // Phones draw the app under the system's navigation bar.
+          body: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                const _RunBar(),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: TabBarView(
+                          physics: const NeverScrollableScrollPhysics(),
+                          children: [
+                            // Each tab stays built while another shows, so
+                            // switching back is instant.
+                            for (final view in views) _KeepAlive(child: view),
+                          ],
+                        ),
+                      ),
+                      if (sideView != null) ...[
+                        const VerticalDivider(width: 1),
+                        Expanded(
+                          child: SidePane(view: sideView, views: views),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
 
   List<models.TranslationBatch> _groupChaptersByBatch(
-      Set<int> chapterIndices, List<models.TranslationBatch> allBatches, bool translateMetadata) {
+    Set<int> chapterIndices,
+    List<models.TranslationBatch> allBatches,
+    bool translateMetadata,
+  ) {
     final result = <models.TranslationBatch>[];
 
     // First, add metadata batch if requested
     if (translateMetadata) {
-      final metadataBatch = allBatches.where((batch) => batch.batchType == 'metadata').firstOrNull;
+      final metadataBatch = allBatches
+          .where((batch) => batch.batchType == 'metadata')
+          .firstOrNull;
       if (metadataBatch != null) {
         result.add(metadataBatch);
       }
@@ -325,7 +347,8 @@ class TranslationScreen extends HookConsumerWidget {
     // Then add content batches with selected chapters
     if (chapterIndices.isNotEmpty) {
       for (final batch in allBatches) {
-        if (batch.batchType == 'metadata') continue; // Skip metadata, already handled
+        if (batch.batchType == 'metadata')
+          continue; // Skip metadata, already handled
         final selectedChaptersInBatch = batch.chapters.where((ch) {
           final chapterIndex = _parseChapterIndex(ch.id);
           return chapterIndex != null && chapterIndices.contains(chapterIndex);
@@ -333,18 +356,20 @@ class TranslationScreen extends HookConsumerWidget {
 
         if (selectedChaptersInBatch.isNotEmpty) {
           // Create a new batch with only selected chapters
-          result.add(models.TranslationBatch(
-            id: batch.id,
-            label: batch.label,
-            pageIds: selectedChaptersInBatch.map((ch) => ch.id).toList(),
-            chapters: selectedChaptersInBatch,
-            pageCount: selectedChaptersInBatch.length,
-            approxContentLength: selectedChaptersInBatch.fold<int>(
-              0,
-              (sum, ch) => sum + ch.htmlContent.length,
+          result.add(
+            models.TranslationBatch(
+              id: batch.id,
+              label: batch.label,
+              pageIds: selectedChaptersInBatch.map((ch) => ch.id).toList(),
+              chapters: selectedChaptersInBatch,
+              pageCount: selectedChaptersInBatch.length,
+              approxContentLength: selectedChaptersInBatch.fold<int>(
+                0,
+                (sum, ch) => sum + ch.htmlContent.length,
+              ),
+              batchType: batch.batchType,
             ),
-            batchType: batch.batchType,
-          ));
+          );
         }
       }
     }
@@ -361,8 +386,9 @@ class TranslationScreen extends HookConsumerWidget {
 
       // Extract numeric portion using regex
       // Matches: ch_123, front_456, chapter_789, page_012, or just numbers
-      final match =
-          RegExp(r'(?:ch_|front_|chapter_|page_)?(\d+)').firstMatch(cleanId);
+      final match = RegExp(
+        r'(?:ch_|front_|chapter_|page_)?(\d+)',
+      ).firstMatch(cleanId);
       if (match != null && match.group(1) != null) {
         return int.parse(match.group(1)!);
       }

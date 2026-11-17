@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, Windows and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 17),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 18),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
@@ -38,11 +38,13 @@ lib/
     epub/              EPUB parsing, batching, XHTML and EPUB building
     input/             input formats (EPUB, web novel HTML) and web novel
                        importers + the novel search agent (input/domain/syosetu)
+    books/             the library (home), book pages, web novel details
+                       (synopsis, tags, chapter total) and book navigation
     translation/       orchestration, long-context session, checks, queue,
-                       the main screen and the Translate tab
+                       the book's Translate/Review screen and Translate tab
     review/            batch documents, checks, review repository, editing
                        assistant, passage retranslation, the Review tab
-    reader/            reader book model, paginator, the Read tab and full view
+    reader/            reader book model, paginator, the full screen reader
     glossary/          glossary model, YAML import/export, editor
     projects/          projects (series) and their books
     settings/          Settings screen, backup and restore
@@ -57,7 +59,7 @@ lib/
 | Table | What it holds |
 | --- | --- |
 | `projects` | One per series. Its books share a glossary no other project sees. |
-| `books` | Title, author, translated title/author, source path, `projectId`, `inputStyle` (`epub` or the web novel format). |
+| `books` | Title, author, translated title/author, source path, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. |
 | `chapters` | Original and translated title, the HTML around the body, image refs. |
 | `batches` | The unit of translation: source text, translated text, per-page source and translated Markdown, `reviewStatus`, `issues` (JSON), `revision`. Batch 0 of a book is the metadata batch. |
 | `chapter_batch_junction` | Which chapters each batch covers; chapter progress is derived from it. |
@@ -85,25 +87,47 @@ Files outside the database: imported books, the web novel cache
 the database, the app log (`logs/honyakuai.log`) and reader data live in
 the app support folder.
 
-## 4. Main screen and navigation
+## 4. Screens and navigation
 
-`TranslationScreen` is the shell. Its app bar shows the open book's
-title (tap for the full title and Edit title), and buttons for the
-queue, the glossary and Settings, plus a **Side by side** button on
-windows at least 1200 px wide. Projects and books are picked on the
-Translate tab's project card (`ProjectSection`). Below it sit the run bar and three text-only
-tabs:
+Screens stack as **Library → book page → the book's Translate / Review
+screen**, with the reader opened over a book page or the Translate /
+Review screen. `BookRoutes` (books/presentation/book_navigation.dart)
+opens each of them from anywhere (the run bar's Open, the queue, imports,
+the reader's Review button) and keeps that order: a screen of the same
+book already on the stack is gone back to, and another book's screens are
+closed first. Opening any of them makes the book the open book
+(`ProjectController.showBook`), so its series is the open project.
 
-1. **Translate**: project card (Import, Find a novel, book list), chapter
-   and batch selection, cost estimate, progress and the run report.
-2. **Review**: `ReviewView`, batch list plus batch review with issues and
-   the editing assistant.
-3. **Read**: `ReaderView`, the paged reader.
+- **Library** (`LibraryScreen`, the home): Import and Find a novel, the
+  running imports, the book opened last with Continue reading, then each
+  series as a card with its books (cover, title, translated of total,
+  a progress bar) and a menu (Glossary, Rename, Delete). A series of one
+  book shows as that book, with the series menu on its row. Counts come
+  from one grouped query (`ChapterBatchJunctionDao.watchChapterCounts`).
+- **Book page** (`BookScreen`): cover (Kakuyomu gives one), title,
+  original title, author, site and status, the chapter counts (on the
+  site, loaded, translated), Start/Continue reading with the chapter the
+  reader was left at, Translate, Review, Load more chapters (with how
+  many are new on the site), Queue untranslated, the synopsis and tags
+  (English once translated, with a switch back to the Japanese), and a
+  menu (Edit title, Check the site for news, Move to another series,
+  Locate file, Delete). Opening it stores the chapters of a book never
+  opened before, and looks a web novel's details up again when they are
+  more than 6 hours old (`BookDetailsService.refresh`).
+- **Translate / Review** (`TranslationScreen`): the book's title in the
+  app bar (tap for the full title and Edit title), buttons for Read, the
+  queue, the glossary and Settings, a **Side by side** button on windows
+  at least 1200 px wide, the run bar, and two text-only tabs:
+  1. **Translate**: chapter and batch selection, cost estimate, progress
+     and the run report.
+  2. **Review**: `ReviewView`, batch list plus batch review with issues,
+     arrows to step through the paragraphs with notes, and the editing
+     assistant.
 
 On windows of 840 px or more the tabs sit after the title instead of
 under it. With the side pane open (`sidePaneViewProvider`, saved in prefs
-`side_pane_view`; widgets/side_pane.dart) a second view sits beside the
-tabs with its own switch, for example Review beside Read.
+`side_pane_view`; widgets/side_pane.dart) the other tab sits beside the
+one shown.
 
 Each tab is kept alive (`_KeepAlive` in translation_screen.dart), so
 switching tabs keeps scroll positions and does not rebuild or reload a
@@ -116,8 +140,9 @@ only rows on screen are built. It loads through one light query,
 and the translated-status providers watch index-only queries, so a
 book with a thousand chapters stays quick.
 
-Cross-tab jumps go through `mainTabRequestProvider` and
-`reviewFocusProvider` (the reader opens a flagged paragraph in Review).
+Tab switches on an open Translate / Review screen go through
+`mainTabRequestProvider`; `reviewFocusProvider` scrolls Review to a
+paragraph (the reader opens a flagged paragraph in Review).
 
 Theme is System / Light / Dark (`themeModeProvider`); the reader has its
 own themes, including Black.
@@ -295,15 +320,15 @@ place in each book in `reader_position_<bookId>`. Pictures come from the
 EPUB archive or, for web novels, from their https URLs
 (`reader_images.dart`).
 
-The Read tab and the full view share one position
-(`readerPositionProvider`). Only moving through the book saves the place;
-opening, following the other reader or relaying out never does. The full
-view opens without bars, shows them over the page on a center tap, and
-has a page slider for the current chapter plus chapter skip buttons. On
-Android the volume buttons turn its pages: `MainActivity` consumes
-volume keys only while Dart holds them through the `honyakuai/volume_keys`
-channel (core/platform/volume_keys.dart), and the full view holds them
-only while it is the current route.
+The reader is always full screen (`BookRoutes.openReader`). The place
+is kept in `readerPositionProvider`; only moving through the book saves
+it, opening or laying out again never does. It opens without bars, shows
+them over the page on a center tap, and has a page slider for the
+current chapter plus chapter skip buttons. On Android the volume buttons
+turn its pages: `MainActivity` consumes volume keys only while Dart holds
+them through the `honyakuai/volume_keys` channel
+(core/platform/volume_keys.dart), and the reader holds them only while it
+is the current route.
 
 Readers can flag a paragraph with a note (`reader_flags.dart`, issue code
 `reader_flag`); flags show up in Review, and editing a flagged paragraph
@@ -326,6 +351,13 @@ clears its flag.
   to the book. The UI says "chapters" throughout; the sites' word
   "episode" survives only in code names (`SyosetuEpisode`, the
   `episodes` import phase, the `data-episode` file attribute).
+- **Details**: after an import, `BookDetailsService`
+  (books/domain/book_details_service.dart) stores the chapter total the
+  table of contents listed, then looks up the synopsis, tags, status and
+  total through `WebNovelDetailsFetcher`: the Narou API by ncode
+  (`NarouSearchApi.lookup`, also for Nocturne) or Kakuyomu's work page
+  data (`parseKakuyomuWorkDetails`, which also gives a cover). The book
+  page translates synopsis and tags with the chosen model on request.
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
   any dialog. A novel that is being translated waits for its run, then

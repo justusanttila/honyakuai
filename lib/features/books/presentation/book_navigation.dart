@@ -1,0 +1,106 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../projects/presentation/project_controller.dart';
+import '../../reader/presentation/reader_view.dart';
+import '../../review/presentation/review_providers.dart';
+import '../../translation/presentation/screens/translation_screen.dart';
+import 'book_screen.dart';
+
+/// The app's screens stack up as Library → a book's page → its Translate
+/// and Review tabs, with the reader over either. These open a book's
+/// screens from anywhere, keeping that order: a screen of the book that is
+/// already open is gone back to rather than opened twice.
+abstract final class BookRoutes {
+  static String page(String bookId) => '/book/$bookId';
+  static String work(String bookId) => '/work/$bookId';
+  static String read(String bookId) => '/read/$bookId';
+
+  /// Opens [bookId]'s page.
+  static Future<void> openPage(BuildContext context, String bookId) =>
+      openPageWith(
+        Navigator.of(context),
+        ProviderScope.containerOf(context, listen: false),
+        bookId,
+      );
+
+  /// [openPage] for callers whose own context may be gone by then, such
+  /// as a dialog that closed itself.
+  static Future<void> openPageWith(
+    NavigatorState navigator,
+    ProviderContainer container,
+    String bookId,
+  ) async {
+    if (!await container.read(projectControllerProvider).showBook(bookId)) {
+      return;
+    }
+    if (!navigator.mounted) return;
+    _back(navigator, {page(bookId)});
+    if (!_isOn(navigator, page(bookId))) _pushPage(navigator, bookId);
+  }
+
+  /// Opens [bookId] on the Translate (0) or Review (1) tab.
+  static Future<void> openWork(
+    BuildContext context,
+    String bookId, {
+    int tab = 0,
+  }) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final navigator = Navigator.of(context);
+    if (!await container.read(projectControllerProvider).showBook(bookId)) {
+      return;
+    }
+    _back(navigator, {page(bookId), work(bookId)});
+    if (_isOn(navigator, work(bookId))) {
+      container.read(mainTabRequestProvider.notifier).state = tab;
+      return;
+    }
+    if (!_isOn(navigator, page(bookId))) _pushPage(navigator, bookId);
+    navigator.push(
+      MaterialPageRoute<void>(
+        settings: RouteSettings(name: work(bookId)),
+        builder: (_) => TranslationScreen(initialTab: tab),
+      ),
+    );
+  }
+
+  /// Opens the reader on [bookId] where it was left.
+  static Future<void> openReader(BuildContext context, String bookId) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final navigator = Navigator.of(context);
+    if (!await container.read(projectControllerProvider).showBook(bookId)) {
+      return;
+    }
+    await navigator.push(
+      MaterialPageRoute<void>(
+        settings: RouteSettings(name: read(bookId)),
+        builder: (_) => Scaffold(body: ReaderView(bookId: bookId)),
+      ),
+    );
+  }
+
+  static void _pushPage(NavigatorState navigator, String bookId) {
+    navigator.push(
+      MaterialPageRoute<void>(
+        settings: RouteSettings(name: page(bookId)),
+        builder: (_) => BookScreen(bookId: bookId),
+      ),
+    );
+  }
+
+  /// Goes back to the newest route named in [names], or to the first.
+  static void _back(NavigatorState navigator, Set<String> names) {
+    navigator.popUntil(
+      (route) => route.isFirst || names.contains(route.settings.name),
+    );
+  }
+
+  static bool _isOn(NavigatorState navigator, String name) {
+    var on = false;
+    navigator.popUntil((route) {
+      on = route.settings.name == name;
+      return true;
+    });
+    return on;
+  }
+}

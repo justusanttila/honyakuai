@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../../../core/utils/platform_files.dart';
 import '../../../../services/app_logger.dart';
+import '../../../books/presentation/book_navigation.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
 export '../../../input/domain/syosetu/syosetu_importer.dart' show syosetuNovelOfFile;
 import '../../../input/domain/syosetu/syosetu_pages.dart';
@@ -17,7 +18,6 @@ import '../../../../core/providers/settings_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
 import 'book_file_import.dart';
 import 'novel_search_page.dart';
-import '../../../projects/presentation/project_controller.dart';
 
 /// Folder holding downloaded episodes and the combined input files.
 Future<Directory> syosetuImportDirectory() async {
@@ -202,13 +202,9 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     );
   }
 
-  /// Opens the book once its import is done while this dialog is still
-  /// open, as the dialog did before imports ran in the background.
+  /// Once an import is done while this dialog is open, the novel counts
+  /// as imported before.
   Future<void> _openFinished(WebNovelImport job) async {
-    final bookId = job.bookId;
-    if (bookId != null && job.otherProject == null) {
-      await ref.read(projectControllerProvider).showBook(bookId);
-    }
     if (!mounted) return;
     setState(() => _previousFor = null);
     unawaited(_lookUpPrevious());
@@ -470,6 +466,12 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
             FilledButton(
               onPressed: _importLink,
               child: Text(previous != null ? 'Load' : 'Import'),
+            )
+          else if (job?.bookId != null && widget.initialInput == null)
+            FilledButton(
+              key: const Key('open-imported-book'),
+              onPressed: () => BookRoutes.openPage(context, job!.bookId!),
+              child: const Text('Open book'),
             ),
         ],
       ],

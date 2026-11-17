@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../projects/presentation/project_controller.dart';
-import '../../../review/presentation/review_providers.dart'
-    show mainTabRequestProvider;
+import '../../../books/presentation/book_navigation.dart';
 import '../../domain/queue/translation_queue.dart';
 import '../providers/translation_queue_provider.dart';
 import '../providers/translation_state_provider.dart';
@@ -26,10 +24,8 @@ Future<void> showTranslationQueue(BuildContext context) {
 }
 
 /// Opens [bookId] with its project on the Translate tab.
-Future<void> goToBook(WidgetRef ref, String bookId) async {
-  final shown = await ref.read(projectControllerProvider).showBook(bookId);
-  if (shown) ref.read(mainTabRequestProvider.notifier).state = 0;
-}
+Future<void> goToBook(BuildContext context, String bookId) =>
+    BookRoutes.openWork(context, bookId);
 
 /// The queued books in order: drag to reorder, remove, retry the failed,
 /// and pause or resume the queue.
@@ -74,7 +70,10 @@ class TranslationQueuePanel extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Translation queue', style: theme.textTheme.titleMedium),
+                    Text(
+                      'Translation queue',
+                      style: theme.textTheme.titleMedium,
+                    ),
                     const SizedBox(height: 2),
                     Text(status, style: theme.textTheme.bodySmall),
                   ],
@@ -141,10 +140,7 @@ class TranslationQueuePanel extends ConsumerWidget {
                       index: i,
                       onRemove: () => controller.remove(item.id),
                       onRetry: () => controller.retry(item.id),
-                      onOpen: () {
-                        Navigator.of(context).maybePop();
-                        goToBook(ref, item.bookId);
-                      },
+                      onOpen: () => goToBook(context, item.bookId),
                     );
                   },
                 ),
