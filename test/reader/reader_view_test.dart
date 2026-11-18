@@ -242,7 +242,9 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the bars float over the page without moving it', (tester) async {
+  testWidgets('the bars float over the page without moving it', (
+    tester,
+  ) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
     await pump(tester, db, bars: false);
@@ -367,7 +369,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
     expect(tester.widget<Slider>(slider).value, 1);
     expect(
-      find.descendant(of: full, matching: find.textContaining('· page 2 of')),
+      find.descendant(
+        of: full,
+        matching: find.textContaining('· page 2 of'),
+      ),
       findsOneWidget,
     );
     await tester.pumpAndSettle();
@@ -386,7 +391,8 @@ void main() {
       final page = colors.background.computeLuminance();
       final bar = colors.bar.computeLuminance();
       // Contrast ratio: slight, but plain to see.
-      final ratio = (math.max(page, bar) + 0.05) / (math.min(page, bar) + 0.05);
+      final ratio =
+          (math.max(page, bar) + 0.05) / (math.min(page, bar) + 0.05);
       expect(ratio, greaterThan(1.1), reason: '${colors.background}');
       expect(ratio, lessThan(1.6), reason: '${colors.background}');
     }

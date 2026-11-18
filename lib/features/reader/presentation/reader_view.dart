@@ -314,7 +314,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _generation++;
     _target = null;
     final save = !(target is _Anchor && target.keepSaved);
-    _layoutAnchor = save ? null : target as _Anchor;
+    _layoutAnchor = save ? null : target;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (save) _savePosition();
