@@ -16,13 +16,16 @@ import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../../translation/presentation/widgets/translation_queue_panel.dart';
 import '../../translation/presentation/widgets/web_novel_imports_list.dart';
 import '../domain/book_details_service.dart';
+import '../domain/library_order.dart';
 import 'book_cover.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
 import 'book_screen.dart';
 
 /// The app's home: every series with its books and how far each is
-/// translated, the book read last at the top, and the ways to add books.
+/// translated, ordered by recent reading or by title (see
+/// [librarySortProvider]), the book read last at the top, and the ways to
+/// add books.
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
 
@@ -35,22 +38,16 @@ class LibraryScreen extends ConsumerWidget {
     for (final book in books) {
       byProject.putIfAbsent(book.projectId, () => []).add(book);
     }
-    // The series read most recently first, empty ones last.
-    final ordered = [...projects]
-      ..sort((a, b) {
-        final la = byProject[a.id]?.first.lastAccessedAt;
-        final lb = byProject[b.id]?.first.lastAccessedAt;
-        if (la == null && lb == null) return a.name.compareTo(b.name);
-        if (la == null) return 1;
-        if (lb == null) return -1;
-        return lb.compareTo(la);
-      });
-    final last = books.firstOrNull;
+    final sort = ref.watch(librarySortProvider);
+    final lastRead = ref.watch(lastReadProvider);
+    final ordered = orderSeries(projects, byProject, sort, lastRead);
+    final last = lastReadBook(books, lastRead);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Library'),
         actions: [
+          const _SortButton(),
           const _QueueButton(),
           IconButton(
             icon: const Icon(Icons.settings_outlined),
@@ -472,6 +469,32 @@ class _BookRow extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Picks how the library is ordered: recently read or by title.
+class _SortButton extends ConsumerWidget {
+  const _SortButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sort = ref.watch(librarySortProvider);
+    return PopupMenuButton<LibrarySort>(
+      key: const Key('library-sort'),
+      tooltip: 'Sort: ${sort.label}',
+      icon: const Icon(Icons.sort),
+      initialValue: sort,
+      onSelected: ref.read(librarySortProvider.notifier).set,
+      itemBuilder: (context) => [
+        for (final option in LibrarySort.values)
+          CheckedPopupMenuItem(
+            key: Key('library-sort-${option.name}'),
+            value: option,
+            checked: option == sort,
+            child: Text(option.label),
+          ),
+      ],
     );
   }
 }

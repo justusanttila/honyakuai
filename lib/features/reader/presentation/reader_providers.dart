@@ -147,11 +147,14 @@ class ReaderPosition {
 }
 
 class ReaderPositionNotifier extends StateNotifier<ReaderPosition?> {
-  ReaderPositionNotifier(this._prefs, this._bookId)
+  ReaderPositionNotifier(this._prefs, this._bookId, {this.onSaved})
     : super(_read(_prefs, _bookId));
 
   final SharedPreferences _prefs;
   final String _bookId;
+
+  /// Called after each saved move through the book.
+  final void Function()? onSaved;
 
   static String keyFor(String bookId) => 'reader_position_$bookId';
 
@@ -169,6 +172,7 @@ class ReaderPositionNotifier extends StateNotifier<ReaderPosition?> {
     if (position == state) return;
     state = position;
     _prefs.setString(keyFor(_bookId), jsonEncode(position.toJson()));
+    onSaved?.call();
   }
 }
 
@@ -179,6 +183,44 @@ final readerPositionProvider =
       ReaderPosition?,
       String
     >(
-      (ref, bookId) =>
-          ReaderPositionNotifier(ref.watch(sharedPreferencesProvider), bookId),
+      (ref, bookId) => ReaderPositionNotifier(
+        ref.watch(sharedPreferencesProvider),
+        bookId,
+        onSaved: () => ref.read(lastReadProvider.notifier).markRead(bookId),
+      ),
+    );
+
+/// When each book was last read: stamped when the reader opens and as pages
+/// turn. Kept in prefs as `reader_read_at_<bookId>` (milliseconds).
+class LastReadNotifier extends StateNotifier<Map<String, DateTime>> {
+  LastReadNotifier(this._prefs, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now,
+      super(_readAll(_prefs));
+
+  final SharedPreferences _prefs;
+  final DateTime Function() _clock;
+
+  static const prefix = 'reader_read_at_';
+  static String keyFor(String bookId) => '$prefix$bookId';
+
+  static Map<String, DateTime> _readAll(SharedPreferences prefs) => {
+    for (final key in prefs.getKeys())
+      if (key.startsWith(prefix))
+        if (prefs.get(key) case final int ms)
+          key.substring(prefix.length): DateTime.fromMillisecondsSinceEpoch(ms),
+  };
+
+  void markRead(String bookId) {
+    final now = _clock();
+    final before = state[bookId];
+    // Page turns come quickly; a stamp a few seconds old is fresh enough.
+    if (before != null && now.difference(before).inSeconds.abs() < 5) return;
+    state = {...state, bookId: now};
+    _prefs.setInt(keyFor(bookId), now.millisecondsSinceEpoch);
+  }
+}
+
+final lastReadProvider =
+    StateNotifierProvider<LastReadNotifier, Map<String, DateTime>>(
+      (ref) => LastReadNotifier(ref.watch(sharedPreferencesProvider)),
     );

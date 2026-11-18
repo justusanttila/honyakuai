@@ -1,0 +1,101 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/providers/settings_provider.dart';
+import 'book_details_service.dart';
+
+/// How the library lists its series and books.
+enum LibrarySort {
+  /// The series read most recently first.
+  recent('Recently read'),
+
+  /// By shown title, A to Z.
+  title('Title (A–Z)');
+
+  const LibrarySort(this.label);
+
+  final String label;
+}
+
+/// The library's sort choice, kept in prefs as `library_sort`.
+class LibrarySortNotifier extends StateNotifier<LibrarySort> {
+  LibrarySortNotifier(this._prefs) : super(_read(_prefs));
+
+  final SharedPreferences _prefs;
+
+  static const key = 'library_sort';
+
+  static LibrarySort _read(SharedPreferences prefs) =>
+      LibrarySort.values.asNameMap()[prefs.getString(key)] ??
+      LibrarySort.recent;
+
+  void set(LibrarySort sort) {
+    state = sort;
+    _prefs.setString(key, sort.name);
+  }
+}
+
+final librarySortProvider =
+    StateNotifierProvider<LibrarySortNotifier, LibrarySort>(
+      (ref) => LibrarySortNotifier(ref.watch(sharedPreferencesProvider)),
+    );
+
+/// When [book] was last read, or else last opened.
+DateTime bookRecency(Book book, Map<String, DateTime> lastRead) =>
+    lastRead[book.id] ?? book.lastAccessedAt;
+
+/// The name a series shows in the library: a series of one book is shown as
+/// that book.
+String seriesShownName(Project project, List<Book> books) =>
+    books.length == 1 ? books.single.shownTitle : project.name;
+
+/// Orders [projects] for the library. [byProject] holds each series' books.
+/// Series without books keep their place at the end, by name.
+List<Project> orderSeries(
+  List<Project> projects,
+  Map<int?, List<Book>> byProject,
+  LibrarySort sort,
+  Map<String, DateTime> lastRead,
+) {
+  int byName(Project a, Project b) {
+    final na = seriesShownName(a, byProject[a.id] ?? const []).toLowerCase();
+    final nb = seriesShownName(b, byProject[b.id] ?? const []).toLowerCase();
+    final c = na.compareTo(nb);
+    return c != 0 ? c : a.id.compareTo(b.id);
+  }
+
+  DateTime? recency(Project p) {
+    DateTime? latest;
+    for (final book in byProject[p.id] ?? const <Book>[]) {
+      final at = bookRecency(book, lastRead);
+      if (latest == null || at.isAfter(latest)) latest = at;
+    }
+    return latest;
+  }
+
+  final recent = {for (final p in projects) p.id: recency(p)};
+  return [...projects]..sort((a, b) {
+    final la = recent[a.id];
+    final lb = recent[b.id];
+    if (la == null || lb == null || sort == LibrarySort.title) {
+      if (la == null && lb != null) return 1;
+      if (lb == null && la != null) return -1;
+      return byName(a, b);
+    }
+    final c = lb.compareTo(la);
+    return c != 0 ? c : byName(a, b);
+  });
+}
+
+/// The book read (or else opened) most recently.
+Book? lastReadBook(List<Book> books, Map<String, DateTime> lastRead) {
+  Book? best;
+  for (final book in books) {
+    if (best == null ||
+        bookRecency(book, lastRead).isAfter(bookRecency(best, lastRead))) {
+      best = book;
+    }
+  }
+  return best;
+}
