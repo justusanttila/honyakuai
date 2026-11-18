@@ -92,6 +92,11 @@ Future<void> _movePrefs(
       await prefs.setString('reader_position_$to', place);
       await prefs.remove('reader_position_$from');
     }
+    final readAt = prefs.getInt('reader_read_at_$from');
+    if (readAt != null) {
+      await prefs.setInt('reader_read_at_$to', readAt);
+      await prefs.remove('reader_read_at_$from');
+    }
   }
 
   const queueKey = 'translation_queue';

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../projects/presentation/project_controller.dart';
 import '../../reader/presentation/reader_view.dart';
+import '../../reader/presentation/reader_providers.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/screens/translation_screen.dart';
 import 'book_screen.dart';
@@ -71,6 +72,7 @@ abstract final class BookRoutes {
     if (!await container.read(projectControllerProvider).showBook(bookId)) {
       return;
     }
+    container.read(lastReadProvider.notifier).markRead(bookId);
     await navigator.push(
       MaterialPageRoute<void>(
         settings: RouteSettings(name: read(bookId)),
