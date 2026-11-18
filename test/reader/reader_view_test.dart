@@ -242,9 +242,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the bars float over the page without moving it', (
-    tester,
-  ) async {
+  testWidgets('the bars float over the page without moving it', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
     await pump(tester, db, bars: false);
@@ -369,10 +367,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
     expect(tester.widget<Slider>(slider).value, 1);
     expect(
-      find.descendant(
-        of: full,
-        matching: find.textContaining('· page 2 of'),
-      ),
+      find.descendant(of: full, matching: find.textContaining('· page 2 of')),
       findsOneWidget,
     );
     await tester.pumpAndSettle();
@@ -391,8 +386,7 @@ void main() {
       final page = colors.background.computeLuminance();
       final bar = colors.bar.computeLuminance();
       // Contrast ratio: slight, but plain to see.
-      final ratio =
-          (math.max(page, bar) + 0.05) / (math.min(page, bar) + 0.05);
+      final ratio = (math.max(page, bar) + 0.05) / (math.min(page, bar) + 0.05);
       expect(ratio, greaterThan(1.1), reason: '${colors.background}');
       expect(ratio, lessThan(1.6), reason: '${colors.background}');
     }
@@ -504,6 +498,51 @@ void main() {
     // and the book's batches change while the reader opens.
     await mountWith(tester, db, prefs, touchBatches: true);
     expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('changing the font size step by step keeps the place', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    final prefs = await pump(tester, db, bars: false);
+    for (var i = 0; i < 3; i++) {
+      await tester.tapAt(const Offset(380, 320));
+      await tester.pumpAndSettle();
+    }
+    final saved = prefs.getString('reader_position_book');
+    expect(saved, isNotNull);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReaderView)),
+    );
+    final notifier = container.read(readerSettingsProvider.notifier);
+    Future<void> step(double by) async {
+      notifier.update((s) => s.copyWith(fontSize: s.fontSize + by));
+      await tester.pumpAndSettle();
+    }
+
+    // As a slider dragged up and back: every step lays the pages out again.
+    for (var i = 0; i < 6; i++) {
+      await step(1);
+    }
+    for (var i = 0; i < 6; i++) {
+      await step(-1);
+    }
+    await showBars(tester);
+    expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
+    // Laying out again is not moving: the saved place stays where it was.
+    expect(prefs.getString('reader_position_book'), saved);
+
+    // A page turned after that moves on from the new page as usual.
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    await step(1);
+    await step(-1);
+    await showBars(tester);
+    expect(find.textContaining('Chapter 1 of 2 · page 5 of'), findsOneWidget);
     await unmount(tester);
   });
 

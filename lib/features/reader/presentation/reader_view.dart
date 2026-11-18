@@ -80,6 +80,13 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   PageController? _controller;
   int _generation = 0;
   Object? _layoutKey;
+
+  /// The place a new layout keeps: the place the reader landed on, held
+  /// until they turn a page. Each new layout (a font size slider dragged
+  /// step by step, say) starts from it rather than from the start of the
+  /// page it gave last time, which would lie earlier and creep back a page
+  /// at a time.
+  _Anchor? _layoutAnchor;
   Size _pageSize = Size.zero;
   ReaderTypography? _typography;
   final _pages = <int, List<ReaderPageLayout>>{};
@@ -276,9 +283,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   /// Lays out again from scratch, keeping the place.
   void _relayout() {
-    final anchor = _currentAnchor;
+    final anchor = _layoutAnchor ?? _currentAnchor?.kept();
+    _layoutAnchor = anchor;
     _pages.clear();
-    _target ??= anchor?.kept();
+    _target ??= anchor;
   }
 
   void _openChapter(int index, _Target target) {
@@ -306,6 +314,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _generation++;
     _target = null;
     final save = !(target is _Anchor && target.keepSaved);
+    _layoutAnchor = save ? null : target as _Anchor;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (save) _savePosition();
@@ -725,7 +734,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             // Fires as soon as a turn passes the middle of the page, so the
             // page number and slider follow taps, swipes and the volume
             // buttons right away rather than after the turn settles.
-            onPageChanged: (_) => setState(_clearSelection),
+            onPageChanged: (_) => setState(() {
+              _layoutAnchor = null;
+              _clearSelection();
+            }),
             itemBuilder: (context, index) {
               if (_hasPrev && index == 0) {
                 final prev = _pages[_chapter - 1];
