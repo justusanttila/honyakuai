@@ -507,6 +507,51 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('changing the font size step by step keeps the place', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    final prefs = await pump(tester, db, bars: false);
+    for (var i = 0; i < 3; i++) {
+      await tester.tapAt(const Offset(380, 320));
+      await tester.pumpAndSettle();
+    }
+    final saved = prefs.getString('reader_position_book');
+    expect(saved, isNotNull);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReaderView)),
+    );
+    final notifier = container.read(readerSettingsProvider.notifier);
+    Future<void> step(double by) async {
+      notifier.update((s) => s.copyWith(fontSize: s.fontSize + by));
+      await tester.pumpAndSettle();
+    }
+
+    // As a slider dragged up and back: every step lays the pages out again.
+    for (var i = 0; i < 6; i++) {
+      await step(1);
+    }
+    for (var i = 0; i < 6; i++) {
+      await step(-1);
+    }
+    await showBars(tester);
+    expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
+    // Laying out again is not moving: the saved place stays where it was.
+    expect(prefs.getString('reader_position_book'), saved);
+
+    // A page turned after that moves on from the new page as usual.
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    await step(1);
+    await step(-1);
+    await showBars(tester);
+    expect(find.textContaining('Chapter 1 of 2 · page 5 of'), findsOneWidget);
+    await unmount(tester);
+  });
+
   testWidgets('an edit keeps the reader on its page', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
