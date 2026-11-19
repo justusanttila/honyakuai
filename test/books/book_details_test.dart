@@ -7,7 +7,7 @@ void main() {
   test('a check of the site says what it found', () {
     expect(
       refreshSummary(before: 63, after: 66),
-      '3 new chapters on the site (66 now). Load more chapters to get them.',
+      '3 new chapters on the site (66 now). Load them from Translate.',
     );
     expect(
       refreshSummary(before: 63, after: 63),

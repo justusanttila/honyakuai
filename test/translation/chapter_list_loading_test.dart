@@ -208,25 +208,24 @@ void main() {
       );
       await tester.pump();
     }
-    expect(
-      find.text('Chapters 1–50 · page 1 of 3'),
-      findsNWidgets(2),
-    );
+    expect(find.text('Page 1 of 3'), findsNWidgets(2));
+    expect(find.text('Episode 1 – Episode 50'), findsNWidgets(2));
     expect(find.text('Episode 51', findRichText: true), findsNothing);
 
     await tester.tap(find.byTooltip('Next chapters').first);
     await tester.pump();
-    expect(find.text('Chapters 51–100 · page 2 of 3'), findsNWidgets(2));
+    expect(find.text('Page 2 of 3'), findsNWidgets(2));
     expect(find.textContaining('Episode 51', findRichText: true), findsWidgets);
 
     await tester.tap(find.byKey(const Key('select-from')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('select-from-chapter')), '110');
     await tester.pump();
+    expect(find.text('Starts at: Episode 110'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Select'));
     await tester.pumpAndSettle();
     expect(selected.value, {for (var i = 109; i < 120; i++) i});
-    expect(find.text('Chapters 101–120 · page 3 of 3'), findsNWidgets(2));
+    expect(find.text('Page 3 of 3'), findsNWidgets(2));
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));

@@ -11,7 +11,10 @@ import 'chapter_selection/chapter_selection_header.dart';
 import 'chapter_selection/chapter_selection_loader.dart';
 import 'chapter_selection/chapter_list_view.dart';
 import 'chapter_selection/selection_actions_bar.dart';
+import '../../../books/presentation/book_providers.dart';
+import '../providers/translation_queue_provider.dart';
 import 'chapter_title_dialog.dart';
+import 'syosetu_import_dialog.dart';
 
 class BatchSelectionWidget extends HookConsumerWidget {
   final String epubPath;
@@ -177,6 +180,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
         : displayItems.sublist(pages[pageIndex].start, pages[pageIndex].end);
     Widget pageBar() => _PageBar(
       pages: pages,
+      items: displayItems,
       index: pageIndex,
       onChanged: (i) => chosenPage.value = i,
     );
@@ -220,32 +224,20 @@ class BatchSelectionWidget extends HookConsumerWidget {
           slivers: [
             SliverToBoxAdapter(
               child: ChapterSelectionHeader(
+                menu: _ChapterMenu(
+                  bookId: bookId,
+                  epubPath: epubPath,
+                  translatedBatches:
+                      translatedBatchesAsync.valueOrNull ?? const {},
+                ),
                 actions: SelectionActionsBar(
-                  resetAllAction: translatedBatchesAsync.maybeWhen(
-                    data: (translatedBatches) => translatedBatches.isNotEmpty
-                        ? TextButton.icon(
-                            icon: const Icon(Icons.delete_sweep, size: 18),
-                            label: const Text('Reset All'),
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.red,
-                            ),
-                            onPressed: () =>
-                                ChapterSelectionResetDialogs.showResetAllDialog(
-                                  context,
-                                  ref,
-                                  bookId,
-                                  translatedBatches.length,
-                                ),
-                          )
-                        : null,
-                    orElse: () => null,
-                  ),
+                  extra: [_LoadNewChaptersButton(bookId, epubPath)],
                   onSelectFrom: translatedNow == null || displayItems.isEmpty
                       ? null
                       : () async {
                           final from = await _askStartChapter(
                             context,
-                            displayItems,
+                            orderedChapterTitles(displayItems),
                           );
                           if (from == null) return;
                           selectedChapters.value = untranslatedChaptersFrom(
@@ -296,7 +288,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                 ),
               ),
             ),
-            const SliverToBoxAdapter(child: SizedBox(height: 16)),
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
             if (isLoading.value)
               const SliverToBoxAdapter(
                 child: Center(child: CircularProgressIndicator()),
@@ -473,24 +465,18 @@ class BatchSelectionWidget extends HookConsumerWidget {
 }
 
 /// Asks which chapter to start the selection at; chapters before it are
-/// skipped (read elsewhere, say).
-Future<int?> _askStartChapter(
-  BuildContext context,
-  List<ChapterSelectionDisplayItem> items,
-) {
-  final count = items
-      .where((i) => !i.isMetadata)
-      .fold<int>(0, (n, i) => n + i.chapterIndices.length);
+/// skipped (read elsewhere, say). [titles] are the book's chapters in order.
+Future<int?> _askStartChapter(BuildContext context, List<String> titles) {
   return showDialog<int>(
     context: context,
-    builder: (_) => _StartChapterDialog(count: count),
+    builder: (_) => _StartChapterDialog(titles: titles),
   );
 }
 
 class _StartChapterDialog extends StatefulWidget {
-  const _StartChapterDialog({required this.count});
+  const _StartChapterDialog({required this.titles});
 
-  final int count;
+  final List<String> titles;
 
   @override
   State<_StartChapterDialog> createState() => _StartChapterDialogState();
@@ -505,13 +491,16 @@ class _StartChapterDialogState extends State<_StartChapterDialog> {
     super.dispose();
   }
 
+  int get _count => widget.titles.length;
+
   int? get _value {
     final n = int.tryParse(_controller.text.trim());
-    return n == null || n < 1 || n > widget.count ? null : n;
+    return n == null || n < 1 || n > _count ? null : n;
   }
 
   @override
   Widget build(BuildContext context) {
+    final value = _value;
     return AlertDialog(
       title: const Text('Select from chapter'),
       content: Column(
@@ -520,7 +509,8 @@ class _StartChapterDialogState extends State<_StartChapterDialog> {
         children: [
           Text(
             'Selects every untranslated chapter from this one on, skipping '
-            'the ones before it (1 to ${widget.count}).',
+            'the ones before it. Chapters are counted in the list’s '
+            'order, 1 to $_count.',
           ),
           const SizedBox(height: 12),
           TextField(
@@ -528,9 +518,15 @@ class _StartChapterDialogState extends State<_StartChapterDialog> {
             controller: _controller,
             autofocus: true,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Chapter',
-              border: OutlineInputBorder(),
+              border: const OutlineInputBorder(),
+              // Titles can carry their own numbers that differ from the
+              // count (side stories, prologues): show which one it is.
+              helperText: value == null
+                  ? ' '
+                  : 'Starts at: ${widget.titles[value - 1]}',
+              helperMaxLines: 2,
             ),
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) {
@@ -545,9 +541,9 @@ class _StartChapterDialogState extends State<_StartChapterDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: _value == null
+          onPressed: value == null
               ? null
-              : () => Navigator.of(context).pop(_value),
+              : () => Navigator.of(context).pop(value),
           child: const Text('Select'),
         ),
       ],
@@ -555,69 +551,223 @@ class _StartChapterDialogState extends State<_StartChapterDialog> {
   }
 }
 
-/// "‹ Chapters 51–100 ›" with a menu of every page.
+/// "‹ Page 2 of 3 ▾ ›" over the titles the page runs from and to, with a
+/// menu of every page. Pages are named by their titles, not by counting,
+/// since titles often carry numbers of their own (side stories, a prologue).
 class _PageBar extends StatelessWidget {
   const _PageBar({
     required this.pages,
+    required this.items,
     required this.index,
     required this.onChanged,
   });
 
   final List<ChapterListPage> pages;
+  final List<ChapterSelectionDisplayItem> items;
   final int index;
   final ValueChanged<int> onChanged;
 
+  Widget _label(BuildContext context, int i, {required bool centered}) {
+    final theme = Theme.of(context);
+    final range = pageTitleRange(items, pages[i]);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: centered
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Page ${i + 1} of ${pages.length}',
+          style: theme.textTheme.labelLarge,
+        ),
+        if (range.isNotEmpty)
+          Text(
+            range,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          IconButton(
-            tooltip: 'Previous chapters',
-            onPressed: index > 0 ? () => onChanged(index - 1) : null,
-            icon: const Icon(Icons.chevron_left),
-          ),
-          Flexible(
-            child: PopupMenuButton<int>(
-              tooltip: 'Go to chapters',
-              initialValue: index,
-              onSelected: onChanged,
-              itemBuilder: (_) => [
-                for (var i = 0; i < pages.length; i++)
-                  PopupMenuItem(value: i, child: Text(pages[i].label)),
-              ],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 8,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        '${pages[index].label} · page ${index + 1} of '
-                        '${pages.length}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Material(
+        color: scheme.surfaceContainerHighest.withAlpha(140),
+        borderRadius: BorderRadius.circular(24),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: 'Previous chapters',
+              visualDensity: VisualDensity.compact,
+              onPressed: index > 0 ? () => onChanged(index - 1) : null,
+              icon: const Icon(Icons.chevron_left),
+            ),
+            Expanded(
+              child: PopupMenuButton<int>(
+                tooltip: 'Go to chapters',
+                initialValue: index,
+                onSelected: onChanged,
+                itemBuilder: (context) => [
+                  for (var i = 0; i < pages.length; i++)
+                    PopupMenuItem(
+                      value: i,
+                      child: _label(context, i, centered: false),
                     ),
-                    const Icon(Icons.arrow_drop_down),
-                  ],
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(child: _label(context, index, centered: true)),
+                      const Icon(Icons.arrow_drop_down),
+                    ],
+                  ),
                 ),
               ),
             ),
+            IconButton(
+              tooltip: 'Next chapters',
+              visualDensity: VisualDensity.compact,
+              onPressed: index < pages.length - 1
+                  ? () => onChanged(index + 1)
+                  : null,
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens Load more chapters for the web novel in [epubPath].
+Future<void> _loadMore(BuildContext context, WidgetRef ref, String? epubPath) {
+  final novel = ref.read(syosetuNovelOfBookProvider(epubPath)).valueOrNull;
+  if (novel == null) return Future.value();
+  return showSyosetuImportDialog(context, initialInput: novel.toString());
+}
+
+/// "Load 3 new chapters", shown when the site has chapters not loaded yet.
+class _LoadNewChaptersButton extends ConsumerWidget {
+  const _LoadNewChaptersButton(this.bookId, this.epubPath);
+
+  final String bookId;
+  final String epubPath;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final more = ref.watch(newChaptersOnSiteProvider(bookId));
+    final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).valueOrNull;
+    final running =
+        ref.watch(activeRunProvider.select((run) => run?.bookId)) == bookId;
+    if (more <= 0 || novel == null) return const SizedBox.shrink();
+    return FilledButton.tonalIcon(
+      key: const Key('load-new-chapters'),
+      style: SelectionActionsBar.buttonStyle,
+      icon: const Icon(Icons.download, size: 18),
+      label: Text('Load $more new'),
+      onPressed: running ? null : () => _loadMore(context, ref, epubPath),
+    );
+  }
+}
+
+/// The ⋮ menu of the chapter list: load more chapters (web novels), queue
+/// the untranslated ones, reset every translation.
+class _ChapterMenu extends ConsumerWidget {
+  const _ChapterMenu({
+    required this.bookId,
+    required this.epubPath,
+    required this.translatedBatches,
+  });
+
+  final String bookId;
+  final String epubPath;
+  final Set<int> translatedBatches;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).valueOrNull;
+    final more = ref.watch(newChaptersOnSiteProvider(bookId));
+    final counts = ref.watch(chapterCountsProvider).valueOrNull?[bookId];
+    final running =
+        ref.watch(activeRunProvider.select((run) => run?.bookId)) == bookId;
+    final canQueue = counts != null && counts.translated < counts.stored;
+    final error = Theme.of(context).colorScheme.error;
+    return PopupMenuButton<String>(
+      key: const Key('chapter-selection-menu'),
+      tooltip: 'More',
+      icon: const Icon(Icons.more_vert),
+      onSelected: (action) async {
+        switch (action) {
+          case 'load':
+            await _loadMore(context, ref, epubPath);
+          case 'queue':
+            final messenger = ScaffoldMessenger.of(context);
+            await ref
+                .read(translationQueueProvider.notifier)
+                .add(bookId: bookId);
+            messenger.showSnackBar(
+              const SnackBar(
+                content: Text('Queued the untranslated chapters.'),
+              ),
+            );
+          case 'reset':
+            ChapterSelectionResetDialogs.showResetAllDialog(
+              context,
+              ref,
+              bookId,
+              translatedBatches.length,
+            );
+        }
+      },
+      itemBuilder: (_) => [
+        if (novel != null)
+          PopupMenuItem(
+            value: 'load',
+            enabled: !running,
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.download),
+              title: Text(
+                more > 0
+                    ? 'Load more chapters ($more new)'
+                    : 'Load more chapters',
+              ),
+            ),
           ),
-          IconButton(
-            tooltip: 'Next chapters',
-            onPressed: index < pages.length - 1
-                ? () => onChanged(index + 1)
-                : null,
-            icon: const Icon(Icons.chevron_right),
+        PopupMenuItem(
+          value: 'queue',
+          enabled: canQueue,
+          child: const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.queue_outlined),
+            title: Text('Queue untranslated chapters'),
+          ),
+        ),
+        if (translatedBatches.isNotEmpty) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            value: 'reset',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.delete_sweep, color: error),
+              title: Text(
+                'Reset all translations…',
+                style: TextStyle(color: error),
+              ),
+            ),
           ),
         ],
-      ),
+      ],
     );
   }
 }

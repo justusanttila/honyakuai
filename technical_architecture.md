@@ -143,12 +143,11 @@ closed first. Opening any of them makes the book the open book
 - **Book page** (`BookScreen`): cover (Kakuyomu gives one), title,
   original title, author, site and status, the chapter counts (on the
   site, loaded, translated), Start/Continue reading with the chapter the
-  reader was left at, Translate, Review, Load more chapters (with how
-  many are new on the site, counted from the last chapter held), Queue
-  untranslated, the whole synopsis and tags (English once translated,
+  reader was left at, one Translate button (opens the Translate /
+  Review / Assistant screen), the whole synopsis and tags (English once translated,
   with a switch back to the Japanese), and a menu (Edit title, Add to
   search chat, Check for new chapters (says what it found), Move to…
-  (a picker of series, or a new one), Locate file, Delete). Opening it stores the chapters of a book never
+  (a picker of series, or a new one, with a close button), Locate file, Delete). Opening it stores the chapters of a book never
   opened before, and looks a web novel's details up again when they are
   more than 6 hours old (`BookDetailsService.refresh`).
 - **Translate / Review / Assistant** (`TranslationScreen`): the book's
@@ -185,7 +184,16 @@ book with a thousand chapters stays quick. Rows come in pages of 50
 (`chapterListPages`, with a `_PageBar` above and below); the list opens
 on the page of the first untranslated chapter, and "Select from
 chapter…" (`untranslatedChaptersFrom`) selects the untranslated
-chapters from a chapter on, for skipping ones read elsewhere.
+chapters from a chapter on, for skipping ones read elsewhere. Pages are
+named by the titles they run from and to (`pageTitleRange`), not by
+counting, since titles carry numbers of their own (side stories, a
+prologue); the Select from chapter dialog shows the title it starts at.
+Rows are full width with their edit/reset buttons inside. Above the list:
+"Chapters" with a ⋮ menu (`_ChapterMenu`: Load more chapters with how
+many are new on the site (`newChaptersOnSiteProvider`, counted from the
+last chapter held), Queue untranslated chapters, Reset all
+translations…), then small tonal buttons (Select all, From chapter…, and
+"Load N new" when the site has more).
 
 Tab switches on an open Translate / Review screen go through
 `mainTabRequestProvider`; `reviewFocusProvider` scrolls Review to a

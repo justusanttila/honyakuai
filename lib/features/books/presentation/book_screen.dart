@@ -21,7 +21,6 @@ import '../../reader/presentation/reader_providers.dart';
 import '../../input/domain/syosetu/syosetu_pages.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/novel_search.dart';
-import '../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../translation/presentation/widgets/chapter_selection/chapter_selection_loader.dart';
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../data/book_image_store.dart';
@@ -219,10 +218,6 @@ class _BookScreenState extends ConsumerState<BookScreen> {
         : ref
               .watch(webNovelChapterRangeProvider((book.epubPath, stored)))
               .valueOrNull;
-    final loadedUpTo = range?.last ?? stored;
-    final more = total != null && loadedUpTo != null && total > loadedUpTo
-        ? total - loadedUpTo
-        : 0;
 
     final synopsis = _showOriginal
         ? book.synopsis
@@ -310,45 +305,14 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       label: Text(position == null ? 'Start reading' : 'Continue reading'),
     );
 
-    final actions = Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        FilledButton.tonalIcon(
-          key: const Key('book-translate'),
-          onPressed: () => BookRoutes.openWork(context, book.id),
-          icon: const Icon(Icons.translate),
-          label: const Text('Translate'),
-        ),
-        FilledButton.tonalIcon(
-          key: const Key('book-review'),
-          onPressed: () => BookRoutes.openWork(context, book.id, tab: 1),
-          icon: const Icon(Icons.rate_review_outlined),
-          label: const Text('Review'),
-        ),
-        if (novel != null)
-          OutlinedButton.icon(
-            onPressed: running
-                ? null
-                : () => showSyosetuImportDialog(
-                    context,
-                    initialInput: novel.toString(),
-                  ),
-            icon: const Icon(Icons.download),
-            label: Text(
-              more > 0
-                  ? 'Load more chapters ($more new)'
-                  : 'Load more chapters',
-            ),
-          ),
-        OutlinedButton.icon(
-          onPressed: stored == null || translated >= stored
-              ? null
-              : () => _queue(book),
-          icon: const Icon(Icons.queue_outlined),
-          label: const Text('Queue untranslated'),
-        ),
-      ],
+    // Review, loading more chapters and queueing live on the Translate
+    // screen it opens.
+    final translateButton = FilledButton.tonalIcon(
+      key: const Key('book-translate'),
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+      onPressed: () => BookRoutes.openWork(context, book.id),
+      icon: const Icon(Icons.translate),
+      label: const Text('Translate'),
     );
 
     final about = <Widget>[
@@ -435,8 +399,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                     ),
                   ),
                 ),
-              const SizedBox(height: 16),
-              actions,
+              const SizedBox(height: 12),
+              translateButton,
               if (about.isNotEmpty) ...[
                 const SizedBox(height: 24),
                 const Divider(),
@@ -463,18 +427,6 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     return title.isEmpty
         ? 'At chapter ${chapter.chapterIndex + 1}'
         : 'At chapter ${chapter.chapterIndex + 1}: $title';
-  }
-
-  Future<void> _queue(Book book) async {
-    await ref.read(translationQueueProvider.notifier).add(bookId: book.id);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Queued the untranslated chapters of "${book.shownTitle}".',
-        ),
-      ),
-    );
   }
 }
 
@@ -632,7 +584,7 @@ String refreshSummary({int? before, int? after}) {
   if (before != null && after > before) {
     final n = after - before;
     return '$n new ${n == 1 ? 'chapter' : 'chapters'} on the site '
-        '($after now). Load more chapters to get them.';
+        '($after now). Load them from Translate.';
   }
   return 'Checked the site: $after chapters, nothing new.';
 }
@@ -760,27 +712,35 @@ class _BookMenu extends ConsumerWidget {
   }) => showDialog<Object>(
     context: context,
     builder: (context) => SimpleDialog(
-      title: const Text('Move to'),
+      titlePadding: const EdgeInsets.fromLTRB(20, 8, 4, 0),
+      contentPadding: const EdgeInsets.only(bottom: 8),
+      title: Row(
+        children: [
+          const Expanded(child: Text('Move to')),
+          IconButton(
+            key: const Key('move-close'),
+            tooltip: 'Cancel',
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
       children: [
         if (newSeries)
-          SimpleDialogOption(
+          ListTile(
             key: const Key('move-new-series'),
-            onPressed: () => Navigator.of(context).pop('new'),
-            child: const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.add),
-              title: Text('A new series of its own'),
-              subtitle: Text('With a copy of this series\' glossary'),
-            ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            leading: const Icon(Icons.add),
+            title: const Text('A new series of its own'),
+            subtitle: const Text('With a copy of this series\' glossary'),
+            onTap: () => Navigator.of(context).pop('new'),
           ),
         for (final project in series)
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(context).pop(project),
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.collections_bookmark_outlined),
-              title: Text(project.name),
-            ),
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            leading: const Icon(Icons.collections_bookmark_outlined),
+            title: Text(project.name),
+            onTap: () => Navigator.of(context).pop(project),
           ),
       ],
     ),
