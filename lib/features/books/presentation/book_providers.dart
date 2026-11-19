@@ -45,3 +45,21 @@ final webNovelChapterRangeProvider = FutureProvider.autoDispose
 /// The web novel a book was imported from, or `null`.
 final syosetuNovelOfBookProvider = FutureProvider.autoDispose
     .family<SyosetuNovelRef?, String?>((ref, path) => syosetuNovelOfFile(path));
+
+/// How many chapters a web novel's site lists beyond the ones loaded into
+/// the app (0 when none, or for a book file).
+final newChaptersOnSiteProvider = Provider.autoDispose.family<int, String>((
+  ref,
+  bookId,
+) {
+  final book = ref.watch(bookProvider(bookId)).valueOrNull;
+  final total = book?.totalChapters;
+  if (book == null || !book.isWebNovel || total == null) return 0;
+  final stored = ref.watch(chapterCountsProvider).valueOrNull?[bookId]?.stored;
+  // A novel imported from a later chapter goes on after its last one.
+  final range = ref
+      .watch(webNovelChapterRangeProvider((book.epubPath, stored)))
+      .valueOrNull;
+  final loadedUpTo = range?.last ?? stored;
+  return loadedUpTo != null && total > loadedUpTo ? total - loadedUpTo : 0;
+});

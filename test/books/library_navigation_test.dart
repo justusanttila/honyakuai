@@ -100,13 +100,13 @@ void main() {
     );
     expect(container.read(currentBookIdProvider), 'book');
 
-    await tester.tap(find.byKey(const Key('book-review')));
+    await tester.tap(find.byKey(const Key('book-translate')));
     await settle();
     expect(find.byType(TranslationScreen), findsOneWidget);
     final tabs = DefaultTabController.of(
       tester.element(find.text('Review').first),
     );
-    expect(tabs.index, 1);
+    expect(tabs.index, 0);
 
     // Back to the book page, then the library.
     await tester.pageBack();

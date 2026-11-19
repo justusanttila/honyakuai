@@ -142,10 +142,6 @@ class ChapterListPage {
   final int end;
   final int firstChapter;
   final int lastChapter;
-
-  String get label => firstChapter == lastChapter
-      ? 'Chapter $firstChapter'
-      : 'Chapters $firstChapter–$lastChapter';
 }
 
 /// Splits [items] into pages of [pageSize] rows. The metadata row, when
@@ -208,4 +204,33 @@ Set<int> untranslatedChaptersFrom(
     if (!translated.contains(ordered[i])) result.add(ordered[i]);
   }
   return result;
+}
+
+/// The titles of the book's chapters in the list's order, the order
+/// "Select from chapter" counts in.
+List<String> orderedChapterTitles(List<ChapterSelectionDisplayItem> items) => [
+  for (final item in items)
+    if (!item.isMetadata) ..._titlesOf(item),
+];
+
+List<String> _titlesOf(ChapterSelectionDisplayItem item) {
+  if (item.isBatchLevel && item.batch != null) {
+    final byIndex = {
+      for (final c in item.batch!.chapters) parseChapterIndex(c.id): c.title,
+    };
+    return [for (final i in item.chapterIndices) byIndex[i] ?? item.label];
+  }
+  return [for (final _ in item.chapterIndices) item.label];
+}
+
+/// "First title – last title" for the rows of [page], or the one title
+/// when the page holds a single chapter; empty for a page of no chapters.
+String pageTitleRange(
+  List<ChapterSelectionDisplayItem> items,
+  ChapterListPage page,
+) {
+  final titles = orderedChapterTitles(items.sublist(page.start, page.end));
+  if (titles.isEmpty) return '';
+  if (titles.length == 1) return titles.first;
+  return '${titles.first} – ${titles.last}';
 }

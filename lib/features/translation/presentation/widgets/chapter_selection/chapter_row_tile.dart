@@ -194,10 +194,10 @@ class ChapterRowTile extends StatelessWidget {
   }) {
     return IconButton(
       key: key,
-      icon: Icon(icon, size: 16),
+      icon: Icon(icon, size: 18),
       tooltip: tooltip,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
       // Without this the button takes a 48 px tap target, making rows with
       // a button taller than rows without one.
       style: IconButton.styleFrom(
@@ -220,46 +220,38 @@ class ChapterRowTile extends StatelessWidget {
     required String resetTooltip,
   }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Flexible(
-            child: _WrappingChip(
-              avatar: avatar,
-              label: label,
-              selected: selected,
-              selectedColor: selectedColor,
-              backgroundColor: backgroundColor,
-              disabledColor: disabledColor,
-              onSelected: enabled ? onSelected : null,
-            ),
-          ),
-          if (onEditTitle != null && !isMetadata) ...[
-            const SizedBox(width: 4),
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: _WrappingChip(
+        avatar: avatar,
+        label: label,
+        selected: selected,
+        selectedColor: selectedColor,
+        backgroundColor: backgroundColor,
+        disabledColor: disabledColor,
+        onSelected: enabled ? onSelected : null,
+        trailing: [
+          if (onEditTitle != null && !isMetadata)
             _rowButton(
               key: const Key('edit-chapter-title'),
               icon: Icons.edit_outlined,
               tooltip: isBatch ? 'Edit chapter titles' : 'Edit chapter title',
               onPressed: onEditTitle,
             ),
-          ],
-          if (showReset) ...[
-            const SizedBox(width: 4),
+          if (showReset)
             _rowButton(
               icon: Icons.refresh,
               tooltip: resetTooltip,
               onPressed: onReset,
             ),
-          ],
         ],
       ),
     );
   }
 }
 
-/// A filter chip whose label wraps onto more lines, so a long chapter title
-/// can always be read. Flutter's own chips keep their label to one line.
+/// A full-width selectable row whose label wraps onto more lines, so a long
+/// chapter title can always be read, with its buttons ([trailing]) at the
+/// end. Every row lines up whatever its title's length.
 class _WrappingChip extends StatelessWidget {
   const _WrappingChip({
     required this.avatar,
@@ -269,6 +261,7 @@ class _WrappingChip extends StatelessWidget {
     required this.backgroundColor,
     required this.disabledColor,
     required this.onSelected,
+    this.trailing = const [],
   });
 
   final Widget avatar;
@@ -278,6 +271,7 @@ class _WrappingChip extends StatelessWidget {
   final Color? backgroundColor;
   final Color? disabledColor;
   final ValueChanged<bool>? onSelected;
+  final List<Widget> trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -310,18 +304,23 @@ class _WrappingChip extends StatelessWidget {
         child: InkWell(
           onTap: enabled ? () => onSelected!(!selected) : null,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 32),
+            constraints: const BoxConstraints(minHeight: 40),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              // A 32 px button fits the 40 px row with no extra height.
+              padding: EdgeInsets.fromLTRB(
+                12,
+                4,
+                trailing.isEmpty ? 12 : 4,
+                4,
+              ),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
                   if (selected && enabled)
                     Icon(Icons.check, size: 18, color: scheme.onSurface)
                   else
                     SizedBox(width: 18, height: 18, child: Center(child: avatar)),
                   const SizedBox(width: 8),
-                  Flexible(
+                  Expanded(
                     child: Text(
                       label,
                       softWrap: true,
@@ -331,6 +330,10 @@ class _WrappingChip extends StatelessWidget {
                           ?.copyWith(color: textColor),
                     ),
                   ),
+                  for (final button in trailing) ...[
+                    const SizedBox(width: 4),
+                    button,
+                  ],
                 ],
               ),
             ),
