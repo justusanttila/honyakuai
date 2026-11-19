@@ -10,6 +10,7 @@ import '../../../../services/work_notices.dart';
 import '../../../books/data/book_image_store.dart';
 import '../../../books/presentation/book_providers.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
+import '../../../input/domain/syosetu/syosetu_pages.dart';
 import '../../../input/domain/syosetu_html_parser.dart';
 import '../../../projects/domain/project_library.dart';
 import '../../../projects/presentation/project_controller.dart';
@@ -43,6 +44,8 @@ class WebNovelImport {
   const WebNovelImport({
     required this.id,
     required this.label,
+    this.name,
+    this.loadsMore = false,
     this.stage = WebNovelImportStage.downloading,
     this.progress,
     this.result,
@@ -57,6 +60,13 @@ class WebNovelImport {
   /// The link or file it was started from, until the novel's title is
   /// known.
   final String label;
+
+  /// The book's title when it is known before the download (loading more
+  /// chapters of a book).
+  final String? name;
+
+  /// Loads more chapters of a book imported before.
+  final bool loadsMore;
   final WebNovelImportStage stage;
   final SyosetuImportProgress? progress;
   final SyosetuImportResult? result;
@@ -72,7 +82,31 @@ class WebNovelImport {
   /// the import was asked to add it to.
   final String? otherProject;
 
-  String get title => result?.title ?? label;
+  String get title => name ?? result?.title ?? label;
+
+  /// The book this import makes or extends, as soon as it can be told.
+  String? get targetBookId {
+    if (bookId != null) return bookId;
+    final key =
+        result?.novel.fileKey ?? SyosetuNovelRef.fromUserInput(label)?.fileKey;
+    return key == null ? null : webNovelBookId(key);
+  }
+
+  /// Where a running import is, in a few words: "12 of 40 chapters".
+  String get shortProgress {
+    if (stage == WebNovelImportStage.waitingForRun) {
+      return 'waiting for the translation';
+    }
+    final p = progress;
+    if (p == null) return 'starting';
+    return switch (p.phase) {
+      'index' => 'reading the contents',
+      'episodes' when p.total > 0 => '${p.done} of ${p.total} chapters',
+      'pictures' when p.total > 0 => 'pictures ${p.done} of ${p.total}',
+      'writing' => 'saving',
+      _ => p.fraction == null ? 'working' : '${(p.fraction! * 100).round()}%',
+    };
+  }
 
   bool get running =>
       stage == WebNovelImportStage.downloading ||
@@ -89,6 +123,8 @@ class WebNovelImport {
   }) => WebNovelImport(
     id: id,
     label: label,
+    name: name,
+    loadsMore: loadsMore,
     stage: stage ?? this.stage,
     progress: progress ?? this.progress,
     result: result ?? this.result,
@@ -137,11 +173,22 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
   /// Starts an import and returns its id. The novel is added to series
   /// [projectId], or to a new series of its own when that is null. A novel
   /// imported before stays in its series either way.
-  int start(String label, WebNovelImportStart run, {int? projectId}) {
+  /// [name] is the book's title when it is known already, and [loadsMore]
+  /// marks loading more chapters of a book imported before.
+  int start(
+    String label,
+    WebNovelImportStart run, {
+    int? projectId,
+    String? name,
+    bool loadsMore = false,
+  }) {
     final id = _nextId++;
     final cancel = SyosetuCancelToken();
     _cancels[id] = cancel;
-    state = [...state, WebNovelImport(id: id, label: label)];
+    state = [
+      ...state,
+      WebNovelImport(id: id, label: label, name: name, loadsMore: loadsMore),
+    ];
     unawaited(_run(id, cancel, run, projectId));
     return id;
   }
@@ -200,7 +247,10 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       // new ones wait for it.
       final bookId = webNovelBookId(result.novel.fileKey);
       if (_ref.read(activeRunProvider)?.bookId == bookId) {
-        _update(id, (j) => j.copyWith(stage: WebNovelImportStage.waitingForRun));
+        _update(
+          id,
+          (j) => j.copyWith(stage: WebNovelImportStage.waitingForRun),
+        );
         _holdBackgroundWork(id);
         await _runLeaves(bookId);
       }
@@ -286,11 +336,13 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       AppLogger().w('Could not store the chapter total: $e');
     }
     unawaited(
-      details.refresh(bookId).then<void>(
-        (_) {},
-        onError: (Object e) =>
-            AppLogger().w('Could not look up the novel\'s details: $e'),
-      ),
+      details
+          .refresh(bookId)
+          .then<void>(
+            (_) {},
+            onError: (Object e) =>
+                AppLogger().w('Could not look up the novel\'s details: $e'),
+          ),
     );
   }
 
@@ -349,10 +401,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
 
   /// Adds chapters that the file now has after the ones a loaded book
   /// already has, keeping its translation.
-  Future<AppendChaptersOutcome?> _extendBook(
-    String path,
-    String bookId,
-  ) async {
+  Future<AppendChaptersOutcome?> _extendBook(String path, String bookId) async {
     try {
       final parsed = await SyosetuHtmlParser().parse(path);
       return await appendNewChapters(
