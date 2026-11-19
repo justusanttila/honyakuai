@@ -23,7 +23,9 @@ import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/novel_search.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../translation/presentation/widgets/chapter_selection/chapter_selection_loader.dart';
+import '../../translation/presentation/providers/web_novel_imports.dart';
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
+import '../../translation/presentation/widgets/web_novel_import_bar.dart';
 import '../data/book_image_store.dart';
 import '../domain/book_details_service.dart';
 import 'book_cover.dart';
@@ -310,6 +312,14 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       label: Text(position == null ? 'Start reading' : 'Continue reading'),
     );
 
+    // A download of this book's chapters that is still going.
+    final loading = ref.watch(
+      webNovelImportsProvider.select(
+        (jobs) => jobs
+            .where((j) => j.running && j.targetBookId == book.id)
+            .firstOrNull,
+      ),
+    );
     final actions = Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -326,13 +336,24 @@ class _BookScreenState extends ConsumerState<BookScreen> {
           icon: const Icon(Icons.rate_review_outlined),
           label: const Text('Review'),
         ),
-        if (novel != null)
+        if (novel != null && loading != null)
+          OutlinedButton.icon(
+            key: const Key('book-loading-chapters'),
+            onPressed: () => showWebNovelImport(context, loading),
+            icon: const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            label: Text('Loading chapters · ${loading.shortProgress}'),
+          )
+        else if (novel != null)
           OutlinedButton.icon(
             onPressed: running
                 ? null
                 : () => showSyosetuImportDialog(
                     context,
                     initialInput: novel.toString(),
+                    bookTitle: book.shownTitle,
                   ),
             icon: const Icon(Icons.download),
             label: Text(
@@ -410,42 +431,54 @@ class _BookScreenState extends ConsumerState<BookScreen> {
           ),
         ],
       ),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(wide ? 24 : 16, 8, wide ? 24 : 16, 32),
-            children: [
-              header,
-              const SizedBox(height: 20),
-              stats,
-              const SizedBox(height: 20),
-              readButton,
-              if (chapterLabel != null || !canRead)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    canRead
-                        ? chapterLabel!
-                        : 'Translate some chapters to start reading.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+      body: Column(
+        children: [
+          const WebNovelImportBar(),
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    wide ? 24 : 16,
+                    8,
+                    wide ? 24 : 16,
+                    32,
                   ),
+                  children: [
+                    header,
+                    const SizedBox(height: 20),
+                    stats,
+                    const SizedBox(height: 20),
+                    readButton,
+                    if (chapterLabel != null || !canRead)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          canRead
+                              ? chapterLabel!
+                              : 'Translate some chapters to start reading.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 16),
+                    actions,
+                    if (about.isNotEmpty) ...[
+                      const SizedBox(height: 24),
+                      const Divider(),
+                      const SizedBox(height: 8),
+                      ...about,
+                    ],
+                  ],
                 ),
-              const SizedBox(height: 16),
-              actions,
-              if (about.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                const Divider(),
-                const SizedBox(height: 8),
-                ...about,
-              ],
-            ],
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

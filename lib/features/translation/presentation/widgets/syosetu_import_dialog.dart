@@ -40,10 +40,13 @@ Future<void> showImportDialog(BuildContext context) =>
 /// (or all of them) and adds the result to the open project as a book.
 /// With [initialInput] (a novel imported before) it loads more episodes
 /// into that book; otherwise a book file can be chosen instead.
+/// [bookTitle] names the book that loads more, for the progress shown
+/// once the dialog is hidden.
 Future<void> showSyosetuImportDialog(
   BuildContext context, {
   String? initialInput,
   String? link,
+  String? bookTitle,
 }) {
   return showDialog<void>(
     context: context,
@@ -51,6 +54,22 @@ Future<void> showSyosetuImportDialog(
     builder: (_) => SyosetuImportDialog(
       initialInput: initialInput,
       link: link,
+      bookTitle: bookTitle,
+    ),
+  );
+}
+
+/// Opens the dialog of an import again, after it was hidden, to see its
+/// progress or what it did.
+Future<void> showWebNovelImport(BuildContext context, WebNovelImport job) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => SyosetuImportDialog(
+      jobId: job.id,
+      initialInput: job.loadsMore ? job.label : null,
+      link: job.loadsMore ? null : job.label,
+      bookTitle: job.name,
     ),
   );
 }
@@ -64,9 +83,21 @@ Future<void> findAndImportNovel(BuildContext context) async {
 }
 
 class SyosetuImportDialog extends ConsumerStatefulWidget {
-  const SyosetuImportDialog({super.key, this.initialInput, this.link});
+  const SyosetuImportDialog({
+    super.key,
+    this.initialInput,
+    this.link,
+    this.bookTitle,
+    this.jobId,
+  });
 
   final String? initialInput;
+
+  /// The title of the book that loads more chapters.
+  final String? bookTitle;
+
+  /// An import already running (or done), shown again.
+  final int? jobId;
 
   /// A novel link to fill in (picked in the novel search). Nothing starts
   /// until Import is pressed, so the options can be set first.
@@ -100,7 +131,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
 
   /// The import this dialog started; it keeps running when the dialog
   /// is closed.
-  int? _jobId;
+  late int? _jobId = widget.jobId;
 
   /// A problem found before an import could start.
   String? _error;
@@ -163,7 +194,13 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   void _start(String label, WebNovelImportStart run) {
     setState(() {
       _error = null;
-      _jobId = _imports.start(label, run, projectId: _seriesId);
+      _jobId = _imports.start(
+        label,
+        run,
+        projectId: _seriesId,
+        name: widget.bookTitle,
+        loadsMore: widget.initialInput != null,
+      );
     });
   }
 
