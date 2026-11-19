@@ -23,6 +23,7 @@ import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/novel_search.dart';
 import '../../translation/presentation/widgets/chapter_selection/chapter_selection_loader.dart';
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
+import '../../translation/presentation/widgets/web_novel_import_bar.dart';
 import '../data/book_image_store.dart';
 import '../domain/book_details_service.dart';
 import 'book_cover.dart';
@@ -374,42 +375,54 @@ class _BookScreenState extends ConsumerState<BookScreen> {
           ),
         ],
       ),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(wide ? 24 : 16, 8, wide ? 24 : 16, 32),
-            children: [
-              header,
-              const SizedBox(height: 20),
-              stats,
-              const SizedBox(height: 20),
-              readButton,
-              if (chapterLabel != null || !canRead)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    canRead
-                        ? chapterLabel!
-                        : 'Translate some chapters to start reading.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+      body: Column(
+        children: [
+          const WebNovelImportBar(),
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    wide ? 24 : 16,
+                    8,
+                    wide ? 24 : 16,
+                    32,
                   ),
+                  children: [
+                    header,
+                    const SizedBox(height: 20),
+                    stats,
+                    const SizedBox(height: 20),
+                    readButton,
+                    if (chapterLabel != null || !canRead)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          canRead
+                              ? chapterLabel!
+                              : 'Translate some chapters to start reading.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    translateButton,
+                    if (about.isNotEmpty) ...[
+                      const SizedBox(height: 24),
+                      const Divider(),
+                      const SizedBox(height: 8),
+                      ...about,
+                    ],
+                  ],
                 ),
-              const SizedBox(height: 12),
-              translateButton,
-              if (about.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                const Divider(),
-                const SizedBox(height: 8),
-                ...about,
-              ],
-            ],
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

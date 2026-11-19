@@ -8,6 +8,7 @@ import '../widgets/cost_estimate_widget.dart';
 import '../widgets/progress_indicator_widget.dart';
 import '../widgets/action_buttons_widget.dart';
 import '../widgets/active_run_bar.dart';
+import '../widgets/web_novel_import_bar.dart';
 import '../widgets/side_pane.dart';
 import '../widgets/translation_queue_panel.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
@@ -292,6 +293,7 @@ class TranslationScreen extends HookConsumerWidget {
             child: Column(
               children: [
                 const ActiveRunBar(onBookScreen: true),
+                const WebNovelImportBar(),
                 Expanded(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -11,8 +11,10 @@ import 'chapter_selection/chapter_selection_header.dart';
 import 'chapter_selection/chapter_selection_loader.dart';
 import 'chapter_selection/chapter_list_view.dart';
 import 'chapter_selection/selection_actions_bar.dart';
+import '../../../books/domain/book_details_service.dart';
 import '../../../books/presentation/book_providers.dart';
 import '../providers/translation_queue_provider.dart';
+import '../providers/web_novel_imports.dart';
 import 'chapter_title_dialog.dart';
 import 'syosetu_import_dialog.dart';
 
@@ -649,12 +651,29 @@ class _PageBar extends StatelessWidget {
   }
 }
 
-/// Opens Load more chapters for the web novel in [epubPath].
-Future<void> _loadMore(BuildContext context, WidgetRef ref, String? epubPath) {
+/// Opens Load more chapters for the web novel in [epubPath], or the
+/// download of its chapters that is still going.
+Future<void> _loadMore(
+  BuildContext context,
+  WidgetRef ref,
+  String bookId,
+  String? epubPath,
+) {
+  final loading = _loadingJob(ref.read(webNovelImportsProvider), bookId);
+  if (loading != null) return showWebNovelImport(context, loading);
   final novel = ref.read(syosetuNovelOfBookProvider(epubPath)).valueOrNull;
   if (novel == null) return Future.value();
-  return showSyosetuImportDialog(context, initialInput: novel.toString());
+  return showSyosetuImportDialog(
+    context,
+    initialInput: novel.toString(),
+    bookTitle: ref.read(bookProvider(bookId)).valueOrNull?.shownTitle,
+  );
 }
+
+/// A download of [bookId]'s chapters that is still going.
+WebNovelImport? _loadingJob(List<WebNovelImport> jobs, String bookId) => jobs
+    .where((j) => j.running && j.targetBookId == bookId)
+    .firstOrNull;
 
 /// "Load 3 new chapters", shown when the site has chapters not loaded yet.
 class _LoadNewChaptersButton extends ConsumerWidget {
@@ -669,13 +688,30 @@ class _LoadNewChaptersButton extends ConsumerWidget {
     final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).valueOrNull;
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == bookId;
+    final loading = ref.watch(
+      webNovelImportsProvider.select((jobs) => _loadingJob(jobs, bookId)),
+    );
+    if (novel != null && loading != null) {
+      return FilledButton.tonalIcon(
+        key: const Key('loading-chapters'),
+        style: SelectionActionsBar.buttonStyle,
+        icon: const SizedBox.square(
+          dimension: 16,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        label: Text('Loading · ${loading.shortProgress}'),
+        onPressed: () => showWebNovelImport(context, loading),
+      );
+    }
     if (more <= 0 || novel == null) return const SizedBox.shrink();
     return FilledButton.tonalIcon(
       key: const Key('load-new-chapters'),
       style: SelectionActionsBar.buttonStyle,
       icon: const Icon(Icons.download, size: 18),
       label: Text('Load $more new'),
-      onPressed: running ? null : () => _loadMore(context, ref, epubPath),
+      onPressed: running
+          ? null
+          : () => _loadMore(context, ref, bookId, epubPath),
     );
   }
 }
@@ -701,6 +737,9 @@ class _ChapterMenu extends ConsumerWidget {
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == bookId;
     final canQueue = counts != null && counts.translated < counts.stored;
+    final loading = ref.watch(
+      webNovelImportsProvider.select((jobs) => _loadingJob(jobs, bookId)),
+    );
     final error = Theme.of(context).colorScheme.error;
     return PopupMenuButton<String>(
       key: const Key('chapter-selection-menu'),
@@ -709,7 +748,7 @@ class _ChapterMenu extends ConsumerWidget {
       onSelected: (action) async {
         switch (action) {
           case 'load':
-            await _loadMore(context, ref, epubPath);
+            await _loadMore(context, ref, bookId, epubPath);
           case 'queue':
             final messenger = ScaffoldMessenger.of(context);
             await ref
@@ -733,12 +772,14 @@ class _ChapterMenu extends ConsumerWidget {
         if (novel != null)
           PopupMenuItem(
             value: 'load',
-            enabled: !running,
+            enabled: !running || loading != null,
             child: ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.download),
               title: Text(
-                more > 0
+                loading != null
+                    ? 'Loading chapters · ${loading.shortProgress}'
+                    : more > 0
                     ? 'Load more chapters ($more new)'
                     : 'Load more chapters',
               ),

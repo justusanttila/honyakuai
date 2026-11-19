@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../books/presentation/book_navigation.dart';
 import '../../domain/services/book_chapter_appender.dart';
 import '../providers/web_novel_imports.dart';
+import 'syosetu_import_dialog.dart';
 
 /// The web novel imports of this session: progress while they download,
 /// and what they added once done. Shown under "Add book".
@@ -81,61 +82,66 @@ class _ImportTile extends ConsumerWidget {
       _ => Icon(Icons.error_outline, color: theme.colorScheme.error),
     };
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2, right: 12),
-            child: leading,
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  job.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium,
-                ),
-                if (job.stage == WebNovelImportStage.downloading) ...[
-                  const SizedBox(height: 4),
-                  LinearProgressIndicator(value: job.progress?.fraction),
-                ],
-                const SizedBox(height: 2),
-                Text(
-                  status,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: failed
-                        ? theme.colorScheme.error
-                        : theme.colorScheme.onSurfaceVariant,
+    return InkWell(
+      key: Key('web-novel-import-${job.id}'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => showWebNovelImport(context, job),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 12),
+              child: leading,
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    job.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium,
                   ),
-                ),
-              ],
+                  if (job.stage == WebNovelImportStage.downloading) ...[
+                    const SizedBox(height: 4),
+                    LinearProgressIndicator(value: job.progress?.fraction),
+                  ],
+                  const SizedBox(height: 2),
+                  Text(
+                    status,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: failed
+                          ? theme.colorScheme.error
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          if (job.stage == WebNovelImportStage.downloading)
-            TextButton(
-              onPressed: () => imports.cancel(job.id),
-              child: const Text('Stop'),
-            ),
-          if (job.stage == WebNovelImportStage.done && job.bookId != null)
-            TextButton(
-              onPressed: () => BookRoutes.openPage(context, job.bookId!),
-              child: const Text('Open'),
-            ),
-          if (!job.running)
-            IconButton(
-              tooltip: 'Remove from the list',
-              icon: const Icon(Icons.close),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => imports.dismiss(job.id),
-            ),
-        ],
+            if (job.stage == WebNovelImportStage.downloading)
+              TextButton(
+                onPressed: () => imports.cancel(job.id),
+                child: const Text('Stop'),
+              ),
+            if (job.stage == WebNovelImportStage.done && job.bookId != null)
+              TextButton(
+                onPressed: () => BookRoutes.openPage(context, job.bookId!),
+                child: const Text('Open'),
+              ),
+            if (!job.running)
+              IconButton(
+                tooltip: 'Remove from the list',
+                icon: const Icon(Icons.close),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => imports.dismiss(job.id),
+              ),
+          ],
+        ),
       ),
     );
   }
