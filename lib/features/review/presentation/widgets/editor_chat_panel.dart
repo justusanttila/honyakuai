@@ -275,6 +275,8 @@ class _Intro extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Dimmed so the example text reads as a hint, not as a message.
+    final dim = theme.colorScheme.onSurface;
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -282,7 +284,9 @@ class _Intro extends StatelessWidget {
         children: [
           Text(
             'Ask about the translation or for changes.',
-            style: theme.textTheme.titleSmall,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: dim.withValues(alpha: 0.7),
+            ),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 12),
@@ -290,7 +294,9 @@ class _Intro extends StatelessWidget {
             'For example: “Check chapter 3 against the Japanese”, “Fix the '
             'leftover Japanese”, or “Call her Yuki everywhere, not Yukki”. In Edit '
             'mode each change is shown for you to approve.',
-            style: theme.textTheme.bodySmall,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: dim.withValues(alpha: 0.5),
+            ),
             textAlign: TextAlign.center,
           ),
         ],
