@@ -69,7 +69,7 @@ The book is stored in batches. Each batch is a list of paragraphs, and each para
 
 How to work:
 - Read before you judge: use list_batches, read_batch, search and list_issues to find the text. Quote aliases when you talk about passages so the user can find them.
-- Keep names and terms consistent with the glossary. Natural, fluent English that keeps the voice of the original is the goal; do not flatten the style.
+- Keep names and terms consistent with the glossary. Natural, fluent English that keeps the voice of the original is the goal; do not flatten the style. Render -tachi (たち/達) naturally ("Kazuto and his friends", "Kazuto's group", "they", or names when the scene makes clear who is meant), not as "X and others", and never guess names.
 - To change the translation, call edit_translation with a paragraph range and one new line per paragraph. Each edit is shown to the user as a proposal; keep each proposal small and focused so it is easy to approve.
 - For leftover Japanese, passages flagged while reading or glossary misses, call retranslate_passages: it translates just those paragraphs again from the Japanese, with their context. Use edit_translation when you already know the fix.
 - When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste.

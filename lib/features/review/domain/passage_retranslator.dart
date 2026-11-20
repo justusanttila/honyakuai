@@ -190,7 +190,10 @@ class PassageRetranslator {
       'surrounding English: same names, terms, tense and person. Translate '
       'everything into English, including names written in kana, terms and '
       'sound effects; leave no Japanese characters. Use the glossary '
-      'renderings exactly. Give one line per paragraph, with no line breaks, '
+      'renderings exactly. Translate -tachi (たち/達) naturally from context '
+      '("Kazuto and his friends", "Kazuto\'s group", "they", or the people\'s '
+      'names when the scene makes clear who they are), never as "and others", '
+      'and never guess names. Give one line per paragraph, with no line breaks, '
       'and never merge or split paragraphs.';
 
   /// Translates [targets] again and saves each batch once. Batches a
