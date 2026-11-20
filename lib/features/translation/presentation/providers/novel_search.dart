@@ -673,6 +673,27 @@ String novelSiteLabel(NarouNovel novel) => novel.site == NarouSite.r18
     ? (novel.genreName ?? '18+')
     : 'Syosetu${novel.genreName == null ? '' : ' · ${novel.genreName}'}';
 
+/// When a novel started and when its latest chapter came out, such as
+/// "Started May 2019 · Latest chapter 17 May 2024"; null when the search
+/// gave no dates (searches saved before dates were kept).
+String? novelDatesLabel(NarouNovel novel) {
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  final start = novel.firstPublished;
+  final latest = novel.lastUpdate;
+  final parts = [
+    if (start != null)
+      '${novel.shortStory ? 'Posted' : 'Started'} '
+          '${months[start.month - 1]} ${start.year}',
+    if (latest != null && !novel.shortStory)
+      '${novel.finished ? 'Last' : 'Latest'} chapter '
+          '${latest.day} ${months[latest.month - 1]} ${latest.year}',
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
 /// 1234 as 1.2k, 56789 as 57k.
 String formatCount(int n) => n >= 10000
     ? '${(n / 1000).round()}k'

@@ -24,6 +24,7 @@ Map<String, Object?> _novel(String ncode, {int episodes = 400, int end = 0}) =>
       'story': '　スローライフの物語。\n畑を耕す。',
       'genre': 201,
       'keyword': 'R15 異世界転生 スローライフ',
+      'general_firstup': '2019-03-02 12:00:00',
       'general_lastup': '2024-05-17 00:00:00',
       'noveltype': 1,
       'end': end,
@@ -295,6 +296,19 @@ void main() {
       expect(agent.hasConversation, isTrue); // only the system message
       expect(calls, 1);
     });
+  });
+
+  test('novels carry when they started and their latest chapter', () {
+    final novel = NarouSearchApi.parse(
+      _apiBody([_novel('n0821go')]),
+      const NarouSearchQuery(),
+    ).novels.single;
+    expect(novel.firstPublished, DateTime(2019, 3, 2, 12));
+    expect(novel.describe(), contains('started 2019-03-02; latest chapter 2024-05-17'));
+    expect(novelDatesLabel(novel), 'Started Mar 2019 · Last chapter 17 May 2024');
+    final stored = NarouNovel.fromStored(novel.toJson())!;
+    expect(stored.firstPublished, novel.firstPublished);
+    expect(const NarouSearchQuery().toParameters()['of'], contains('gf'));
   });
 
   test('library novels come from Syosetu books only', () {

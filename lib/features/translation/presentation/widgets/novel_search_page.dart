@@ -675,6 +675,7 @@ class _NovelPickCardState extends State<NovelPickCard> {
       '${formatCount(novel.characters)} chars',
       '${formatCount(novel.points)} pts',
     ].join(' · ');
+    final dates = novelDatesLabel(novel);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -703,6 +704,7 @@ class _NovelPickCardState extends State<NovelPickCard> {
               Text(novel.writer, style: muted),
               const SizedBox(height: 4),
               Text(facts, style: muted),
+              if (dates != null) Text(dates, style: muted),
               if (pick.summary.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(pick.summary),

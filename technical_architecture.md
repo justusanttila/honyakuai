@@ -453,7 +453,9 @@ clears its flag.
   first time; `libraryTold` is saved with the chat), so earlier messages
   stay cacheable; search results mark owned novels "(already in my
   library)", the prompt says to leave them out of picks, and their cards
-  show In library.
+  show In library. Results (for the model and on cards,
+  `novelDatesLabel`) carry when a story started (`firstPublished`, API
+  `general_firstup`) and its latest chapter (`lastUpdate`).
 - **Start at chapter**: a new import can start at a later chapter
   (`importNovel(firstEpisode:)`). Chapters keep their site numbers, and
   loading more goes on after the last one held; `webNovelChapterRange`
