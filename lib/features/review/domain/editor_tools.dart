@@ -22,7 +22,8 @@ class EditorWorkspace {
     required this.retranslate,
     required this.onEdit,
     this.retranslatePassages,
-  });
+    Map<String, Map<int, String?>>? shownBefore,
+  }) : shownBefore = shownBefore ?? {};
 
   final String bookId;
   final ReviewRepository repository;
@@ -52,6 +53,11 @@ class EditorWorkspace {
   /// fill a small context. Longer results are cut with a note to narrow
   /// the request.
   int resultCharBudget = 24000;
+
+  /// The text each proposed edit was shown against, by tool call id and
+  /// paragraph number. Applying the edit checks the paragraphs still read
+  /// so, so an earlier approved edit to the same paragraph is never lost.
+  final Map<String, Map<int, String?>> shownBefore;
 }
 
 /// Names of tools that change the book. They wait for approval.
@@ -481,6 +487,7 @@ mpa.RegisteredTool _editTranslation(EditorWorkspace ws) => mpa.RegisteredTool(
       to: edit.to,
       lines: lines,
       glossary: await ws.loadGlossary(),
+      expectedBefore: ws.shownBefore.remove(call.id),
       turnId: ws.turnId,
     );
     ws.onEdit(applied);
@@ -708,6 +715,10 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
         final lines = [for (final l in args['lines'] as List) '$l'];
         final batch = await ws.repository.batch(ws.bookId, target.batchIndex);
         final ps = batch.document.paragraphs;
+        ws.shownBefore[call.id] = {
+          for (var n = target.from; n <= target.to; n++)
+            if (n >= 1 && n <= ps.length) n: ps[n - 1].translation,
+        };
         final rows = [
           for (var n = target.from; n <= target.to; n++)
             if (n >= 1 && n <= ps.length)
