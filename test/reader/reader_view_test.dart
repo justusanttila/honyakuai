@@ -18,6 +18,9 @@ import 'package:honyakuai/features/reader/presentation/reader_providers.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings_sheet.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
+import 'package:honyakuai/features/reader/domain/reader_flags.dart';
+import 'package:honyakuai/features/reader/domain/reader_document.dart';
+import 'package:honyakuai/features/review/presentation/review_providers.dart';
 import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -111,6 +114,7 @@ void main() {
     AppDatabase db, {
     bool bars = true,
     bool settle = true,
+    bool screen = false,
     List<Override> extra = const [],
   }) async {
     tester.view.physicalSize = const Size(400, 640);
@@ -125,8 +129,10 @@ void main() {
           databaseProvider.overrideWithValue(db),
           ...extra,
         ],
-        child: const MaterialApp(
-          home: Scaffold(body: ReaderView(bookId: 'book')),
+        child: MaterialApp(
+          home: screen
+              ? ReaderView.screen('book')
+              : const Scaffold(body: ReaderView(bookId: 'book')),
         ),
       ),
     );
@@ -242,9 +248,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the bars float over the page without moving it', (
-    tester,
-  ) async {
+  testWidgets('the bars float over the page without moving it', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
     await pump(tester, db, bars: false);
@@ -369,10 +373,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
     expect(tester.widget<Slider>(slider).value, 1);
     expect(
-      find.descendant(
-        of: full,
-        matching: find.textContaining('· page 2 of'),
-      ),
+      find.descendant(of: full, matching: find.textContaining('· page 2 of')),
       findsOneWidget,
     );
     await tester.pumpAndSettle();
@@ -391,8 +392,7 @@ void main() {
       final page = colors.background.computeLuminance();
       final bar = colors.bar.computeLuminance();
       // Contrast ratio: slight, but plain to see.
-      final ratio =
-          (math.max(page, bar) + 0.05) / (math.min(page, bar) + 0.05);
+      final ratio = (math.max(page, bar) + 0.05) / (math.min(page, bar) + 0.05);
       expect(ratio, greaterThan(1.1), reason: '${colors.background}');
       expect(ratio, lessThan(1.6), reason: '${colors.background}');
     }
@@ -869,6 +869,93 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Picture could not be loaded'), findsOneWidget);
     expect(find.text('Loading picture…'), findsNothing);
+    await unmount(tester);
+  });
+
+  /// Slides the keyboard in or out over a few frames, as on a phone.
+  Future<void> slideKeyboard(WidgetTester tester, {required bool up}) async {
+    for (var step = 0; step <= 10; step++) {
+      final h = 30.0 * (up ? step : 10 - step);
+      tester.view.viewInsets = FakeViewPadding(bottom: h);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a flag saved while the keyboard slides away keeps the page', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    // A screen that makes room for the keyboard, so the pages are laid
+    // out again on each frame of it sliding.
+    await pump(tester, db, bars: false);
+    addTearDown(tester.view.resetViewInsets);
+    for (var i = 0; i < 3; i++) {
+      await tester.tapAt(const Offset(380, 320));
+      await tester.pumpAndSettle();
+    }
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReaderView)),
+    );
+
+    await slideKeyboard(tester, up: true);
+    // The note is saved as the keyboard goes down again.
+    for (var step = 10; step >= 0; step--) {
+      tester.view.viewInsets = FakeViewPadding(bottom: 30.0 * step);
+      await tester.pump(const Duration(milliseconds: 16));
+      if (step == 5) {
+        await tester.runAsync(
+          () => flagPassages(container.read(reviewRepositoryProvider), 'book', [
+            const SelectedPassage(ParagraphRef(1, 14), 'Paragraph 14'),
+          ]),
+        );
+        for (var i = 0; i < 3; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+          await tester.pump();
+        }
+      }
+    }
+    await settle(tester);
+    await showBars(tester);
+    expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('the keyboard opens over the page without moving it', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false, screen: true);
+    addTearDown(tester.view.resetViewInsets);
+    for (var i = 0; i < 3; i++) {
+      await tester.tapAt(const Offset(380, 320));
+      await tester.pumpAndSettle();
+    }
+    final pageView = find.byType(PageView);
+    final before = tester.getSize(pageView);
+    final controller = tester.widget<PageView>(pageView).controller;
+
+    await slideKeyboard(tester, up: true);
+    expect(tester.getSize(pageView), before);
+    // Not laid out again: the same pages, with the same controller.
+    expect(tester.widget<PageView>(pageView).controller, same(controller));
+    await slideKeyboard(tester, up: false);
+    await settle(tester);
+    await showBars(tester);
+    expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
     await unmount(tester);
   });
 }

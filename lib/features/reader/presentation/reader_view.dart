@@ -35,12 +35,18 @@ class ReaderView extends ConsumerStatefulWidget {
   final String bookId;
 
   /// Opens the reader on its own screen.
-  static Future<void> open(BuildContext context, String bookId) =>
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => Scaffold(body: ReaderView(bookId: bookId)),
-        ),
-      );
+  static Future<void> open(BuildContext context, String bookId) => Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => screen(bookId)));
+
+  /// The reader's screen. The keyboard (for a flag's note, say) opens
+  /// over the page rather than squeezing it: a smaller page would lay the
+  /// chapter out again on every frame of the keyboard sliding in and out,
+  /// and a flag saved meanwhile could lose the place.
+  static Widget screen(String bookId) => Scaffold(
+    resizeToAvoidBottomInset: false,
+    body: ReaderView(bookId: bookId),
+  );
 
   @override
   ConsumerState<ReaderView> createState() => _ReaderViewState();
@@ -240,7 +246,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   void _picturesArrived(int index) {
     if (!_waited.remove(index)) return;
     if (index == _chapter) {
-      final anchor = _currentAnchor;
+      final anchor = _layoutAnchor ?? _currentAnchor;
       _pages.remove(index);
       _target ??= anchor?.kept();
     } else {
@@ -571,7 +577,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   void _takeBook(ReaderBook book) {
     if (identical(book, _book)) return;
     final previous = _book;
-    final anchor = _currentAnchor;
+    // The place a new layout is holding wins over the start of the page
+    // on screen, which lies before it.
+    final anchor = _layoutAnchor ?? _currentAnchor;
     final key =
         previous != null && _chapter >= 0 && _chapter < previous.chapters.length
         ? previous.chapters[_chapter].key
