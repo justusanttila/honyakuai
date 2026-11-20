@@ -11,6 +11,8 @@ class WebNovelDetails {
     this.totalChapters,
     this.status,
     this.coverUrl,
+    this.startedAt,
+    this.latestChapterAt,
   });
 
   final String? synopsis;
@@ -22,6 +24,12 @@ class WebNovelDetails {
   /// `finished`, `ongoing`, `on hiatus` or `short story`.
   final String? status;
   final String? coverUrl;
+
+  /// When the first chapter came out.
+  final DateTime? startedAt;
+
+  /// When the newest chapter came out.
+  final DateTime? latestChapterAt;
 }
 
 /// Looks a web novel's details up: Narou and Nocturne through the Narou
@@ -50,6 +58,8 @@ class WebNovelDetailsFetcher {
         totalChapters: details.episodeCount,
         status: details.status,
         coverUrl: details.coverUrl,
+        startedAt: details.publishedAt,
+        latestChapterAt: details.lastEpisodeAt,
       );
     }
     final found = await _api.lookup(
@@ -62,6 +72,8 @@ class WebNovelDetailsFetcher {
       tags: found.keywords,
       totalChapters: found.episodes > 0 ? found.episodes : null,
       status: found.statusLabel,
+      startedAt: found.firstPublished,
+      latestChapterAt: found.lastUpdate,
     );
   }
 }

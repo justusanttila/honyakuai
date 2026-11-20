@@ -177,6 +177,8 @@ class KakuyomuWorkDetails {
     this.episodeCount,
     this.status,
     this.coverUrl,
+    this.publishedAt,
+    this.lastEpisodeAt,
   });
 
   final String? introduction;
@@ -187,6 +189,12 @@ class KakuyomuWorkDetails {
   /// `finished` or `ongoing`.
   final String? status;
   final String? coverUrl;
+
+  /// When the work was first published.
+  final DateTime? publishedAt;
+
+  /// When its newest chapter came out.
+  final DateTime? lastEpisodeAt;
 }
 
 /// Reads the synopsis, tags, chapter count, status and cover from a work
@@ -229,5 +237,9 @@ KakuyomuWorkDetails? parseKakuyomuWorkDetails(
     episodeCount: count is num ? count.toInt() : null,
     status: status,
     coverUrl: text(work['adminCoverImageUrl']),
+    publishedAt: DateTime.tryParse('${work['publishedAt'] ?? ''}')?.toLocal(),
+    lastEpisodeAt: DateTime.tryParse(
+      '${work['lastEpisodePublishedAt'] ?? ''}',
+    )?.toLocal(),
   );
 }

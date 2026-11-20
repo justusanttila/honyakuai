@@ -80,6 +80,12 @@ class Books extends Table {
   /// for (a web novel then shows its site's [coverUrl], if any).
   TextColumn get coverPicture => text().nullable()();
 
+  /// When a web novel's first chapter came out on its site.
+  DateTimeColumn get storyStartedAt => dateTime().nullable()();
+
+  /// When a web novel's newest chapter came out on its site.
+  DateTimeColumn get latestChapterAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

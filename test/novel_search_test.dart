@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/core/database/app_database.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:honyakuai/features/input/domain/syosetu/narou_search_api.dart';
 import 'package:honyakuai/features/input/domain/syosetu/novel_episode_reader.dart';
@@ -23,6 +24,7 @@ Map<String, Object?> _novel(String ncode, {int episodes = 400, int end = 0}) =>
       'story': '　スローライフの物語。\n畑を耕す。',
       'genre': 201,
       'keyword': 'R15 異世界転生 スローライフ',
+      'general_firstup': '2019-03-02 12:00:00',
       'general_lastup': '2024-05-17 00:00:00',
       'noveltype': 1,
       'end': end,
@@ -204,6 +206,75 @@ void main() {
       expect(sent[1].last.content, contains('18+ sites are off'));
     });
 
+    test('tells the model the library once, then only changes', () async {
+      mpa.ToolTurn search(String id) => mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: id,
+            name: NovelSearchAgent.searchTool,
+            arguments: {
+              'words': ['スローライフ'],
+            },
+          ),
+        ],
+      );
+      mpa.ToolTurn submit(String id) => mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: id,
+            name: NovelSearchAgent.submitTool,
+            arguments: {'search_title': 'Slow life', 'results': []},
+          ),
+        ],
+      );
+      final agent = agentWith([
+        search('a'),
+        submit('b'),
+        submit('c'),
+        submit('d'),
+        submit('e'),
+      ]);
+      agent.library = {
+        'n0821go': const LibraryNovel(
+          ncode: 'n0821go',
+          title: 'ハイエルフ',
+          englishTitle: 'Reborn as a High Elf',
+        ),
+      };
+      await agent.ask('slow life');
+      final first = sent.first.last.content;
+      expect(first, contains('already in my library: n0821go 「ハイエルフ」'));
+      expect(first, contains('(Reborn as a High Elf)'));
+      // Search results mark the owned novel on its first line only.
+      final results = sent[1].last.content;
+      expect(
+        results,
+        contains('[narou:n0821go] タイトルn0821go / 作者 (already in my library)'),
+      );
+      expect(results, isNot(contains('[narou:n2222bb] タイトルn2222bb / 作者 (')));
+
+      // Nothing changed: no library note.
+      await agent.ask('more');
+      expect(sent.last.last.content, isNot(contains('library')));
+
+      // A novel added and one removed: only those are told.
+      agent.library = {
+        'n2222bb': const LibraryNovel(ncode: 'n2222bb', title: '農業'),
+      };
+      await agent.ask('again');
+      final changed = sent.last.last.content;
+      expect(changed, contains('Now also in my library: n2222bb 「農業」.'));
+      expect(changed, contains('No longer in my library: n0821go'));
+
+      // A restored search remembers what it was told.
+      final restored = agentWith([submit('x')])
+        ..library = agent.library
+        ..restore(agent.toJson());
+      sent.clear();
+      await restored.ask('once more');
+      expect(sent.single.last.content, isNot(contains('library')));
+    });
+
     test('a failed request leaves no half exchange behind', () async {
       var calls = 0;
       final agent = NovelSearchAgent(
@@ -225,6 +296,70 @@ void main() {
       expect(agent.hasConversation, isTrue); // only the system message
       expect(calls, 1);
     });
+  });
+
+  test('novels carry when they started and their latest chapter', () {
+    final novel = NarouSearchApi.parse(
+      _apiBody([_novel('n0821go')]),
+      const NarouSearchQuery(),
+    ).novels.single;
+    expect(novel.firstPublished, DateTime(2019, 3, 2, 12));
+    expect(novel.describe(), contains('started 2019-03-02; latest chapter 2024-05-17'));
+    expect(novelDatesLabel(novel), 'Started Mar 2019 · Last chapter 17 May 2024');
+    final stored = NarouNovel.fromStored(novel.toJson())!;
+    expect(stored.firstPublished, novel.firstPublished);
+    expect(const NarouSearchQuery().toParameters()['of'], contains('gf'));
+  });
+
+  test('library novels come from Syosetu books only', () {
+    Book book(String id, String title, String? url, {String? english}) => Book(
+      id: id,
+      title: title,
+      translatedTitle: english,
+      language: 'ja',
+      sourceUrl: url,
+      createdAt: DateTime(2026),
+      lastAccessedAt: DateTime(2026),
+    );
+    final library = libraryNovelsOf([
+      book('1', 'ハイエルフ', 'https://ncode.syosetu.com/n0821go/', english: 'Elf'),
+      book('2', '夜', 'https://novel18.syosetu.com/N1234AB/'),
+      book('3', 'カクヨム', 'https://kakuyomu.jp/works/1177354054881165840'),
+      book('4', 'EPUB', null),
+    ]);
+    expect(library.keys, ['n0821go', 'n1234ab']);
+    expect(library['n0821go']!.describe(), 'n0821go 「ハイエルフ」 (Elf)');
+    expect(library['n1234ab']!.describe(), 'n1234ab 「夜」');
+  });
+
+  testWidgets('a result card says when the novel is in the library', (
+    tester,
+  ) async {
+    final novel = NarouSearchApi.parse(
+      _apiBody([_novel('n0821go')]),
+      const NarouSearchQuery(),
+    ).novels.single;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NovelPickCard(
+            rank: 1,
+            pick: NovelPick(
+              novel: novel,
+              englishTitle: 'Elf',
+              summary: '',
+              tags: const [],
+              why: '',
+            ),
+            inLibrary: true,
+            onImport: () {},
+            onMoreLike: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('In library'), findsOneWidget);
+    expect(find.text('Import'), findsNothing);
   });
 
   testWidgets('a result card fits a phone', (tester) async {

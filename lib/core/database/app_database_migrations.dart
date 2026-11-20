@@ -173,6 +173,21 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           await m.addColumn(db.books, db.books.coverPicture);
         }
       }
+
+      if (from < 23 && to >= 23) {
+        // Web novels' start and latest chapter dates; filled when their
+        // details are next looked up.
+        final columns = await db.customSelect('PRAGMA table_info(books)').get();
+        for (final column in [
+          db.books.storyStartedAt,
+          db.books.latestChapterAt,
+        ]) {
+          if (columns.isNotEmpty &&
+              !columns.any((c) => c.read<String>('name') == column.name)) {
+            await m.addColumn(db.books, column);
+          }
+        }
+      }
     },
   );
 }

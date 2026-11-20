@@ -158,6 +158,8 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
     int? totalChapters,
     String? storyStatus,
     String? coverUrl,
+    DateTime? startedAt,
+    DateTime? latestChapterAt,
     DateTime? checkedAt,
   }) => transaction(() async {
     final book = await getBook(bookId);
@@ -177,6 +179,12 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
             ? const Value.absent()
             : Value(storyStatus),
         coverUrl: coverUrl == null ? const Value.absent() : Value(coverUrl),
+        storyStartedAt: startedAt == null
+            ? const Value.absent()
+            : Value(startedAt),
+        latestChapterAt: latestChapterAt == null
+            ? const Value.absent()
+            : Value(latestChapterAt),
         translatedSynopsis: synopsisChanged
             ? const Value(null)
             : const Value.absent(),
