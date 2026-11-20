@@ -248,7 +248,12 @@ class PassageRetranslator {
           batchIndex: batchIndex,
           lines: lines,
           glossary: entries,
-          expectedRevision: batch.revision,
+          // Edits made to other paragraphs while the model was answering
+          // are kept; a paragraph changed meanwhile is not overwritten.
+          expectedBefore: {
+            for (final p in batch.document.paragraphs)
+              if (lines.containsKey(p.number)) p.number: p.translation,
+          },
           turnId: turnId,
           description: lines.length == 1
               ? 'Translated ${BatchDocument.aliasFor(batchIndex, lines.keys.single)} again'

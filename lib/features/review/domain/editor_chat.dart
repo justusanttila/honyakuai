@@ -357,8 +357,9 @@ class EditorChat extends ChangeNotifier {
           content: p?.rejectReason == null
               ? 'The user rejected this change. Do not repeat it; ask what '
                     'they want or propose something different.'
-              : 'The user rejected this change and wrote: '
-                    '"${p!.rejectReason}"',
+              : 'The user rejected this change and said why: '
+                    '"${p!.rejectReason}". Take that into account; do not '
+                    'repeat the change.',
         );
       }
     }
@@ -410,6 +411,9 @@ class EditorChat extends ChangeNotifier {
         temperature: 0.4,
         maxInvalidArgumentRetries: 1,
         maxEmptyTurnRetries: 1,
+        // Approved edits often touch the same batch. Run them one after
+        // the other so each one saves on top of the last.
+        parallelExecution: false,
       ),
       historyType: 'editor',
     );
@@ -424,6 +428,7 @@ class EditorChat extends ChangeNotifier {
       saveGlossary: ws.saveGlossary,
       retranslate: ws.retranslate,
       retranslatePassages: ws.retranslatePassages,
+      shownBefore: ws.shownBefore,
       onEdit: (edit) {
         _turnEdits.add(edit);
         ws.onEdit(edit);

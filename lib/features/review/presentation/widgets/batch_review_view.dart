@@ -147,7 +147,12 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
           to: number,
           lines: [line],
           glossary: await _glossary(),
-          expectedRevision: widget.batch.revision,
+          expectedBefore: {
+            number: widget.batch.document.paragraphs
+                .where((p) => p.number == number)
+                .firstOrNull
+                ?.translation,
+          },
           description: description,
         );
         final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
