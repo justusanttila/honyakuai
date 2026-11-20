@@ -24,6 +24,10 @@ class EditProposal {
 
   /// True when the user moved on with a new message instead of deciding.
   bool skipped = false;
+
+  /// True when the call could not apply as written (see the preview's
+  /// error) and went straight back to the model, unseen by the user.
+  bool returned = false;
 }
 
 /// One entry of the chat as the panel shows it.
@@ -48,6 +52,41 @@ class ToolEntry extends EditorEntry {
   String label;
   bool failed;
   bool done;
+}
+
+/// Consecutive tool rows of a finished stretch of work, shown folded as
+/// "N tool calls used" until opened.
+class ToolGroupEntry extends EditorEntry {
+  ToolGroupEntry(this.tools) : super('tools-${tools.first.id}');
+  final List<ToolEntry> tools;
+
+  int get failedCount => tools.where((t) => t.failed).length;
+}
+
+/// The chat as the panel shows it: each run of two or more tool rows is
+/// folded into a [ToolGroupEntry] once something else follows it or the
+/// turn has ended ([busy] false). The run still in progress stays open so
+/// its rows can be watched as they finish.
+List<EditorEntry> foldToolRuns(List<EditorEntry> entries, {required bool busy}) {
+  final out = <EditorEntry>[];
+  var i = 0;
+  while (i < entries.length) {
+    if (entries[i] is! ToolEntry) {
+      out.add(entries[i++]);
+      continue;
+    }
+    final run = <ToolEntry>[];
+    while (i < entries.length && entries[i] is ToolEntry) {
+      run.add(entries[i++] as ToolEntry);
+    }
+    final finished = !busy || i < entries.length;
+    if (run.length > 1 && finished) {
+      out.add(ToolGroupEntry(run));
+    } else {
+      out.addAll(run);
+    }
+  }
+  return out;
 }
 
 class ProposalEntry extends EditorEntry {
@@ -229,9 +268,11 @@ class EditorChat extends ChangeNotifier {
       results[call.id] = mpa.ToolResult(
         toolCallId: call.id,
         isError: true,
-        content:
-            'Not applied: the user did not approve or reject this change and '
-            'wrote a new message instead. Read it before proposing again.',
+        content: p != null && p.returned
+            ? 'Not applied: ${p.preview.error}'
+            : 'Not applied: the user did not approve or reject this change '
+                  'and wrote a new message instead. Read it before proposing '
+                  'again.',
       );
     }
     final outcome = await _coordinatorFor().resume(
@@ -311,6 +352,12 @@ class EditorChat extends ChangeNotifier {
       final p = _proposals[call.id];
       if (p?.approved == true) {
         approved.add(call.id);
+      } else if (p != null && p.returned) {
+        rejected[call.id] = mpa.ToolResult(
+          toolCallId: call.id,
+          isError: true,
+          content: 'Not applied: ${p.preview.error}',
+        );
       } else {
         rejected[call.id] = mpa.ToolResult(
           toolCallId: call.id,
@@ -416,7 +463,23 @@ class EditorChat extends ChangeNotifier {
             preview: await previewCall(workspace, call),
           );
           _proposals[call.id] = proposal;
-          entries.add(ProposalEntry(_id('proposal'), proposal));
+          if (proposal.preview.error != null) {
+            // A call that cannot apply as written is not put to the user:
+            // it shows as a failed tool row and goes back to the model.
+            proposal
+              ..approved = false
+              ..returned = true;
+            entries.add(
+              ToolEntry(
+                'tool-${call.id}',
+                '${proposal.preview.title}: not applied',
+                failed: true,
+                done: true,
+              ),
+            );
+          } else {
+            entries.add(ProposalEntry(_id('proposal'), proposal));
+          }
         }
       } else {
         _endTurn();
@@ -444,6 +507,8 @@ class EditorChat extends ChangeNotifier {
       _streaming = null;
       notifyListeners();
     }
+    // Every waiting call went back to the model: let it try again.
+    if (_paused != null && pendingProposals.isEmpty) await _resume();
   }
 
   void _endTurn() {
@@ -491,15 +556,21 @@ class EditorChat extends ChangeNotifier {
           if (!entries.contains(s)) entries.add(s);
           s.text += event.text ?? '';
         } else {
+          // The whole text of a finished turn: it replaces what streamed,
+          // and the next turn's text starts a new entry.
           final s = _streaming;
           if (s == null) {
             entries.add(AssistantEntry(_id('assistant'), event.text ?? ''));
           } else {
             s.text = event.text ?? s.text;
           }
+          _streaming = null;
         }
       case mpa.ToolRunEventType.modelTurn:
-        _streaming = null;
+        // A turn with text is followed by its full text (above), which
+        // must land on the entry that streamed it; one without text ends
+        // the streamed entry here.
+        if (event.turn?.text.isEmpty ?? true) _streaming = null;
       case mpa.ToolRunEventType.executing:
         final call = event.call!;
         activity = toolLabel(call);
