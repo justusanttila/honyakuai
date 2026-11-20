@@ -107,6 +107,17 @@ void main() {
         // Near the top, unless the list ends before it can go that far.
         expect(top, lessThan(target > 110 ? size.height : size.height * 0.35));
         expect(tester.getBottomLeft(row).dy, lessThanOrEqualTo(size.height));
+
+        // The assistant is told what is open and on screen.
+        final where = container.read(reviewPositionProvider('book'))!;
+        expect(where.batchIndex, 1);
+        expect(where.label, 'Batch 1 · Chapter');
+        expect(where.paragraphCount, 120);
+        expect(where.selected, 'b1.$target');
+        final first = BatchDocument.parseAlias(where.firstVisible!)!.$2;
+        final last = BatchDocument.parseAlias(where.lastVisible!)!.$2;
+        expect(first, lessThanOrEqualTo(target));
+        expect(last, greaterThanOrEqualTo(target));
         await unmount(tester, db);
       });
     }
