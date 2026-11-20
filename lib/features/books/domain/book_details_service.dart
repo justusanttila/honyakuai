@@ -69,6 +69,8 @@ class BookDetailsService {
       totalChapters: listed,
       storyStatus: details?.status,
       coverUrl: details?.coverUrl,
+      startedAt: details?.startedAt,
+      latestChapterAt: details?.latestChapterAt,
       checkedAt: details == null ? null : DateTime.now(),
     );
     return details != null;

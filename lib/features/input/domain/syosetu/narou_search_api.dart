@@ -148,6 +148,7 @@ class NarouSearchQuery {
         'bg',
         'g',
         'k',
+        'gf',
         'gl',
         'nt',
         'e',
@@ -205,6 +206,7 @@ class NarouNovel {
     this.bookmarks = 0,
     this.reviews = 0,
     this.lastUpdate,
+    this.firstPublished,
     this.paused = false,
   });
 
@@ -225,7 +227,11 @@ class NarouNovel {
   final int points;
   final int bookmarks;
   final int reviews;
+  /// When the latest chapter was posted.
   final DateTime? lastUpdate;
+
+  /// When the first chapter was posted, so when the story started.
+  final DateTime? firstPublished;
   final bool paused;
 
   /// The novel's table of contents, which the importer takes.
@@ -271,6 +277,7 @@ class NarouNovel {
       bookmarks: number(json['fav_novel_cnt']),
       reviews: number(json['review_cnt']),
       lastUpdate: DateTime.tryParse('${json['general_lastup'] ?? ''}'),
+      firstPublished: DateTime.tryParse('${json['general_firstup'] ?? ''}'),
       paused: number(json['isstop']) == 1,
     );
   }
@@ -293,6 +300,7 @@ class NarouNovel {
     'bookmarks': bookmarks,
     'reviews': reviews,
     'lastUpdate': lastUpdate?.toIso8601String(),
+    'firstPublished': firstPublished?.toIso8601String(),
     'paused': paused,
   };
 
@@ -318,9 +326,12 @@ class NarouNovel {
       bookmarks: number(json['bookmarks']),
       reviews: number(json['reviews']),
       lastUpdate: DateTime.tryParse('${json['lastUpdate'] ?? ''}'),
+      firstPublished: DateTime.tryParse('${json['firstPublished'] ?? ''}'),
       paused: json['paused'] == true,
     );
   }
+
+  static String _day(DateTime d) => d.toIso8601String().substring(0, 10);
 
   /// A compact description for the model.
   String describe({int storyChars = 260}) {
@@ -332,7 +343,8 @@ class NarouNovel {
       '[${site.name}:$ncode] $title / $writer',
       '${genreName ?? '?'}; $statusLabel; $episodes chapters; '
           '${characters ~/ 1000}k chars; $points points; $bookmarks bookmarks'
-          '${lastUpdate == null ? '' : '; last update ${lastUpdate!.year}-${lastUpdate!.month.toString().padLeft(2, '0')}'}',
+          '${firstPublished == null ? '' : '; started ${_day(firstPublished!)}'}'
+          '${lastUpdate == null ? '' : '; latest chapter ${_day(lastUpdate!)}'}',
       'Tags: ${keywords.join(' ')}',
       'Synopsis: $shortened',
     ].join('\n');

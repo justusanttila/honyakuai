@@ -918,6 +918,30 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _storyStartedAtMeta = const VerificationMeta(
+    'storyStartedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> storyStartedAt =
+      GeneratedColumn<DateTime>(
+        'story_started_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _latestChapterAtMeta = const VerificationMeta(
+    'latestChapterAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> latestChapterAt =
+      GeneratedColumn<DateTime>(
+        'latest_chapter_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -943,6 +967,8 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     imagesStoredAt,
     sourceUrl,
     coverPicture,
+    storyStartedAt,
+    latestChapterAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1131,6 +1157,24 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         ),
       );
     }
+    if (data.containsKey('story_started_at')) {
+      context.handle(
+        _storyStartedAtMeta,
+        storyStartedAt.isAcceptableOrUnknown(
+          data['story_started_at']!,
+          _storyStartedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('latest_chapter_at')) {
+      context.handle(
+        _latestChapterAtMeta,
+        latestChapterAt.isAcceptableOrUnknown(
+          data['latest_chapter_at']!,
+          _latestChapterAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1232,6 +1276,14 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.string,
         data['${effectivePrefix}cover_picture'],
       ),
+      storyStartedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}story_started_at'],
+      ),
+      latestChapterAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}latest_chapter_at'],
+      ),
     );
   }
 
@@ -1318,6 +1370,12 @@ class Book extends DataClass implements Insertable<Book> {
   /// when the book shows no cover; null until an EPUB's cover was looked
   /// for (a web novel then shows its site's [coverUrl], if any).
   final String? coverPicture;
+
+  /// When a web novel's first chapter came out on its site.
+  final DateTime? storyStartedAt;
+
+  /// When a web novel's newest chapter came out on its site.
+  final DateTime? latestChapterAt;
   const Book({
     required this.id,
     required this.title,
@@ -1342,6 +1400,8 @@ class Book extends DataClass implements Insertable<Book> {
     this.imagesStoredAt,
     this.sourceUrl,
     this.coverPicture,
+    this.storyStartedAt,
+    this.latestChapterAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1405,6 +1465,12 @@ class Book extends DataClass implements Insertable<Book> {
     if (!nullToAbsent || coverPicture != null) {
       map['cover_picture'] = Variable<String>(coverPicture);
     }
+    if (!nullToAbsent || storyStartedAt != null) {
+      map['story_started_at'] = Variable<DateTime>(storyStartedAt);
+    }
+    if (!nullToAbsent || latestChapterAt != null) {
+      map['latest_chapter_at'] = Variable<DateTime>(latestChapterAt);
+    }
     return map;
   }
 
@@ -1467,6 +1533,12 @@ class Book extends DataClass implements Insertable<Book> {
       coverPicture: coverPicture == null && nullToAbsent
           ? const Value.absent()
           : Value(coverPicture),
+      storyStartedAt: storyStartedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(storyStartedAt),
+      latestChapterAt: latestChapterAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(latestChapterAt),
     );
   }
 
@@ -1503,6 +1575,8 @@ class Book extends DataClass implements Insertable<Book> {
       imagesStoredAt: serializer.fromJson<DateTime?>(json['imagesStoredAt']),
       sourceUrl: serializer.fromJson<String?>(json['sourceUrl']),
       coverPicture: serializer.fromJson<String?>(json['coverPicture']),
+      storyStartedAt: serializer.fromJson<DateTime?>(json['storyStartedAt']),
+      latestChapterAt: serializer.fromJson<DateTime?>(json['latestChapterAt']),
     );
   }
   @override
@@ -1532,6 +1606,8 @@ class Book extends DataClass implements Insertable<Book> {
       'imagesStoredAt': serializer.toJson<DateTime?>(imagesStoredAt),
       'sourceUrl': serializer.toJson<String?>(sourceUrl),
       'coverPicture': serializer.toJson<String?>(coverPicture),
+      'storyStartedAt': serializer.toJson<DateTime?>(storyStartedAt),
+      'latestChapterAt': serializer.toJson<DateTime?>(latestChapterAt),
     };
   }
 
@@ -1559,6 +1635,8 @@ class Book extends DataClass implements Insertable<Book> {
     Value<DateTime?> imagesStoredAt = const Value.absent(),
     Value<String?> sourceUrl = const Value.absent(),
     Value<String?> coverPicture = const Value.absent(),
+    Value<DateTime?> storyStartedAt = const Value.absent(),
+    Value<DateTime?> latestChapterAt = const Value.absent(),
   }) => Book(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -1597,6 +1675,12 @@ class Book extends DataClass implements Insertable<Book> {
         : this.imagesStoredAt,
     sourceUrl: sourceUrl.present ? sourceUrl.value : this.sourceUrl,
     coverPicture: coverPicture.present ? coverPicture.value : this.coverPicture,
+    storyStartedAt: storyStartedAt.present
+        ? storyStartedAt.value
+        : this.storyStartedAt,
+    latestChapterAt: latestChapterAt.present
+        ? latestChapterAt.value
+        : this.latestChapterAt,
   );
   Book copyWithCompanion(BooksCompanion data) {
     return Book(
@@ -1645,6 +1729,12 @@ class Book extends DataClass implements Insertable<Book> {
       coverPicture: data.coverPicture.present
           ? data.coverPicture.value
           : this.coverPicture,
+      storyStartedAt: data.storyStartedAt.present
+          ? data.storyStartedAt.value
+          : this.storyStartedAt,
+      latestChapterAt: data.latestChapterAt.present
+          ? data.latestChapterAt.value
+          : this.latestChapterAt,
     );
   }
 
@@ -1673,7 +1763,9 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('detailsUpdatedAt: $detailsUpdatedAt, ')
           ..write('imagesStoredAt: $imagesStoredAt, ')
           ..write('sourceUrl: $sourceUrl, ')
-          ..write('coverPicture: $coverPicture')
+          ..write('coverPicture: $coverPicture, ')
+          ..write('storyStartedAt: $storyStartedAt, ')
+          ..write('latestChapterAt: $latestChapterAt')
           ..write(')'))
         .toString();
   }
@@ -1703,6 +1795,8 @@ class Book extends DataClass implements Insertable<Book> {
     imagesStoredAt,
     sourceUrl,
     coverPicture,
+    storyStartedAt,
+    latestChapterAt,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1730,7 +1824,9 @@ class Book extends DataClass implements Insertable<Book> {
           other.detailsUpdatedAt == this.detailsUpdatedAt &&
           other.imagesStoredAt == this.imagesStoredAt &&
           other.sourceUrl == this.sourceUrl &&
-          other.coverPicture == this.coverPicture);
+          other.coverPicture == this.coverPicture &&
+          other.storyStartedAt == this.storyStartedAt &&
+          other.latestChapterAt == this.latestChapterAt);
 }
 
 class BooksCompanion extends UpdateCompanion<Book> {
@@ -1757,6 +1853,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<DateTime?> imagesStoredAt;
   final Value<String?> sourceUrl;
   final Value<String?> coverPicture;
+  final Value<DateTime?> storyStartedAt;
+  final Value<DateTime?> latestChapterAt;
   final Value<int> rowid;
   const BooksCompanion({
     this.id = const Value.absent(),
@@ -1782,6 +1880,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.imagesStoredAt = const Value.absent(),
     this.sourceUrl = const Value.absent(),
     this.coverPicture = const Value.absent(),
+    this.storyStartedAt = const Value.absent(),
+    this.latestChapterAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BooksCompanion.insert({
@@ -1808,6 +1908,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.imagesStoredAt = const Value.absent(),
     this.sourceUrl = const Value.absent(),
     this.coverPicture = const Value.absent(),
+    this.storyStartedAt = const Value.absent(),
+    this.latestChapterAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -1838,6 +1940,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<DateTime>? imagesStoredAt,
     Expression<String>? sourceUrl,
     Expression<String>? coverPicture,
+    Expression<DateTime>? storyStartedAt,
+    Expression<DateTime>? latestChapterAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1864,6 +1968,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (imagesStoredAt != null) 'images_stored_at': imagesStoredAt,
       if (sourceUrl != null) 'source_url': sourceUrl,
       if (coverPicture != null) 'cover_picture': coverPicture,
+      if (storyStartedAt != null) 'story_started_at': storyStartedAt,
+      if (latestChapterAt != null) 'latest_chapter_at': latestChapterAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1892,6 +1998,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<DateTime?>? imagesStoredAt,
     Value<String?>? sourceUrl,
     Value<String?>? coverPicture,
+    Value<DateTime?>? storyStartedAt,
+    Value<DateTime?>? latestChapterAt,
     Value<int>? rowid,
   }) {
     return BooksCompanion(
@@ -1918,6 +2026,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
       imagesStoredAt: imagesStoredAt ?? this.imagesStoredAt,
       sourceUrl: sourceUrl ?? this.sourceUrl,
       coverPicture: coverPicture ?? this.coverPicture,
+      storyStartedAt: storyStartedAt ?? this.storyStartedAt,
+      latestChapterAt: latestChapterAt ?? this.latestChapterAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1994,6 +2104,12 @@ class BooksCompanion extends UpdateCompanion<Book> {
     if (coverPicture.present) {
       map['cover_picture'] = Variable<String>(coverPicture.value);
     }
+    if (storyStartedAt.present) {
+      map['story_started_at'] = Variable<DateTime>(storyStartedAt.value);
+    }
+    if (latestChapterAt.present) {
+      map['latest_chapter_at'] = Variable<DateTime>(latestChapterAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2026,6 +2142,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('imagesStoredAt: $imagesStoredAt, ')
           ..write('sourceUrl: $sourceUrl, ')
           ..write('coverPicture: $coverPicture, ')
+          ..write('storyStartedAt: $storyStartedAt, ')
+          ..write('latestChapterAt: $latestChapterAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5911,6 +6029,8 @@ typedef $$BooksTableCreateCompanionBuilder =
       Value<DateTime?> imagesStoredAt,
       Value<String?> sourceUrl,
       Value<String?> coverPicture,
+      Value<DateTime?> storyStartedAt,
+      Value<DateTime?> latestChapterAt,
       Value<int> rowid,
     });
 typedef $$BooksTableUpdateCompanionBuilder =
@@ -5938,6 +6058,8 @@ typedef $$BooksTableUpdateCompanionBuilder =
       Value<DateTime?> imagesStoredAt,
       Value<String?> sourceUrl,
       Value<String?> coverPicture,
+      Value<DateTime?> storyStartedAt,
+      Value<DateTime?> latestChapterAt,
       Value<int> rowid,
     });
 
@@ -6139,6 +6261,16 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
 
   ColumnFilters<String> get coverPicture => $composableBuilder(
     column: $table.coverPicture,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get storyStartedAt => $composableBuilder(
+    column: $table.storyStartedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get latestChapterAt => $composableBuilder(
+    column: $table.latestChapterAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6366,6 +6498,16 @@ class $$BooksTableOrderingComposer
     column: $table.coverPicture,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get storyStartedAt => $composableBuilder(
+    column: $table.storyStartedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get latestChapterAt => $composableBuilder(
+    column: $table.latestChapterAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BooksTableAnnotationComposer
@@ -6465,6 +6607,16 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<String> get coverPicture => $composableBuilder(
     column: $table.coverPicture,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get storyStartedAt => $composableBuilder(
+    column: $table.storyStartedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get latestChapterAt => $composableBuilder(
+    column: $table.latestChapterAt,
     builder: (column) => column,
   );
 
@@ -6625,6 +6777,8 @@ class $$BooksTableTableManager
                 Value<DateTime?> imagesStoredAt = const Value.absent(),
                 Value<String?> sourceUrl = const Value.absent(),
                 Value<String?> coverPicture = const Value.absent(),
+                Value<DateTime?> storyStartedAt = const Value.absent(),
+                Value<DateTime?> latestChapterAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion(
                 id: id,
@@ -6650,6 +6804,8 @@ class $$BooksTableTableManager
                 imagesStoredAt: imagesStoredAt,
                 sourceUrl: sourceUrl,
                 coverPicture: coverPicture,
+                storyStartedAt: storyStartedAt,
+                latestChapterAt: latestChapterAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6677,6 +6833,8 @@ class $$BooksTableTableManager
                 Value<DateTime?> imagesStoredAt = const Value.absent(),
                 Value<String?> sourceUrl = const Value.absent(),
                 Value<String?> coverPicture = const Value.absent(),
+                Value<DateTime?> storyStartedAt = const Value.absent(),
+                Value<DateTime?> latestChapterAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion.insert(
                 id: id,
@@ -6702,6 +6860,8 @@ class $$BooksTableTableManager
                 imagesStoredAt: imagesStoredAt,
                 sourceUrl: sourceUrl,
                 coverPicture: coverPicture,
+                storyStartedAt: storyStartedAt,
+                latestChapterAt: latestChapterAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

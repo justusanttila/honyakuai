@@ -11,6 +11,7 @@ import '../../../core/providers/project_provider.dart';
 import '../../../core/providers/translation_providers.dart';
 import '../../../core/utils/open_link.dart';
 import '../../../core/utils/platform_files.dart';
+import '../../../core/utils/story_dates.dart';
 import '../../../services/app_logger.dart';
 import '../../input/domain/input_style_registry.dart';
 import '../../input/domain/syosetu_html_parser.dart';
@@ -196,6 +197,12 @@ class _BookScreenState extends ConsumerState<BookScreen> {
         ? ref.watch(syosetuNovelOfBookProvider(book.epubPath)).valueOrNull
         : null;
     final position = ref.watch(readerPositionProvider(book.id));
+    final dates = storyDatesLabel(
+      started: book.storyStartedAt,
+      latest: book.latestChapterAt,
+      finished: book.storyStatus == 'finished',
+      shortStory: book.storyStatus == 'short story',
+    );
     final canRead =
         ref.watch(hasTranslatedChaptersProvider(book.id)).valueOrNull ?? false;
     final wide = MediaQuery.sizeOf(context).width >= 600;
@@ -284,6 +291,15 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                   if (running) const _Pill('Translating now'),
                 ],
               ),
+              if (dates != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  dates,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
