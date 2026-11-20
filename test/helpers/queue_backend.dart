@@ -7,8 +7,12 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 /// Answers tool turns from a queue and records every request's messages.
 class QueueBackend
     implements mpa.AiService, mpa.ToolCapabilitiesProvider, mpa.StreamingToolTurns {
-  QueueBackend(this.turns, {Map<int, Object>? failures})
+  QueueBackend(this.turns, {Map<int, Object>? failures, this.streamText = false})
     : failures = failures ?? {};
+
+  /// Streams each turn's text in pieces before returning the turn, as a
+  /// streaming provider does.
+  final bool streamText;
 
   final List<mpa.ToolTurn> turns;
 
@@ -86,6 +90,11 @@ class QueueBackend
     await onToolCallStarted?.call();
     await onToolArguments?.call(42);
     final turn = await _next(context);
+    if (streamText && turn.text.isNotEmpty) {
+      final half = turn.text.length ~/ 2;
+      await onText(turn.text.substring(0, half));
+      await onText(turn.text.substring(half));
+    }
     // The first call's arguments, in two pieces, as a stream hands them out.
     if (turn.toolCalls.isNotEmpty) {
       final call = turn.toolCalls.first;

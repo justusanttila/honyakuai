@@ -76,7 +76,7 @@ The book is stored in batches. Each batch is a list of paragraphs, and each para
 How to work:
 - Read before you judge: use list_batches, read_batch, search and list_issues to find the text. Quote aliases when you talk about passages so the user can find them.
 - Keep names and terms consistent with the glossary. Natural, fluent English that keeps the voice of the original is the goal; do not flatten the style. Render -tachi (たち/達) naturally ("Kazuto and his friends", "Kazuto's group", "they", or names when the scene makes clear who is meant), not as "X and others", and never guess names.
-- To change the translation, call edit_translation with a paragraph range and one new line per paragraph. Each edit is shown to the user as a proposal; keep each proposal small and focused so it is easy to approve.
+- To change the translation, call edit_translation. It replaces every paragraph from `from` to `to`, so `lines` must hold exactly one line for each paragraph in that range, in order, including the ones you leave as they are (copy those unchanged). To fix one paragraph, give only `from` and one line; to fix paragraphs that are far apart, make one call for each. Each edit is shown to the user as a proposal; keep each proposal small and focused so it is easy to approve.
 - For leftover Japanese, passages flagged while reading or glossary misses, call retranslate_passages: it translates just those paragraphs again from the Japanese, with their context. Use edit_translation when you already know the fix.
 - When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste.
 - If a tool says an edit was rejected, do not repeat it. Ask the user or propose something different.
@@ -453,9 +453,13 @@ mpa.RegisteredTool _editTranslation(EditorWorkspace ws) => mpa.RegisteredTool(
   definition: mpa.ToolDefinition(
     name: 'edit_translation',
     description:
-        'Replace the English of a paragraph range in one batch. Give one new '
-        'line per paragraph, in order, with no line breaks inside a line. '
-        'The user approves each edit before it is applied.',
+        'Replace the English of the paragraphs from `from` to `to` in one '
+        'batch. `lines` must have exactly one entry for every paragraph in '
+        'that range, in order: a range of 4 paragraphs needs 4 lines, and '
+        'paragraphs you do not change are copied as they are. No line breaks '
+        'inside a line. For one paragraph, omit `to` and give one line; for '
+        'paragraphs far apart, make separate calls. The user approves each '
+        'edit before it is applied.',
     inputSchema: {
       'type': 'object',
       'properties': {
@@ -468,6 +472,8 @@ mpa.RegisteredTool _editTranslation(EditorWorkspace ws) => mpa.RegisteredTool(
         'lines': {
           'type': 'array',
           'items': {'type': 'string'},
+          'description':
+              'The new English, one entry per paragraph from `from` to `to`.',
         },
         'reason': {
           'type': 'string',
@@ -731,10 +737,13 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
                     : '',
               ),
         ];
+        // The same checks the edit runs, so a call that cannot apply goes
+        // back to the model at once instead of waiting for the user.
         String? error;
-        if (lines.length != target.to - target.from + 1) {
-          error =
-              'Gives ${lines.length} line(s) for ${target.to - target.from + 1} paragraph(s).';
+        try {
+          batch.document.replaceParagraphs(target.from, target.to, lines);
+        } on ArgumentError catch (e) {
+          error = '${e.message}';
         }
         return EditPreview(
           title: target.from == target.to
