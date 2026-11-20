@@ -14,6 +14,7 @@ import '../../translation/presentation/providers/translation_state_provider.dart
 import '../domain/editor_chat.dart';
 import '../domain/editor_tools.dart';
 import '../domain/passage_retranslator.dart';
+import '../domain/review_position.dart';
 import '../domain/review_repository.dart';
 
 export '../../../core/providers/project_provider.dart'
@@ -35,6 +36,12 @@ final reviewBatchesProvider =
 /// The batch open in the review screen, per book.
 final selectedReviewBatchProvider =
     StateProvider.family<int?, String>((ref, bookId) => null);
+
+/// Where the user is in the Review tab, per book, for the assistant. Kept
+/// after the Review tab closes, so the assistant still knows what was
+/// open last.
+final reviewPositionProvider =
+    StateProvider.family<ReviewPosition?, String>((ref, bookId) => null);
 
 /// Only batches with something to look at.
 final reviewNeedsAttentionOnlyProvider = StateProvider<bool>((ref) => false);
@@ -114,6 +121,7 @@ final editorChatProvider =
     database: ref.watch(databaseProvider),
     contextLength: () =>
         ref.read(translationContextSettingsProvider).contextLength,
+    position: () => ref.read(reviewPositionProvider(bookId)),
   );
   chat.load();
   return chat;

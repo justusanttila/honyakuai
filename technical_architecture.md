@@ -370,7 +370,13 @@ because they reject forced tool choice.
   `retranslate_passages`. Edits arrive as proposals to approve or reject,
   and each turn can be undone. The conversation is stored in
   `ai_sessions` and pruned whole turns at a time to fit the context
-  length. The chat UI comes from `conversation_ui`.
+  length. The chat UI comes from `conversation_ui`. Each user message
+  starts with an `[Open in Review: …]` line (`ReviewPosition`,
+  review/domain/review_position.dart) naming the open batch and its
+  chapters, the paragraphs on screen and the selected one. Review's
+  `BatchReviewView` keeps `reviewPositionProvider` current; the line goes
+  in the user turn so the cached system prompt never changes, and is
+  stripped when the stored chat is shown.
 - **Translate flagged passages again**: `PassageRetranslator`
   (review/domain/passage_retranslator.dart) sends only the paragraphs
   that carry chosen kinds of flags, with the reason for each, and puts

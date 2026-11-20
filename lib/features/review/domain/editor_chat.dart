@@ -8,6 +8,7 @@ import '../../../core/database/app_database.dart';
 import '../../../services/app_logger.dart';
 import '../../translation/domain/session/context_pruning.dart';
 import 'editor_tools.dart';
+import 'review_position.dart';
 import 'review_repository.dart';
 
 /// A change the assistant proposed, waiting for the user or decided.
@@ -73,6 +74,7 @@ class EditorChat extends ChangeNotifier {
     required this.model,
     required this.database,
     int Function()? contextLength,
+    this.position,
   }) : _contextLength = contextLength ?? (() => defaultContextLength);
 
   static const kind = 'editor';
@@ -90,6 +92,9 @@ class EditorChat extends ChangeNotifier {
   final mpa.AiService backend;
   final String model;
   final AppDatabase database;
+
+  /// Where the user is in the Review tab, read as each message is sent.
+  final ReviewPosition? Function()? position;
 
   final List<EditorEntry> entries = [];
   List<mpa.ChatMessage> _messages = [
@@ -176,10 +181,13 @@ class EditorChat extends ChangeNotifier {
       await _decideAll(approve: false, reason: trimmed);
     }
     entries.add(UserEntry(_id('user'), trimmed, mode: mode));
-    final prefix = mode == EditorMode.discuss
-        ? '[Discuss mode: do not edit.]\n'
-        : '';
-    _makeRoom(trimmed);
+    // Goes in the user turn, not the system message, so the cached prefix
+    // stays the same whatever the user has open.
+    final where = position?.call();
+    final prefix =
+        '${where == null ? '' : '${where.describe()}\n'}'
+        '${mode == EditorMode.discuss ? '[Discuss mode: do not edit.]\n' : ''}';
+    _makeRoom('$prefix$trimmed');
     _messages.add(mpa.ChatMessage(role: 'user', content: '$prefix$trimmed'));
     _turnId = _id('turn');
     _turnEdits.clear();
@@ -471,13 +479,14 @@ class EditorChat extends ChangeNotifier {
       switch (m.role) {
         case 'user':
           if (m.content.startsWith('[The user undid')) continue;
-          final discuss = m.content.startsWith('[Discuss mode: do not edit.]\n');
+          final text = ReviewPosition.strip(m.content);
+          final discuss = text.startsWith('[Discuss mode: do not edit.]\n');
           out.add(
             UserEntry(
               _id('user'),
               discuss
-                  ? m.content.substring('[Discuss mode: do not edit.]\n'.length)
-                  : m.content,
+                  ? text.substring('[Discuss mode: do not edit.]\n'.length)
+                  : text,
               mode: discuss ? EditorMode.discuss : EditorMode.edit,
             ),
           );
