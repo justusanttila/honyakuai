@@ -75,7 +75,6 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
 
     if (chat == null) {
       return _Shell(
-        onClose: widget.onClose,
         child: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -107,58 +106,80 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
     final pending = chat.pendingProposals;
 
     return _Shell(
-      onClose: widget.onClose,
-      actions: [
-        IconButton(
-          tooltip: 'New conversation',
-          icon: const Icon(Icons.add_comment_outlined),
-          onPressed: chat.busy ? null : chat.clear,
-        ),
-      ],
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                SegmentedButton<EditorMode>(
-                  showSelectedIcon: false,
-                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                  segments: const [
-                    ButtonSegment(
-                      value: EditorMode.discuss,
-                      label: Text('Discuss'),
-                      icon: Icon(Icons.forum_outlined, size: 16),
-                    ),
-                    ButtonSegment(
-                      value: EditorMode.edit,
-                      label: Text('Edit'),
-                      icon: Icon(Icons.edit_outlined, size: 16),
-                    ),
-                  ],
-                  selected: {chat.mode},
-                  onSelectionChanged: (s) => chat.setMode(s.first),
-                ),
-                Tooltip(
-                  message: 'Apply proposed edits without asking',
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Auto-approve', style: theme.textTheme.bodySmall),
-                      Switch(
-                        value: chat.autoApprove,
-                        onChanged: chat.mode == EditorMode.edit
-                            ? chat.setAutoApprove
-                            : null,
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // Phones drop the segment icons so the row never wraps.
+                final roomy = constraints.maxWidth >= 420;
+                return Row(
+                  children: [
+                    SegmentedButton<EditorMode>(
+                      showSelectedIcon: false,
+                      style: const ButtonStyle(
+                        visualDensity: VisualDensity.compact,
                       ),
-                    ],
-                  ),
-                ),
-              ],
+                      segments: [
+                        ButtonSegment(
+                          value: EditorMode.discuss,
+                          label: const Text('Discuss'),
+                          icon: roomy
+                              ? const Icon(Icons.forum_outlined, size: 16)
+                              : null,
+                        ),
+                        ButtonSegment(
+                          value: EditorMode.edit,
+                          label: const Text('Edit'),
+                          icon: roomy
+                              ? const Icon(Icons.edit_outlined, size: 16)
+                              : null,
+                        ),
+                      ],
+                      selected: {chat.mode},
+                      onSelectionChanged: (s) => chat.setMode(s.first),
+                    ),
+                    const SizedBox(width: 4),
+                    // A toggle icon rather than a labelled switch, so the bar
+                    // fits a phone; filled while edits are applied without asking.
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      key: const Key('editor-auto-approve'),
+                      tooltip: chat.autoApprove
+                          ? 'Auto-approve is on: edits are applied without asking'
+                          : 'Auto-approve edits (apply without asking)',
+                      isSelected: chat.autoApprove,
+                      icon: const Icon(Icons.done_all),
+                      style: chat.autoApprove
+                          ? IconButton.styleFrom(
+                              backgroundColor:
+                                  theme.colorScheme.secondaryContainer,
+                              foregroundColor:
+                                  theme.colorScheme.onSecondaryContainer,
+                            )
+                          : null,
+                      onPressed: chat.mode == EditorMode.edit
+                          ? () => chat.setAutoApprove(!chat.autoApprove)
+                          : null,
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'New conversation',
+                      icon: const Icon(Icons.add_comment_outlined),
+                      onPressed: chat.busy ? null : chat.clear,
+                    ),
+                    if (widget.onClose != null)
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Close',
+                        icon: const Icon(Icons.close),
+                        onPressed: widget.onClose,
+                      ),
+                  ],
+                );
+              },
             ),
           ),
           const Divider(height: 1),
@@ -236,45 +257,16 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
   }
 }
 
+/// The panel's background. The tab (or the side pane's switch) already
+/// names the assistant, so there is no title bar of its own.
 class _Shell extends StatelessWidget {
-  const _Shell({required this.child, this.onClose, this.actions = const []});
+  const _Shell({required this.child});
 
   final Widget child;
-  final VoidCallback? onClose;
-  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surface,
-      child: Column(
-        children: [
-          SizedBox(
-            height: 48,
-            child: Row(
-              children: [
-                const SizedBox(width: 16),
-                Icon(Icons.auto_awesome, size: 18, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text('Assistant', style: theme.textTheme.titleSmall),
-                ),
-                ...actions,
-                if (onClose != null)
-                  IconButton(
-                    tooltip: 'Close',
-                    icon: const Icon(Icons.close),
-                    onPressed: onClose,
-                  ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(child: child),
-        ],
-      ),
-    );
+    return Material(color: Theme.of(context).colorScheme.surface, child: child);
   }
 }
 
