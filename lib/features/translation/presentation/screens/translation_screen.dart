@@ -7,7 +7,7 @@ import '../widgets/chapter_selection_widget.dart';
 import '../widgets/cost_estimate_widget.dart';
 import '../widgets/progress_indicator_widget.dart';
 import '../widgets/action_buttons_widget.dart';
-import '../widgets/active_run_bar.dart';
+import '../widgets/run_status_bar.dart';
 import '../widgets/web_novel_import_bar.dart';
 import '../widgets/side_pane.dart';
 import '../widgets/translation_queue_panel.dart';
@@ -250,6 +250,7 @@ class TranslationScreen extends HookConsumerWidget {
       length: views.length,
       initialIndex: initialTab.clamp(0, views.length - 1),
       child: _TabRequests(
+        sideView: sideView,
         child: Scaffold(
           appBar: AppBar(
             title: wideTabs
@@ -292,7 +293,6 @@ class TranslationScreen extends HookConsumerWidget {
             top: false,
             child: Column(
               children: [
-                const ActiveRunBar(onBookScreen: true),
                 const WebNovelImportBar(),
                 Expanded(
                   child: Row(
@@ -420,11 +420,15 @@ class _SidePaneButton extends ConsumerWidget {
 }
 
 /// Switches tabs when another part of the app asks to, such as the reader
-/// opening a passage in Review & edit.
-class _TabRequests extends ConsumerWidget {
-  const _TabRequests({required this.child});
+/// opening a passage in Review & edit, and says when the Translate tab is
+/// on screen, where the app's bottom run bar steps aside for its panel.
+class _TabRequests extends HookConsumerWidget {
+  const _TabRequests({required this.child, required this.sideView});
 
   final Widget child;
+
+  /// The view in the side pane, or null when there is none.
+  final int? sideView;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -433,6 +437,24 @@ class _TabRequests extends ConsumerWidget {
       DefaultTabController.of(context).animateTo(tab);
       ref.read(mainTabRequestProvider.notifier).state = null;
     });
+    final controller = DefaultTabController.of(context);
+    final shown = ref.read(translatePanelShownProvider.notifier);
+    useEffect(() {
+      void update() {
+        if (!context.mounted || !shown.mounted) return;
+        shown.state = controller.index == 0 || sideView == 0;
+      }
+
+      // Not while building.
+      Future.microtask(update);
+      controller.addListener(update);
+      return () {
+        controller.removeListener(update);
+        Future.microtask(() {
+          if (shown.mounted) shown.state = false;
+        });
+      };
+    }, [controller, sideView]);
     return child;
   }
 }
