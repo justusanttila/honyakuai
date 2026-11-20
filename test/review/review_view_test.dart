@@ -171,8 +171,12 @@ void main() {
       db!,
       view: const EditorChatPanel(bookId: 'book'),
     );
-    expect(find.text('Assistant'), findsOneWidget);
+    // No title bar: the tab already names the assistant. Its controls
+    // share one row.
+    expect(find.text('Assistant'), findsNothing);
     expect(find.text('Discuss'), findsOneWidget);
+    expect(find.byTooltip('New conversation'), findsOneWidget);
+    expect(find.byKey(const Key('editor-auto-approve')), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'Hello there');
     await tester.pump();
@@ -181,6 +185,31 @@ void main() {
     expect(find.text('Hello there'), findsOneWidget);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
+    await unmount(tester, db);
+  });
+
+  testWidgets('the assistant controls fit one row on a phone', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(
+      tester,
+      const Size(360, 740),
+      db!,
+      view: const EditorChatPanel(bookId: 'book'),
+    );
+    final toggle = find.byKey(const Key('editor-auto-approve'));
+    final row = tester.getCenter(find.text('Discuss')).dy;
+    expect(tester.getCenter(toggle).dy, row);
+    expect(tester.getCenter(find.byTooltip('New conversation')).dy, row);
+
+    // Auto-approve only applies in Edit mode.
+    await tester.tap(find.text('Discuss'));
+    await tester.pump();
+    expect(tester.widget<IconButton>(toggle).onPressed, isNull);
+    await tester.tap(find.text('Edit'));
+    await tester.pump();
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(tester.widget<IconButton>(toggle).isSelected, isTrue);
     await unmount(tester, db);
   });
 
