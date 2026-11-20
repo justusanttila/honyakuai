@@ -9,6 +9,7 @@ import '../../../ai/presentation/chat_text.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
 import '../../../translation/presentation/widgets/side_pane.dart';
 import '../review_providers.dart';
+import 'edit_diff_text.dart';
 
 /// The book screen's tab that holds the assistant.
 const assistantTabIndex = 2;
@@ -524,8 +525,6 @@ class _ProposalCard extends StatelessWidget {
     final theme = Theme.of(context);
     final preview = proposal.preview;
     final decided = proposal.approved;
-    final removed = theme.colorScheme.error.withValues(alpha: 0.10);
-    final added = Colors.green.withValues(alpha: 0.14);
 
     return Card(
       margin: EdgeInsets.zero,
@@ -554,22 +553,7 @@ class _ProposalCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              if (row.before.isNotEmpty)
-                Container(
-                  color: removed,
-                  padding: const EdgeInsets.all(4),
-                  child: Text(
-                    row.before,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      decoration: TextDecoration.lineThrough,
-                    ),
-                  ),
-                ),
-              Container(
-                color: added,
-                padding: const EdgeInsets.all(4),
-                child: Text(row.after, style: theme.textTheme.bodySmall),
-              ),
+              EditDiffText(before: row.before, after: row.after),
             ],
             if (preview.error != null)
               Padding(
