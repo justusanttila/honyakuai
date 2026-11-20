@@ -10,13 +10,18 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/providers/settings_provider.dart';
+import '../../../../core/utils/story_dates.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../../../../services/work_notices.dart';
+import '../../../../core/database/app_database.dart';
 import '../../../ai/domain/services/ai_service.dart';
+import '../../../books/domain/book_details_service.dart';
+import '../../../books/presentation/book_providers.dart';
 import '../../../input/domain/syosetu/narou_search_api.dart';
 import '../../../input/domain/syosetu/novel_episode_reader.dart';
 import '../../../input/domain/syosetu/novel_search_agent.dart';
+import '../../../input/domain/syosetu/syosetu_pages.dart';
 
 /// The novel searches. The open one outlives the search screen, and each is
 /// saved after every answer, so results and conversations are still there
@@ -33,8 +38,32 @@ final novelSearchProvider = ChangeNotifierProvider<NovelSearch>((ref) {
     (_, include) => search.includeR18 = include,
     fireImmediately: true,
   );
+  ref.listen<AsyncValue<List<Book>>>(allBooksProvider, (_, books) {
+    final list = books.valueOrNull;
+    if (list != null) search.library = libraryNovelsOf(list);
+  }, fireImmediately: true);
   return search;
 });
+
+/// The Syosetu (and 18+) novels among [books], by ncode, for the search
+/// to know what the reader already has. Kakuyomu novels and book files
+/// are left out, since the search only looks on Syosetu.
+Map<String, LibraryNovel> libraryNovelsOf(Iterable<Book> books) {
+  final found = <String, LibraryNovel>{};
+  for (final book in books) {
+    final url = book.sourceUrl;
+    if (url == null || url.isEmpty) continue;
+    final ref = SyosetuNovelRef.fromUserInput(url);
+    if (ref == null || ref.isKakuyomu) continue;
+    final ncode = ref.ncode.toLowerCase();
+    found[ncode] = LibraryNovel(
+      ncode: ncode,
+      title: book.title,
+      englishTitle: book.shownTitle,
+    );
+  }
+  return found;
+}
 
 const _includeR18Key = 'novel_search_include_r18';
 
@@ -433,6 +462,16 @@ class NovelSearch extends ChangeNotifier {
 
   bool isImported(NovelPick pick) => imported.contains(pick.novel.link);
 
+  /// The web novels in the library, which the search is told about.
+  Map<String, LibraryNovel> get library => _agent.library;
+  set library(Map<String, LibraryNovel> value) {
+    _agent.library = value;
+    notifyListeners();
+  }
+
+  /// Whether [pick] is a novel already in the library.
+  bool isInLibrary(NovelPick pick) => _agent.inLibrary(pick.novel.ncode);
+
   /// Novels the user picked from the cards to talk about; they go with the
   /// next message.
   final List<NovelPick> attached = [];
@@ -634,6 +673,15 @@ class NovelSearch extends ChangeNotifier {
 String novelSiteLabel(NarouNovel novel) => novel.site == NarouSite.r18
     ? (novel.genreName ?? '18+')
     : 'Syosetu${novel.genreName == null ? '' : ' · ${novel.genreName}'}';
+
+/// When a novel started and when its latest chapter came out; null when
+/// the search gave no dates (searches saved before dates were kept).
+String? novelDatesLabel(NarouNovel novel) => storyDatesLabel(
+  started: novel.firstPublished,
+  latest: novel.lastUpdate,
+  finished: novel.finished,
+  shortStory: novel.shortStory,
+);
 
 /// 1234 as 1.2k, 56789 as 57k.
 String formatCount(int n) => n >= 10000

@@ -9,6 +9,7 @@ import '../../../ai/presentation/chat_text.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
 import '../../../translation/presentation/widgets/side_pane.dart';
 import '../review_providers.dart';
+import 'edit_diff_text.dart';
 
 /// The book screen's tab that holds the assistant.
 const assistantTabIndex = 2;
@@ -41,6 +42,9 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
   final _text = TextEditingController();
   final _focus = FocusNode();
   final _conversation = ConversationController();
+
+  /// Folded tool groups the user opened, by their entry id.
+  final _openToolGroups = <String>{};
 
   @override
   ConversationController get pinController => _conversation;
@@ -85,8 +89,9 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
       );
     }
 
+    final shown = foldToolRuns(chat.entries, busy: chat.busy);
     final items = [
-      for (final e in chat.entries)
+      for (final e in shown)
         ConversationItem(
           id: e.id,
           role: e is UserEntry
@@ -188,8 +193,8 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                 // (streamed text, a tool row turning done), and whole entries
                 // are added after it; both are followed unless the reader has
                 // scrolled up.
-                streamingItemId: chat.busy && chat.entries.isNotEmpty
-                    ? chat.entries.last.id
+                streamingItemId: chat.busy && shown.isNotEmpty
+                    ? shown.last.id
                     : null,
                 behavior: behaviorFor(busy: chat.busy),
                 reserveTrailingViewport: reserveFor(busy: chat.busy),
@@ -200,6 +205,10 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                   itemBuilder: (context, item, _) => _EntryView(
                     entry: item.metadata! as EditorEntry,
                     chat: chat,
+                    openGroups: _openToolGroups,
+                    onToggleGroup: (id) => setState(() {
+                      if (!_openToolGroups.remove(id)) _openToolGroups.add(id);
+                    }),
                   ),
                   emptyBuilder: (context) => const _Intro(),
                 ),
@@ -298,10 +307,17 @@ class _Intro extends StatelessWidget {
 }
 
 class _EntryView extends StatelessWidget {
-  const _EntryView({required this.entry, required this.chat});
+  const _EntryView({
+    required this.entry,
+    required this.chat,
+    this.openGroups = const {},
+    this.onToggleGroup,
+  });
 
   final EditorEntry entry;
   final EditorChat chat;
+  final Set<String> openGroups;
+  final ValueChanged<String>? onToggleGroup;
 
   @override
   Widget build(BuildContext context) {
@@ -337,34 +353,11 @@ class _EntryView extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(12, 6, 24, 6),
         child: ChatText.sized(context, MarkdownBlockView(source: text)),
       ),
-      ToolEntry(:final label, :final failed, :final done) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 1, 16, 1),
-        child: Row(
-          children: [
-            Icon(
-              failed
-                  ? Icons.error_outline
-                  : done
-                  ? Icons.check
-                  : Icons.more_horiz,
-              size: 14,
-              color: failed
-                  ? theme.colorScheme.error
-                  : theme.colorScheme.outline,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.outline,
-                ),
-              ),
-            ),
-          ],
-        ),
+      final ToolEntry tool => _ToolRow(tool: tool),
+      final ToolGroupEntry group => _ToolGroup(
+        group: group,
+        open: openGroups.contains(group.id),
+        onToggle: () => onToggleGroup?.call(group.id),
       ),
       ProposalEntry(:final proposal) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
@@ -413,6 +406,106 @@ class _EntryView extends StatelessWidget {
   }
 }
 
+/// One tool the assistant used: done, failed or still running.
+class _ToolRow extends StatelessWidget {
+  const _ToolRow({required this.tool, this.indent = 0});
+
+  final ToolEntry tool;
+  final double indent;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16 + indent, 1, 16, 1),
+      child: Row(
+        children: [
+          Icon(
+            tool.failed
+                ? Icons.error_outline
+                : tool.done
+                ? Icons.check
+                : Icons.more_horiz,
+            size: 14,
+            color: tool.failed
+                ? theme.colorScheme.error
+                : theme.colorScheme.outline,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              tool.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A finished run of tools folded to one line ("▸ 4 tool calls used"),
+/// which opens to show each of them.
+class _ToolGroup extends StatelessWidget {
+  const _ToolGroup({
+    required this.group,
+    required this.open,
+    required this.onToggle,
+  });
+
+  final ToolGroupEntry group;
+  final bool open;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final failed = group.failedCount;
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.outline,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 16, 0),
+          child: InkWell(
+            onTap: onToggle,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(2, 2, 8, 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    open ? Icons.arrow_drop_down : Icons.arrow_right,
+                    size: 18,
+                    color: theme.colorScheme.outline,
+                  ),
+                  const SizedBox(width: 2),
+                  Text('${group.tools.length} tool calls used', style: style),
+                  if (failed > 0)
+                    Text(
+                      ' · $failed failed',
+                      style: style?.copyWith(color: theme.colorScheme.error),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (open)
+          for (final tool in group.tools) _ToolRow(tool: tool, indent: 14),
+      ],
+    );
+  }
+}
+
 class _ProposalCard extends StatelessWidget {
   const _ProposalCard({required this.proposal, required this.chat});
 
@@ -424,8 +517,6 @@ class _ProposalCard extends StatelessWidget {
     final theme = Theme.of(context);
     final preview = proposal.preview;
     final decided = proposal.approved;
-    final removed = theme.colorScheme.error.withValues(alpha: 0.10);
-    final added = Colors.green.withValues(alpha: 0.14);
 
     return Card(
       margin: EdgeInsets.zero,
@@ -454,22 +545,7 @@ class _ProposalCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              if (row.before.isNotEmpty)
-                Container(
-                  color: removed,
-                  padding: const EdgeInsets.all(4),
-                  child: Text(
-                    row.before,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      decoration: TextDecoration.lineThrough,
-                    ),
-                  ),
-                ),
-              Container(
-                color: added,
-                padding: const EdgeInsets.all(4),
-                child: Text(row.after, style: theme.textTheme.bodySmall),
-              ),
+              EditDiffText(before: row.before, after: row.after),
             ],
             if (preview.error != null)
               Padding(
@@ -507,9 +583,7 @@ class _ProposalCard extends StatelessWidget {
                       ? 'Not applied'
                       : 'Rejected',
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: decided
-                        ? Colors.green.shade700
-                        : theme.colorScheme.error,
+                    color: decided ? Colors.green.shade700 : theme.colorScheme.error,
                   ),
                 ),
               ),
