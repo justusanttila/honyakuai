@@ -119,6 +119,19 @@ class BatchDocument {
   /// Throws [ArgumentError] when the range is unknown, crosses a page, or
   /// [lines] does not have one line per paragraph: translations must stay
   /// aligned with the source.
+  /// Why a range edit with [given] lines was refused: every paragraph of
+  /// the range needs its own line, unchanged ones too.
+  static String lineCountMessage(int from, int to, int given) {
+    final count = to - from + 1;
+    final range = count == 1
+        ? 'Paragraph $from is 1 paragraph'
+        : 'Paragraphs $from–$to are $count paragraphs';
+    return '$range, so lines needs exactly $count '
+        'entr${count == 1 ? 'y' : 'ies'}, one per paragraph in order; '
+        'you gave $given. Copy the paragraphs you do not change as they are, '
+        'narrow the range, or make one call per paragraph.';
+  }
+
   BatchDocument replaceParagraphs(int from, int to, List<String> lines) {
     final all = paragraphs;
     if (from < 1 || to < from || to > all.length) {
@@ -132,9 +145,7 @@ class BatchDocument {
       throw ArgumentError('An edit cannot cross a page boundary.');
     }
     if (lines.length != range.length) {
-      throw ArgumentError(
-        'Expected ${range.length} line(s), one per paragraph, got ${lines.length}.',
-      );
+      throw ArgumentError(lineCountMessage(from, to, lines.length));
     }
     for (final line in lines) {
       if (line.contains('\n')) {
