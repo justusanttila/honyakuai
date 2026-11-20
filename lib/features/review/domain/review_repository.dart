@@ -156,8 +156,12 @@ class ReviewRepository {
 
   /// Replaces paragraphs [from]..[to] of a batch with [lines].
   ///
-  /// Throws [ArgumentError] for an edit that does not fit the batch and
-  /// [StaleEditException] when the batch changed since [expectedRevision].
+  /// The edit is applied to the batch as it is when saving, so edits to
+  /// other paragraphs made in the meantime are kept. [expectedBefore] holds
+  /// the text the edit was written against, by paragraph number; when one
+  /// of those paragraphs reads differently now, the edit is refused with a
+  /// [StaleEditException] rather than overwriting the newer text. Throws
+  /// [ArgumentError] for an edit that does not fit the batch.
   Future<TranslationEdit> replaceParagraphs({
     required String bookId,
     required int batchIndex,
@@ -165,19 +169,17 @@ class ReviewRepository {
     required int to,
     required List<String> lines,
     required List<GlossaryEntry> glossary,
-    int? expectedRevision,
+    Map<int, String?>? expectedBefore,
     String? turnId,
     String? description,
   }) async {
-    final current = await _writable(bookId, batchIndex);
-    _requireEditable(current);
-    if (expectedRevision != null && expectedRevision != current.revision) {
-      throw StaleEditException(
-        'Batch $batchIndex changed since it was read. Read it again.',
-      );
-    }
-    final updated = current.document.replaceParagraphs(from, to, lines);
-    await _save(current, updated.translatedPages, glossary);
+    final (current, updated) = await _change(bookId, batchIndex, glossary, (
+      current,
+    ) {
+      _requireEditable(current);
+      _requireUnchanged(current, expectedBefore);
+      return current.document.replaceParagraphs(from, to, lines);
+    });
     return TranslationEdit(
       batchIndex: batchIndex,
       before: current.document.translatedPages,
@@ -192,29 +194,29 @@ class ReviewRepository {
     );
   }
 
-  /// Replaces single paragraphs of a batch, by number, in one save.
+  /// Replaces single paragraphs of a batch, by number, in one save. Like
+  /// [replaceParagraphs], it keeps other paragraphs' newer text and refuses
+  /// when a paragraph in [expectedBefore] reads differently now.
   Future<TranslationEdit> replaceLines({
     required String bookId,
     required int batchIndex,
     required Map<int, String> lines,
     required List<GlossaryEntry> glossary,
-    int? expectedRevision,
+    Map<int, String?>? expectedBefore,
     String? turnId,
     String? description,
   }) async {
-    final current = await _writable(bookId, batchIndex);
-    _requireEditable(current);
-    if (expectedRevision != null && expectedRevision != current.revision) {
-      throw StaleEditException(
-        'Batch $batchIndex changed while it was being translated again. '
-        'Try again.',
-      );
-    }
-    var updated = current.document;
-    for (final MapEntry(key: number, value: line) in lines.entries) {
-      updated = updated.replaceParagraphs(number, number, [line]);
-    }
-    await _save(current, updated.translatedPages, glossary);
+    final (current, updated) = await _change(bookId, batchIndex, glossary, (
+      current,
+    ) {
+      _requireEditable(current);
+      _requireUnchanged(current, expectedBefore);
+      var updated = current.document;
+      for (final MapEntry(key: number, value: line) in lines.entries) {
+        updated = updated.replaceParagraphs(number, number, [line]);
+      }
+      return updated;
+    });
     return TranslationEdit(
       batchIndex: batchIndex,
       before: current.document.translatedPages,
@@ -224,21 +226,57 @@ class ReviewRepository {
     );
   }
 
-  /// Puts back the text from before [edit]. Refuses when the batch was
-  /// changed again since, so a later edit is never silently lost.
+  /// Puts back the text from before [edit], for the paragraphs [edit]
+  /// changed. Edits to other paragraphs made since are kept; refuses when
+  /// one of [edit]'s paragraphs was changed again, so a later edit is never
+  /// silently lost.
   Future<void> undo(
     String bookId,
     TranslationEdit edit,
     List<GlossaryEntry> glossary,
   ) async {
-    final current = await _writable(bookId, edit.batchIndex);
-    if (!_samePages(current.document.translatedPages, edit.after)) {
-      throw StaleEditException(
-        'Batch ${edit.batchIndex} was changed again after this edit, so it '
-        'cannot be undone on its own.',
+    await _change(bookId, edit.batchIndex, glossary, (current) {
+      final now = current.document;
+      BatchDocument doc(List<String?> pages) => BatchDocument(
+        batchIndex: edit.batchIndex,
+        sourcePages: now.sourcePages,
+        translatedPages: pages,
       );
-    }
-    await _save(current, edit.before, glossary);
+      final before = doc(edit.before).paragraphs;
+      final after = doc(edit.after).paragraphs;
+      final latest = now.paragraphs;
+      final lines = <int, String>{};
+      var byParagraph =
+          before.length == after.length && after.length == latest.length;
+      for (var i = 0; byParagraph && i < after.length; i++) {
+        final was = before[i].translation?.trim() ?? '';
+        if (was == (after[i].translation?.trim() ?? '')) continue;
+        if (was.isEmpty || was.contains('\n')) byParagraph = false;
+        lines[i + 1] = was;
+      }
+      if (!byParagraph) {
+        // Paragraphs don't line up: only the whole edit can be put back.
+        if (!_samePages(now.translatedPages, edit.after)) {
+          throw StaleEditException(
+            'Batch ${edit.batchIndex} was changed again after this edit, so '
+            'it cannot be undone on its own.',
+          );
+        }
+        return doc(edit.before);
+      }
+      var updated = now;
+      for (final MapEntry(key: number, value: line) in lines.entries) {
+        if ((latest[number - 1].translation?.trim() ?? '') !=
+            (after[number - 1].translation?.trim() ?? '')) {
+          throw StaleEditException(
+            '${latest[number - 1].alias} was changed again after this edit, '
+            'so the edit cannot be undone on its own.',
+          );
+        }
+        updated = updated.replaceParagraphs(number, number, [line]);
+      }
+      return updated;
+    });
   }
 
   /// Runs the automatic checks again and stores the result, keeping
@@ -400,7 +438,53 @@ class ReviewRepository {
     }
   }
 
-  Future<void> _save(
+  /// Reads the batch, makes [change] to it and saves the result. When
+  /// another save lands between the read and this save, reads the batch
+  /// again and makes the change anew, so independent edits apply one
+  /// after the other instead of failing.
+  Future<(ReviewBatch, BatchDocument)> _change(
+    String bookId,
+    int batchIndex,
+    List<GlossaryEntry> glossary,
+    BatchDocument Function(ReviewBatch current) change,
+  ) async {
+    for (var attempt = 1; ; attempt++) {
+      final current = await _writable(bookId, batchIndex);
+      final updated = change(current);
+      if (await _save(current, updated.translatedPages, glossary)) {
+        return (current, updated);
+      }
+      if (attempt >= 5) {
+        throw StaleEditException(
+          'Batch $batchIndex kept changing while saving. Try again.',
+        );
+      }
+    }
+  }
+
+  /// Throws when a paragraph in [expected] no longer reads as given.
+  static void _requireUnchanged(
+    ReviewBatch current,
+    Map<int, String?>? expected,
+  ) {
+    if (expected == null) return;
+    final paragraphs = current.document.paragraphs;
+    for (final MapEntry(key: number, value: text) in expected.entries) {
+      if (number < 1 || number > paragraphs.length) continue;
+      final p = paragraphs[number - 1];
+      if ((p.translation?.trim() ?? '') != (text?.trim() ?? '')) {
+        throw StaleEditException(
+          '${p.alias} was changed by another edit after this one was made, '
+          'so it was left as it is. Make the change again on the new text.',
+        );
+      }
+    }
+  }
+
+  /// Saves [translatedPages] over [current]. Returns false, saving
+  /// nothing, when the batch was saved by someone else since [current]
+  /// was read.
+  Future<bool> _save(
     ReviewBatch current,
     List<String?> translatedPages,
     List<GlossaryEntry> glossary,
@@ -429,11 +513,7 @@ class ReviewRepository {
       issues: TranslationIssue.encodeList(issues),
       isTranslated: !issues.any((i) => i.severity == IssueSeverity.error),
     );
-    if (!saved) {
-      throw StaleEditException(
-        'Batch ${current.batchIndex} changed while saving. Try again.',
-      );
-    }
+    return saved;
   }
 
   /// The batch's issues less those [document] answers: reading flags on

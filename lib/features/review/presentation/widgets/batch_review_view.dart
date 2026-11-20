@@ -14,6 +14,7 @@ import '../../domain/batch_document.dart';
 import '../../domain/editor_tools.dart';
 import '../../domain/note_navigation.dart';
 import '../../domain/passage_retranslator.dart';
+import '../../domain/review_position.dart';
 import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
 import '../review_providers.dart';
@@ -43,6 +44,60 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   String? _highlight;
   bool _working = false;
   bool _showSource = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_reportAfterLayout);
+    // Fires when the rows on screen change, after the list lays out.
+    _list.addListener(_reportAfterLayout);
+  }
+
+  bool _reportScheduled = false;
+
+  /// Reads the visible rows once the frame is laid out; on a scroll the
+  /// list has not placed the new rows yet.
+  void _reportAfterLayout() {
+    if (_reportScheduled) return;
+    _reportScheduled = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _reportScheduled = false;
+        _reportPosition();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  /// Tells the assistant which batch and paragraphs are on screen. Runs
+  /// after layout, on scroll and when the marked or edited paragraph
+  /// changes; the provider only changes when the position does.
+  void _reportPosition() {
+    if (!mounted) return;
+    final batch = widget.batch;
+    final paragraphs = batch.document.paragraphs;
+    String? first;
+    String? last;
+    if (batch.hasText && _list.isAttached) {
+      final range = _list.unobstructedVisibleRange ?? _list.visibleRange;
+      if (range != null && paragraphs.isNotEmpty) {
+        first = paragraphs[range.$1.clamp(0, paragraphs.length - 1)].alias;
+        last = paragraphs[range.$2.clamp(0, paragraphs.length - 1)].alias;
+      }
+    }
+    final editing = _editing == null
+        ? null
+        : paragraphs.where((p) => p.number == _editing).firstOrNull?.alias;
+    final position = ReviewPosition(
+      batchIndex: batch.batchIndex,
+      label: batch.label,
+      paragraphCount: batch.hasText ? paragraphs.length : 0,
+      firstVisible: first,
+      lastVisible: last,
+      selected: editing ?? _highlight,
+    );
+    final notifier = ref.read(reviewPositionProvider(widget.bookId).notifier);
+    if (notifier.state != position) notifier.state = position;
+  }
 
   @override
   void didUpdateWidget(covariant BatchReviewView oldWidget) {
@@ -147,7 +202,12 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
           to: number,
           lines: [line],
           glossary: await _glossary(),
-          expectedRevision: widget.batch.revision,
+          expectedBefore: {
+            number: widget.batch.document.paragraphs
+                .where((p) => p.number == number)
+                .firstOrNull
+                ?.translation,
+          },
           description: description,
         );
         final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
@@ -217,6 +277,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     // Keeps the assistant alive while this batch is open, so a request
     // sent from the actions menu finishes even when its panel is closed.
     ref.listen(editorChatProvider(widget.bookId), (_, _) {});
+    _reportAfterLayout();
     final batch = widget.batch;
     final theme = Theme.of(context);
     final edits = ref

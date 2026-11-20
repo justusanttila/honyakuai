@@ -6,6 +6,7 @@ import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
+import 'package:honyakuai/features/review/domain/review_position.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
@@ -75,35 +76,75 @@ void main() {
       expect(batch.document.translatedPages.single, 'One.\n二です。');
     });
 
-    test('a stale revision is refused', () async {
+    test('an edit written against older text of its paragraph is refused', () async {
+      await repo.replaceParagraphs(
+          bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
       expect(
         () => repo.replaceParagraphs(
           bookId: 'book',
           batchIndex: 1,
           from: 1,
           to: 1,
-          lines: ['Uno.'],
+          lines: ['Ichi.'],
           glossary: glossary,
-          expectedRevision: 0,
+          expectedBefore: {1: 'One.'},
         ),
         throwsA(isA<StaleEditException>()),
       );
     });
 
-    test('undo refuses when the batch changed again', () async {
-      final first = await repo.replaceParagraphs(
-        bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
+    test('edits to other paragraphs since do not block an edit', () async {
       await repo.replaceParagraphs(
-        bookId: 'book', batchIndex: 1, from: 2, to: 2, lines: ['Dos.'], glossary: glossary);
+          bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
+      await repo.replaceParagraphs(
+        bookId: 'book',
+        batchIndex: 1,
+        from: 2,
+        to: 2,
+        lines: ['Dos.'],
+        glossary: glossary,
+        expectedBefore: {2: '二です。'},
+      );
+      final batch = await repo.batch('book', 1);
+      expect(batch.document.translatedPages.single, 'Uno.\nDos.');
+    });
+
+    test('edits saved at the same time all land', () async {
+      await Future.wait([
+        repo.replaceParagraphs(
+            bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Uno.'], glossary: glossary),
+        repo.replaceParagraphs(
+            bookId: 'book', batchIndex: 1, from: 2, to: 2, lines: ['Dos.'], glossary: glossary),
+      ]);
+      final batch = await repo.batch('book', 1);
+      expect(batch.document.translatedPages.single, 'Uno.\nDos.');
+    });
+
+    test('undo keeps later edits to other paragraphs', () async {
+      final first = await repo.replaceParagraphs(
+          bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
+      await repo.replaceParagraphs(
+          bookId: 'book', batchIndex: 1, from: 2, to: 2, lines: ['Dos.'], glossary: glossary);
+      await repo.undo('book', first, glossary);
+      final batch = await repo.batch('book', 1);
+      expect(batch.document.translatedPages.single, 'One.\nDos.');
+    });
+
+    test('undo refuses when its paragraph changed again', () async {
+      final first = await repo.replaceParagraphs(
+          bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
+      await repo.replaceParagraphs(
+          bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Ichi.'], glossary: glossary);
       expect(() => repo.undo('book', first, glossary), throwsA(isA<StaleEditException>()));
     });
   });
 
   group('EditorChat', () {
     EditorChat chatWith(QueueBackend backend, List<TranslationEdit> edits,
-            {int contextLength = 128000}) =>
+            {int contextLength = 128000, ReviewPosition? Function()? position}) =>
         EditorChat(
           contextLength: () => contextLength,
+          position: position,
           workspace: EditorWorkspace(
             bookId: 'book',
             repository: repo,
@@ -148,6 +189,32 @@ void main() {
       await chat.undoTurn(turn);
       expect(turn.undone, isTrue);
       expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
+    });
+
+    test('several proposals for one batch, approved one by one, all apply', () async {
+      final backend = QueueBackend([
+        mpa.ToolTurn(toolCalls: [
+          mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
+            'from': 'b1.1',
+            'lines': ['Uno.'],
+          }),
+          mpa.ToolCall(id: 'c2', name: 'edit_translation', arguments: {
+            'from': 'b1.2',
+            'lines': ['Dos.'],
+          }),
+        ]),
+        say('Done.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Make it Spanish.');
+      expect(chat.pendingProposals, hasLength(2));
+      await chat.approve('c1');
+      await chat.approve('c2');
+
+      expect(chat.entries.whereType<ErrorEntry>(), isEmpty);
+      expect((await repo.batch('book', 1)).document.translatedPages.single, 'Uno.\nDos.');
+      final results = backend.requests.last.where((m) => m.toolCallId != null);
+      expect(results.map((m) => m.content), everyElement(startsWith('Applied')));
     });
 
     test('streamed text between tool calls shows once', () async {
@@ -297,6 +364,44 @@ void main() {
       await again.load();
       expect(again.entries.whereType<UserEntry>().single.text, 'Hi');
       expect(again.entries.whereType<AssistantEntry>().single.text, 'Hello.');
+    });
+
+    test('each message says what is open in Review, outside the system message', () async {
+      ReviewPosition? where = const ReviewPosition(
+        batchIndex: 1,
+        label: 'Batch 1 · Chapter 3',
+        paragraphCount: 2,
+        firstVisible: 'b1.1',
+        lastVisible: 'b1.2',
+        selected: 'b1.2',
+      );
+      final backend = QueueBackend([say('Yes.'), say('Ok.')]);
+      final chat = chatWith(backend, [], position: () => where)
+        ..setMode(EditorMode.discuss);
+      await chat.send('Is this chapter fine?');
+
+      final sent = backend.requests.first;
+      expect(sent.first.content, editorSystemPrompt);
+      expect(
+        sent.last.content,
+        '[Open in Review: Batch 1 · Chapter 3; on screen b1.1–b1.2 of 2 '
+        'paragraphs; selected b1.2.]\n'
+        '[Discuss mode: do not edit.]\n'
+        'Is this chapter fine?',
+      );
+
+      where = null;
+      chat.setMode(EditorMode.edit);
+      await chat.send('Thanks');
+      expect(backend.requests.last.last.content, 'Thanks');
+
+      // The stored chat shows only what the person typed.
+      final again = chatWith(QueueBackend([]), []);
+      await again.load();
+      final shown = again.entries.whereType<UserEntry>().toList();
+      expect(shown.first.text, 'Is this chapter fine?');
+      expect(shown.first.mode, EditorMode.discuss);
+      expect(shown.last.text, 'Thanks');
     });
 
     test('old turns leave the model\'s context whole, the system message stays', () async {
