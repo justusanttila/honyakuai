@@ -76,7 +76,7 @@ abstract final class BookRoutes {
     await navigator.push(
       MaterialPageRoute<void>(
         settings: RouteSettings(name: read(bookId)),
-        builder: (_) => Scaffold(body: ReaderView(bookId: bookId)),
+        builder: (_) => ReaderView.screen(bookId),
       ),
     );
   }
