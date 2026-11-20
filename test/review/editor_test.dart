@@ -165,6 +165,51 @@ void main() {
       expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
     });
 
+    test('a new message while an edit waits gets one answer, after it', () async {
+      final backend = QueueBackend([
+        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
+        say('It means one.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Make it Spanish.');
+      expect(chat.awaitingApproval, isTrue);
+      final proposal = chat.pendingProposals.single;
+
+      await chat.send('Actually, what does it mean?');
+
+      // The model was asked once more, not once for the proposal and once
+      // for the message.
+      expect(backend.requests, hasLength(2));
+      final request = backend.requests.last;
+      expect(request.last.role, 'user');
+      expect(request.last.content, 'Actually, what does it mean?');
+      final result = request[request.length - 2];
+      expect(result.toolCallId, 'c1');
+      expect(result.content, startsWith('Not applied'));
+
+      expect(chat.awaitingApproval, isFalse);
+      expect(proposal.approved, isFalse);
+      expect(proposal.skipped, isTrue);
+      final kinds = chat.entries.map((e) => e.runtimeType).toList();
+      expect(kinds, [UserEntry, ProposalEntry, UserEntry, AssistantEntry]);
+      expect(chat.entries.whereType<AssistantEntry>().single.text, 'It means one.');
+      expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
+    });
+
+    test('a stored conversation with an unanswered edit can go on', () async {
+      final chat = chatWith(QueueBackend([
+        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
+      ]), []);
+      await chat.send('Make it Spanish.');
+      final backend = QueueBackend([say('Sure.')]);
+      final again = chatWith(backend, []);
+      await again.load();
+      await again.send('Hello?');
+      final request = backend.requests.single;
+      expect(request[request.length - 2].toolCallId, 'c1');
+      expect(request.last.content, 'Hello?');
+    });
+
     test('Discuss mode cannot edit, but can flag issues', () async {
       final backend = QueueBackend([
         call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),

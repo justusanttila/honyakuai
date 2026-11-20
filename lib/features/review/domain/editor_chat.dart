@@ -20,6 +20,9 @@ class EditProposal {
   /// null while waiting; true approved; false rejected.
   bool? approved;
   String? rejectReason;
+
+  /// True when the user moved on with a new message instead of deciding.
+  bool skipped = false;
 }
 
 /// One entry of the chat as the panel shows it.
@@ -170,15 +173,24 @@ class EditorChat extends ChangeNotifier {
   Future<void> send(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || busy) return;
-    if (_paused != null) {
-      // A new message while proposals wait rejects them, with the message
-      // as the reason, so the model reads what the user wants instead.
-      await _decideAll(approve: false, reason: trimmed);
-    }
+    // The message shows at once, so the panel can scroll to it, and it
+    // follows anything already on screen.
     entries.add(UserEntry(_id('user'), trimmed, mode: mode));
+    if (_paused != null) {
+      busy = true;
+      notifyListeners();
+      try {
+        await _closePending();
+      } catch (e) {
+        AppLogger().w('Could not close the waiting proposals: $e');
+      } finally {
+        busy = false;
+      }
+    }
     final prefix = mode == EditorMode.discuss
         ? '[Discuss mode: do not edit.]\n'
         : '';
+    _answerOpenCalls();
     _makeRoom(trimmed);
     _messages.add(mpa.ChatMessage(role: 'user', content: '$prefix$trimmed'));
     _turnId = _id('turn');
@@ -189,6 +201,71 @@ class EditorChat extends ChangeNotifier {
       cancelToken: _cancel,
       onEvent: _onEvent,
     ));
+  }
+
+  /// The user wrote a new message instead of deciding on the waiting
+  /// proposals: they are answered as not applied, without asking the model
+  /// again, so the new message comes right after them and gets one answer.
+  Future<void> _closePending() async {
+    final paused = _paused;
+    if (paused == null) return;
+    _paused = null;
+    final results = <String, mpa.ToolResult>{};
+    for (final call in paused.pendingApprovals) {
+      final p = _proposals[call.id];
+      if (p != null && p.approved == null) {
+        p
+          ..approved = false
+          ..skipped = true;
+      }
+      results[call.id] = mpa.ToolResult(
+        toolCallId: call.id,
+        isError: true,
+        content:
+            'Not applied: the user did not approve or reject this change and '
+            'wrote a new message instead. Read it before proposing again.',
+      );
+    }
+    final outcome = await _coordinatorFor().resume(
+      paused,
+      model: model,
+      approvedCallIds: const {},
+      rejectedCallResults: results,
+      cancelToken: _cancel,
+      continueRun: false,
+    );
+    _messages = List.of(outcome.messages);
+    _endTurn();
+  }
+
+  /// Gives every tool call that has no result yet one, so the provider
+  /// accepts the next user message. Happens when proposals were waiting
+  /// as the app closed, or a mutation timed out.
+  void _answerOpenCalls() {
+    final answered = {
+      for (final m in _messages)
+        if (m.toolCallId != null) m.toolCallId!,
+    };
+    // Only the trailing assistant turn can be open; results must follow it.
+    var i = _messages.length - 1;
+    while (i >= 0 && _messages[i].toolCallId != null) {
+      i--;
+    }
+    final calls = i >= 0 && _messages[i].role == 'assistant'
+        ? _messages[i].toolCalls
+        : const <mpa.ToolCall>[];
+    for (final call in calls) {
+      if (answered.contains(call.id)) continue;
+      _messages.add(
+        mpa.ChatMessage.toolResult(
+          toolCallId: call.id,
+          content:
+              'Not applied: the user wrote a new message instead of '
+              'deciding on this change.',
+          isError: true,
+        ),
+      );
+    }
   }
 
   Future<void> approve(String callId) => _decide(callId, approve: true);

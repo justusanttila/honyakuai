@@ -507,7 +507,11 @@ class _ProposalCard extends StatelessWidget {
               Align(
                 alignment: Alignment.centerRight,
                 child: Text(
-                  decided ? 'Approved' : 'Rejected',
+                  decided
+                      ? 'Approved'
+                      : proposal.skipped
+                      ? 'Not applied'
+                      : 'Rejected',
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: decided ? Colors.green.shade700 : theme.colorScheme.error,
                   ),
