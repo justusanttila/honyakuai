@@ -64,6 +64,7 @@ TRANSLATION RULES (ALWAYS FOLLOW):
 4. Translate ALL text — leave NO Japanese characters (kanji, hiragana, katakana) in the output.
 5. Don't use macrons (such as ō or ū), use normal letters instead (e.g. Toujou instead of Tōjō, or Kajura instead of Kajūra).
 6. If you are unsure about characters gender, use they/them as their pronouns.
+7. -tachi (たち/達) after a name or pronoun: never write "X and others". Translate it naturally from context: "Kazuto and his friends", "Kazuto's group", "they", or name the people when the scene makes clear who they are. Never guess names that aren't clearly present or meant.
 
 LIGHT NOVEL CONVENTIONS:
 - System messages [Skill Activated] → keep brackets, translate.
