@@ -11,6 +11,7 @@ import '../../../core/platform/volume_keys.dart';
 import '../../books/presentation/book_navigation.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
+import '../../translation/presentation/widgets/run_status_bar.dart';
 import '../data/reader_images.dart';
 import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
@@ -843,6 +844,13 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           child: pageArea,
         ),
         bottomBar: _BottomBar(
+          // The running translation, as under every other page; here it
+          // only shows with the bars, over the page.
+          runBar: RunStatusBar(
+            foreground: colors.text,
+            muted: colors.muted,
+            onOpen: (bookId) => BookRoutes.openWork(context, bookId),
+          ),
           status: status,
           colors: colors,
           onPrevious: () => _turn(-1),
@@ -1212,8 +1220,12 @@ class _BottomBar extends StatelessWidget {
     required this.colors,
     required this.onPrevious,
     required this.onNext,
+    required this.runBar,
     this.scrubber,
   });
+
+  /// The running translation's bar, under the page buttons.
+  final Widget runBar;
 
   final String status;
   final ReaderColors colors;
@@ -1253,10 +1265,10 @@ class _BottomBar extends StatelessWidget {
       ),
     );
     final scrubber = this.scrubber;
-    if (scrubber == null) return buttons;
     return Column(
       mainAxisSize: MainAxisSize.min,
-      children: [scrubber, buttons],
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [?scrubber, buttons, runBar],
     );
   }
 }

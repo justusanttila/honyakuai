@@ -127,7 +127,7 @@ the app support folder.
 Screens stack as **Library → book page → the book's Translate / Review
 screen**, with the reader opened over a book page or the Translate /
 Review screen. `BookRoutes` (books/presentation/book_navigation.dart)
-opens each of them from anywhere (the run bar's Open, the queue, imports,
+opens each of them from anywhere (the bottom run bar, the queue, imports,
 the reader's Review button) and keeps that order: a screen of the same
 book already on the stack is gone back to, and another book's screens are
 closed first. Opening any of them makes the book the open book
@@ -153,7 +153,7 @@ closed first. Opening any of them makes the book the open book
 - **Translate / Review / Assistant** (`TranslationScreen`): the book's
   title in the app bar (tap for the full title and Edit title), buttons
   for the glossary and Settings, a **Side by side** button on windows at
-  least 1200 px wide, the run bar (only for another book's run), and three
+  least 1200 px wide, and three
   text-only tabs:
   1. **Translate**: chapter and batch selection, cost estimate, progress,
      the queue line (`TranslationQueueLine`: waiting count, Resume, Show
@@ -225,9 +225,21 @@ own themes, including Black.
 
 A run is bound to its book, not to what is on screen.
 `activeRunProvider` names the busy book, and the user can open other
-books and projects meanwhile. The run bar (`ActiveRunBar`) shows the run
-in the library and over other books' tabs, and offers Open; the running
-book's own run and the queue show in its Translate tab. Only the running book's unfinished batches
+books and projects meanwhile. While a run goes, a compact bar
+(`RunStatusBar`, translation/presentation/widgets/run_status_bar.dart)
+sits under every page: book title, batches done, percent, what the model
+is doing and how many books are queued, over a thin progress line, with
+no buttons; a tap opens the running book's Translate tab. `RunBarHost` is
+`MaterialApp.builder`, so the bar lives outside the navigator and takes
+the bottom safe-area inset from the pages above it. It knows the page on
+top from `TopPageObserver` (core/navigation/top_page.dart; dialogs and
+sheets don't count) and steps aside in the reader, on the running book's
+Translate tab (`translatePanelShownProvider`, set by the tab controller
+and side pane) and while the keyboard is up. The reader shows the same
+bar in its bottom bar overlay, so it appears only with the reader's bars
+and never changes the page size. In the library, `PausedQueueBar` offers
+Resume for a paused queue. The running book's own run and the queue show
+in its Translate tab. Only the running book's unfinished batches
 are locked; changing them throws `BookBusyException`, and
 `ReviewRepository` refuses edits to a batch the run still has to
 translate.

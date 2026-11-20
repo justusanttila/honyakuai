@@ -11,6 +11,8 @@ import 'features/translation/presentation/providers/translation_state.dart';
 import 'features/translation/presentation/providers/translation_queue_provider.dart';
 import 'features/translation/presentation/providers/translation_state_provider.dart';
 import 'features/books/presentation/library_screen.dart';
+import 'core/navigation/top_page.dart';
+import 'features/translation/presentation/widgets/run_status_bar.dart';
 import 'features/ai/domain/services/ai_service.dart';
 import 'services/app_logger.dart';
 import 'services/background_work.dart';
@@ -171,6 +173,10 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
       ),
       themeMode: ref.watch(themeModeProvider),
       home: const LibraryScreen(),
+      navigatorKey: appNavigatorKey,
+      navigatorObservers: [appTopPage],
+      // The running translation shows in a bar under every page.
+      builder: (context, child) => RunBarHost(child: child!),
       debugShowCheckedModeBanner: false,
     );
   }
