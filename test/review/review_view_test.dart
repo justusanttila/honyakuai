@@ -16,6 +16,8 @@ import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:honyakuai/features/review/presentation/review_view.dart';
 import 'package:honyakuai/features/review/presentation/widgets/editor_chat_panel.dart';
 
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
 import '../helpers/queue_backend.dart';
 
 Future<AppDatabase> seededDatabase() async {
@@ -126,6 +128,7 @@ void main() {
     Size size,
     AppDatabase db, {
     Widget view = const ReviewView(bookId: 'book'),
+    QueueBackend? backend,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -140,7 +143,7 @@ void main() {
               apiKey: 'k',
               provider: AIProvider.openai,
               model: 'm',
-              backend: QueueBackend([]),
+              backend: backend ?? QueueBackend([]),
             )),
       ],
       child: MaterialApp(home: Scaffold(body: view)),
@@ -181,6 +184,48 @@ void main() {
     expect(find.text('Hello there'), findsOneWidget);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
+    await unmount(tester, db);
+  });
+
+  testWidgets('a rejected edit can say why, and the model reads it', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend([
+      mpa.ToolTurn(toolCalls: [
+        mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
+          'from': 'b1.1',
+          'lines': ['Number one.'],
+        }),
+      ]),
+      mpa.ToolTurn(text: 'Understood.'),
+    ]);
+    await pump(
+      tester,
+      const Size(900, 900),
+      db!,
+      view: const EditorChatPanel(bookId: 'book'),
+      backend: backend,
+    );
+    await tester.tap(find.text('Edit'));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'Improve b1.1');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(TextButton, 'Reject'));
+    await tester.pumpAndSettle();
+    expect(find.text('Why? (optional)'), findsOneWidget);
+    await tester.tap(find.text('Too literal'));
+    await tester.pump();
+    await tester.enterText(find.widgetWithText(TextField, 'Too literal'), 'Too literal; keep it short');
+    await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rejected: Too literal; keep it short'), findsOneWidget);
+    final result = backend.requests.last.lastWhere((m) => m.toolCallId == 'c1');
+    expect(result.content, contains('Too literal; keep it short'));
     await unmount(tester, db);
   });
 

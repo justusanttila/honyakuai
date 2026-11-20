@@ -375,7 +375,11 @@ class _EntryView extends StatelessWidget {
       ),
       ProposalEntry(:final proposal) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-        child: _ProposalCard(proposal: proposal, chat: chat),
+        child: _ProposalCard(
+          key: ValueKey(proposal.call.id),
+          proposal: proposal,
+          chat: chat,
+        ),
       ),
       final TurnEditsEntry e => Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
@@ -420,11 +424,97 @@ class _EntryView extends StatelessWidget {
   }
 }
 
-class _ProposalCard extends StatelessWidget {
-  const _ProposalCard({required this.proposal, required this.chat});
+class _ProposalCard extends StatefulWidget {
+  const _ProposalCard({super.key, required this.proposal, required this.chat});
 
   final EditProposal proposal;
   final EditorChat chat;
+
+  @override
+  State<_ProposalCard> createState() => _ProposalCardState();
+}
+
+/// Quick reasons offered when rejecting an edit; tapping one fills the
+/// reason field.
+const rejectReasonPicks = [
+  'Too literal',
+  'Changes the meaning',
+  'Keep the original',
+  'Wrong name or term',
+  'Sounds unnatural',
+];
+
+class _ProposalCardState extends State<_ProposalCard> {
+  /// Showing the "why" box after Reject was tapped.
+  bool _asking = false;
+  final _reason = TextEditingController();
+
+  EditProposal get proposal => widget.proposal;
+  EditorChat get chat => widget.chat;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  void _pick(String pick) {
+    final text = _reason.text.trim();
+    _reason.text = text.isEmpty ? pick : '$text; ${pick.toLowerCase()}';
+    _reason.selection = TextSelection.collapsed(offset: _reason.text.length);
+  }
+
+  void _reject() {
+    final reason = _reason.text.trim();
+    chat.reject(proposal.call.id, reason: reason.isEmpty ? null : reason);
+  }
+
+  Widget _whyBox(ThemeData theme) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final pick in rejectReasonPicks)
+            ActionChip(
+              label: Text(pick),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _pick(pick),
+            ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      TextField(
+        controller: _reason,
+        autofocus: true,
+        minLines: 1,
+        maxLines: 4,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _reject(),
+        decoration: const InputDecoration(
+          hintText: 'Why? (optional)',
+          isDense: true,
+          border: OutlineInputBorder(),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            onPressed: () => setState(() => _asking = false),
+            child: const Text('Back'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonal(
+            onPressed: _reject,
+            child: const Text('Reject'),
+          ),
+        ],
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -472,12 +562,14 @@ class _ProposalCard extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 8),
-            if (decided == null)
+            if (decided == null && _asking)
+              _whyBox(theme)
+            else if (decided == null)
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: () => chat.reject(proposal.call.id),
+                    onPressed: () => setState(() => _asking = true),
                     child: const Text('Reject'),
                   ),
                   const SizedBox(width: 8),
@@ -495,7 +587,10 @@ class _ProposalCard extends StatelessWidget {
                       ? 'Approved'
                       : proposal.skipped
                       ? 'Not applied'
-                      : 'Rejected',
+                      : proposal.rejectReason == null
+                      ? 'Rejected'
+                      : 'Rejected: ${proposal.rejectReason}',
+                  textAlign: TextAlign.end,
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: decided ? Colors.green.shade700 : theme.colorScheme.error,
                   ),
