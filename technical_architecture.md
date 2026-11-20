@@ -446,7 +446,14 @@ clears its flag.
   book page menu's Add to search chat attaches the book (`LibraryBookContext`,
   `NovelSearch.attachBook`) to the open chat's next message; the new
   search button (`startNew(keepAttachments: true)`) takes attached
-  novels and books along to a fresh chat.
+  novels and books along to a fresh chat. The agent knows the library's
+  Syosetu novels (`NovelSearch.library` from `libraryNovelsOf(allBooks)`,
+  `LibraryNovel`: ncode, original and English title). Each request tells
+  the model only what changed since that chat last heard (all of it the
+  first time; `libraryTold` is saved with the chat), so earlier messages
+  stay cacheable; search results mark owned novels "(already in my
+  library)", the prompt says to leave them out of picks, and their cards
+  show In library.
 - **Start at chapter**: a new import can start at a later chapter
   (`importNovel(firstEpisode:)`). Chapters keep their site numbers, and
   loading more goes on after the last one held; `webNovelChapterRange`

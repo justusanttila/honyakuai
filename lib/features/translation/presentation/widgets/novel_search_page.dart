@@ -86,6 +86,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
         pick: pick,
         busy: search.busy,
         imported: search.isImported(pick),
+        inLibrary: search.isInLibrary(pick),
         attached: search.attached.any((a) => a.novel.link == pick.novel.link),
         onImport: () {
           search.markImported(pick);
@@ -629,6 +630,7 @@ class NovelPickCard extends StatefulWidget {
     this.onDiscuss,
     this.busy = false,
     this.imported = false,
+    this.inLibrary = false,
     this.attached = false,
   });
 
@@ -646,6 +648,10 @@ class NovelPickCard extends StatefulWidget {
 
   /// Imported from these results before; Import then loads more episodes.
   final bool imported;
+
+  /// Already in the library (however it got there); Import then loads
+  /// more chapters too.
+  final bool inLibrary;
 
   @override
   State<NovelPickCard> createState() => _NovelPickCardState();
@@ -834,13 +840,13 @@ class _NovelPickCardState extends State<NovelPickCard> {
           ),
         ),
         SizedBox(width: narrow ? 4 : 8),
-        if (widget.imported)
+        if (widget.imported || widget.inLibrary)
           OutlinedButton.icon(
             key: Key('import-${novel.ncode}'),
             style: style,
             onPressed: widget.onImport,
             icon: Icon(Icons.check, size: iconSize),
-            label: const Text('Imported'),
+            label: Text(widget.inLibrary ? 'In library' : 'Imported'),
           )
         else
           FilledButton.tonal(

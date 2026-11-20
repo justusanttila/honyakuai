@@ -92,6 +92,32 @@ typedef NovelSearchCall =
       CancelToken? cancelToken,
     });
 
+/// A web novel already in the reader's library, so the search can leave
+/// it out of its picks (or say it's there) and still talk about it.
+class LibraryNovel {
+  const LibraryNovel({
+    required this.ncode,
+    required this.title,
+    this.englishTitle,
+  });
+
+  /// The novel's Narou ncode, lower case (the same on the 18+ sites).
+  final String ncode;
+
+  /// The original title.
+  final String title;
+
+  /// The title the reader sees in the app, when it differs.
+  final String? englishTitle;
+
+  /// One line for the model: ncode, original title and English title.
+  String describe() {
+    final english = englishTitle?.trim() ?? '';
+    return '$ncode 「$title」'
+        '${english.isEmpty || english == title ? '' : ' ($english)'}';
+  }
+}
+
 class NovelSearchException implements Exception {
   const NovelSearchException(this.message);
   final String message;
@@ -141,6 +167,18 @@ class NovelSearchAgent {
 
   final List<mpa.ChatMessage> _messages = [];
 
+  /// The web novels in the reader's library, by ncode; the app keeps it
+  /// current. Each request tells the model only what changed since the
+  /// conversation last heard, so earlier messages stay cacheable.
+  Map<String, LibraryNovel> library = const {};
+
+  /// What this conversation was last told the library holds: ncode to
+  /// the line it was told.
+  final Map<String, String> _libraryTold = {};
+
+  /// Whether the novel with [ncode] is in the reader's library.
+  bool inLibrary(String ncode) => library.containsKey(ncode.toLowerCase());
+
   /// Every novel a search returned, by site and ncode.
   final Map<String, NarouNovel> _seen = {};
 
@@ -152,6 +190,7 @@ class NovelSearchAgent {
   void reset() {
     _messages.clear();
     _seen.clear();
+    _libraryTold.clear();
     title = null;
   }
 
@@ -160,6 +199,7 @@ class NovelSearchAgent {
     'messages': [for (final m in _messages) m.toJson()],
     'seen': [for (final n in _seen.values) n.toJson()],
     if (title != null) 'title': title,
+    'libraryTold': _libraryTold,
   };
 
   /// Continues a conversation saved with [toJson].
@@ -186,6 +226,40 @@ class NovelSearchAgent {
           : null;
       if (novel != null) _seen[_key(novel.site, novel.ncode)] = novel;
     }
+    // Searches saved before the library was told hear all of it next time.
+    final told = json['libraryTold'];
+    if (told is Map) {
+      told.forEach((k, v) => _libraryTold['$k'] = '$v');
+    }
+  }
+
+  /// What the next message tells the model about the library: all of it
+  /// the first time, then only novels added or removed since.
+  String? _libraryNote() {
+    final now = {for (final e in library.entries) e.key: e.value.describe()};
+    final first = _libraryTold.isEmpty;
+    final added = [
+      for (final e in now.entries)
+        if (_libraryTold[e.key] != e.value) e.value,
+    ];
+    final removed = [
+      for (final e in _libraryTold.entries)
+        if (!now.containsKey(e.key)) e.value,
+    ];
+    _libraryTold
+      ..clear()
+      ..addAll(now);
+    if (first) {
+      return added.isEmpty
+          ? null
+          : '(Web novels already in my library: ${added.join('; ')}.)';
+    }
+    final note = [
+      if (added.isNotEmpty) '(Now also in my library: ${added.join('; ')}.)',
+      if (removed.isNotEmpty)
+        '(No longer in my library: ${removed.join('; ')}.)',
+    ].join('\n\n');
+    return note.isEmpty ? null : note;
   }
 
   /// Shortens the results of earlier requests' searches to one line per
@@ -225,12 +299,15 @@ class NovelSearchAgent {
     } else {
       _compactOldResults();
     }
+    final toldBefore = Map.of(_libraryTold);
+    final libraryNote = _libraryNote();
     _messages.add(
       mpa.ChatMessage(
         role: 'user',
         content:
             '$request\n\n(18+ sites ${includeR18 ? 'may' : 'must not'} be '
-            'searched for this request.)',
+            'searched for this request.)'
+            '${libraryNote == null ? '' : '\n\n$libraryNote'}',
       ),
     );
     final start = _messages.length;
@@ -239,6 +316,9 @@ class NovelSearchAgent {
     } catch (_) {
       // A broken exchange would make the next request fail too.
       _messages.removeRange(start - 1, _messages.length);
+      _libraryTold
+        ..clear()
+        ..addAll(toldBefore);
       rethrow;
     }
   }
@@ -441,7 +521,7 @@ class NovelSearchAgent {
     }
     if (!_readsChapter(args)) {
       return [
-        novel.describe(storyChars: 100000),
+        _describe(novel, storyChars: 100000),
         if (novel.lastUpdate != null)
           'Last updated: ${novel.lastUpdate!.toIso8601String().substring(0, 10)}',
         'Reviews: ${novel.reviews}',
@@ -497,7 +577,7 @@ class NovelSearchAgent {
         '${result.total} novels match these filters'
             '${query.minEpisodes != null || query.maxEpisodes != null ? ' before the chapter range' : ''}; '
             'the top ${shown.length} by this order:',
-        for (final novel in shown) novel.describe(),
+        for (final novel in shown) _describe(novel),
       ].join('\n\n');
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
@@ -606,6 +686,19 @@ class NovelSearchAgent {
     );
   }
 
+  /// A novel as search results show it, marked when it's in the library.
+  /// The mark sits on the first line, so it survives [_compactOldResults].
+  String _describe(NarouNovel novel, {int storyChars = 260}) {
+    final text = novel.describe(storyChars: storyChars);
+    if (!inLibrary(novel.ncode)) return text;
+    final end = text.indexOf('\n');
+    return end < 0
+        ? '$text $libraryMark'
+        : '${text.substring(0, end)} $libraryMark${text.substring(end)}';
+  }
+
+  static const libraryMark = '(already in my library)';
+
   static String _describeSearch(Map<String, dynamic> args) {
     final words = args['words'];
     final shown = words is List && words.isNotEmpty
@@ -639,6 +732,8 @@ The reader describes what they want in English. Turn that into searches with sea
 Then pick the novels that fit best, best first: usually 5 to 10, fewer if few fit. For each give the site and ncode exactly as the search results show them, the title in natural English, a two or three sentence English summary of the synopsis (don't copy publisher blurbs or links), the important tags in English, and in "why" one or two sentences on why it fits, plus anything that may not fit (e.g. "tagged harem"). Leave out novels that clearly break the reader's wishes. Prefer finished, well rated novels when the reader doesn't say.
 
 Also give the search a short name in search_title (2 to 6 words, like a shelf label: "Slow-life farming isekai", "Villainess romance, no harem"), so the reader can find it among their saved searches. Keep the same name on follow-ups unless the search has clearly changed direction.
+
+The reader's messages may list the web novels already in their library (by ncode, original title and English title), and later say which were added or removed; search results mark those novels "$libraryMark". The reader already has them, so leave them out of results. If one would have been a top pick, you may mention it in the message instead (e.g. "X, which you already have, also fits"). They are not a guide to the reader's taste unless the reader says so. When the reader asks about a novel in their library, or asks for it by name, talk about it or show it as usual.
 
 When the reader follows up, refine the last answer: search again if needed and submit a new full list.
 
