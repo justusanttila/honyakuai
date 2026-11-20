@@ -150,6 +150,63 @@ void main() {
       expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
     });
 
+    test('streamed text between tool calls shows once', () async {
+      final backend = QueueBackend(streamText: true, [
+        mpa.ToolTurn(
+          text: 'Let me read it first.',
+          toolCalls: [mpa.ToolCall(id: 'c1', name: 'read_batch', arguments: {'batch': 1})],
+        ),
+        mpa.ToolTurn(
+          text: 'Now the issues.',
+          toolCalls: [mpa.ToolCall(id: 'c2', name: 'list_issues', arguments: {})],
+        ),
+        say('All good.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Check batch 1.');
+
+      expect(
+        chat.entries.whereType<AssistantEntry>().map((e) => e.text),
+        ['Let me read it first.', 'Now the issues.', 'All good.'],
+      );
+      expect(chat.entries.map((e) => e.runtimeType), [
+        UserEntry,
+        AssistantEntry,
+        ToolEntry,
+        AssistantEntry,
+        ToolEntry,
+        AssistantEntry,
+      ]);
+    });
+
+    test('a range edit with the wrong number of lines goes back to the model', () async {
+      final backend = QueueBackend([
+        call('c1', 'edit_translation', {
+          'from': 'b1.1',
+          'to': 'b1.2',
+          'lines': ['It is two.'],
+        }),
+        call('c2', 'edit_translation', {
+          'from': 'b1.1',
+          'to': 'b1.2',
+          'lines': ['One.', 'It is two.'],
+        }),
+        say('Fixed.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Fix the leftover Japanese.');
+
+      // The first call never reached the user; the model heard why.
+      final result = backend.requests[1].last;
+      expect(result.toolCallId, 'c1');
+      expect(result.content, startsWith('Not applied'));
+      expect(result.content, contains('exactly 2 entries'));
+      final failed = chat.entries.whereType<ToolEntry>().single;
+      expect(failed.failed, isTrue);
+      expect(chat.entries.whereType<ProposalEntry>(), hasLength(1));
+      expect(chat.pendingProposals.single.call.id, 'c2');
+    });
+
     test('a rejection reaches the model and nothing changes', () async {
       final backend = QueueBackend([
         call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
@@ -268,6 +325,44 @@ void main() {
       expect(cut.content.length, lessThan(320));
       expect(cut.content, contains('Cut here'));
       expect(cut.content.split('\n').first, 'a line of text');
+    });
+  });
+
+  group('foldToolRuns', () {
+    ToolEntry tool(String id, {bool failed = false}) =>
+        ToolEntry(id, id, done: true, failed: failed);
+
+    test('folds finished runs of two or more tool rows', () {
+      final entries = <EditorEntry>[
+        UserEntry('u', 'Check it.'),
+        tool('t1'),
+        tool('t2', failed: true),
+        AssistantEntry('a', 'Looked.'),
+        tool('t3'),
+        AssistantEntry('b', 'Done.'),
+      ];
+      final shown = foldToolRuns(entries, busy: false);
+      expect(shown.map((e) => e.runtimeType), [
+        UserEntry,
+        ToolGroupEntry,
+        AssistantEntry,
+        ToolEntry,
+        AssistantEntry,
+      ]);
+      final group = shown[1] as ToolGroupEntry;
+      expect(group.tools.map((t) => t.id), ['t1', 't2']);
+      expect(group.failedCount, 1);
+      expect(group.id, 'tools-t1');
+    });
+
+    test('the run still in progress stays open', () {
+      final entries = <EditorEntry>[
+        UserEntry('u', 'Check it.'),
+        tool('t1'),
+        tool('t2'),
+      ];
+      expect(foldToolRuns(entries, busy: true).whereType<ToolEntry>(), hasLength(2));
+      expect(foldToolRuns(entries, busy: false).last, isA<ToolGroupEntry>());
     });
   });
 }
