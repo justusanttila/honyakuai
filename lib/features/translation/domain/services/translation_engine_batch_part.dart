@@ -20,10 +20,9 @@ class PreparedBatch {
   factory PreparedBatch.fromPages(List<String> htmlPages) {
     final markdown = [
       for (final html in htmlPages)
-        MarkdownConverter.htmlToMarkdown(
-          TranslationEngine._convertCornerBracketsToAngleBracketEntities(
-            html.replaceAll('\r', ''),
-          ),
+        ParagraphJoins.apply(
+          rawMarkdown(html),
+          manual: ParagraphJoins.read(html),
         ),
     ];
     final preserved = [
@@ -37,6 +36,14 @@ class PreparedBatch {
       List.unmodifiable(preserved),
     );
   }
+
+  /// Page [html] as Markdown, one line per line of the page, before
+  /// broken lines are joined (see [ParagraphJoins]).
+  static String rawMarkdown(String html) => MarkdownConverter.htmlToMarkdown(
+    TranslationEngine._convertCornerBracketsToAngleBracketEntities(
+      html.replaceAll('\r', ''),
+    ),
+  );
 
   static List<String> splitBatchPages(String batchText) =>
       batchPageSeparatorRegex.hasMatch(batchText)
@@ -204,6 +211,9 @@ BatchOutput _finishBatch(
   // a split or merged paragraph cannot shift the rest of the page.
   final alignment = <TranslationIssue>[];
   final translated = <String?>[];
+  final sourcePages = List<String>.from(prepared.sourcePages);
+  // Paragraphs the model joined to the one before them, by number.
+  final joined = <int>{};
   for (var i = 0; i < prepared.sourcePages.length; i++) {
     if (prepared.preserved[i]) {
       translated.add(null);
@@ -221,12 +231,20 @@ BatchOutput _finishBatch(
       );
       page = aligned.text;
       alignment.addAll(aligned.issues);
+      if (aligned.source != null) sourcePages[i] = aligned.source!;
+      joined.addAll(aligned.joined);
     }
     translated.add(_cleanTranslatedPage(page, relevantGlossary));
   }
+  if (joined.isNotEmpty) {
+    // Later paragraphs moved up by one for each join before them.
+    for (var i = 0; i < alignment.length; i++) {
+      alignment[i] = _renumbered(alignment[i], batchIndex, joined);
+    }
+  }
   final document = BatchDocument(
     batchIndex: batchIndex,
-    sourcePages: prepared.sourcePages,
+    sourcePages: sourcePages,
     translatedPages: translated,
   );
   return BatchOutput(
@@ -253,5 +271,29 @@ BatchOutput _finishBatch(
       ),
     ],
     stopReason: stopReason,
+  );
+}
+
+/// [issue] with its paragraph numbered as after the [joined] paragraphs
+/// were made part of the one before them.
+TranslationIssue _renumbered(
+  TranslationIssue issue,
+  int batchIndex,
+  Set<int> joined,
+) {
+  final parsed = issue.alias == null
+      ? null
+      : BatchDocument.parseAlias(issue.alias!);
+  if (parsed == null || parsed.$1 != batchIndex) return issue;
+  final shift = joined.where((n) => n <= parsed.$2).length;
+  if (shift == 0) return issue;
+  return TranslationIssue(
+    code: issue.code,
+    severity: issue.severity,
+    origin: issue.origin,
+    message: issue.message,
+    alias: BatchDocument.aliasFor(batchIndex, parsed.$2 - shift),
+    quote: issue.quote,
+    suggestion: issue.suggestion,
   );
 }

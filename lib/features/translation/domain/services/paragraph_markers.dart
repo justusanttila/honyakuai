@@ -1,5 +1,6 @@
 import '../../../review/domain/batch_document.dart';
 import '../../../review/domain/translation_issue.dart';
+import 'paragraph_joins.dart';
 
 /// Numbered paragraph markers that pin each translated paragraph to its
 /// source paragraph.
@@ -10,11 +11,27 @@ import '../../../review/domain/translation_issue.dart';
 /// back together by marker rather than by counting lines, so a paragraph
 /// the model splits in two stays with its source instead of pushing every
 /// later translation down by one.
+///
+/// When a source line stops mid-sentence and the next line goes on with
+/// the same sentence (the novel broke the line by mistake), the model may
+/// translate the two as one under a joined marker, `⟦12+13⟧`. The source
+/// lines are then joined too, so the sentence is one paragraph.
 abstract final class ParagraphMarkers {
   static String marker(int number) => '⟦$number⟧';
 
-  /// `⟦12⟧`, also tolerating `[[12]]` from models that cannot write ⟦⟧.
-  static final RegExp _marker = RegExp(r'⟦\s*(\d+)\s*⟧|\[\[\s*(\d+)\s*\]\]');
+  /// The most paragraphs one joined marker may take in.
+  static const maxJoined = 4;
+
+  /// `⟦12⟧` or `⟦12+13⟧`, also tolerating `[[12]]` from models that
+  /// cannot write ⟦⟧.
+  static final RegExp _marker = RegExp(
+    r'⟦\s*(\d+(?:\s*\+\s*\d+)*)\s*⟧|\[\[\s*(\d+(?:\s*\+\s*\d+)*)\s*\]\]',
+  );
+
+  static List<int> _numbers(RegExpMatch m) => [
+    for (final part in (m.group(1) ?? m.group(2)!).split('+'))
+      int.parse(part.trim()),
+  ];
 
   static bool hasMarkers(String text) => _marker.hasMatch(text);
 
@@ -49,7 +66,10 @@ abstract final class ParagraphMarkers {
     if (!hasMarkers(answer)) {
       final lines = BatchDocument.contentLines(answer);
       if (lines.length == count) {
-        return AlignedPage(_rebuild(sourceLines, [for (final l in lines) l.trim()]), const []);
+        return AlignedPage(
+          _rebuild(sourceLines, [for (final l in lines) l.trim()]),
+          const [],
+        );
       }
       return AlignedPage(answer, [
         TranslationIssue(
@@ -68,9 +88,14 @@ abstract final class ParagraphMarkers {
     final order = <int>[];
     final matches = _marker.allMatches(answer).toList();
     final before = answer.substring(0, matches.first.start).trim();
+    final last = first + count - 1;
+    // Paragraphs the model joined to the one before them.
+    final joined = <int>{};
     for (var i = 0; i < matches.length; i++) {
       final m = matches[i];
-      final number = int.parse(m.group(1) ?? m.group(2)!);
+      final numbers = _numbers(m);
+      final number = numbers.first;
+      if (_validJoin(numbers, first, last)) joined.addAll(numbers.skip(1));
       final end = i + 1 < matches.length ? matches[i + 1].start : answer.length;
       final text = _oneLine(answer.substring(m.end, end));
       if (!texts.containsKey(number)) order.add(number);
@@ -79,8 +104,10 @@ abstract final class ParagraphMarkers {
     }
     if (before.isNotEmpty) texts[order.first]!.insert(0, _oneLine(before));
 
+    // A joined paragraph also given text of its own was not really joined.
+    joined.removeWhere(texts.containsKey);
+
     final issues = <TranslationIssue>[];
-    final last = first + count - 1;
     final unexpected = order.where((n) => n < first || n > last).toList();
     if (unexpected.isNotEmpty) {
       issues.add(
@@ -100,6 +127,10 @@ abstract final class ParagraphMarkers {
     final sourceContent = BatchDocument.contentLines(source);
     for (var k = 0; k < count; k++) {
       final number = first + k;
+      if (joined.contains(number)) {
+        translated.add('');
+        continue;
+      }
       final text = (texts[number] ?? const [])
           .where((t) => t.isNotEmpty)
           .join(' ');
@@ -119,7 +150,65 @@ abstract final class ParagraphMarkers {
         translated.add(text);
       }
     }
-    return AlignedPage(_rebuild(sourceLines, translated), issues);
+    if (joined.isEmpty) {
+      return AlignedPage(_rebuild(sourceLines, translated), issues);
+    }
+    final (newSource, newTranslated) = _rebuildJoined(sourceLines, translated, {
+      for (final n in joined) n - first,
+    });
+    return AlignedPage(
+      newTranslated,
+      issues,
+      source: newSource,
+      joined: joined,
+    );
+  }
+
+  /// Whether [numbers] from one marker name paragraphs that follow each
+  /// other on this page, few enough to be one broken sentence.
+  static bool _validJoin(List<int> numbers, int first, int last) {
+    if (numbers.length < 2 || numbers.length > maxJoined) return false;
+    if (numbers.first < first || numbers.last > last) return false;
+    for (var i = 1; i < numbers.length; i++) {
+      if (numbers[i] != numbers[i - 1] + 1) return false;
+    }
+    return true;
+  }
+
+  /// The source page and its translation with the rows in [joinedRows]
+  /// (counted from 0 among the lines with text) made part of the row
+  /// before them.
+  static (String, String) _rebuildJoined(
+    List<String> sourceLines,
+    List<String> paragraphs,
+    Set<int> joinedRows,
+  ) {
+    final source = <String>[];
+    final translated = <String>[];
+    final blanks = <String>[];
+    var k = 0;
+    for (final line in sourceLines) {
+      if (line.trim().isEmpty) {
+        blanks.add(line);
+        continue;
+      }
+      final row = k++;
+      if (joinedRows.contains(row) && source.isNotEmpty) {
+        blanks.clear();
+        source[source.length - 1] = ParagraphJoins.joinSource(
+          source.last,
+          line,
+        );
+        continue;
+      }
+      source.addAll(blanks);
+      translated.addAll([for (final _ in blanks) '']);
+      blanks.clear();
+      source.add(line);
+      translated.add(paragraphs[row]);
+    }
+    source.addAll(blanks);
+    return (source.join('\n'), translated.join('\n').trim());
   }
 
   static String _oneLine(String text) => [
@@ -141,5 +230,18 @@ abstract final class ParagraphMarkers {
 class AlignedPage {
   final String text;
   final List<TranslationIssue> issues;
-  const AlignedPage(this.text, this.issues);
+
+  /// The source page with the paragraphs the model joined made one, or
+  /// null when it joined none.
+  final String? source;
+
+  /// The paragraphs the model joined to the one before them, by number.
+  final Set<int> joined;
+
+  const AlignedPage(
+    this.text,
+    this.issues, {
+    this.source,
+    this.joined = const {},
+  });
 }

@@ -76,6 +76,7 @@ MARKDOWN CONVENTIONS (CRITICAL):
 - Input and output are Markdown.
 - Keep line breaks EXCATLY as they are, NEVER remove or add them.
 - Every paragraph starts with a numbered marker such as ⟦12⟧. Start the translation of each paragraph with the same marker, write every marker exactly once and in order, and never move text from one marker to another. Translate everything after a marker together, even when one paragraph holds both a line of dialogue and narration.
+- Exception: when a paragraph stops in the middle of a sentence and the next paragraph goes on with that same sentence (the novel broke the line by mistake, e.g. ⟦12⟧ …隣の皆女の / ⟦13⟧ 子とは友人みたいだ。), translate the two as one paragraph under one joined marker: ⟦12+13⟧ …. Join only paragraphs that follow each other and only for a sentence broken mid-way; never join complete sentences, separate lines of dialogue or lines the author broke on purpose.
 - {{IMG:N}} image placeholders — copy VERBATIM, do NOT translate or remove.
 - NEVER remove or alter Markdown markup — only translate the text content between markers.
 

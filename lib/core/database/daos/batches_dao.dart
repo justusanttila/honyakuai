@@ -117,6 +117,42 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
     return changed == 1;
   }
 
+  /// Saves a batch whose paragraphs were joined: its source changes too.
+  /// Returns false, changing nothing, when the batch's revision is no
+  /// longer [expectedRevision].
+  Future<bool> saveJoinedParagraphs(
+    int batchId, {
+    required int expectedRevision,
+    required String originalText,
+    required String sourceMarkdown,
+    required String translatedText,
+    required String translatedMarkdown,
+    required String reviewStatus,
+    required String issues,
+    required bool isTranslated,
+  }) async {
+    final changed = await customUpdate(
+      'UPDATE batches SET original_text = ?, source_markdown = ?, '
+      'translated_text = ?, translated_markdown = ?, '
+      'review_status = ?, issues = ?, is_translated = ?, '
+      'revision = revision + 1 '
+      'WHERE id = ? AND revision = ?',
+      variables: [
+        Variable.withString(originalText),
+        Variable.withString(sourceMarkdown),
+        Variable.withString(translatedText),
+        Variable.withString(translatedMarkdown),
+        Variable.withString(reviewStatus),
+        Variable.withString(issues),
+        Variable.withBool(isTranslated),
+        Variable.withInt(batchId),
+        Variable.withInt(expectedRevision),
+      ],
+      updates: {batches},
+    );
+    return changed == 1;
+  }
+
   /// Replaces a batch's issues and status without touching its text.
   Future<void> saveReview(
     int batchId, {
