@@ -11,6 +11,7 @@ import '../../glossary/presentation/providers/glossary_provider.dart';
 import '../../translation/domain/session/translation_context_settings.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
+import '../domain/added_paragraphs.dart';
 import '../domain/editor_chat.dart';
 import '../domain/editor_tools.dart';
 import '../domain/passage_retranslator.dart';
@@ -42,6 +43,14 @@ final selectedReviewBatchProvider =
 /// open last.
 final reviewPositionProvider =
     StateProvider.family<ReviewPosition?, String>((ref, bookId) => null);
+
+/// Paragraphs added to the assistant's next message, per book, oldest
+/// first. Kept while the reader or the Review tab closes; cleared when the
+/// message is sent.
+final addedParagraphsProvider =
+    StateProvider.family<List<AddedParagraph>, String>(
+      (ref, bookId) => const [],
+    );
 
 /// Only batches with something to look at.
 final reviewNeedsAttentionOnlyProvider = StateProvider<bool>((ref) => false);

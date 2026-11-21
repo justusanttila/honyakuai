@@ -10,6 +10,7 @@ import '../../../glossary/data/models/glossary.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
+import '../../domain/added_paragraphs.dart';
 import '../../domain/batch_document.dart';
 import '../../domain/editor_tools.dart';
 import '../../domain/note_navigation.dart';
@@ -357,6 +358,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                 ?.any((b) => notedAliases(b).isNotEmpty) ??
             false);
 
+    final added = ref.watch(addedParagraphsProvider(widget.bookId));
     final focus = ref.watch(reviewFocusProvider(widget.bookId));
     final focusIndex = focus == null
         ? -1
@@ -547,8 +549,9 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                         i > 0 &&
                         paragraphs[i - 1].page == p.page &&
                         p.source.trim().isNotEmpty;
-                    return _ParagraphRow(
+                    final row = _ParagraphRow(
                       highlighted: p.alias == _highlight,
+                      added: added.any((a) => a.alias == p.alias),
                       paragraph: p,
                       showSource: _showSource,
                       issues: byAlias[p.alias] ?? const [],
@@ -576,11 +579,57 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                         aliases: {p.alias},
                       ),
                     );
+                    if (_editing == p.number) return row;
+                    return _AddSwipe(
+                      key: ValueKey(('add-swipe', p.alias)),
+                      added: added.any((a) => a.alias == p.alias),
+                      onSwiped: () => _toggleAdded(p),
+                      child: row,
+                    );
                   },
                 ),
         ),
       ],
     );
+  }
+
+  /// Adds [p] to the assistant's next message, or takes it out again.
+  void _toggleAdded(BatchParagraph p) {
+    HapticFeedback.selectionClick();
+    final notifier = ref.read(addedParagraphsProvider(widget.bookId).notifier);
+    final paragraph = AddedParagraph(
+      batchIndex: widget.batch.batchIndex,
+      number: p.number,
+      preview: previewOf(p.translation, p.source),
+    );
+    final wasAdded = notifier.state.contains(paragraph);
+    notifier.state = toggleAdded(notifier.state, paragraph);
+    final count = notifier.state.length;
+    // The chip shows up beside the list; no need to say so.
+    if (assistantInSidePane(context, ref)) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          // Goes by itself, even with its Open button.
+          persist: false,
+          duration: const Duration(seconds: 2),
+          content: Text(
+            wasAdded
+                ? 'Took ${p.alias} out of the assistant message.'
+                : count == 1
+                ? 'Added ${p.alias} to the assistant message.'
+                : 'Added ${p.alias}. $count paragraphs go with the next message.',
+          ),
+          action: wasAdded
+              ? null
+              : SnackBarAction(
+                  label: 'Open',
+                  onPressed: () => showAssistant(context, ref),
+                ),
+        ),
+      );
   }
 
   Future<void> _ignore(TranslationIssue issue) => _run(
@@ -693,9 +742,71 @@ class _EmptyBatch extends StatelessWidget {
   }
 }
 
+/// Swiping a paragraph either way adds it to the assistant's next message
+/// (or takes it out); the row springs back. The book screen's tabs don't
+/// swipe, so the gesture is free here.
+class _AddSwipe extends StatelessWidget {
+  const _AddSwipe({
+    super.key,
+    required this.added,
+    required this.onSwiped,
+    required this.child,
+  });
+
+  final bool added;
+  final VoidCallback onSwiped;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget side(Alignment alignment) => Container(
+      color: added ? colors.surfaceContainerHighest : colors.secondaryContainer,
+      alignment: alignment,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            added ? Icons.remove_circle_outline : Icons.add_comment_outlined,
+            color: added
+                ? colors.onSurfaceVariant
+                : colors.onSecondaryContainer,
+          ),
+          const SizedBox(width: 8),
+          Text(
+            added ? 'Remove from assistant' : 'Add to assistant',
+            style: TextStyle(
+              color: added
+                  ? colors.onSurfaceVariant
+                  : colors.onSecondaryContainer,
+            ),
+          ),
+        ],
+      ),
+    );
+    return Dismissible(
+      key: key!,
+      direction: DismissDirection.horizontal,
+      dismissThresholds: const {
+        DismissDirection.startToEnd: 0.25,
+        DismissDirection.endToStart: 0.25,
+      },
+      background: side(Alignment.centerLeft),
+      secondaryBackground: side(Alignment.centerRight),
+      confirmDismiss: (_) async {
+        onSwiped();
+        return false;
+      },
+      child: child,
+    );
+  }
+}
+
 class _ParagraphRow extends StatelessWidget {
   const _ParagraphRow({
     this.highlighted = false,
+    this.added = false,
     required this.paragraph,
     required this.showSource,
     required this.issues,
@@ -714,6 +825,9 @@ class _ParagraphRow extends StatelessWidget {
 
   /// Opened from the reader.
   final bool highlighted;
+
+  /// Goes with the assistant's next message.
+  final bool added;
   final BatchParagraph paragraph;
   final bool showSource;
   final List<TranslationIssue> issues;
@@ -794,11 +908,28 @@ class _ParagraphRow extends StatelessWidget {
             builder: (context, constraints) {
               final alias = SizedBox(
                 width: 56,
-                child: SelectableText(
-                  paragraph.alias,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.outline,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SelectableText(
+                      paragraph.alias,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                    if (added)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Tooltip(
+                          message: 'Goes with the next assistant message',
+                          child: Icon(
+                            Icons.add_comment,
+                            size: 16,
+                            color: theme.colorScheme.secondary,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               );
               if (!showSource) {

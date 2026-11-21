@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/volume_keys.dart';
 import '../../books/presentation/book_navigation.dart';
+import '../../review/domain/added_paragraphs.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
@@ -528,6 +529,68 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     }
   }
 
+  /// Adds the selected paragraphs to the assistant's next message.
+  void _addSelectionToAssistant() {
+    final passages = _selectedPassages();
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (passages.isEmpty) {
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Select translated text to add. Chapter titles and pictures '
+            'cannot be added.',
+          ),
+        ),
+      );
+      return;
+    }
+    final texts = <ParagraphRef, String>{
+      for (final block in _book!.chapters[_chapter].blocks)
+        if (block is ReaderTextBlock && block.ref != null)
+          block.ref!: block.text.plain,
+    };
+    final notifier = ref.read(addedParagraphsProvider(widget.bookId).notifier);
+    var list = notifier.state;
+    var fresh = 0;
+    for (final passage in passages) {
+      final paragraph = AddedParagraph(
+        batchIndex: passage.ref.batchIndex,
+        number: passage.ref.number,
+        preview: previewOf(texts[passage.ref], passage.quote),
+      );
+      if (list.contains(paragraph)) continue;
+      list = [...list, paragraph];
+      fresh++;
+    }
+    notifier.state = list;
+    setState(_clearSelection);
+    final bookId = widget.bookId;
+    final navigatorContext = context;
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          // Goes by itself, even with its Open button.
+          persist: false,
+          duration: const Duration(seconds: 3),
+          content: Text(
+            fresh == 0
+                ? 'Already added to the assistant message.'
+                : fresh == 1
+                ? 'Added ${passages.first.ref.alias} to the assistant message.'
+                : 'Added $fresh paragraphs to the assistant message.',
+          ),
+          action: SnackBarAction(
+            label: 'Open',
+            onPressed: () {
+              if (!navigatorContext.mounted) return;
+              BookRoutes.openWork(navigatorContext, bookId, tab: 2);
+            },
+          ),
+        ),
+      );
+  }
+
   void _openInReview() {
     final passages = _selectedPassages();
     if (passages.isEmpty) return;
@@ -982,6 +1045,13 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
               onPressed: () {
                 state.hideToolbar();
                 _flagSelection();
+              },
+            ),
+            ContextMenuButtonItem(
+              label: 'Assistant',
+              onPressed: () {
+                state.hideToolbar();
+                _addSelectionToAssistant();
               },
             ),
             ContextMenuButtonItem(
