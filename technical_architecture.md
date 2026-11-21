@@ -268,17 +268,14 @@ batches they were split into.
 - Chapter HTML is turned into Markdown (`MarkdownConverter`), keeping
   `{{IMG:N}}` image placeholders. Pages are keyed `p0`, `p1`, ….
 - Each line of a page is a paragraph, so a sentence the web novel broke
-  over two lines would be translated in halves. `ParagraphJoins`
-  (translation/domain/services/paragraph_joins.dart, used by
-  `PreparedBatch.fromPages`) joins a line with the next when it stops
-  mid-sentence (12+ characters ending on a particle or 、, or a quote
-  closed on the next line), plus any joins made by hand in Review, which
-  are remembered as a `<!-- honyakuai-join:… -->` comment in the page
-  HTML so translating again keeps them.
-- Every paragraph is sent as `⟦n⟧ text` (`ParagraphMarkers`,
-  translation/domain/services/paragraph_markers.dart), and the answer is
-  rebuilt by marker, so a model that splits or merges a paragraph cannot
-  shift the lines after it.
+  over two lines would be translated in halves. The model may answer such
+  a pair under one joined marker, `⟦12+13⟧` (up to 4 paragraphs that
+  follow each other); `ParagraphMarkers.align` then joins the source
+  lines too and `_finishBatch` renumbers later issues. Joins made by hand
+  in Review are remembered as a `<!-- honyakuai-join:… -->` comment in the
+  page HTML and applied by `ParagraphJoins`
+  (translation/domain/services/paragraph_joins.dart) in
+  `PreparedBatch.fromPages`, so translating again keeps them.
 - The model answers with a `submit_translation` tool call (pages plus new
   or changed glossary entries). Models without tool calling (for example
   KoboldCpp) get the old JSON-in-text prompt, parsed with repair
@@ -370,8 +367,7 @@ because they reject forced tool choice.
   single paragraph edits with per-edit undo, and reruns checks.
   `ReviewBatch.allIssues` keeps hidden "ignored" markers; `issues` leaves
   them out, so a warning can be ignored per paragraph.
-- **Join with next** (paragraph editor, and the `split_paragraph` check
-  issue that flags batches translated before lines were joined):
+- **Join with previous** (paragraph editor):
   `ReviewRepository.joinParagraphs` / `joinWithNext`
   (review/domain/paragraph_join.dart) makes two paragraphs one in source,
   English and the stored HTML, and moves later notes up by one. A

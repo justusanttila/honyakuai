@@ -5,7 +5,6 @@ import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
-import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:honyakuai/features/translation/domain/services/constants.dart';
 import 'package:honyakuai/features/translation/domain/services/paragraph_joins.dart';
@@ -82,14 +81,6 @@ void main() {
     );
   });
   tearDown(() => db.close());
-
-  test('the checks point at a sentence split over two paragraphs', () async {
-    final issues = await repo.recheck('book', 1, glossary);
-    final split = issues.where(
-      (i) => i.code == TranslationChecks.splitParagraphCode,
-    );
-    expect(split.map((i) => i.alias), ['b1.2']);
-  });
 
   test(
     'joining makes one paragraph of both languages and keeps notes in place',

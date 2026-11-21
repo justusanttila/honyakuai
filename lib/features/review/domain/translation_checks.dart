@@ -1,6 +1,5 @@
 import '../../glossary/data/models/glossary.dart';
 import '../../translation/domain/services/constants.dart';
-import '../../translation/domain/services/paragraph_joins.dart';
 import 'batch_document.dart';
 import 'translation_issue.dart';
 
@@ -175,37 +174,8 @@ abstract final class TranslationChecks {
     }
 
     issues.addAll(_glossaryIssues(doc, paragraphs, glossary));
-    issues.addAll(splitParagraphs(paragraphs));
     return issues;
   }
-
-  /// Issue code of a paragraph that stops mid-sentence and goes on in the
-  /// next one, which can be joined to it.
-  static const splitParagraphCode = 'split_paragraph';
-
-  /// Paragraphs whose sentence runs on into the next paragraph of the same
-  /// page (see [ParagraphJoins.continues]). Pages are joined like this
-  /// before they are translated, so these are found in batches translated
-  /// before that.
-  static List<TranslationIssue> splitParagraphs(
-    List<BatchParagraph> paragraphs,
-  ) => [
-    for (var i = 0; i + 1 < paragraphs.length; i++)
-      if (paragraphs[i].page == paragraphs[i + 1].page &&
-          ParagraphJoins.continues(
-            paragraphs[i].source,
-            paragraphs[i + 1].source,
-          ))
-        TranslationIssue(
-          code: splitParagraphCode,
-          severity: IssueSeverity.warning,
-          alias: paragraphs[i].alias,
-          message:
-              'The Japanese stops mid-sentence here and goes on in '
-              '${paragraphs[i + 1].alias}. Join them so the sentence is '
-              'translated as one.',
-        ),
-  ];
 
   static List<TranslationIssue> _glossaryIssues(
     BatchDocument doc,

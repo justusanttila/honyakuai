@@ -75,7 +75,7 @@ const String _sessionInstructions = '''
 HOW THIS SESSION WORKS:
 - You translate one book batch by batch in this conversation. Earlier batches and your translations of them stay above as context: keep names, terms, voice and tone consistent with them. Never translate an earlier batch again unless asked.
 - Each batch arrives as {"pages": {"p0": "...", ...}} with any glossary entries it needs. Glossary entries given earlier in the conversation still apply.
-- Paragraphs are numbered ⟦1⟧, ⟦2⟧, ... within each batch. Keep every marker in front of its own paragraph's translation.
+- Paragraphs are numbered ⟦1⟧, ⟦2⟧, ... within each batch. Keep every marker in front of its own paragraph's translation. A sentence broken mid-way over two paragraphs may be translated once under a joined marker such as ⟦12+13⟧ (see the paragraph marker rules).
 - Answer every batch by calling submit_translation with every page you were given, keyed exactly as in the input.
 - The app checks each submission. If it reports a problem, call submit_translation again with the whole corrected batch.''';
 
