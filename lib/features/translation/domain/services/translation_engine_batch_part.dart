@@ -20,10 +20,9 @@ class PreparedBatch {
   factory PreparedBatch.fromPages(List<String> htmlPages) {
     final markdown = [
       for (final html in htmlPages)
-        MarkdownConverter.htmlToMarkdown(
-          TranslationEngine._convertCornerBracketsToAngleBracketEntities(
-            html.replaceAll('\r', ''),
-          ),
+        ParagraphJoins.apply(
+          rawMarkdown(html),
+          manual: ParagraphJoins.read(html),
         ),
     ];
     final preserved = [
@@ -37,6 +36,14 @@ class PreparedBatch {
       List.unmodifiable(preserved),
     );
   }
+
+  /// Page [html] as Markdown, one line per line of the page, before
+  /// broken lines are joined (see [ParagraphJoins]).
+  static String rawMarkdown(String html) => MarkdownConverter.htmlToMarkdown(
+    TranslationEngine._convertCornerBracketsToAngleBracketEntities(
+      html.replaceAll('\r', ''),
+    ),
+  );
 
   static List<String> splitBatchPages(String batchText) =>
       batchPageSeparatorRegex.hasMatch(batchText)

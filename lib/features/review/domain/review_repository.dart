@@ -7,6 +7,7 @@ import '../../translation/domain/services/translation_engine.dart';
 import '../../translation/domain/session/translation_context_settings.dart';
 import '../../translation/domain/session/translation_session.dart';
 import 'batch_document.dart';
+import 'paragraph_join.dart';
 import 'translation_checks.dart';
 import 'translation_issue.dart';
 
@@ -224,6 +225,54 @@ class ReviewRepository {
       description: description ?? 'Edited ${lines.length} paragraph(s)',
       turnId: turnId,
     );
+  }
+
+  /// Makes paragraph [number] and the one after it one paragraph, in the
+  /// Japanese and the English (see [joinWithNext]). Returns the joined
+  /// paragraph's alias. Later paragraphs move up by one, with their notes.
+  Future<String> joinParagraphs({
+    required String bookId,
+    required int batchIndex,
+    required int number,
+    required List<GlossaryEntry> glossary,
+  }) async {
+    for (var attempt = 1; ; attempt++) {
+      final current = await _writable(bookId, batchIndex);
+      _requireEditable(current);
+      final joined = joinWithNext(
+        originalText: current.row.originalText,
+        document: current.document,
+        issues: current.allIssues,
+        number: number,
+      );
+      final document = joined.document;
+      final issues = TranslationChecks.merge(
+        joined.issues,
+        TranslationEngine.checkDocument(document, glossary: glossary),
+      );
+      final saved = await database.batchesDao.saveJoinedParagraphs(
+        current.row.id,
+        expectedRevision: current.revision,
+        originalText: joined.originalText,
+        sourceMarkdown: BatchDocument.encodePages(document.sourcePages),
+        translatedText: TranslationEngine.renderBatch(
+          PreparedBatch.splitBatchPages(joined.originalText),
+          document.translatedPages,
+        ),
+        translatedMarkdown: BatchDocument.encodePages(
+          document.translatedPages,
+        ),
+        reviewStatus: ReviewStatus.fromIssues(issues),
+        issues: TranslationIssue.encodeList(issues),
+        isTranslated: !issues.any((i) => i.severity == IssueSeverity.error),
+      );
+      if (saved) return joined.alias;
+      if (attempt >= 5) {
+        throw StaleEditException(
+          'Batch $batchIndex kept changing while saving. Try again.',
+        );
+      }
+    }
   }
 
   /// Puts back the text from before [edit], for the paragraphs [edit]

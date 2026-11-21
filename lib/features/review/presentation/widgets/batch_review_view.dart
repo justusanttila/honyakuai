@@ -16,6 +16,7 @@ import '../../domain/note_navigation.dart';
 import '../../domain/passage_retranslator.dart';
 import '../../domain/review_position.dart';
 import '../../domain/review_repository.dart';
+import '../../domain/translation_checks.dart';
 import '../../domain/translation_issue.dart';
 import '../review_providers.dart';
 import 'editor_chat_panel.dart';
@@ -214,6 +215,51 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
         edits.state = [...edits.state, edit];
         setState(() => _editing = null);
       });
+
+  /// Joins paragraph [number] with the next one, then offers to translate
+  /// the joined paragraph again, since its English is still two halves.
+  Future<void> _join(int number) => _run(() async {
+    final alias = await _repo.joinParagraphs(
+      bookId: widget.bookId,
+      batchIndex: widget.batch.batchIndex,
+      number: number,
+      glossary: await _glossary(),
+    );
+    // Earlier edits of this batch name paragraphs by their old numbers.
+    final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
+    edits.state = [
+      for (final e in edits.state)
+        if (e.batchIndex != widget.batch.batchIndex) e,
+    ];
+    if (!mounted) return;
+    setState(() {
+      _editing = null;
+      _highlight = alias;
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            'Joined into $alias. Translate it again so the English reads '
+            'as one sentence.',
+          ),
+          duration: const Duration(seconds: 10),
+          action: SnackBarAction(
+            label: 'Translate again',
+            onPressed: () {
+              if (!mounted) return;
+              translatePassagesAgain(
+                context,
+                ref,
+                widget.bookId,
+                aliases: {alias},
+              );
+            },
+          ),
+        ),
+      );
+  });
 
   Future<void> _undo(TranslationEdit edit) => _run(() async {
     await _repo.undo(widget.bookId, edit, await _glossary());
@@ -495,6 +541,10 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                   itemCount: paragraphs.length,
                   itemBuilder: (context, i) {
                     final p = paragraphs[i];
+                    final joinable =
+                        i + 1 < paragraphs.length &&
+                        paragraphs[i + 1].page == p.page &&
+                        paragraphs[i + 1].source.trim().isNotEmpty;
                     return _ParagraphRow(
                       highlighted: p.alias == _highlight,
                       paragraph: p,
@@ -516,6 +566,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                       ),
                       onDismiss: _dismiss,
                       onIgnore: _ignore,
+                      onJoin: joinable ? () => _join(p.number) : null,
                       onRetranslate: () => translatePassagesAgain(
                         context,
                         ref,
@@ -656,6 +707,7 @@ class _ParagraphRow extends StatelessWidget {
     required this.onDismiss,
     required this.onIgnore,
     required this.onRetranslate,
+    this.onJoin,
   });
 
   /// Opened from the reader.
@@ -674,6 +726,9 @@ class _ParagraphRow extends StatelessWidget {
   final ValueChanged<TranslationIssue> onIgnore;
   final VoidCallback onRetranslate;
 
+  /// Joins this paragraph with the next one; null for a chapter's last.
+  final VoidCallback? onJoin;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -690,7 +745,12 @@ class _ParagraphRow extends StatelessWidget {
       ),
     );
     final Widget target = editing
-        ? _Editor(controller: controller, onSave: onSave, onCancel: onCancel)
+        ? _Editor(
+            controller: controller,
+            onSave: onSave,
+            onCancel: onCancel,
+            onJoin: onJoin,
+          )
         : InkWell(
             onTap: enabled ? onEdit : null,
             borderRadius: BorderRadius.circular(4),
@@ -784,6 +844,11 @@ class _ParagraphRow extends StatelessWidget {
                     enabled && PassageFlagKind.all.contains(issue.code)
                     ? onRetranslate
                     : null,
+                onJoin:
+                    enabled &&
+                        issue.code == TranslationChecks.splitParagraphCode
+                    ? onJoin
+                    : null,
                 onDismiss: () => onDismiss(issue),
                 onIgnore:
                     enabled &&
@@ -804,11 +869,15 @@ class _Editor extends StatelessWidget {
     required this.controller,
     required this.onSave,
     required this.onCancel,
+    this.onJoin,
   });
 
   final TextEditingController controller;
   final ValueChanged<String> onSave;
   final VoidCallback onCancel;
+
+  /// Joins the paragraph with the next one.
+  final VoidCallback? onJoin;
 
   void _save() {
     final text = controller.text.replaceAll('\n', ' ').trim();
@@ -835,9 +904,17 @@ class _Editor extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (onJoin != null)
+                TextButton.icon(
+                  key: const ValueKey('review-join-next'),
+                  onPressed: onJoin,
+                  icon: const Icon(Icons.merge, size: 18),
+                  label: const Text('Join with next'),
+                ),
               TextButton(onPressed: onCancel, child: const Text('Cancel')),
               const SizedBox(width: 4),
               FilledButton(onPressed: _save, child: const Text('Save')),
@@ -856,6 +933,7 @@ class _IssueTile extends StatelessWidget {
     this.onDismiss,
     this.onIgnore,
     this.onRetranslate,
+    this.onJoin,
   });
 
   final TranslationIssue issue;
@@ -867,6 +945,9 @@ class _IssueTile extends StatelessWidget {
 
   /// Translates the paragraph again.
   final VoidCallback? onRetranslate;
+
+  /// Joins the paragraph with the next one.
+  final VoidCallback? onJoin;
 
   @override
   Widget build(BuildContext context) {
@@ -915,6 +996,8 @@ class _IssueTile extends StatelessWidget {
           ),
           if (onApply != null)
             TextButton(onPressed: onApply, child: const Text('Apply')),
+          if (onJoin != null)
+            TextButton(onPressed: onJoin, child: const Text('Join')),
           if (onRetranslate != null)
             IconButton(
               tooltip: 'Translate this paragraph again',
