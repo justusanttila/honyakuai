@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -117,7 +118,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     final path = book.epubPath;
     if (path == null || !await File(path).exists()) return;
     try {
-      final parsed = await SyosetuHtmlParser().parse(path);
+      // Parsed on a worker isolate: the file holds every chapter.
+      final parsed = await Isolate.run(() => SyosetuHtmlParser().parse(path));
       await ref
           .read(translationRepositoryProvider)
           .fillSourceUrls(
