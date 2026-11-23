@@ -7,6 +7,8 @@ import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../glossary/data/models/glossary.dart';
+import '../../../reader/domain/reader_document.dart' show ParagraphRef;
+import '../../../reader/domain/reader_flags.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
@@ -25,10 +27,20 @@ import 'review_status.dart';
 /// One batch side by side: Japanese and English per paragraph, the issues
 /// found, and editing by hand.
 class BatchReviewView extends ConsumerStatefulWidget {
-  const BatchReviewView({super.key, required this.bookId, required this.batch});
+  const BatchReviewView({
+    super.key,
+    required this.bookId,
+    required this.batch,
+    this.picker,
+  });
 
   final String bookId;
   final ReviewBatch batch;
+
+  /// The batch picker of narrow windows. Given, the header is one bar:
+  /// the picker, the note arrows and the batch's buttons, with no title
+  /// of its own (the picker already names the batch).
+  final Widget? picker;
 
   @override
   ConsumerState<BatchReviewView> createState() => _BatchReviewViewState();
@@ -267,6 +279,38 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     edits.state = [...edits.state]..remove(edit);
   });
 
+  /// Adds a note to paragraph [p] (a flag, as when flagging while
+  /// reading), or edits or removes the one it has.
+  Future<void> _note(BatchParagraph p) async {
+    final existing = readingFlags([
+      widget.batch,
+    ]).where((f) => f.alias == p.alias).firstOrNull;
+    final result = await showDialog<ParagraphNoteResult>(
+      context: context,
+      builder: (_) =>
+          ParagraphNoteDialog(alias: p.alias, initialNote: existing?.note),
+    );
+    if (result == null || !mounted) return;
+    final repo = _repo;
+    final ref0 = ParagraphRef(widget.batch.batchIndex, p.number);
+    await _run(() async {
+      if (result.remove) {
+        await clearFlags(repo, widget.bookId, [ref0]);
+      } else if (existing != null) {
+        await editFlagNote(repo, widget.bookId, existing, result.note);
+      } else {
+        await flagPassages(repo, widget.bookId, [
+          SelectedPassage(ref0, ''),
+        ], note: result.note);
+      }
+    });
+    if (!mounted) return;
+    setState(() {
+      _editing = null;
+      _highlight = p.alias;
+    });
+  }
+
   void _askAssistant(String message, EditorMode mode) {
     final chat = ref.read(editorChatProvider(widget.bookId));
     if (chat == null) {
@@ -369,122 +413,143 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       });
     }
 
+    final compact = widget.picker != null;
+    final density = compact ? VisualDensity.compact : null;
+    final noteNavigator = bookHasNotes
+        ? _NoteNavigator(
+            noted: noted,
+            current: _highlight,
+            compact: compact,
+            onPrevious: () => _goToNote(forward: false),
+            onNext: () => _goToNote(forward: true),
+          )
+        : null;
+    final actions = <Widget>[
+      if (_working)
+        const Padding(
+          padding: EdgeInsets.all(12),
+          child: SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      if (edits.isNotEmpty)
+        IconButton(
+          tooltip: 'Undo: ${edits.last.description}',
+          visualDensity: density,
+          icon: const Icon(Icons.undo),
+          onPressed: _working || busy ? null : () => _undo(edits.last),
+        ),
+      IconButton(
+        visualDensity: density,
+        tooltip: _showSource ? 'Hide Japanese' : 'Show Japanese',
+        icon: Icon(_showSource ? Icons.translate : Icons.subject),
+        onPressed: () => setState(() => _showSource = !_showSource),
+      ),
+      PopupMenuButton<String>(
+        tooltip: 'Batch actions',
+        enabled: !_working && !busy,
+        onSelected: (value) async {
+          switch (value) {
+            case 'checks':
+              await _run(() async {
+                await _repo.recheck(
+                  widget.bookId,
+                  batch.batchIndex,
+                  await _glossary(),
+                );
+              });
+            case 'review':
+              _askAssistant(
+                'Review batch ${batch.batchIndex} against the Japanese: '
+                'look for mistranslations, omissions, wrong names or terms, '
+                'and breaks in tone. Flag each real problem with a suggested '
+                'fix. Do not edit.',
+                EditorMode.discuss,
+              );
+            case 'passages':
+              await translatePassagesAgain(
+                context,
+                ref,
+                widget.bookId,
+                onlyBatch: batch.batchIndex,
+              );
+            case 'book_passages':
+              await translatePassagesAgain(context, ref, widget.bookId);
+            case 'retranslate':
+              await _retranslate();
+          }
+        },
+        itemBuilder: (context) => [
+          const PopupMenuItem(value: 'checks', child: Text('Run checks again')),
+          if (batch.hasText)
+            const PopupMenuItem(
+              value: 'review',
+              child: Text('Ask the assistant to review'),
+            ),
+          if (hasFlagged)
+            const PopupMenuItem(
+              value: 'passages',
+              child: Text('Translate flagged passages again'),
+            ),
+          const PopupMenuItem(
+            value: 'book_passages',
+            child: Text('Translate flagged passages in the whole book'),
+          ),
+          const PopupMenuItem(
+            value: 'retranslate',
+            child: Text('Translate this batch again'),
+          ),
+        ],
+      ),
+    ];
+
+    final header = compact
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(12, 2, 0, 2),
+            child: Row(
+              children: [
+                Expanded(child: widget.picker!),
+                ?noteNavigator,
+                ...actions,
+              ],
+            ),
+          )
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(batch.label, style: theme.textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          StatusPill(batch: batch),
+                          if (batch.hasText)
+                            Text(
+                              '${paragraphs.length} paragraphs',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ?noteNavigator,
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                ...actions,
+              ],
+            ),
+          );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(batch.label, style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        StatusPill(batch: batch),
-                        if (batch.hasText)
-                          Text(
-                            '${paragraphs.length} paragraphs',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        if (bookHasNotes)
-                          _NoteNavigator(
-                            noted: noted,
-                            current: _highlight,
-                            onPrevious: () => _goToNote(forward: false),
-                            onNext: () => _goToNote(forward: true),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (_working)
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              if (edits.isNotEmpty)
-                IconButton(
-                  tooltip: 'Undo: ${edits.last.description}',
-                  icon: const Icon(Icons.undo),
-                  onPressed: _working || busy ? null : () => _undo(edits.last),
-                ),
-              IconButton(
-                tooltip: _showSource ? 'Hide Japanese' : 'Show Japanese',
-                icon: Icon(_showSource ? Icons.translate : Icons.subject),
-                onPressed: () => setState(() => _showSource = !_showSource),
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Batch actions',
-                enabled: !_working && !busy,
-                onSelected: (value) async {
-                  switch (value) {
-                    case 'checks':
-                      await _run(() async {
-                        await _repo.recheck(
-                          widget.bookId,
-                          batch.batchIndex,
-                          await _glossary(),
-                        );
-                      });
-                    case 'review':
-                      _askAssistant(
-                        'Review batch ${batch.batchIndex} against the Japanese: '
-                        'look for mistranslations, omissions, wrong names or terms, '
-                        'and breaks in tone. Flag each real problem with a suggested '
-                        'fix. Do not edit.',
-                        EditorMode.discuss,
-                      );
-                    case 'passages':
-                      await translatePassagesAgain(
-                        context,
-                        ref,
-                        widget.bookId,
-                        onlyBatch: batch.batchIndex,
-                      );
-                    case 'book_passages':
-                      await translatePassagesAgain(context, ref, widget.bookId);
-                    case 'retranslate':
-                      await _retranslate();
-                  }
-                },
-                itemBuilder: (context) => [
-                  const PopupMenuItem(
-                    value: 'checks',
-                    child: Text('Run checks again'),
-                  ),
-                  if (batch.hasText)
-                    const PopupMenuItem(
-                      value: 'review',
-                      child: Text('Ask the assistant to review'),
-                    ),
-                  if (hasFlagged)
-                    const PopupMenuItem(
-                      value: 'passages',
-                      child: Text('Translate flagged passages again'),
-                    ),
-                  const PopupMenuItem(
-                    value: 'book_passages',
-                    child: Text('Translate flagged passages in the whole book'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'retranslate',
-                    child: Text('Translate this batch again'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+        header,
         if (busy)
           Container(
             color: theme.colorScheme.secondaryContainer,
@@ -569,6 +634,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                       onDismiss: _dismiss,
                       onIgnore: _ignore,
                       onJoin: joinable ? () => _join(p.number - 1) : null,
+                      onNote: () => _note(p),
                       onRetranslate: () => translatePassagesAgain(
                         context,
                         ref,
@@ -606,10 +672,14 @@ class _NoteNavigator extends StatelessWidget {
     required this.current,
     required this.onPrevious,
     required this.onNext,
+    this.compact = false,
   });
 
   final List<String> noted;
   final String? current;
+
+  /// Short label ("2/5") for the one-bar header of phones.
+  final bool compact;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
 
@@ -617,7 +687,13 @@ class _NoteNavigator extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final at = current == null ? -1 : noted.indexOf(current!);
-    final label = noted.isEmpty
+    final label = compact
+        ? noted.isEmpty
+              ? '0'
+              : at >= 0
+              ? '${at + 1}/${noted.length}'
+              : '${noted.length}'
+        : noted.isEmpty
         ? 'No notes here'
         : at >= 0
         ? 'Note ${at + 1} of ${noted.length}'
@@ -639,7 +715,14 @@ class _NoteNavigator extends StatelessWidget {
             icon: const Icon(Icons.keyboard_arrow_up),
             onPressed: onPrevious,
           ),
-          Text(label, style: theme.textTheme.labelMedium),
+          Tooltip(
+            message: noted.isEmpty
+                ? 'No notes in this batch'
+                : noted.length == 1
+                ? '1 note in this batch'
+                : '${noted.length} notes in this batch',
+            child: Text(label, style: theme.textTheme.labelMedium),
+          ),
           IconButton(
             tooltip: 'Next note',
             visualDensity: VisualDensity.compact,
@@ -709,6 +792,7 @@ class _ParagraphRow extends StatelessWidget {
     required this.onDismiss,
     required this.onIgnore,
     required this.onRetranslate,
+    required this.onNote,
     this.onJoin,
   });
 
@@ -727,6 +811,9 @@ class _ParagraphRow extends StatelessWidget {
   final ValueChanged<TranslationIssue> onDismiss;
   final ValueChanged<TranslationIssue> onIgnore;
   final VoidCallback onRetranslate;
+
+  /// Adds or edits the paragraph's note.
+  final VoidCallback onNote;
 
   /// Joins the paragraph to the one before it; null for a chapter's
   /// first.
@@ -753,6 +840,8 @@ class _ParagraphRow extends StatelessWidget {
             onSave: onSave,
             onCancel: onCancel,
             onJoin: onJoin,
+            onNote: onNote,
+            hasNote: issues.any((i) => i.code == readerFlagCode),
           )
         : InkWell(
             onTap: enabled ? onEdit : null,
@@ -867,12 +956,18 @@ class _Editor extends StatelessWidget {
     required this.controller,
     required this.onSave,
     required this.onCancel,
+    required this.onNote,
+    required this.hasNote,
     this.onJoin,
   });
 
   final TextEditingController controller;
   final ValueChanged<String> onSave;
   final VoidCallback onCancel;
+
+  /// Adds a note to the paragraph, or edits the one it has.
+  final VoidCallback onNote;
+  final bool hasNote;
 
   /// Joins the paragraph to the one before it.
   final VoidCallback? onJoin;
@@ -913,6 +1008,12 @@ class _Editor extends StatelessWidget {
                   icon: const Icon(Icons.merge, size: 18),
                   label: const Text('Join with previous'),
                 ),
+              TextButton.icon(
+                key: const ValueKey('review-note'),
+                onPressed: onNote,
+                icon: const Icon(Icons.flag_outlined, size: 18),
+                label: Text(hasNote ? 'Edit note' : 'Add note'),
+              ),
               TextButton(onPressed: onCancel, child: const Text('Cancel')),
               const SizedBox(width: 4),
               FilledButton(onPressed: _save, child: const Text('Save')),
@@ -942,6 +1043,13 @@ class _IssueTile extends StatelessWidget {
 
   /// Translates the paragraph again.
   final VoidCallback? onRetranslate;
+
+  /// A flag shows just its note.
+  String get _message {
+    if (issue.code != readerFlagCode) return issue.message;
+    final note = ReadingFlag(0, issue).note;
+    return note.isEmpty ? 'Flagged' : note;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -974,7 +1082,7 @@ class _IssueTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(issue.message, style: theme.textTheme.bodySmall),
+                Text(_message, style: theme.textTheme.bodySmall),
                 if (issue.suggestion != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
@@ -1016,6 +1124,85 @@ class _IssueTile extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// What [ParagraphNoteDialog] answers: the note, or that the note should
+/// go.
+class ParagraphNoteResult {
+  const ParagraphNoteResult({this.note = '', this.remove = false});
+
+  final String note;
+  final bool remove;
+}
+
+/// Adds a note to one paragraph in Review, or edits or removes the one it
+/// has. Notes are the same flags as those made while reading.
+class ParagraphNoteDialog extends StatefulWidget {
+  const ParagraphNoteDialog({super.key, required this.alias, this.initialNote});
+
+  final String alias;
+
+  /// The paragraph's note when it has one already (may be empty).
+  final String? initialNote;
+
+  @override
+  State<ParagraphNoteDialog> createState() => _ParagraphNoteDialogState();
+}
+
+class _ParagraphNoteDialogState extends State<ParagraphNoteDialog> {
+  late final _note = TextEditingController(text: widget.initialNote ?? '');
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _save() => Navigator.pop(context, ParagraphNoteResult(note: _note.text));
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = widget.initialNote != null;
+    final hint = Theme.of(context).colorScheme.onSurfaceVariant;
+    return AlertDialog(
+      title: Text(
+        editing
+            ? 'Edit note on ${widget.alias}'
+            : 'Add note to ${widget.alias}',
+      ),
+      content: SizedBox(
+        width: 480,
+        child: TextField(
+          key: const ValueKey('review-note-field'),
+          controller: _note,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 4,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _save(),
+          decoration: InputDecoration(
+            labelText: 'What seems off? (optional)',
+            hintText: 'Wrong name, unclear, sounds unnatural…',
+            hintStyle: TextStyle(color: hint.withValues(alpha: 0.55)),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      ),
+      actions: [
+        if (editing)
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(context, const ParagraphNoteResult(remove: true)),
+            child: const Text('Remove note'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _save, child: Text(editing ? 'Save' : 'Add')),
+      ],
     );
   }
 }
