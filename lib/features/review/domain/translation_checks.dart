@@ -8,7 +8,8 @@ import 'translation_issue.dart';
 /// They catch what the old pipeline let through silently: pages the model
 /// left out, replies cut off at the output limit, Japanese left in the
 /// English, lost image placeholders, merged or split paragraphs, text that
-/// is far shorter or longer than its source, and glossary terms not used.
+/// is far shorter or longer than its source, glossary terms not used, and
+/// characters the provider broke in half while streaming.
 abstract final class TranslationChecks {
   static final RegExp _japanese = RegExp(japaneseRegexPattern);
   static final RegExp _imagePlaceholder = RegExp(r'\{\{IMG:(\d+)\}\}');
@@ -173,8 +174,48 @@ abstract final class TranslationChecks {
       }
     }
 
+    for (final p in paragraphs) {
+      final translation = p.translation;
+      if (translation == null) continue;
+      final at = translation.indexOf(brokenCharacter);
+      if (at < 0) continue;
+      issues.add(
+        TranslationIssue(
+          code: 'broken_character',
+          severity: IssueSeverity.warning,
+          alias: p.alias,
+          quote: _around(translation, at),
+          message:
+              'The model sent a broken character ($brokenCharacter) here. '
+              'It was most likely a dash, a quote mark or an ellipsis. '
+              'Translate the passage again or fix it by hand.',
+        ),
+      );
+    }
+
     issues.addAll(_glossaryIssues(doc, paragraphs, glossary));
     return issues;
+  }
+
+  /// The Unicode replacement character. Providers send it when they cut a
+  /// multi-byte character such as an em dash in half while streaming; it
+  /// never belongs in a translation.
+  static const brokenCharacter = '\uFFFD';
+
+  /// A few words of [text] on both sides of [index].
+  static String _around(String text, int index) {
+    const reach = 24;
+    var start = (index - reach).clamp(0, text.length);
+    var end = (index + 1 + reach).clamp(0, text.length);
+    if (start > 0) {
+      final space = text.indexOf(' ', start);
+      if (space >= 0 && space < index) start = space + 1;
+    }
+    if (end < text.length) {
+      final space = text.lastIndexOf(' ', end);
+      if (space > index) end = space;
+    }
+    return text.substring(start, end);
   }
 
   static List<TranslationIssue> _glossaryIssues(

@@ -611,7 +611,7 @@ mpa.RegisteredTool _retranslatePassages(
           'type': 'array',
           'items': {'type': 'string', 'enum': PassageFlagKind.all.toList()},
           'description':
-              'Which flagged paragraphs to redo. Default: all three kinds.',
+              'Which flagged paragraphs to redo. Default: every kind.',
         },
         'note': {
           'type': 'string',
