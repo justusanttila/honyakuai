@@ -134,6 +134,26 @@ ReaderBook buildReaderBook({
     hasContent = true;
   }
 
+  // A break between scenes the source marks with blank lines only, before
+  // translated line [next]. Left out at the start of a chapter and next
+  // to a break the text writes itself (`◇◇◇`, `* * *`).
+  void addSceneBreak(String next) {
+    if (!hasContent || blocks.isEmpty) return;
+    final last = blocks.last;
+    if (last is ReaderTextBlock &&
+        (last.kind == TextBlockKind.centered ||
+            last.kind == TextBlockKind.chapterTitle)) {
+      return;
+    }
+    if (isSceneBreak(StyledText.parse(next.trim()).plain)) return;
+    blocks.add(
+      ReaderTextBlock(
+        StyledText.plain(sceneBreakText),
+        kind: TextBlockKind.centered,
+      ),
+    );
+  }
+
   for (final batch in batches) {
     final flagged = {
       for (final issue in batch.issues)
@@ -193,6 +213,7 @@ ReaderBook buildReaderBook({
           in paragraphsByPage[page] ?? const <BatchParagraph>[]) {
         final line = paragraph.translation;
         if (line == null || line.trim().isEmpty) continue;
+        if (paragraph.gapBefore) addSceneBreak(line);
         final ref = ParagraphRef(batch.batchIndex, paragraph.number);
         for (final block in _lineBlocks(
           line,
@@ -265,6 +286,10 @@ List<ReaderBlock> _lineBlocks(
   addText(rest.substring(last));
   return result;
 }
+
+/// What the reader shows for a break between scenes that the source marks
+/// only with blank lines.
+const sceneBreakText = '* * *';
 
 /// Lines such as `* * *` or `◇◇◇` that separate scenes.
 ///

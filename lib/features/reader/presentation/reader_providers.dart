@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../books/data/book_image_store.dart';
+import '../../input/presentation/scene_gaps_provider.dart';
 import '../../review/domain/review_repository.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
@@ -22,6 +23,8 @@ import '../domain/reader_document.dart';
 final readerBookProvider = FutureProvider.autoDispose
     .family<ReaderBook, String>((ref, bookId) async {
       ref.watch(bookStructureRevisionProvider);
+      // An older web novel import gets its scene breaks first.
+      await ref.watch(sceneGapsProvider(bookId).future);
       final batches = await ref.watch(reviewBatchesProvider(bookId).future);
       final db = ref.watch(databaseProvider);
       final book = await db.booksDao.getBook(bookId);

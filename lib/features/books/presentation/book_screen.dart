@@ -15,6 +15,7 @@ import '../../../core/utils/story_dates.dart';
 import '../../../services/app_logger.dart';
 import '../../input/domain/input_style_registry.dart';
 import '../../input/domain/syosetu_html_parser.dart';
+import '../../input/presentation/scene_gaps_provider.dart';
 import '../../projects/presentation/book_title_dialog.dart';
 import '../../projects/presentation/project_controller.dart';
 import '../../reader/domain/reader_document.dart';
@@ -102,6 +103,10 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     }
     if (book.isWebNovel && book.sourceUrl == null) {
       await _keepSourceUrls(book);
+    }
+    // An older import gets back the scene breaks it lost.
+    if (book.isWebNovel) {
+      unawaited(ref.read(sceneGapsProvider(book.id).future));
     }
     final checked = book.detailsUpdatedAt;
     if (book.isWebNovel &&

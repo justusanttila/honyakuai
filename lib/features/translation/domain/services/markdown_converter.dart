@@ -13,7 +13,9 @@ import 'package:html/dom.dart' as dom;
 ///  • `<p>`  → paragraph (blank-line separated)
 ///  • `<h1>`–`<h6>` → `# text` … `###### text`
 ///  • `<br/>` → lone newline inside the paragraph block
-///  • Blank `<p><br/></p>` paragraphs → skipped (visual spacing, not semantic)
+///  • Blank `<p><br/></p>` paragraphs → skipped (visual spacing, not semantic),
+///    except two or more in a row: a break between scenes, kept as two
+///    empty lines (see [sceneGap])
 ///  • `<a href="...">text</a>` → `[text](...)`
 ///  • `{{IMG:N}}` image placeholders → passed through verbatim
 ///  • All other spans / divs / unknown elements → children only (class dropped)
@@ -29,6 +31,28 @@ import 'package:html/dom.dart' as dom;
 ///  • `[text](href)` → `<a href="href">text</a>`
 ///  • `{{IMG:N}}` → passed through for later restoration by EpubParser
 class MarkdownConverter {
+  /// What a break between scenes (two or more blank paragraphs in a row in
+  /// the HTML) becomes: two empty lines between lines of text. One empty
+  /// line is ordinary spacing.
+  static const sceneGap = '\n\n\n';
+
+  /// Written for each blank paragraph while walking; runs of two or more
+  /// become [sceneGap], a lone one is dropped.
+  static const _blankMark = '\x03';
+  static const _gapMark = '\x02';
+  static final _blankRun = RegExp('$_blankMark(?:\\s*$_blankMark)+');
+
+  /// Whether Markdown [lines] have a scene break right before line
+  /// [index]: two or more empty lines after an earlier line with text.
+  static bool gapBefore(List<String> lines, int index) {
+    var empty = 0;
+    for (var i = index - 1; i >= 0; i--) {
+      if (lines[i].trim().isNotEmpty) return empty >= 2;
+      empty++;
+    }
+    return false;
+  }
+
   // Matches {{IMG:N}} image placeholder tokens.
   static final _imgRegex = RegExp(r'\{\{IMG:(\d+)\}\}');
 
@@ -54,11 +78,16 @@ class MarkdownConverter {
       _walkNode(node, buf);
     }
 
-    var result = buf.toString();
+    var result = buf
+        .toString()
+        .replaceAll(_blankRun, _gapMark)
+        .replaceAll(_blankMark, '');
 
     // Collapse 3+ consecutive newlines to a single blank line.
     result = result.replaceAll(RegExp(r'\n{3,}'), '\n\n');
-    result = result.trim();
+    result = result
+        .replaceAll(RegExp('\\s*$_gapMark[\\s$_gapMark]*'), sceneGap)
+        .trim();
 
     // Restore image placeholders.
     for (final entry in phMap.entries) {
@@ -116,6 +145,7 @@ class MarkdownConverter {
           if (buf.isNotEmpty && !buf.toString().endsWith('\n\n')) {
             buf.write('\n');
           }
+          buf.write(_blankMark);
           break;
         }
 
@@ -312,6 +342,7 @@ class MarkdownConverter {
   /// Newline semantics:
   /// - Single newline between non-empty lines => separate paragraphs.
   /// - Double newline between non-empty lines => `<br/>` between paragraphs.
+  /// - Triple newline (a scene break) => two `<br/>`.
   /// `{{IMG:N}}` placeholders pass through unchanged for later restoration.
   static String markdownToXhtml(String markdown) {
     // Protect {{IMG:N}} tokens so inline-conversion regexes don't mangle them.
@@ -323,7 +354,9 @@ class MarkdownConverter {
       return marker;
     });
 
-    final normalized = protected.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final normalized = protected
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n');
     final lines = normalized.split('\n');
     final output = <String>[];
     int pendingBlankLines = 0;
@@ -337,6 +370,8 @@ class MarkdownConverter {
 
       if (output.isNotEmpty && pendingBlankLines >= 1) {
         output.add('<br/>');
+        // Two empty lines: a break between scenes, shown as a wider gap.
+        if (pendingBlankLines >= 2) output.add('<br/>');
       }
       pendingBlankLines = 0;
 
