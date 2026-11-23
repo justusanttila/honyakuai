@@ -78,6 +78,35 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
     return rounds.isEmpty ? null : 'u${rounds.length - 1}';
   }
 
+  /// The message being edited (its index), like ChapterAI's brainstorm:
+  /// long-press your message, change it in the field and send, and the
+  /// chat from there is asked again.
+  int? _editing;
+
+  /// What was in the field before an edit began; Cancel puts it back.
+  String _draftBeforeEdit = '';
+
+  void _startEdit(int index, NovelSearchRound round) {
+    final search = ref.read(novelSearchProvider);
+    if (!search.canEdit) return;
+    if (_editing == null) _draftBeforeEdit = _text.text;
+    setState(() => _editing = index);
+    _text.text = round.request;
+    _text.selection = TextSelection.collapsed(offset: round.request.length);
+    _conversation.scrollToItem('u$index', alignment: PinSentMessage.alignment);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  void _cancelEdit() {
+    if (_editing == null) return;
+    setState(() => _editing = null);
+    _text.text = _draftBeforeEdit;
+    _draftBeforeEdit = '';
+    _focus.unfocus();
+  }
+
   @override
   void dispose() {
     _text.dispose();
@@ -88,7 +117,16 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
 
   void _send(String text) {
     if (text.trim().isEmpty) return;
-    ref.read(novelSearchProvider).send(text, ai: ref.read(aiServiceProvider));
+    final editing = _editing;
+    if (editing != null) {
+      setState(() => _editing = null);
+      _draftBeforeEdit = '';
+      ref
+          .read(novelSearchProvider)
+          .edit(editing, text, ai: ref.read(aiServiceProvider));
+    } else {
+      ref.read(novelSearchProvider).send(text, ai: ref.read(aiServiceProvider));
+    }
     _text.clear();
     pinSentMessage(_lastUserItemId);
   }
@@ -152,6 +190,16 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
       search.failedText = null;
       if (_text.text.trim().isEmpty) _text.text = failed;
     }
+    // An edit whose reply failed opens again, with the edited words.
+    final failedEdit = search.failedEdit;
+    if (failedEdit != null) {
+      search.failedEdit = null;
+      if (failedEdit.index < search.rounds.length) {
+        _editing = failedEdit.index;
+        _text.text = failedEdit.text;
+      }
+    }
+    final editing = search.busy ? null : _editing;
     final rounds = search.rounds;
     // The newest answer with results shows them open; older ones fold.
     final openResults = rounds.lastIndexWhere((r) => r.picks != null);
@@ -180,7 +228,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
         ),
     ];
 
-    Widget entry(_Entry e) {
+    Widget entryContent(_Entry e) {
       final round = e.round;
       switch (e.kind) {
         case _EntryKind.error:
@@ -197,7 +245,14 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
             ),
           );
         case _EntryKind.user:
-          return _UserBubble(round!, narrow: narrow);
+          return _UserBubble(
+            round!,
+            narrow: narrow,
+            editing: editing == e.index,
+            onLongPress: search.canEdit && editing == null
+                ? () => _startEdit(e.index, round)
+                : null,
+          );
         case _EntryKind.assistant:
           final latest = e.index == rounds.length - 1;
           return Padding(
@@ -305,130 +360,164 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
       }
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          search.title ?? 'Find a web novel',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+    Widget entry(_Entry e) {
+      final child = entryContent(e);
+      if (editing == null) return child;
+      // While a message is edited the rest of the chat fades and taps on it
+      // (which reach the page's tap handler) end the edit.
+      final edited = e.kind == _EntryKind.user && e.index == editing;
+      return IgnorePointer(
+        ignoring: !edited,
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 300),
+          opacity: edited ? 1 : 0.3,
+          child: child,
         ),
-        actions: [
-          const NovelSearchContextMeterButton(),
-          if (search.saved.isNotEmpty)
-            IconButton(
-              key: const Key('saved-searches'),
-              tooltip: 'Saved searches',
-              icon: Badge.count(
-                count: search.saved.length,
-                child: const Icon(Icons.history),
+      );
+    }
+
+    return PopScope(
+      // Back leaves the edit first, the screen on the next press.
+      canPop: editing == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _cancelEdit();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            search.title ?? 'Find a web novel',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [
+            const NovelSearchContextMeterButton(),
+            if (search.saved.isNotEmpty)
+              IconButton(
+                key: const Key('saved-searches'),
+                tooltip: 'Saved searches',
+                icon: Badge.count(
+                  count: search.saved.length,
+                  child: const Icon(Icons.history),
+                ),
+                onPressed: () => showSavedSearches(context),
               ),
-              onPressed: () => showSavedSearches(context),
-            ),
-          if (search.rounds.isNotEmpty && !search.busy)
-            IconButton(
-              key: const Key('new-search'),
-              tooltip:
-                  search.attached.isEmpty && search.attachedBooks.isEmpty
-                  ? 'New search (this one stays saved)'
-                  : 'New search with the attached novels (this one stays '
-                        'saved)',
-              icon: const Icon(Icons.add),
-              onPressed: () {
-                search.startNew(keepAttachments: true);
-                _text.clear();
-              },
-            ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
-            child: GestureDetector(
-              // A tap on the chat (not on a button or the field) closes the
-              // keyboard.
-              behavior: HitTestBehavior.translucent,
-              onTap: () => FocusScope.of(context).unfocus(),
-              child: pinScrollListener(
-                child: ChatConversationView(
-                  theme: ConversationThemeData(
-                    viewportPadding: EdgeInsets.symmetric(
-                      horizontal: narrow ? 8 : 16,
-                      vertical: 12,
+            if (search.rounds.isNotEmpty && !search.busy)
+              IconButton(
+                key: const Key('new-search'),
+                tooltip: search.attached.isEmpty && search.attachedBooks.isEmpty
+                    ? 'New search (this one stays saved)'
+                    : 'New search with the attached novels (this one stays '
+                          'saved)',
+                icon: const Icon(Icons.add),
+                onPressed: () {
+                  search.startNew(keepAttachments: true);
+                  _text.clear();
+                },
+              ),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 820),
+              child: GestureDetector(
+                // A tap on the chat (not on a button or the field) closes the
+                // keyboard.
+                behavior: HitTestBehavior.translucent,
+                onTap: () {
+                  if (_editing != null) {
+                    _cancelEdit();
+                  } else {
+                    FocusScope.of(context).unfocus();
+                  }
+                },
+                child: pinScrollListener(
+                  child: ChatConversationView(
+                    theme: ConversationThemeData(
+                      viewportPadding: EdgeInsets.symmetric(
+                        horizontal: narrow ? 8 : 16,
+                        vertical: 12,
+                      ),
+                      itemPadding: const EdgeInsets.only(bottom: 4),
                     ),
-                    itemPadding: const EdgeInsets.only(bottom: 4),
-                  ),
-                  items: items,
-                  controller: _conversation,
-                  streamingItemId: search.busy && rounds.isNotEmpty
-                      ? 'a${rounds.length - 1}'
-                      : null,
-                  behavior: behaviorFor(busy: search.busy),
-                  reserveTrailingViewport: reserveFor(busy: search.busy),
-                  reserveAnchorItemId: rounds.isEmpty
-                      ? null
-                      : 'u${rounds.length - 1}',
-                  reserveAnchorAlignment: PinSentMessage.alignment,
-                  onNearBottomChanged: onPinNearBottomChanged,
-                  builders: ConversationBuilders(
-                    itemBuilder: (context, item, _) =>
-                        entry(item.metadata! as _Entry),
-                    emptyBuilder: (context) => _Intro(onExample: _send),
-                  ),
-                  composer: ChatComposerConfig(
-                    textController: _text,
-                    focusNode: _focus,
-                    mode: search.busy
-                        ? ComposerMode.busy
-                        : ComposerMode.compose,
-                    hintText: rounds.isEmpty
-                        ? 'What do you want to read?'
-                        : 'Reply, refine or ask about a result…',
-                    submitInsideField: true,
-                    decoration: ChatComposerStyle.decoration(context),
-                    actionBuilder: ChatComposerStyle.action,
-                    submitOnEnter: true,
-                    onSubmit: _send,
-                    onCancel: search.stop,
-                    above:
-                        search.attached.isEmpty && search.attachedBooks.isEmpty
+                    items: items,
+                    controller: _conversation,
+                    streamingItemId: search.busy && rounds.isNotEmpty
+                        ? 'a${rounds.length - 1}'
+                        : null,
+                    behavior: behaviorFor(busy: search.busy),
+                    reserveTrailingViewport: reserveFor(busy: search.busy),
+                    reserveAnchorItemId: rounds.isEmpty
                         ? null
-                        : Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: [
-                                for (final pick in search.attached)
-                                  InputChip(
-                                    key: Key('attached-${pick.novel.ncode}'),
-                                    avatar: const Icon(
-                                      Icons.menu_book,
-                                      size: 16,
+                        : 'u${rounds.length - 1}',
+                    reserveAnchorAlignment: PinSentMessage.alignment,
+                    onNearBottomChanged: onPinNearBottomChanged,
+                    builders: ConversationBuilders(
+                      itemBuilder: (context, item, _) =>
+                          entry(item.metadata! as _Entry),
+                      emptyBuilder: (context) => _Intro(onExample: _send),
+                    ),
+                    composer: ChatComposerConfig(
+                      textController: _text,
+                      focusNode: _focus,
+                      mode: search.busy
+                          ? ComposerMode.busy
+                          : editing != null
+                          ? ComposerMode.edit
+                          : ComposerMode.compose,
+                      hintText: editing != null
+                          ? 'Edit your message…'
+                          : rounds.isEmpty
+                          ? 'What do you want to read?'
+                          : 'Reply, refine or ask about a result…',
+                      submitInsideField: true,
+                      decoration: ChatComposerStyle.decoration(context),
+                      actionBuilder: ChatComposerStyle.action,
+                      submitOnEnter: true,
+                      onSubmit: _send,
+                      onCancel: search.stop,
+                      above: editing != null
+                          ? _EditBar(onCancel: _cancelEdit)
+                          : search.attached.isEmpty &&
+                                search.attachedBooks.isEmpty
+                          ? null
+                          : Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  for (final pick in search.attached)
+                                    InputChip(
+                                      key: Key('attached-${pick.novel.ncode}'),
+                                      avatar: const Icon(
+                                        Icons.menu_book,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        pick.englishTitle,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      onDeleted: () => search.detach(pick),
                                     ),
-                                    label: Text(
-                                      pick.englishTitle,
-                                      overflow: TextOverflow.ellipsis,
+                                  for (final book in search.attachedBooks)
+                                    InputChip(
+                                      key: Key('attached-book-${book.title}'),
+                                      avatar: const Icon(
+                                        Icons.local_library_outlined,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        book.title,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      onDeleted: () => search.detachBook(book),
                                     ),
-                                    onDeleted: () => search.detach(pick),
-                                  ),
-                                for (final book in search.attachedBooks)
-                                  InputChip(
-                                    key: Key('attached-book-${book.title}'),
-                                    avatar: const Icon(
-                                      Icons.local_library_outlined,
-                                      size: 16,
-                                    ),
-                                    label: Text(
-                                      book.title,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    onDeleted: () => search.detachBook(book),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
+                    ),
                   ),
                 ),
               ),
@@ -440,12 +529,54 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
   }
 }
 
-/// The user's message, with the novels it was about.
+/// Over the field while a message is edited: what is happening and a way
+/// out.
+class _EditBar extends StatelessWidget {
+  const _EditBar({required this.onCancel});
+
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 4, 2),
+      child: Row(
+        children: [
+          Icon(Icons.edit_outlined, size: 16, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Editing your message. The chat after it will be replaced.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          TextButton(
+            key: const Key('cancel-edit'),
+            onPressed: onCancel,
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The user's message, with the novels it was about. Long-press edits it.
 class _UserBubble extends StatelessWidget {
-  const _UserBubble(this.round, {this.narrow = false});
+  const _UserBubble(
+    this.round, {
+    this.narrow = false,
+    this.editing = false,
+    this.onLongPress,
+  });
 
   final NovelSearchRound round;
   final bool narrow;
+
+  /// Whether this message is being edited; it gets a border.
+  final bool editing;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -454,47 +585,60 @@ class _UserBubble extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(narrow ? 40 : 48, 8, narrow ? 0 : 12, 8),
       child: Align(
         alignment: Alignment.centerRight,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SelectableText(
-                round.request,
-                style: ChatText.of(context)?.copyWith(
-                  color: theme.colorScheme.onPrimaryContainer,
-                ),
+        child: GestureDetector(
+          onLongPress: onLongPress,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            // The border takes 2.5 of the usual 14 by 10 padding.
+            padding: const EdgeInsets.symmetric(
+              horizontal: 11.5,
+              vertical: 7.5,
+            ),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: editing ? theme.colorScheme.primary : Colors.transparent,
+                width: 2.5,
               ),
-              for (final title in round.attached)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.menu_book,
-                        size: 14,
-                        color: theme.colorScheme.onPrimaryContainer,
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          title,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onPrimaryContainer,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Plain text, so a long press edits instead of selecting.
+                Text(
+                  round.request,
+                  style: ChatText.of(
+                    context,
+                  )?.copyWith(color: theme.colorScheme.onPrimaryContainer),
+                ),
+                for (final title in round.attached)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.menu_book,
+                          size: 14,
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            title,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

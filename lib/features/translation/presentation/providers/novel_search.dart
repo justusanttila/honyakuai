@@ -215,6 +215,10 @@ class NovelSearchRound {
 
   /// What the user asked, as the screen shows it.
   final String request;
+
+  /// What was sent to the model, when it says more than [request] (the
+  /// attached novels, or the details of a "More like" request).
+  String? sent;
   List<NovelPick>? picks;
 
   /// What the model said in words: an answer, a clarifying question, or a
@@ -232,6 +236,7 @@ class NovelSearchRound {
 
   Map<String, dynamic> toJson() => {
     'request': request,
+    if (sent != null && sent != request) 'sent': sent,
     if (picks != null) 'picks': [for (final pick in picks!) pick.toJson()],
     if (answer != null) 'answer': answer,
     if (options.isNotEmpty) 'options': options,
@@ -240,6 +245,8 @@ class NovelSearchRound {
 
   static NovelSearchRound fromJson(Map<String, dynamic> json) {
     final round = NovelSearchRound('${json['request'] ?? ''}');
+    final sent = json['sent'];
+    if (sent is String && sent.isNotEmpty) round.sent = sent;
     final picks = json['picks'];
     if (picks is List) {
       round.picks = [
@@ -544,6 +551,59 @@ class NovelSearch extends ChangeNotifier {
     }
   }
 
+  /// An edit that could not be answered, for the screen to open again:
+  /// the message's index and the edited text. The conversation is back as
+  /// it was before the edit.
+  ({int index, String text})? failedEdit;
+
+  /// Whether the user's messages can be edited: not while a reply is
+  /// coming, and only in searches whose requests are known.
+  bool get canEdit =>
+      !busy && rounds.isNotEmpty && _agent.requestCount == rounds.length;
+
+  /// Replaces message [index] with [text] and asks again from there: the
+  /// replies to it and every later message are dropped. The novels the
+  /// message was about stay attached. When the new reply fails or is
+  /// stopped, the conversation goes back to how it was.
+  Future<void> edit(int index, String text, {required AIService? ai}) async {
+    final trimmed = text.trim();
+    await _restored;
+    if (trimmed.isEmpty || !canEdit || index < 0 || index >= rounds.length) {
+      return;
+    }
+    final old = rounds[index];
+    final before = List.of(rounds);
+    final agentBefore = _agent.toJson();
+    final sent = old.sent;
+    final String request;
+    if (sent == null) {
+      request = trimmed;
+    } else if (sent.startsWith(old.request)) {
+      // The attachments' descriptions follow the words.
+      request = trimmed + sent.substring(old.request.length);
+    } else {
+      // A "More like" request: unchanged words ask the same again.
+      request = trimmed == old.request ? sent : trimmed;
+    }
+    _agent.rewindTo(index);
+    rounds.removeRange(index, rounds.length);
+    final ok = await ask(
+      request,
+      ai: ai,
+      refine: true,
+      label: trimmed,
+      attachedTitles: old.attached,
+    );
+    if (ok) return;
+    _agent.restore(agentBefore);
+    rounds
+      ..clear()
+      ..addAll(before);
+    failedEdit = (index: index, text: trimmed);
+    notifyListeners();
+    await _save();
+  }
+
   static String _describePick(NovelPick pick) =>
       '"${pick.englishTitle}" [${pick.novel.site.name}:${pick.novel.ncode}]';
   AIService? _ai;
@@ -601,7 +661,9 @@ class NovelSearch extends ChangeNotifier {
     }
     _ai = ai;
     if (!refine) startNew();
-    final round = NovelSearchRound(label ?? text)..attached = attachedTitles;
+    final round = NovelSearchRound(label ?? text)
+      ..attached = attachedTitles
+      ..sent = text;
     rounds.add(round);
     var ok = false;
     busy = true;
