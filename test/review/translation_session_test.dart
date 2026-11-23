@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
+import 'package:honyakuai/features/translation/domain/session/context_usage.dart';
 import 'package:honyakuai/features/translation/domain/session/translation_context_settings.dart';
 import 'package:honyakuai/features/translation/domain/session/translation_session.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
@@ -311,5 +312,38 @@ void main() {
     expect(prunes, greaterThan(0));
     // Most requests only add to the one before, so the cache can serve it.
     expect(prunes, lessThan(backend.requests.length ~/ 2));
+  });
+
+  test('the stored session keeps the context the provider counted', () async {
+    final backend = QueueBackend([
+      submit('c1', {'p0': 'Hello.'}, input: 3000),
+    ]);
+    final sessions = TranslationSessionService(aiService: service(backend), db: db);
+    await sessions.translateBatch(
+      bookId: 'book',
+      batchIndex: 4,
+      batchText: '<p>こんにちは。</p>',
+      glossary: const [],
+      settings: settings,
+    );
+    final row = await db.aiSessionsDao
+        .watchActiveState('book', TranslationSessionService.kind)
+        .first;
+    final usage = ContextUsage.fromTranslationState(
+      row!.state,
+      limit: 128000,
+      model: 'm',
+      provider: 'openai',
+    )!;
+    // prompt_tokens plus the answer's 10.
+    expect(usage.used, 3010);
+    expect(usage.reported, isTrue);
+    expect(usage.remembered, 1);
+    expect(usage.firstRemembered, 4);
+    // Another model's session is not shown: the next batch starts anew.
+    expect(
+      ContextUsage.fromTranslationState(row.state, limit: 128000, model: 'x'),
+      isNull,
+    );
   });
 }

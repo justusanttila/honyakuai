@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../../services/app_logger.dart';
+import '../../../translation/domain/session/context_pruning.dart';
+import '../../../translation/domain/session/context_usage.dart';
 import 'narou_search_api.dart';
 
 /// One novel the model picked, with its translated description.
@@ -206,6 +208,7 @@ class NovelSearchAgent {
       _libraryTold.clear();
       _requestAt.clear();
       _toldAt.clear();
+      _meter.reset();
       title = null;
       return true;
     }
@@ -215,8 +218,23 @@ class NovelSearchAgent {
       ..addAll(_toldAt[request]);
     _requestAt.removeRange(request, _requestAt.length);
     _toldAt.removeRange(request, _toldAt.length);
+    _meter.invalidate();
     return true;
   }
+
+  final ChatContextMeter _meter = ChatContextMeter();
+
+  /// How full the conversation is against [limit], for the context meter.
+  /// Null before the first request.
+  ContextUsage? contextUsage(int limit) => _messages.isEmpty
+      ? null
+      : ContextUsage(
+          used: _meter.used(() => ContextPruner.estimate(_messages)),
+          limit: limit,
+          reported: _meter.reported,
+          cacheRead: _meter.cacheRead,
+          remembered: _messages.where((m) => m.role == 'user').length,
+        );
 
   /// A short name for this search that the model gave with its results.
   String? title;
@@ -227,6 +245,7 @@ class NovelSearchAgent {
     _libraryTold.clear();
     _requestAt.clear();
     _toldAt.clear();
+    _meter.reset();
     title = null;
   }
 
@@ -240,6 +259,10 @@ class NovelSearchAgent {
       for (var i = 0; i < _requestAt.length; i++)
         {'at': _requestAt[i], 'told': _toldAt[i]},
     ],
+    'context': _meter.chatState(
+      used: _meter.used(() => ContextPruner.estimate(_messages)),
+      turns: _messages.where((m) => m.role == 'user').length,
+    ),
   };
 
   /// Continues a conversation saved with [toJson].
@@ -267,6 +290,8 @@ class NovelSearchAgent {
       if (novel != null) _seen[_key(novel.site, novel.ncode)] = novel;
     }
     // Searches saved before the library was told hear all of it next time.
+    final context = json['context'];
+    if (context is Map) _meter.restore(Map<String, dynamic>.from(context));
     final told = json['libraryTold'];
     if (told is Map) {
       told.forEach((k, v) => _libraryTold['$k'] = '$v');
@@ -388,6 +413,7 @@ class NovelSearchAgent {
       _messages.removeRange(start - 1, _messages.length);
       _requestAt.removeLast();
       _toldAt.removeLast();
+      _meter.invalidate();
       _libraryTold
         ..clear()
         ..addAll(toldBefore);
@@ -421,6 +447,7 @@ class NovelSearchAgent {
         maxTokens: _maxTokens,
         cancelToken: cancelToken,
       );
+      _meter.record(turn.contextTokens, cacheRead: turn.cacheReadInputTokens);
       _messages.add(
         mpa.ChatMessage(
           role: 'assistant',

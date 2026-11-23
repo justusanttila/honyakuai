@@ -163,6 +163,8 @@ class TranslationSessionService {
         0,
         fitted.droppedGroups.clamp(0, session.batches.length),
       );
+      session.droppedBatches += fitted.droppedGroups;
+      session.contextReported = false;
       // Glossary entries given in the dropped part are gone with it; the
       // ones this batch needs are given again.
       session.sentGlossary.clear();
@@ -193,6 +195,7 @@ class TranslationSessionService {
     var outputTokens = 0;
     var cacheReadTokens = 0;
     int? lastPromptTokens;
+    var lastCacheRead = 0;
 
     for (var attempt = 0; attempt <= maxRetries; attempt++) {
       if (cancelToken?.isCancelled ?? false) {
@@ -283,12 +286,13 @@ class TranslationSessionService {
       inputTokens += reported ?? _estimate(messages);
       outputTokens += turn.outputTokens ?? 0;
       cacheReadTokens += turn.cacheReadInputTokens ?? 0;
-      if (reported != null) {
-        lastPromptTokens =
-            reported +
-            (turn.cacheReadInputTokens ?? 0) +
-            (turn.cacheCreationInputTokens ?? 0) +
-            (turn.outputTokens ?? 0);
+      // The whole prompt plus the answer, counted the same way for every
+      // provider (OpenAI's prompt count already includes the cache;
+      // Anthropic's leaves it out).
+      final context = turn.contextTokens;
+      if (context != null) {
+        lastPromptTokens = context;
+        lastCacheRead = turn.cacheReadInputTokens ?? 0;
       }
 
       final assistantAt = turns.length;
@@ -364,9 +368,13 @@ class TranslationSessionService {
       session.pendingSeed = null;
       // The provider's count covers the rejected attempts too, so it is
       // used only when there were none.
-      session.contextTokens = lastPromptTokens != null && kept.length == turns.length
+      final reportedFits =
+          lastPromptTokens != null && kept.length == turns.length;
+      session.contextTokens = reportedFits
           ? lastPromptTokens
           : session.contextTokens + _estimate(kept);
+      session.contextReported = reportedFits;
+      session.lastCacheRead = reportedFits ? lastCacheRead : 0;
       session.batches.add(batchIndex);
     }
     // A batch that failed leaves the conversation as it was; the next try
@@ -387,9 +395,11 @@ class TranslationSessionService {
     final starts = _batchStarts(session.messages);
     if (starts.isEmpty) return false;
     session.messages.removeRange(starts.first, session.messages.length);
+    session.droppedBatches += session.batches.length;
     session.batches.clear();
     session.sentGlossary.clear();
     session.contextTokens = _estimate(session.messages);
+    session.contextReported = false;
     return true;
   }
 
@@ -578,6 +588,9 @@ class _Session {
     Map<String, String>? sentGlossary,
     List<int>? batches,
     this.contextTokens = 0,
+    this.contextReported = false,
+    this.lastCacheRead = 0,
+    this.droppedBatches = 0,
     this.pendingSeed,
   }) : sentGlossary = sentGlossary ?? {},
        batches = batches ?? [];
@@ -613,6 +626,9 @@ class _Session {
           if (b is num) b.toInt(),
       ],
       contextTokens: (state['contextTokens'] as num?)?.toInt() ?? 0,
+      contextReported: state['contextReported'] == true,
+      lastCacheRead: (state['lastCacheRead'] as num?)?.toInt() ?? 0,
+      droppedBatches: (state['droppedBatches'] as num?)?.toInt() ?? 0,
       pendingSeed: state['pendingSeed'] as String?,
     );
   }
@@ -629,6 +645,16 @@ class _Session {
   final Map<String, String> sentGlossary;
   final List<int> batches;
   int contextTokens;
+
+  /// Whether [contextTokens] is the provider's own count (else an
+  /// estimate from the characters).
+  bool contextReported;
+
+  /// Tokens the last accepted request read from the prompt cache.
+  int lastCacheRead;
+
+  /// Batches pruned from this conversation so far.
+  int droppedBatches;
 
   /// Earlier-book context to put before the first batch.
   String? pendingSeed;
@@ -662,6 +688,9 @@ class _Session {
     'glossary': sentGlossary,
     'batches': batches,
     'contextTokens': contextTokens,
+    'contextReported': contextReported,
+    'lastCacheRead': lastCacheRead,
+    'droppedBatches': droppedBatches,
     if (pendingSeed != null) 'pendingSeed': pendingSeed,
   });
 

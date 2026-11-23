@@ -18,6 +18,7 @@ import '../providers/web_novel_imports.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
 import 'book_file_import.dart';
+import 'find_novel_icon.dart';
 import 'novel_search_page.dart';
 
 /// Folder holding downloaded episodes and the combined input files.
@@ -367,7 +368,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 TextButton.icon(
                   key: const Key('find-novel'),
                   onPressed: _findNovel,
-                  icon: const Icon(Icons.travel_explore),
+                  icon: const FindNovelIcon(),
                   label: const Text("Don't have a link? Find a novel"),
                 ),
               if (previous != null) ...[

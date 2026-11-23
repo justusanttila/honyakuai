@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
+import 'package:honyakuai/features/review/domain/added_paragraphs.dart';
 import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
@@ -433,6 +434,36 @@ void main() {
       expect(shown.first.text, 'Is this chapter fine?');
       expect(shown.first.mode, EditorMode.discuss);
       expect(shown.last.text, 'Thanks');
+    });
+
+    test('added paragraphs go with the message and show as aliases', () async {
+      final backend = QueueBackend([say('Looks fine.')]);
+      final chat = chatWith(backend, [])..setMode(EditorMode.discuss);
+      await chat.send('Is this right?', added: const [
+        AddedParagraph(batchIndex: 1, number: 2, preview: '二です。'),
+        AddedParagraph(batchIndex: 1, number: 9),
+      ]);
+
+      expect(
+        backend.requests.first.last.content,
+        '[Paragraphs the user added: b1.2, b1.9]\n'
+        'b1.2\n'
+        'Japanese: 二です。\n'
+        'English: 二です。\n'
+        'b1.9\n'
+        '(This paragraph no longer exists.)\n'
+        '[End of added paragraphs]\n'
+        '[Discuss mode: do not edit.]\n'
+        'Is this right?',
+      );
+      expect(chat.entries.whereType<UserEntry>().single.added, ['b1.2', 'b1.9']);
+
+      final again = chatWith(QueueBackend([]), []);
+      await again.load();
+      final shown = again.entries.whereType<UserEntry>().single;
+      expect(shown.text, 'Is this right?');
+      expect(shown.mode, EditorMode.discuss);
+      expect(shown.added, ['b1.2', 'b1.9']);
     });
 
     test('old turns leave the model\'s context whole, the system message stays', () async {

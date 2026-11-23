@@ -39,6 +39,18 @@ void main() {
     expect(issue.severity, IssueSeverity.warning);
   });
 
+  test('flags a broken character the provider sent', () {
+    final doc = BatchDocument(
+      batchIndex: 1,
+      sourcePages: const ['一。\n待って――それは違う。'],
+      translatedPages: const ['One.\nWait\uFFFD that is not right.'],
+    );
+    final issue = TranslationChecks.run(doc).firstWhere((i) => i.code == 'broken_character');
+    expect(issue.alias, 'b1.2');
+    expect(issue.quote, 'Wait\uFFFD that is not right.');
+    expect(issue.severity, IssueSeverity.warning);
+  });
+
   test('a paragraph left in Japanese is an error', () {
     final doc = BatchDocument(
       batchIndex: 2,

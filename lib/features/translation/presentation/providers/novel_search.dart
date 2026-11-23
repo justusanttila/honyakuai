@@ -22,6 +22,7 @@ import '../../../input/domain/syosetu/narou_search_api.dart';
 import '../../../input/domain/syosetu/novel_episode_reader.dart';
 import '../../../input/domain/syosetu/novel_search_agent.dart';
 import '../../../input/domain/syosetu/syosetu_pages.dart';
+import '../../domain/session/context_usage.dart';
 
 /// The novel searches. The open one outlives the search screen, and each is
 /// saved after every answer, so results and conversations are still there
@@ -620,6 +621,9 @@ class NovelSearch extends ChangeNotifier {
 
   /// The open search's name, once the model has given one.
   String? get title => _agent.title;
+
+  /// How full the open search's conversation is against [limit].
+  ContextUsage? contextUsage(int limit) => _agent.contextUsage(limit);
 
   /// Follows the setting ([novelSearchIncludeR18Provider]).
   bool get includeR18 => _agent.includeR18;
