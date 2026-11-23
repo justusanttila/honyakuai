@@ -191,6 +191,56 @@ void main() {
     await unmount(tester, db);
   });
 
+  testWidgets('swiping a paragraph adds it to the assistant message', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend([mpa.ToolTurn(text: 'Fine.')]);
+    await pump(
+      tester,
+      const Size(1400, 900),
+      db!,
+      backend: backend,
+      view: const Row(
+        children: [
+          Expanded(child: ReviewView(bookId: 'book')),
+          SizedBox(width: 420, child: EditorChatPanel(bookId: 'book')),
+        ],
+      ),
+    );
+    final row = find.ancestor(
+      of: find.text('b1.2'),
+      matching: find.byType(Dismissible),
+    );
+    await tester.drag(row, const Offset(400, 0));
+    await tester.pumpAndSettle();
+    // The row springs back and the paragraph waits as a chip.
+    expect(row, findsOneWidget);
+    expect(find.byKey(const ValueKey('added-b1.2')), findsOneWidget);
+    expect(find.byTooltip('Goes with the next assistant message'), findsOneWidget);
+
+    // Swiping it again takes it out; once more puts it back.
+    await tester.drag(row, const Offset(-400, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('added-b1.2')), findsNothing);
+    await tester.drag(row, const Offset(400, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('added-b1.2')), findsOneWidget);
+
+    // Let the snack bar go, as it covers the composer here.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'Better?');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('added-b1.2')), findsNothing);
+    expect(
+      backend.requests.first.last.content,
+      contains('[Paragraphs the user added: b1.2]\nb1.2\nJapanese: 二です。\n'),
+    );
+    await unmount(tester, db);
+  });
+
   testWidgets('the assistant controls fit one row on a phone', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(

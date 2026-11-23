@@ -2,6 +2,7 @@ import 'package:conversation_ui/conversation_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/added_paragraphs.dart';
 import '../../domain/editor_chat.dart';
 import '../../domain/editor_tools.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
@@ -17,13 +18,15 @@ const assistantTabIndex = 2;
 /// Brings the assistant into view: its tab, unless the side pane of a
 /// wide window already shows it.
 void showAssistant(BuildContext context, WidgetRef ref) {
-  final inPane =
-      MediaQuery.sizeOf(context).width >= sidePaneMinWidth &&
-      ref.read(sidePaneViewProvider) == assistantTabIndex;
-  if (!inPane) {
+  if (!assistantInSidePane(context, ref)) {
     ref.read(mainTabRequestProvider.notifier).state = assistantTabIndex;
   }
 }
+
+/// Whether a wide window's side pane shows the assistant.
+bool assistantInSidePane(BuildContext context, WidgetRef ref) =>
+    MediaQuery.sizeOf(context).width >= sidePaneMinWidth &&
+    ref.read(sidePaneViewProvider) == assistantTabIndex;
 
 /// The editing assistant: a chat that reads the book, flags problems and
 /// proposes edits for the user to approve.
@@ -60,7 +63,9 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
   void _send(EditorChat chat, String text) {
     if (text.trim().isEmpty) return;
     _text.clear();
-    chat.send(text);
+    final added = ref.read(addedParagraphsProvider(widget.bookId).notifier);
+    chat.send(text, added: added.state);
+    added.state = const [];
     // The sent message moves to the top and the reply appears under it.
     pinSentMessage(() => _lastUserEntryId(chat));
   }
@@ -104,6 +109,7 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
         ),
     ];
     final pending = chat.pendingProposals;
+    final added = ref.watch(addedParagraphsProvider(widget.bookId));
 
     return _Shell(
       child: Column(
@@ -228,29 +234,133 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                   submitOnEnter: true,
                   onSubmit: (text) => _send(chat, text),
                   onCancel: chat.cancel,
-                  above: pending.length > 1
-                      ? Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '${pending.length} changes waiting',
-                                  style: theme.textTheme.bodySmall,
+                  above: pending.length > 1 || added.isNotEmpty
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (added.isNotEmpty)
+                              _AddedChips(bookId: widget.bookId, added: added),
+                            if (pending.length > 1)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  0,
+                                  12,
+                                  6,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${pending.length} changes waiting',
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: chat.approveAll,
+                                      child: const Text('Approve all'),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              TextButton(
-                                onPressed: chat.approveAll,
-                                child: const Text('Approve all'),
-                              ),
-                            ],
-                          ),
+                          ],
                         )
                       : null,
                 ),
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The paragraphs added to the next message, as chips over the field. A
+/// chip opens its paragraph in Review; its x takes it out.
+class _AddedChips extends ConsumerWidget {
+  const _AddedChips({required this.bookId, required this.added});
+
+  final String bookId;
+  final List<AddedParagraph> added;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    void remove(AddedParagraph p) {
+      final notifier = ref.read(addedParagraphsProvider(bookId).notifier);
+      notifier.state = [
+        for (final x in notifier.state)
+          if (x != p) x,
+      ];
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 4, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final p in added)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: InputChip(
+                        key: ValueKey('added-${p.alias}'),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        tooltip: 'Open ${p.alias} in Review',
+                        label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 220),
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: p.alias,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (p.preview.isNotEmpty)
+                                  TextSpan(text: '  ${p.preview}'),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium,
+                          ),
+                        ),
+                        onPressed: () {
+                          ref
+                              .read(
+                                selectedReviewBatchProvider(bookId).notifier,
+                              )
+                              .state = p
+                              .batchIndex;
+                          ref.read(reviewFocusProvider(bookId).notifier).state =
+                              p.alias;
+                          ref.read(mainTabRequestProvider.notifier).state = 1;
+                        },
+                        deleteButtonTooltipMessage: 'Remove',
+                        onDeleted: () => remove(p),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (added.length > 1)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Remove all',
+              icon: const Icon(Icons.clear_all),
+              onPressed: () =>
+                  ref.read(addedParagraphsProvider(bookId).notifier).state =
+                      const [],
+            ),
         ],
       ),
     );
@@ -323,7 +433,7 @@ class _EntryView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return switch (entry) {
-      UserEntry(:final text, :final mode) => Padding(
+      UserEntry(:final text, :final mode, :final added) => Padding(
         padding: const EdgeInsets.fromLTRB(48, 8, 12, 4),
         child: Align(
           alignment: Alignment.centerRight,
@@ -336,6 +446,29 @@ class _EntryView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
+                if (added.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.format_quote,
+                          size: 14,
+                          color: theme.colorScheme.outline,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            added.join(', '),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.outline,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 SelectableText(text, style: ChatText.of(context)),
                 if (mode == EditorMode.discuss)
                   Text(
