@@ -42,6 +42,22 @@ final webNovelChapterRangeProvider = FutureProvider.autoDispose
       (ref, key) => webNovelChapterRange(key.$1),
     );
 
+/// What to add to a stored chapter's place (from 1) to get its number:
+/// a web novel imported from a later chapter starts at that chapter's
+/// number on the site. 0 for everything else, or while not known.
+final chapterNumberOffsetProvider = Provider.autoDispose.family<int, String>((
+  ref,
+  bookId,
+) {
+  final book = ref.watch(bookProvider(bookId)).valueOrNull;
+  if (book == null || !book.isWebNovel) return 0;
+  final stored = ref.watch(chapterCountsProvider).valueOrNull?[bookId]?.stored;
+  final range = ref
+      .watch(webNovelChapterRangeProvider((book.epubPath, stored)))
+      .valueOrNull;
+  return range == null ? 0 : range.first - 1;
+});
+
 /// The web novel a book was imported from, or `null`.
 final syosetuNovelOfBookProvider = FutureProvider.autoDispose
     .family<SyosetuNovelRef?, String?>((ref, path) => syosetuNovelOfFile(path));
