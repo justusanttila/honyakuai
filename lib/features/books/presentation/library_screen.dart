@@ -11,6 +11,7 @@ import '../../reader/presentation/reader_providers.dart';
 import '../../settings/presentation/screens/settings_screen.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
+import '../../translation/presentation/widgets/find_novel_icon.dart';
 import '../../translation/presentation/widgets/paused_queue_bar.dart';
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../../translation/presentation/widgets/translation_queue_panel.dart';
@@ -91,7 +92,7 @@ class LibraryScreen extends ConsumerWidget {
                             OutlinedButton.icon(
                               key: const Key('find-novel-button'),
                               onPressed: () => findAndImportNovel(context),
-                              icon: const Icon(Icons.travel_explore),
+                              icon: const FindNovelIcon(),
                               label: const Text('Find a novel'),
                             ),
                           ],
