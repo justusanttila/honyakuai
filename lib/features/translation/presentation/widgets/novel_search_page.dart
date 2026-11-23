@@ -10,6 +10,7 @@ import '../../../books/presentation/book_navigation.dart';
 import '../../../input/domain/syosetu/syosetu_pages.dart';
 import '../providers/novel_search.dart';
 import '../providers/web_novel_imports.dart';
+import 'context_meter.dart';
 import 'syosetu_import_dialog.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
@@ -312,6 +313,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          const NovelSearchContextMeterButton(),
           if (search.saved.isNotEmpty)
             IconButton(
               key: const Key('saved-searches'),

@@ -9,6 +9,7 @@ import '../../../services/app_logger.dart';
 import '../../../services/background_work.dart';
 import '../../../services/work_notices.dart';
 import '../../translation/domain/session/context_pruning.dart';
+import '../../translation/domain/session/context_usage.dart';
 import 'editor_tools.dart';
 import 'review_position.dart';
 import 'review_repository.dart';
@@ -166,6 +167,25 @@ class EditorChat extends ChangeNotifier {
 
   String _id(String prefix) => '$prefix-${_ids++}';
 
+  final ChatContextMeter _meter = ChatContextMeter();
+
+  /// Tokens the conversation takes, as the model is sent it.
+  int get contextTokens =>
+      _meter.used(() => ContextPruner.estimate(_messages));
+
+  /// The context length set in Settings.
+  int get contextLimit => _contextLength();
+
+  /// How full the conversation is, for the context meter.
+  ContextUsage get contextUsage => ContextUsage(
+    used: contextTokens,
+    limit: contextLimit,
+    reported: _meter.reported,
+    cacheRead: _meter.cacheRead,
+    remembered: _messages.where((m) => m.role == 'user').length,
+    dropped: _meter.droppedTurns,
+  );
+
   /// Loads the book's last conversation.
   Future<void> load() async {
     final row = await database.aiSessionsDao.activeSession(
@@ -174,6 +194,10 @@ class EditorChat extends ChangeNotifier {
     );
     if (row == null) return;
     _sessionId = row.id;
+    try {
+      final state = jsonDecode(row.state);
+      if (state is Map) _meter.restore(Map<String, dynamic>.from(state));
+    } catch (_) {}
     try {
       final raw = jsonDecode(row.messages);
       if (raw is List && raw.isNotEmpty) {
@@ -195,6 +219,7 @@ class EditorChat extends ChangeNotifier {
   Future<void> clear() async {
     if (busy) return;
     _messages = [mpa.ChatMessage(role: 'system', content: editorSystemPrompt)];
+    _meter.reset();
     entries.clear();
     _proposals.clear();
     _paused = null;
@@ -407,6 +432,9 @@ class EditorChat extends ChangeNotifier {
       '${fitted.droppedGroups} oldest turn(s).',
     );
     _messages = List.of(fitted.messages);
+    _meter
+      ..droppedTurns += fitted.droppedGroups
+      ..invalidate();
   }
 
   mpa.ToolCoordinator _coordinatorFor() {
@@ -631,6 +659,10 @@ class EditorChat extends ChangeNotifier {
           _streaming = null;
         }
       case mpa.ToolRunEventType.modelTurn:
+        _meter.record(
+          event.turn?.contextTokens,
+          cacheRead: event.turn?.cacheReadInputTokens,
+        );
         // A turn with text is followed by its full text (above), which
         // must land on the entry that streamed it; one without text ends
         // the streamed entry here.
@@ -669,18 +701,24 @@ class EditorChat extends ChangeNotifier {
 
   Future<void> _persist() async {
     final encoded = jsonEncode([for (final m in _messages) m.toJson()]);
+    final state = jsonEncode(
+      _meter.chatState(
+        used: contextTokens,
+        turns: _messages.where((m) => m.role == 'user').length,
+      ),
+    );
     if (_sessionId == null) {
       _sessionId = await database.aiSessionsDao.startSession(
         workspace.bookId,
         kind,
         messages: encoded,
-        state: '{}',
+        state: state,
       );
     } else {
       await database.aiSessionsDao.saveSession(
         _sessionId!,
         messages: encoded,
-        state: '{}',
+        state: state,
       );
     }
   }

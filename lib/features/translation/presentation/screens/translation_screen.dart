@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../widgets/chapter_selection_widget.dart';
+import '../widgets/context_meter.dart';
 import '../widgets/cost_estimate_widget.dart';
 import '../widgets/progress_indicator_widget.dart';
 import '../widgets/action_buttons_widget.dart';
@@ -263,6 +264,7 @@ class TranslationScreen extends HookConsumerWidget {
                   )
                 : titleText,
             actions: [
+              if (bookId != null) BookContextMeterButton(bookId: bookId),
               if (canSplit) _SidePaneButton(open: sideView != null),
               IconButton(
                 icon: const Icon(Icons.menu_book_outlined),
