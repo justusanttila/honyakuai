@@ -184,6 +184,40 @@ class NovelSearchAgent {
 
   bool get hasConversation => _messages.isNotEmpty;
 
+  /// Where each request's message sits in the conversation, oldest first.
+  final List<int> _requestAt = [];
+
+  /// What the conversation had been told about the library before each
+  /// request, so [rewindTo] can tell the model again what it no longer
+  /// heard.
+  final List<Map<String, String>> _toldAt = [];
+
+  /// How many requests the conversation holds.
+  int get requestCount => _requestAt.length;
+
+  /// Forgets request [request] and everything after it, so the request can
+  /// be asked again in other words (the user edited their message). Returns
+  /// false when there is no such request.
+  bool rewindTo(int request) {
+    if (request < 0 || request >= _requestAt.length) return false;
+    if (request == 0) {
+      // Nothing is left of the conversation; the next answer names it anew.
+      _messages.clear();
+      _libraryTold.clear();
+      _requestAt.clear();
+      _toldAt.clear();
+      title = null;
+      return true;
+    }
+    _messages.removeRange(_requestAt[request], _messages.length);
+    _libraryTold
+      ..clear()
+      ..addAll(_toldAt[request]);
+    _requestAt.removeRange(request, _requestAt.length);
+    _toldAt.removeRange(request, _toldAt.length);
+    return true;
+  }
+
   /// A short name for this search that the model gave with its results.
   String? title;
 
@@ -191,6 +225,8 @@ class NovelSearchAgent {
     _messages.clear();
     _seen.clear();
     _libraryTold.clear();
+    _requestAt.clear();
+    _toldAt.clear();
     title = null;
   }
 
@@ -200,6 +236,10 @@ class NovelSearchAgent {
     'seen': [for (final n in _seen.values) n.toJson()],
     if (title != null) 'title': title,
     'libraryTold': _libraryTold,
+    'requests': [
+      for (var i = 0; i < _requestAt.length; i++)
+        {'at': _requestAt[i], 'told': _toldAt[i]},
+    ],
   };
 
   /// Continues a conversation saved with [toJson].
@@ -230,6 +270,31 @@ class NovelSearchAgent {
     final told = json['libraryTold'];
     if (told is Map) {
       told.forEach((k, v) => _libraryTold['$k'] = '$v');
+    }
+    final requests = json['requests'];
+    if (requests is List) {
+      for (final r in requests) {
+        if (r is! Map || r['at'] is! int) continue;
+        final at = r['at'] as int;
+        if (at <= 0 || at >= _messages.length) continue;
+        _requestAt.add(at);
+        final toldThen = r['told'];
+        _toldAt.add({
+          if (toldThen is Map)
+            for (final e in toldThen.entries) '${e.key}': '${e.value}',
+        });
+      }
+    } else {
+      // Searches saved before requests were tracked: every user message
+      // but the nudges is a request. What the library was then is not
+      // known, so rewinding keeps what was told last.
+      for (var i = 0; i < _messages.length; i++) {
+        final m = _messages[i];
+        if (m.role == 'user' && !m.content.startsWith(_nudge)) {
+          _requestAt.add(i);
+          _toldAt.add(Map.of(_libraryTold));
+        }
+      }
     }
   }
 
@@ -282,6 +347,9 @@ class NovelSearchAgent {
     }
   }
 
+  /// How the reminder to search or answer begins.
+  static const _nudge = 'Use $searchTool to search';
+
   static const _compactedMark = '(Earlier results, shortened:)';
 
   static String _key(NarouSite site, String ncode) =>
@@ -301,6 +369,8 @@ class NovelSearchAgent {
     }
     final toldBefore = Map.of(_libraryTold);
     final libraryNote = _libraryNote();
+    _requestAt.add(_messages.length);
+    _toldAt.add(toldBefore);
     _messages.add(
       mpa.ChatMessage(
         role: 'user',
@@ -316,6 +386,8 @@ class NovelSearchAgent {
     } catch (_) {
       // A broken exchange would make the next request fail too.
       _messages.removeRange(start - 1, _messages.length);
+      _requestAt.removeLast();
+      _toldAt.removeLast();
       _libraryTold
         ..clear()
         ..addAll(toldBefore);
@@ -373,7 +445,7 @@ class NovelSearchAgent {
           mpa.ChatMessage(
             role: 'user',
             content:
-                'Use $searchTool to search, then give your answer with '
+                '$_nudge, then give your answer with '
                 '$submitTool, or answer the question in words.',
           ),
         );

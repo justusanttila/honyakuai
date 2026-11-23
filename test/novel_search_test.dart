@@ -12,6 +12,10 @@ import 'package:honyakuai/features/translation/presentation/providers/novel_sear
 import 'package:honyakuai/features/translation/presentation/providers/web_novel_imports.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/novel_search_page.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+import 'package:honyakuai/core/providers/ai_service_provider.dart';
+import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
+
+import 'helpers/queue_backend.dart';
 
 String _apiBody(List<Map<String, Object?>> novels) => jsonEncode([
   {'allcount': novels.length + 100},
@@ -306,8 +310,14 @@ void main() {
       const NarouSearchQuery(),
     ).novels.single;
     expect(novel.firstPublished, DateTime(2019, 3, 2, 12));
-    expect(novel.describe(), contains('started 2019-03-02; latest chapter 2024-05-17'));
-    expect(novelDatesLabel(novel), 'Started Mar 2019 · Last chapter 17 May 2024');
+    expect(
+      novel.describe(),
+      contains('started 2019-03-02; latest chapter 2024-05-17'),
+    );
+    expect(
+      novelDatesLabel(novel),
+      'Started Mar 2019 · Last chapter 17 May 2024',
+    );
     final stored = NarouNovel.fromStored(novel.toJson())!;
     expect(stored.firstPublished, novel.firstPublished);
     expect(const NarouSearchQuery().toParameters()['of'], contains('gf'));
@@ -894,39 +904,268 @@ void main() {
     expect(old.attached, isEmpty);
   });
 
-  test('a library book is described to the search and kept on failure', () async {
-    const book = LibraryBookContext(
-      title: 'Reborn as a High Elf',
-      originalTitle: 'ハイエルフに転生',
-      site: 'Syosetu',
-      code: 'n0821go',
-      synopsis: 'An elf gets bored.',
-      tags: ['Slow life', 'Elves'],
+  test(
+    'a library book is described to the search and kept on failure',
+    () async {
+      const book = LibraryBookContext(
+        title: 'Reborn as a High Elf',
+        originalTitle: 'ハイエルフに転生',
+        site: 'Syosetu',
+        code: 'n0821go',
+        synopsis: 'An elf gets bored.',
+        tags: ['Slow life', 'Elves'],
+      );
+      final text = book.describe();
+      expect(text, contains('"Reborn as a High Elf"'));
+      expect(text, contains('ハイエルフに転生'));
+      expect(text, contains('on Syosetu, code n0821go'));
+      expect(text, contains('Synopsis: An elf gets bored.'));
+      expect(text, contains('Tags: Slow life, Elves.'));
+
+      final search = NovelSearch(api: NarouSearchApi(), store: _MemoryStore());
+      await Future<void>.delayed(Duration.zero);
+      search.attachBook(book);
+      search.attachBook(book);
+      expect(search.attachedBooks, hasLength(1));
+
+      // Without a model the message fails; the book stays attached for the
+      // next try.
+      await search.send('Is it finished?', ai: null);
+      expect(search.failedText, 'Is it finished?');
+      expect(search.attachedBooks.single.title, 'Reborn as a High Elf');
+
+      // A new chat can take the attachments along, or start empty.
+      search.startNew(keepAttachments: true);
+      expect(search.attachedBooks.single.title, 'Reborn as a High Elf');
+      search.startNew();
+      expect(search.attachedBooks, isEmpty);
+    },
+  );
+
+  group('editing a message', () {
+    AIService service(QueueBackend backend) => AIService(
+      apiKey: 'k',
+      provider: AIProvider.openai,
+      model: 'm',
+      backend: backend,
     );
-    final text = book.describe();
-    expect(text, contains('"Reborn as a High Elf"'));
-    expect(text, contains('ハイエルフに転生'));
-    expect(text, contains('on Syosetu, code n0821go'));
-    expect(text, contains('Synopsis: An elf gets bored.'));
-    expect(text, contains('Tags: Slow life, Elves.'));
+    mpa.ToolTurn say(String text) => mpa.ToolTurn(text: text);
+    List<String> userTexts(List<mpa.ChatMessage> messages) => [
+      for (final m in messages)
+        if (m.role == 'user') m.content.split('\n\n').first,
+    ];
 
-    final search = NovelSearch(api: NarouSearchApi(), store: _MemoryStore());
-    await Future<void>.delayed(Duration.zero);
-    search.attachBook(book);
-    search.attachBook(book);
-    expect(search.attachedBooks, hasLength(1));
+    test('the agent forgets a request and what followed it', () async {
+      final backend = QueueBackend([say('A1'), say('A2'), say('A3')]);
+      final ai = service(backend);
+      final agent = NovelSearchAgent(
+        runTurn:
+            ({
+              required messages,
+              required tools,
+              requiredTool,
+              required maxTokens,
+              cancelToken,
+            }) => ai.runToolTurn(
+              messages: messages,
+              tools: tools,
+              maxTokens: maxTokens,
+            ),
+        search: (query, {cancelToken}) async => throw UnimplementedError(),
+      );
+      await agent.ask('first');
+      await agent.ask('second');
+      expect(agent.requestCount, 2);
 
-    // Without a model the message fails; the book stays attached for the
-    // next try.
-    await search.send('Is it finished?', ai: null);
-    expect(search.failedText, 'Is it finished?');
-    expect(search.attachedBooks.single.title, 'Reborn as a High Elf');
+      // Saved and restored, the requests are still known.
+      final copy = NovelSearchAgent(
+        runTurn: agent.runTurn,
+        search: agent.search,
+      )..restore(agent.toJson());
+      expect(copy.requestCount, 2);
 
-    // A new chat can take the attachments along, or start empty.
-    search.startNew(keepAttachments: true);
-    expect(search.attachedBooks.single.title, 'Reborn as a High Elf');
-    search.startNew();
-    expect(search.attachedBooks, isEmpty);
+      expect(agent.rewindTo(2), isFalse);
+      expect(agent.rewindTo(1), isTrue);
+      await agent.ask('second, edited');
+      expect(userTexts(backend.requests.last), ['first', 'second, edited']);
+      expect(
+        backend.requests.last
+            .where((m) => m.role == 'assistant')
+            .map((m) => m.content),
+        ['A1'],
+      );
+    });
+
+    test('searches saved before requests were tracked can be edited', () {
+      final agent = NovelSearchAgent(
+        runTurn:
+            ({
+              required messages,
+              required tools,
+              requiredTool,
+              required maxTokens,
+              cancelToken,
+            }) async => throw UnimplementedError(),
+        search: (query, {cancelToken}) async => throw UnimplementedError(),
+      );
+      agent.restore({
+        'messages': [
+          mpa.ChatMessage(role: 'system', content: 'sys').toJson(),
+          mpa.ChatMessage(role: 'user', content: 'slow life').toJson(),
+          mpa.ChatMessage(role: 'assistant', content: '').toJson(),
+          mpa.ChatMessage(
+            role: 'user',
+            content: 'Use search_novels to search, then answer.',
+          ).toJson(),
+          mpa.ChatMessage(role: 'assistant', content: 'Here.').toJson(),
+          mpa.ChatMessage(role: 'user', content: 'only finished').toJson(),
+          mpa.ChatMessage(role: 'assistant', content: 'Done.').toJson(),
+        ],
+      });
+      // The nudge is not a request.
+      expect(agent.requestCount, 2);
+      expect(agent.rewindTo(1), isTrue);
+      expect(agent.toJson()['messages'], hasLength(5));
+    });
+
+    test('an edit replaces the chat from that message on', () async {
+      final backend = QueueBackend([
+        say('A1'),
+        say('A2'),
+        say('A3'),
+        say('A4'),
+      ]);
+      final ai = service(backend);
+      final store = _MemoryStore();
+      final search = NovelSearch(api: NarouSearchApi(), store: store);
+      await Future<void>.delayed(Duration.zero);
+      final novel = NarouSearchApi.parse(
+        _apiBody([_novel('n0821go')]),
+        const NarouSearchQuery(),
+      ).novels.single;
+      search.attach(
+        NovelPick(
+          novel: novel,
+          englishTitle: 'Reborn as a High Elf',
+          summary: '',
+          tags: const [],
+          why: '',
+        ),
+      );
+      await search.send('Is it finished?', ai: ai);
+      await search.send('Any like it?', ai: ai);
+      await search.send('Shorter ones?', ai: ai);
+      expect(search.rounds, hasLength(3));
+      expect(search.canEdit, isTrue);
+
+      await search.edit(1, 'Any with a sad ending?', ai: ai);
+      expect(search.rounds.map((r) => r.request), [
+        'Is it finished?',
+        'Any with a sad ending?',
+      ]);
+      expect(search.rounds.last.answer, 'A4');
+      expect(userTexts(backend.requests.last), [
+        'Is it finished?',
+        'Any with a sad ending?',
+      ]);
+
+      // Editing the first message keeps the novel it was about.
+      backend.turns.add(say('A5'));
+      await search.edit(0, 'Is it long?', ai: ai);
+      expect(search.rounds.single.request, 'Is it long?');
+      expect(search.rounds.single.attached, ['Reborn as a High Elf']);
+      final sent = backend.requests.last
+          .where((m) => m.role == 'user')
+          .single
+          .content;
+      expect(sent, startsWith('Is it long?'));
+      expect(sent, contains('(Attached: "Reborn as a High Elf"'));
+      // The saved chat is the edited one.
+      final saved = store.searches[search.currentId]!;
+      expect((saved['rounds'] as List).single['request'], 'Is it long?');
+    });
+
+    test('a failed edit puts the chat back as it was', () async {
+      final backend = QueueBackend(
+        [say('A1'), say('A2')],
+        failures: {2: Exception('offline')},
+      );
+      final ai = service(backend);
+      final search = NovelSearch(api: NarouSearchApi(), store: _MemoryStore());
+      await Future<void>.delayed(Duration.zero);
+      await search.send('first', ai: ai);
+      await search.send('second', ai: ai);
+
+      await search.edit(0, 'first, edited', ai: ai);
+      expect(search.rounds.map((r) => r.request), ['first', 'second']);
+      expect(search.rounds.map((r) => r.answer), ['A1', 'A2']);
+      expect(search.failedEdit, (index: 0, text: 'first, edited'));
+      expect(search.error, contains('offline'));
+
+      // The conversation the model sees is whole again too.
+      backend.turns.add(say('A3'));
+      await search.send('third', ai: ai);
+      expect(userTexts(backend.requests.last), ['first', 'second', 'third']);
+    });
+
+    testWidgets('long-press a message to edit it, Cancel to leave', (
+      tester,
+    ) async {
+      final store = _MemoryStore();
+      store.searches['search-1'] = {
+        'updatedAt': '2026-11-16T10:00:00',
+        'rounds': [
+          {'request': 'slow life', 'answer': 'Here are some.'},
+          {'request': 'only finished', 'answer': 'Fewer.'},
+        ],
+        'agent': {
+          'messages': [
+            mpa.ChatMessage(role: 'system', content: 'sys').toJson(),
+            mpa.ChatMessage(role: 'user', content: 'slow life').toJson(),
+            mpa.ChatMessage(
+              role: 'assistant',
+              content: 'Here are some.',
+            ).toJson(),
+            mpa.ChatMessage(role: 'user', content: 'only finished').toJson(),
+            mpa.ChatMessage(role: 'assistant', content: 'Fewer.').toJson(),
+          ],
+        },
+      };
+      final backend = QueueBackend([say('Many.')]);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            novelSearchStoreProvider.overrideWithValue(store),
+            aiServiceProvider.overrideWith((ref) => service(backend)),
+          ],
+          child: const MaterialApp(home: NovelSearchPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.text('slow life'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('cancel-edit')), findsOneWidget);
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.controller!.text, 'slow life');
+
+      await tester.tap(find.byKey(const Key('cancel-edit')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('cancel-edit')), findsNothing);
+      expect(field.controller!.text, '');
+
+      await tester.longPress(find.text('only finished'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'long ones');
+      await tester.tap(find.byTooltip('Save edit'));
+      await tester.pumpAndSettle();
+      final search = ProviderScope.containerOf(
+        tester.element(find.byType(NovelSearchPage)),
+      ).read(novelSearchProvider);
+      expect(search.rounds.map((r) => r.request), ['slow life', 'long ones']);
+      expect(search.rounds.last.answer, 'Many.');
+      expect(find.byKey(const Key('cancel-edit')), findsNothing);
+    });
   });
 }
 
