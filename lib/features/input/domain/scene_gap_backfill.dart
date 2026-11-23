@@ -19,10 +19,11 @@ import 'syosetu_html_parser.dart';
 /// line that follows a break. Lines are found by their line id on the site
 /// (`L12`, `p12`) and the start of their text. Translated batches also get
 /// the break in their stored source Markdown, which is where the reader
-/// looks for it; their translations are not touched.
+/// looks for it, and their translated Markdown gets the same breaks (the
+/// words are not touched) so exports show them too.
 abstract final class SceneGapBackfill {
   /// Bump to run the backfill again on every book.
-  static const version = 1;
+  static const version = 2;
 
   static String prefsKey(String bookId) => 'scene_gaps_v${version}_$bookId';
 
@@ -120,11 +121,18 @@ abstract final class SceneGapBackfill {
     gapRows.removeAll(storedGaps);
     if (gapRows.isEmpty) return stored;
 
+    return withGaps(stored, gapRows);
+  }
+
+  /// Markdown [page] with a scene break (two empty lines) before each of
+  /// [rows], counted from 0 among its lines with text.
+  static String withGaps(String page, Set<int> rows) {
+    if (rows.isEmpty) return page;
     final out = <String>[];
-    row = 0;
-    for (final line in stored.split('\n')) {
+    var row = 0;
+    for (final line in page.split('\n')) {
       if (line.trim().isNotEmpty) {
-        if (gapRows.contains(row) && out.isNotEmpty) {
+        if (rows.contains(row) && out.isNotEmpty) {
           while (out.isNotEmpty && out.last.trim().isEmpty) {
             out.removeLast();
           }
@@ -156,14 +164,16 @@ abstract final class SceneGapBackfill {
         if (lines.isEmpty) continue;
 
         final originalText = patch(batch.originalText, lines);
-        if (originalText == batch.originalText) continue;
         final patchedPages = PreparedBatch.splitBatchPages(originalText);
 
         var sourceMarkdown = batch.sourceMarkdown;
+        var translatedMarkdown = batch.translatedMarkdown;
+        var translatedText = batch.translatedText;
         final stored = _decode(sourceMarkdown);
+        final translated = _decode(translatedMarkdown);
         if (stored != null && stored.isNotEmpty) {
           final fresh = PreparedBatch.fromPages(patchedPages).sourcePages;
-          sourceMarkdown = jsonEncode([
+          final sources = [
             for (var i = 0; i < stored.length; i++)
               switch (stored[i]) {
                 final String page when i < fresh.length => gapsInto(
@@ -172,15 +182,50 @@ abstract final class SceneGapBackfill {
                 ),
                 final other => other,
               },
-          ]);
+          ];
+          if (jsonEncode(sources) != jsonEncode(stored)) {
+            sourceMarkdown = jsonEncode(sources);
+          }
+          // The translation follows its source line for line, so it gets
+          // the same breaks; export then shows them too.
+          if (translated != null && translated.isNotEmpty) {
+            final pages = <String?>[
+              for (var i = 0; i < translated.length; i++)
+                switch ((
+                  translated[i],
+                  i < sources.length ? sources[i] : null,
+                )) {
+                  (final String page, final String source) => withGaps(
+                    page,
+                    BatchDocument.sourceGaps(source),
+                  ),
+                  (final String page, _) => page,
+                  _ => null,
+                },
+            ];
+            if (jsonEncode(pages) != jsonEncode(translated)) {
+              translatedMarkdown = jsonEncode(pages);
+              translatedText = TranslationEngine.renderBatch(
+                patchedPages,
+                pages,
+              );
+            }
+          }
         }
 
+        if (originalText == batch.originalText &&
+            sourceMarkdown == batch.sourceMarkdown &&
+            translatedMarkdown == batch.translatedMarkdown) {
+          continue;
+        }
         await (db.update(
           db.batches,
         )..where((b) => b.id.equals(batch.id))).write(
           BatchesCompanion(
             originalText: Value(originalText),
             sourceMarkdown: Value(sourceMarkdown),
+            translatedMarkdown: Value(translatedMarkdown),
+            translatedText: Value(translatedText),
           ),
         );
         changed++;
