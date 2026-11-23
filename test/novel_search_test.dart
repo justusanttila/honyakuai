@@ -8,6 +8,7 @@ import 'package:honyakuai/features/input/domain/syosetu/narou_search_api.dart';
 import 'package:honyakuai/features/input/domain/syosetu/novel_episode_reader.dart';
 import 'package:honyakuai/features/input/domain/syosetu/novel_search_agent.dart';
 import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
+import 'package:honyakuai/features/translation/presentation/widgets/find_novel_icon.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/novel_search_page.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
@@ -860,6 +861,39 @@ void main() {
     expect(search.attachedBooks.single.title, 'Reborn as a High Elf');
     search.startNew();
     expect(search.attachedBooks, isEmpty);
+  });
+
+  testWidgets('Find a novel icon spins while a reply is being written', (
+    tester,
+  ) async {
+    final search = NovelSearch(api: NarouSearchApi(), store: _MemoryStore());
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [novelSearchProvider.overrideWith((ref) => search)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: OutlinedButton.icon(
+              onPressed: () {},
+              icon: const FindNovelIcon(),
+              label: const Text('Find a novel'),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byIcon(Icons.travel_explore), findsOneWidget);
+    expect(find.byKey(const Key('find-novel-busy')), findsNothing);
+
+    search.busy = true;
+    search.notifyListeners();
+    await tester.pump();
+    expect(find.byKey(const Key('find-novel-busy')), findsOneWidget);
+    expect(find.byIcon(Icons.travel_explore), findsNothing);
+
+    search.busy = false;
+    search.notifyListeners();
+    await tester.pump();
+    expect(find.byIcon(Icons.travel_explore), findsOneWidget);
   });
 }
 
