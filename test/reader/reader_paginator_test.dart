@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/reader/presentation/reader_paginator.dart';
@@ -83,5 +86,74 @@ void main() {
     final (block, offset) = pages[2].anchor;
     expect(pages[2].contains(block, offset), isTrue);
     expect(pages[1].contains(block, offset), isFalse);
+  });
+
+  testWidgets('a page cut short never runs past the bottom, with real text', (
+    tester,
+  ) async {
+    // The test font breaks lines too simply to show this; the bundled
+    // reading font does.
+    await tester.runAsync(() async {
+      final loader = FontLoader(merriweather);
+      for (final file in ['Regular', 'Italic', 'Bold', 'BoldItalic']) {
+        final bytes = File(
+          'assets/fonts/merriweather/Merriweather-$file.ttf',
+        ).readAsBytesSync();
+        loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+      }
+      await loader.load();
+    });
+
+    // Laid out whole, this paragraph breaks before the dash, after
+    // "knight"; the part cut off before the dash, laid out alone, needs a
+    // third line. Measured from the whole, the page's last line was cut.
+    const paragraph =
+        'Hm? sword Aldric’s she Yes! Yes! (sigh) she quietly Yes! know… '
+        'knight— Hm? don’t dungeon she Lord';
+    final typography = ReaderTypography(
+      const ReaderSettings(fontSize: 18, lineHeight: 1.6),
+      ReaderColors.light,
+      const TextScaler.linear(1.1),
+    );
+    const width = 343.4;
+    for (var height = 120.0; height < 400; height += 7.3) {
+      final chapter = ReaderChapter(
+        key: 'c',
+        title: 'T',
+        blocks: [
+          for (var i = 0; i < 6; i++)
+            ReaderTextBlock(
+              StyledText.plain(paragraph),
+              ref: ParagraphRef(1, i + 1),
+            ),
+        ],
+      );
+      final pages = ReaderPaginator(
+        typography: typography,
+        pageSize: Size(width, height),
+        imageSize: (_) => null,
+      ).paginate(chapter);
+      for (final page in pages) {
+        var drawn = 0.0;
+        for (final item in page.items.cast<TextSlice>()) {
+          final block = chapter.blocks[item.block] as ReaderTextBlock;
+          final painter = TextPainter(
+            text: TextSpan(
+              style: typography.body,
+              children: [
+                typography.span(block, block.text.slice(item.start, item.end)),
+              ],
+            ),
+            textAlign: typography.alignFor(block),
+            textDirection: TextDirection.ltr,
+            textScaler: typography.textScaler,
+          )..layout(maxWidth: width);
+          expect(painter.height, closeTo(item.height, 0.01));
+          drawn += item.gapBefore + painter.height;
+          painter.dispose();
+        }
+        expect(drawn, lessThanOrEqualTo(height + 0.5), reason: 'h=$height');
+      }
+    }
   });
 }

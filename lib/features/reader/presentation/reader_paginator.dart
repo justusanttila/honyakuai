@@ -225,10 +225,24 @@ class ReaderPaginator {
           setUsed(used() + gap + painter.height);
           return;
         }
-        final next = lines[fit];
-        final cut = painter
-            .getPositionForOffset(Offset(0, next.baseline - next.ascent + 1))
-            .offset;
+        // The part that stays on this page is drawn as text of its own,
+        // and text cut short can break into lines differently from the
+        // whole (a break before a dash, say, may no longer be taken), so
+        // measure that part alone and give back lines until it fits.
+        // Trusting the whole paragraph's lines let a page's last line run
+        // under its bottom edge.
+        var cut = 0;
+        var height = 0.0;
+        while (true) {
+          final next = lines[fit];
+          cut = painter
+              .getPositionForOffset(Offset(0, next.baseline - next.ascent + 1))
+              .offset;
+          if (cut <= 0) break;
+          height = _measure(block, text.slice(start, start + cut), align);
+          if (height <= room + 0.5 || fit == 1) break;
+          fit--;
+        }
         if (cut <= 0) {
           // Nothing could be split off; place it all to avoid a loop.
           items().add(
@@ -238,7 +252,11 @@ class ReaderPaginator {
           newPage();
           return;
         }
-        final height = lines[fit - 1].baseline + lines[fit - 1].descent;
+        if (!pageEmpty &&
+            (height > room + 0.5 || (fit == 1 && lines.length > 2))) {
+          newPage();
+          continue;
+        }
         items().add(TextSlice(index, gap, start, start + cut, height));
         setUsed(used() + gap + height);
         newPage();
@@ -250,6 +268,25 @@ class ReaderPaginator {
       } finally {
         painter.dispose();
       }
+    }
+  }
+
+  /// The height of [text] of [block] laid out on its own, as a page
+  /// draws it.
+  double _measure(ReaderTextBlock block, StyledText text, TextAlign align) {
+    final painter = TextPainter(
+      text: TextSpan(
+        style: typography.body,
+        children: [typography.span(block, text)],
+      ),
+      textAlign: align,
+      textDirection: TextDirection.ltr,
+      textScaler: typography.textScaler,
+    )..layout(maxWidth: _width);
+    try {
+      return painter.height;
+    } finally {
+      painter.dispose();
     }
   }
 

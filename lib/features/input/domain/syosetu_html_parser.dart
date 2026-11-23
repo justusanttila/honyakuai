@@ -44,6 +44,19 @@ class SyosetuHtmlParser extends BookInputParser {
     return parseContent(raw);
   }
 
+  /// Web novels put one blank line between groups of paragraphs as plain
+  /// spacing; a run of this many or more marks a break between scenes
+  /// ("pressing enter three times").
+  static const sceneGapBlankLines = 2;
+
+  /// How a scene break is kept in a chapter's HTML: two blank paragraphs,
+  /// which `MarkdownConverter` turns into a gap.
+  static const sceneGapHtml = '<p><br></p><p><br></p>';
+
+  /// Whether [p] holds no text and no picture.
+  static bool isBlankLine(dom.Element p) =>
+      p.text.trim().isEmpty && p.querySelector('img') == null;
+
   static final RegExp _tagPrefixRegExp = RegExp(r'^(<[^>]+>\s*)+');
 
   bool _isDialogueLine(String htmlLine) {
@@ -66,6 +79,8 @@ class SyosetuHtmlParser extends BookInputParser {
 
     final nonDialogueLines = <String>[];
     final paragraphs = <String>[];
+    // Blank lines seen since the last line with text.
+    var blankRun = 0;
 
     void flushNonDialogueParagraph() {
       if (nonDialogueLines.isEmpty) return;
@@ -75,17 +90,20 @@ class SyosetuHtmlParser extends BookInputParser {
 
     for (final p in paragraphNodes) {
       final inner = p.innerHtml.trim();
-      if (inner.isEmpty) continue;
 
-      // Preserve paragraph IDs while flattening all lines in the same div
-      // into a single paragraph separated by <br>.
-      final normalizedBreakOnly =
-          inner == '<br>' || inner == '<br/>' || inner == '<br />';
-      if (normalizedBreakOnly) {
+      // A line with nothing on it (`<p><br></p>`, or only spaces).
+      if (isBlankLine(p)) {
         // In Syosetu exports, a standalone <br> line is a paragraph boundary.
         flushNonDialogueParagraph();
+        blankRun++;
         continue;
       }
+      if (blankRun >= sceneGapBlankLines && paragraphs.isNotEmpty) {
+        // Two or more blank lines in a row: the author's break between
+        // scenes, kept as two blank paragraphs (see [sceneGapHtml]).
+        paragraphs.add(sceneGapHtml);
+      }
+      blankRun = 0;
 
       final id = p.attributes['id'];
       final lineHtml = (id != null && id.isNotEmpty)

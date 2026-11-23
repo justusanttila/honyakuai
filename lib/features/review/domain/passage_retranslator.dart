@@ -11,13 +11,15 @@ abstract final class PassageFlagKind {
   static const leftoverJapanese = 'leftover_japanese';
   static const reading = readerFlagCode;
   static const glossary = 'glossary';
+  static const brokenCharacter = 'broken_character';
 
-  static const all = {leftoverJapanese, reading, glossary};
+  static const all = {leftoverJapanese, reading, glossary, brokenCharacter};
 
   static String label(String code) => switch (code) {
     leftoverJapanese => 'Leftover Japanese',
     reading => 'Flagged while reading',
     glossary => 'Glossary term not used',
+    brokenCharacter => 'Broken character (\uFFFD)',
     _ => code,
   };
 }

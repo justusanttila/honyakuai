@@ -10,6 +10,7 @@ import '../../../services/background_work.dart';
 import '../../../services/work_notices.dart';
 import '../../translation/domain/session/context_pruning.dart';
 import '../../translation/domain/session/context_usage.dart';
+import 'added_paragraphs.dart';
 import 'editor_tools.dart';
 import 'review_position.dart';
 import 'review_repository.dart';
@@ -40,9 +41,12 @@ sealed class EditorEntry {
 }
 
 class UserEntry extends EditorEntry {
-  UserEntry(super.id, this.text, {this.mode});
+  UserEntry(super.id, this.text, {this.mode, this.added = const []});
   final String text;
   final EditorMode? mode;
+
+  /// Aliases of the paragraphs the user added to the message.
+  final List<String> added;
 }
 
 class AssistantEntry extends EditorEntry {
@@ -241,12 +245,38 @@ class EditorChat extends ChangeNotifier {
 
   void cancel() => _cancel?.cancel();
 
-  Future<void> send(String text) async {
+  /// Sends [text], with the Japanese and English of the [added]
+  /// paragraphs put before it.
+  Future<void> send(
+    String text, {
+    List<AddedParagraph> added = const [],
+  }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || busy) return;
     // The message shows at once, so the panel can scroll to it, and it
     // follows anything already on screen.
-    entries.add(UserEntry(_id('user'), trimmed, mode: mode));
+    entries.add(
+      UserEntry(
+        _id('user'),
+        trimmed,
+        mode: mode,
+        added: [for (final p in added) p.alias],
+      ),
+    );
+    var addedBlock = '';
+    if (added.isNotEmpty) {
+      busy = true;
+      notifyListeners();
+      try {
+        addedBlock = await AddedParagraphsBlock.build(
+          workspace.repository,
+          workspace.bookId,
+          added,
+        );
+      } finally {
+        busy = false;
+      }
+    }
     if (_paused != null) {
       busy = true;
       notifyListeners();
@@ -263,6 +293,7 @@ class EditorChat extends ChangeNotifier {
     final where = position?.call();
     final prefix =
         '${where == null ? '' : '${where.describe()}\n'}'
+        '$addedBlock'
         '${mode == EditorMode.discuss ? '[Discuss mode: do not edit.]\n' : ''}';
     _answerOpenCalls();
     _makeRoom('$prefix$trimmed');
@@ -730,7 +761,9 @@ class EditorChat extends ChangeNotifier {
       switch (m.role) {
         case 'user':
           if (m.content.startsWith('[The user undid')) continue;
-          final text = ReviewPosition.strip(m.content);
+          final (text, added) = AddedParagraphsBlock.strip(
+            ReviewPosition.strip(m.content),
+          );
           final discuss = text.startsWith('[Discuss mode: do not edit.]\n');
           out.add(
             UserEntry(
@@ -739,6 +772,7 @@ class EditorChat extends ChangeNotifier {
                   ? text.substring('[Discuss mode: do not edit.]\n'.length)
                   : text,
               mode: discuss ? EditorMode.discuss : EditorMode.edit,
+              added: added,
             ),
           );
         case 'assistant':
