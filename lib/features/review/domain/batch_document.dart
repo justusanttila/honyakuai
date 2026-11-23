@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../translation/domain/services/markdown_converter.dart';
+
 /// One paragraph of a batch: a source line and its translation, which the
 /// prompt asks the model to keep line for line.
 class BatchParagraph {
@@ -13,12 +15,17 @@ class BatchParagraph {
   /// Null when the translation has fewer lines than the source here.
   final String? translation;
 
+  /// Whether the source has a break between scenes right before this
+  /// paragraph (two or more blank lines, see [MarkdownConverter.sceneGap]).
+  final bool gapBefore;
+
   const BatchParagraph({
     required this.alias,
     required this.number,
     required this.page,
     required this.source,
     required this.translation,
+    this.gapBefore = false,
   });
 }
 
@@ -81,6 +88,20 @@ class BatchDocument {
       if (line.trim().isNotEmpty) line,
   ];
 
+  /// The rows (counted from 0 among the lines with text) of Markdown
+  /// [page] that come right after a break between scenes.
+  static Set<int> sourceGaps(String page) {
+    final lines = page.split('\n');
+    final result = <int>{};
+    var row = 0;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].trim().isEmpty) continue;
+      if (MarkdownConverter.gapBefore(lines, i)) result.add(row);
+      row++;
+    }
+    return result;
+  }
+
   /// Whether page [page] is kept as the original rather than translated.
   bool isPreserved(int page) =>
       page < translatedPages.length && translatedPages[page] == null;
@@ -91,6 +112,7 @@ class BatchDocument {
     for (var page = 0; page < sourcePages.length; page++) {
       if (isPreserved(page)) continue;
       final source = contentLines(sourcePages[page]);
+      final gaps = sourceGaps(sourcePages[page]);
       final translated = page < translatedPages.length
           ? contentLines(translatedPages[page] ?? '')
           : const <String>[];
@@ -106,6 +128,7 @@ class BatchDocument {
             page: page,
             source: row < source.length ? source[row] : '',
             translation: row < translated.length ? translated[row] : null,
+            gapBefore: gaps.contains(row),
           ),
         );
       }
@@ -149,7 +172,9 @@ class BatchDocument {
     }
     for (final line in lines) {
       if (line.contains('\n')) {
-        throw ArgumentError('A paragraph is one line; it cannot contain a line break.');
+        throw ArgumentError(
+          'A paragraph is one line; it cannot contain a line break.',
+        );
       }
       if (line.trim().isEmpty) {
         throw ArgumentError('A paragraph cannot be empty.');
@@ -157,10 +182,9 @@ class BatchDocument {
     }
 
     final firstOnPage = all.firstWhere((p) => p.page == page).number;
-    final pageLines = (translatedPages.length > page
-            ? translatedPages[page] ?? ''
-            : '')
-        .split('\n');
+    final pageLines =
+        (translatedPages.length > page ? translatedPages[page] ?? '' : '')
+            .split('\n');
     // Index of each content line within the page's raw lines.
     final contentIndex = <int>[];
     for (var i = 0; i < pageLines.length; i++) {
