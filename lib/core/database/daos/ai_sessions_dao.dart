@@ -22,6 +22,37 @@ class AiSessionsDao extends DatabaseAccessor<AppDatabase>
         .getSingleOrNull();
   }
 
+  /// The active session of [kind] for [bookId] as it changes: its state
+  /// column and how many characters its messages take; null while there is
+  /// none. The messages themselves stay unread, so a long conversation
+  /// costs little to watch.
+  Stream<({String state, int messageChars})?> watchActiveState(
+    String bookId,
+    String kind,
+  ) {
+    final chars = aiSessions.messages.length;
+    final query = selectOnly(aiSessions)
+      ..addColumns([aiSessions.state, chars])
+      ..where(
+        aiSessions.bookId.equals(bookId) &
+            aiSessions.kind.equals(kind) &
+            aiSessions.active.equals(true),
+      )
+      ..orderBy([OrderingTerm.desc(aiSessions.id)])
+      ..limit(1);
+    return query
+        .watch()
+        .map(
+          (rows) => rows.isEmpty
+              ? null
+              : (
+                  state: rows.first.read(aiSessions.state) ?? '{}',
+                  messageChars: rows.first.read(chars) ?? 0,
+                ),
+        )
+        .distinct();
+  }
+
   /// Closes any active session of [kind] for [bookId] and starts a new one.
   Future<int> startSession(
     String bookId,
