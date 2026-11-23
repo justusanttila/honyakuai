@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
@@ -201,14 +202,21 @@ class SyosetuCombinedFile {
     return SyosetuCombinedFile(episodes: episodes, listedEpisodes: listed);
   }
 
+  /// Reads [file] on a worker isolate: a novel's file holds every
+  /// chapter, and parsing it here would stall the screen.
   static Future<SyosetuCombinedFile?> read(File file) async {
     if (!await file.exists()) return null;
+    final path = file.path;
     try {
-      final parsed = parse(await file.readAsString());
-      return parsed.episodes.isEmpty ? null : parsed;
+      return await Isolate.run(() => _readSync(path));
     } catch (_) {
       return null;
     }
+  }
+
+  static SyosetuCombinedFile? _readSync(String path) {
+    final parsed = parse(File(path).readAsStringSync());
+    return parsed.episodes.isEmpty ? null : parsed;
   }
 }
 
@@ -626,38 +634,121 @@ String buildCombinedHtml({
 
 /// The novel a book made by a Syosetu import comes from, read from its
 /// file; `null` for any other book.
-Future<SyosetuNovelRef?> syosetuNovelOfFile(String? path) async {
-  if (path == null || !path.toLowerCase().endsWith('.html')) return null;
-  final file = File(path);
-  try {
-    if (!await file.exists()) return null;
-    final html = await file.readAsString();
-    if (!html.contains(listedEpisodesMeta) && !html.contains('data-episode=')) {
-      return null;
-    }
-    return SyosetuNovelRef.fromHtml(html);
-  } catch (_) {
+Future<SyosetuNovelRef?> syosetuNovelOfFile(String? path) {
+  if (path == null || !path.toLowerCase().endsWith('.html')) {
+    return Future.value();
+  }
+  return _fileFact('novel', path, _novelOfFileSync);
+}
+
+SyosetuNovelRef? _novelOfFileSync(String path) {
+  final html = File(path).readAsStringSync();
+  if (!html.contains(listedEpisodesMeta) && !html.contains('data-episode=')) {
     return null;
   }
+  // A file the app wrote names the novel in its head; the rest is chapters.
+  final head = _headOf(html);
+  if (head != null) {
+    final canonical = RegExp(
+      r'<link rel="canonical" href="([^"]+)"',
+    ).firstMatch(head);
+    final ref = canonical == null
+        ? null
+        : SyosetuNovelRef.fromUserInput(canonical.group(1)!);
+    // Files written before R18 novels moved hosts may name the general
+    // one; the full read below finds the right host for them.
+    if (ref != null &&
+        (ref.isR18 ||
+            ref.isKakuyomu ||
+            !html.contains(SyosetuNovelRef.r18Host))) {
+      return ref;
+    }
+  }
+  return SyosetuNovelRef.fromHtml(html);
+}
+
+/// The `<head>` of a file [buildCombinedHtml] wrote, or `null`.
+String? _headOf(String html) {
+  final end = html.indexOf('</head>');
+  if (end < 0 || end > 64 * 1024) return null;
+  return html.substring(0, end);
 }
 
 /// The first and last chapter numbers in a web novel's combined file, or
 /// `null` when [path] is not one. A novel imported from a later chapter
 /// starts above 1.
-Future<({int first, int last})?> webNovelChapterRange(String? path) async {
-  if (path == null || !path.toLowerCase().endsWith('.html')) return null;
+Future<({int first, int last})?> webNovelChapterRange(String? path) {
+  if (path == null || !path.toLowerCase().endsWith('.html')) {
+    return Future.value();
+  }
+  return _fileFact('range', path, _chapterRangeSync);
+}
+
+({int first, int last})? _chapterRangeSync(String path) {
+  final html = File(path).readAsStringSync();
+  int? first;
+  var last = 0;
+  for (final m in RegExp(r'data-episode="(\d+)"').allMatches(html)) {
+    final n = int.parse(m.group(1)!);
+    if (first == null || n < first) first = n;
+    if (n > last) last = n;
+  }
+  return first == null ? null : (first: first, last: last);
+}
+
+/// How many chapters the site listed when a web novel's combined file was
+/// last written, or `null` when [path] does not say.
+Future<int?> listedEpisodesOfFile(String? path) {
+  if (path == null || !path.toLowerCase().endsWith('.html')) {
+    return Future.value();
+  }
+  return _fileFact('listed', path, _listedEpisodesSync);
+}
+
+int? _listedEpisodesSync(String path) {
+  final html = File(path).readAsStringSync();
+  final head = _headOf(html);
+  if (head != null) {
+    final meta = RegExp(
+      '<meta name="$listedEpisodesMeta" content="(\\d+)"',
+    ).firstMatch(head);
+    if (meta != null) return int.parse(meta.group(1)!);
+  }
+  return SyosetuCombinedFile.parse(html).listedEpisodes;
+}
+
+/// What was read from web novel files, by kind and path, with the file's
+/// size and time when read. A novel's file holds every chapter, so reading
+/// it again each time a book opens made big books slow to open.
+final _fileFacts =
+    <String, ({DateTime modified, int size, Future<Object?> value})>{};
+
+/// [read] of the file at [path], worked out on a worker isolate so the
+/// screen never waits for it, and kept until the file changes. `null` when
+/// the file is missing or cannot be read.
+Future<T?> _fileFact<T extends Object>(
+  String kind,
+  String path,
+  T? Function(String path) read,
+) async {
   try {
-    final file = File(path);
-    if (!await file.exists()) return null;
-    final html = await file.readAsString();
-    int? first;
-    var last = 0;
-    for (final m in RegExp(r'data-episode="(\d+)"').allMatches(html)) {
-      final n = int.parse(m.group(1)!);
-      if (first == null || n < first) first = n;
-      if (n > last) last = n;
+    final stat = await FileStat.stat(path);
+    if (stat.type == FileSystemEntityType.notFound) return null;
+    final key = '$kind\n$path';
+    final known = _fileFacts[key];
+    if (known != null &&
+        known.modified == stat.modified &&
+        known.size == stat.size) {
+      return await known.value as T?;
     }
-    return first == null ? null : (first: first, last: last);
+    final value = Isolate.run(() => read(path));
+    _fileFacts[key] = (modified: stat.modified, size: stat.size, value: value);
+    try {
+      return await value;
+    } catch (_) {
+      if (identical(_fileFacts[key]?.value, value)) _fileFacts.remove(key);
+      return null;
+    }
   } catch (_) {
     return null;
   }
