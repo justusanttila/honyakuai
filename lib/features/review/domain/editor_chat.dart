@@ -6,6 +6,8 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../core/database/app_database.dart';
 import '../../../services/app_logger.dart';
+import '../../../services/background_work.dart';
+import '../../../services/work_notices.dart';
 import '../../translation/domain/session/context_pruning.dart';
 import 'added_paragraphs.dart';
 import 'editor_tools.dart';
@@ -481,11 +483,63 @@ class EditorChat extends ChangeNotifier {
               .clamp(3000, 40000);
   }
 
+  /// Names this chat's model rounds to [BackgroundWork].
+  final Object _workKey = Object();
+
+  @visibleForTesting
+  Object get backgroundWorkKey => _workKey;
+
+  /// Every model round, the first after a message and each one after the
+  /// user decided on proposals, keeps going with the app in the
+  /// background, shown in the background notification.
+  void _holdWork() {
+    BackgroundWork.instance.hold(_workKey, 'Assistant working');
+  }
+
+  /// Ends the background hold, and if nobody is looking says why the
+  /// assistant stopped: waiting for approval, replied, or failed.
+  void _releaseWork() {
+    if (!BackgroundWork.instance.isHeld(_workKey)) return;
+    BackgroundWork.instance.release(_workKey);
+    final last = entries.lastOrNull;
+    final waiting = pendingProposals.length;
+    final (title, message) = waiting > 0
+        ? (
+            'Assistant needs your approval',
+            waiting == 1
+                ? '1 change is waiting in the Assistant tab.'
+                : '$waiting changes are waiting in the Assistant tab.',
+          )
+        : last is ErrorEntry
+        ? ('Assistant stopped', last.message)
+        : (
+            'Assistant replied',
+            last is AssistantEntry && last.text.trim().isNotEmpty
+                ? _snippet(last.text)
+                : 'The answer is in the Assistant tab.',
+          );
+    WorkNotices.instance
+        .show(id: WorkNotices.assistant, title: title, message: message)
+        .ignore();
+  }
+
+  static String _snippet(String text) {
+    final flat = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    return flat.length <= 160 ? flat : '${flat.substring(0, 157)}…';
+  }
+
+  @override
+  void dispose() {
+    BackgroundWork.instance.release(_workKey);
+    super.dispose();
+  }
+
   Future<void> _drive(Future<mpa.ToolRunOutcome> Function() run) async {
     busy = true;
     _cancel ??= CancelToken();
     if (_cancel!.isCancelled) _cancel = CancelToken();
     activity = 'Thinking…';
+    _holdWork();
     notifyListeners();
     try {
       final outcome = await run();
@@ -543,8 +597,13 @@ class EditorChat extends ChangeNotifier {
       _streaming = null;
       notifyListeners();
     }
-    // Every waiting call went back to the model: let it try again.
-    if (_paused != null && pendingProposals.isEmpty) await _resume();
+    // Every waiting call went back to the model: let it try again (still
+    // held, so the notification stays up between the rounds).
+    if (_paused != null && pendingProposals.isEmpty) {
+      await _resume();
+      return;
+    }
+    _releaseWork();
   }
 
   void _endTurn() {
@@ -635,6 +694,7 @@ class EditorChat extends ChangeNotifier {
       default:
         break;
     }
+    BackgroundWork.instance.describe(_workKey, activity);
     notifyListeners();
   }
 

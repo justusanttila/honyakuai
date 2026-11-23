@@ -10,6 +10,7 @@ import 'package:honyakuai/features/review/domain/editor_tools.dart';
 import 'package:honyakuai/features/review/domain/review_position.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
+import 'package:honyakuai/services/background_work.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../helpers/queue_backend.dart';
@@ -190,6 +191,36 @@ void main() {
       await chat.undoTurn(turn);
       expect(turn.undone, isTrue);
       expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
+    });
+
+    test('every round, also the one after an approval, holds background work', () async {
+      final backend = QueueBackend([
+        call('c1', 'edit_translation', {
+          'from': 'b1.2',
+          'lines': ['It is two.'],
+          'reason': 'leftover Japanese',
+        }),
+        say('Fixed b1.2.'),
+      ]);
+      final chat = chatWith(backend, []);
+      final work = BackgroundWork.instance;
+      final heldWhileBusy = <bool>[];
+      chat.addListener(() {
+        if (chat.busy) heldWhileBusy.add(work.isHeld(chat.backgroundWorkKey));
+      });
+
+      await chat.send('Fix it.');
+      expect(chat.awaitingApproval, isTrue);
+      expect(heldWhileBusy, isNotEmpty);
+      expect(heldWhileBusy, everyElement(isTrue));
+      // Waiting for the user is not background work.
+      expect(work.isHeld(chat.backgroundWorkKey), isFalse);
+
+      heldWhileBusy.clear();
+      await chat.approve('c1');
+      expect(heldWhileBusy, isNotEmpty);
+      expect(heldWhileBusy, everyElement(isTrue));
+      expect(work.isHeld(chat.backgroundWorkKey), isFalse);
     });
 
     test('several proposals for one batch, approved one by one, all apply', () async {

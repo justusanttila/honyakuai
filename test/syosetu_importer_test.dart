@@ -568,4 +568,67 @@ void main() {
       expect(requests.where((u) => u.path.endsWith('/1/')), isEmpty);
     });
   });
+
+  group('facts read from a combined file', () {
+    late Directory tmp;
+    setUp(() async {
+      tmp = await Directory.systemTemp.createTemp('syosetu_facts');
+    });
+    tearDown(() => tmp.delete(recursive: true));
+
+    String combined(SyosetuNovelRef novel, int last, {int? listed}) =>
+        buildCombinedHtml(
+          novel: novel,
+          title: '本',
+          author: null,
+          episodes: [
+            for (var i = 1; i <= last; i++)
+              (i, SyosetuEpisode(title: '$i話', bodyHtml: '<p>本文$i</p>')),
+          ],
+          listedEpisodes: listed,
+        );
+
+    test('are read from the file and follow its changes', () async {
+      const novel = SyosetuNovelRef(
+        host: 'ncode.syosetu.com',
+        ncode: 'n1234ab',
+      );
+      final file = File('${tmp.path}/n1234ab.html')
+        ..writeAsStringSync(combined(novel, 2, listed: 5));
+      expect(await syosetuNovelOfFile(file.path), novel);
+      expect(await webNovelChapterRange(file.path), (first: 1, last: 2));
+      expect(await listedEpisodesOfFile(file.path), 5);
+
+      // Loading more chapters rewrites the file; the facts follow it.
+      file.writeAsStringSync(combined(novel, 4, listed: 9));
+      expect(await webNovelChapterRange(file.path), (first: 1, last: 4));
+      expect(await listedEpisodesOfFile(file.path), 9);
+
+      await file.delete();
+      expect(await syosetuNovelOfFile(file.path), isNull);
+      expect(await webNovelChapterRange(file.path), isNull);
+    });
+
+    test('keep the host of an R18 or Kakuyomu novel', () async {
+      for (final novel in const [
+        SyosetuNovelRef(host: SyosetuNovelRef.r18Host, ncode: 'n9999zz'),
+        SyosetuNovelRef(
+          host: SyosetuNovelRef.kakuyomuHost,
+          ncode: '16816927860000000000',
+        ),
+      ]) {
+        final file = File('${tmp.path}/${novel.fileKey}.html')
+          ..writeAsStringSync(combined(novel, 1));
+        expect(await syosetuNovelOfFile(file.path), novel);
+      }
+    });
+
+    test('are not looked for in other files', () async {
+      final file = File('${tmp.path}/notes.html')
+        ..writeAsStringSync('<html><body><p>No novel</p></body></html>');
+      expect(await syosetuNovelOfFile(file.path), isNull);
+      expect(await webNovelChapterRange(file.path), isNull);
+      expect(await syosetuNovelOfFile('${tmp.path}/book.epub'), isNull);
+    });
+  });
 }

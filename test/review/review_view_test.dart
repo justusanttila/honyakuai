@@ -331,4 +331,46 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 3));
     await unmount(tester, db);
   });
+
+  testWidgets('on a phone the batch picker and note arrows share one bar', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+
+    final picker = tester.getCenter(find.byType(DropdownButton<int>)).dy;
+    expect(tester.getCenter(find.byTooltip('Next note')).dy, closeTo(picker, 2));
+    expect(tester.getCenter(find.byTooltip('Batch actions')).dy, closeTo(picker, 2));
+    // No second title or paragraph count under the picker.
+    expect(find.textContaining('paragraphs'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await unmount(tester, db);
+  });
+
+  testWidgets('a note can be added in Review, and shows as one slim line', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+
+    await tester.tap(find.text('One.'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review-note')));
+    await tester.pumpAndSettle();
+    expect(find.text('Add note to b1.1'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('review-note-field')), 'Sounds stiff');
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sounds stiff'), findsOneWidget);
+    expect(find.text('1 flagged'), findsOneWidget);
+    expect(
+      tester.getSize(find.ancestor(of: find.text('1 flagged'), matching: find.byType(SizedBox)).first).height,
+      40,
+    );
+    final batch = await tester.runAsync(() => ReviewRepository(database: db).batch('book', 1));
+    expect(
+      batch!.issues.where((i) => i.code == readerFlagCode && i.alias == 'b1.1'),
+      hasLength(1),
+    );
+    expect(tester.takeException(), isNull);
+    await unmount(tester, db);
+  });
 }
