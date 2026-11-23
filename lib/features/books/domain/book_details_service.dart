@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import '../../../core/database/app_database.dart';
 import '../../ai/domain/services/ai_service.dart';
@@ -81,16 +80,8 @@ class BookDetailsService {
   Future<void> recordImport(String bookId, int listedChapters) =>
       _db.booksDao.saveDetails(bookId, totalChapters: listedChapters);
 
-  static Future<int?> _listedInFile(Book book) async {
-    final path = book.epubPath;
-    if (path == null) return null;
-    try {
-      final file = await SyosetuCombinedFile.read(File(path));
-      return file?.listedEpisodes;
-    } catch (_) {
-      return null;
-    }
-  }
+  static Future<int?> _listedInFile(Book book) =>
+      listedEpisodesOfFile(book.epubPath);
 
   /// Translates the synopsis and tags into English with [ai].
   Future<void> translate(String bookId, AIService ai) async {
