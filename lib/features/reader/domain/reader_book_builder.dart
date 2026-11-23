@@ -15,10 +15,14 @@ class ReaderSourceChapter {
     required this.sourceHref,
     this.imageRefs = const [],
     this.sourceUrl,
+    this.number,
   });
 
   /// The chapter's page on a web novel site.
   final String? sourceUrl;
+
+  /// The chapter's number in the book, from 1.
+  final int? number;
 
   final int id;
   final String title;
@@ -105,6 +109,7 @@ ReaderBook buildReaderBook({
           title: chapter.displayTitle,
           blocks: blocks,
           sourceUrl: chapter.sourceUrl,
+          number: chapter.number,
         ),
       );
     } else {

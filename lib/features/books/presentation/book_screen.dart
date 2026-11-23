@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -122,7 +123,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     final path = book.epubPath;
     if (path == null || !await File(path).exists()) return;
     try {
-      final parsed = await SyosetuHtmlParser().parse(path);
+      // Parsed on a worker isolate: the file holds every chapter.
+      final parsed = await Isolate.run(() => SyosetuHtmlParser().parse(path));
       await ref
           .read(translationRepositoryProvider)
           .fillSourceUrls(
@@ -154,7 +156,9 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       }
       final after = (await db.booksDao.getBook(widget.bookId))?.totalChapters;
       messenger.showSnackBar(
-        SnackBar(content: Text(refreshSummary(before: before, after: after))),
+        SnackBar(
+          content: Text(refreshSummary(before: before, after: after)),
+        ),
       );
     } finally {
       if (mounted) setState(() => _lookingUp = false);
@@ -349,8 +353,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
               ),
           ],
         ),
-      if ((synopsis ?? '').trim().isNotEmpty)
-        _Synopsis(text: synopsis!.trim()),
+      if ((synopsis ?? '').trim().isNotEmpty) _Synopsis(text: synopsis!.trim()),
       if (tags.isNotEmpty) ...[
         const SizedBox(height: 12),
         Wrap(
@@ -458,9 +461,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     final title = chapter.translatedTitle.isNotEmpty
         ? chapter.translatedTitle
         : chapter.title;
-    return title.isEmpty
-        ? 'At chapter ${chapter.chapterIndex + 1}'
-        : 'At chapter ${chapter.chapterIndex + 1}: $title';
+    final number =
+        chapter.chapterIndex +
+        1 +
+        ref.watch(chapterNumberOffsetProvider(chapter.bookId));
+    return title.isEmpty ? 'At chapter $number' : 'At chapter $number: $title';
   }
 }
 

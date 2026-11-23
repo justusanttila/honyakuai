@@ -3,17 +3,32 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../core/providers/ai_service_provider.dart';
+import '../../../input/domain/syosetu/narou_search_api.dart';
 import '../../../input/domain/syosetu/novel_search_agent.dart';
+import '../../../../core/utils/book_id.dart';
+import '../../../books/presentation/book_navigation.dart';
+import '../../../input/domain/syosetu/syosetu_pages.dart';
 import '../providers/novel_search.dart';
+import '../providers/web_novel_imports.dart';
+import 'syosetu_import_dialog.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
 
-/// Opens the search screen; resolves to the link of the novel the user
-/// chose to import, or null.
-Future<String?> showNovelSearch(BuildContext context) => Navigator.of(
+/// Opens the search screen. Novels are imported from it without leaving
+/// it: Import opens the Import screen over the chat, and the card follows
+/// the import.
+Future<void> showNovelSearch(BuildContext context) => Navigator.of(
   context,
-).push<String>(MaterialPageRoute(builder: (_) => const NovelSearchPage()));
+).push<void>(MaterialPageRoute(builder: (_) => const NovelSearchPage()));
+
+/// The newest import of [novel] this session, if any.
+WebNovelImport? importOfNovel(List<WebNovelImport> jobs, NarouNovel novel) {
+  final key = SyosetuNovelRef.fromUserInput(novel.link)?.fileKey;
+  if (key == null) return null;
+  final bookId = webNovelBookId(key);
+  return jobs.reversed.where((j) => j.targetBookId == bookId).firstOrNull;
+}
 
 /// What one entry of the search chat shows.
 enum _EntryKind { user, assistant, error }
@@ -78,9 +93,16 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
   }
 
   /// The result cards of one answer.
-  List<Widget> _cards(NovelSearch search, NovelSearchRound round) => [
+  List<Widget> _cards(
+    NovelSearch search,
+    NovelSearchRound round,
+    List<WebNovelImport> jobs,
+  ) => [
     for (final (i, pick) in (round.picks ?? const <NovelPick>[]).indexed)
       NovelPickCard(
+        importJob: jobs.isEmpty ? null : importOfNovel(jobs, pick.novel),
+        onShowImport: (job) => showWebNovelImport(context, job),
+        onOpenBook: (bookId) => BookRoutes.openPage(context, bookId),
         key: ValueKey('${pick.novel.site.name}:${pick.novel.ncode}'),
         rank: i + 1,
         pick: pick,
@@ -89,8 +111,17 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
         inLibrary: search.isInLibrary(pick),
         attached: search.attached.any((a) => a.novel.link == pick.novel.link),
         onImport: () {
-          search.markImported(pick);
-          Navigator.of(context).pop(pick.novel.link);
+          // A running import shows its progress instead of a second one.
+          final job = importOfNovel(jobs, pick.novel);
+          if (job != null && job.running) {
+            showWebNovelImport(context, job);
+            return;
+          }
+          showSyosetuImportDialog(
+            context,
+            link: pick.novel.link,
+            onStarted: () => search.markImported(pick),
+          );
         },
         onMoreLike: () {
           search.moreLike(pick, ai: ref.read(aiServiceProvider));
@@ -110,6 +141,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
   @override
   Widget build(BuildContext context) {
     final search = ref.watch(novelSearchProvider);
+    final jobs = ref.watch(webNovelImportsProvider);
     final theme = Theme.of(context);
     // Phones give the cards the width instead of side padding.
     final narrow = MediaQuery.sizeOf(context).width < 600;
@@ -233,7 +265,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                   ),
                 if (round.picks != null && round.picks!.isNotEmpty)
                   if (e.index == openResults)
-                    ..._cards(search, round)
+                    ..._cards(search, round, jobs)
                   else
                     Card(
                       margin: EdgeInsets.zero,
@@ -263,7 +295,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                           narrow ? 4 : 8,
                           8,
                         ),
-                        children: _cards(search, round),
+                        children: _cards(search, round, jobs),
                       ),
                     ),
               ],
@@ -632,6 +664,9 @@ class NovelPickCard extends StatefulWidget {
     this.imported = false,
     this.inLibrary = false,
     this.attached = false,
+    this.importJob,
+    this.onShowImport,
+    this.onOpenBook,
   });
 
   final int rank;
@@ -652,6 +687,15 @@ class NovelPickCard extends StatefulWidget {
   /// Already in the library (however it got there); Import then loads
   /// more chapters too.
   final bool inLibrary;
+
+  /// The newest import of this novel, which the card follows.
+  final WebNovelImport? importJob;
+
+  /// Opens the Import screen of [importJob] again.
+  final void Function(WebNovelImport job)? onShowImport;
+
+  /// Opens the book an import made.
+  final void Function(String bookId)? onOpenBook;
 
   @override
   State<NovelPickCard> createState() => _NovelPickCardState();
@@ -786,9 +830,90 @@ class _NovelPickCardState extends State<NovelPickCard> {
                 builder: (context, constraints) =>
                     _buttons(constraints.maxWidth < 420),
               ),
+              if (widget.importJob case final job?) _importStatus(job),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// Where this novel's import is: progress while it runs, then what it
+  /// did with a button to the book. Tapping it shows the Import screen.
+  Widget _importStatus(WebNovelImport job) {
+    final theme = Theme.of(context);
+    final result = job.result;
+    final failed =
+        job.stage == WebNovelImportStage.failed ||
+        job.stage == WebNovelImportStage.stopped;
+    final String text;
+    if (job.running) {
+      text = 'Importing: ${job.shortProgress}';
+    } else if (failed) {
+      text = job.stage == WebNovelImportStage.stopped
+          ? 'Import stopped'
+          : 'Import failed';
+    } else if (result != null && result.keptEpisodes > 0) {
+      text = result.addedEpisodes == 0
+          ? 'No new chapters to add'
+          : 'Added ${result.addedEpisodes} chapters';
+    } else {
+      text = result == null
+          ? 'Imported'
+          : 'Imported ${result.episodeCount} chapters';
+    }
+    final bookId = job.bookId;
+    return Padding(
+      key: Key('import-status-${widget.pick.novel.ncode}'),
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (job.running)
+            LinearProgressIndicator(
+              value: job.stage == WebNovelImportStage.waitingForRun
+                  ? 1
+                  : job.progress?.fraction,
+            ),
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(4),
+                  onTap: widget.onShowImport == null
+                      ? null
+                      : () => widget.onShowImport!(job),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      text,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: failed ? theme.colorScheme.error : null,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (job.running && widget.onShowImport != null)
+                TextButton(
+                  onPressed: () => widget.onShowImport!(job),
+                  child: const Text('Details'),
+                )
+              else if (failed && widget.onShowImport != null)
+                TextButton(
+                  onPressed: widget.onImport,
+                  child: const Text('Try again'),
+                )
+              else if (bookId != null && widget.onOpenBook != null)
+                TextButton.icon(
+                  key: Key('open-book-${widget.pick.novel.ncode}'),
+                  onPressed: () => widget.onOpenBook!(bookId),
+                  icon: const Icon(Icons.menu_book_outlined, size: 18),
+                  label: const Text('Open book'),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
