@@ -48,6 +48,7 @@ Future<void> showSyosetuImportDialog(
   String? initialInput,
   String? link,
   String? bookTitle,
+  VoidCallback? onStarted,
 }) {
   return showDialog<void>(
     context: context,
@@ -56,6 +57,7 @@ Future<void> showSyosetuImportDialog(
       initialInput: initialInput,
       link: link,
       bookTitle: bookTitle,
+      onStarted: onStarted,
     ),
   );
 }
@@ -75,13 +77,10 @@ Future<void> showWebNovelImport(BuildContext context, WebNovelImport job) {
   );
 }
 
-/// Opens the novel search; the novel chosen there opens in the Import
-/// screen, filled in, for the import options to be chosen before starting.
-Future<void> findAndImportNovel(BuildContext context) async {
-  final link = await showNovelSearch(context);
-  if (link == null || !context.mounted) return;
-  await showSyosetuImportDialog(context, link: link);
-}
+/// Opens the novel search. Its Import buttons open the Import screen over
+/// the chat, so the import runs while the chat stays open.
+Future<void> findAndImportNovel(BuildContext context) =>
+    showNovelSearch(context);
 
 class SyosetuImportDialog extends ConsumerStatefulWidget {
   const SyosetuImportDialog({
@@ -90,9 +89,13 @@ class SyosetuImportDialog extends ConsumerStatefulWidget {
     this.link,
     this.bookTitle,
     this.jobId,
+    this.onStarted,
   });
 
   final String? initialInput;
+
+  /// Called when an import starts from this dialog.
+  final VoidCallback? onStarted;
 
   /// The title of the book that loads more chapters.
   final String? bookTitle;
@@ -203,6 +206,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         loadsMore: widget.initialInput != null,
       );
     });
+    widget.onStarted?.call();
   }
 
   void _importLink() {
@@ -222,16 +226,12 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     );
   }
 
-  /// Opens the search screen; the novel chosen there is filled in here,
-  /// ready to import with the options set on this screen.
-  Future<void> _findNovel() async {
-    final link = await showNovelSearch(context);
-    if (link == null || !mounted) return;
-    setState(() {
-      _fromFile = false;
-      _error = null;
-      _controller.text = link;
-    });
+  /// Swaps this screen for the search chat, whose Import buttons open
+  /// the Import screen again over the chat.
+  void _findNovel() {
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    showNovelSearch(navigator.context);
   }
 
   Future<void> _importSavedPage() async {

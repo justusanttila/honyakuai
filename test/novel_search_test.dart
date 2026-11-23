@@ -7,8 +7,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:honyakuai/features/input/domain/syosetu/narou_search_api.dart';
 import 'package:honyakuai/features/input/domain/syosetu/novel_episode_reader.dart';
 import 'package:honyakuai/features/input/domain/syosetu/novel_search_agent.dart';
+import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
 import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/find_novel_icon.dart';
+import 'package:honyakuai/features/translation/presentation/providers/web_novel_imports.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/novel_search_page.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
@@ -463,6 +465,71 @@ void main() {
       expect(find.text('Similar'), findsOneWidget);
       expect(find.text(done ? 'Imported' : 'Import'), findsOneWidget);
     }
+  });
+
+  testWidgets('a result card follows its import in the chat', (tester) async {
+    final novel = NarouSearchApi.parse(
+      _apiBody([_novel('n0821go')]),
+      const NarouSearchQuery(),
+    ).novels.single;
+    final pick = NovelPick(
+      novel: novel,
+      englishTitle: 'High Elf',
+      summary: '',
+      tags: const [],
+      why: '',
+    );
+    final opened = <String>[];
+    final shown = <int>[];
+    Future<void> pump(WebNovelImport job) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              NovelPickCard(
+                rank: 1,
+                pick: pick,
+                onImport: () {},
+                onMoreLike: () {},
+                importJob: job,
+                onShowImport: (j) => shown.add(j.id),
+                onOpenBook: opened.add,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    // Another novel's import is not this card's.
+    expect(
+      importOfNovel([
+        WebNovelImport(id: 1, label: 'https://ncode.syosetu.com/n9999zz/'),
+      ], novel),
+      isNull,
+    );
+    final running = importOfNovel([
+      WebNovelImport(id: 1, label: novel.link),
+      WebNovelImport(
+        id: 2,
+        label: novel.link,
+        progress: const SyosetuImportProgress('episodes', 3, 10, 'Chapter 4'),
+      ),
+    ], novel)!;
+    expect(running.id, 2);
+
+    await pump(running);
+    expect(find.text('Importing: 3 of 10 chapters'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    await tester.tap(find.text('Details'));
+    expect(shown, [2]);
+
+    await pump(
+      running.copyWith(stage: WebNovelImportStage.done, bookId: 'book-1'),
+    );
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('Imported'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('open-book-n0821go')));
+    expect(opened, ['book-1']);
   });
 
   testWidgets('the search screen fits a phone', (tester) async {

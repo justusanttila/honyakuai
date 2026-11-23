@@ -36,17 +36,6 @@ Future<void> saveChapterTitle(
   container.read(bookStructureRevisionProvider.notifier).state++;
 }
 
-/// Edits the title of the chapter with database id [chapterId].
-Future<bool> editChapterTitleById(BuildContext context, int chapterId) async {
-  final db = ProviderScope.containerOf(
-    context,
-    listen: false,
-  ).read(databaseProvider);
-  final chapter = await db.chaptersDao.getChapter(chapterId);
-  if (chapter == null || !context.mounted) return false;
-  return editChapterTitle(context, chapter);
-}
-
 /// Edits the title of chapter [chapterIndex] of [bookId], as the chapter
 /// list numbers them. When [chapterIndices] names several chapters (a
 /// batch holding more than one), lists them first so one can be picked.

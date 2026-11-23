@@ -6,11 +6,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:super_sliver_list/super_sliver_list.dart';
 
 import '../../../core/platform/volume_keys.dart';
 import '../../books/presentation/book_navigation.dart';
+import '../../books/presentation/book_providers.dart';
 import '../../review/presentation/review_providers.dart';
-import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
 import '../data/reader_images.dart';
 import '../domain/reader_document.dart';
@@ -1391,7 +1392,7 @@ class _Message extends StatelessWidget {
   );
 }
 
-class _ContentsSheet extends ConsumerWidget {
+class _ContentsSheet extends ConsumerStatefulWidget {
   const _ContentsSheet({
     required this.bookId,
     required this.book,
@@ -1405,10 +1406,44 @@ class _ContentsSheet extends ConsumerWidget {
   final ValueChanged<int> onOpen;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ContentsSheet> createState() => _ContentsSheetState();
+}
+
+class _ContentsSheetState extends ConsumerState<_ContentsSheet> {
+  final _scroll = ScrollController();
+  final _list = ListController();
+
+  @override
+  void initState() {
+    super.initState();
+    // Opens on the chapter being read, a little below the top so the
+    // chapters before it show too.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_list.isAttached) return;
+      final index = widget.current;
+      if (index <= 0 || index >= _list.numberOfItems) return;
+      _list.jumpToItem(index: index, scrollController: _scroll, alignment: 0.3);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _list.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     // Follows the book, so an edited chapter title shows here at once.
-    final book = ref.watch(readerBookProvider(bookId)).valueOrNull ?? this.book;
+    final book =
+        ref.watch(readerBookProvider(widget.bookId)).valueOrNull ?? widget.book;
+    final offset = ref.watch(chapterNumberOffsetProvider(widget.bookId));
+    final numberStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1417,46 +1452,70 @@ class _ContentsSheet extends ConsumerWidget {
           child: Text('Contents', style: theme.textTheme.titleMedium),
         ),
         Expanded(
-          child: ListView.builder(
+          child: SuperListView.builder(
+            controller: _scroll,
+            listController: _list,
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
             itemCount: book.chapters.length,
             itemBuilder: (context, i) {
               final chapter = book.chapters[i];
+              final number = (chapter.number ?? i + 1) + offset;
+              final current = i == widget.current;
               final flags = chapter.blocks
                   .whereType<ReaderTextBlock>()
                   .where((b) => b.flagged)
                   .map((b) => b.ref)
                   .toSet()
                   .length;
-              return ListTile(
-                selected: i == current,
-                dense: true,
-                title: Text(
-                  chapter.title.isEmpty ? 'Chapter ${i + 1}' : chapter.title,
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (flags > 0)
-                      Tooltip(
-                        message: '$flags flagged',
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.flag_outlined, size: 16),
-                            Text(' $flags'),
-                          ],
-                        ),
+              final color = current ? scheme.onPrimaryContainer : null;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 1),
+                child: ListTile(
+                  key: ValueKey('reader-contents-$i'),
+                  selected: current,
+                  selectedTileColor: scheme.primaryContainer,
+                  selectedColor: scheme.onPrimaryContainer,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  horizontalTitleGap: 12,
+                  minLeadingWidth: 32,
+                  leading: SizedBox(
+                    width: 32,
+                    child: Text(
+                      '$number',
+                      textAlign: TextAlign.end,
+                      style: numberStyle?.copyWith(
+                        color: color ?? scheme.onSurfaceVariant,
+                        fontWeight: current ? FontWeight.w700 : null,
                       ),
-                    if (chapterIdOfKey(chapter.key) case final id?)
-                      IconButton(
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        tooltip: 'Edit chapter title',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => editChapterTitleById(context, id),
-                      ),
-                  ],
+                    ),
+                  ),
+                  title: Text(
+                    chapter.title.isEmpty ? 'Chapter $number' : chapter.title,
+                    style: current
+                        ? const TextStyle(fontWeight: FontWeight.w700)
+                        : null,
+                  ),
+                  subtitle: current
+                      ? Text('Reading now', style: TextStyle(color: color))
+                      : null,
+                  trailing: flags > 0
+                      ? Tooltip(
+                          message: '$flags flagged',
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.flag_outlined, size: 16),
+                              Text(' $flags'),
+                            ],
+                          ),
+                        )
+                      : null,
+                  onTap: () => widget.onOpen(i),
                 ),
-                onTap: () => onOpen(i),
               );
             },
           ),
@@ -1554,17 +1613,25 @@ class _FlagDialogState extends State<_FlagDialog> {
                 maxLines: 4,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'What seems off? (optional)',
                   hintText: 'Wrong name, unclear, sounds unnatural…',
-                  border: OutlineInputBorder(),
+                  // Dim, so the example never reads as typed text.
+                  hintStyle: TextStyle(
+                    color: theme.colorScheme.onSurfaceVariant.withValues(
+                      alpha: 0.55,
+                    ),
+                  ),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 8),
               Text(
                 'Flagged passages are marked on the Review tab, where the '
                 'assistant can recheck them.',
-                style: theme.textTheme.bodySmall,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
               ),
             ],
           ),

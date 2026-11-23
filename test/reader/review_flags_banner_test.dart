@@ -47,7 +47,8 @@ void main() {
     await tester.tap(find.text('Show'));
     await tester.pumpAndSettle();
     expect(find.text('“Paragraph 3”'), findsOneWidget);
-    expect(find.text('odd wording'), findsOneWidget);
+    // In the sheet, and on the paragraph's note in the list behind it.
+    expect(find.text('odd wording'), findsNWidgets(2));
 
     // The note can be edited.
     await tester.tap(find.byTooltip('Edit note'));
@@ -58,7 +59,7 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('name is wrong'), findsOneWidget);
+    expect(find.text('name is wrong'), findsNWidgets(2));
     expect(find.text('odd wording'), findsNothing);
 
     // Opening it selects its batch.

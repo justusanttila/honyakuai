@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../reader/domain/reader_flags.dart';
 import '../domain/editor_tools.dart';
+import '../domain/review_repository.dart';
 import 'review_providers.dart';
 import 'widgets/batch_list_panel.dart';
 import 'widgets/batch_review_view.dart';
 import 'widgets/editor_chat_panel.dart';
 import 'widgets/passage_fix_dialog.dart';
+import 'widgets/review_status.dart';
 
 /// Review and edit the open book: batches on the left, the chosen batch
 /// beside them. On narrow windows the batch list becomes a dropdown. The
@@ -46,46 +48,23 @@ class ReviewView extends ConsumerWidget {
         final body = LayoutBuilder(
           builder: (context, constraints) {
             final medium = constraints.maxWidth >= 760;
+            void select(int? v) =>
+                ref.read(selectedReviewBatchProvider(bookId).notifier).state =
+                    v;
             final review = BatchReviewView(
               key: ValueKey(current.batchIndex),
               bookId: bookId,
               batch: current,
+              picker: medium
+                  ? null
+                  : _BatchPicker(
+                      batches: batches,
+                      current: current,
+                      onChanged: select,
+                    ),
             );
 
-            if (!medium) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                    child: DropdownButton<int>(
-                      isExpanded: true,
-                      value: current.batchIndex,
-                      items: [
-                        for (final b in batches)
-                          DropdownMenuItem(
-                            value: b.batchIndex,
-                            child: Text(
-                              '${needsAttention(b) ? '● ' : ''}${b.label}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (v) =>
-                          ref
-                                  .read(
-                                    selectedReviewBatchProvider(
-                                      bookId,
-                                    ).notifier,
-                                  )
-                                  .state =
-                              v,
-                    ),
-                  ),
-                  Expanded(child: review),
-                ],
-              );
-            }
+            if (!medium) return review;
 
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -166,6 +145,8 @@ class ReviewView extends ConsumerWidget {
   }
 }
 
+/// One slim line over Review about the passages flagged while reading.
+/// On phones the actions are icons, so the line never wraps.
 class _FlagsBanner extends StatelessWidget {
   const _FlagsBanner({
     required this.flags,
@@ -183,39 +164,124 @@ class _FlagsBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final count = flags.length;
+    final wide = MediaQuery.sizeOf(context).width >= 600;
     return Material(
       color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.5),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-        child: Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
+      child: InkWell(
+        onTap: onShow,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
+          child: SizedBox(
+            height: 40,
+            child: Row(
               children: [
                 const Icon(Icons.flag_outlined, size: 18),
                 const SizedBox(width: 8),
-                Text(
-                  count == 1
-                      ? '1 passage flagged while reading'
-                      : '$count passages flagged while reading',
+                Expanded(
+                  child: Text(
+                    wide
+                        ? (count == 1
+                              ? '1 passage flagged while reading'
+                              : '$count passages flagged while reading')
+                        : (count == 1 ? '1 flagged' : '$count flagged'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium,
+                  ),
                 ),
+                if (wide) ...[
+                  TextButton(onPressed: onShow, child: const Text('Show')),
+                  TextButton.icon(
+                    onPressed: onRetranslate,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('Translate again'),
+                  ),
+                  TextButton.icon(
+                    onPressed: onRecheck,
+                    icon: const Icon(Icons.auto_awesome, size: 18),
+                    label: const Text('Recheck with the assistant'),
+                  ),
+                ] else ...[
+                  IconButton(
+                    tooltip: 'Translate flagged passages again',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 20,
+                    icon: const Icon(Icons.refresh),
+                    onPressed: onRetranslate,
+                  ),
+                  IconButton(
+                    tooltip: 'Recheck with the assistant',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 20,
+                    icon: const Icon(Icons.auto_awesome),
+                    onPressed: onRecheck,
+                  ),
+                ],
               ],
             ),
-            TextButton(onPressed: onShow, child: const Text('Show')),
-            FilledButton.tonalIcon(
-              onPressed: onRetranslate,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Translate again'),
-            ),
-            OutlinedButton.icon(
-              onPressed: onRecheck,
-              icon: const Icon(Icons.auto_awesome, size: 18),
-              label: const Text('Recheck with the assistant'),
-            ),
-          ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+/// The batch dropdown of narrow windows, in the review header bar. The
+/// chosen batch shows its status as a coloured icon.
+class _BatchPicker extends StatelessWidget {
+  const _BatchPicker({
+    required this.batches,
+    required this.current,
+    required this.onChanged,
+  });
+
+  final List<ReviewBatch> batches;
+  final ReviewBatch current;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return DropdownButtonHideUnderline(
+      child: DropdownButton<int>(
+        isExpanded: true,
+        value: current.batchIndex,
+        style: theme.textTheme.titleSmall,
+        selectedItemBuilder: (context) => [
+          for (final b in batches)
+            Builder(
+              builder: (context) {
+                final status = reviewStatusStyle(context, b);
+                return Row(
+                  children: [
+                    Tooltip(
+                      message: status.label,
+                      child: Icon(status.icon, size: 16, color: status.color),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        b.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+        ],
+        items: [
+          for (final b in batches)
+            DropdownMenuItem(
+              value: b.batchIndex,
+              child: Text(
+                '${needsAttention(b) ? '● ' : ''}${b.label}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+        onChanged: onChanged,
       ),
     );
   }
