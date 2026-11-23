@@ -593,50 +593,32 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a chapter title can be edited from the contents', (
-    tester,
-  ) async {
+  testWidgets('the contents number the chapters and mark the one being '
+      'read', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
     await pump(tester, db);
 
-    Future<void> settle() async {
-      for (var i = 0; i < 5; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-        await tester.pump();
-      }
-      await tester.pumpAndSettle();
-    }
-
     await tester.tap(find.byTooltip('Contents'));
     await tester.pumpAndSettle();
-    final second = find.ancestor(
-      of: find.text('Second'),
-      matching: find.byType(ListTile),
-    );
-    await tester.tap(
-      find.descendant(
-        of: second,
-        matching: find.byTooltip('Edit chapter title'),
-      ),
-    );
-    await settle();
-    expect(find.text('第2章'), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const Key('chapter-title-field')),
-      '  The Second Chapter ',
-    );
-    await tester.tap(find.text('Save'));
-    await settle();
 
-    expect(find.text('The Second Chapter'), findsOneWidget);
-    expect(find.text('Second'), findsNothing);
-    final chapters = await tester.runAsync(
-      () => db.chaptersDao.getChaptersByBook('book'),
+    ListTile tileOf(String title) => tester.widget<ListTile>(
+      find.ancestor(of: find.text(title), matching: find.byType(ListTile)),
     );
-    expect(chapters![1].translatedTitle, 'The Second Chapter');
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(tileOf('Opening').selected, isTrue);
+    expect(tileOf('Second').selected, isFalse);
+    expect(find.text('Reading now'), findsOneWidget);
+    // Titles are edited on the Translate tab, not here.
+    expect(find.byTooltip('Edit chapter title'), findsNothing);
+
+    await tester.tap(find.text('Second'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Contents'));
+    await tester.pumpAndSettle();
+    expect(tileOf('Second').selected, isTrue);
+    expect(tileOf('Opening').selected, isFalse);
     await unmount(tester);
   });
 
