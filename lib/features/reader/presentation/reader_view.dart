@@ -1554,17 +1554,25 @@ class _FlagDialogState extends State<_FlagDialog> {
                 maxLines: 4,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'What seems off? (optional)',
                   hintText: 'Wrong name, unclear, sounds unnatural…',
-                  border: OutlineInputBorder(),
+                  // Dim, so the example never reads as typed text.
+                  hintStyle: TextStyle(
+                    color: theme.colorScheme.onSurfaceVariant.withValues(
+                      alpha: 0.55,
+                    ),
+                  ),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 8),
               Text(
                 'Flagged passages are marked on the Review tab, where the '
                 'assistant can recheck them.',
-                style: theme.textTheme.bodySmall,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
               ),
             ],
           ),
