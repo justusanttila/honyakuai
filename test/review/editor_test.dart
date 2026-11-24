@@ -389,6 +389,61 @@ void main() {
       expect(flagged.suggestion, 'It is two.');
     });
 
+    test('a note the assistant fixes in the same reply closes when the edit applies', () async {
+      final backend = QueueBackend([
+        mpa.ToolTurn(toolCalls: [
+          mpa.ToolCall(id: 'c1', name: 'flag_issue', arguments: {
+            'paragraph': 'b1.2',
+            'severity': 'warning',
+            'message': 'Untranslated',
+          }),
+          mpa.ToolCall(id: 'c2', name: 'edit_translation', arguments: {
+            'from': 'b1.2',
+            'lines': ['It is two, really.'],
+          }),
+        ]),
+        say('Fixed.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Check it.');
+      expect((await repo.batch('book', 1)).issues.map((i) => i.origin),
+          contains(IssueOrigin.review));
+      await chat.approve('c2');
+      final batch = await repo.batch('book', 1);
+      expect(batch.document.translatedPages.single, 'One.\nIt is two, really.');
+      expect(batch.issues, isEmpty);
+    });
+
+    test('flagging a paragraph already edited this turn records nothing', () async {
+      final backend = QueueBackend([
+        call('c1', 'edit_translation', {'from': 'b1.2', 'lines': ['It is two.']}),
+        call('c2', 'flag_issue', {
+          'paragraph': 'b1.2',
+          'severity': 'warning',
+          'message': 'Was untranslated',
+        }),
+        say('Fixed.'),
+      ]);
+      final chat = chatWith(backend, [])..autoApprove = true;
+      await chat.send('Fix it.');
+      expect((await repo.batch('book', 1)).issues, isEmpty);
+      final result = backend.requests.last.lastWhere((m) => m.toolCallId == 'c2');
+      expect(result.content, contains('No note recorded'));
+
+      // A later turn can flag it again.
+      final next = chatWith(QueueBackend([
+        call('c3', 'flag_issue', {
+          'paragraph': 'b1.2',
+          'severity': 'info',
+          'message': 'Tone',
+        }),
+        say('Noted.'),
+      ]), []);
+      await next.load();
+      await next.send('Anything else?');
+      expect((await repo.batch('book', 1)).issues.single.message, 'Tone');
+    });
+
     test('the conversation is stored and loaded again', () async {
       final chat = chatWith(QueueBackend([say('Hello.')]), []);
       await chat.send('Hi');

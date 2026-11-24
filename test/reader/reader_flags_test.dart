@@ -141,7 +141,7 @@ void main() {
       expect(left.map((f) => f.alias), ['b1.1']);
     });
 
-    test('taking a suggestion resolves the issue that made it', () async {
+    test('editing a paragraph closes the review notes on it', () async {
       TranslationIssue review(String alias, String suggestion) =>
           TranslationIssue(
             code: 'review',
@@ -164,7 +164,7 @@ void main() {
       var issues = (await repo.batch('book', 1)).issues;
       expect(issues.map((i) => i.alias), ['b1.1']);
 
-      // A different wording leaves the issue for the user.
+      // A different wording than suggested is a fix too.
       await repo.replaceParagraphs(
         bookId: 'book',
         batchIndex: 1,
@@ -174,7 +174,7 @@ void main() {
         glossary: const [],
       );
       issues = (await repo.batch('book', 1)).issues;
-      expect(issues.map((i) => i.alias), ['b1.1']);
+      expect(issues, isEmpty);
     });
   });
 }
