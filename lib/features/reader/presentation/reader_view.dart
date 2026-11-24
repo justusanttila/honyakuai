@@ -13,6 +13,7 @@ import '../../books/presentation/book_navigation.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/domain/added_paragraphs.dart';
 import '../../review/presentation/review_providers.dart';
+import '../../review/presentation/widgets/explain_sheet.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
 import '../data/reader_images.dart';
 import '../domain/reader_document.dart';
@@ -29,8 +30,8 @@ import 'reader_typography.dart';
 /// Pages are laid out per chapter for the window and text settings, and
 /// laid out again when either changes, keeping the place. Swiping or
 /// tapping the edges turns pages (arrow keys and the mouse wheel on
-/// desktop). Selected text can be flagged for another translation look or
-/// opened in Review & edit.
+/// desktop). Selected text can be explained by the model, flagged for
+/// another translation look or opened in Review & edit.
 class ReaderView extends ConsumerStatefulWidget {
   const ReaderView({super.key, required this.bookId});
 
@@ -592,6 +593,40 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       );
   }
 
+  /// Asks the model what the selected words mean or why they were
+  /// translated so, with the passage around them and its Japanese.
+  void _explainSelection() {
+    final passages = _selectedPassages();
+    final selected = _selected;
+    if (passages.isEmpty || selected == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Select translated text to explain. Chapter titles and pictures '
+            'cannot be explained.',
+          ),
+        ),
+      );
+      return;
+    }
+    // A selection over two batches is explained in the first.
+    final batchIndex = passages.first.ref.batchIndex;
+    final inBatch = [
+      for (final p in passages)
+        if (p.ref.batchIndex == batchIndex) p.ref.number,
+    ];
+    setState(_clearSelection);
+    explainSelection(
+      context,
+      ref,
+      bookId: widget.bookId,
+      batchIndex: batchIndex,
+      first: inBatch.reduce(math.min),
+      last: inBatch.reduce(math.max),
+      selection: selected,
+    );
+  }
+
   void _openInReview() {
     final passages = _selectedPassages();
     if (passages.isEmpty) return;
@@ -1041,6 +1076,13 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           // The reader's own actions first, so a phone's toolbar shows them
           // without opening its overflow menu.
           buttonItems: [
+            ContextMenuButtonItem(
+              label: 'Explain',
+              onPressed: () {
+                state.hideToolbar();
+                _explainSelection();
+              },
+            ),
             ContextMenuButtonItem(
               label: 'Flag',
               onPressed: () {

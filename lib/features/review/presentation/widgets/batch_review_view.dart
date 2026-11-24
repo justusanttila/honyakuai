@@ -22,6 +22,7 @@ import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
 import '../review_providers.dart';
 import 'editor_chat_panel.dart';
+import 'explain_sheet.dart';
 import 'passage_fix_dialog.dart';
 import 'review_status.dart';
 
@@ -279,6 +280,29 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
     edits.state = [...edits.state]..remove(edit);
   });
+
+  /// Asks the model to explain the words selected in [p]'s editor, or the
+  /// whole paragraph when nothing is selected. Unsaved edits are what the
+  /// model sees.
+  void _explain(BatchParagraph p) {
+    final value = _editController.value;
+    final text = value.text.trim();
+    final selection = value.selection;
+    final selected = selection.isValid && !selection.isCollapsed
+        ? selection.textInside(value.text).trim()
+        : '';
+    explainSelection(
+      context,
+      ref,
+      bookId: widget.bookId,
+      batchIndex: widget.batch.batchIndex,
+      first: p.number,
+      selection: selected.isEmpty ? text : selected,
+      englishOverride: text.isNotEmpty && text != (p.translation ?? '').trim()
+          ? text
+          : null,
+    );
+  }
 
   /// Adds a note to paragraph [p] (a flag, as when flagging while
   /// reading), or edits or removes the one it has.
@@ -638,6 +662,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                       onIgnore: _ignore,
                       onJoin: joinable ? () => _join(p.number - 1) : null,
                       onNote: () => _note(p),
+                      onExplain: () => _explain(p),
                       onRetranslate: () => translatePassagesAgain(
                         context,
                         ref,
@@ -904,6 +929,7 @@ class _ParagraphRow extends StatelessWidget {
     required this.onIgnore,
     required this.onRetranslate,
     required this.onNote,
+    required this.onExplain,
     this.onJoin,
   });
 
@@ -928,6 +954,10 @@ class _ParagraphRow extends StatelessWidget {
 
   /// Adds or edits the paragraph's note.
   final VoidCallback onNote;
+
+  /// Asks the model to explain the selected words of the paragraph being
+  /// edited (or all of it).
+  final VoidCallback onExplain;
 
   /// Joins the paragraph to the one before it; null for a chapter's
   /// first.
@@ -955,6 +985,7 @@ class _ParagraphRow extends StatelessWidget {
             onCancel: onCancel,
             onJoin: onJoin,
             onNote: onNote,
+            onExplain: onExplain,
             hasNote: issues.any((i) => i.code == readerFlagCode),
           )
         : InkWell(
@@ -1088,6 +1119,7 @@ class _Editor extends StatelessWidget {
     required this.onSave,
     required this.onCancel,
     required this.onNote,
+    required this.onExplain,
     required this.hasNote,
     this.onJoin,
   });
@@ -1099,6 +1131,9 @@ class _Editor extends StatelessWidget {
   /// Adds a note to the paragraph, or edits the one it has.
   final VoidCallback onNote;
   final bool hasNote;
+
+  /// Explains the selected words, or the whole paragraph.
+  final VoidCallback onExplain;
 
   /// Joins the paragraph to the one before it.
   final VoidCallback? onJoin;
@@ -1122,6 +1157,23 @@ class _Editor extends StatelessWidget {
             controller: controller,
             autofocus: true,
             maxLines: null,
+            contextMenuBuilder: (context, state) {
+              final selection = state.textEditingValue.selection;
+              return AdaptiveTextSelectionToolbar.buttonItems(
+                anchors: state.contextMenuAnchors,
+                buttonItems: [
+                  if (selection.isValid && !selection.isCollapsed)
+                    ContextMenuButtonItem(
+                      label: 'Explain',
+                      onPressed: () {
+                        state.hideToolbar();
+                        onExplain();
+                      },
+                    ),
+                  ...state.contextMenuButtonItems,
+                ],
+              );
+            },
             decoration: const InputDecoration(
               isDense: true,
               border: OutlineInputBorder(),
@@ -1139,6 +1191,12 @@ class _Editor extends StatelessWidget {
                   icon: const Icon(Icons.merge, size: 18),
                   label: const Text('Join with previous'),
                 ),
+              TextButton.icon(
+                key: const ValueKey('review-explain'),
+                onPressed: onExplain,
+                icon: const Icon(Icons.lightbulb_outline, size: 18),
+                label: const Text('Explain'),
+              ),
               TextButton.icon(
                 key: const ValueKey('review-note'),
                 onPressed: onNote,
