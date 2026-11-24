@@ -5,6 +5,7 @@ import '../../../../services/app_logger.dart';
 import '../../../translation/domain/session/context_pruning.dart';
 import '../../../translation/domain/session/context_usage.dart';
 import 'narou_search_api.dart';
+import 'written_tool_call.dart';
 
 /// One novel the model picked, with its translated description.
 class NovelPick {
@@ -458,6 +459,50 @@ class NovelSearchAgent {
       );
 
       if (turn.toolCalls.isEmpty) {
+        // Some models write the submit call into the reply as text
+        // (`<submit_results>{...}</submit_results>` or bare JSON) instead
+        // of calling the tool. Read it as the call it was meant to be.
+        final written = WrittenToolCall.find(
+          turn.text,
+          submitTool,
+          looksLikeArguments: (o) => o['results'] is List,
+        );
+        if (written != null) {
+          final args = written.arguments;
+          final (found, problem) = args == null
+              ? (const <NovelPick>[], 'The results could not be read.')
+              : _readPicks(args);
+          if (found.isNotEmpty) {
+            // The text stays in the history, so a follow-up still knows
+            // what was shown.
+            _takeTitle(args!);
+            final message = '${args['message'] ?? ''}'.trim();
+            return NovelSearchReply(
+              picks: found,
+              answer: message.isNotEmpty
+                  ? message
+                  : (written.rest.isEmpty ? null : written.rest),
+            );
+          }
+          if (nudges++ < 1) {
+            _messages.add(
+              mpa.ChatMessage(
+                role: 'user',
+                content:
+                    'You wrote $submitTool into your reply as text, so the '
+                    'reader saw raw JSON and no result cards. $problem '
+                    'Call the $submitTool tool itself instead of writing it.',
+              ),
+            );
+            continue;
+          }
+          if (written.rest.isNotEmpty) {
+            return NovelSearchReply(answer: written.rest);
+          }
+          throw NovelSearchException(
+            'The model wrote its results as text that could not be read',
+          );
+        }
         // An answer in words, to a question about the results.
         if (turn.text.trim().isNotEmpty) {
           return NovelSearchReply(answer: turn.text.trim());
@@ -556,12 +601,7 @@ class NovelSearchAgent {
               picks = found;
               final message = '${call.arguments['message'] ?? ''}'.trim();
               if (message.isNotEmpty) note = message;
-              final title = '${call.arguments['search_title'] ?? ''}'.trim();
-              if (title.isNotEmpty) {
-                this.title = title.length > 60
-                    ? '${title.substring(0, 60)}…'
-                    : title;
-              }
+              _takeTitle(call.arguments);
               _messages.add(
                 mpa.ChatMessage.toolResult(
                   toolCallId: call.id,
@@ -738,6 +778,13 @@ class NovelSearchAgent {
     );
   }
 
+  /// Names the search after a submit call's `search_title`, when it has one.
+  void _takeTitle(Map<String, dynamic> args) {
+    final title = '${args['search_title'] ?? ''}'.trim();
+    if (title.isEmpty) return;
+    this.title = title.length > 60 ? '${title.substring(0, 60)}…' : title;
+  }
+
   /// The picks a submit call names, and what was wrong with it.
   (List<NovelPick>, String?) _readPicks(Map<String, dynamic> args) {
     final raw = args['results'];
@@ -829,7 +876,7 @@ The reader describes what they want in English. Turn that into searches with sea
 - Order by best_rated or most_bookmarked unless the reader asks for something else (new, trending this week, long, etc.).
 - Search as much as the request needs: easy requests take two or three searches, hard ones (rare themes, words authors may phrase differently) can take ten or more. When results are thin or off, try synonyms, related tags, a single broader word, other genres or another order before giving up. You have at most $maxSearchesLimit searches per request; then answer with submit_results.
 
-Then pick the novels that fit best, best first: usually 5 to 10, fewer if few fit. For each give the site and ncode exactly as the search results show them, the title in natural English, a two or three sentence English summary of the synopsis (don't copy publisher blurbs or links), the important tags in English, and in "why" one or two sentences on why it fits, plus anything that may not fit (e.g. "tagged harem"). Leave out novels that clearly break the reader's wishes. Prefer finished, well rated novels when the reader doesn't say.
+Then pick the novels that fit best, best first: usually 5 to 10, fewer if few fit. For each give the site and ncode exactly as the search results show them, the title in natural English, a two or three sentence English summary of the synopsis (don't copy publisher blurbs or links), the important tags in English, and in "why" one or two sentences on why it fits, plus anything that may not fit (e.g. "tagged harem"). Leave out novels that clearly break the reader's wishes. Prefer finished, well rated novels when the reader doesn't say. Give the list by calling the submit_results tool; never write submit_results, its tags or its JSON into your reply, because the reader only sees result cards from a real tool call.
 
 Also give the search a short name in search_title (2 to 6 words, like a shelf label: "Slow-life farming isekai", "Villainess romance, no harem"), so the reader can find it among their saved searches. Keep the same name on follow-ups unless the search has clearly changed direction.
 

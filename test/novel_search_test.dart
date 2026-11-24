@@ -8,6 +8,7 @@ import 'package:honyakuai/features/input/domain/syosetu/narou_search_api.dart';
 import 'package:honyakuai/features/input/domain/syosetu/novel_episode_reader.dart';
 import 'package:honyakuai/features/input/domain/syosetu/novel_search_agent.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
+import 'package:honyakuai/features/input/domain/syosetu/written_tool_call.dart';
 import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/find_novel_icon.dart';
 import 'package:honyakuai/features/translation/presentation/providers/web_novel_imports.dart';
@@ -181,6 +182,103 @@ void main() {
       final toolResult = sent[1].last;
       expect(toolResult.role, 'tool');
       expect(toolResult.content, contains('[narou:n0821go]'));
+    });
+
+    mpa.ToolTurn searchTurn() => mpa.ToolTurn(
+      toolCalls: [
+        mpa.ToolCall(
+          id: 'a',
+          name: NovelSearchAgent.searchTool,
+          arguments: {
+            'words': ['スローライフ'],
+          },
+        ),
+      ],
+    );
+
+    String resultsJson(String ncode) => jsonEncode({
+      'search_title': 'Farming stories',
+      'message': 'Two calm farming stories.',
+      'results': [
+        {
+          'site': 'narou',
+          'ncode': ncode,
+          'english_title': 'A Quiet Farm',
+          'summary': 'Someone grows turnips.',
+          'tags': ['Slow life'],
+          'why': 'Calm and finished.',
+        },
+      ],
+    });
+
+    test('results written as tags in the reply become cards', () async {
+      final agent = agentWith([
+        searchTurn(),
+        mpa.ToolTurn(
+          text:
+              'I searched for farming stories.\n\n'
+              '<submit_results> ${resultsJson('n0821go')} </\nsubmit_results>',
+        ),
+      ]);
+      final reply = await agent.ask('farming');
+      expect(reply.picks!.single.englishTitle, 'A Quiet Farm');
+      expect(reply.answer, 'Two calm farming stories.');
+      expect(agent.title, 'Farming stories');
+    });
+
+    test('a bare or fenced JSON results object becomes cards', () async {
+      for (final text in [
+        'Here you go:\n```json\n${resultsJson('n0821go')}\n```\nEnjoy!',
+        '{"name": "submit_results", "arguments": ${resultsJson('n0821go')}}',
+      ]) {
+        sent = [];
+        final agent = agentWith([searchTurn(), mpa.ToolTurn(text: text)]);
+        final reply = await agent.ask('farming');
+        expect(reply.picks, hasLength(1), reason: text);
+      }
+    });
+
+    test('written results that cannot be used ask for the real tool', () async {
+      final agent = agentWith([
+        searchTurn(),
+        mpa.ToolTurn(
+          text:
+              'Found some.\n<submit_results>${resultsJson('n9999zz')}'
+              '</submit_results>',
+        ),
+        mpa.ToolTurn(
+          toolCalls: [
+            mpa.ToolCall(
+              id: 'b',
+              name: NovelSearchAgent.submitTool,
+              arguments:
+                  jsonDecode(resultsJson('n2222bb')) as Map<String, dynamic>,
+            ),
+          ],
+        ),
+      ]);
+      final reply = await agent.ask('farming');
+      expect(reply.picks!.single.novel.ncode, 'n2222bb');
+      expect(sent.last.last.role, 'user');
+      expect(sent.last.last.content, contains('Call the submit_results tool'));
+    });
+
+    test('a cut-off written block is hidden from the answer', () {
+      final found = WrittenToolCall.find(
+        'Some picks.\n<submit_results> {"results": [{"ncode": "n1',
+        NovelSearchAgent.submitTool,
+        looksLikeArguments: (o) => o['results'] is List,
+      )!;
+      expect(found.arguments, isNull);
+      expect(found.rest, 'Some picks.');
+      expect(
+        WrittenToolCall.find(
+          'A plain answer with {braces} in it.',
+          NovelSearchAgent.submitTool,
+          looksLikeArguments: (o) => o['results'] is List,
+        ),
+        isNull,
+      );
     });
 
     test('refuses 18+ searches while they are off', () async {
