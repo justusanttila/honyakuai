@@ -58,6 +58,11 @@ class EditorWorkspace {
   /// paragraph number. Applying the edit checks the paragraphs still read
   /// so, so an earlier approved edit to the same paragraph is never lost.
   final Map<String, Map<int, String?>> shownBefore;
+
+  /// The chat turn that last edited each paragraph, by alias. A note on a
+  /// paragraph the assistant already fixed in the same turn would only
+  /// sit open, so flag_issue declines it.
+  final Map<String, String> editedInTurn = {};
 }
 
 /// Names of tools that change the book. They wait for approval.
@@ -79,7 +84,7 @@ How to work:
 - Keep names and terms consistent with the glossary. Natural, fluent English that keeps the voice of the original is the goal; do not flatten the style. Render -tachi (たち/達) naturally ("Kazuto and his friends", "Kazuto's group", "they", or names when the scene makes clear who is meant), not as "X and others", and never guess names.
 - To change the translation, call edit_translation. It replaces every paragraph from `from` to `to`, so `lines` must hold exactly one line for each paragraph in that range, in order, including the ones you leave as they are (copy those unchanged). To fix one paragraph, give only `from` and one line; to fix paragraphs that are far apart, make one call for each. Each edit is shown to the user as a proposal; keep each proposal small and focused so it is easy to approve.
 - For leftover Japanese, passages flagged while reading or glossary misses, call retranslate_passages: it translates just those paragraphs again from the Japanese, with their context. Use edit_translation when you already know the fix.
-- When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste.
+- When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste. flag_issue is for problems you leave for the user: when you fix a problem with edit_translation, do not flag it as well. An edit to a paragraph closes the notes on it.
 - If a tool says an edit was rejected, do not repeat it. Ask the user or propose something different.
 - In Discuss mode you cannot edit; explain and flag issues instead.
 - Answer briefly in plain prose.''';
@@ -428,6 +433,16 @@ mpa.RegisteredTool _flagIssue(EditorWorkspace ws) => mpa.RegisteredTool(
     if (number < 1 || number > batch.document.paragraphs.length) {
       throw ArgumentError('$alias is not a paragraph of batch $batchIndex.');
     }
+    final canonical = BatchDocument.aliasFor(batchIndex, number);
+    final turn = ws.turnId;
+    if (turn != null && ws.editedInTurn[canonical] == turn) {
+      return _result(
+        call,
+        'No note recorded: you already edited $canonical in this turn. '
+        'Flag only problems you leave for the user; to fix more, edit it '
+        'again.',
+      );
+    }
     final severity = IssueSeverity.values.firstWhere(
       (s) => s.name == args['severity'],
       orElse: () => IssueSeverity.warning,
@@ -497,6 +512,12 @@ mpa.RegisteredTool _editTranslation(EditorWorkspace ws) => mpa.RegisteredTool(
       expectedBefore: ws.shownBefore.remove(call.id),
       turnId: ws.turnId,
     );
+    final turn = ws.turnId;
+    if (turn != null) {
+      for (var n = edit.from; n <= edit.to; n++) {
+        ws.editedInTurn[BatchDocument.aliasFor(edit.batchIndex, n)] = turn;
+      }
+    }
     ws.onEdit(applied);
     return _result(call, 'Applied: ${applied.description}.');
   }),

@@ -565,8 +565,9 @@ class ReviewRepository {
     return saved;
   }
 
-  /// The batch's issues less those [document] answers: reading flags on
-  /// paragraphs whose translation it changes, and suggestions it has taken
+  /// The batch's issues less those [document] answers: reading flags and
+  /// review notes on paragraphs whose translation it changes (whoever fixed
+  /// it, the note was about the old wording), and suggestions it has taken
   /// (the paragraph now reads as suggested).
   static List<TranslationIssue> _withoutAnsweredFlags(
     ReviewBatch current,
@@ -583,7 +584,9 @@ class ReviewRepository {
         if (before[p.alias] != p.translation) p.alias,
     };
     bool answered(TranslationIssue issue) {
-      if (issue.code == readerFlagCode) return changed.contains(issue.alias);
+      if (issue.code == readerFlagCode || issue.origin == IssueOrigin.review) {
+        if (changed.contains(issue.alias)) return true;
+      }
       final suggestion = issue.suggestion?.trim();
       return issue.alias != null &&
           suggestion != null &&
