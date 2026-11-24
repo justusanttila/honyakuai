@@ -447,6 +447,16 @@ Readers can flag a paragraph with a note (`reader_flags.dart`, issue code
 `reader_flag`); flags show up in Review, and editing a flagged paragraph
 clears its flag.
 
+**Explain** (reader selection menu; Review paragraph editor button and
+selection menu) asks the model what selected words mean or why they were
+translated so. It is one plain streamed text request, no tools and no
+saved session: `ExplainContext` (review/domain/passage_explainer.dart)
+sends the selection's paragraphs with one paragraph either side (same
+batch), each with its Japanese, plus glossary entries whose term is in the
+source or whose English is in the selection. `ExplainSheet`
+(review/presentation/widgets/explain_sheet.dart) streams the answer and
+takes follow-up questions, which resend the turns so far.
+
 ## 9. Input and imports
 
 - **Input formats**: `InputStyleRegistry` lists the `BookInputParser`s,

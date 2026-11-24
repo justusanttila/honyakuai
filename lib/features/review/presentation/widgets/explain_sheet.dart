@@ -1,0 +1,363 @@
+import 'dart:async';
+
+import 'package:conversation_ui/conversation_ui.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/providers/ai_service_provider.dart';
+import '../../../../core/providers/database_provider.dart';
+import '../../../../core/providers/project_provider.dart';
+import '../../../ai/domain/services/ai_service.dart';
+import '../../../ai/presentation/chat_text.dart';
+import '../../domain/passage_explainer.dart';
+import '../review_providers.dart';
+
+/// Asks the model to explain [selection], which lies in paragraphs [first]
+/// to [last] of batch [batchIndex], and shows the answer in a bottom sheet
+/// where follow-up questions can be asked. [englishOverride] is the
+/// paragraph's English as it is being edited, when it differs from the
+/// saved one.
+Future<void> explainSelection(
+  BuildContext context,
+  WidgetRef ref, {
+  required String bookId,
+  required int batchIndex,
+  required int first,
+  int? last,
+  required String selection,
+  String? englishOverride,
+}) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final ai = ref.read(aiServiceProvider);
+  if (ai == null) {
+    messenger?.showSnackBar(
+      const SnackBar(content: Text('Choose a model in Settings first.')),
+    );
+    return;
+  }
+  final repository = ref.read(reviewRepositoryProvider);
+  final database = ref.read(databaseProvider);
+  final projectId = ref.read(currentProjectIdProvider);
+  ExplainContext? explain;
+  try {
+    final batch = await repository.batch(bookId, batchIndex);
+    final glossary = await loadGlossary(
+      database,
+      projectId,
+    ).catchError((_) => <Never>[]);
+    explain = ExplainContext.fromDocument(
+      batch.document,
+      first: first,
+      last: last,
+      selection: selection,
+      englishOverride: englishOverride,
+      glossary: glossary,
+    );
+  } catch (_) {
+    explain = null;
+  }
+  if (!context.mounted) return;
+  if (explain == null) {
+    messenger?.showSnackBar(
+      const SnackBar(content: Text('Could not find that paragraph.')),
+    );
+    return;
+  }
+  await showExplainSheet(context, PassageExplainer(ai: ai, context: explain));
+}
+
+/// Shows [explainer]'s answer about its selection as it streams in.
+Future<void> showExplainSheet(
+  BuildContext context,
+  PassageExplainer explainer,
+) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  showDragHandle: true,
+  builder: (_) => ExplainSheet(explainer: explainer),
+);
+
+class ExplainSheet extends StatefulWidget {
+  const ExplainSheet({super.key, required this.explainer});
+
+  final PassageExplainer explainer;
+
+  @override
+  State<ExplainSheet> createState() => _ExplainSheetState();
+}
+
+class _ExplainSheetState extends State<ExplainSheet> {
+  final _turns = <ExplainTurn>[];
+  final _question = TextEditingController();
+  final _scroll = ScrollController();
+  StreamSubscription<String>? _subscription;
+  CancelToken? _cancel;
+  GenerationPhase _phase = GenerationPhase.waiting;
+  Object? _error;
+  bool _showSource = false;
+
+  bool get _busy => _subscription != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _ask(null);
+  }
+
+  @override
+  void dispose() {
+    _cancel?.cancel();
+    _subscription?.cancel();
+    _question.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _ask(String? question) {
+    _turns.add(ExplainTurn(question));
+    _run();
+  }
+
+  void _run() {
+    final turn = _turns.last;
+    turn.answer = '';
+    _error = null;
+    _phase = GenerationPhase.waiting;
+    final cancel = _cancel = CancelToken();
+    _subscription = widget.explainer
+        .answer(
+          _turns,
+          cancelToken: cancel,
+          onProgress: (phase, _, _) {
+            if (phase != _phase && mounted) setState(() => _phase = phase);
+          },
+        )
+        .listen(
+          (chunk) {
+            if (!mounted) return;
+            setState(() => turn.answer += chunk);
+            _followEnd();
+          },
+          onError: (Object e) {
+            if (!mounted) return;
+            setState(() {
+              _subscription = null;
+              final cancelled =
+                  e is DioException && e.type == DioExceptionType.cancel;
+              if (!cancelled) _error = e;
+              if (cancelled && turn.answer.isEmpty) turn.answer = '(Stopped.)';
+            });
+          },
+          onDone: () {
+            if (!mounted) return;
+            setState(() {
+              _subscription = null;
+              if (turn.answer.trim().isEmpty && _error == null) {
+                _error = 'The model sent an empty answer.';
+              }
+            });
+          },
+          cancelOnError: true,
+        );
+    if (mounted) setState(() {});
+  }
+
+  void _stop() {
+    _cancel?.cancel();
+  }
+
+  void _send() {
+    final text = _question.text.trim();
+    if (text.isEmpty || _busy) return;
+    _question.clear();
+    FocusScope.of(context).unfocus();
+    setState(() => _ask(text));
+    _followEnd();
+  }
+
+  void _followEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      final position = _scroll.position;
+      // Only follow when already at (or near) the end.
+      if (position.maxScrollExtent - position.pixels < 120) {
+        _scroll.jumpTo(position.maxScrollExtent);
+      }
+    });
+  }
+
+  String get _status => switch (_phase) {
+    GenerationPhase.thinking => 'Thinking…',
+    _ => 'Asking the model…',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final explain = widget.explainer.context;
+    final source = explain.target.map((p) => p.source.trim()).join('\n');
+    final insets = MediaQuery.viewInsetsOf(context).bottom;
+
+    final children = <Widget>[
+      Text(
+        '“${explain.selection}”',
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontStyle: FontStyle.italic,
+        ),
+      ),
+      const SizedBox(height: 6),
+      InkWell(
+        key: const ValueKey('explain-source'),
+        onTap: () => setState(() => _showSource = !_showSource),
+        borderRadius: BorderRadius.circular(4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text(
+            source,
+            maxLines: _showSource ? null : 2,
+            overflow: _showSource ? null : TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+      const Divider(height: 24),
+    ];
+    for (var i = 0; i < _turns.length; i++) {
+      final turn = _turns[i];
+      final last = i == _turns.length - 1;
+      if (turn.question != null) {
+        children.add(
+          Align(
+            alignment: Alignment.centerRight,
+            child: Container(
+              margin: const EdgeInsets.only(left: 48, top: 8, bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(turn.question!, style: ChatText.of(context)),
+            ),
+          ),
+        );
+      }
+      if (turn.answer.isNotEmpty) {
+        children.add(
+          ChatText.sized(context, MarkdownBlockView(source: turn.answer)),
+        );
+      }
+      if (last && _busy && turn.answer.isEmpty) {
+        children.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 12),
+                Text(_status, style: theme.textTheme.bodyMedium),
+              ],
+            ),
+          ),
+        );
+      }
+      if (last && _error != null) {
+        children.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    'Could not get an answer: $_error',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('explain-retry'),
+                  onPressed: _run,
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+    }
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: insets),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: ListView(
+                controller: _scroll,
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                children: children,
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CallbackShortcuts(
+                      bindings: {
+                        const SingleActivator(LogicalKeyboardKey.enter): _send,
+                      },
+                      child: TextField(
+                        key: const ValueKey('explain-question'),
+                        controller: _question,
+                        minLines: 1,
+                        maxLines: 4,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _send(),
+                        decoration: const InputDecoration(
+                          hintText: 'Ask a follow-up',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  _busy
+                      ? IconButton(
+                          key: const ValueKey('explain-stop'),
+                          tooltip: 'Stop',
+                          onPressed: _stop,
+                          icon: const Icon(Icons.stop_circle_outlined),
+                        )
+                      : IconButton(
+                          key: const ValueKey('explain-send'),
+                          tooltip: 'Send',
+                          onPressed: _send,
+                          icon: const Icon(Icons.send),
+                        ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
