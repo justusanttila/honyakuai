@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
@@ -298,6 +300,24 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       batchIndex: widget.batch.batchIndex,
       first: p.number,
       selection: selected.isEmpty ? text : selected,
+      englishOverride: text.isNotEmpty && text != (p.translation ?? '').trim()
+          ? text
+          : null,
+    );
+  }
+
+  /// Asks the model to explain [words] selected in [p]'s Japanese. An
+  /// open editor's unsaved English is what the model sees.
+  void _explainSource(BatchParagraph p, String words) {
+    final text = _editing == p.number ? _editController.text.trim() : '';
+    explainSelection(
+      context,
+      ref,
+      bookId: widget.bookId,
+      batchIndex: widget.batch.batchIndex,
+      first: p.number,
+      selection: words,
+      inSource: true,
       englishOverride: text.isNotEmpty && text != (p.translation ?? '').trim()
           ? text
           : null,
@@ -663,6 +683,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                       onJoin: joinable ? () => _join(p.number - 1) : null,
                       onNote: () => _note(p),
                       onExplain: () => _explain(p),
+                      onExplainSource: (words) => _explainSource(p, words),
                       onRetranslate: () => translatePassagesAgain(
                         context,
                         ref,
@@ -930,6 +951,7 @@ class _ParagraphRow extends StatelessWidget {
     required this.onRetranslate,
     required this.onNote,
     required this.onExplain,
+    required this.onExplainSource,
     this.onJoin,
   });
 
@@ -959,6 +981,9 @@ class _ParagraphRow extends StatelessWidget {
   /// edited (or all of it).
   final VoidCallback onExplain;
 
+  /// Asks the model to explain the given words selected in the Japanese.
+  final ValueChanged<String> onExplainSource;
+
   /// Joins the paragraph to the one before it; null for a chapter's
   /// first.
   final VoidCallback? onJoin;
@@ -972,11 +997,13 @@ class _ParagraphRow extends StatelessWidget {
               .map((i) => i.severity)
               .reduce((a, b) => a.index < b.index ? a : b);
     final english = paragraph.translation;
-    final source = Text(
-      paragraph.source,
+    final source = _SelectableSource(
+      key: ValueKey(('review-source', paragraph.alias)),
+      text: paragraph.source,
       style: theme.textTheme.bodyMedium?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,
       ),
+      onExplain: onExplainSource,
     );
     final Widget target = editing
         ? _Editor(
@@ -1109,6 +1136,105 @@ class _ParagraphRow extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The Japanese of a paragraph, selectable to copy or explain.
+///
+/// With a mouse it is a [SelectionArea] at all times: drag to select. On a
+/// touch screen a selection area would take the finger's sideways swipe
+/// that adds the row to the assistant message, so the text turns
+/// selectable only on a long-press, which selects the whole paragraph
+/// with handles to narrow it; it goes back to plain text once the
+/// selection is cleared.
+class _SelectableSource extends StatefulWidget {
+  const _SelectableSource({
+    super.key,
+    required this.text,
+    required this.style,
+    required this.onExplain,
+  });
+
+  final String text;
+  final TextStyle? style;
+
+  /// Explains the selected words.
+  final ValueChanged<String> onExplain;
+
+  @override
+  State<_SelectableSource> createState() => _SelectableSourceState();
+}
+
+class _SelectableSourceState extends State<_SelectableSource> {
+  final _textKey = GlobalKey();
+  String _selected = '';
+
+  /// A long-press turned the text selectable (touch screens).
+  bool _selecting = false;
+
+  static bool get _touchFirst => switch (defaultTargetPlatform) {
+    TargetPlatform.android ||
+    TargetPlatform.iOS ||
+    TargetPlatform.fuchsia => true,
+    _ => false,
+  };
+
+  void _startSelecting() {
+    HapticFeedback.selectionClick();
+    setState(() => _selecting = true);
+    SelectableRegionState? region() => mounted
+        ? _textKey.currentContext
+              ?.findAncestorStateOfType<SelectableRegionState>()
+        : null;
+    // The region can show its handles and menu only once the selection
+    // has been laid out, so select once to lay it out, then again a frame
+    // later with handles and menu.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      region()?.selectAll();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        region()?.selectAll(SelectionChangedCause.toolbar);
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    });
+  }
+
+  void _selectionChanged(SelectedContent? content) {
+    final text = (content?.plainText ?? '').trim();
+    final had = _selected.isNotEmpty;
+    _selected = text;
+    // Cleared after having had a selection: back to plain text.
+    if (_touchFirst && _selecting && had && text.isEmpty && mounted) {
+      setState(() => _selecting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Text(widget.text, key: _textKey, style: widget.style);
+    if (_touchFirst && !_selecting) {
+      return GestureDetector(onLongPress: _startSelecting, child: text);
+    }
+    return SelectionArea(
+      onSelectionChanged: _selectionChanged,
+      contextMenuBuilder: (context, state) {
+        final selected = _selected;
+        return AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: state.contextMenuAnchors,
+          buttonItems: [
+            if (selected.isNotEmpty)
+              ContextMenuButtonItem(
+                label: 'Explain',
+                onPressed: () {
+                  state.hideToolbar();
+                  widget.onExplain(selected);
+                },
+              ),
+            ...state.contextMenuButtonItems,
+          ],
+        );
+      },
+      child: text,
     );
   }
 }

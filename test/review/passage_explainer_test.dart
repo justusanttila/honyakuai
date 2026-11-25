@@ -34,6 +34,24 @@ void main() {
     expect(prompt, isNot(contains('勇者')));
   });
 
+  test('says when the selection is Japanese source text', () {
+    final explain = ExplainContext.fromDocument(
+      doc,
+      first: 2,
+      selection: '魔王',
+      inSource: true,
+    )!;
+    expect(explain.inSource, isTrue);
+    expect(
+      explain.prompt(),
+      startsWith('Selected words of the Japanese source: "魔王"'),
+    );
+    expect(
+      ExplainContext.fromDocument(doc, first: 2, selection: 'King')!.prompt(),
+      startsWith('Selected words: "King"'),
+    );
+  });
+
   test('covers a range, stops at the batch edges, uses edited English', () {
     final range = ExplainContext.fromDocument(
       doc,

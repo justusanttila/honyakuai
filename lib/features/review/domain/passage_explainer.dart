@@ -17,10 +17,14 @@ class ExplainContext {
     required this.target,
     required this.after,
     this.glossary = const [],
+    this.inSource = false,
   });
 
   /// The words the reader selected, as shown.
   final String selection;
+
+  /// The selection is Japanese source text, not words of the translation.
+  final bool inSource;
 
   /// The paragraph before the selection's, if there is one in the batch.
   final List<BatchParagraph> before;
@@ -47,6 +51,7 @@ class ExplainContext {
     required String selection,
     String? englishOverride,
     List<GlossaryEntry> glossary = const [],
+    bool inSource = false,
   }) {
     final paragraphs = document.paragraphs;
     final end = last ?? first;
@@ -74,6 +79,7 @@ class ExplainContext {
       target: target,
       after: to + 1 < paragraphs.length ? [paragraphs[to + 1]] : const [],
       glossary: glossaryFor(target, cleanSelection, glossary),
+      inSource: inSource,
     );
   }
 
@@ -108,7 +114,11 @@ class ExplainContext {
   /// The first user message: the selection, the passage and the glossary.
   String prompt() {
     final out = StringBuffer()
-      ..writeln('Selected words: "$selection"')
+      ..writeln(
+        inSource
+            ? 'Selected words of the Japanese source: "$selection"'
+            : 'Selected words: "$selection"',
+      )
       ..writeln('They are in $where.')
       ..writeln()
       ..writeln(
@@ -177,10 +187,12 @@ class PassageExplainer {
 
   static const systemPrompt =
       'You help someone reading an English translation of a Japanese novel. '
-      'They selected some words of the translation and want to understand '
-      'them: what they mean, or why they were translated that way.\n\n'
+      'They selected some words of the translation, or of the Japanese '
+      'source, and want to understand them: what they mean, or why they '
+      'were translated that way.\n\n'
       'Answer briefly and concretely. Point to the Japanese words they '
-      'translate (with reading and a literal meaning), explain the meaning '
+      'translate (with reading and a literal meaning), or for selected '
+      'Japanese, to the English that renders it; explain the meaning '
       'and nuance in context, and say why the English fits or what it '
       'changes or loses. Mention honorifics, set phrases, wordplay, slang '
       'or cultural references when they matter. If the translation looks '
