@@ -116,6 +116,7 @@ List<String?> _markdownPagesFromObject(
   Map<String, dynamic> parsed, {
   required int pageCount,
 }) {
+  parsed = JsonDebris.repairAnswer(parsed);
   final pages = List<String?>.filled(pageCount, null);
   final pagesField = _extractPagesLikeField(parsed);
   if (pagesField != null) {
@@ -146,6 +147,7 @@ List<String?> _markdownPagesFromObject(
 }
 
 List<GlossaryEntry> _glossaryEntriesFromObject(Map<String, dynamic> parsed) {
+  parsed = JsonDebris.repairAnswer(parsed);
   final entries = <GlossaryEntry>[];
   final raw = parsed['glossary_entries'];
   if (raw is! List) {
