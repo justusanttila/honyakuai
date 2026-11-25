@@ -686,8 +686,6 @@ class _LoadNewChaptersButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final more = ref.watch(newChaptersOnSiteProvider(bookId));
     final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).valueOrNull;
-    final running =
-        ref.watch(activeRunProvider.select((run) => run?.bookId)) == bookId;
     final loading = ref.watch(
       webNovelImportsProvider.select((jobs) => _loadingJob(jobs, bookId)),
     );
@@ -709,9 +707,7 @@ class _LoadNewChaptersButton extends ConsumerWidget {
       style: SelectionActionsBar.buttonStyle,
       icon: const Icon(Icons.download, size: 18),
       label: Text('Load $more new'),
-      onPressed: running
-          ? null
-          : () => _loadMore(context, ref, bookId, epubPath),
+      onPressed: () => _loadMore(context, ref, bookId, epubPath),
     );
   }
 }
@@ -734,8 +730,6 @@ class _ChapterMenu extends ConsumerWidget {
     final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).valueOrNull;
     final more = ref.watch(newChaptersOnSiteProvider(bookId));
     final counts = ref.watch(chapterCountsProvider).valueOrNull?[bookId];
-    final running =
-        ref.watch(activeRunProvider.select((run) => run?.bookId)) == bookId;
     final canQueue = counts != null && counts.translated < counts.stored;
     final loading = ref.watch(
       webNovelImportsProvider.select((jobs) => _loadingJob(jobs, bookId)),
@@ -772,7 +766,6 @@ class _ChapterMenu extends ConsumerWidget {
         if (novel != null)
           PopupMenuItem(
             value: 'load',
-            enabled: !running || loading != null,
             child: ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.download),

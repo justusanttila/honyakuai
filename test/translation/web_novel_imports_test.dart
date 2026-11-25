@@ -134,36 +134,36 @@ void main() {
     expect(book.storyStatus, 'ongoing');
   });
 
-  test('an import can join a series, and loading more keeps it there', () async {
-    final id = start(into: projectId);
-    await until(() => !job(id).running);
-    final books = await db.booksDao.getProjectBooks(projectId);
-    expect(books.map((b) => b.id), [job(id).bookId]);
+  test(
+    'an import can join a series, and loading more keeps it there',
+    () async {
+      final id = start(into: projectId);
+      await until(() => !job(id).running);
+      final books = await db.booksDao.getProjectBooks(projectId);
+      expect(books.map((b) => b.id), [job(id).bookId]);
 
-    // Importing it again with "a new series" keeps it where it is.
-    final again = start();
-    await until(() => !job(again).running);
-    expect(job(again).stage, WebNovelImportStage.done);
-    expect(job(again).otherProject, isNull);
-    expect(await db.booksDao.getProjectBooks(projectId), hasLength(1));
-    expect(await db.projectsDao.getProjects(), hasLength(1));
-  });
+      // Importing it again with "a new series" keeps it where it is.
+      final again = start();
+      await until(() => !job(again).running);
+      expect(job(again).stage, WebNovelImportStage.done);
+      expect(job(again).otherProject, isNull);
+      expect(await db.booksDao.getProjectBooks(projectId), hasLength(1));
+      expect(await db.projectsDao.getProjects(), hasLength(1));
+    },
+  );
 
-  test('a novel being translated waits for the run to finish', () async {
+  test('a novel being translated gets its chapters at once', () async {
     final path = '${tmp.path}/n1234ab.html';
     container.read(activeRunProvider.notifier).state = ActiveRun(
       bookId: webNovelBookId('n1234ab'),
       epubPath: path,
     );
     final id = start();
-    await until(() => job(id).stage == WebNovelImportStage.waitingForRun);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(job(id).stage, WebNovelImportStage.waitingForRun);
-    expect(await db.booksDao.getAllBooks(), isEmpty);
-
-    container.read(activeRunProvider.notifier).state = null;
-    await until(() => job(id).stage == WebNovelImportStage.done);
+    await until(() => !job(id).running);
+    expect(job(id).stage, WebNovelImportStage.done);
     expect(await db.booksDao.getAllBooks(), hasLength(1));
+    // The run is still going.
+    expect(container.read(activeRunProvider), isNotNull);
   });
 
   test('a stopped import says so and can be removed', () async {

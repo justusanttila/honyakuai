@@ -19,16 +19,11 @@ import '../../domain/session/batch_sizing.dart';
 import '../../domain/session/translation_context_settings.dart';
 import '../widgets/syosetu_import_dialog.dart' show syosetuImportDirectory;
 import 'chapter_status_provider.dart';
-import 'translation_state_provider.dart';
 
 /// Where a web novel import is.
 enum WebNovelImportStage {
   /// Reading the table of contents and fetching episodes.
   downloading,
-
-  /// Downloaded; the book is being translated, so its new chapters wait
-  /// for the run to finish.
-  waitingForRun,
 
   /// Added to its project.
   done,
@@ -94,9 +89,6 @@ class WebNovelImport {
 
   /// Where a running import is, in a few words: "12 of 40 chapters".
   String get shortProgress {
-    if (stage == WebNovelImportStage.waitingForRun) {
-      return 'waiting for the translation';
-    }
     final p = progress;
     if (p == null) return 'starting';
     return switch (p.phase) {
@@ -108,9 +100,7 @@ class WebNovelImport {
     };
   }
 
-  bool get running =>
-      stage == WebNovelImportStage.downloading ||
-      stage == WebNovelImportStage.waitingForRun;
+  bool get running => stage == WebNovelImportStage.downloading;
 
   WebNovelImport copyWith({
     WebNovelImportStage? stage,
@@ -217,9 +207,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     final fraction = job?.progress?.fraction;
     BackgroundWork.instance.hold(
       _workKey(id),
-      job?.stage == WebNovelImportStage.waitingForRun
-          ? 'Web novel downloaded, waiting for the translation'
-          : fraction == null
+      fraction == null
           ? 'Importing a web novel'
           : 'Importing a web novel: ${(fraction * 100).round()}%',
     );
@@ -243,18 +231,11 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       });
       _update(id, (j) => j.copyWith(result: result));
 
-      // Chapters can't change under a run translating the book, so the
-      // new ones wait for it.
+      // New chapters go in right away, even while the book is being
+      // translated: a run translates the batches it was started with, and
+      // the new ones come after them, so they can be chosen or queued at
+      // once.
       final bookId = webNovelBookId(result.novel.fileKey);
-      if (_ref.read(activeRunProvider)?.bookId == bookId) {
-        _update(
-          id,
-          (j) => j.copyWith(stage: WebNovelImportStage.waitingForRun),
-        );
-        _holdBackgroundWork(id);
-        await _runLeaves(bookId);
-      }
-
       final appended = await _extendBook(result.outputPath, bookId);
       final controller = _ref.read(projectControllerProvider);
       String? otherProject;
@@ -383,19 +364,6 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       }
     } catch (e) {
       AppLogger().w('Could not download the pictures of $bookId: $e');
-    }
-  }
-
-  /// Waits until no run is translating [bookId].
-  Future<void> _runLeaves(String bookId) async {
-    final left = Completer<void>();
-    final sub = _ref.listen<ActiveRun?>(activeRunProvider, (_, run) {
-      if (run?.bookId != bookId && !left.isCompleted) left.complete();
-    });
-    try {
-      await left.future;
-    } finally {
-      sub.close();
     }
   }
 

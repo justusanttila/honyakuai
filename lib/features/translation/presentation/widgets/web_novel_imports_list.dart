@@ -41,10 +41,6 @@ class _ImportTile extends ConsumerWidget {
     switch (job.stage) {
       case WebNovelImportStage.downloading:
         status = job.progress?.message ?? 'Starting…';
-      case WebNovelImportStage.waitingForRun:
-        status =
-            'Downloaded. The new chapters are added when the translation '
-            'of this book finishes.';
       case WebNovelImportStage.done:
         if (job.otherProject != null) {
           status = 'Already in the series "${job.otherProject}".';
@@ -69,8 +65,7 @@ class _ImportTile extends ConsumerWidget {
         appended is ChaptersDoNotMatch;
 
     final Widget leading = switch (job.stage) {
-      WebNovelImportStage.downloading ||
-      WebNovelImportStage.waitingForRun => const SizedBox(
+      WebNovelImportStage.downloading => const SizedBox(
         width: 20,
         height: 20,
         child: CircularProgressIndicator(strokeWidth: 2),

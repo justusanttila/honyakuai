@@ -47,10 +47,12 @@ class TranslationQueuePanel extends ConsumerWidget {
       status = 'Nothing queued.';
     } else if (queue.running != null) {
       status = waiting == 0
-          ? 'Translating the last queued book.'
+          ? 'Translating the last queued book. Nothing is queued after it.'
           : 'Translating; $waiting more waiting.';
     } else if (waiting == 0) {
-      status = 'All queued books have run.';
+      status = translating
+          ? 'Nothing is queued after the current translation.'
+          : 'All queued books have run.';
     } else if (queue.paused) {
       status = 'Paused, $waiting waiting.';
     } else if (translating) {
@@ -244,18 +246,27 @@ class _QueueTile extends StatelessWidget {
 class TranslationQueueLine extends ConsumerWidget {
   const TranslationQueueLine({super.key});
 
+  /// Keeps the line low, as it sits in the phone's run panel.
+  static final _lineButton = TextButton.styleFrom(
+    visualDensity: VisualDensity.compact,
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final queue = ref.watch(translationQueueProvider);
     if (queue.items.isEmpty) return const SizedBox.shrink();
+    final translating = ref.watch(isTranslatingProvider);
     final controller = ref.read(translationQueueProvider.notifier);
     final theme = Theme.of(context);
     final waiting = queue.waiting.length;
     final books = '$waiting book${waiting == 1 ? '' : 's'}';
     final String text;
     if (waiting == 0) {
-      text = queue.running != null
-          ? 'Queue: translating the last book'
+      // A translation started by hand is not in the queue, so "all have
+      // run" would read as if nothing were going on.
+      text = queue.running != null || translating
+          ? 'Queue: nothing after this run'
           : 'Queue: all books have run';
     } else if (queue.paused) {
       text = 'Queue paused: $books waiting';
@@ -284,10 +295,12 @@ class TranslationQueueLine extends ConsumerWidget {
           ),
           if (waiting > 0 && queue.paused)
             TextButton(
+              style: _lineButton,
               onPressed: controller.resume,
               child: const Text('Resume'),
             ),
           TextButton(
+            style: _lineButton,
             onPressed: () => showTranslationQueue(context),
             child: const Text('Show queue'),
           ),
