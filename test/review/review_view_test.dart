@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -373,4 +374,69 @@ void main() {
     expect(tester.takeException(), isNull);
     await unmount(tester, db);
   });
+  testWidgets('the Japanese can be selected and explained on a phone', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+
+    final source = find.byKey(const ValueKey(('review-source', 'b1.1')));
+    expect(source, findsOneWidget);
+    await tester.longPressAt(tester.getTopLeft(source) + const Offset(6, 10));
+    await tester.pumpAndSettle();
+    // Long-press selects the paragraph and offers Explain next to Copy.
+    expect(find.text('Copy'), findsOneWidget);
+    expect(find.text('Explain'), findsOneWidget);
+    // The English editor did not open.
+    expect(find.byKey(const ValueKey('review-note')), findsNothing);
+
+    await tester.tap(find.text('Explain'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+    // The explain sheet opens on the selected Japanese.
+    expect(find.byKey(const ValueKey('explain-source')), findsOneWidget);
+    expect(find.text('“一。”'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await unmount(tester, db);
+  });
+
+  testWidgets('swiping over the Japanese still adds the paragraph', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+    final source = find.byKey(const ValueKey(('review-source', 'b1.2')));
+    await tester.dragFrom(
+      tester.getTopLeft(source) + const Offset(10, 10),
+      const Offset(250, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Goes with the next assistant message'), findsOneWidget);
+    // Tapping the English still opens the editor.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('One.'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('review-note')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await unmount(tester, db);
+  });
+
+  testWidgets('a mouse drag selects the Japanese instead of swiping', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(1400, 900), db!);
+    final source = find.byKey(const ValueKey(('review-source', 'b1.2')));
+    final start = tester.getTopLeft(source) + const Offset(2, 8);
+    final gesture = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    for (var i = 1; i <= 10; i++) {
+      await gesture.moveTo(start + Offset(i * 8.0, 0));
+      await tester.pump();
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+    final region = tester.state<SelectableRegionState>(
+      find.descendant(of: source, matching: find.byType(SelectableRegion)),
+    );
+    expect(region.contextMenuButtonItems.map((i) => i.type), contains(ContextMenuButtonType.copy));
+    expect(find.byTooltip('Goes with the next assistant message'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await unmount(tester, db);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

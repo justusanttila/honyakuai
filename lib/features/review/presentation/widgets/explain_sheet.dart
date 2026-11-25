@@ -28,6 +28,7 @@ Future<void> explainSelection(
   int? last,
   required String selection,
   String? englishOverride,
+  bool inSource = false,
 }) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   final ai = ref.read(aiServiceProvider);
@@ -54,6 +55,7 @@ Future<void> explainSelection(
       selection: selection,
       englishOverride: englishOverride,
       glossary: glossary,
+      inSource: inSource,
     );
   } catch (_) {
     explain = null;
