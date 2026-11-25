@@ -9,7 +9,15 @@ import '../providers/translation_state.dart';
 import '../../../ai/domain/services/ai_service.dart';
 
 class ProgressIndicatorWidget extends HookConsumerWidget {
-  const ProgressIndicatorWidget({super.key, this.bottomGap = 0});
+  const ProgressIndicatorWidget({
+    super.key,
+    this.bottomGap = 0,
+    this.compact = false,
+  });
+
+  /// A low card for a running translation, for the panel pinned under a
+  /// phone's chapter list, which should not need scrolling.
+  final bool compact;
 
   /// Space below the card, left out when there is no card to show, so an
   /// idle panel leaves no gap above what follows it.
@@ -67,7 +75,16 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
       ),
       translating:
           (current, total, currentChapter, progressPercent, elapsedTime) =>
-              Card(
+              compact
+              ? _CompactRunCard(
+                  current: current,
+                  total: total,
+                  currentChapter: currentChapter,
+                  progressPercent: progressPercent,
+                  elapsed: _formatDuration(elapsed.value),
+                  activity: activity,
+                )
+              : Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -314,11 +331,82 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
   }
 }
 
+/// The running translation in a few lines: how far, which chapter, how
+/// long, and what the model is doing.
+class _CompactRunCard extends StatelessWidget {
+  const _CompactRunCard({
+    required this.current,
+    required this.total,
+    required this.currentChapter,
+    required this.progressPercent,
+    required this.elapsed,
+    required this.activity,
+  });
+
+  final int current;
+  final int total;
+  final String currentChapter;
+  final double progressPercent;
+  final String elapsed;
+  final GenerationActivity? activity;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Card(
+      key: const Key('compact-run-card'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Translating · $current of $total batches · '
+                    '${progressPercent.floor()}%',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  elapsed,
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: progressPercent / 100, minHeight: 6),
+            const SizedBox(height: 6),
+            Text(
+              currentChapter,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ),
+            if (activity != null) ...[
+              const SizedBox(height: 4),
+              _ActivityLine(activity: activity!, oneLine: true),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// One line saying what the model is doing for the running batch.
 class _ActivityLine extends HookWidget {
-  const _ActivityLine({required this.activity});
+  const _ActivityLine({required this.activity, this.oneLine = false});
 
   final GenerationActivity activity;
+
+  /// Cuts the text to one line instead of wrapping.
+  final bool oneLine;
 
   @override
   Widget build(BuildContext context) {
@@ -357,6 +445,8 @@ class _ActivityLine extends HookWidget {
         Expanded(
           child: Text(
             text,
+            maxLines: oneLine ? 1 : null,
+            overflow: oneLine ? TextOverflow.ellipsis : null,
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),

@@ -6,6 +6,7 @@ import '../../../../core/providers/settings_provider.dart';
 import '../widgets/chapter_selection_widget.dart';
 import '../widgets/context_meter.dart';
 import '../widgets/cost_estimate_widget.dart';
+import '../widgets/phone_run_panel.dart';
 import '../widgets/progress_indicator_widget.dart';
 import '../widgets/action_buttons_widget.dart';
 import '../widgets/run_status_bar.dart';
@@ -164,35 +165,20 @@ class TranslationScreen extends HookConsumerWidget {
               Expanded(
                 child: bookAndChapters(const EdgeInsets.all(8), gap: 12),
               ),
-              Material(
-                elevation: 8,
-                color: Theme.of(context).colorScheme.surfaceContainer,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: constraints.maxHeight * 0.5,
+              PhoneRunPanel(
+                availableHeight: constraints.maxHeight,
+                children: [
+                  if (hasSelection)
+                    CostEstimateWidget(selectedBatches: selectedBatchesList),
+                  const ProgressIndicatorWidget(compact: true),
+                  const SizedBox(height: 4),
+                  const TranslationQueueLine(),
+                  ActionButtonsWidget(
+                    selectedChapters: selectedChapters,
+                    selectedMetadata: selectedMetadata,
+                    compact: true,
                   ),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (hasSelection)
-                          CostEstimateWidget(
-                            selectedBatches: selectedBatchesList,
-                          ),
-                        const ProgressIndicatorWidget(),
-                        const SizedBox(height: 4),
-                        const TranslationQueueLine(),
-                        ActionButtonsWidget(
-                          selectedChapters: selectedChapters,
-                          selectedMetadata: selectedMetadata,
-                          compact: true,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                ],
               ),
             ],
           );

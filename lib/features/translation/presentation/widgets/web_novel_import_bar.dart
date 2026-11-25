@@ -74,7 +74,16 @@ class WebNovelImportBar extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  TextButton(onPressed: open, child: const Text('Show')),
+                  TextButton(
+                    // Low, so the bar takes little room from the screen
+                    // under it; the whole bar opens the import anyway.
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: open,
+                    child: const Text('Show'),
+                  ),
                 ],
               ),
             ),

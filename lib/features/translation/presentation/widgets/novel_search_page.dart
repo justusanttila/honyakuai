@@ -1016,11 +1016,7 @@ class _NovelPickCardState extends State<NovelPickCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (job.running)
-            LinearProgressIndicator(
-              value: job.stage == WebNovelImportStage.waitingForRun
-                  ? 1
-                  : job.progress?.fraction,
-            ),
+            LinearProgressIndicator(value: job.progress?.fraction),
           Row(
             children: [
               Expanded(

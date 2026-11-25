@@ -408,18 +408,10 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
               ),
               if (downloading || progress != null && result == null && error == null) ...[
                 const SizedBox(height: 12),
-                LinearProgressIndicator(
-                  value: job?.stage == WebNovelImportStage.waitingForRun
-                      ? 1
-                      : progress?.fraction,
-                ),
+                LinearProgressIndicator(value: progress?.fraction),
                 const SizedBox(height: 6),
                 Text(
-                  job?.stage == WebNovelImportStage.waitingForRun
-                      ? 'Downloaded. This book is being translated right '
-                            'now, so the new chapters are added when the '
-                            'translation finishes.'
-                      : progress?.message ?? 'Starting…',
+                  progress?.message ?? 'Starting…',
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall,
