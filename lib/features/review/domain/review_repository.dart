@@ -60,6 +60,36 @@ class ReviewBatch {
   }
 }
 
+/// A book's original title and its English one (empty when not set).
+class BookTitles {
+  const BookTitles({required this.original, required this.translated});
+
+  final String original;
+  final String translated;
+}
+
+/// One chapter's titles, for the assistant.
+class ChapterTitles {
+  ChapterTitles({
+    required this.index,
+    required this.original,
+    required this.translated,
+  });
+
+  /// The chapter's place in the book, from 0.
+  final int index;
+  final String original;
+
+  /// The English title, or empty when the chapter has none yet.
+  final String translated;
+
+  /// The batches holding the chapter's text.
+  final List<int> batches = [];
+
+  /// The chapter's number in the book, from 1.
+  int get number => index + 1;
+}
+
 /// One applied change to a batch's translation, kept so it can be undone.
 class TranslationEdit {
   TranslationEdit({
@@ -141,6 +171,60 @@ class ReviewRepository {
       if (r.batchType != 'metadata')
         ReviewBatch(r, chapterTitles: titles[r.id]),
   ];
+
+  /// The book's original and English titles.
+  Future<BookTitles> bookTitles(String bookId) async {
+    final book = await database.booksDao.getBook(bookId);
+    if (book == null) throw ArgumentError('The book is gone.');
+    return BookTitles(
+      original: book.title,
+      translated: (book.translatedTitle ?? '').trim(),
+    );
+  }
+
+  /// Every chapter of the book in order, with its original and English
+  /// titles and the batches that hold it.
+  Future<List<ChapterTitles>> chapterTitles(String bookId) async {
+    final rows = await database.chapterBatchJunctionDao.getBatchOutline(
+      bookId,
+    );
+    final byIndex = <int, ChapterTitles>{};
+    for (final r in rows) {
+      final index = r.chapterIndex;
+      if (index == null || r.batchType == 'metadata') continue;
+      final chapter = byIndex[index] ??= ChapterTitles(
+        index: index,
+        original: r.title,
+        translated: r.translatedTitle.trim(),
+      );
+      if (!chapter.batches.contains(r.batchIndex)) {
+        chapter.batches.add(r.batchIndex);
+      }
+    }
+    return byIndex.values.toList()..sort((a, b) => a.index - b.index);
+  }
+
+  /// Sets the English title of chapter [number] (as [ChapterTitles.number]
+  /// counts) by hand; an empty [title] shows the original again. Returns
+  /// the title before.
+  Future<String> setChapterTitle(
+    String bookId,
+    int number,
+    String title,
+  ) async {
+    final chapter = await database.chaptersDao.getChapterByBookAndIndex(
+      bookId,
+      number - 1,
+    );
+    if (chapter == null) throw ArgumentError('There is no chapter $number.');
+    await database.chaptersDao.setTranslatedTitleByHand(chapter.id, title);
+    return chapter.translatedTitle;
+  }
+
+  /// Sets the book's English title by hand; an empty [title] shows the
+  /// original again.
+  Future<void> setBookTitle(String bookId, String title) =>
+      database.booksDao.setTranslatedTitle(bookId, title);
 
   Future<ReviewBatch> batch(String bookId, int batchIndex) async {
     final row = await database.batchesDao.getBatchByBookAndIndex(

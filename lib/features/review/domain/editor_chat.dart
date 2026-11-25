@@ -497,6 +497,7 @@ class EditorChat extends ChangeNotifier {
       saveGlossary: ws.saveGlossary,
       retranslate: ws.retranslate,
       retranslatePassages: ws.retranslatePassages,
+      onTitlesChanged: ws.onTitlesChanged,
       shownBefore: ws.shownBefore,
       onEdit: (edit) {
         _turnEdits.add(edit);
@@ -793,6 +794,13 @@ String toolLabel(mpa.ToolCall call) {
   final a = call.arguments;
   return switch (call.name) {
     'list_batches' => 'Listed the batches',
+    'list_chapters' => 'Listed the chapters',
+    'list_glossary' => (a['query'] ?? '').toString().isEmpty
+        ? 'Read the glossary'
+        : 'Looked up “${a['query']}” in the glossary',
+    'edit_title' => a['chapter'] == null
+        ? 'Book title → ${a['title']}'
+        : 'Chapter ${a['chapter']} title → ${a['title']}',
     'read_batch' =>
       'Read batch ${a['batch']}${a['from'] != null ? ' from ${a['from']}' : ''}',
     'search' => 'Searched for “${a['query']}”',

@@ -9,6 +9,7 @@ import '../../glossary/data/models/glossary.dart';
 import '../../glossary/data/repositories/glossary_repository.dart';
 import '../../glossary/presentation/providers/glossary_provider.dart';
 import '../../translation/domain/session/translation_context_settings.dart';
+import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
 import '../domain/added_paragraphs.dart';
@@ -122,6 +123,8 @@ final editorChatProvider =
           turnId: turnId,
         ),
     onEdit: (_) {},
+    onTitlesChanged: () =>
+        ref.read(bookStructureRevisionProvider.notifier).state++,
   );
   final chat = EditorChat(
     workspace: workspace,
