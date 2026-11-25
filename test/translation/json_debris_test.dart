@@ -53,6 +53,22 @@ void main() {
     expect(output.glossaryEntries.single.preferredEnglish, 'Ayaka');
   });
 
+  test('a paragraph the model wrote twice is kept once', () {
+    final prepared = PreparedBatch.fromPages(const ['<p>一。</p><p>二。</p>']);
+    final output = TranslationEngine.finishBatch(
+      prepared,
+      batchIndex: 1,
+      answer: {
+        'pages': {'p0': '⟦1⟧ One.\n⟦2⟧ Two.\n⟦1⟧ One.\n⟦2⟧ Two.'},
+      },
+      relevantGlossary: const [],
+    );
+    expect(output.document.paragraphs.map((p) => p.translation), [
+      'One.',
+      'Two.',
+    ]);
+  });
+
   test('a finished batch has no brace at the end of its last paragraph', () {
     final prepared = PreparedBatch.fromPages(const [
       '<p>一。</p><p>二。</p>',
@@ -151,6 +167,23 @@ void leakTests() {
           }),
         )['p0'],
         '⟦1⟧ One.',
+      );
+    });
+
+    test('cuts a second tool call that leaked into a page', () {
+      final fixed = JsonDebris.repairAnswer({
+        'pages': {
+          'p0':
+              '⟦1⟧ "Hmm."\n⟦2⟧ I decided to look at the crane games." } }'
+              '<tool_call|><|tool_call>call:submit_translation'
+              '{glossary_entries:[],pages:{p0:<|"|>⟦1⟧ "Hmm."\n⟦2⟧ I decided',
+        },
+        'glossary_entries': [],
+      });
+      final page = pagesOf(fixed)['p0'] as String;
+      expect(
+        JsonDebris.strip(page),
+        '⟦1⟧ "Hmm."\n⟦2⟧ I decided to look at the crane games.',
       );
     });
 

@@ -99,8 +99,10 @@ abstract final class ParagraphMarkers {
       final end = i + 1 < matches.length ? matches[i + 1].start : answer.length;
       final text = _oneLine(answer.substring(m.end, end));
       if (!texts.containsKey(number)) order.add(number);
-      // A number given twice is one paragraph the model split.
-      (texts[number] ??= []).add(text);
+      // A number given twice is one paragraph the model split, unless the
+      // text is the same again: then the model repeated its answer.
+      final parts = texts[number] ??= [];
+      if (!parts.contains(text)) parts.add(text);
     }
     if (before.isNotEmpty) texts[order.first]!.insert(0, _oneLine(before));
 

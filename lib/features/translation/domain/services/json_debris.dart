@@ -25,6 +25,13 @@ abstract final class JsonDebris {
     '|(?:$_q\\s*\\}?|\\})\\s*,\\s*$_q(p\\d+)$_q)\\s*:',
   );
 
+  /// Tokens that end or start a tool call in Gemma's format (and similar
+  /// formats). Seen inside a page when the provider did not split two
+  /// calls the model made in one turn.
+  static final RegExp _callToken = RegExp(
+    r'<\|?(?:tool_call|tool_response|end_of_turn|start_of_turn)\|?>',
+  );
+
   /// [answer] with the rest of the tool call taken back out of its pages.
   ///
   /// When a model or provider loses the closing quote of a page, the JSON
@@ -85,6 +92,12 @@ abstract final class JsonDebris {
   /// could be read from the leaked part. Null when nothing leaked.
   static ({String text, Map<String, dynamic> fields})? _cut(String text) {
     final match = _leak.firstMatch(text);
+    final call = _callToken.firstMatch(text);
+    if (call != null && (match == null || call.start < match.start)) {
+      // The model's tool-call tokens: what follows is a second call (often
+      // the same translation again), which would double every paragraph.
+      return (text: text.substring(0, call.start), fields: const {});
+    }
     if (match == null) return null;
     final key = match.group(1) ?? match.group(2)!;
     final keyStart = text.indexOf(key, match.start);
