@@ -199,9 +199,52 @@ class ActionButtonsWidget extends HookConsumerWidget {
         onPressed: canStart ? () => _addToQueue(context, ref) : null,
       );
     }
+    final stop = _startStopButton(
+      context,
+      ref,
+      padding: padding,
+      isTranslatingNow: isTranslatingNow,
+      canStart: canStart,
+      isBusy: isBusy,
+      short: isTranslatingNow && canStart,
+    );
+    // This book runs: chapters chosen now wait in the queue behind the run.
+    if (isTranslatingNow && canStart) {
+      return Row(
+        children: [
+          Expanded(child: stop),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FilledButton.tonalIcon(
+              key: const Key('queue-selection-while-running'),
+              icon: const Icon(Icons.playlist_add),
+              label: const Text('Add to queue'),
+              style: FilledButton.styleFrom(padding: EdgeInsets.all(padding)),
+              onPressed: () => _addToQueue(context, ref),
+            ),
+          ),
+        ],
+      );
+    }
+    return stop;
+  }
+
+  Widget _startStopButton(
+    BuildContext context,
+    WidgetRef ref, {
+    required double padding,
+    required bool isTranslatingNow,
+    required bool canStart,
+    required bool isBusy,
+    bool short = false,
+  }) {
     return FilledButton.icon(
       icon: Icon(isTranslatingNow ? Icons.stop : Icons.play_arrow),
-      label: Text(isTranslatingNow ? 'Stop translation' : 'Start translation'),
+      label: Text(
+        isTranslatingNow
+            ? (short ? 'Stop' : 'Stop translation')
+            : 'Start translation',
+      ),
       style: FilledButton.styleFrom(
         padding: EdgeInsets.all(padding),
         backgroundColor: isTranslatingNow
