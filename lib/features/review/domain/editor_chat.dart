@@ -691,9 +691,10 @@ class EditorChat extends ChangeNotifier {
           _streaming = null;
         }
       case mpa.ToolRunEventType.modelTurn:
+        final turn = event.turn;
         _meter.record(
-          event.turn?.contextTokens,
-          cacheRead: event.turn?.cacheReadInputTokens,
+          turn == null ? null : turnContextTokens(turn),
+          cacheRead: turn?.cacheReadInputTokens,
         );
         // A turn with text is followed by its full text (above), which
         // must land on the entry that streamed it; one without text ends

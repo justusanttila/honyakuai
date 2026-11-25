@@ -1,37 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../review/domain/editor_chat.dart';
 import '../../domain/session/context_pruning.dart';
 import '../../domain/session/context_usage.dart';
 import '../../domain/session/translation_context_settings.dart';
-import '../../domain/session/translation_session.dart';
 import '../providers/novel_search.dart';
-
-/// How full the book's long-context translation conversation is. Null
-/// when long-context mode is off or no conversation has started (or the
-/// stored one belongs to another model, so the next batch starts anew).
-final translationContextUsageProvider = StreamProvider.autoDispose
-    .family<ContextUsage?, String>((ref, bookId) {
-      final settings = ref.watch(translationContextSettingsProvider);
-      if (!settings.longContext) return Stream.value(null);
-      final ai = ref.watch(aiServiceProvider);
-      return ref
-          .watch(databaseProvider)
-          .aiSessionsDao
-          .watchActiveState(bookId, TranslationSessionService.kind)
-          .map(
-            (row) => ContextUsage.fromTranslationState(
-              row?.state,
-              limit: settings.contextLength,
-              model: ai?.model,
-              provider: ai?.provider.name,
-            ),
-          );
-    });
 
 /// How full the book's Assistant conversation is; null while it is empty.
 final assistantContextUsageProvider = StreamProvider.autoDispose
@@ -90,87 +65,48 @@ String contextUsageLabel(ContextUsage usage) =>
     '${formatTokens(usage.used)} of ${formatTokens(usage.limit)} '
     '(${(usage.share * 100).round()}%)';
 
-/// The book screen's top bar meter: the Assistant conversation while the
-/// Assistant tab shows, otherwise the translation conversation. Taps open
-/// the details of both. Shows nothing while neither has started.
-class BookContextMeterButton extends HookConsumerWidget {
-  const BookContextMeterButton({super.key, required this.bookId});
+/// The Assistant tab's meter, in its Discuss/Edit bar. Taps open the
+/// details. Shows nothing while the conversation is empty.
+class AssistantContextMeterButton extends ConsumerWidget {
+  const AssistantContextMeterButton({super.key, required this.bookId});
 
   final String bookId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tabs = DefaultTabController.maybeOf(context);
-    useListenable(tabs);
-    final translation = ref
-        .watch(translationContextUsageProvider(bookId))
-        .valueOrNull;
-    final assistant = ref
-        .watch(assistantContextUsageProvider(bookId))
-        .valueOrNull;
-    final onAssistant = tabs?.index == 2;
-    final shown = onAssistant
-        ? assistant ?? translation
-        : translation ?? assistant;
-    if (shown == null) return const SizedBox.shrink();
-    final which = identical(shown, assistant) ? 'Assistant' : 'Translation';
+    final usage = ref.watch(assistantContextUsageProvider(bookId)).valueOrNull;
+    if (usage == null) return const SizedBox.shrink();
     return IconButton(
       key: const Key('context-meter'),
-      tooltip: '$which context: ${contextUsageLabel(shown)}',
-      icon: ContextRing(share: shown.share),
+      visualDensity: VisualDensity.compact,
+      tooltip: 'Context: ${contextUsageLabel(usage)}',
+      icon: ContextRing(share: usage.share),
       onPressed: () => showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
-        builder: (_) => BookContextSheet(bookId: bookId),
+        builder: (_) => AssistantContextSheet(bookId: bookId),
       ),
     );
   }
 }
 
-/// The details behind the book screen's meter.
-class BookContextSheet extends ConsumerWidget {
-  const BookContextSheet({super.key, required this.bookId});
+/// The details behind the Assistant's meter.
+class AssistantContextSheet extends ConsumerWidget {
+  const AssistantContextSheet({super.key, required this.bookId});
 
   final String bookId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(translationContextSettingsProvider);
-    final translation = ref
-        .watch(translationContextUsageProvider(bookId))
-        .valueOrNull;
+    final limit = ref.watch(
+      translationContextSettingsProvider.select((s) => s.contextLength),
+    );
     final assistant = ref
         .watch(assistantContextUsageProvider(bookId))
         .valueOrNull;
     return _Sheet(
       children: [
-        _UsageSection(
-          title: 'Translation',
-          usage: translation,
-          empty: settings.longContext
-              ? 'No conversation yet. It starts with the next batch.'
-              : 'Long-context mode is off, so each batch is sent on its own.',
-          details: translation == null
-              ? const []
-              : [
-                  if (translation.remembered > 0)
-                    translation.firstRemembered != null &&
-                            translation.remembered > 1
-                        ? 'The model still sees ${translation.remembered} '
-                              'batches (${translation.firstRemembered}–'
-                              '${translation.lastRemembered}).'
-                        : 'The model still sees 1 batch.',
-                  'When the next batch no longer fits, the oldest batches '
-                      'are dropped, down to about '
-                      '${formatTokens(translation.keptAfterPruning)}.'
-                      '${translation.dropped > 0 ? ' ${translation.dropped} '
-                                '${translation.dropped == 1 ? 'batch' : 'batches'} '
-                                'dropped so far.' : ''}',
-                  ..._cacheAndSource(translation),
-                ],
-        ),
-        const SizedBox(height: 20),
         _UsageSection(
           title: 'Assistant',
           usage: assistant,
@@ -187,10 +123,7 @@ class BookContextSheet extends ConsumerWidget {
                 ],
         ),
         const SizedBox(height: 16),
-        _Footnote(
-          'Context length in Settings: '
-          '${formatTokens(settings.contextLength)} tokens.',
-        ),
+        _Footnote('Context length in Settings: ${formatTokens(limit)} tokens.'),
       ],
     );
   }

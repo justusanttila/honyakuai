@@ -305,17 +305,19 @@ one growing conversation, stored in `ai_sessions`:
 - Claude thinking blocks are kept on the messages and replayed unchanged.
 - A batch that fails every attempt leaves no turns behind in the session.
 - Context meter: the session state stores `contextTokens` (the last
-  accepted request's prompt plus answer, from `ToolTurn.contextTokens`,
-  which counts cache the same way for every provider), whether that was
-  the provider's count, the cache read and how many batches were pruned.
-  The book Assistant (`EditorChat`) and Find a novel (`NovelSearchAgent`)
-  keep the same numbers with `ChatContextMeter`
-  (session/context_usage.dart). The book screen's top bar shows a ring
-  (`BookContextMeterButton`, widgets/context_meter.dart; Assistant tab
-  shows the Assistant, other tabs the translation) that opens a details
-  sheet; Find a novel has its own. The book ring reads the session rows
-  through `AiSessionsDao.watchActiveState` (state column and message
-  length only).
+  accepted request's prompt plus answer, from `turnContextTokens`, which
+  counts cache the same way for every provider and, when the provider
+  reports the prompt but not the answer, counts the answer with tiktoken;
+  session/context_usage.dart), whether that was the provider's count, the
+  cache read and how many batches were pruned. The book Assistant
+  (`EditorChat`) and Find a novel (`NovelSearchAgent`) keep the same
+  numbers with `ChatContextMeter`. The Assistant tab's Discuss/Edit bar
+  shows a ring (`AssistantContextMeterButton`, widgets/context_meter.dart)
+  that opens a details sheet; Find a novel has its own. The translation
+  conversation has no ring (the user cannot act on it); its numbers still
+  drive pruning. The Assistant ring reads the session row through
+  `AiSessionsDao.watchActiveState` (state column and message length
+  only).
 
 ### Checks and retries
 

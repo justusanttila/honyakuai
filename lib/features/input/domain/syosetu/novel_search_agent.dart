@@ -448,7 +448,10 @@ class NovelSearchAgent {
         maxTokens: _maxTokens,
         cancelToken: cancelToken,
       );
-      _meter.record(turn.contextTokens, cacheRead: turn.cacheReadInputTokens);
+      _meter.record(
+        turnContextTokens(turn),
+        cacheRead: turn.cacheReadInputTokens,
+      );
       _messages.add(
         mpa.ChatMessage(
           role: 'assistant',

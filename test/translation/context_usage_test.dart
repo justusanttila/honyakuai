@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:honyakuai/features/translation/domain/session/context_usage.dart';
 
 void main() {
@@ -49,5 +50,35 @@ void main() {
     expect(formatTokens(1250), '1.3k');
     expect(formatTokens(45200), '45k');
     expect(formatTokens(1000000), '1M');
+  });
+
+  test('a turn without an output count counts its reply', () {
+    final reported = mpa.ToolTurn(
+      text: 'Done.',
+      inputTokens: 1000,
+      outputTokens: 40,
+    );
+    expect(turnOutputTokens(reported), 40);
+    expect(turnContextTokens(reported), 1040);
+
+    final call = mpa.ToolTurn(
+      toolCalls: [
+        mpa.ToolCall(
+          id: 'c1',
+          name: 'submit_translation',
+          arguments: {
+            'pages': ['The rain had not stopped since morning.'],
+          },
+        ),
+      ],
+      inputTokens: 1000,
+    );
+    final counted = turnOutputTokens(call);
+    expect(counted, greaterThan(10));
+    expect(counted, lessThan(40));
+    expect(turnContextTokens(call), 1000 + counted);
+
+    // Without a prompt count the whole conversation is estimated instead.
+    expect(turnContextTokens(mpa.ToolTurn(text: 'Hi')), isNull);
   });
 }
