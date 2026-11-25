@@ -1,6 +1,51 @@
 import 'dart:convert';
 
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+import 'package:tiktoken/tiktoken.dart';
+
 import 'context_pruning.dart';
+
+/// Tokens a finished model turn wrote: the provider's count, or the
+/// answer (text, visible thinking and tool calls) counted with tiktoken
+/// when the provider reported none. Tiktoken is OpenAI's tokenizer, so for
+/// other models this is an approximation, but a close one for one reply.
+int turnOutputTokens(mpa.ToolTurn turn) =>
+    turn.outputTokens ?? countReplyTokens(turn);
+
+/// A finished model turn's prompt plus answer, for the context meter and
+/// pruning. Null when the provider did not report the prompt; when it
+/// reported the prompt but not the answer, the answer is counted
+/// ([turnOutputTokens]) rather than left out.
+int? turnContextTokens(mpa.ToolTurn turn) {
+  final prompt = turn.promptTokens;
+  if (prompt == null) return null;
+  return prompt + turnOutputTokens(turn);
+}
+
+/// [turn]'s answer counted with tiktoken (cl100k_base).
+int countReplyTokens(mpa.ToolTurn turn) {
+  var tokens = _count(turn.text) + _count(turn.thinking);
+  for (final call in turn.toolCalls) {
+    tokens += _count(call.name) + _count(jsonEncode(call.arguments));
+  }
+  return tokens;
+}
+
+Tiktoken? _encoder;
+
+Tiktoken _cl100k() {
+  try {
+    return getEncoding('cl100k_base');
+  } catch (_) {
+    return getEncoding('cl100kBase');
+  }
+}
+
+int _count(String text) {
+  if (text.isEmpty) return 0;
+  final encoder = _encoder ??= _cl100k();
+  return encoder.encodeOrdinary(text).length;
+}
 
 /// How full one model conversation is, for the context meter.
 class ContextUsage {

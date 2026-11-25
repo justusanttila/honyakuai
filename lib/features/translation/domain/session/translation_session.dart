@@ -13,6 +13,7 @@ import '../services/constants.dart';
 import '../services/translation_engine.dart';
 import 'batch_sizing.dart';
 import 'context_pruning.dart';
+import 'context_usage.dart';
 import 'translation_context_settings.dart';
 
 /// The `submit_translation` tool as the session uses it. Its schema never
@@ -284,12 +285,12 @@ class TranslationSessionService {
 
       final reported = turn.inputTokens;
       inputTokens += reported ?? _estimate(messages);
-      outputTokens += turn.outputTokens ?? 0;
+      outputTokens += turnOutputTokens(turn);
       cacheReadTokens += turn.cacheReadInputTokens ?? 0;
       // The whole prompt plus the answer, counted the same way for every
       // provider (OpenAI's prompt count already includes the cache;
       // Anthropic's leaves it out).
-      final context = turn.contextTokens;
+      final context = turnContextTokens(turn);
       if (context != null) {
         lastPromptTokens = context;
         lastCacheRead = turn.cacheReadInputTokens ?? 0;

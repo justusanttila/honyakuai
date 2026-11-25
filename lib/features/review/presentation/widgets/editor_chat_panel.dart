@@ -8,6 +8,7 @@ import '../../domain/editor_tools.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
+import '../../../translation/presentation/widgets/context_meter.dart';
 import '../../../translation/presentation/widgets/side_pane.dart';
 import '../review_providers.dart';
 import 'edit_diff_text.dart';
@@ -170,6 +171,7 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                           : null,
                     ),
                     const Spacer(),
+                    AssistantContextMeterButton(bookId: widget.bookId),
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       tooltip: 'New conversation',
