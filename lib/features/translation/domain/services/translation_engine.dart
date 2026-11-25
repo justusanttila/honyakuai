@@ -14,6 +14,7 @@ import '../../../review/domain/translation_checks.dart';
 import '../../../review/domain/translation_issue.dart';
 import 'constants.dart';
 import 'html_processor.dart';
+import 'json_debris.dart';
 import 'markdown_converter.dart';
 import 'paragraph_joins.dart';
 import 'paragraph_markers.dart';

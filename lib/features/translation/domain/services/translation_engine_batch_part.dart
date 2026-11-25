@@ -219,7 +219,10 @@ BatchOutput _finishBatch(
       translated.add(null);
       continue;
     }
-    final answer = i < aiPages.length ? aiPages[i] ?? '' : '';
+    final answer = JsonDebris.strip(
+      i < aiPages.length ? aiPages[i] ?? '' : '',
+      source: prepared.sourcePages[i],
+    );
     var page = answer;
     if (answer.trim().isNotEmpty) {
       final aligned = ParagraphMarkers.align(
