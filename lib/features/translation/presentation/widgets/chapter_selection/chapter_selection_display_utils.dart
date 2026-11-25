@@ -193,17 +193,53 @@ Set<int> untranslatedChaptersFrom(
   List<ChapterSelectionDisplayItem> items,
   Set<int> translated,
   int from,
+) => untranslatedChaptersBetween(items, translated, from, null);
+
+/// The untranslated chapters from the [from]th to the [to]th chapter of the
+/// book, both included (counted from 1 in the book's order); a null [to]
+/// runs to the last chapter.
+Set<int> untranslatedChaptersBetween(
+  List<ChapterSelectionDisplayItem> items,
+  Set<int> translated,
+  int from,
+  int? to,
 ) {
   final ordered = <int>[
     for (final item in items)
       if (!item.isMetadata) ...item.chapterIndices,
   ];
+  final last = to == null ? ordered.length : to.clamp(0, ordered.length);
   final result = <int>{};
-  for (var i = from - 1; i < ordered.length; i++) {
+  for (var i = from - 1; i < last; i++) {
     if (i < 0) continue;
     if (!translated.contains(ordered[i])) result.add(ordered[i]);
   }
   return result;
+}
+
+/// Each row's place in the book: the first and last chapter it holds,
+/// counted from 1 in the list's order (the order range selection counts
+/// in). Null for the metadata row.
+List<({int first, int last})?> chapterNumbersOf(
+  List<ChapterSelectionDisplayItem> items,
+) {
+  var counted = 0;
+  return [
+    for (final item in items)
+      if (item.isMetadata || item.chapterIndices.isEmpty)
+        null
+      else
+        (first: counted + 1, last: counted += item.chapterIndices.length),
+  ];
+}
+
+/// "12" or "12–15": the number shown at the start of a chapter row, with
+/// [offset] added (a web novel imported from a later chapter).
+String? chapterNumberLabel(({int first, int last})? numbers, int offset) {
+  if (numbers == null) return null;
+  final first = numbers.first + offset;
+  final last = numbers.last + offset;
+  return first == last ? '$first' : '$first–$last';
 }
 
 /// The titles of the book's chapters in the list's order, the order

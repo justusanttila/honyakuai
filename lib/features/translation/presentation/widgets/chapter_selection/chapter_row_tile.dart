@@ -15,6 +15,10 @@ class ChapterRowTile extends StatelessWidget {
   /// Opens the chapter title editor; null hides the button.
   final VoidCallback? onEditTitle;
 
+  /// The chapter's number in the book ("12", or "12–15" for a batch row),
+  /// shown before the title; null shows none.
+  final String? number;
+
   const ChapterRowTile({
     super.key,
     required this.item,
@@ -25,6 +29,7 @@ class ChapterRowTile extends StatelessWidget {
     required this.selectedMetadata,
     this.onReset,
     this.onEditTitle,
+    this.number,
   });
 
   @override
@@ -58,7 +63,9 @@ class ChapterRowTile extends StatelessWidget {
     }
 
     return _buildFilterChipRow(
-      label: '(${item.chapterIndices.length} chapters) ${item.label}',
+      label: number == null
+          ? '(${item.chapterIndices.length} chapters) ${item.label}'
+          : item.label,
       avatar: BatchStatusBadge(
         icon: isFailed
             ? Icons.error
@@ -223,6 +230,7 @@ class ChapterRowTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: _WrappingChip(
         avatar: avatar,
+        number: isMetadata ? null : number,
         label: label,
         selected: selected,
         selectedColor: selectedColor,
@@ -255,6 +263,7 @@ class ChapterRowTile extends StatelessWidget {
 class _WrappingChip extends StatelessWidget {
   const _WrappingChip({
     required this.avatar,
+    this.number,
     required this.label,
     required this.selected,
     required this.selectedColor,
@@ -265,6 +274,7 @@ class _WrappingChip extends StatelessWidget {
   });
 
   final Widget avatar;
+  final String? number;
   final String label;
   final bool selected;
   final Color? selectedColor;
@@ -320,6 +330,26 @@ class _WrappingChip extends StatelessWidget {
                   else
                     SizedBox(width: 18, height: 18, child: Center(child: avatar)),
                   const SizedBox(width: 8),
+                  if (number != null) ...[
+                    // Wide enough for three digits, so titles line up.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 28),
+                      child: Text(
+                        number!,
+                        key: const Key('chapter-number'),
+                        style: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(
+                              color: enabled
+                                  ? scheme.onSurfaceVariant
+                                  : textColor,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   Expanded(
                     child: Text(
                       label,
