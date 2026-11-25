@@ -123,7 +123,7 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(TranslationScreen)),
     );
-    container.read(activeRunProvider.notifier).state = const ActiveRun(
+    container.read(activeRunProvider.notifier).state = ActiveRun(
       bookId: 'other',
       epubPath: '/b/other.epub',
       title: 'A rather long translated title of another book in the series',

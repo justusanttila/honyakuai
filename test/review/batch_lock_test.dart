@@ -6,7 +6,7 @@ import 'review_view_test.dart' show seededDatabase;
 
 void main() {
   test('a run locks only the batches it still has to translate', () {
-    const run = ActiveRun(
+    final run = ActiveRun(
       bookId: 'book',
       epubPath: '/b/book.epub',
       pendingBatches: {2},
@@ -15,14 +15,14 @@ void main() {
     expect(run.locks('book', 1), isFalse);
     expect(run.locks('other', 2), isFalse);
     // Before the run knows its batches, the whole book waits.
-    const starting = ActiveRun(bookId: 'book', epubPath: '/b/book.epub');
+    final starting = ActiveRun(bookId: 'book', epubPath: '/b/book.epub');
     expect(starting.locks('book', 1), isTrue);
   });
 
   test('a batch the run still has is not edited; a finished one is', () async {
     final db = await seededDatabase();
     addTearDown(db.close);
-    var run = const ActiveRun(
+    var run = ActiveRun(
       bookId: 'book',
       epubPath: '/b/book.epub',
       pendingBatches: {2},
