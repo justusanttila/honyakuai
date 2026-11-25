@@ -180,6 +180,18 @@ class BatchSelectionWidget extends HookConsumerWidget {
     final pageItems = pages.length <= 1
         ? displayItems
         : displayItems.sublist(pages[pageIndex].start, pages[pageIndex].end);
+    // Chapter numbers on the rows: places in the list, from the site's
+    // number for a web novel imported from a later chapter.
+    final numberOffset = ref.watch(chapterNumberOffsetProvider(bookId));
+    final rowNumbers = useMemoized(() => chapterNumbersOf(displayItems), [
+      displayItems,
+    ]);
+    final pageNumbers = [
+      for (final n in pages.length <= 1
+          ? rowNumbers
+          : rowNumbers.sublist(pages[pageIndex].start, pages[pageIndex].end))
+        chapterNumberLabel(n, numberOffset),
+    ];
     Widget pageBar() => _PageBar(
       pages: pages,
       items: displayItems,
@@ -234,18 +246,21 @@ class BatchSelectionWidget extends HookConsumerWidget {
                 ),
                 actions: SelectionActionsBar(
                   extra: [_LoadNewChaptersButton(bookId, epubPath)],
-                  onSelectFrom: translatedNow == null || displayItems.isEmpty
+                  onSelectRange: translatedNow == null || displayItems.isEmpty
                       ? null
                       : () async {
-                          final from = await _askStartChapter(
+                          final range = await _askChapterRange(
                             context,
                             orderedChapterTitles(displayItems),
+                            numberOffset,
                           );
-                          if (from == null) return;
-                          selectedChapters.value = untranslatedChaptersFrom(
+                          if (range == null) return;
+                          final from = range.from;
+                          selectedChapters.value = untranslatedChaptersBetween(
                             displayItems,
                             translatedNow,
                             from,
+                            range.to,
                           );
                           // Show where the selection starts.
                           final at = pages.indexWhere(
@@ -328,6 +343,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                 data: (translatedChapters) => translatedBatchesAsync.when(
                   data: (translatedBatches) => ChapterListView(
                     items: pageItems,
+                    numbers: pageNumbers,
                     translatedChapters: translatedChapters,
                     translatedBatches: translatedBatches,
                     failedBatches: failedBatches,
@@ -466,74 +482,175 @@ class BatchSelectionWidget extends HookConsumerWidget {
   }
 }
 
-/// Asks which chapter to start the selection at; chapters before it are
-/// skipped (read elsewhere, say). [titles] are the book's chapters in order.
-Future<int?> _askStartChapter(BuildContext context, List<String> titles) {
-  return showDialog<int>(
+/// Asks which chapters to select, from one to another (both included);
+/// chapters outside are skipped (read elsewhere, say). [titles] are the
+/// book's chapters in order; the user types the numbers the rows show,
+/// which start after [offset]. Returns places counted from 1 in the list.
+Future<({int from, int? to})?> _askChapterRange(
+  BuildContext context,
+  List<String> titles,
+  int offset,
+) {
+  return showDialog<({int from, int? to})>(
     context: context,
-    builder: (_) => _StartChapterDialog(titles: titles),
+    builder: (_) => _ChapterRangeDialog(titles: titles, offset: offset),
   );
 }
 
-class _StartChapterDialog extends StatefulWidget {
-  const _StartChapterDialog({required this.titles});
+class _ChapterRangeDialog extends StatefulWidget {
+  const _ChapterRangeDialog({required this.titles, required this.offset});
 
   final List<String> titles;
+  final int offset;
 
   @override
-  State<_StartChapterDialog> createState() => _StartChapterDialogState();
+  State<_ChapterRangeDialog> createState() => _ChapterRangeDialogState();
 }
 
-class _StartChapterDialogState extends State<_StartChapterDialog> {
-  final _controller = TextEditingController();
+class _ChapterRangeDialogState extends State<_ChapterRangeDialog> {
+  final _from = TextEditingController();
+  final _to = TextEditingController();
 
   @override
   void dispose() {
-    _controller.dispose();
+    _from.dispose();
+    _to.dispose();
     super.dispose();
   }
 
   int get _count => widget.titles.length;
+  int get _first => widget.offset + 1;
+  int get _last => widget.offset + _count;
 
-  int? get _value {
-    final n = int.tryParse(_controller.text.trim());
-    return n == null || n < 1 || n > _count ? null : n;
+  /// A typed number as a place in the list (from 1); null when empty,
+  /// [_bad] when not a chapter.
+  int? _place(TextEditingController c) {
+    final text = c.text.trim();
+    if (text.isEmpty) return null;
+    final n = int.tryParse(text);
+    if (n == null || n < _first || n > _last) return _bad;
+    return n - widget.offset;
+  }
+
+  static const _bad = -1;
+
+  /// The chosen range, or null while it isn't one. An empty From starts
+  /// at the first chapter, an empty To runs to the last.
+  ({int from, int? to})? get _range {
+    final from = _place(_from);
+    final to = _place(_to);
+    if (from == _bad || to == _bad) return null;
+    if (from == null && to == null) return null;
+    if (from != null && to != null && to < from) return null;
+    return (from: from ?? 1, to: to);
+  }
+
+  String? get _problem {
+    final from = _place(_from);
+    final to = _place(_to);
+    if (from == _bad || to == _bad) {
+      return 'Chapters run from $_first to $_last.';
+    }
+    if (from != null && to != null && to < from) {
+      return '“To” comes before “From”.';
+    }
+    return null;
+  }
+
+  void _submit() {
+    final range = _range;
+    if (range != null) Navigator.of(context).pop(range);
+  }
+
+  Widget _field(
+    TextEditingController controller,
+    String label,
+    String hint,
+    Key key, {
+    bool autofocus = false,
+    TextInputAction? action,
+  }) {
+    return TextField(
+      key: key,
+      controller: controller,
+      autofocus: autofocus,
+      keyboardType: TextInputType.number,
+      textInputAction: action,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+      onChanged: (_) => setState(() {}),
+      onSubmitted: (_) => _submit(),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final value = _value;
+    final range = _range;
+    final problem = _problem;
+    final theme = Theme.of(context);
+    // Titles can carry their own numbers that differ from the count (side
+    // stories, prologues): show which chapters the numbers mean.
+    final String detail;
+    if (problem != null) {
+      detail = problem;
+    } else if (range == null) {
+      detail = 'Leave “To” empty to go on to the last chapter.';
+    } else {
+      final to = range.to ?? _count;
+      detail = to == range.from
+          ? widget.titles[range.from - 1]
+          : 'From: ${widget.titles[range.from - 1]}\nTo: ${widget.titles[to - 1]}';
+    }
     return AlertDialog(
-      title: const Text('Select from chapter'),
+      title: const Text('Select chapters'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Selects every untranslated chapter from this one on, skipping '
-            'the ones before it. Chapters are counted in the list’s '
-            'order, 1 to $_count.',
+            'Selects the untranslated chapters from one to another, '
+            'skipping the rest. Numbers as in the list, $_first to $_last.',
           ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const Key('select-from-chapter'),
-            controller: _controller,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(
-              labelText: 'Chapter',
-              border: const OutlineInputBorder(),
-              // Titles can carry their own numbers that differ from the
-              // count (side stories, prologues): show which one it is.
-              helperText: value == null
-                  ? ' '
-                  : 'Starts at: ${widget.titles[value - 1]}',
-              helperMaxLines: 2,
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: _field(
+                  _from,
+                  'From',
+                  '$_first',
+                  const Key('select-range-from'),
+                  autofocus: true,
+                  action: TextInputAction.next,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _field(
+                  _to,
+                  'To',
+                  '$_last',
+                  const Key('select-range-to'),
+                  action: TextInputAction.done,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            detail,
+            key: const Key('select-range-detail'),
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: problem != null
+                  ? theme.colorScheme.error
+                  : theme.colorScheme.onSurfaceVariant,
             ),
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) {
-              if (_value != null) Navigator.of(context).pop(_value);
-            },
           ),
         ],
       ),
@@ -543,9 +660,7 @@ class _StartChapterDialogState extends State<_StartChapterDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: value == null
-              ? null
-              : () => Navigator.of(context).pop(value),
+          onPressed: range == null ? null : _submit,
           child: const Text('Select'),
         ),
       ],

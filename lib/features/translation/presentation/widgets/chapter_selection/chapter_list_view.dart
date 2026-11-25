@@ -17,6 +17,9 @@ class ChapterListView extends StatelessWidget {
   final VoidCallback onResetMetadata;
   final void Function(ChapterSelectionDisplayItem item)? onEditTitle;
 
+  /// Each row's chapter number ("12", "12–15"), in [items]' order.
+  final List<String?>? numbers;
+
   const ChapterListView({
     super.key,
     required this.items,
@@ -29,6 +32,7 @@ class ChapterListView extends StatelessWidget {
     required this.onResetChapter,
     required this.onResetMetadata,
     this.onEditTitle,
+    this.numbers,
   });
 
   /// A lazy sliver: only the rows on screen are built, so books of a
@@ -41,6 +45,7 @@ class ChapterListView extends StatelessWidget {
         final item = items[index];
         return ChapterRowTile(
           item: item,
+          number: numbers?[index],
           translatedChapters: translatedChapters,
           translatedBatches: translatedBatches,
           failedBatches: failedBatches,

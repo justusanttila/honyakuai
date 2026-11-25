@@ -175,7 +175,7 @@ void main() {
     await tester.runAsync(longDb.close);
   });
 
-  testWidgets('a long chapter list is paged, and can be selected from a chapter on', (
+  testWidgets('a long chapter list is paged, and can be selected from one chapter to another', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 3000);
@@ -217,15 +217,33 @@ void main() {
     expect(find.text('Page 2 of 3'), findsNWidgets(2));
     expect(find.textContaining('Episode 51', findRichText: true), findsWidgets);
 
-    await tester.tap(find.byKey(const Key('select-from')));
+    // Rows show their chapter numbers.
+    expect(find.text('51'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('select-range')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('select-from-chapter')), '110');
+    await tester.enterText(find.byKey(const Key('select-range-from')), '110');
     await tester.pump();
-    expect(find.text('Starts at: Episode 110'), findsOneWidget);
+    expect(find.text('From: Episode 110\nTo: Episode 120'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Select'));
     await tester.pumpAndSettle();
     expect(selected.value, {for (var i = 109; i < 120; i++) i});
     expect(find.text('Page 3 of 3'), findsNWidgets(2));
+
+    // From one chapter to another.
+    await tester.tap(find.byKey(const Key('select-range')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('select-range-from')), '20');
+    await tester.enterText(find.byKey(const Key('select-range-to')), '10');
+    await tester.pump();
+    expect(find.text('“To” comes before “From”.'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('select-range-to')), '30');
+    await tester.pump();
+    expect(find.text('From: Episode 20\nTo: Episode 30'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Select'));
+    await tester.pumpAndSettle();
+    expect(selected.value, {for (var i = 19; i < 30; i++) i});
+    expect(find.text('Page 1 of 3'), findsNWidgets(2));
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));

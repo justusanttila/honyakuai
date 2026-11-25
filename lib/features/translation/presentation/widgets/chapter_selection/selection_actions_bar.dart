@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
 /// Small tonal buttons for selecting chapters: Select all / Deselect all,
-/// and Select from chapter…, side by side.
+/// and Select chapters… (a from–to range), side by side.
 class SelectionActionsBar extends StatelessWidget {
   final bool selectAll;
   final VoidCallback onToggleSelectAll;
 
-  /// Selects the untranslated chapters from a chapter the user names on.
-  final VoidCallback? onSelectFrom;
+  /// Selects the untranslated chapters between two the user names.
+  final VoidCallback? onSelectRange;
 
   /// More buttons after these (Load new chapters).
   final List<Widget> extra;
@@ -17,7 +17,7 @@ class SelectionActionsBar extends StatelessWidget {
     super.key,
     required this.selectAll,
     required this.onToggleSelectAll,
-    this.onSelectFrom,
+    this.onSelectRange,
   });
 
   static ButtonStyle get buttonStyle => FilledButton.styleFrom(
@@ -39,13 +39,13 @@ class SelectionActionsBar extends StatelessWidget {
           label: Text(selectAll ? 'Deselect all' : 'Select all'),
           onPressed: onToggleSelectAll,
         ),
-        if (onSelectFrom != null)
+        if (onSelectRange != null)
           FilledButton.tonalIcon(
-            key: const Key('select-from'),
+            key: const Key('select-range'),
             style: buttonStyle,
-            icon: const Icon(Icons.skip_next, size: 18),
-            label: const Text('From chapter…'),
-            onPressed: onSelectFrom,
+            icon: const Icon(Icons.linear_scale, size: 18),
+            label: const Text('From–to…'),
+            onPressed: onSelectRange,
           ),
         ...extra,
       ],
