@@ -47,13 +47,14 @@ final isTranslatingProvider = StateProvider<bool>((ref) => false);
 /// reached from anywhere, and so its batches that are still to be
 /// translated are not edited under it.
 class ActiveRun {
-  const ActiveRun({
+  ActiveRun({
     required this.bookId,
     required this.epubPath,
     this.projectId,
     this.title,
     this.pendingBatches,
-  });
+    DateTime? startedAt,
+  }) : startedAt = startedAt ?? DateTime.now();
 
   final String bookId;
   final String epubPath;
@@ -67,6 +68,10 @@ class ActiveRun {
   /// Batch indices still to be translated in this run, the running one
   /// included. Null until the run knows them: the whole book is busy then.
   final Set<int>? pendingBatches;
+
+  /// When the run began. Kept with the run rather than in a widget, so the
+  /// elapsed time shown for it survives leaving and reopening a page.
+  final DateTime startedAt;
 
   /// Whether [batchIndex] of [bookId] waits for this run, and so must not
   /// be edited now.
@@ -84,6 +89,7 @@ class ActiveRun {
     projectId: projectId ?? this.projectId,
     title: title ?? this.title,
     pendingBatches: pendingBatches ?? this.pendingBatches,
+    startedAt: startedAt,
   );
 }
 

@@ -119,7 +119,7 @@ void main() {
   ) async {
     await pump(
       tester,
-      run: const ActiveRun(bookId: 'other', epubPath: '/books/other.html'),
+      run: ActiveRun(bookId: 'other', epubPath: '/books/other.html'),
     );
     selected.value = {3};
     await tester.pump();

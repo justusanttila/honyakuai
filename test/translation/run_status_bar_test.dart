@@ -24,17 +24,17 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 1));
 }
 
-const _run = ActiveRun(bookId: 'b1', epubPath: '/b1.html', title: 'Slime');
+final _run = ActiveRun(bookId: 'b1', epubPath: '/b1.html', title: 'Slime');
 
 void main() {
   group('runBarShows', () {
     bool shows({
-      ActiveRun? run = _run,
+      bool noRun = false,
       String? page,
       bool translateShown = false,
       bool keyboard = false,
     }) => runBarShows(
-      run: run,
+      run: noRun ? null : _run,
       topPage: page,
       translatePanelShown: translateShown,
       keyboardUp: keyboard,
@@ -47,7 +47,7 @@ void main() {
     });
 
     test('stays away without a run, in the reader and with the keyboard', () {
-      expect(shows(run: null), isFalse);
+      expect(shows(noRun: true), isFalse);
       expect(shows(page: BookRoutes.read('b2')), isFalse);
       expect(shows(keyboard: true), isFalse);
     });

@@ -34,23 +34,27 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
     final runStats = ref.watch(lastTranslationRunStatsProvider);
     final activity = ref.watch(generationActivityProvider);
 
-    // Independent rolling timer – ticks every second while translating
-    final elapsed = useState(Duration.zero);
+    // Elapsed time counts from the run's own start, so it carries on where
+    // it was after leaving and reopening the page. The timer only redraws.
+    final run = ref.watch(activeRunProvider);
+    final startedAt = run?.startedAt;
+    final tick = useState(0);
     useEffect(() {
-      if (!isTranslating) {
+      if (!isTranslating || startedAt == null) {
         return null;
       }
-      final start = DateTime.now();
       final timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        elapsed.value = DateTime.now().difference(start);
+        tick.value++;
       });
       return timer.cancel;
-    }, [isTranslating]);
+    }, [isTranslating, startedAt]);
+    final elapsed = startedAt == null
+        ? Duration.zero
+        : DateTime.now().difference(startedAt);
 
     // A run of another book shows as a short note here; its full panel is
     // with its own book. A finished run's result shows only with its book.
     final viewedBookId = ref.watch(currentBookIdProvider);
-    final run = ref.watch(activeRunProvider);
     final lastRunBookId = ref.watch(lastRunBookIdProvider);
     if (run != null && run.bookId != viewedBookId) {
       return _spaced(_OtherBookRunCard(run: run, state: translationState));
@@ -81,7 +85,7 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                   total: total,
                   currentChapter: currentChapter,
                   progressPercent: progressPercent,
-                  elapsed: _formatDuration(elapsed.value),
+                  elapsed: _formatDuration(elapsed),
                   activity: activity,
                 )
               : Card(
@@ -132,7 +136,7 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                         'Elapsed Time:',
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
-                      Text(_formatDuration(elapsed.value)),
+                      Text(_formatDuration(elapsed)),
                     ],
                   ),
                 ],
