@@ -30,6 +30,39 @@ class SelectedPassage {
   String toString() => '$ref: $quote';
 }
 
+/// A piece of text on a page with the part of it a selection covers,
+/// from `start` up to `end` (either way round).
+typedef SelectedPiece = (PageTextPiece piece, int start, int end);
+
+/// Finds which paragraphs a selection covers from where it lies in each
+/// piece of the page, in page order.
+///
+/// Unlike [passagesForSelection], this knows which words were selected, so
+/// a word that comes up in several paragraphs of a page (a name, "he",
+/// "Yes") still leads to the paragraph it was selected in.
+List<SelectedPassage> passagesForRanges(List<SelectedPiece> pieces) {
+  final result = <SelectedPassage>[];
+  for (final (piece, a, b) in pieces) {
+    final ref = piece.ref;
+    if (ref == null) continue;
+    final length = piece.text.length;
+    final start = (a < b ? a : b).clamp(0, length);
+    final end = (a < b ? b : a).clamp(0, length);
+    final quote = piece.text.substring(start, end).trim();
+    if (quote.isEmpty) continue;
+    final existing = result.indexWhere((r) => r.ref == ref);
+    if (existing >= 0) {
+      result[existing] = SelectedPassage(
+        ref,
+        '${result[existing].quote} $quote',
+      );
+    } else {
+      result.add(SelectedPassage(ref, quote));
+    }
+  }
+  return result;
+}
+
 /// Finds which paragraphs on a page [selected] text covers, and the words
 /// of each it covers.
 ///
