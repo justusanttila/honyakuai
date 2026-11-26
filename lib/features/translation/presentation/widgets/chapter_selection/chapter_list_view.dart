@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'chapter_row_tile.dart';
+import 'chapter_run_marks.dart';
 import 'chapter_selection_display_utils.dart';
 
 /// The chapter list, as a sliver for a [CustomScrollView].
@@ -20,6 +21,9 @@ class ChapterListView extends StatelessWidget {
   /// Each row's chapter number ("12", "12–15"), in [items]' order.
   final List<String?>? numbers;
 
+  /// Rows being translated or waiting to be.
+  final ChapterRunMarks runMarks;
+
   const ChapterListView({
     super.key,
     required this.items,
@@ -33,6 +37,7 @@ class ChapterListView extends StatelessWidget {
     required this.onResetMetadata,
     this.onEditTitle,
     this.numbers,
+    this.runMarks = ChapterRunMarks.none,
   });
 
   /// A lazy sliver: only the rows on screen are built, so books of a
@@ -46,6 +51,7 @@ class ChapterListView extends StatelessWidget {
         return ChapterRowTile(
           item: item,
           number: numbers?[index],
+          runMarks: runMarks,
           translatedChapters: translatedChapters,
           translatedBatches: translatedBatches,
           failedBatches: failedBatches,

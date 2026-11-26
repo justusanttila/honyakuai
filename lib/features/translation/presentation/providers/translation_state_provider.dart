@@ -53,6 +53,7 @@ class ActiveRun {
     this.projectId,
     this.title,
     this.pendingBatches,
+    this.currentBatch,
     DateTime? startedAt,
   }) : startedAt = startedAt ?? DateTime.now();
 
@@ -69,6 +70,10 @@ class ActiveRun {
   /// included. Null until the run knows them: the whole book is busy then.
   final Set<int>? pendingBatches;
 
+  /// The batch index being translated now; null before the first one
+  /// starts. Done with once [pendingBatches] no longer holds it.
+  final int? currentBatch;
+
   /// When the run began. Kept with the run rather than in a widget, so the
   /// elapsed time shown for it survives leaving and reopening a page.
   final DateTime startedAt;
@@ -83,12 +88,14 @@ class ActiveRun {
     int? projectId,
     String? title,
     Set<int>? pendingBatches,
+    int? currentBatch,
   }) => ActiveRun(
     bookId: bookId,
     epubPath: epubPath,
     projectId: projectId ?? this.projectId,
     title: title ?? this.title,
     pendingBatches: pendingBatches ?? this.pendingBatches,
+    currentBatch: currentBatch ?? this.currentBatch,
     startedAt: startedAt,
   );
 }

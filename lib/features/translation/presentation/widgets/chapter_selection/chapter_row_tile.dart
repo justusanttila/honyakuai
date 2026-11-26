@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'batch_status_badge.dart';
+import 'chapter_run_marks.dart';
 import 'chapter_selection_display_utils.dart';
 
 class ChapterRowTile extends StatelessWidget {
@@ -19,6 +20,9 @@ class ChapterRowTile extends StatelessWidget {
   /// shown before the title; null shows none.
   final String? number;
 
+  /// What the running translation and the queue will do with the row.
+  final ChapterRunMarks runMarks;
+
   const ChapterRowTile({
     super.key,
     required this.item,
@@ -30,6 +34,7 @@ class ChapterRowTile extends StatelessWidget {
     this.onReset,
     this.onEditTitle,
     this.number,
+    this.runMarks = ChapterRunMarks.none,
   });
 
   @override
@@ -48,6 +53,22 @@ class ChapterRowTile extends StatelessWidget {
     final anyTranslated = item.chapterIndices.any(translatedChapters.contains);
     final allSelected = item.chapterIndices.every(selectedChapters.value.contains);
     final isFailed = item.batch != null && failedBatches.contains(item.batch!.id);
+    final mark = runMarks.of(
+      batches: item.batches.isNotEmpty
+          ? item.batches
+          : [if (item.batch != null) item.batch!],
+      chapters: item.chapterIndices,
+      translated: translatedChapters,
+    );
+    if (mark == ChapterRunMark.translating ||
+        (mark == ChapterRunMark.queued && !isFailed && !allTranslated)) {
+      return _buildBusyRow(
+        mark!,
+        number == null
+            ? '(${item.chapterIndices.length} chapters) ${item.label}'
+            : item.label,
+      );
+    }
 
     Color? chipColor;
     Color? backgroundColor;
@@ -109,6 +130,20 @@ class ChapterRowTile extends StatelessWidget {
         chapterBatchIndices.intersection(translatedBatches);
     final anyBatchTranslated = translatedChapterBatches.isNotEmpty;
     final anyBatchFailed = item.batches.any((b) => failedBatches.contains(b.id));
+    final mark = runMarks.of(
+      batches: item.batches,
+      chapters: item.chapterIndices,
+      translated: translatedChapters,
+    );
+    if (mark == ChapterRunMark.translating ||
+        (mark == ChapterRunMark.queued && !anyBatchFailed && !isTranslated)) {
+      return _buildBusyRow(
+        mark!,
+        item.batches.length > 1
+            ? '(${item.batches.length} parts) ${item.label}'
+            : item.label,
+      );
+    }
 
     Color? chipColor;
     Color? backgroundColor;
@@ -161,6 +196,14 @@ class ChapterRowTile extends StatelessWidget {
     final isTranslated = translatedBatches.contains(batch.id);
     final isFailed = failedBatches.contains(batch.id);
     final isSelected = selectedMetadata.value;
+    final mark = runMarks.ofMetadata(batch, translated: isTranslated);
+    if (mark == ChapterRunMark.translating ||
+        (mark == ChapterRunMark.queued && !isFailed)) {
+      return _buildBusyRow(
+        mark!,
+        'Book Metadata (title, author, chapter titles)',
+      );
+    }
 
     return _buildFilterChipRow(
       label: 'Book Metadata (title, author, chapter titles)',
@@ -187,6 +230,57 @@ class ChapterRowTile extends StatelessWidget {
       resetTooltip: isFailed
           ? 'Metadata failed; reset and retry'
           : 'Reset metadata translation',
+    );
+  }
+
+  /// A row the running translation or the queue will get to: it can't be
+  /// chosen, and says "Translating" or "Queued".
+  Widget _buildBusyRow(ChapterRunMark mark, String label) {
+    final translating = mark == ChapterRunMark.translating;
+    return Builder(
+      builder: (context) {
+        final scheme = Theme.of(context).colorScheme;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: _WrappingChip(
+            key: Key(translating ? 'chapter-translating' : 'chapter-queued'),
+            avatar: translating
+                ? SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: scheme.primary,
+                    ),
+                  )
+                : Icon(Icons.schedule, size: 16, color: scheme.tertiary),
+            number: isMetadata ? null : number,
+            label: label,
+            selected: false,
+            selectedColor: null,
+            backgroundColor: null,
+            disabledColor: translating
+                ? scheme.primaryContainer.withAlpha((0.6 * 255).round())
+                : scheme.tertiaryContainer.withAlpha((0.35 * 255).round()),
+            dimDisabled: false,
+            onSelected: null,
+            trailing: [
+              if (onEditTitle != null && !isMetadata)
+                _rowButton(
+                  key: const Key('edit-chapter-title'),
+                  icon: Icons.edit_outlined,
+                  tooltip: isBatch
+                      ? 'Edit chapter titles'
+                      : 'Edit chapter title',
+                  onPressed: onEditTitle,
+                ),
+              _RunTag(
+                text: translating ? 'Translating' : 'Queued',
+                color: translating ? scheme.primary : scheme.tertiary,
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -262,6 +356,7 @@ class ChapterRowTile extends StatelessWidget {
 /// end. Every row lines up whatever its title's length.
 class _WrappingChip extends StatelessWidget {
   const _WrappingChip({
+    super.key,
     required this.avatar,
     this.number,
     required this.label,
@@ -271,7 +366,11 @@ class _WrappingChip extends StatelessWidget {
     required this.disabledColor,
     required this.onSelected,
     this.trailing = const [],
+    this.dimDisabled = true,
   });
+
+  /// Whether a row that can't be chosen shows its text faded.
+  final bool dimDisabled;
 
   final Widget avatar;
   final String? number;
@@ -295,7 +394,7 @@ class _WrappingChip extends StatelessWidget {
     } else {
       color = backgroundColor ?? Colors.transparent;
     }
-    final textColor = enabled
+    final textColor = enabled || !dimDisabled
         ? scheme.onSurface
         : scheme.onSurface.withAlpha((0.6 * 255).round());
     return Semantics(
@@ -339,7 +438,7 @@ class _WrappingChip extends StatelessWidget {
                         key: const Key('chapter-number'),
                         style: Theme.of(context).textTheme.labelLarge
                             ?.copyWith(
-                              color: enabled
+                              color: enabled || !dimDisabled
                                   ? scheme.onSurfaceVariant
                                   : textColor,
                               fontFeatures: const [
@@ -369,6 +468,27 @@ class _WrappingChip extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The short "Translating" / "Queued" label at the end of a busy row.
+class _RunTag extends StatelessWidget {
+  const _RunTag({required this.text, required this.color});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Text(
+        text,
+        style: Theme.of(
+          context,
+        ).textTheme.labelMedium?.copyWith(color: color),
       ),
     );
   }
