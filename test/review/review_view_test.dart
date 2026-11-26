@@ -207,14 +207,23 @@ void main() {
         ],
       ),
     );
-    final row = find.ancestor(
-      of: find.text('b1.2'),
-      matching: find.byType(Dismissible),
-    );
-    await tester.drag(row, const Offset(400, 0));
+    final row = find.byKey(const ValueKey(('add-swipe', 'b1.2')));
+    final text = find.text('b1.2');
+    final start = tester.getTopLeft(text);
+    // Slide slowly so it's the distance, not a flick, that counts.
+    final gesture = await tester.startGesture(tester.getCenter(row));
+    for (var i = 0; i < 20; i++) {
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    // However far the finger goes, the row only slides a short way.
+    final slid = tester.getTopLeft(text).dx - start.dx;
+    expect(slid, inInclusiveRange(48, 72));
+    expect(find.byIcon(Icons.add_comment), findsOneWidget);
+    await gesture.up();
     await tester.pumpAndSettle();
     // The row springs back and the paragraph waits as a chip.
-    expect(row, findsOneWidget);
+    expect(tester.getTopLeft(text), start);
     expect(find.byKey(const ValueKey('added-b1.2')), findsOneWidget);
     expect(find.byTooltip('Goes with the next assistant message'), findsOneWidget);
 
