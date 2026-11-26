@@ -130,6 +130,27 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _setImmersive(true);
   }
 
+  /// Whether the reader is the screen on top. Review or the Assistant
+  /// opened from it go over it; the phone's bars come back while they
+  /// show and go again on coming back.
+  bool _onTop = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final onTop = ModalRoute.of(context)?.isCurrent ?? true;
+    if (onTop == _onTop) return;
+    _onTop = onTop;
+    if (onTop) {
+      // The bars go away over the next frames; wait for them before the
+      // page takes the insets again.
+      _chromeChangedAt = DateTime.now();
+      _setImmersive(true, statusBar: _chrome);
+    } else {
+      _setImmersive(false);
+    }
+  }
+
   @override
   void dispose() {
     _setImmersive(false);
@@ -175,7 +196,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final settled =
         DateTime.now().difference(_chromeChangedAt) >
         const Duration(milliseconds: 800);
-    if (_pagePadding == null || (!_chrome && settled)) _pagePadding = padding;
+    // Under another screen (Review opened from here) the phone's bars
+    // show; the page keeps its insets so it comes back on the same page.
+    if (_pagePadding == null || (_onTop && !_chrome && settled)) {
+      _pagePadding = padding;
+    }
     return _pagePadding!;
   }
 
