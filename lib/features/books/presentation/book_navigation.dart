@@ -11,7 +11,9 @@ import 'book_screen.dart';
 /// The app's screens stack up as Library → a book's page → its Translate
 /// and Review tabs, with the reader over either. These open a book's
 /// screens from anywhere, keeping that order: a screen of the book that is
-/// already open is gone back to rather than opened twice.
+/// already open is gone back to rather than opened twice. The one
+/// exception: Translate and Review opened from the book's reader go over
+/// the reader, so going back returns to the same page of the book.
 abstract final class BookRoutes {
   static String page(String bookId) => '/book/$bookId';
   static String work(String bookId) => '/work/$bookId';
@@ -51,12 +53,22 @@ abstract final class BookRoutes {
     if (!await container.read(projectControllerProvider).showBook(bookId)) {
       return;
     }
+    if (!navigator.mounted) return;
+    if (_isOn(navigator, read(bookId))) {
+      // From the reader: stack over it, so back comes to it again.
+      _pushWork(navigator, bookId, tab);
+      return;
+    }
     _back(navigator, {page(bookId), work(bookId)});
     if (_isOn(navigator, work(bookId))) {
       container.read(mainTabRequestProvider.notifier).state = tab;
       return;
     }
     if (!_isOn(navigator, page(bookId))) _pushPage(navigator, bookId);
+    _pushWork(navigator, bookId, tab);
+  }
+
+  static void _pushWork(NavigatorState navigator, String bookId, int tab) {
     navigator.push(
       MaterialPageRoute<void>(
         settings: RouteSettings(name: work(bookId)),
