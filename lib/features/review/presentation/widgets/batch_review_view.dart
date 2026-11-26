@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SelectedContent;
@@ -872,9 +874,11 @@ class _EmptyBatch extends StatelessWidget {
 }
 
 /// Swiping a paragraph either way adds it to the assistant's next message
-/// (or takes it out); the row springs back. The book screen's tabs don't
-/// swipe, so the gesture is free here.
-class _AddSwipe extends StatelessWidget {
+/// (or takes it out). The row only slides a short way, with growing
+/// resistance, and springs back on release; past [_trigger] the icon fills
+/// in and a tick of haptics says letting go will count. The book screen's
+/// tabs don't swipe, so the gesture is free here.
+class _AddSwipe extends StatefulWidget {
   const _AddSwipe({
     super.key,
     required this.added,
@@ -887,47 +891,143 @@ class _AddSwipe extends StatelessWidget {
   final Widget child;
 
   @override
+  State<_AddSwipe> createState() => _AddSwipeState();
+}
+
+/// How far the row can slide at most.
+const double _maxSlide = 72;
+
+/// How far it has to slide for the swipe to count.
+const double _trigger = 48;
+
+class _AddSwipeState extends State<_AddSwipe>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _back =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 220),
+      )..addListener(
+        () => setState(() => _offset = _backTween.transform(_back.value)),
+      );
+
+  /// The finger's travel since the drag started.
+  double _drag = 0;
+
+  /// Where the row is drawn: [_drag] eased toward [_maxSlide].
+  double _offset = 0;
+  Tween<double> _backTween = Tween(begin: 0, end: 0);
+  bool _armed = false;
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  static double _eased(double drag) {
+    final sign = drag.sign;
+    final d = drag.abs();
+    // Follows the finger at first, then flattens out at _maxSlide.
+    return sign * _maxSlide * (1 - math.exp(-d / _maxSlide));
+  }
+
+  void _start(DragStartDetails _) {
+    _back.stop();
+    _drag = _offset == 0
+        ? 0
+        : -_maxSlide *
+              math.log(1 - (_offset.abs() / _maxSlide).clamp(0, 0.99)) *
+              _offset.sign;
+    _armed = false;
+  }
+
+  void _update(DragUpdateDetails details) {
+    _drag += details.primaryDelta ?? 0;
+    final offset = _eased(_drag);
+    final armed = offset.abs() >= _trigger;
+    if (armed && !_armed) HapticFeedback.lightImpact();
+    setState(() {
+      _offset = offset;
+      _armed = armed;
+    });
+  }
+
+  void _end(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    // A quick flick counts too, if it went the same way.
+    final flicked =
+        velocity.abs() > 700 &&
+        velocity.sign == _offset.sign &&
+        _offset.abs() > 16;
+    if (_armed || flicked) widget.onSwiped();
+    _springBack();
+  }
+
+  void _springBack() {
+    _armed = false;
+    _drag = 0;
+    if (_offset == 0) return;
+    _backTween = Tween(begin: _offset, end: 0);
+    _back.forward(from: 0);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    Widget side(Alignment alignment) => Container(
-      color: added ? colors.surfaceContainerHighest : colors.secondaryContainer,
-      alignment: alignment,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+    final added = widget.added;
+    final background = added
+        ? colors.surfaceContainerHighest
+        : colors.secondaryContainer;
+    final foreground = added
+        ? colors.onSurfaceVariant
+        : colors.onSecondaryContainer;
+    final reveal = (_offset.abs() / _trigger).clamp(0.0, 1.0);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: _start,
+      onHorizontalDragUpdate: _update,
+      onHorizontalDragEnd: _end,
+      onHorizontalDragCancel: _springBack,
+      child: Stack(
         children: [
-          Icon(
-            added ? Icons.remove_circle_outline : Icons.add_comment_outlined,
-            color: added
-                ? colors.onSurfaceVariant
-                : colors.onSecondaryContainer,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            added ? 'Remove from assistant' : 'Add to assistant',
-            style: TextStyle(
-              color: added
-                  ? colors.onSurfaceVariant
-                  : colors.onSecondaryContainer,
+          if (_offset != 0)
+            Positioned.fill(
+              child: ColoredBox(
+                color: background,
+                child: Align(
+                  alignment: _offset > 0
+                      ? Alignment.centerLeft
+                      : Alignment.centerRight,
+                  child: SizedBox(
+                    width: _offset.abs(),
+                    child: Center(
+                      child: Opacity(
+                        opacity: reveal,
+                        child: Transform.scale(
+                          scale: _armed ? 1.15 : 0.6 + 0.4 * reveal,
+                          child: Icon(
+                            added
+                                ? (_armed
+                                      ? Icons.remove_circle
+                                      : Icons.remove_circle_outline)
+                                : (_armed
+                                      ? Icons.add_comment
+                                      : Icons.add_comment_outlined),
+                            color: foreground,
+                            semanticLabel: added
+                                ? 'Remove from assistant'
+                                : 'Add to assistant',
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ),
+          Transform.translate(offset: Offset(_offset, 0), child: widget.child),
         ],
       ),
-    );
-    return Dismissible(
-      key: key!,
-      direction: DismissDirection.horizontal,
-      dismissThresholds: const {
-        DismissDirection.startToEnd: 0.25,
-        DismissDirection.endToStart: 0.25,
-      },
-      background: side(Alignment.centerLeft),
-      secondaryBackground: side(Alignment.centerRight),
-      confirmDismiss: (_) async {
-        onSwiped();
-        return false;
-      },
-      child: child,
     );
   }
 }
