@@ -1301,18 +1301,44 @@ class _TopBar extends StatelessWidget {
             color: colors.muted,
             onPressed: onClose,
           ),
-          IconButton(
-            tooltip: 'Contents',
-            icon: const Icon(Icons.toc),
-            color: colors.muted,
-            onPressed: onContents,
-          ),
+          // Tapping the chapter title opens the Contents sheet.
           Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleSmall?.copyWith(color: colors.muted),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Tooltip(
+                message: 'Contents',
+                child: InkWell(
+                  key: const Key('reader-title-contents'),
+                  onTap: onContents,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: colors.muted,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.arrow_drop_down,
+                          size: 20,
+                          color: colors.muted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
           if (hasSelection)
