@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SelectionStatus;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
@@ -116,6 +117,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   /// The selected text and the page it is on.
   String? _selected;
   ReaderPageLayout? _selectedPage;
+
+  /// The pages on screen, by layout, so a selection can be read back
+  /// from where it lies on its page rather than matched by its words.
+  final _pageContents = <ReaderPageLayout, _PageContentState>{};
   int _selectionGeneration = 0;
   DateTime _lastWheel = DateTime(0);
 
@@ -446,14 +451,28 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final book = _book;
     if (selected == null || page == null || book == null) return const [];
     final chapter = book.chapters[_chapter];
+    PageTextPiece piece(TextSlice item) {
+      final block = chapter.blocks[item.block] as ReaderTextBlock;
+      return PageTextPiece(
+        block.ref,
+        block.text.plain.substring(item.start, item.end),
+      );
+    }
+
+    // Where the selection lies on the page tells its paragraphs apart even
+    // when its words come up more than once there.
+    final ranges = _pageContents[page]?.selectedRanges();
+    if (ranges != null && ranges.isNotEmpty) {
+      final passages = passagesForRanges([
+        for (final (index, start, end) in ranges)
+          if (page.items[index] case final TextSlice item)
+            (piece(item), start, end),
+      ]);
+      if (passages.isNotEmpty) return passages;
+    }
     return passagesForSelection([
       for (final item in page.items)
-        if (item is TextSlice)
-          PageTextPiece(
-            (chapter.blocks[item.block] as ReaderTextBlock).ref,
-            (chapter.blocks[item.block] as ReaderTextBlock).text.plain
-                .substring(item.start, item.end),
-          ),
+        if (item is TextSlice) piece(item),
     ], selected);
   }
 
@@ -1047,6 +1066,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     bool interactive = true,
   }) {
     final content = _PageContent(
+      registry: interactive ? _pageContents : null,
       chapter: chapter,
       layout: layout,
       typography: typography,
@@ -1132,8 +1152,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   }
 }
 
-class _PageContent extends StatelessWidget {
+class _PageContent extends StatefulWidget {
   const _PageContent({
+    this.registry,
     required this.chapter,
     required this.layout,
     required this.typography,
@@ -1147,10 +1168,88 @@ class _PageContent extends StatelessWidget {
   final ReaderColors colors;
   final ReaderImageLoader images;
 
+  /// Where the page puts itself, under its layout, while it is built.
+  final Map<ReaderPageLayout, _PageContentState>? registry;
+
+  @override
+  State<_PageContent> createState() => _PageContentState();
+}
+
+class _PageContentState extends State<_PageContent> {
+  /// One per text item of the page, by item index.
+  final _notifiers = <int, SelectionListenerNotifier>{};
+
+  @override
+  void initState() {
+    super.initState();
+    widget.registry?[widget.layout] = this;
+  }
+
+  @override
+  void didUpdateWidget(_PageContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.layout != widget.layout ||
+        oldWidget.registry != widget.registry) {
+      _leave(oldWidget);
+      widget.registry?[widget.layout] = this;
+    }
+    if (oldWidget.layout != widget.layout) {
+      // New items: new listeners. The old ones go once this frame has
+      // moved the listeners over, as a listener may still reach its own.
+      final old = _notifiers.values.toList();
+      _notifiers.clear();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final notifier in old) {
+          notifier.dispose();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _leave(widget);
+    for (final notifier in _notifiers.values) {
+      notifier.dispose();
+    }
+    super.dispose();
+  }
+
+  void _leave(_PageContent of) {
+    // A page built anew for the same layout may have taken the place.
+    if (identical(of.registry?[of.layout], this)) {
+      of.registry!.remove(of.layout);
+    }
+  }
+
+  /// The selected part of each text item, as (item index, start, end) in
+  /// the item's own text, in page order.
+  List<(int, int, int)> selectedRanges() {
+    final result = <(int, int, int)>[];
+    final indexes = _notifiers.keys.toList()..sort();
+    for (final index in indexes) {
+      final notifier = _notifiers[index]!;
+      if (!notifier.registered) continue;
+      final details = notifier.selection;
+      final range = details.range;
+      if (details.status != SelectionStatus.uncollapsed || range == null) {
+        continue;
+      }
+      if (range.startOffset == range.endOffset) continue;
+      result.add((index, range.startOffset, range.endOffset));
+    }
+    return result;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final layout = widget.layout;
+    final chapter = widget.chapter;
+    final typography = widget.typography;
+    final colors = widget.colors;
+    final images = widget.images;
     final children = <Widget>[];
-    for (final item in layout.items) {
+    for (final (index, item) in layout.items.indexed) {
       if (item.gapBefore > 0) children.add(SizedBox(height: item.gapBefore));
       final block = chapter.blocks[item.block];
       switch (item) {
@@ -1162,16 +1261,25 @@ class _PageContent extends StatelessWidget {
             textScaler: typography.textScaler,
             textDirection: TextDirection.ltr,
           );
+          // Keyed, so the listener keeps its place (and its one
+          // registration) when the page around it changes.
           children.add(
-            text.flagged
-                ? DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.flag,
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                    child: widget,
-                  )
-                : widget,
+            SelectionListener(
+              key: ValueKey(('text', index)),
+              selectionNotifier: _notifiers.putIfAbsent(
+                index,
+                SelectionListenerNotifier.new,
+              ),
+              child: text.flagged
+                  ? DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.flag,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: widget,
+                    )
+                  : widget,
+            ),
           );
         case ImageSlot():
           final ref = (block as ReaderImageBlock).image;

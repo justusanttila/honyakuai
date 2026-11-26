@@ -41,6 +41,34 @@ void main() {
     });
   });
 
+  group('passagesForRanges', () {
+    test('keeps the paragraph a repeated word was selected in', () {
+      const first = PageTextPiece(ParagraphRef(1, 1), 'He said yes.');
+      const second = PageTextPiece(ParagraphRef(1, 2), 'Then he left.');
+      // "he" in the second paragraph; matching by words would find the
+      // first.
+      expect(passagesForRanges([(second, 5, 7)]), [
+        const SelectedPassage(ParagraphRef(1, 2), 'he'),
+      ]);
+      expect(passagesForRanges([(first, 8, 11), (second, 0, 4)]), [
+        const SelectedPassage(ParagraphRef(1, 1), 'yes'),
+        const SelectedPassage(ParagraphRef(1, 2), 'Then'),
+      ]);
+    });
+
+    test('takes ranges either way round and skips empty ones', () {
+      const piece = PageTextPiece(ParagraphRef(2, 4), 'A quiet night.');
+      expect(passagesForRanges([(piece, 7, 2)]), [
+        const SelectedPassage(ParagraphRef(2, 4), 'quiet'),
+      ]);
+      expect(passagesForRanges([(piece, 1, 2)]), isEmpty);
+      expect(
+        passagesForRanges([(const PageTextPiece(null, 'Title'), 0, 5)]),
+        isEmpty,
+      );
+    });
+  });
+
   group('stored flags', () {
     late AppDatabase db;
     late ReviewRepository repo;

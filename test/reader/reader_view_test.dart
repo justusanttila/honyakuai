@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -938,6 +939,43 @@ void main() {
     await settle(tester);
     await showBars(tester);
     expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a word that comes up in several paragraphs leads to the '
+      'paragraph it was selected in', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReaderView)),
+    );
+
+    // "opening" is in every paragraph on the page; select it in the third.
+    final third = find.byWidgetPredicate(
+      (w) =>
+          w is RichText &&
+          w.text.toPlainText().startsWith('Paragraph 3 of the opening'),
+    );
+    expect(third, findsOneWidget);
+    final paragraph = tester.renderObject<RenderParagraph>(third);
+    final text = paragraph.text.toPlainText();
+    final caret = paragraph.getOffsetForCaret(
+      TextPosition(offset: text.indexOf('opening') + 3),
+      Rect.zero,
+    );
+    final at = paragraph.localToGlobal(caret + const Offset(0, 6));
+    await tester.longPressAt(at);
+    await tester.pumpAndSettle();
+    // A phone's toolbar keeps the reader's later actions in its menu.
+    expect(find.text('Explain'), findsOneWidget);
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Assistant'));
+    await tester.pumpAndSettle();
+
+    final added = container.read(addedParagraphsProvider('book'));
+    expect([for (final p in added) '${p.batchIndex}.${p.number}'], ['1.3']);
     await unmount(tester);
   });
 }
