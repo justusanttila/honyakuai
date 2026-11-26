@@ -10,6 +10,7 @@ import 'widgets/batch_review_view.dart';
 import 'widgets/editor_chat_panel.dart';
 import 'widgets/passage_fix_dialog.dart';
 import 'widgets/review_status.dart';
+import '../../../core/presentation/app_snack_bar.dart';
 
 /// Review and edit the open book: batches on the left, the chosen batch
 /// beside them. On narrow windows the batch list becomes a dropdown. The
@@ -130,13 +131,9 @@ class ReviewView extends ConsumerWidget {
   ) {
     final chat = ref.read(editorChatProvider(bookId));
     if (chat == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Choose a model that supports tool calls in Settings first.',
-          ),
-        ),
-      );
+      Snacks.of(
+        context,
+      ).warning('Choose a model that supports tool calls in Settings first.');
       return;
     }
     chat.setMode(EditorMode.edit);

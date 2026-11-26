@@ -5,6 +5,7 @@ import '../../domain/services/book_chapter_appender.dart';
 import '../providers/web_novel_imports.dart';
 import 'syosetu_import_dialog.dart';
 import 'web_novel_imports_list.dart';
+import '../../../../core/presentation/app_snack_bar.dart';
 
 /// A thin bar over a book's screens while web novels download, so their
 /// progress stays in sight after the import dialog is hidden. Tapping it
@@ -98,10 +99,12 @@ class WebNovelImportBar extends ConsumerWidget {
     final result = job.result;
     final appended = job.appended;
     final String message;
+    var kind = SnackKind.success;
     switch (job.stage) {
       case WebNovelImportStage.done:
         if (appended is ChaptersDoNotMatch) {
           message = '${job.title}: the new chapters could not be added.';
+          kind = SnackKind.error;
         } else if (result != null && result.keptEpisodes > 0) {
           message = result.addedEpisodes == 0
               ? '${job.title}: no new chapters.'
@@ -112,19 +115,18 @@ class WebNovelImportBar extends ConsumerWidget {
         }
       case WebNovelImportStage.stopped:
         message = '${job.title}: import stopped.';
+        kind = SnackKind.info;
       default:
         message = '${job.title}: import failed.';
+        kind = SnackKind.error;
     }
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        action: SnackBarAction(
-          label: 'Details',
-          onPressed: () {
-            if (context.mounted) showWebNovelImport(context, job);
-          },
-        ),
-      ),
+    Snacks.of(context).show(
+      message,
+      kind: kind,
+      actionLabel: 'Details',
+      onAction: () {
+        if (context.mounted) showWebNovelImport(context, job);
+      },
     );
   }
 }

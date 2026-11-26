@@ -13,6 +13,7 @@ import '../../../ai/domain/services/ai_service.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../domain/passage_explainer.dart';
 import '../review_providers.dart';
+import '../../../../core/presentation/app_snack_bar.dart';
 
 /// Asks the model to explain [selection], which lies in paragraphs [first]
 /// to [last] of batch [batchIndex], and shows the answer in a bottom sheet
@@ -30,12 +31,10 @@ Future<void> explainSelection(
   String? englishOverride,
   bool inSource = false,
 }) async {
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  final snacks = Snacks.of(context);
   final ai = ref.read(aiServiceProvider);
   if (ai == null) {
-    messenger?.showSnackBar(
-      const SnackBar(content: Text('Choose a model in Settings first.')),
-    );
+    snacks.warning('Choose a model in Settings first.');
     return;
   }
   final repository = ref.read(reviewRepositoryProvider);
@@ -62,9 +61,7 @@ Future<void> explainSelection(
   }
   if (!context.mounted) return;
   if (explain == null) {
-    messenger?.showSnackBar(
-      const SnackBar(content: Text('Could not find that paragraph.')),
-    );
+    snacks.error('Could not find that paragraph.');
     return;
   }
   await showExplainSheet(context, PassageExplainer(ai: ai, context: explain));

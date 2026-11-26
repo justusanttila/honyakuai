@@ -7,6 +7,7 @@ import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../domain/passage_retranslator.dart';
 import '../review_providers.dart';
+import '../../../../core/presentation/app_snack_bar.dart';
 
 /// Translates flagged paragraphs again: asks which kinds of flags to use
 /// (unless [aliases] names the paragraphs), runs with a progress dialog
@@ -19,12 +20,10 @@ Future<void> translatePassagesAgain(
   Set<String>? aliases,
   Set<String>? kinds,
 }) async {
-  final messenger = ScaffoldMessenger.of(context);
+  final snacks = Snacks.of(context);
   final ai = ref.read(aiServiceProvider);
   if (ai == null) {
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Choose a model in Settings first.')),
-    );
+    snacks.warning('Choose a model in Settings first.');
     return;
   }
   final repository = ref.read(reviewRepositoryProvider);
@@ -35,11 +34,7 @@ Future<void> translatePassagesAgain(
   if (aliases == null && kinds == null) {
     final counts = flaggedCounts(batches, onlyBatch: onlyBatch);
     if (counts.isEmpty) {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('No flagged passages to translate again.'),
-        ),
-      );
+      snacks.info('No flagged passages to translate again.');
       return;
     }
     final picked = await showDialog<Set<String>>(
@@ -62,9 +57,7 @@ Future<void> translatePassagesAgain(
     aliases: aliases,
   );
   if (targets.isEmpty) {
-    messenger.showSnackBar(
-      const SnackBar(content: Text('No flagged passages to translate again.')),
-    );
+    snacks.info('No flagged passages to translate again.');
     return;
   }
 
@@ -93,12 +86,7 @@ Future<void> translatePassagesAgain(
     final edits = ref.read(manualEditsProvider(bookId).notifier);
     edits.state = [...edits.state, ...result.edits];
   }
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text(result.summary()),
-      duration: const Duration(seconds: 8),
-    ),
-  );
+  snacks.info(result.summary(), duration: const Duration(seconds: 8));
 }
 
 class _KindsDialog extends StatefulWidget {

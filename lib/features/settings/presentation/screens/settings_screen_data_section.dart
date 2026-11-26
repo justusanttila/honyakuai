@@ -56,10 +56,7 @@ Future<void> confirmResetDatabase(BuildContext context, WidgetRef ref) async {
         ),
         TextButton(
           onPressed: () => Navigator.of(c).pop(true),
-          child: const Text(
-            'Delete',
-            style: TextStyle(color: Colors.red),
-          ),
+          child: const Text('Delete', style: TextStyle(color: Colors.red)),
         ),
       ],
     ),
@@ -95,9 +92,7 @@ Future<void> confirmResetDatabase(BuildContext context, WidgetRef ref) async {
     await ref.read(projectControllerProvider).start();
 
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Database data wiped. Book path cleared.')),
-      );
+      Snacks.of(context).success('Database data wiped. Book path cleared.');
     }
   } catch (e) {
     final msg = e.toString();
@@ -105,17 +100,11 @@ Future<void> confirmResetDatabase(BuildContext context, WidgetRef ref) async {
 
     if (msg.contains('being used by another process') ||
         msg.contains('errno = 32')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Database file is in use. Please restart the app to complete the reset.',
-          ),
-        ),
+      Snacks.of(context).error(
+        'Database file is in use. Please restart the app to complete the reset.',
       );
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to reset database: $e')),
-      );
+      Snacks.of(context).error('Failed to reset database: $e');
     }
   }
 }

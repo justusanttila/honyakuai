@@ -10,6 +10,7 @@ import '../providers/chapter_status_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
+import '../../../../core/presentation/app_snack_bar.dart';
 
 class ActionButtonsWidget extends HookConsumerWidget {
   final ValueNotifier<Set<int>> selectedChapters;
@@ -262,7 +263,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
   Future<void> _addToQueue(BuildContext context, WidgetRef ref) async {
     final bookId = ref.read(currentBookIdProvider);
     if (bookId == null) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final snacks = Snacks.of(context);
     final chapters = selectedChapters.value.toList();
     await ref
         .read(translationQueueProvider.notifier)
@@ -273,16 +274,12 @@ class ActionButtonsWidget extends HookConsumerWidget {
         );
     selectedChapters.value = {};
     selectedMetadata.value = false;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          chapters.isEmpty
-              ? 'Queued the book\'s title and chapter titles.'
-              : 'Queued ${chapters.length} '
-                    'chapter${chapters.length == 1 ? '' : 's'}. They are '
-                    'translated after the current run.',
-        ),
-      ),
+    snacks.success(
+      chapters.isEmpty
+          ? 'Queued the book\'s title and chapter titles.'
+          : 'Queued ${chapters.length} '
+                'chapter${chapters.length == 1 ? '' : 's'}. They are '
+                'translated after the current run.',
     );
   }
 
@@ -352,15 +349,11 @@ class ActionButtonsWidget extends HookConsumerWidget {
       );
 
       if (saved != null && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('EPUB exported successfully to: $saved')),
-        );
+        Snacks.of(context).success('EPUB exported successfully to: $saved');
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to export EPUB: $e')));
+        Snacks.of(context).error('Failed to export EPUB: $e');
       }
     }
   }

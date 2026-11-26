@@ -17,6 +17,7 @@ import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../backup_actions.dart';
+import '../../../../core/presentation/app_snack_bar.dart';
 
 part 'settings_screen_ai_section.dart';
 part 'settings_screen_translation_section.dart';
@@ -34,7 +35,8 @@ class SettingsScreen extends HookConsumerWidget {
     final sourceLanguage = ref.watch(sourceLanguageProvider);
     final targetLanguage = ref.watch(targetLanguageProvider);
 
-    final isLocalProvider = aiProvider == AIProviderType.kobolcpp ||
+    final isLocalProvider =
+        aiProvider == AIProviderType.kobolcpp ||
         aiProvider == AIProviderType.fakeai;
 
     final apiKeyController = useTextEditingController();
@@ -48,17 +50,11 @@ class SettingsScreen extends HookConsumerWidget {
     }, const []);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-      ),
+      appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          buildApiKeySection(
-            ref,
-            apiKeyController,
-            isLocalProvider,
-          ),
+          buildApiKeySection(ref, apiKeyController, isLocalProvider),
           const SizedBox(height: 16),
 
           buildProviderModelSection(
@@ -120,10 +116,7 @@ class _SectionCard extends StatelessWidget {
           children: [
             Text(
               title,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 16),
             ...children,
@@ -268,9 +261,7 @@ class _BackgroundWorkSectionState extends State<_BackgroundWorkSection> {
                 onPressed: () async {
                   await _work.requestBatteryUnrestricted();
                   if (mounted) {
-                    setState(
-                      () => _unrestricted = _work.batteryUnrestricted(),
-                    );
+                    setState(() => _unrestricted = _work.batteryUnrestricted());
                   }
                 },
                 child: const Text('Allow'),
@@ -314,14 +305,10 @@ class _DiagnosticsSection extends StatelessWidget {
               final log = await LogFile.instance.read();
               await Clipboard.setData(ClipboardData(text: log));
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      log.isEmpty
-                          ? 'The log is empty'
-                          : 'Copied ${(log.length / 1000).round()}k characters of log',
-                    ),
-                  ),
+                Snacks.of(context).success(
+                  log.isEmpty
+                      ? 'The log is empty'
+                      : 'Copied ${(log.length / 1000).round()}k characters of log',
                 );
               }
             },
