@@ -98,9 +98,7 @@ void main() {
     await settle();
     expect(find.byType(BookScreen), findsOneWidget);
 
-    await tester.pumpWidget(const SizedBox());
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(seconds: 1)),
-    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
   });
 }
