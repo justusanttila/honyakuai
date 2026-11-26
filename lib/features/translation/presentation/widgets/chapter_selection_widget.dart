@@ -10,6 +10,7 @@ import 'chapter_selection/chapter_selection_reset_dialogs.dart';
 import 'chapter_selection/chapter_selection_header.dart';
 import 'chapter_selection/chapter_selection_loader.dart';
 import 'chapter_selection/chapter_list_view.dart';
+import 'chapter_selection/chapter_run_marks.dart';
 import 'chapter_selection/selection_actions_bar.dart';
 import '../../../books/domain/book_details_service.dart';
 import '../../../books/presentation/book_providers.dart';
@@ -52,6 +53,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
 
     // Watch batches that failed in the current run and should be shown in red.
     final failedBatches = ref.watch(failedBatchIndicesProvider(bookId));
+
+    // Chapters the running translation or the queue will get to.
+    final runMarks = ref.watch(chapterRunMarksProvider(bookId));
 
     // Automatically deselect chapters that become translated
     useEffect(() {
@@ -112,6 +116,34 @@ class BatchSelectionWidget extends HookConsumerWidget {
       });
       return null; // No cleanup needed
     }, [translatedBatchesAsync, batches.value]);
+
+    // Chapters that become queued or start translating can't stay chosen.
+    final translatedSoFar = translatedChaptersAsync.valueOrNull;
+    final busyChapters = useMemoized(
+      () => runMarks.busyChapters(batches.value, translatedSoFar ?? const {}),
+      [runMarks, batches.value, translatedSoFar],
+    );
+    useEffect(() {
+      final current = selectedChapters.value;
+      if (busyChapters.isNotEmpty && current.any(busyChapters.contains)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          selectedChapters.value = selectedChapters.value.difference(
+            busyChapters,
+          );
+        });
+      }
+      final metadataBatch = batches.value
+          .where((batch) => batch.batchType == 'metadata')
+          .firstOrNull;
+      if (metadataBatch != null &&
+          selectedMetadata.value &&
+          runMarks.ofMetadata(metadataBatch, translated: false) != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          selectedMetadata.value = false;
+        });
+      }
+      return null;
+    }, [busyChapters, runMarks]);
 
     /// Loads the batches; [quiet] keeps the list on screen while it does.
     Future<void> loadBatches({bool quiet = false}) async {
@@ -265,7 +297,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                             translatedNow,
                             from,
                             range.to,
-                          );
+                          ).difference(busyChapters);
                           // Show where the selection starts.
                           final at = pages.indexWhere(
                             (p) => from <= p.lastChapter,
@@ -285,7 +317,8 @@ class BatchSelectionWidget extends HookConsumerWidget {
                             item.chapter.id,
                           );
                           if (chapterIndex != null &&
-                              !translatedSet.contains(chapterIndex)) {
+                              !translatedSet.contains(chapterIndex) &&
+                              !busyChapters.contains(chapterIndex)) {
                             untranslatedIndices.add(chapterIndex);
                           }
                         }
@@ -295,6 +328,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
                             .where((batch) => batch.batchType == 'metadata')
                             .firstOrNull;
                         if (metadataBatch != null &&
+                            runMarks.ofMetadata(
+                                  metadataBatch,
+                                  translated: false,
+                                ) ==
+                                null &&
                             !translatedBatchesAsync.maybeWhen(
                               data: (translatedBatches) =>
                                   translatedBatches.contains(metadataBatch.id),
@@ -350,6 +388,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                     translatedChapters: translatedChapters,
                     translatedBatches: translatedBatches,
                     failedBatches: failedBatches,
+                    runMarks: runMarks,
                     selectedChapters: selectedChapters,
                     selectedMetadata: selectedMetadata,
                     onResetBatch: (item) {

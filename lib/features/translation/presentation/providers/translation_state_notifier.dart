@@ -747,6 +747,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
         // Update progress
         AppLogger().i('Batch ${batch.label} starting');
+        ref.read(activeRunProvider.notifier).state = ref
+            .read(activeRunProvider)
+            ?.copyWith(currentBatch: batch.batchIndex ?? batch.id);
         progressTracker.updateProgress(batch.id, batch.label);
         if (mounted) {
           state = TranslationState.translating(
