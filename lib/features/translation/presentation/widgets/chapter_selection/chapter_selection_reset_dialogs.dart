@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../providers/translation_state_provider.dart';
+import '../../../../../core/presentation/app_snack_bar.dart';
 
 class ChapterSelectionResetDialogs {
   static void showResetChapterDialog(
@@ -35,20 +36,13 @@ class ChapterSelectionResetDialogs {
                     .read(translationStateProvider.notifier)
                     .clearFailedBatches(bookId, batchIds);
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Reset translation for "$chapterTitle"'),
-                    ),
-                  );
+                  Snacks.of(
+                    context,
+                  ).success('Reset translation for "$chapterTitle"');
                 }
               } catch (e) {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Failed to reset: $e'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
+                  Snacks.of(context).error('Failed to reset: $e');
                 }
               }
             },
@@ -85,18 +79,11 @@ class ChapterSelectionResetDialogs {
                     .read(translationStateProvider.notifier)
                     .resetMetadataTranslation(bookId);
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Reset metadata translation')),
-                  );
+                  Snacks.of(context).success('Reset metadata translation');
                 }
               } catch (e) {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Failed to reset metadata: $e'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
+                  Snacks.of(context).error('Failed to reset metadata: $e');
                 }
               }
             },
@@ -134,18 +121,11 @@ class ChapterSelectionResetDialogs {
                     .read(translationStateProvider.notifier)
                     .resetAllTranslations(bookId);
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Reset all translations')),
-                  );
+                  Snacks.of(context).success('Reset all translations');
                 }
               } catch (e) {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Failed to reset: $e'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
+                  Snacks.of(context).error('Failed to reset: $e');
                 }
               }
             },
@@ -166,16 +146,16 @@ class ChapterSelectionResetDialogs {
     Set<int> translatedSet, {
     Iterable<int> batchIds = const [],
   }) {
-    final translatedInBatch = chapterIndices.where(translatedSet.contains).toList();
+    final translatedInBatch = chapterIndices
+        .where(translatedSet.contains)
+        .toList();
     if (translatedInBatch.isEmpty) {
       // A failed batch with nothing translated has nothing to reset: take
       // the failed mark off so it can be translated again.
       ref
           .read(translationStateProvider.notifier)
           .clearFailedBatches(bookId, batchIds);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('"$batchLabel" is ready to translate again')),
-      );
+      Snacks.of(context).success('"$batchLabel" is ready to translate again');
       return;
     }
 
@@ -202,20 +182,13 @@ class ChapterSelectionResetDialogs {
                     .read(translationStateProvider.notifier)
                     .clearFailedBatches(bookId, batchIds);
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Reset ${translatedInBatch.length} translations'),
-                    ),
-                  );
+                  Snacks.of(
+                    context,
+                  ).success('Reset ${translatedInBatch.length} translations');
                 }
               } catch (e) {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Failed to reset: $e'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
+                  Snacks.of(context).error('Failed to reset: $e');
                 }
               }
             },

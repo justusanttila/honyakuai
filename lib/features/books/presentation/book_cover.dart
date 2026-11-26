@@ -9,6 +9,7 @@ import '../../../core/database/app_database.dart';
 import '../../../services/app_logger.dart';
 import '../data/book_image_store.dart';
 import '../domain/book_details_service.dart';
+import '../../../core/presentation/app_snack_bar.dart';
 
 /// The cover picture a book shows, read from its stored pictures. Keyed by
 /// the book's id and its cover path, so choosing another cover reloads it.
@@ -179,7 +180,7 @@ Future<void> showCoverSheet(
     ),
   );
   if (choice == null || !context.mounted) return;
-  final messenger = ScaffoldMessenger.of(context);
+  final snacks = Snacks.of(context);
   try {
     switch (choice) {
       case 'file':
@@ -203,12 +204,10 @@ Future<void> showCoverSheet(
         await store.clearCover(book.id);
     }
   } on NotAPictureException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('$e')));
+    snacks.warning('$e');
   } catch (e) {
     AppLogger().w('Could not set the cover of ${book.id}: $e');
-    messenger.showSnackBar(
-      SnackBar(content: Text('Could not set the cover: $e')),
-    );
+    snacks.error('Could not set the cover: $e');
   }
 }
 

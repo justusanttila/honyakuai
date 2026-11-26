@@ -32,6 +32,7 @@ import '../domain/book_details_service.dart';
 import 'book_cover.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
+import '../../../core/presentation/app_snack_bar.dart';
 
 /// A book's page: what the story is, how much of it is loaded and
 /// translated, and the way back into reading it or working on it.
@@ -140,7 +141,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
   Future<void> _refresh({bool quiet = false}) async {
     if (_lookingUp) return;
     setState(() => _lookingUp = true);
-    final messenger = ScaffoldMessenger.of(context);
+    final snacks = Snacks.of(context);
     try {
       final db = ref.read(databaseProvider);
       final before = (await db.booksDao.getBook(widget.bookId))?.totalChapters;
@@ -149,17 +150,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
           .refresh(widget.bookId);
       if (quiet) return;
       if (!found) {
-        messenger.showSnackBar(
-          const SnackBar(content: Text('The site did not answer. Try later.')),
-        );
+        snacks.warning('The site did not answer. Try later.');
         return;
       }
       final after = (await db.booksDao.getBook(widget.bookId))?.totalChapters;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(refreshSummary(before: before, after: after)),
-        ),
-      );
+      snacks.info(refreshSummary(before: before, after: after));
     } finally {
       if (mounted) setState(() => _lookingUp = false);
     }
@@ -167,11 +162,9 @@ class _BookScreenState extends ConsumerState<BookScreen> {
 
   Future<void> _translateDetails() async {
     final ai = ref.read(aiServiceProvider);
-    final messenger = ScaffoldMessenger.of(context);
+    final snacks = Snacks.of(context);
     if (ai == null) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Choose a model in Settings first.')),
-      );
+      snacks.warning('Choose a model in Settings first.');
       return;
     }
     setState(() => _translating = true);
@@ -179,9 +172,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       await ref.read(bookDetailsServiceProvider).translate(widget.bookId, ai);
       if (mounted) setState(() => _showOriginal = false);
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Could not translate the details: $e')),
-      );
+      snacks.error('Could not translate the details: $e');
     } finally {
       if (mounted) setState(() => _translating = false);
     }
@@ -794,9 +785,7 @@ class _BookMenu extends ConsumerWidget {
       ], keepIn: 'books');
     } on WrongFileTypeException catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+        Snacks.of(context).warning('$e');
       }
       return;
     }
@@ -806,9 +795,7 @@ class _BookMenu extends ConsumerWidget {
       ref.invalidate(bookFileExistsProvider);
     } on ArgumentError catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('${e.message}')));
+        Snacks.of(context).error('${e.message}');
       }
     }
   }

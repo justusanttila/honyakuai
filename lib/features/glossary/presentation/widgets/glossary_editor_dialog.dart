@@ -8,6 +8,7 @@ import '../glossary_import.dart';
 import '../providers/glossary_provider.dart';
 import '../../data/models/glossary.dart';
 import '../../../../features/translation/presentation/providers/translation_state_provider.dart';
+import '../../../../core/presentation/app_snack_bar.dart';
 
 class GlossaryEditorDialog extends HookConsumerWidget {
   const GlossaryEditorDialog({super.key});
@@ -209,15 +210,11 @@ class GlossaryEditorDialog extends HookConsumerWidget {
       );
 
       if (saved != null && context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Glossary exported to: $saved')));
+        Snacks.of(context).success('Glossary exported to: $saved');
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Error exporting glossary: $e')));
+        Snacks.of(context).error('Error exporting glossary: $e');
       }
     }
   }
@@ -292,11 +289,7 @@ class _GlossaryEntryForm extends HookWidget {
               : () async {
                   // Validate required fields
                   if (preferredEnController.text.isEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Preferred English is required'),
-                      ),
-                    );
+                    Snacks.of(context).warning('Preferred English is required');
                     return;
                   }
 
@@ -318,9 +311,7 @@ class _GlossaryEntryForm extends HookWidget {
                     }
                   } catch (e) {
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Error saving entry: $e')),
-                      );
+                      Snacks.of(context).error('Error saving entry: $e');
                     }
                   } finally {
                     isLoading.value = false;

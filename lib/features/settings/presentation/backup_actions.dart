@@ -13,10 +13,11 @@ import '../../translation/presentation/providers/translation_queue_provider.dart
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/providers/web_novel_imports.dart';
 import '../domain/services/app_backup.dart';
+import '../../../core/presentation/app_snack_bar.dart';
 
 /// Asks where to save a backup of everything and writes it there.
 Future<void> backUpAllData(BuildContext context, WidgetRef ref) async {
-  final messenger = ScaffoldMessenger.of(context);
+  final snacks = Snacks.of(context);
   final prefs = ref.read(sharedPreferencesProvider);
   final secure = ref.read(secureStorageProvider);
   final db = ref.read(databaseProvider);
@@ -47,31 +48,23 @@ Future<void> backUpAllData(BuildContext context, WidgetRef ref) async {
       ),
     );
     if (saved == null) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          'Backup saved: $saved. It holds your API keys, so keep it private.',
-        ),
-      ),
+    snacks.success(
+      'Backup saved: $saved. It holds your API keys, so keep it private.',
     );
   } catch (e, st) {
     AppLogger().e('Backup failed', error: e, stackTrace: st);
-    messenger.showSnackBar(SnackBar(content: Text('Backup failed: $e')));
+    snacks.error('Backup failed: $e');
   }
 }
 
 /// Lets the user pick a backup, replaces this app's data with it and
 /// closes the app, which loads everything fresh when opened again.
 Future<void> restoreBackup(BuildContext context, WidgetRef ref) async {
-  final messenger = ScaffoldMessenger.of(context);
+  final snacks = Snacks.of(context);
   if (ref.read(isTranslatingProvider) ||
       ref.read(webNovelImportsProvider).any((i) => i.running)) {
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Stop the translation and wait for imports to finish first.',
-        ),
-      ),
+    snacks.warning(
+      'Stop the translation and wait for imports to finish first.',
     );
     return;
   }
@@ -80,7 +73,7 @@ Future<void> restoreBackup(BuildContext context, WidgetRef ref) async {
   try {
     path = await pickFileWithExtensions(['zip']);
   } on WrongFileTypeException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('$e.')));
+    snacks.warning('$e.');
     return;
   }
   if (path == null || !context.mounted) return;
@@ -89,7 +82,7 @@ Future<void> restoreBackup(BuildContext context, WidgetRef ref) async {
   try {
     manifest = AppBackup.readManifest(path);
   } catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('$e')));
+    snacks.error('$e');
     return;
   }
   if (!context.mounted) return;
@@ -175,7 +168,10 @@ Future<void> restoreBackup(BuildContext context, WidgetRef ref) async {
             '$e\n\nClose HonyakuAI and open it again before trying once more.',
           ),
           actions: [
-            TextButton(onPressed: () => exit(0), child: const Text('Close app')),
+            TextButton(
+              onPressed: () => exit(0),
+              child: const Text('Close app'),
+            ),
           ],
         ),
       );

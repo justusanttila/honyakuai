@@ -29,6 +29,7 @@ import 'editor_chat_panel.dart';
 import 'explain_sheet.dart';
 import 'passage_fix_dialog.dart';
 import 'review_status.dart';
+import '../../../../core/presentation/app_snack_bar.dart';
 
 /// One batch side by side: Japanese and English per paragraph, the issues
 /// found, and editing by hand.
@@ -163,18 +164,10 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       forward: forward,
     );
     if (stop == null) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              forward
-                  ? 'No more notes after this one.'
-                  : 'No notes before this one.',
-            ),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      Snacks.of(context).info(
+        forward ? 'No more notes after this one.' : 'No notes before this one.',
+        duration: const Duration(seconds: 2),
+      );
       return;
     }
     if (stop.batchIndex == widget.batch.batchIndex) {
@@ -202,9 +195,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       await action();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+        Snacks.of(context).error('$e');
       }
     } finally {
       if (mounted) setState(() => _working = false);
@@ -254,29 +245,16 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       _editing = null;
       _highlight = alias;
     });
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            'Joined into $alias. Translate it again so the English reads '
-            'as one sentence.',
-          ),
-          duration: const Duration(seconds: 10),
-          action: SnackBarAction(
-            label: 'Translate again',
-            onPressed: () {
-              if (!mounted) return;
-              translatePassagesAgain(
-                context,
-                ref,
-                widget.bookId,
-                aliases: {alias},
-              );
-            },
-          ),
-        ),
-      );
+    Snacks.of(context).success(
+      'Joined into $alias. Translate it again so the English reads '
+      'as one sentence.',
+      duration: const Duration(seconds: 10),
+      actionLabel: 'Translate again',
+      onAction: () {
+        if (!mounted) return;
+        translatePassagesAgain(context, ref, widget.bookId, aliases: {alias});
+      },
+    );
   });
 
   Future<void> _undo(TranslationEdit edit) => _run(() async {
@@ -361,13 +339,9 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   void _askAssistant(String message, EditorMode mode) {
     final chat = ref.read(editorChatProvider(widget.bookId));
     if (chat == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Choose a model that supports tool calls in Settings first.',
-          ),
-        ),
-      );
+      Snacks.of(
+        context,
+      ).warning('Choose a model that supports tool calls in Settings first.');
       return;
     }
     showAssistant(context, ref);
@@ -721,29 +695,17 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     final count = notifier.state.length;
     // The chip shows up beside the list; no need to say so.
     if (assistantInSidePane(context, ref)) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          // Goes by itself, even with its Open button.
-          persist: false,
-          duration: const Duration(seconds: 2),
-          content: Text(
-            wasAdded
-                ? 'Took ${p.alias} out of the assistant message.'
-                : count == 1
-                ? 'Added ${p.alias} to the assistant message.'
-                : 'Added ${p.alias}. $count paragraphs go with the next message.',
-          ),
-          action: wasAdded
-              ? null
-              : SnackBarAction(
-                  label: 'Open',
-                  onPressed: () => showAssistant(context, ref),
-                ),
-        ),
-      );
+    Snacks.of(context).info(
+      wasAdded
+          ? 'Took ${p.alias} out of the assistant message.'
+          : count == 1
+          ? 'Added ${p.alias} to the assistant message.'
+          : 'Added ${p.alias}. $count paragraphs go with the next message.',
+      // Goes by itself, even with its Open button.
+      duration: const Duration(seconds: 2),
+      actionLabel: wasAdded ? null : 'Open',
+      onAction: wasAdded ? null : () => showAssistant(context, ref),
+    );
   }
 
   Future<void> _ignore(TranslationIssue issue) => _run(

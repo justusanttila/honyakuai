@@ -17,6 +17,7 @@ import '../providers/translation_queue_provider.dart';
 import '../providers/web_novel_imports.dart';
 import 'chapter_title_dialog.dart';
 import 'syosetu_import_dialog.dart';
+import '../../../../core/presentation/app_snack_bar.dart';
 
 class BatchSelectionWidget extends HookConsumerWidget {
   final String epubPath;
@@ -160,10 +161,9 @@ class BatchSelectionWidget extends HookConsumerWidget {
 
     // Long books show 50 rows at a time. The list opens on the page with
     // the first untranslated chapter, and stays where the user moved it.
-    final pages = useMemoized(
-      () => chapterListPages(displayItems),
-      [displayItems],
-    );
+    final pages = useMemoized(() => chapterListPages(displayItems), [
+      displayItems,
+    ]);
     final chosenPage = useState<int?>(null);
     final translatedNow = translatedChaptersAsync.valueOrNull;
     final pageIndex = pages.isEmpty
@@ -187,9 +187,13 @@ class BatchSelectionWidget extends HookConsumerWidget {
       displayItems,
     ]);
     final pageNumbers = [
-      for (final n in pages.length <= 1
-          ? rowNumbers
-          : rowNumbers.sublist(pages[pageIndex].start, pages[pageIndex].end))
+      for (final n
+          in pages.length <= 1
+              ? rowNumbers
+              : rowNumbers.sublist(
+                  pages[pageIndex].start,
+                  pages[pageIndex].end,
+                ))
         chapterNumberLabel(n, numberOffset),
     ];
     Widget pageBar() => _PageBar(
@@ -337,8 +341,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                 ),
               )
             else if (batches.value.isNotEmpty) ...[
-              if (pages.length > 1)
-                SliverToBoxAdapter(child: pageBar()),
+              if (pages.length > 1) SliverToBoxAdapter(child: pageBar()),
               translatedChaptersAsync.when(
                 data: (translatedChapters) => translatedBatchesAsync.when(
                   data: (translatedBatches) => ChapterListView(
@@ -407,8 +410,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   );
                 },
               ),
-              if (pages.length > 1)
-                SliverToBoxAdapter(child: pageBar()),
+              if (pages.length > 1) SliverToBoxAdapter(child: pageBar()),
             ] else
               SliverToBoxAdapter(
                 child: Center(
@@ -786,9 +788,8 @@ Future<void> _loadMore(
 }
 
 /// A download of [bookId]'s chapters that is still going.
-WebNovelImport? _loadingJob(List<WebNovelImport> jobs, String bookId) => jobs
-    .where((j) => j.running && j.targetBookId == bookId)
-    .firstOrNull;
+WebNovelImport? _loadingJob(List<WebNovelImport> jobs, String bookId) =>
+    jobs.where((j) => j.running && j.targetBookId == bookId).firstOrNull;
 
 /// "Load 3 new chapters", shown when the site has chapters not loaded yet.
 class _LoadNewChaptersButton extends ConsumerWidget {
@@ -859,15 +860,11 @@ class _ChapterMenu extends ConsumerWidget {
           case 'load':
             await _loadMore(context, ref, bookId, epubPath);
           case 'queue':
-            final messenger = ScaffoldMessenger.of(context);
+            final snacks = Snacks.of(context);
             await ref
                 .read(translationQueueProvider.notifier)
                 .add(bookId: bookId);
-            messenger.showSnackBar(
-              const SnackBar(
-                content: Text('Queued the untranslated chapters.'),
-              ),
-            );
+            snacks.success('Queued the untranslated chapters.');
           case 'reset':
             ChapterSelectionResetDialogs.showResetAllDialog(
               context,

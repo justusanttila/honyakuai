@@ -24,6 +24,7 @@ import 'reader_providers.dart';
 import 'reader_settings.dart';
 import 'reader_settings_sheet.dart';
 import 'reader_typography.dart';
+import '../../../core/presentation/app_snack_bar.dart';
 
 /// Reads the translated book a page at a time, like an e-book reader, on a
 /// screen of its own with the bars hidden until the middle is tapped.
@@ -509,15 +510,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   Future<void> _flagSelection() async {
     final passages = _selectedPassages();
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    final snacks = Snacks.of(context);
     if (passages.isEmpty) {
-      messenger?.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Select translated text to flag. Chapter titles and pictures '
-            'cannot be flagged.',
-          ),
-        ),
+      snacks.warning(
+        'Select translated text to flag. Chapter titles and pictures '
+        'cannot be flagged.',
       );
       return;
     }
@@ -555,38 +552,28 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         );
       }
       setState(_clearSelection);
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            result.remove
-                ? 'Flag removed.'
-                : allFlagged
-                ? 'Flag updated.'
-                : passages.length == 1
-                ? 'Flagged ${passages.first.ref.alias}. It is listed on the Review tab.'
-                : 'Flagged ${passages.length} paragraphs. They are listed on the Review tab.',
-          ),
-        ),
+      snacks.success(
+        result.remove
+            ? 'Flag removed.'
+            : allFlagged
+            ? 'Flag updated.'
+            : passages.length == 1
+            ? 'Flagged ${passages.first.ref.alias}. It is listed on the Review tab.'
+            : 'Flagged ${passages.length} paragraphs. They are listed on the Review tab.',
       );
     } catch (e) {
-      messenger?.showSnackBar(
-        SnackBar(content: Text('Could not save the flag: $e')),
-      );
+      snacks.error('Could not save the flag: $e');
     }
   }
 
   /// Adds the selected paragraphs to the assistant's next message.
   void _addSelectionToAssistant() {
     final passages = _selectedPassages();
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    final snacks = Snacks.of(context);
     if (passages.isEmpty) {
-      messenger?.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Select translated text to add. Chapter titles and pictures '
-            'cannot be added.',
-          ),
-        ),
+      snacks.warning(
+        'Select translated text to add. Chapter titles and pictures '
+        'cannot be added.',
       );
       return;
     }
@@ -612,29 +599,20 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     setState(_clearSelection);
     final bookId = widget.bookId;
     final navigatorContext = context;
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          // Goes by itself, even with its Open button.
-          persist: false,
-          duration: const Duration(seconds: 3),
-          content: Text(
-            fresh == 0
-                ? 'Already added to the assistant message.'
-                : fresh == 1
-                ? 'Added ${passages.first.ref.alias} to the assistant message.'
-                : 'Added $fresh paragraphs to the assistant message.',
-          ),
-          action: SnackBarAction(
-            label: 'Open',
-            onPressed: () {
-              if (!navigatorContext.mounted) return;
-              BookRoutes.openWork(navigatorContext, bookId, tab: 2);
-            },
-          ),
-        ),
-      );
+    snacks.info(
+      fresh == 0
+          ? 'Already added to the assistant message.'
+          : fresh == 1
+          ? 'Added ${passages.first.ref.alias} to the assistant message.'
+          : 'Added $fresh paragraphs to the assistant message.',
+      // Goes by itself, even with its Open button.
+      duration: const Duration(seconds: 3),
+      actionLabel: 'Open',
+      onAction: () {
+        if (!navigatorContext.mounted) return;
+        BookRoutes.openWork(navigatorContext, bookId, tab: 2);
+      },
+    );
   }
 
   /// Asks the model what the selected words mean or why they were
@@ -643,13 +621,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final passages = _selectedPassages();
     final selected = _selected;
     if (passages.isEmpty || selected == null) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Select translated text to explain. Chapter titles and pictures '
-            'cannot be explained.',
-          ),
-        ),
+      Snacks.of(context).warning(
+        'Select translated text to explain. Chapter titles and pictures '
+        'cannot be explained.',
       );
       return;
     }
