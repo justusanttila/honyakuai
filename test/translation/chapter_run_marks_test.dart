@@ -247,7 +247,6 @@ void main() {
         tester,
         const ChapterRunMarks(queuedChapters: {5}),
       );
-      expect(find.text('Queued'), findsOneWidget);
       expect(find.byKey(const Key('chapter-queued')), findsOneWidget);
       await tester.tap(find.text('The ruined castle'));
       expect(selection.value, isEmpty);
@@ -258,15 +257,15 @@ void main() {
         tester,
         const ChapterRunMarks(currentBatch: 5),
       );
-      expect(find.text('Translating'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byKey(const Key('chapter-translating')), findsOneWidget);
+      expect(find.text('Translating'), findsNothing);
       await tester.tap(find.text('The ruined castle'));
       expect(selection.value, isEmpty);
     });
 
     testWidgets('a free chapter can still be chosen', (tester) async {
       final selection = await pumpRow(tester, ChapterRunMarks.none);
-      expect(find.text('Queued'), findsNothing);
+      expect(find.byKey(const Key('chapter-queued')), findsNothing);
       await tester.tap(find.text('The ruined castle'));
       expect(selection.value, {5});
     });
