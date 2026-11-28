@@ -234,55 +234,45 @@ class ChapterRowTile extends StatelessWidget {
   }
 
   /// A row the running translation or the queue will get to: it can't be
-  /// chosen, and says "Translating" or "Queued".
+  /// chosen, and its colour says which (blue: being translated now,
+  /// purple: queued).
   Widget _buildBusyRow(ChapterRunMark mark, String label) {
     final translating = mark == ChapterRunMark.translating;
-    return Builder(
-      builder: (context) {
-        final scheme = Theme.of(context).colorScheme;
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: _WrappingChip(
-            key: Key(translating ? 'chapter-translating' : 'chapter-queued'),
-            avatar: translating
-                ? SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: scheme.primary,
-                    ),
-                  )
-                : Icon(Icons.schedule, size: 16, color: scheme.tertiary),
-            number: isMetadata ? null : number,
-            label: label,
-            selected: false,
-            selectedColor: null,
-            backgroundColor: null,
-            disabledColor: translating
-                ? scheme.primaryContainer.withAlpha((0.6 * 255).round())
-                : scheme.tertiaryContainer.withAlpha((0.35 * 255).round()),
-            dimDisabled: false,
-            onSelected: null,
-            trailing: [
-              if (onEditTitle != null && !isMetadata)
-                _rowButton(
-                  key: const Key('edit-chapter-title'),
-                  icon: Icons.edit_outlined,
-                  tooltip: isBatch
-                      ? 'Edit chapter titles'
-                      : 'Edit chapter title',
-                  onPressed: onEditTitle,
-                ),
-              _RunTag(
-                text: translating ? 'Translating' : 'Queued',
-                color: translating ? scheme.primary : scheme.tertiary,
-              ),
-            ],
-          ),
-        );
-      },
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: _WrappingChip(
+        key: Key(translating ? 'chapter-translating' : 'chapter-queued'),
+        avatar: BatchStatusBadge(
+          icon: isMetadata
+              ? Icons.info
+              : (isBatch ? Icons.folder : Icons.article),
+        ),
+        number: isMetadata ? null : number,
+        label: label,
+        selected: false,
+        selectedColor: null,
+        backgroundColor: null,
+        disabledColor: translating ? translatingColor : queuedColor,
+        dimDisabled: false,
+        onSelected: null,
+        trailing: [
+          if (onEditTitle != null && !isMetadata)
+            _rowButton(
+              key: const Key('edit-chapter-title'),
+              icon: Icons.edit_outlined,
+              tooltip: isBatch ? 'Edit chapter titles' : 'Edit chapter title',
+              onPressed: onEditTitle,
+            ),
+        ],
+      ),
     );
   }
+
+  /// The colour of a row being translated now.
+  static final translatingColor = Colors.blue.withAlpha((0.35 * 255).round());
+
+  /// The colour of a queued row.
+  static final queuedColor = Colors.purple.withAlpha((0.2 * 255).round());
 
   bool get isMetadata => item.isMetadata;
   bool get isBatch => item.isBatchLevel;
@@ -473,23 +463,3 @@ class _WrappingChip extends StatelessWidget {
   }
 }
 
-/// The short "Translating" / "Queued" label at the end of a busy row.
-class _RunTag extends StatelessWidget {
-  const _RunTag({required this.text, required this.color});
-
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Text(
-        text,
-        style: Theme.of(
-          context,
-        ).textTheme.labelMedium?.copyWith(color: color),
-      ),
-    );
-  }
-}
