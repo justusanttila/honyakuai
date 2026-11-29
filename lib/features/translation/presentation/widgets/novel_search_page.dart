@@ -78,6 +78,21 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
     return rounds.isEmpty ? null : 'u${rounds.length - 1}';
   }
 
+  /// Results left open above the newest message until the next send. The
+  /// newest results show open and older ones fold, so without this a reply
+  /// with results would fold the ones above the pinned message, the chat
+  /// would get shorter above it and the view would land at the end.
+  /// Held with the chat's id, since another saved search can be opened.
+  ({String? chat, int index})? _keptOpen;
+
+  /// Called before a message is pinned: what is open now stays open
+  /// while the reply comes in, and anything older folds right away.
+  void _keepOpenResults() {
+    final search = ref.read(novelSearchProvider);
+    final open = search.rounds.lastIndexWhere((r) => r.picks != null);
+    _keptOpen = open < 0 ? null : (chat: search.currentId, index: open);
+  }
+
   /// The message being edited (its index), like ChapterAI's brainstorm:
   /// long-press your message, change it in the field and send, and the
   /// chat from there is asked again.
@@ -117,6 +132,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
 
   void _send(String text) {
     if (text.trim().isEmpty) return;
+    _keepOpenResults();
     final editing = _editing;
     if (editing != null) {
       setState(() => _editing = null);
@@ -163,6 +179,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
           );
         },
         onMoreLike: () {
+          _keepOpenResults();
           search.moreLike(pick, ai: ref.read(aiServiceProvider));
           pinSentMessage(_lastUserItemId);
         },
@@ -201,8 +218,12 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
     }
     final editing = search.busy ? null : _editing;
     final rounds = search.rounds;
-    // The newest answer with results shows them open; older ones fold.
+    // The newest answer with results shows them open; older ones fold,
+    // except those kept open since the last send (see [_keptOpen]).
     final openResults = rounds.lastIndexWhere((r) => r.picks != null);
+    final keptOpen = _keptOpen?.chat == search.currentId
+        ? _keptOpen?.index
+        : null;
     final items = <ConversationItem>[
       for (final (i, round) in rounds.indexed) ...[
         ConversationItem(
@@ -320,7 +341,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                     ),
                   ),
                 if (round.picks != null && round.picks!.isNotEmpty)
-                  if (e.index == openResults)
+                  if (e.index == openResults || e.index == keptOpen)
                     ..._cards(search, round, jobs)
                   else
                     Card(

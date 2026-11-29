@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -859,6 +860,122 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('attached-n2222bb')), findsOneWidget);
     expect(find.text('Attached'), findsOneWidget);
+  });
+
+  testWidgets('a reply with results leaves the sent message where it was', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ncodes = [
+      'n1111aa',
+      'n2222bb',
+      'n3333cc',
+      'n4444dd',
+      'n5555ee',
+      'n6666ff',
+      'n7777gg',
+    ];
+    final novels = NarouSearchApi.parse(
+      _apiBody([for (final n in ncodes) _novel(n)]),
+      const NarouSearchQuery(),
+    ).novels;
+    final store = _MemoryStore();
+    store.searches['search-1'] = {
+      'updatedAt': '2026-11-16T10:00:00',
+      'rounds': [
+        {
+          'request': 'slow life',
+          'picks': [
+            for (final n in novels.take(4))
+              NovelPick(
+                novel: n,
+                englishTitle: 'Old ${n.ncode}',
+                summary: 'A long summary of the story. ' * 6,
+                tags: const ['Slow life'],
+                why: 'Fits.',
+              ).toJson(),
+          ],
+        },
+      ],
+      'agent': {
+        'messages': [
+          mpa.ChatMessage(role: 'system', content: 'sys').toJson(),
+          mpa.ChatMessage(role: 'user', content: 'slow life').toJson(),
+          mpa.ChatMessage(role: 'assistant', content: 'Here.').toJson(),
+        ],
+        'seen': [for (final n in novels) n.toJson()],
+      },
+    };
+    final backend = QueueBackend([
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'r',
+            name: NovelSearchAgent.submitTool,
+            arguments: {
+              'search_title': 'Slow life',
+              'message': 'Here are some that fit. ' * 6,
+              'results': [
+                for (final n in ncodes.skip(2))
+                  {
+                    'site': 'narou',
+                    'ncode': n,
+                    'english_title': 'New $n',
+                    'summary': 'A long summary of the story. ' * 6,
+                    'tags': ['Slow life'],
+                    'why': 'Fits.',
+                  },
+              ],
+            },
+          ),
+        ],
+      ),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          novelSearchStoreProvider.overrideWithValue(store),
+          aiServiceProvider.overrideWith(
+            (ref) => AIService(
+              apiKey: 'k',
+              provider: AIProvider.openai,
+              model: 'm',
+              backend: backend,
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: NovelSearchPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    backend.hold = Completer<void>();
+    await tester.enterText(find.byType(TextField), 'only finished');
+    await tester.pump(); // the send button enables with the text
+    await tester.tap(find.byTooltip('Send message'));
+    // A spinner turns while the reply comes, so the screen never settles.
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    // The sent message is pinned near the top while the reply comes.
+    final pinned = tester.getTopLeft(find.text('only finished')).dy;
+    expect(pinned, lessThan(150));
+
+    backend.hold!.complete();
+    await tester.pumpAndSettle();
+    final search = ProviderScope.containerOf(
+      tester.element(find.byType(NovelSearchPage)),
+    ).read(novelSearchProvider);
+    expect(search.rounds.map((r) => r.request), ['slow life', 'only finished']);
+    expect(search.rounds.last.picks, hasLength(5));
+    expect(tester.takeException(), isNull);
+
+    // The reply's results come in under the message without moving it: the
+    // view does not land at the end of the chat.
+    expect(find.text('only finished'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('only finished')).dy, pinned);
   });
 
   test('a question is answered in words after reading an episode', () async {
