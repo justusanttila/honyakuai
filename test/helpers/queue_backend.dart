@@ -20,6 +20,10 @@ class QueueBackend
   final Map<int, Object> failures;
   final List<List<mpa.ChatMessage>> requests = [];
 
+  /// When set, each answer waits for it, so a test can look at the screen
+  /// while a reply is still coming.
+  Completer<void>? hold;
+
   @override
   mpa.ToolCapabilities get toolCapabilities => mpa.ToolCapabilities.openAiCompatibleStreaming;
 
@@ -33,6 +37,7 @@ class QueueBackend
     requests.add(List.of(_messages(c)));
     final failure = failures[requests.length - 1];
     if (failure != null) throw failure;
+    await hold?.future;
     return turns.removeAt(0);
   }
 
