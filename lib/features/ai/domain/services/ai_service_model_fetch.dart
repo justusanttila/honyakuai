@@ -2,9 +2,7 @@ part of 'ai_service.dart';
 
 /// Lists the models the provider offers, straight from its API.
 Future<List<String>> fetchModelsImpl(AIProvider provider, String apiKey) async {
-  if (apiKey.isEmpty &&
-      provider != AIProvider.kobolcpp &&
-      provider != AIProvider.fakeai) {
+  if (apiKey.isEmpty && provider.requiresApiKey) {
     throw Exception('API key is required for ${provider.name} provider');
   }
 

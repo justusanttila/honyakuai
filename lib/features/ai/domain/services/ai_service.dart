@@ -14,14 +14,96 @@ part 'ai_service_completion.dart';
 part 'ai_service_model_fetch.dart';
 part 'ai_service_tool_call.dart';
 
-enum AIProvider {
-  openai,
-  anthropic,
-  venice,
-  openrouter,
-  grok,
-  kobolcpp,
-  fakeai,
+/// Where model calls go: one of the package's backends, a custom
+/// OpenAI-compatible server the user named, or the local `fakeai`.
+class AIProvider {
+  const AIProvider._(this.id, this.backend, {this.baseUrl, String? label})
+    : _label = label;
+
+  /// A built-in provider of the package.
+  AIProvider.builtIn(mpa.ApiBackend backend)
+    : this._(backend.name, backend, label: backend.displayName);
+
+  /// A custom OpenAI-compatible provider, served at its own address.
+  AIProvider.custom(mpa.CustomProvider custom)
+    : this._(
+        custom.id,
+        mpa.ApiBackend.openaicompatible,
+        baseUrl: custom.baseUrl,
+        label: mpa.CustomProvider.displayName(custom),
+      );
+
+  static const openai = AIProvider._(
+    'openai',
+    mpa.ApiBackend.openai,
+    label: 'OpenAI',
+  );
+  static const anthropic = AIProvider._(
+    'anthropic',
+    mpa.ApiBackend.anthropic,
+    label: 'Anthropic',
+  );
+  static const venice = AIProvider._(
+    'venice',
+    mpa.ApiBackend.venice,
+    label: 'Venice',
+  );
+  static const openrouter = AIProvider._(
+    'openrouter',
+    mpa.ApiBackend.openrouter,
+    label: 'OpenRouter',
+  );
+  static const grok = AIProvider._('grok', mpa.ApiBackend.grok, label: 'Grok');
+
+  /// KoboldCpp on this machine, as the app offered it before custom
+  /// providers could be added.
+  static const kobolcpp = AIProvider._(
+    'kobolcpp',
+    mpa.ApiBackend.openaicompatible,
+    baseUrl: kobolcppBaseUrl,
+    label: 'KoboldCpp',
+  );
+
+  /// Answers locally, without a network, for trying the app out.
+  static const fakeai = AIProvider._(fakeaiId, null, label: 'Fake AI');
+
+  static const fakeaiId = 'fakeai';
+
+  /// The backend's name, the custom provider's id, or `fakeai`.
+  final String id;
+
+  /// The package backend that serves it; null for `fakeai`.
+  final mpa.ApiBackend? backend;
+
+  /// The server's address, for an OpenAI-compatible provider.
+  final String? baseUrl;
+
+  final String? _label;
+
+  /// The provider's id, as sessions store it to tell whose context they
+  /// hold and as error messages name it.
+  String get name => id;
+
+  /// The provider's name as the user sees it.
+  String get label => _label ?? id;
+
+  /// Whether calls need an API key. A local or self-hosted server often
+  /// takes none, so custom providers send one only when it is given.
+  bool get requiresApiKey =>
+      backend != null && backend != mpa.ApiBackend.openaicompatible;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AIProvider &&
+      other.id == id &&
+      other.backend == backend &&
+      other.baseUrl == baseUrl;
+
+  @override
+  int get hashCode => Object.hash(id, backend, baseUrl);
+
+  @override
+  String toString() => 'AIProvider($id)';
 }
 
 /// What a model request is doing, for the progress shown while it runs.
@@ -97,27 +179,9 @@ class AIService {
   }
 
   /// The package backend that serves [provider], or null for `fakeai`.
-  static mpa.ApiBackend? backendFor(AIProvider provider) {
-    switch (provider) {
-      case AIProvider.openai:
-        return mpa.ApiBackend.openai;
-      case AIProvider.anthropic:
-        return mpa.ApiBackend.anthropic;
-      case AIProvider.venice:
-        return mpa.ApiBackend.venice;
-      case AIProvider.openrouter:
-        return mpa.ApiBackend.openrouter;
-      case AIProvider.grok:
-        return mpa.ApiBackend.grok;
-      case AIProvider.kobolcpp:
-        return mpa.ApiBackend.openaicompatible;
-      case AIProvider.fakeai:
-        return null;
-    }
-  }
+  static mpa.ApiBackend? backendFor(AIProvider provider) => provider.backend;
 
-  static String? _baseUrlFor(AIProvider provider) =>
-      provider == AIProvider.kobolcpp ? kobolcppBaseUrl : null;
+  static String? _baseUrlFor(AIProvider provider) => provider.baseUrl;
 
   static mpa.AiService? _createBackend(AIProvider provider, String apiKey) {
     final backend = backendFor(provider);
@@ -136,8 +200,7 @@ class AIService {
     );
   }
 
-  bool get _requiresApiKey =>
-      provider != AIProvider.kobolcpp && provider != AIProvider.fakeai;
+  bool get _requiresApiKey => provider.requiresApiKey;
 
   void _checkApiKey() {
     if (apiKey.isEmpty && _requiresApiKey) {

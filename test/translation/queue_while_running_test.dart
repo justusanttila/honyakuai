@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
+import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_progress_tracker.dart';
@@ -66,7 +67,7 @@ void main() {
             (ref, id) => Stream.value(false),
           ),
           epubPathProvider.overrideWith((ref) => path),
-          aiProviderProvider.overrideWith((ref) => AIProviderType.fakeai),
+          aiProviderProvider.overrideWith((ref) => AIProvider.fakeaiId),
           availableModelsProvider.overrideWith((ref) {
             final models = ModelsNotifier(ref);
             models.state = const AsyncValue.data(['fake']);
