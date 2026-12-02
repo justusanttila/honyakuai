@@ -7,6 +7,8 @@ import '../../features/settings/domain/services/settings_service.dart';
 import '../../services/app_logger.dart';
 import '../utils/book_id.dart';
 import 'database_provider.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+import '../../features/ai/domain/services/ai_service.dart';
 
 /// Provides SharedPreferences instance
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
@@ -29,7 +31,8 @@ final settingsServiceProvider = Provider<SettingsService>((ref) {
   );
 });
 
-/// API Key provider (reactive)
+/// The chosen provider's API key (reactive). Each provider keeps its own;
+/// choosing another loads its key here.
 final apiKeyProvider = StateProvider<String?>((ref) {
   return null;
 });
@@ -37,11 +40,11 @@ final apiKeyProvider = StateProvider<String?>((ref) {
 /// Provider to initialize API key from secure storage
 final apiKeyInitializerProvider = FutureProvider<void>((ref) async {
   try {
-    final prefs = ref.watch(sharedPreferencesProvider);
-    final secureStorage = ref.watch(secureStorageProvider);
-    final settings =
-        SettingsService(prefs: prefs, secureStorage: secureStorage);
-    final apiKey = await settings.getApiKey();
+    await ref.watch(aiProviderInitializerProvider.future);
+    final settings = ref.read(settingsServiceProvider);
+    final apiKey = await settings.getApiKeyFor(
+      settings.getProvider() ?? defaultAiProviderId,
+    );
     if (apiKey != null) {
       Future.microtask(() {
         try {
@@ -57,49 +60,67 @@ final apiKeyInitializerProvider = FutureProvider<void>((ref) async {
   }
 });
 
-/// AI Provider type selection
-enum AIProviderType {
-  openai,
-  anthropic,
-  venice,
-  openrouter,
-  grok,
-  kobolcpp,
-  fakeai
+/// The provider chosen when none has been.
+final defaultAiProviderId = mpa.ApiBackend.anthropic.name;
+
+/// The chosen provider: a backend's name, a custom provider's id, or
+/// `fakeai`.
+final aiProviderProvider = StateProvider<String>((ref) {
+  return defaultAiProviderId;
+});
+
+/// The user's custom OpenAI-compatible providers.
+final customProvidersProvider = StateProvider<List<mpa.CustomProvider>>(
+  (ref) => const [],
+);
+
+/// The chosen provider, resolved to what model calls need.
+final currentAiProviderProvider = Provider<AIProvider>((ref) {
+  return resolveAiProvider(
+    ref.watch(aiProviderProvider),
+    ref.watch(customProvidersProvider),
+  );
+});
+
+/// The provider [id] stands for. A custom id missing from [customs] still
+/// resolves, without an address, so a half-loaded list can't fail a call.
+AIProvider resolveAiProvider(String id, List<mpa.CustomProvider> customs) {
+  if (id == AIProvider.fakeaiId) return AIProvider.fakeai;
+  if (mpa.CustomProvider.isCustomId(id)) {
+    return AIProvider.custom(
+      customs.where((p) => p.id == id).firstOrNull ??
+          mpa.CustomProvider(id: id, name: mpa.CustomProvider.legacyName),
+    );
+  }
+  final backend =
+      mpa.ApiBackend.values.where((b) => b.name == id).firstOrNull ??
+          mpa.ApiBackend.anthropic;
+  return AIProvider.builtIn(backend);
 }
 
-/// AI Provider selection provider
-final aiProviderProvider = StateProvider<AIProviderType>((ref) {
-  return AIProviderType.anthropic; // Default value
+/// The built-in providers that have a key stored.
+final backendsWithKeysProvider = FutureProvider<Set<mpa.ApiBackend>>((ref) {
+  return ref.watch(settingsServiceProvider).backendsWithKeys();
 });
 
 /// Provider to initialize AI provider from settings
 final aiProviderInitializerProvider = FutureProvider<void>((ref) async {
   try {
-    final prefs = ref.watch(sharedPreferencesProvider);
-    final secureStorage = ref.watch(secureStorageProvider);
-    final settings =
-        SettingsService(prefs: prefs, secureStorage: secureStorage);
+    final settings = ref.read(settingsServiceProvider);
+    await settings.migrateProviders();
+    final customs = settings.getCustomProviders();
     final savedProvider = settings.getProvider();
-
-    if (savedProvider != null) {
+    Future.microtask(() {
       try {
-        final providerType = AIProviderType.values.firstWhere(
-          (e) => e.name == savedProvider,
-          orElse: () => AIProviderType.anthropic,
-        );
-        Future.microtask(() {
-          try {
-            ref.read(aiProviderProvider.notifier).state = providerType;
-          } catch (e, st) {
-            AppLogger().e('Failed to set AI provider in microtask',
-                error: e, stackTrace: st);
-          }
-        });
-      } catch (_) {
-        // Keep default
+        ref.read(customProvidersProvider.notifier).state = customs;
+        if (savedProvider != null) {
+          ref.read(aiProviderProvider.notifier).state = savedProvider;
+        }
+      } catch (e, st) {
+        AppLogger().e('Failed to set AI provider in microtask',
+            error: e, stackTrace: st);
       }
-    }
+    });
   } catch (e) {
     AppLogger().e('Failed to initialize AI provider', error: e);
   }
@@ -275,17 +296,31 @@ final filePathInitializerProvider = FutureProvider<void>((ref) async {
 final settingsAutoSaveProvider = Provider<void>((ref) {
   final settings = ref.watch(settingsServiceProvider);
 
-  // Watch API key changes
+  // Watch API key changes: the key belongs to the provider chosen.
   ref.listen<String?>(apiKeyProvider, (previous, next) async {
     if (next != null && next != previous) {
-      await settings.setApiKey(next);
+      await settings.setApiKeyFor(ref.read(aiProviderProvider), next);
+      ref.invalidate(backendsWithKeysProvider);
     }
   });
 
-  // Watch provider changes
-  ref.listen<AIProviderType>(aiProviderProvider, (previous, next) async {
+  // Watch provider changes, and bring in the new provider's own key.
+  ref.listen<String>(aiProviderProvider, (previous, next) async {
     if (previous != next) {
-      await settings.setProvider(next.name);
+      await settings.setProvider(next);
+      final key = await settings.getApiKeyFor(next) ?? '';
+      if (ref.read(aiProviderProvider) == next) {
+        ref.read(apiKeyProvider.notifier).state = key;
+      }
+    }
+  });
+
+  ref.listen<List<mpa.CustomProvider>>(customProvidersProvider, (
+    previous,
+    next,
+  ) async {
+    if (previous != null && previous != next) {
+      await settings.setCustomProviders(next);
     }
   });
 

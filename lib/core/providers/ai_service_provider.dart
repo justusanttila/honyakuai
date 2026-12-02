@@ -6,39 +6,19 @@ import '../../services/app_logger.dart';
 /// Provides the AIService configured with current settings
 final aiServiceProvider = Provider.autoDispose<AIService?>((ref) {
   final apiKey = ref.watch(apiKeyProvider) ?? '';
-  final provider = ref.watch(aiProviderProvider);
+  final provider = ref.watch(currentAiProviderProvider);
   final model = ref.watch(selectedModelProvider);
-  
+
   if (model.isEmpty) {
     return null;
   }
 
   return AIService(
     apiKey: apiKey,
-    provider: _convertProviderType(provider),
+    provider: provider,
     model: model,
   );
 });
-
-/// Helper to convert provider type enum
-AIProvider _convertProviderType(AIProviderType type) {
-  switch (type) {
-    case AIProviderType.openai:
-      return AIProvider.openai;
-    case AIProviderType.anthropic:
-      return AIProvider.anthropic;
-    case AIProviderType.venice:
-      return AIProvider.venice;
-    case AIProviderType.openrouter:
-      return AIProvider.openrouter;
-    case AIProviderType.grok:
-      return AIProvider.grok;
-    case AIProviderType.kobolcpp:
-      return AIProvider.kobolcpp;
-    case AIProviderType.fakeai:
-      return AIProvider.fakeai;
-  }
-}
 
 /// Notifier for managing available models
 class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
@@ -53,15 +33,12 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
 
   Future<void> fetchModels() async {
     final apiKey = ref.read(apiKeyProvider) ?? '';
-    final provider = ref.read(aiProviderProvider);
+    final provider = ref.read(currentAiProviderProvider);
 
     state = const AsyncValue.loading();
 
     try {
-      final models = await AIService.fetchModels(
-        _convertProviderType(provider),
-        apiKey,
-      );
+      final models = await AIService.fetchModels(provider, apiKey);
       state = AsyncValue.data(models);
     } catch (e) {
       state = AsyncValue.error(e, StackTrace.current);

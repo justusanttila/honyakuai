@@ -91,7 +91,7 @@ void main() {
             (ref, id) => Stream.value(false),
           ),
           epubPathProvider.overrideWith((ref) => path),
-          aiProviderProvider.overrideWith((ref) => AIProviderType.fakeai),
+          aiProviderProvider.overrideWith((ref) => AIProvider.fakeaiId),
           availableModelsProvider.overrideWith((ref) {
             final models = ModelsNotifier(ref);
             models.state = const AsyncValue.data(['fake']);

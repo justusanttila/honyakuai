@@ -1,5 +1,8 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
+import '../../../ai/domain/services/ai_service.dart' show kobolcppBaseUrl;
 
 class SettingsService {
   static const String _providerKey = 'ai_provider';
@@ -11,6 +14,7 @@ class SettingsService {
   static const String _yamlPathKey = 'yaml_path';
   static const String _temperatureKey = 'ai_temperature';
   static const String _inputStyleIdKey = 'input_style_id';
+  static const String _customProvidersKey = 'custom_ai_providers';
 
   final SharedPreferences prefs;
   final FlutterSecureStorage secureStorage;
@@ -34,6 +38,76 @@ class SettingsService {
   }
 
   Future<void> clearApiKey() => secureStorage.delete(key: _apiKeyKey);
+
+  /// The API key of the provider [id]: each provider keeps its own.
+  Future<String?> getApiKeyFor(String id) =>
+      secureStorage.read(key: '$_apiKeyKey.$id');
+
+  Future<void> setApiKeyFor(String id, String apiKey) async {
+    if (apiKey.isEmpty) {
+      await secureStorage.delete(key: '$_apiKeyKey.$id');
+      return;
+    }
+    await secureStorage.write(key: '$_apiKeyKey.$id', value: apiKey);
+  }
+
+  /// The built-in providers that have a key stored, listed beside the
+  /// popular ones.
+  Future<Set<mpa.ApiBackend>> backendsWithKeys() async => {
+    for (final backend in mpa.ApiBackend.values)
+      if (backend != mpa.ApiBackend.openaicompatible &&
+          ((await getApiKeyFor(backend.name)) ?? '').isNotEmpty)
+        backend,
+  };
+
+  /// The user's custom OpenAI-compatible providers, with their addresses.
+  List<mpa.CustomProvider> getCustomProviders() =>
+      mpa.CustomProvider.decodeList(prefs.getString(_customProvidersKey));
+
+  Future<void> setCustomProviders(List<mpa.CustomProvider> providers) =>
+      prefs.setString(
+        _customProvidersKey,
+        mpa.CustomProvider.encodeList(providers),
+      );
+
+  /// Removes the custom provider [id] with its key.
+  Future<void> removeCustomProvider(String id) async {
+    await setCustomProviders([
+      for (final p in getCustomProviders())
+        if (p.id != id) p,
+    ]);
+    await secureStorage.delete(key: '$_apiKeyKey.$id');
+  }
+
+  /// Moves settings from before providers kept their own keys, once.
+  ///
+  /// There was one API key for whichever provider was chosen; it becomes
+  /// that provider's. KoboldCpp, which always ran on this machine, becomes
+  /// a custom provider called KoboldCpp at the same address, so it can be
+  /// renamed, moved or joined by others.
+  Future<void> migrateProviders() async {
+    if (prefs.containsKey(_customProvidersKey)) return;
+    var provider = getProvider();
+    final customs = <mpa.CustomProvider>[];
+    if (provider == 'kobolcpp') {
+      customs.add(
+        const mpa.CustomProvider(
+          id: mpa.CustomProvider.legacyId,
+          name: 'KoboldCpp',
+          baseUrl: kobolcppBaseUrl,
+        ),
+      );
+      provider = mpa.CustomProvider.legacyId;
+      await setProvider(provider);
+    }
+    // Anthropic was the provider until another was chosen.
+    final oldKey = await secureStorage.read(key: _apiKeyKey);
+    if (oldKey != null && oldKey.isNotEmpty) {
+      await setApiKeyFor(provider ?? mpa.ApiBackend.anthropic.name, oldKey);
+    }
+    await secureStorage.delete(key: _apiKeyKey);
+    await setCustomProviders(customs);
+  }
 
   // Provider preference (stored in SharedPreferences)
   Future<void> setProvider(String provider) =>

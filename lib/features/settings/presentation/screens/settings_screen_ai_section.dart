@@ -3,8 +3,9 @@ part of 'settings_screen.dart';
 Widget buildApiKeySection(
   WidgetRef ref,
   TextEditingController apiKeyController,
-  bool isLocalProvider,
-) {
+  bool isLocalProvider, {
+  bool keyOptional = false,
+}) {
   return _SectionCard(
     title: 'API Key',
     children: [
@@ -14,7 +15,11 @@ Widget buildApiKeySection(
           labelText: 'API Key',
           border: const OutlineInputBorder(),
           prefixIcon: const Icon(Icons.key),
-          hintText: isLocalProvider ? 'Not required for local providers' : null,
+          hintText: isLocalProvider
+              ? 'Not required for local providers'
+              : keyOptional
+                  ? 'Optional for a custom provider'
+                  : null,
         ),
         obscureText: true,
         enabled: !isLocalProvider,
@@ -29,39 +34,288 @@ Widget buildApiKeySection(
 Widget buildProviderModelSection(
   BuildContext context,
   WidgetRef ref,
-  AIProviderType aiProvider,
   String selectedModel,
   AsyncValue<List<String>> availableModels,
 ) {
   return _SectionCard(
     title: 'Provider & Model',
     children: [
-      DropdownButtonFormField<AIProviderType>(
-        isExpanded: true,
-        initialValue: aiProvider,
-        decoration: const InputDecoration(
-          labelText: 'AI Provider',
-          border: OutlineInputBorder(),
-          prefixIcon: Icon(Icons.cloud),
-        ),
-        items: AIProviderType.values
-            .map(
-              (p) => DropdownMenuItem(
-                value: p,
-                child: Text(p.name.toUpperCase()),
-              ),
-            )
-            .toList(),
-        onChanged: (value) {
-          if (value != null) {
-            ref.read(aiProviderProvider.notifier).state = value;
-          }
-        },
-      ),
+      const _ProviderSelector(),
       const SizedBox(height: 16),
       buildModelSelector(context, ref, selectedModel, availableModels),
     ],
   );
+}
+
+/// The entries that act instead of choosing a provider.
+const _showMore = '_more';
+const _addCustom = '_add';
+
+/// The provider list: the popular providers, those given a key and the
+/// user's custom ones, then Show more for the rest, Fake AI and Add custom
+/// provider. A custom provider shows its address under the list, with
+/// Rename and Remove.
+class _ProviderSelector extends ConsumerStatefulWidget {
+  const _ProviderSelector();
+
+  @override
+  ConsumerState<_ProviderSelector> createState() => _ProviderSelectorState();
+}
+
+class _ProviderSelectorState extends ConsumerState<_ProviderSelector> {
+  bool _showAll = false;
+
+  /// Rebuilds the list after an entry that only acts was picked, so it
+  /// shows the provider in use again.
+  int _resets = 0;
+
+  final _address = TextEditingController();
+  String? _addressFor;
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = ref.watch(aiProviderProvider);
+    final customs = ref.watch(customProvidersProvider);
+    final configured =
+        ref.watch(backendsWithKeysProvider).value ?? const <mpa.ApiBackend>{};
+    final menu = mpa.ProviderMenu.build(
+      configured: configured,
+      customs: customs,
+      selected: selected,
+    );
+    final custom = menu.find(selected)?.custom;
+    if (_addressFor != selected) {
+      _addressFor = selected;
+      _address.text = custom?.baseUrl ?? '';
+    }
+
+    DropdownMenuItem<String> action(String value, IconData icon, String label) {
+      final color = Theme.of(context).colorScheme.primary;
+      return DropdownMenuItem(
+        value: value,
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: color),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: color),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    DropdownMenuItem<String> entry(mpa.ProviderChoice choice) =>
+        DropdownMenuItem(
+          value: choice.id,
+          child: Text(choice.label, overflow: TextOverflow.ellipsis),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<String>(
+          key: ValueKey('$selected/$_showAll/$_resets'),
+          isExpanded: true,
+          initialValue: selected,
+          decoration: const InputDecoration(
+            labelText: 'AI Provider',
+            border: OutlineInputBorder(),
+            prefixIcon: Icon(Icons.cloud),
+          ),
+          items: [
+            for (final choice in menu.main) entry(choice),
+            if (_showAll)
+              for (final choice in menu.more) entry(choice)
+            else if (menu.more.isNotEmpty)
+              action(_showMore, Icons.expand_more, 'Show more providers'),
+            DropdownMenuItem(
+              value: AIProvider.fakeaiId,
+              child: Text(AIProvider.fakeai.label),
+            ),
+            action(_addCustom, Icons.add, 'Add custom provider…'),
+          ],
+          onChanged: (value) async {
+            if (value == null) return;
+            if (value == _showMore) {
+              setState(() => _showAll = true);
+            } else if (value == _addCustom) {
+              setState(() => _resets++);
+              await _add();
+            } else {
+              ref.read(aiProviderProvider.notifier).state = value;
+            }
+          },
+        ),
+        if (custom != null) ...[
+          const SizedBox(height: 16),
+          TextField(
+            key: const Key('custom-provider-address'),
+            controller: _address,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: 'Address',
+              hintText: 'e.g. http://localhost:5001/v1',
+              border: OutlineInputBorder(),
+              prefixIcon: Icon(Icons.link),
+            ),
+            onChanged: (value) => _update(
+              custom.id,
+              (p) => p.copyWith(
+                baseUrl: value.trim(),
+                clearBaseUrl: value.trim().isEmpty,
+              ),
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton.icon(
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Rename'),
+                onPressed: () => _rename(custom),
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('Remove'),
+                onPressed: () => _remove(custom),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  void _update(
+    String id,
+    mpa.CustomProvider Function(mpa.CustomProvider p) change,
+  ) {
+    final customs = ref.read(customProvidersProvider.notifier);
+    customs.state = [
+      for (final p in customs.state) p.id == id ? change(p) : p,
+    ];
+  }
+
+  Future<void> _add() async {
+    final name = await _askName(context, 'Add custom provider', '');
+    if (name == null || !mounted) return;
+    final added = mpa.CustomProvider(id: mpa.CustomProvider.newId(), name: name);
+    final customs = ref.read(customProvidersProvider.notifier);
+    customs.state = [...customs.state, added];
+    ref.read(aiProviderProvider.notifier).state = added.id;
+  }
+
+  Future<void> _rename(mpa.CustomProvider custom) async {
+    final name = await _askName(
+      context,
+      'Rename provider',
+      mpa.CustomProvider.displayName(custom),
+    );
+    if (name != null && mounted) {
+      _update(custom.id, (p) => p.copyWith(name: name));
+    }
+  }
+
+  /// Removes the custom provider, after asking, and moves to the first
+  /// provider with a key, or Anthropic.
+  Future<void> _remove(mpa.CustomProvider custom) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove provider?'),
+        content: Text(
+          '${mpa.CustomProvider.displayName(custom)} and its address and API '
+          'key are removed from this device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final configured = ref.read(backendsWithKeysProvider).value ?? const {};
+    final next = mpa.ApiBackend.values.where(configured.contains).firstOrNull ??
+        mpa.ApiBackend.anthropic;
+    ref.read(aiProviderProvider.notifier).state = next.name;
+    final customs = ref.read(customProvidersProvider.notifier);
+    customs.state = [
+      for (final p in customs.state)
+        if (p.id != custom.id) p,
+    ];
+    await ref.read(settingsServiceProvider).removeCustomProvider(custom.id);
+  }
+}
+
+/// Asks for a provider's name; null when cancelled or left blank.
+Future<String?> _askName(BuildContext context, String title, String initial) async {
+  final name = await showDialog<String>(
+    context: context,
+    builder: (context) => _NameDialog(title: title, initial: initial),
+  );
+  return name == null || name.trim().isEmpty ? null : name.trim();
+}
+
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.title, required this.initial});
+
+  final String title;
+  final String initial;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _name = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_name.text);
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.title),
+        content: TextField(
+          controller: _name,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Name',
+            hintText: 'e.g. KoboldCpp at home',
+          ),
+          onSubmitted: (_) => _submit(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(onPressed: _submit, child: const Text('Save')),
+        ],
+      );
 }
 
 Widget buildModelSelector(

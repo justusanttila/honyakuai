@@ -5,6 +5,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+import '../../../ai/domain/services/ai_service.dart' show AIProvider;
 import '../../../../core/database/app_database.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
@@ -28,16 +30,15 @@ class SettingsScreen extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final aiProvider = ref.watch(aiProviderProvider);
+    final aiProvider = ref.watch(currentAiProviderProvider);
     final selectedModel = ref.watch(selectedModelProvider);
     final availableModels = ref.watch(availableModelsProvider);
     final temperature = ref.watch(aiTemperatureProvider);
     final sourceLanguage = ref.watch(sourceLanguageProvider);
     final targetLanguage = ref.watch(targetLanguageProvider);
 
-    final isLocalProvider =
-        aiProvider == AIProviderType.kobolcpp ||
-        aiProvider == AIProviderType.fakeai;
+    final isLocalProvider = aiProvider.backend == null;
+    final keyOptional = !aiProvider.requiresApiKey;
 
     final apiKeyController = useTextEditingController();
     final apiKeyInitialized = useRef(false);
@@ -48,19 +49,25 @@ class SettingsScreen extends HookConsumerWidget {
       }
       return null;
     }, const []);
+    // Choosing another provider brings in its own key.
+    ref.listen<String?>(apiKeyProvider, (_, next) {
+      if ((next ?? '') != apiKeyController.text) {
+        apiKeyController.text = next ?? '';
+      }
+    });
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          buildApiKeySection(ref, apiKeyController, isLocalProvider),
+          buildApiKeySection(ref, apiKeyController, isLocalProvider,
+              keyOptional: keyOptional),
           const SizedBox(height: 16),
 
           buildProviderModelSection(
             context,
             ref,
-            aiProvider,
             selectedModel,
             availableModels,
           ),

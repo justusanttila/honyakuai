@@ -31,7 +31,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final translationState = ref.watch(translationStateProvider);
     final apiKey = ref.watch(apiKeyProvider);
-    final aiProvider = ref.watch(aiProviderProvider);
+    final aiProvider = ref.watch(currentAiProviderProvider);
     final availableModels = ref.watch(availableModelsProvider);
     final epubPath = ref.watch(epubPathProvider);
     final epubPathValid = ref.watch(epubPathValidProvider);
@@ -52,9 +52,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
               )
         : false;
 
-    final requiresApiKey =
-        aiProvider != AIProviderType.kobolcpp &&
-        aiProvider != AIProviderType.fakeai;
+    final requiresApiKey = aiProvider.requiresApiKey;
     final hasModels = availableModels.maybeWhen(
       data: (models) => models.isNotEmpty,
       orElse: () => false,
