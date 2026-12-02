@@ -112,21 +112,26 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     Future<void> choose(String label) async {
-      await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+      await tester.tap(find.byKey(const Key('provider-field')));
       await tester.pumpAndSettle();
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();
     }
 
     // The less used ones wait behind Show more.
-    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.tap(find.byKey(const Key('provider-field')));
     await tester.pumpAndSettle();
     expect(find.text('Cohere'), findsNothing);
+    // The menu stays open and grows.
     await tester.tap(find.text('Show more providers').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
-    await tester.pumpAndSettle();
     expect(find.text('Cohere'), findsWidgets);
+    await tester.tap(find.text('Anthropic').last);
+    await tester.pumpAndSettle();
+    // Opened again, it starts with the short list.
+    await tester.tap(find.byKey(const Key('provider-field')));
+    await tester.pumpAndSettle();
+    expect(find.text('Cohere'), findsNothing);
     await tester.tap(find.text('Anthropic').last);
     await tester.pumpAndSettle();
 

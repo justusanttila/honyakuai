@@ -47,10 +47,6 @@ Widget buildProviderModelSection(
   );
 }
 
-/// The entries that act instead of choosing a provider.
-const _showMore = '_more';
-const _addCustom = '_add';
-
 /// The provider list: the popular providers, those given a key and the
 /// user's custom ones, then Show more for the rest, Fake AI and Add custom
 /// provider. A custom provider shows its address under the list, with
@@ -63,11 +59,11 @@ class _ProviderSelector extends ConsumerStatefulWidget {
 }
 
 class _ProviderSelectorState extends ConsumerState<_ProviderSelector> {
+  /// Whether the open menu shows the less used providers too.
   bool _showAll = false;
 
-  /// Rebuilds the list after an entry that only acts was picked, so it
-  /// shows the provider in use again.
-  int _resets = 0;
+  /// The field's width, for the menu's, as measured when it opened.
+  double _menuWidth = 280;
 
   final _address = TextEditingController();
   String? _addressFor;
@@ -95,67 +91,90 @@ class _ProviderSelectorState extends ConsumerState<_ProviderSelector> {
       _address.text = custom?.baseUrl ?? '';
     }
 
-    DropdownMenuItem<String> action(String value, IconData icon, String label) {
-      final color = Theme.of(context).colorScheme.primary;
-      return DropdownMenuItem(
-        value: value,
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: color),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    final primary = Theme.of(context).colorScheme.primary;
 
-    DropdownMenuItem<String> entry(mpa.ProviderChoice choice) =>
-        DropdownMenuItem(
-          value: choice.id,
-          child: Text(choice.label, overflow: TextOverflow.ellipsis),
+    Widget action(
+      IconData icon,
+      String label,
+      VoidCallback onPressed, {
+      bool close = true,
+    }) =>
+        MenuItemButton(
+          closeOnActivate: close,
+          leadingIcon: Icon(icon, size: 18, color: primary),
+          onPressed: onPressed,
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: primary),
+          ),
         );
+
+    Widget entry(String id, String label) => MenuItemButton(
+          onPressed: () => ref.read(aiProviderProvider.notifier).state = id,
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: id == selected
+                ? TextStyle(color: primary, fontWeight: FontWeight.w600)
+                : null,
+          ),
+        );
+
+    final shown = selected == AIProvider.fakeaiId
+        ? AIProvider.fakeai.label
+        : menu.find(selected)?.label ?? selected;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DropdownButtonFormField<String>(
-          key: ValueKey('$selected/$_showAll/$_resets'),
-          isExpanded: true,
-          initialValue: selected,
-          decoration: const InputDecoration(
-            labelText: 'AI Provider',
-            border: OutlineInputBorder(),
-            prefixIcon: Icon(Icons.cloud),
+        MenuAnchor(
+          style: MenuStyle(
+            minimumSize: WidgetStatePropertyAll(Size(_menuWidth, 0)),
+            maximumSize: WidgetStatePropertyAll(Size(_menuWidth, 480)),
           ),
-          items: [
-            for (final choice in menu.main) entry(choice),
-            if (_showAll)
-              for (final choice in menu.more) entry(choice)
-            else if (menu.more.isNotEmpty)
-              action(_showMore, Icons.expand_more, 'Show more providers'),
-            DropdownMenuItem(
-              value: AIProvider.fakeaiId,
-              child: Text(AIProvider.fakeai.label),
-            ),
-            action(_addCustom, Icons.add, 'Add custom provider…'),
-          ],
-          onChanged: (value) async {
-            if (value == null) return;
-            if (value == _showMore) {
-              setState(() => _showAll = true);
-            } else if (value == _addCustom) {
-              setState(() => _resets++);
-              await _add();
-            } else {
-              ref.read(aiProviderProvider.notifier).state = value;
-            }
+          alignmentOffset: const Offset(0, 4),
+          // Each opening starts with the short list again.
+          onClose: () {
+            if (_showAll && mounted) setState(() => _showAll = false);
           },
+          menuChildren: [
+            for (final choice in menu.main) entry(choice.id, choice.label),
+            if (_showAll)
+              for (final choice in menu.more) entry(choice.id, choice.label)
+            else if (menu.more.isNotEmpty)
+              // Stays open and grows, rather than closing.
+              action(
+                Icons.expand_more,
+                'Show more providers',
+                () => setState(() => _showAll = true),
+                close: false,
+              ),
+            entry(AIProvider.fakeaiId, AIProvider.fakeai.label),
+            action(Icons.add, 'Add custom provider…', _add),
+          ],
+          builder: (context, controller, _) => InkWell(
+            key: const Key('provider-field'),
+            borderRadius: BorderRadius.circular(4),
+            onTap: () {
+              if (controller.isOpen) return controller.close();
+              // The menu is as wide as the field.
+              final width = (context.findRenderObject() as RenderBox?)?.size.width;
+              if (width != null && width != _menuWidth) {
+                setState(() => _menuWidth = width);
+              }
+              controller.open();
+            },
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'AI Provider',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.cloud),
+                suffixIcon: Icon(Icons.arrow_drop_down),
+              ),
+              child: Text(shown, overflow: TextOverflow.ellipsis),
+            ),
+          ),
         ),
         if (custom != null) ...[
           const SizedBox(height: 16),
