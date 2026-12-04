@@ -13,6 +13,11 @@ Future<BatchTranslationResult> translateBatchImpl(
   /// The project whose glossary takes new terms; the open one when null.
   int? projectId,
 }) async {
+  final languages = await languagesOfBook(
+    orchestrator.translationRepository.db,
+    bookId,
+    ref.read(targetLanguageProvider),
+  );
   if (batch.id == 0 && batch.batchType == 'metadata') {
     final metadataTokens = await orchestrator.translateMetadataBatch(
       batch,
@@ -21,6 +26,7 @@ Future<BatchTranslationResult> translateBatchImpl(
       glossary,
       cancelToken,
       temperature: temperature,
+      languages: languages,
     );
     return BatchTranslationResult(
       batchId: batch.id,
@@ -114,6 +120,7 @@ Future<BatchTranslationResult> translateBatchImpl(
       chapterTitles: translatedChapterTitles,
       cancelToken: cancelToken,
       temperature: temperature,
+      languages: languages,
     );
   } else {
     final chapterHtmlList = batchPageSeparatorRegex.hasMatch(dbBatch.originalText)
@@ -130,6 +137,7 @@ Future<BatchTranslationResult> translateBatchImpl(
       temperature: temperature,
       batchIndex: batch.batchIndex!,
       contextLength: settings.contextLength,
+      languages: languages,
     );
   }
 

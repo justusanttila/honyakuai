@@ -1,17 +1,17 @@
+import '../../../core/language/language_profile.dart';
+import '../../../core/language/language_text.dart';
 import '../../glossary/data/models/glossary.dart';
-import '../../translation/domain/services/constants.dart';
 import 'batch_document.dart';
 import 'translation_issue.dart';
 
 /// Checks run on every translated batch, with no model call.
 ///
 /// They catch what the old pipeline let through silently: pages the model
-/// left out, replies cut off at the output limit, Japanese left in the
-/// English, lost image placeholders, merged or split paragraphs, text that
+/// left out, replies cut off at the output limit, source text left in the
+/// translation, lost image placeholders, merged or split paragraphs, text that
 /// is far shorter or longer than its source, glossary terms not used, and
 /// characters the provider broke in half while streaming.
 abstract final class TranslationChecks {
-  static final RegExp _japanese = RegExp(japaneseRegexPattern);
   static final RegExp _imagePlaceholder = RegExp(r'\{\{IMG:(\d+)\}\}');
 
   /// Stop reasons that mean the reply hit the output token limit.
@@ -23,23 +23,37 @@ abstract final class TranslationChecks {
 
   /// English characters per Japanese character outside which a page is
   /// flagged. Japanese packs about two to four times more per character.
+  /// Other languages scale these by their expected length ratio
+  /// ([LanguagePair.lengthRatio]).
   static const minLengthRatio = 0.9;
 
   /// Below this a page has lost most of its text: an error, not a warning,
   /// so the batch is asked for again.
   static const minLengthRatioError = 0.4;
 
-  /// A paragraph with at least this many Japanese letters, and no more
-  /// English letters than Japanese ones, was left untranslated.
+  /// A paragraph with at least this many source letters, and no more
+  /// translated letters than source ones, was left untranslated.
   static const _untranslatedMinChars = 8;
   static const maxLengthRatio = 7.0;
 
+  /// The ratio Japanese into English expects; [minLengthRatio] and the
+  /// other bounds are written for it.
+  static const _japaneseRatio = 2.5;
+
+  /// Runs the checks on a batch translated between [languages].
+  ///
+  /// The issue for text left in the source language keeps the code
+  /// `leftover_japanese` whatever the language, since stored reviews and
+  /// reading flags already use it.
   static List<TranslationIssue> run(
     BatchDocument doc, {
     List<GlossaryEntry> glossary = const [],
     String? stopReason,
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) {
     final issues = <TranslationIssue>[];
+    final scale = languages.lengthRatio / _japaneseRatio;
+    final sourceName = languages.source.name;
 
     if (stopReason != null && truncationStopReasons.contains(stopReason)) {
       issues.add(
@@ -118,9 +132,13 @@ abstract final class TranslationChecks {
         );
       }
 
-      final sourceChars = _japaneseChars(source);
+      final sourceChars = LanguageText.sourceLetters(languages.source, source);
       if (sourceChars >= _minCharsForRatio) {
-        final ratio = _letters(translated) / sourceChars;
+        final measured =
+            LanguageText.translatedLetters(languages, translated) / sourceChars;
+        // Shown on the Japanese scale, so the numbers in messages mean the
+        // same whatever the languages.
+        final ratio = measured / scale;
         if (ratio < minLengthRatio) {
           final lost = ratio < minLengthRatioError;
           issues.add(
@@ -150,16 +168,11 @@ abstract final class TranslationChecks {
     for (final p in paragraphs) {
       final translation = p.translation;
       if (translation == null) continue;
-      final spans = _japanese
-          .allMatches(translation)
-          .map((m) => m.group(0)!)
-          // Lone punctuation such as 「 is fixed elsewhere; flag words.
-          .where((span) => span.runes.any(_isJapaneseLetter))
-          .toList();
+      final spans = LanguageText.leftoverSpans(languages, translation);
       if (spans.isNotEmpty) {
-        final japanese = _japaneseChars(translation);
-        final untranslated = japanese >= _untranslatedMinChars &&
-            japanese >= _letters(translation);
+        final left = LanguageText.sourceLetters(languages.source, translation);
+        final untranslated = left >= _untranslatedMinChars &&
+            left >= LanguageText.translatedLetters(languages, translation);
         issues.add(
           TranslationIssue(
             code: 'leftover_japanese',
@@ -167,8 +180,8 @@ abstract final class TranslationChecks {
             alias: p.alias,
             quote: spans.join(' '),
             message: untranslated
-                ? 'This paragraph was left in Japanese.'
-                : 'Japanese left in the translation.',
+                ? 'This paragraph was left in $sourceName.'
+                : '$sourceName left in the translation.',
           ),
         );
       }
@@ -193,7 +206,9 @@ abstract final class TranslationChecks {
       );
     }
 
-    issues.addAll(_glossaryIssues(doc, paragraphs, glossary));
+    issues.addAll(
+      _glossaryIssues(doc, paragraphs, glossary, languages.source),
+    );
     return issues;
   }
 
@@ -222,7 +237,10 @@ abstract final class TranslationChecks {
     BatchDocument doc,
     List<BatchParagraph> paragraphs,
     List<GlossaryEntry> glossary,
+    LanguageProfile language,
   ) {
+    bool containsTerm(String text, String term) =>
+        LanguageText.containsTerm(language, text, term);
     final issues = <TranslationIssue>[];
     final reported = <String>{};
     // On a page whose paragraphs do not line up, a paragraph's translation
@@ -306,87 +324,13 @@ abstract final class TranslationChecks {
     return issues;
   }
 
-  /// Kanji that follow a name without making it a different word:
-  /// honorifics, plurals, family and title suffixes.
-  static const _nameSuffixKanji = '様殿君氏達家嬢姫卿王妃兄姉公隊組';
-
-  /// Whether [term] appears in [text] as a word of its own, not as part of
-  /// a longer word: a katakana term must not have katakana right before or
-  /// after it (リン is not in リンゴ), and a kanji term must not have kanji
-  /// around it, except for suffixes such as 様 or 達. Hiragana and other
-  /// edges are not checked, since hiragana particles follow names.
-  ///
-  /// This misses a name written right after another kanji word (山田太郎
-  /// for a term 太郎), which is the price of not flagging every compound.
-  static bool containsTerm(String text, String term) {
-    if (term.isEmpty) return false;
-    final first = _scriptOf(term.runes.first);
-    final last = _scriptOf(term.runes.last);
-    var from = 0;
-    while (true) {
-      final at = text.indexOf(term, from);
-      if (at < 0) return false;
-      from = at + 1;
-      final before = at == 0 ? null : _runeBefore(text, at);
-      final end = at + term.length;
-      final after = end >= text.length ? null : _runeAt(text, end);
-      final joinedBefore =
-          before != null &&
-          first != _Script.other &&
-          _scriptOf(before) == first;
-      final joinedAfter =
-          after != null &&
-          last != _Script.other &&
-          _scriptOf(after) == last &&
-          !(last == _Script.kanji &&
-              _nameSuffixKanji.contains(String.fromCharCode(after)));
-      if (!joinedBefore && !joinedAfter) return true;
-    }
-  }
-
-  static int _runeBefore(String text, int index) {
-    final unit = text.codeUnitAt(index - 1);
-    if (index >= 2 && unit >= 0xdc00 && unit <= 0xdfff) {
-      return text.substring(index - 2, index).runes.first;
-    }
-    return unit;
-  }
-
-  static int _runeAt(String text, int index) {
-    final unit = text.codeUnitAt(index);
-    if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < text.length) {
-      return text.substring(index, index + 2).runes.first;
-    }
-    return unit;
-  }
-
-  static _Script _scriptOf(int rune) {
-    if ((rune >= 0x30a1 && rune <= 0x30fa) ||
-        rune == 0x30fc ||
-        (rune >= 0xff66 && rune <= 0xff9f) ||
-        (rune >= 0x31f0 && rune <= 0x31ff)) {
-      return _Script.katakana;
-    }
-    if ((rune >= 0x4e00 && rune <= 0x9fff) ||
-        (rune >= 0x3400 && rune <= 0x4dbf) ||
-        (rune >= 0x20000 && rune <= 0x2ffff) ||
-        rune == 0x3005) {
-      return _Script.kanji;
-    }
-    return _Script.other;
-  }
-
-  static bool _isJapaneseLetter(int rune) =>
-      (rune >= 0x3040 && rune <= 0x30ff && rune != 0x30fb && rune != 0x30fc) ||
-      (rune >= 0x3400 && rune <= 0x4dbf) ||
-      (rune >= 0x4e00 && rune <= 0x9fff) ||
-      (rune >= 0xff66 && rune <= 0xff9f);
-
-  static int _japaneseChars(String text) =>
-      text.runes.where(_isJapaneseLetter).length;
-
-  static int _letters(String text) =>
-      RegExp(r'[A-Za-z]').allMatches(text).length;
+  /// Whether [term] appears in [text] as a word of its own (see
+  /// [LanguageText.containsTerm]); Japanese unless [language] says else.
+  static bool containsTerm(
+    String text,
+    String term, [
+    LanguageProfile language = LanguageProfile.japanese,
+  ]) => LanguageText.containsTerm(language, text, term);
 
   /// Keeps issues that do not come from these checks (AI review, notes) and
   /// replaces the check issues with [fresh], less those the user chose to
@@ -407,4 +351,3 @@ abstract final class TranslationChecks {
   }
 }
 
-enum _Script { katakana, kanji, other }

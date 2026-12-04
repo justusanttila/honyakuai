@@ -1,6 +1,6 @@
 # HonyakuAI
 
-HonyakuAI is a Flutter app (Linux, Windows and Android) for translating Japanese EPUB novels into English using LLM providers, with persistent translation progress, glossary tooling, and EPUB export.
+HonyakuAI is a Flutter app (Linux, Windows and Android) for reading untranslated novels: it translates web novels and book files from any language (with special rules for Japanese, Chinese and Korean) into the language you choose, using LLM providers, with persistent translation progress, glossary tooling, and EPUB export.
 
 ## Current App State
 
@@ -8,7 +8,8 @@ The current app supports:
 
 - Multi-provider AI translation (OpenAI, Anthropic, Venice, OpenRouter, Grok, KoboldCPP, FakeAI) through the `multi_provider_ai` package, with tool calls where the model has them
 - Long-context translation: a book's batches share one growing conversation, served from the provider's prompt cache, with a context length setting and pruning of old batches
-- Checks on every batch (missing pages, cut-off answers, leftover Japanese, lost paragraphs, length, glossary use) with automatic retries, and clear reasons when a batch fails
+- Any source language: the book's language is detected at import (asked only when unsure, and changeable from the book's menu); Settings has a single Translation language
+- Checks on every batch (missing pages, cut-off answers, untranslated text left over, lost paragraphs, length, glossary use) with automatic retries, and clear reasons when a batch fails
 - A library of series and books, and a page per book with its synopsis and tags (translated on request), chapters on the site / loaded / translated, Continue reading, and a Translate button into the book's Translate / Review screen
 - Series: each with its own glossary and any number of books. Every imported web novel or book file gets a series of its own, named after it, unless you add it to an existing one; a series holding several stories can be split into one per book
 - A paged chapter list (50 at a time) that opens where translating left off, with "From chapter…", Load more chapters and Queue untranslated

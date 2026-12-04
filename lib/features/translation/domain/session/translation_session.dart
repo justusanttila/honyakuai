@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../../core/database/app_database.dart';
+import '../../../../core/language/language_profile.dart';
 import '../../../../services/app_logger.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../glossary/data/models/glossary.dart';
@@ -11,10 +12,31 @@ import '../../../review/domain/batch_document.dart';
 import '../../../review/domain/translation_issue.dart';
 import '../services/constants.dart';
 import '../services/translation_engine.dart';
+import '../services/translation_prompts.dart';
+import '../services/translation_tools.dart';
 import 'batch_sizing.dart';
 import 'context_pruning.dart';
 import 'context_usage.dart';
 import 'translation_context_settings.dart';
+
+/// The `submit_translation` tool as the session uses it for [pair].
+mpa.ToolDefinition sessionSubmitToolFor(LanguagePair pair) =>
+    pair.isJapaneseToEnglish
+    ? sessionSubmitTool
+    : mpa.ToolDefinition(
+        name: sessionSubmitTool.name,
+        description: TranslationPrompts.named(
+          sessionSubmitTool.description,
+          pair,
+        ),
+        inputSchema: {
+          ...sessionSubmitTool.inputSchema,
+          'properties': {
+            ...(sessionSubmitTool.inputSchema['properties'] as Map),
+            'glossary_entries': glossaryEntriesSchemaFor(pair),
+          },
+        },
+      );
 
 /// The `submit_translation` tool as the session uses it. Its schema never
 /// changes between batches: tools sit at the start of the prompt, so a
@@ -60,9 +82,19 @@ final mpa.ToolDefinition sessionSubmitTool = mpa.ToolDefinition(
   },
 );
 
-/// The session's fixed system prompt: the translation rules without the
-/// per-batch parts, which arrive in each batch's message instead.
-final String sessionSystemPrompt = markdownTranslationSystemPromptTemplate
+/// The session's fixed system prompt for [pair]: the translation rules
+/// without the per-batch parts, which arrive in each batch's message
+/// instead.
+String sessionSystemPromptFor(LanguagePair pair) => pair.isJapaneseToEnglish
+    ? sessionSystemPrompt
+    : _sessionPrompt(TranslationPrompts.systemTemplate(pair));
+
+/// [sessionSystemPromptFor] Japanese into English.
+final String sessionSystemPrompt = _sessionPrompt(
+  markdownTranslationSystemPromptTemplate,
+);
+
+String _sessionPrompt(String template) => template
     .replaceFirst(r'$glossaryLines', '')
     .replaceFirst(r'$englishSuggestions', '')
     .replaceFirst(r'$chapterTitlesSection', '')
@@ -117,22 +149,34 @@ class TranslationSessionService {
     CancelToken? cancelToken,
     double temperature = translationTemperature,
     int maxRetries = translationMaxRetries,
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) async {
     final prepared = PreparedBatch.fromBatchText(batchText);
     if (prepared.nothingToTranslate) {
       return TranslationResult.fromOutput(
-        TranslationEngine.untranslatedBatch(prepared, batchIndex),
+        TranslationEngine.untranslatedBatch(
+          prepared,
+          batchIndex,
+          languages: languages,
+        ),
       );
     }
+    final systemPrompt = sessionSystemPromptFor(languages);
+    final submitTool = sessionSubmitToolFor(languages);
 
     final relevant = TranslationEngine.filterRelevantGlossary(
       japaneseText: prepared.sourceText,
       fullGlossary: glossary,
     );
 
-    var session = await _openSession(bookId);
+    var session = await _openSession(bookId, systemPrompt);
     if (session.isNew) {
-      session = await _startSession(bookId, batchIndex, settings);
+      session = await _startSession(
+        bookId,
+        batchIndex,
+        settings,
+        systemPrompt,
+      );
     }
 
     // Make room: when this batch would not fit, the oldest batches leave
@@ -181,6 +225,7 @@ class TranslationSessionService {
         chapterTitles: chapterTitles,
         glossary: newGlossary,
         seed: _fitSeed(session.pendingSeed, limit),
+        languages: languages,
       ),
     );
     var userMessage = buildUserMessage();
@@ -233,8 +278,8 @@ class TranslationSessionService {
       try {
         turn = await aiService.runToolTurn(
           messages: messages,
-          tools: [sessionSubmitTool],
-          requiredTool: sessionSubmitTool.name,
+          tools: [submitTool],
+          requiredTool: submitTool.name,
           maxTokens: ContextPruner.outputRoom(
             limit: limit,
             promptTokens: promptTokens + _margin,
@@ -272,6 +317,7 @@ class TranslationSessionService {
           prepared,
           batchIndex,
           e.message,
+          languages: languages,
         );
         if (best == null || failed.errorCount < best.errorCount) best = failed;
         turns[0] = mpa.ChatMessage(
@@ -307,7 +353,7 @@ class TranslationSessionService {
         ),
       );
       final call = turn.toolCalls
-          .where((c) => c.name == sessionSubmitTool.name)
+          .where((c) => c.name == submitTool.name)
           .firstOrNull;
 
       // Every call needs a result before the conversation can go on.
@@ -326,6 +372,7 @@ class TranslationSessionService {
           prepared,
           batchIndex,
           'The model answered without calling submit_translation.',
+          languages: languages,
         );
         if (best == null || failed.errorCount < best.errorCount) best = failed;
         turns.add(
@@ -343,6 +390,7 @@ class TranslationSessionService {
         answer: call.arguments,
         relevantGlossary: relevant,
         stopReason: turn.stopReason,
+        languages: languages,
       );
       if (best == null || output.errorCount <= best.errorCount) best = output;
       final retry = output.hasErrors && attempt < maxRetries;
@@ -437,6 +485,7 @@ class TranslationSessionService {
     required List<String> chapterTitles,
     required List<GlossaryEntry> glossary,
     String? seed,
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) {
     final buffer = StringBuffer();
     if (seed != null && seed.isNotEmpty) {
@@ -447,7 +496,7 @@ class TranslationSessionService {
     buffer.writeln('Batch $batchIndex.');
     if (chapterTitles.isNotEmpty) {
       buffer.writeln(
-        'Chapter titles in this batch (use these English titles): '
+        '${TranslationPrompts.named('Chapter titles in this batch (use these English titles): ', languages)}'
         '${chapterTitles.join(' | ')}',
       );
     }
@@ -456,7 +505,7 @@ class TranslationSessionService {
       for (final g in glossary) {
         buffer.writeln(
           g.term.isEmpty
-              ? '- ${g.preferredEnglish} (keep this English name exactly)'
+              ? '- ${g.preferredEnglish} ${TranslationPrompts.named('(keep this English name exactly)', languages)}'
               : '- ${g.term} → ${g.preferredEnglish}'
                     '${g.notes != null && g.notes!.isNotEmpty ? ' (${g.notes})' : ''}',
         );
@@ -487,14 +536,18 @@ class TranslationSessionService {
         : 'Rejected batch $batchIndex:\n$errors\nIt will be retried later.';
   }
 
-  Future<_Session> _openSession(String bookId) async {
+  Future<_Session> _openSession(String bookId, String systemPrompt) async {
     final row = await db.aiSessionsDao.activeSession(bookId, kind);
     if (row == null) return _Session.empty(bookId);
     final session = _Session.fromRow(row);
-    // Caches and tool-call formats belong to one model.
+    // Caches and tool-call formats belong to one model, and the rules to
+    // one pair of languages: a book whose language changed starts over.
     if (session.model != aiService.model ||
         session.provider != aiService.provider.name ||
-        session.format != format) {
+        session.format != format ||
+        (session.messages.isNotEmpty &&
+            session.messages.first.role == 'system' &&
+            session.messages.first.content != systemPrompt)) {
       return _Session.empty(bookId);
     }
     return session;
@@ -504,6 +557,7 @@ class TranslationSessionService {
     String bookId,
     int batchIndex,
     TranslationContextSettings settings,
+    String systemPrompt,
   ) async {
     final seed = await _seedText(bookId, batchIndex, settings);
     final session = _Session(
@@ -512,7 +566,7 @@ class TranslationSessionService {
       model: aiService.model,
       provider: aiService.provider.name,
       format: format,
-      messages: [mpa.ChatMessage(role: 'system', content: sessionSystemPrompt)],
+      messages: [mpa.ChatMessage(role: 'system', content: systemPrompt)],
       pendingSeed: seed,
     );
     session.id = await db.aiSessionsDao.startSession(

@@ -5,6 +5,7 @@ import 'package:json_repair_flutter/json_repair_flutter.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:tiktoken/tiktoken.dart';
 
+import '../../../../core/language/language_profile.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/glossary_matcher.dart';
 import '../../../ai/domain/services/ai_service.dart';
@@ -18,6 +19,7 @@ import 'json_debris.dart';
 import 'markdown_converter.dart';
 import 'paragraph_joins.dart';
 import 'paragraph_markers.dart';
+import 'translation_prompts.dart';
 import 'translation_tools.dart';
 
 import '../session/batch_sizing.dart';
@@ -296,8 +298,10 @@ class TranslationEngine {
     List<GlossaryEntry> glossary = const [],
     double temperature = translationTemperature,
     CancelToken? cancelToken,
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) {
     return _translateMetadataImpl(
+      languages: languages,
       aiService: aiService,
       originalTitle: originalTitle,
       originalAuthor: originalAuthor,
@@ -313,9 +317,11 @@ class TranslationEngine {
     required String originalTitle,
     CancelToken? cancelToken,
     double temperature = translationTemperature,
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) async {
-    final prompt =
-        chapterTitleTranslationPrompt.replaceFirst(r'$originalTitle', originalTitle);
+    final prompt = TranslationPrompts.chapterTitle(
+      languages,
+    ).replaceFirst(r'$originalTitle', originalTitle);
 
     try {
       final response = await aiService.generateCompletion(
@@ -331,6 +337,14 @@ class TranslationEngine {
       return originalTitle;
     }
   }
+
+  /// Target languages that write their own quote marks and full stops,
+  /// which [quoteReplacements] would turn into Western ones.
+  static bool keepsCjkPunctuation(LanguagePair languages) => const {
+    'ja',
+    'zh',
+    'ko',
+  }.contains(languages.target.code.split('-').first);
 
   static String _normalizeQuotes(String text) {
     var result = _convertCornerBracketsToAngleBracketEntities(text);
@@ -378,8 +392,10 @@ class TranslationEngine {
     required List<String> priorChapterSummaries,
     required bool isMultiPage,
     List<String> chapterTitles = const [],
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) {
     return _buildMarkdownSystemPromptImpl(
+      languages: languages,
       glossary: glossary,
       overallSummary: overallSummary,
       priorChapterSummaries: priorChapterSummaries,
@@ -399,8 +415,10 @@ class TranslationEngine {
     double temperature = translationTemperature,
     int batchIndex = 0,
     int? contextLength,
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) {
     return _translateChaptersMarkdownImpl(
+      languages: languages,
       aiService: aiService,
       chapterHtmlList: chapterHtmlList,
       glossary: glossary,
@@ -441,8 +459,10 @@ class TranslationEngine {
     required Map<String, dynamic> answer,
     required List<GlossaryEntry> relevantGlossary,
     String? stopReason,
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) => _finishBatch(
     prepared,
+    languages: languages,
     batchIndex: batchIndex,
     aiPages: _markdownPagesFromObject(
       answer,
@@ -457,13 +477,19 @@ class TranslationEngine {
   static BatchOutput failedBatch(
     PreparedBatch prepared,
     int batchIndex,
-    String why,
-  ) => _failedBatch(prepared, batchIndex, why);
+    String why, {
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
+  }) => _failedBatch(prepared, batchIndex, why, languages: languages);
 
   /// A [BatchOutput] for a batch with nothing to translate.
-  static BatchOutput untranslatedBatch(PreparedBatch prepared, int batchIndex) =>
+  static BatchOutput untranslatedBatch(
+    PreparedBatch prepared,
+    int batchIndex, {
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
+  }) =>
       _finishBatch(
         prepared,
+        languages: languages,
         batchIndex: batchIndex,
         aiPages: const [],
         glossaryEntries: const [],
@@ -477,9 +503,11 @@ class TranslationEngine {
   static List<TranslationIssue> checkDocument(
     BatchDocument document, {
     required List<GlossaryEntry> glossary,
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) {
     return TranslationChecks.run(
       document,
+      languages: languages,
       glossary: filterRelevantGlossary(
         japaneseText: document.sourcePages.join(' '),
         fullGlossary: glossary,

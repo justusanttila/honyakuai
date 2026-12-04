@@ -1,5 +1,8 @@
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
+import '../../../../core/language/language_profile.dart';
+import 'translation_prompts.dart';
+
 /// Provider-neutral tool definitions for structured model output.
 ///
 /// The translation and metadata calls force the model to call one of these
@@ -27,6 +30,35 @@ class TranslationToolSpec {
 
 const String submitTranslationToolName = 'submit_translation';
 const String submitMetadataToolName = 'submit_metadata';
+
+/// The glossary entries schema for [pair].
+Map<String, dynamic> glossaryEntriesSchemaFor(LanguagePair pair) =>
+    pair.isJapaneseToEnglish
+        ? _glossaryEntriesSchema
+        : {
+            ..._glossaryEntriesSchema,
+            'items': {
+              ...(_glossaryEntriesSchema['items'] as Map<String, dynamic>),
+              'properties': {
+                'term': {
+                  'type': 'string',
+                  'description': pair.source.isJapanese
+                      ? 'Japanese term. Character names use ・ between surname and given name.'
+                      : '${pair.source.name} term, as written in the text.',
+                },
+                'preferred_en': {
+                  'type': 'string',
+                  'description':
+                      'Preferred ${pair.target.name} rendering, without notes in brackets.',
+                },
+                'notes': {
+                  'type': ['string', 'null'],
+                  'description':
+                      'Short usage note, including gender for characters, or null.',
+                },
+              },
+            },
+          };
 
 const Map<String, dynamic> _glossaryEntriesSchema = {
   'type': 'array',
@@ -66,6 +98,7 @@ const Map<String, dynamic> _glossaryEntriesSchema = {
 TranslationToolSpec buildSubmitTranslationTool({
   required bool isMultiPage,
   Iterable<String> pageKeys = const [],
+  LanguagePair languages = LanguagePair.japaneseToEnglish,
 }) {
   final keys = pageKeys.toList();
   final Map<String, dynamic> body = isMultiPage
@@ -96,20 +129,44 @@ TranslationToolSpec buildSubmitTranslationTool({
 
   return TranslationToolSpec(
     name: submitTranslationToolName,
-    description:
-        'Submit the English translation of the Japanese Markdown, together '
-        'with any new or changed glossary entries.',
+    description: TranslationPrompts.named(
+      'Submit the English translation of the Japanese Markdown, together '
+      'with any new or changed glossary entries.',
+      languages,
+    ),
     inputSchema: {
       'type': 'object',
       'properties': {
         ...body,
-        'glossary_entries': _glossaryEntriesSchema,
+        'glossary_entries': glossaryEntriesSchemaFor(languages),
       },
       'required': [isMultiPage ? 'pages' : 'content', 'glossary_entries'],
       'additionalProperties': false,
     },
   );
 }
+
+/// The `submit_metadata` tool for [pair].
+TranslationToolSpec submitMetadataToolFor(LanguagePair pair) =>
+    pair.isJapaneseToEnglish
+    ? submitMetadataTool
+    : TranslationToolSpec(
+        name: submitMetadataToolName,
+        description: TranslationPrompts.named(
+          submitMetadataTool.description,
+          pair,
+        ),
+        inputSchema: {
+          ...submitMetadataTool.inputSchema,
+          'properties': {
+            ...(submitMetadataTool.inputSchema['properties'] as Map),
+            'author': {
+              'type': 'string',
+              'description': 'Author name in ${pair.target.name}.',
+            },
+          },
+        },
+      );
 
 /// The `submit_metadata` tool for book title, author and chapter titles.
 const TranslationToolSpec submitMetadataTool = TranslationToolSpec(

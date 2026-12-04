@@ -246,7 +246,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       _highlight = alias;
     });
     Snacks.of(context).success(
-      'Joined into $alias. Translate it again so the English reads '
+      'Joined into $alias. Translate it again so the translation reads '
       'as one sentence.',
       duration: const Duration(seconds: 10),
       actionLabel: 'Translate again',
@@ -355,7 +355,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       builder: (context) => AlertDialog(
         title: Text('Translate batch ${widget.batch.batchIndex} again?'),
         content: const Text(
-          'This replaces the current English of the whole batch, including any edits.',
+          'This replaces the current translation of the whole batch, including any edits.',
         ),
         actions: [
           TextButton(
@@ -464,7 +464,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
         ),
       IconButton(
         visualDensity: density,
-        tooltip: _showSource ? 'Hide Japanese' : 'Show Japanese',
+        tooltip: _showSource ? 'Hide original' : 'Show original',
         icon: Icon(_showSource ? Icons.translate : Icons.subject),
         onPressed: () => setState(() => _showSource = !_showSource),
       ),
@@ -483,7 +483,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
               });
             case 'review':
               _askAssistant(
-                'Review batch ${batch.batchIndex} against the Japanese: '
+                'Review batch ${batch.batchIndex} against the original: '
                 'look for mistranslations, omissions, wrong names or terms, '
                 'and breaks in tone. Flag each real problem with a suggested '
                 'fix. Do not edit.',

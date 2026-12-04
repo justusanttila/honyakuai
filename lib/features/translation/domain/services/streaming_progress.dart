@@ -115,8 +115,15 @@ int sourceTextCharacters(String html) {
 /// a ratio: [defaultRatio] until a batch of this run has finished, then the
 /// ratio measured over the run's finished batches.
 class BatchProgressEstimator {
+  BatchProgressEstimator({this.startRatio = defaultRatio});
+
   /// English characters (spaces and Markdown included) per Japanese one.
   static const double defaultRatio = 2.5;
+
+  /// Translated characters per source character until a batch has
+  /// finished: [defaultRatio] for Japanese into English, otherwise the
+  /// languages' [LanguagePair.lengthRatio].
+  final double startRatio;
 
   /// The share a batch never passes until it is done, so the bar stops short
   /// of the next batch boundary.
@@ -127,7 +134,7 @@ class BatchProgressEstimator {
 
   double get ratio => _measuredSource > 0 && _measuredTranslated > 0
       ? _measuredTranslated / _measuredSource
-      : defaultRatio;
+      : startRatio;
 
   /// The share of a batch with [sourceCharacters] of Japanese that
   /// [translatedCharacters] of English stand for, from 0 to [cap].

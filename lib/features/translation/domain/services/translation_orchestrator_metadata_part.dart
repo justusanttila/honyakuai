@@ -15,6 +15,7 @@ Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
   List<GlossaryEntry> glossary,
   CancelToken? cancelToken, {
   double temperature = 0.3,
+  LanguagePair languages = LanguagePair.japaneseToEnglish,
 }) async {
   AppLogger().i('Translating metadata batch for book $bookId');
 
@@ -79,6 +80,7 @@ Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
         glossary: glossary,
         temperature: temperature,
         cancelToken: cancelToken,
+        languages: languages,
       );
     } on MetadataTranslationException catch (e) {
       // Keep going: the other requests' titles are still worth saving.

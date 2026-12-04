@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/database/daos/projects_dao.dart';
+import '../../../core/language/languages.dart';
 import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
 import '../../books/data/book_image_store.dart';
@@ -65,7 +66,9 @@ class ProjectLibrary {
         BooksCompanion.insert(
           id: id,
           title: fileTitle(path),
-          language: 'ja',
+          // Worked out from the text once it is stored
+          // (BookLanguageDetection).
+          language: Languages.unknown,
           epubPath: Value(path),
           projectId: Value(projectId),
           inputStyle: Value(inputStyle),

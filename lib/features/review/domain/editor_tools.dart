@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
+import '../../../core/language/language_profile.dart';
+import '../../../core/language/language_text.dart';
 import '../../glossary/data/models/glossary.dart';
 import 'batch_document.dart';
 import 'passage_retranslator.dart';
@@ -79,6 +81,47 @@ const editorMutatingTools = {
   'retranslate_passages',
 };
 
+/// [editorSystemPrompt] for a book translated between [pair].
+String editorSystemPromptFor(LanguagePair pair) {
+  if (pair.isJapaneseToEnglish) return editorSystemPrompt;
+  var out = editorSystemPrompt;
+  if (!pair.source.isJapanese) {
+    out = out.replaceFirst(
+      ' Render -tachi (たち/達) naturally ("Kazuto and his friends", '
+      '"Kazuto\'s group", "they", or names when the scene makes clear who is '
+      'meant), not as "X and others", and never guess names.',
+      pair.source.translationRules.isEmpty
+          ? ''
+          : ' ${pair.source.translationRules.join(' ')}',
+    );
+    out = out.replaceAll(' light novels', ' novels');
+  }
+  out = _renamed(out, pair);
+  return '$out\n- In tool output, JA: marks the ${pair.source.name} source and EN: the ${pair.target.name} translation.';
+}
+
+/// [text] with Japanese and English replaced by [pair]'s languages.
+String _renamed(String text, LanguagePair pair) {
+  var out = text;
+  if (!pair.target.isEnglish) out = out.replaceAll('English', pair.target.name);
+  if (!pair.source.isJapanese) {
+    out = out.replaceAll('Japanese', pair.source.name);
+  }
+  return out;
+}
+
+Object? _renamedSchema(Object? value, LanguagePair pair) => switch (value) {
+  String text => _renamed(text, pair),
+  Map map => {
+    for (final MapEntry(:key, :value) in map.entries)
+      key: key == 'description' || value is Map || value is List
+          ? _renamedSchema(value, pair)
+          : value,
+  },
+  List list => [for (final v in list) _renamedSchema(v, pair)],
+  _ => value,
+};
+
 const String editorSystemPrompt = '''
 You are the editing assistant in HonyakuAI, an app that translates Japanese light novels into English. The user is reviewing a finished or partial translation with you.
 
@@ -103,15 +146,28 @@ mpa.ToolResult _result(
 }) => mpa.ToolResult(toolCallId: call.id, content: content, isError: error);
 
 /// Builds the editor's tools for [mode].
-List<mpa.RegisteredTool> buildEditorTools(EditorWorkspace ws, EditorMode mode) {
+List<mpa.RegisteredTool> buildEditorTools(
+  EditorWorkspace ws,
+  EditorMode mode, [
+  LanguagePair languages = LanguagePair.japaneseToEnglish,
+]) {
   // The same definitions in both modes, so switching modes keeps the
   // cached prompt prefix; Discuss mode only disables the mutating ones.
   final mutating = mode == EditorMode.edit
       ? mpa.ToolExecutionPolicy.requiresApproval
       : mpa.ToolExecutionPolicy.disabled;
+  mpa.ToolDefinition named(mpa.ToolDefinition d) => languages.isJapaneseToEnglish
+      ? d
+      : mpa.ToolDefinition(
+          name: d.name,
+          description: _renamed(d.description, languages),
+          inputSchema: Map<String, dynamic>.from(
+            _renamedSchema(d.inputSchema, languages) as Map,
+          ),
+        );
   mpa.RegisteredTool capped(mpa.RegisteredTool tool, {bool changes = false}) =>
       mpa.RegisteredTool(
-        definition: tool.definition,
+        definition: named(tool.definition),
         policy: changes ? mutating : tool.policy,
         handler: (call, {cancelToken}) async => capToolResult(
           await tool.handler(call, cancelToken: cancelToken),
@@ -124,7 +180,7 @@ List<mpa.RegisteredTool> buildEditorTools(EditorWorkspace ws, EditorMode mode) {
     capped(_search(ws)),
     capped(_listIssues(ws)),
     capped(_runChecks(ws)),
-    capped(_findLeftoverJapanese(ws)),
+    capped(_findLeftoverJapanese(ws, languages)),
     capped(_flagIssue(ws)),
     capped(_listChapters(ws)),
     capped(_listGlossary(ws)),
@@ -527,7 +583,10 @@ mpa.RegisteredTool _runChecks(EditorWorkspace ws) => mpa.RegisteredTool(
   }),
 );
 
-mpa.RegisteredTool _findLeftoverJapanese(EditorWorkspace ws) =>
+mpa.RegisteredTool _findLeftoverJapanese(
+  EditorWorkspace ws,
+  LanguagePair languages,
+) =>
     mpa.RegisteredTool(
       definition: mpa.ToolDefinition(
         name: 'find_leftover_japanese',
@@ -537,18 +596,19 @@ mpa.RegisteredTool _findLeftoverJapanese(EditorWorkspace ws) =>
         inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
       ),
       handler: _safe((call, _) async {
-        final japanese = RegExp(r'[぀-ヿ㐀-鿿]');
         final hits = <String>[];
         for (final b in await ws.repository.batches(ws.bookId)) {
           if (!b.hasText) continue;
           for (final p in b.document.paragraphs) {
             final en = p.translation ?? '';
-            if (japanese.hasMatch(en)) {
+            if (LanguageText.leftoverSpans(languages, en).isNotEmpty) {
               hits.add('${p.alias}\n  JA: ${p.source}\n  EN: $en');
             }
           }
         }
-        if (hits.isEmpty) return _result(call, 'No leftover Japanese.');
+        if (hits.isEmpty) {
+          return _result(call, 'No leftover ${languages.source.name}.');
+        }
         return _result(
           call,
           '${hits.length} paragraph(s):\n${hits.take(40).join('\n')}',

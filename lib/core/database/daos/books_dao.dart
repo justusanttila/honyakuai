@@ -69,6 +69,12 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
         ),
       );
 
+  /// Sets the language the book is written in (a BCP 47 code).
+  Future<void> setLanguage(String bookId, String language) =>
+      (update(books)..where((b) => b.id.equals(bookId))).write(
+        BooksCompanion(language: Value(language)),
+      );
+
   Future<void> setProject(String bookId, int projectId) =>
       (update(books)..where((b) => b.id.equals(bookId))).write(
         BooksCompanion(projectId: Value(projectId)),

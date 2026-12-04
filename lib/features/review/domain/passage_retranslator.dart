@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../../core/language/language_profile.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import 'batch_document.dart';
@@ -16,7 +17,7 @@ abstract final class PassageFlagKind {
   static const all = {leftoverJapanese, reading, glossary, brokenCharacter};
 
   static String label(String code) => switch (code) {
-    leftoverJapanese => 'Leftover Japanese',
+    leftoverJapanese => 'Left untranslated',
     reading => 'Flagged while reading',
     glossary => 'Glossary term not used',
     brokenCharacter => 'Broken character (\uFFFD)',
@@ -128,7 +129,10 @@ typedef PassageModel =
 
 /// What a passage run did.
 class PassageFixResult {
-  PassageFixResult();
+  PassageFixResult({this.sourceLanguage = 'Japanese'});
+
+  /// The book's language by name, for [summary].
+  final String sourceLanguage;
 
   final List<TranslationEdit> edits = [];
 
@@ -141,7 +145,7 @@ class PassageFixResult {
   /// Batches that could not be changed, with why.
   final List<String> failures = [];
 
-  /// Paragraphs that still contain Japanese afterwards.
+  /// Paragraphs that still contain source text afterwards.
   final List<String> stillJapanese = [];
 
   String summary() {
@@ -150,7 +154,7 @@ class PassageFixResult {
           ? 'Translated 1 passage again.'
           : 'Translated $changed passages again.',
       if (stillJapanese.isNotEmpty)
-        '${stillJapanese.length} still contain Japanese '
+        '${stillJapanese.length} still contain $sourceLanguage '
             '(${stillJapanese.take(8).join(', ')}).',
       if (skipped.isNotEmpty)
         'No new line came back for ${skipped.take(8).join(', ')}'
@@ -173,7 +177,12 @@ class PassageRetranslator {
     this.contextParagraphs = 3,
     this.maxTargetsPerRequest = 25,
     this.maxSourceCharsPerRequest = 6000,
+    this.languages,
   });
+
+  /// The book's language and the one it is translated into; read from the
+  /// book when not given.
+  final LanguagePair? languages;
 
   final ReviewRepository repository;
   final String bookId;
@@ -183,6 +192,24 @@ class PassageRetranslator {
   final int contextParagraphs;
   final int maxTargetsPerRequest;
   final int maxSourceCharsPerRequest;
+
+  /// [systemPrompt] for [pair].
+  static String systemPromptFor(LanguagePair pair) {
+    if (pair.isJapaneseToEnglish) return systemPrompt;
+    final s = pair.source.name;
+    final t = pair.target.name;
+    if (pair.source.isJapanese) return systemPrompt.replaceAll('English', t);
+    return 'You are an expert $t translator of $s novels, fixing single '
+        'paragraphs of a translation that is otherwise done. Translate each '
+        'paragraph you are given from its $s, naturally and fluently, keeping '
+        'the tone, voice and speaking style. Match the surrounding $t: same '
+        'names, terms, tense and person. Translate everything into $t, '
+        'including terms and sound effects; leave no $s words. Use the '
+        'glossary renderings exactly.'
+        '${pair.source.translationRules.isEmpty ? '' : ' ${pair.source.translationRules.join(' ')}'}'
+        ' Give one line per paragraph, with no line breaks, and never merge '
+        'or split paragraphs.';
+  }
 
   static const systemPrompt =
       'You are an expert English translator of Japanese light novels, fixing '
@@ -207,7 +234,8 @@ class PassageRetranslator {
     void Function(int done, int total)? onProgress,
     String? turnId,
   }) async {
-    final result = PassageFixResult();
+    final languages = this.languages ?? await repository.languages(bookId);
+    final result = PassageFixResult(sourceLanguage: languages.source.name);
     final byBatch = <int, List<PassageTarget>>{};
     for (final t in targets) {
       byBatch.putIfAbsent(t.batchIndex, () => []).add(t);
@@ -223,12 +251,13 @@ class PassageRetranslator {
         for (final chunk in _chunks(wanted)) {
           if (cancelToken?.isCancelled ?? false) break;
           final answer = await model(
-            systemPrompt,
+            systemPromptFor(languages),
             buildPrompt(
               batch.document,
               chunk,
               entries,
               context: contextParagraphs,
+              languages: languages,
             ),
             maxTokens: _maxTokens(chunk),
             cancelToken: cancelToken,
@@ -326,8 +355,12 @@ class PassageRetranslator {
     List<PassageTarget> chunk,
     List<GlossaryEntry> glossary, {
     int context = 3,
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) {
     final paragraphs = document.paragraphs;
+    final src = languages.source.code.split('-').first.toUpperCase();
+    final tgt = languages.target.code.split('-').first.toUpperCase();
+    final targetName = languages.target.name;
     final wanted = {for (final t in chunk) t.number: t};
     final shown = <int>{};
     for (final t in chunk) {
@@ -358,7 +391,7 @@ class PassageRetranslator {
     }
     buffer.writeln(
       'Below is part of a translated chapter. Paragraphs marked FIX need new '
-      'English; the others are context only and must not be returned.',
+      '$targetName; the others are context only and must not be returned.',
     );
     buffer.writeln();
     final ordered = shown.toList()..sort();
@@ -370,20 +403,20 @@ class PassageRetranslator {
       final target = wanted[n];
       if (target == null) {
         buffer.writeln('${p.alias} (context)');
-        buffer.writeln('  JA: ${p.source}');
-        buffer.writeln('  EN: ${p.translation ?? '(missing)'}');
+        buffer.writeln('  $src: ${p.source}');
+        buffer.writeln('  $tgt: ${p.translation ?? '(missing)'}');
         continue;
       }
       buffer.writeln('${p.alias} FIX');
-      buffer.writeln('  JA: ${p.source}');
-      buffer.writeln('  Current EN: ${p.translation ?? '(missing)'}');
+      buffer.writeln('  $src: ${p.source}');
+      buffer.writeln('  Current $tgt: ${p.translation ?? '(missing)'}');
       for (final reason in target.reasons) {
         buffer.writeln('  Problem: $reason');
       }
     }
     buffer.writeln();
     buffer.writeln(
-      'Return a new English line for each FIX paragraph '
+      'Return a new $targetName line for each FIX paragraph '
       '(${chunk.map((t) => t.alias).join(', ')}), by its alias.',
     );
     return buffer.toString();

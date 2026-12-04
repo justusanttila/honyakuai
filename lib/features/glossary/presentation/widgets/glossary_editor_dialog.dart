@@ -250,14 +250,14 @@ class _GlossaryEntryForm extends HookWidget {
           children: [
             TextField(
               controller: termController,
-              decoration: const InputDecoration(labelText: 'Term (Japanese)'),
+              decoration: const InputDecoration(labelText: 'Term (as written in the book)'),
               enabled: !isLoading.value,
             ),
             const SizedBox(height: 8),
             TextField(
               controller: preferredEnController,
               decoration: const InputDecoration(
-                labelText: 'Preferred English*',
+                labelText: 'Translation*',
               ),
               enabled: !isLoading.value,
             ),
@@ -289,7 +289,7 @@ class _GlossaryEntryForm extends HookWidget {
               : () async {
                   // Validate required fields
                   if (preferredEnController.text.isEmpty) {
-                    Snacks.of(context).warning('Preferred English is required');
+                    Snacks.of(context).warning('The translation is required');
                     return;
                   }
 

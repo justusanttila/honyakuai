@@ -4,7 +4,6 @@ Widget buildTranslationOptionsSection(
   BuildContext context,
   WidgetRef ref,
   double temperature,
-  String sourceLanguage,
   String targetLanguage,
 ) {
   return _SectionCard(
@@ -44,65 +43,46 @@ Widget buildTranslationOptionsSection(
       const SizedBox(height: 16),
       DropdownButtonFormField<String>(
         isExpanded: true,
-        initialValue: normalizeLanguageCode(
-          sourceLanguage,
-          _kSourceLanguages.map((e) => e.$1).toList(),
-          fallback: 'ja',
-        ),
+        initialValue: translationLanguageChoice(targetLanguage),
         decoration: const InputDecoration(
-          labelText: 'Source Language',
+          labelText: 'Translation language',
           border: OutlineInputBorder(),
         ),
-        items: _kSourceLanguages
-            .map(
-              (pair) => DropdownMenuItem(
-                value: pair.$1,
-                child: Text(pair.$2),
-              ),
-            )
-            .toList(),
-        onChanged: (value) {
-          if (value != null) {
-            ref.read(sourceLanguageProvider.notifier).state = value;
-          }
-        },
-      ),
-      const SizedBox(height: 16),
-      DropdownButtonFormField<String>(
-        isExpanded: true,
-        initialValue: normalizeLanguageCode(
-          targetLanguage,
-          _kTargetLanguages.map((e) => e.$1).toList(),
-          fallback: 'en',
-        ),
-        decoration: const InputDecoration(
-          labelText: 'Target Language',
-          border: OutlineInputBorder(),
-        ),
-        items: _kTargetLanguages
-            .map(
-              (pair) => DropdownMenuItem(
-                value: pair.$1,
-                child: Text(pair.$2),
-              ),
-            )
-            .toList(),
+        items: [
+          for (final (code, name) in translationLanguages)
+            DropdownMenuItem(value: code, child: Text(name)),
+        ],
         onChanged: (value) {
           if (value != null) {
             ref.read(targetLanguageProvider.notifier).state = value;
           }
         },
       ),
+      const SizedBox(height: 4),
+      Text(
+        'Books are translated into this language. The language each book is '
+        'written in is recognised when it is added; you can change it from '
+        "the book's menu.",
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
     ],
   );
 }
 
-String normalizeLanguageCode(
-  String code,
-  List<String> valid, {
-  required String fallback,
-}) {
-  return valid.contains(code) ? code : fallback;
+/// The languages books can be translated into: every known language but
+/// plain Chinese, which is offered as Simplified and Traditional.
+final List<(String, String)> translationLanguages = [
+  for (final language in Languages.all)
+    if (language.$1 != 'zh') language,
+];
+
+/// [code] as one of [translationLanguages], English when it is none.
+String translationLanguageChoice(String code) {
+  final normalized = Languages.normalize(code);
+  final chosen = normalized == 'zh' ? 'zh-CN' : normalized;
+  return translationLanguages.any((l) => l.$1 == chosen)
+      ? chosen
+      : Languages.english;
 }
 
 
@@ -194,11 +174,11 @@ class _TranslationContextSection extends ConsumerWidget {
               ),
               DropdownMenuItem(
                 value: SessionSeed.english,
-                child: Text('The English of recent batches'),
+                child: Text('The translation of recent batches'),
               ),
               DropdownMenuItem(
                 value: SessionSeed.pairs,
-                child: Text('Japanese and English of recent batches'),
+                child: Text('Original and translation of recent batches'),
               ),
             ],
             onChanged: (v) {

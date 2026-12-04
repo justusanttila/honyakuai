@@ -20,7 +20,9 @@ class _TranslationRepositoryWriteService {
       id: bookId,
       title: title,
       author: Value(author),
-      language: language,
+      // A book keeps the language it was added with (detected, or chosen
+      // by hand); only a new row takes [language].
+      language: existing?.language ?? language,
       // Storing the chapters passes no path; the one the book was added
       // with stays.
       epubPath: Value(epubPath ?? existing?.epubPath),
@@ -78,7 +80,7 @@ class _TranslationRepositoryWriteService {
       bookId: bookId,
       title: bookMetadata['title']!,
       author: bookMetadata['author'],
-      language: 'ja',
+      language: Languages.unknown,
       epubPath: null,
       yamlPath: null,
     );

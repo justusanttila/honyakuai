@@ -89,9 +89,11 @@ class ContextPruner {
     var cjk = 0;
     for (var i = 0; i < text.length; i++) {
       final c = text.codeUnitAt(i);
-      // Kana, CJK punctuation, kanji and full-width forms.
+      // Kana, CJK punctuation, kanji, Hangul syllables and full-width
+      // forms.
       if ((c >= 0x3000 && c <= 0x30FF) ||
           (c >= 0x3400 && c <= 0x9FFF) ||
+          (c >= 0xAC00 && c <= 0xD7A3) ||
           (c >= 0xF900 && c <= 0xFAFF) ||
           (c >= 0xFF00 && c <= 0xFFEF)) {
         cjk++;
