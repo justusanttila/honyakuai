@@ -118,19 +118,43 @@ class BookImageStore {
     );
   }
 
-  Future<void> _insertRows(List<BookImagesCompanion> rows) =>
-      db.batch((b) {
-        for (final row in rows) {
-          b.insert(
-            db.bookImages,
-            row,
-            onConflict: DoUpdate(
-              (_) => row,
-              target: [db.bookImages.bookId, db.bookImages.path],
-            ),
-          );
-        }
-      });
+  /// The bytes kept under [hash], or null when they aren't on this device
+  /// (a book that came by sync before its pictures did).
+  Future<Uint8List?> bytesOfHash(String hash) async {
+    final file = File(p.join((await _directory()).path, hash));
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  /// Whether the bytes named [hash] are on this device.
+  Future<bool> hasBytes(String hash) async =>
+      File(p.join((await _directory()).path, hash)).exists();
+
+  /// Keeps [bytes] another device sent for the picture named [hash].
+  /// Returns false, keeping nothing, when they don't hash to it.
+  Future<bool> keepSynced(String hash, List<int> bytes) async {
+    if (sha256.convert(bytes).toString() != hash) return false;
+    final dir = await _directory();
+    await dir.create(recursive: true);
+    final file = File(p.join(dir.path, hash));
+    final part = File('${file.path}.part');
+    await part.writeAsBytes(bytes, flush: true);
+    await part.rename(file.path);
+    return true;
+  }
+
+  Future<void> _insertRows(List<BookImagesCompanion> rows) => db.batch((b) {
+    for (final row in rows) {
+      b.insert(
+        db.bookImages,
+        row,
+        onConflict: DoUpdate(
+          (_) => row,
+          target: [db.bookImages.bookId, db.bookImages.path],
+        ),
+      );
+    }
+  });
 
   /// Whether [ref] is a picture on the web rather than in the book.
   static bool isWebRef(String ref) {
@@ -241,7 +265,11 @@ class BookImageStore {
 
   /// Keeps a web picture the reader downloaded for [bookId], if it is a
   /// picture.
-  Future<void> keepWebPicture(String bookId, String url, List<int> bytes) async {
+  Future<void> keepWebPicture(
+    String bookId,
+    String url,
+    List<int> bytes,
+  ) async {
     final type = pictureTypeOf(bytes);
     if (type == null) return;
     try {
@@ -302,7 +330,8 @@ class BookImageStore {
     if (starts([0xFF, 0xD8, 0xFF])) return 'image/jpeg';
     if (starts([0x89, 0x50, 0x4E, 0x47])) return 'image/png';
     if (starts([0x47, 0x49, 0x46, 0x38])) return 'image/gif';
-    if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) {
+    if (starts([0x52, 0x49, 0x46, 0x46]) &&
+        starts([0x57, 0x45, 0x42, 0x50], 8)) {
       return 'image/webp';
     }
     if (starts([0x42, 0x4D])) return 'image/bmp';

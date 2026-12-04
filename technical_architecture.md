@@ -18,10 +18,13 @@ For what the app does and how to build it, see [README.md](README.md).
 - **Books**: `epubx` and `archive` for EPUB, `html` for HTML parsing.
 - **Phones**: `flutter_foreground_task` and `flutter_local_notifications`
   for background runs.
-- **Sync (groundwork)**: the [`drift_row_sync`](https://github.com/justusanttila/drift_row_sync)
-  package, which ChapterAI also uses (section 12).
+- **Sync**: [`drift_row_sync`](https://github.com/justusanttila/drift_row_sync)
+  (rows), [`encrypted_sync`](https://github.com/justusanttila/encrypted_sync)
+  (account, keys, sealing) and `supabase_flutter`, as ChapterAI uses them,
+  against the Anttila.dev cloud ([`anttila_supabase`](https://github.com/justusanttila/anttila_supabase),
+  schema `honyakuai`) (section 12).
 
-The three packages are git dependencies on `main`. For local work a
+The private packages are git dependencies on `main`. For local work a
 `pubspec_overrides.yaml` (never committed) points them at `../` checkouts;
 CI does the same through `.github/actions/setup`.
 
@@ -555,24 +558,47 @@ term found only inside a longer katakana or kanji word
   puts them back, moves stored paths to the new install's folders and
   closes the app.
 
-- **Sync between devices (groundwork, not switched on)**: the registry
-  in core/sync/sync_tables.dart (`honyakuSyncTables`) lists what
-  `drift_row_sync` would sync. Each book is a log of its own, named by
-  its id (see the book id rule in section 3), holding its chapters,
-  batches, the chapters' places in batches and its pictures' rows, one row
-  each; the series and the glossary share the `library` log. Left on the
-  device: file paths, `images_stored_at`, `batches.is_exported` and the
-  model conversations. The synced tables carry a `uid` column (schema 20),
-  filled by `RowSync.install()`; a built-in honorific's is
-  `honorific-<term>` everywhere, so devices share one row each. A row from
-  another device carries only synced columns, so every NOT NULL column
-  without a default must be in the registry (test/core/sync_tables_test.dart
-  checks this and syncs two databases through an in-memory log).
-  Not done yet: an account and the server (`encrypted_sync`,
-  `anttila_supabase`), sending pictures' bytes by hash (Storage), the
-  reader's place (still in prefs, keyed by local chapter ids), and the
-  same book imported on two devices before they synced (both store their
-  own chapters and batches, which would clash on `(book_id, batch_index)`).
+- **Sync between devices**: Settings → Sync signs in to the Anttila.dev
+  account (`AccountCard`, features/account). `LibrarySync`
+  (features/account/domain/library_sync.dart, ChapterAI's `StorySync`
+  without billing) runs a round on sign-in, unlock, every 2 minutes and
+  soon after a local write. The database records changes only once
+  someone signs in; `librarySyncProvider` is watched from `TranslatorApp`
+  so it runs app-wide, and only in builds made with
+  `--dart-define-from-file=cloud.json`.
+  - Rows: the registry in core/sync/sync_tables.dart (`honyakuSyncTables`).
+    Each book is a log of its own, named by its id (see the book id rule
+    in section 3), holding its chapters, batches, the chapters' places in
+    batches and its pictures' rows; the series and the glossary share the
+    `library` log. Left on the device: file paths, `images_stored_at`,
+    `batches.is_exported` and the model conversations. Rows with a natural
+    key get their uid from it (`uidFrom`: `<book>/chapter/<index>`,
+    `<book>/batch/<index>`, `<series uid>/term/<term>`, honorifics
+    `honorific-<term>`), so the same book imported on two devices before
+    they synced comes together as one, and a deleted book imported again
+    comes back everywhere. A row from another device carries only synced
+    columns, so every NOT NULL column without a default must be in the
+    registry (test/core/sync_tables_test.dart checks this).
+  - Server names (`LibraryNames`): the account's library project has the
+    account's id; a book is a script whose id is an HMAC of the book id
+    with version 1 of the library's key, and whose sealed title is the
+    book id, so other devices find it by listing the library. A round
+    pulls only the books whose log moved past this device's position.
+  - Pictures (`PictureSync`): after the rows, each picture of a synced book
+    that this device has and hasn't sent (`sync_sent_pictures`) goes to
+    the `honyakuai_files` bucket sealed with the book's key
+    (`EncryptedFileStore`), named by an HMAC of its hash; pictures a row
+    names and this device lacks come down into `BookImageStore`.
+  - `LibrarySync.pulled` → `showPulledChanges` bumps
+    `bookStructureRevisionProvider` and reloads covers; everything else
+    follows drift's table streams.
+  - Reset database replaces the file, so it is local only: the next round
+    pulls the account's library again. Not synced yet: the reader's place
+    (prefs, local chapter ids), saved Find a novel searches, the combined
+    web novel files (Load more chapters on a device that got the book by
+    sync).
+  - Tests: test/account/library_sync_test.dart runs two devices on
+    encrypted_sync's fake cloud and keys.
 
 ## 13. Dependency wiring
 

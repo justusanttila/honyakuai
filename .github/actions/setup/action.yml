@@ -11,8 +11,8 @@ inputs:
 runs:
   using: composite
   steps:
-    # pubspec.yaml takes multi_provider_ai, conversation_ui and
-    # drift_row_sync from their private git repositories, which pub can't read here. Check them out
+    # pubspec.yaml takes multi_provider_ai, conversation_ui, drift_row_sync
+    # and encrypted_sync from their private git repositories, which pub can't read here. Check them out
     # beside the app instead, as on a development machine, and point pub at
     # them with a pubspec_overrides.yaml.
     - uses: actions/checkout@v7
@@ -30,6 +30,11 @@ runs:
         repository: justusanttila/drift_row_sync
         token: ${{ inputs.packages-token }}
         path: packages/drift_row_sync
+    - uses: actions/checkout@v7
+      with:
+        repository: justusanttila/encrypted_sync
+        token: ${{ inputs.packages-token }}
+        path: packages/encrypted_sync
     - name: Use the checked out packages
       shell: bash
       working-directory: honyakuai
@@ -42,6 +47,8 @@ runs:
             path: ../packages/conversation_ui
           drift_row_sync:
             path: ../packages/drift_row_sync
+          encrypted_sync:
+            path: ../packages/encrypted_sync
         YAML
 
     - uses: subosito/flutter-action@v2

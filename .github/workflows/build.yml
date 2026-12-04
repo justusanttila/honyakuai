@@ -121,6 +121,7 @@ jobs:
         working-directory: honyakuai
         run: |
           flutter build apk --release --target-platform android-arm64 \
+            --dart-define-from-file=cloud.json \
             --build-name=$VERSION --build-number=$BUILD
           mv build/app/outputs/flutter-apk/app-release.apk $APK.apk
 
@@ -156,6 +157,7 @@ jobs:
         working-directory: honyakuai
         run: >-
           flutter build windows --release
+          --dart-define-from-file=cloud.json
           --build-name=$env:VERSION --build-number=$env:BUILD
 
       # The Visual C++ runtime goes beside the app (Flutter's documented
@@ -218,6 +220,7 @@ jobs:
         working-directory: honyakuai
         run: |
           flutter build linux --release \
+            --dart-define-from-file=cloud.json \
             --build-name=$VERSION --build-number=$BUILD
           tar -czf $FILE-linux-x64.tar.gz -C build/linux/x64/release \
             --transform 's,^bundle,honyakuai,' bundle

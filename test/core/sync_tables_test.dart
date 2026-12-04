@@ -60,9 +60,13 @@ void main() {
   }
 
   /// Imports the tiny EPUB on [d] into a series named "Saga", with a
-  /// glossary term, and translates its first content batch.
+  /// glossary term, and translates its first content batch. Every import
+  /// in a test is the same file, so the same book.
   Future<Book> importBook(_Device d) async {
-    final file = await writeTinyEpub('${tmp.path}/tiny.epub');
+    final existing = File('${tmp.path}/tiny.epub');
+    final file = await existing.exists()
+        ? existing
+        : await writeTinyEpub(existing.path);
     final project = await d.db.projectsDao.createProject('Saga');
     final book = await ProjectLibrary(
       d.db,
@@ -193,6 +197,64 @@ void main() {
       expect(await b.rows('SELECT 1 FROM batches'), isEmpty);
       expect(await b.rows('SELECT 1 FROM chapter_batch_junction'), isEmpty);
       expect(await b.rows('SELECT 1 FROM book_images'), isEmpty);
+    },
+  );
+
+  test('the same book imported on two devices before they synced comes '
+      'together as one', () async {
+    final a = await device('a');
+    final b = await device('b');
+    final book = await importBook(a);
+    final again = await importBook(b);
+    expect(again.id, book.id, reason: 'a book id names the book');
+    // b translated the same batch its own way.
+    await b.db.customStatement(
+      "UPDATE batches SET translated_text = 'Dawn came.' "
+      "WHERE book_id = ? AND translated_text = 'Morning came.'",
+      [book.id],
+    );
+
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    await a.sync.sync([libraryScope, book.id]);
+    final onA = await contentOf(a, book.id);
+    expect(await contentOf(b, book.id), onA);
+    expect(onA['chapters'], isNotEmpty);
+    for (final d in [a, b]) {
+      expect(
+        await d.rows(
+          "SELECT 1 FROM batches WHERE translated_text = 'Dawn came.'",
+        ),
+        hasLength(1),
+        reason: 'the later translation wins on both',
+      );
+    }
+  });
+
+  test(
+    'a book deleted and imported again comes back on the other device',
+    () async {
+      final a = await device('a');
+      final b = await device('b');
+      final book = await importBook(a);
+      await a.sync.sync([libraryScope, book.id]);
+      await b.sync.sync([libraryScope, book.id]);
+      final before = await contentOf(b, book.id);
+
+      await ProjectLibrary(a.db).deleteBook(book.id);
+      await a.sync.sync([libraryScope, book.id]);
+      await b.sync.sync([libraryScope, book.id]);
+      expect(await b.db.booksDao.getBook(book.id), isNull);
+
+      await importBook(a);
+      await a.sync.sync([libraryScope, book.id]);
+      await b.sync.sync([libraryScope, book.id]);
+      expect(await b.db.booksDao.getBook(book.id), isNotNull);
+      final after = await contentOf(b, book.id);
+      expect(after['chapters'], before['chapters']);
+      expect(after['batches'], before['batches']);
+      expect(after['junction'], before['junction']);
+      expect(after['images'], before['images']);
     },
   );
 

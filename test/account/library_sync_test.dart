@@ -1,0 +1,268 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:encrypted_sync/account/account_keys.dart';
+import 'package:encrypted_sync/cloud/cloud_types.dart';
+import 'package:encrypted_sync/crypto/encrypted_cloud.dart';
+import 'package:encrypted_sync/crypto/keyring.dart';
+import 'package:encrypted_sync/testing/fake_cloud.dart';
+import 'package:encrypted_sync/testing/fake_keys.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/utils/book_id.dart';
+import 'package:honyakuai/features/account/domain/library_names.dart';
+import 'package:honyakuai/features/account/domain/library_sync.dart';
+import 'package:honyakuai/features/books/data/book_image_store.dart';
+import 'package:honyakuai/features/books/domain/book_structure.dart';
+import 'package:honyakuai/features/projects/domain/project_library.dart';
+import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
+
+import '../helpers/tiny_epub.dart';
+
+/// One of alice's devices running HonyakuAI: its own database and picture
+/// folder, the shared fake cloud.
+class _Device {
+  _Device(this.name, FakeServer server, FakeKeyServer keyServer, this.root)
+    : db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory())),
+      auth = FakeAuth(),
+      cloud = KeyedCloud(server, 'alice@example.com', keyServer) {
+    pictures = BookImageStore(
+      db,
+      directory: () async => Directory('${root.path}/$name/pictures'),
+    );
+    keys = AccountKeys(
+      auth: auth,
+      directory: cloud,
+      keyringFor: (accountId) => Keyring(
+        keys: FakeKeyStore(keyServer, accountId),
+        vault: vault,
+        accountId: accountId,
+        deviceId: 'device-$name',
+        app: 'honyakuai',
+      ),
+      projectOf: (_) async => auth.account?.id,
+      platform: DevicePlatform.windows,
+      approvalPoll: null,
+    );
+    sync = LibrarySync(
+      db: db,
+      auth: auth,
+      sealedDirectory: EncryptedDirectory(cloud, keys),
+      store: EncryptedDocumentStore(cloud, keys),
+      files: EncryptedFileStore(cloud, keys),
+      keys: keys,
+      pictures: pictures,
+      deviceId: 'device-$name',
+      boundAccount: () async => bound,
+      bindAccount: (id) async => bound = id,
+    );
+  }
+
+  final String name;
+  final Directory root;
+  final AppDatabase db;
+  final FakeAuth auth;
+  final KeyedCloud cloud;
+  final vault = FakeKeyVault();
+  late final BookImageStore pictures;
+  late final AccountKeys keys;
+  late final LibrarySync sync;
+  String? bound;
+
+  Future<void> signIn() =>
+      auth.signIn(email: 'alice@example.com', password: 'password');
+
+  /// Imports the tiny EPUB (one picture) into a series of its own.
+  Future<Book> importBook(File file) async {
+    final project = await db.projectsDao.createProject('Saga');
+    final book = await ProjectLibrary(
+      db,
+    ).addOrOpenFile(projectId: project, path: file.path);
+    await BookStructure(
+      repository: TranslationRepository(db: db),
+      images: pictures,
+    ).storeFromFile(bookId: book.id, path: file.path, maxBatchChars: 10000);
+    return book;
+  }
+
+  Future<List<String>> titles() async => [
+    for (final row
+        in await db
+            .customSelect('SELECT title FROM books ORDER BY title')
+            .get())
+      row.read<String>('title'),
+  ];
+
+  Future<int> count(String sql) async =>
+      (await db.customSelect(sql).getSingle()).data.values.single! as int;
+
+  Future<bool> recording() async =>
+      await count(
+        "SELECT count(*) FROM sqlite_master WHERE name = 'sync_outbox'",
+      ) ==
+      1;
+
+  Future<void> dispose() async {
+    sync.dispose();
+    keys.dispose();
+    await db.close();
+  }
+}
+
+void main() {
+  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+
+  late FakeServer server;
+  late FakeKeyServer keyServer;
+  late Directory tmp;
+  late File epub;
+
+  setUp(() async {
+    BookPaths.clear();
+    server = FakeServer();
+    keyServer = FakeKeyServer();
+    tmp = await Directory.systemTemp.createTemp('library_sync_test');
+    epub = await writeTinyEpub('${tmp.path}/tiny.epub');
+  });
+  tearDown(() => tmp.delete(recursive: true));
+
+  Future<_Device> device(String name) async {
+    final device = _Device(name, server, keyServer, tmp);
+    addTearDown(device.dispose);
+    return device;
+  }
+
+  test('signed out, nothing is recorded or sent', () async {
+    final laptop = await device('laptop');
+    await laptop.importBook(epub);
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.signedOut);
+    expect(await laptop.recording(), isFalse);
+    expect(server.scripts, isEmpty);
+  });
+
+  test('a book, its pictures and series reach a second device once the '
+      'recovery code unlocks it; the server sees no names', () async {
+    final laptop = await device('laptop');
+    final book = await laptop.importBook(epub);
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    expect(
+      laptop.sync.status,
+      LibrarySyncStatus.synced,
+      reason: '${laptop.sync.error}',
+    );
+    final code = laptop.keys.keptRecoveryCode!;
+
+    // The library and the book are scripts; nothing on the server names
+    // the book or the picture.
+    expect(server.scripts, hasLength(2));
+    for (final script in server.scripts.values) {
+      expect(script.id, isNot(contains(book.id)));
+      expect(script.title, isNot(contains(book.id)));
+    }
+    final files = server.files.values.expand((f) => f.entries).toList();
+    expect(files, hasLength(1), reason: 'the one picture, sent once');
+    final picture = await laptop.db
+        .customSelect('SELECT sha256 FROM book_images')
+        .getSingle();
+    final hash = picture.read<String>('sha256');
+    expect(files.single.key, isNot(hash));
+
+    final phone = await device('phone');
+    await phone.signIn();
+    await phone.sync.syncNow();
+    expect(phone.sync.status, LibrarySyncStatus.locked);
+    expect(await phone.keys.recover(code), isTrue);
+
+    final pulled = <Set<String>>[];
+    phone.sync.pulled.listen(pulled.add);
+    await phone.sync.syncNow();
+    expect(
+      phone.sync.status,
+      LibrarySyncStatus.synced,
+      reason: '${phone.sync.error}',
+    );
+    expect(await phone.titles(), await laptop.titles());
+    expect(
+      await phone.count('SELECT count(*) FROM batches'),
+      await laptop.count('SELECT count(*) FROM batches'),
+    );
+    expect(await phone.pictures.bytesOfHash(hash), isNotNull);
+    expect(
+      await phone.pictures.bytesOfHash(hash),
+      await laptop.pictures.bytesOfHash(hash),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(pulled.single, containsAll([book.id, LibrarySync.picturesArrived]));
+
+    // Another round sends nothing again.
+    final before = server.commitCalls;
+    await phone.sync.syncNow();
+    await laptop.sync.syncNow();
+    expect(server.commitCalls, before);
+    expect(server.files.values.expand((f) => f.entries), hasLength(1));
+  });
+
+  test(
+    'the same book on two devices before either synced comes together',
+    () async {
+      final laptop = await device('laptop');
+      final phone = await device('phone');
+      final book = await laptop.importBook(epub);
+      await phone.importBook(epub);
+      await laptop.signIn();
+      await laptop.sync.syncNow();
+      final code = laptop.keys.keptRecoveryCode!;
+      await phone.signIn();
+      await phone.sync.syncNow();
+      await phone.keys.recover(code);
+      await phone.sync.syncNow();
+      expect(
+        phone.sync.status,
+        LibrarySyncStatus.synced,
+        reason: '${phone.sync.error}',
+      );
+      await laptop.sync.syncNow();
+      expect(
+        laptop.sync.status,
+        LibrarySyncStatus.synced,
+        reason: '${laptop.sync.error}',
+      );
+      for (final d in [laptop, phone]) {
+        expect(
+          await d.count("SELECT count(*) FROM books WHERE id = '${book.id}'"),
+          1,
+        );
+        expect(
+          await d.count('SELECT count(*) FROM chapters'),
+          await laptop.count('SELECT count(*) FROM chapters'),
+        );
+      }
+    },
+  );
+
+  test('a library synced with one account stays out of another', () async {
+    final laptop = await device('laptop');
+    await laptop.importBook(epub);
+    laptop.bound = 'someone-else';
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.otherAccount);
+    expect(server.scripts, isEmpty);
+  });
+
+  test('book script ids are uuids made from the book id', () {
+    final id = LibraryNames.uuidFrom(List.generate(32, (i) => i));
+    expect(
+      id,
+      matches(
+        RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-'
+          r'[0-9a-f]{12}$',
+        ),
+      ),
+    );
+  });
+}
