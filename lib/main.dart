@@ -17,6 +17,7 @@ import 'features/ai/domain/services/ai_service.dart';
 import 'services/app_logger.dart';
 import 'services/background_work.dart';
 import 'services/work_notices.dart';
+import 'features/account/account_providers.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -42,9 +43,7 @@ void main() async {
 
   runApp(
     ProviderScope(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-      ],
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
       child: const TranslatorApp(),
     ),
   );
@@ -143,6 +142,8 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     _watchActivity();
     // Created now, so the queue goes on after runs started by hand too.
     ref.watch(translationQueueProvider.select((_) => null));
+    // Sync runs while the app does, not only once Settings opened.
+    ref.watch(librarySyncProvider.select((_) => null));
 
     // Initialize settings
     ref.watch(apiKeyInitializerProvider);
@@ -162,10 +163,7 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
 
     return MaterialApp(
       title: 'HonyakuAI',
-      theme: ThemeData(
-        colorSchemeSeed: Colors.indigo,
-        useMaterial3: true,
-      ),
+      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
       darkTheme: ThemeData(
         colorSchemeSeed: Colors.indigo,
         brightness: Brightness.dark,

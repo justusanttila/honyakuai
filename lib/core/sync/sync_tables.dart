@@ -24,9 +24,15 @@ const libraryScope = 'library';
 /// - the model conversations (`ai_sessions`): the translator's can be as
 ///   long as the book and only matters to a run in progress.
 ///
-/// Nothing calls `RowSync` with these yet: an account and a server for
-/// HonyakuAI come first. The tests sync two databases through an in-memory
-/// log to keep the registry honest.
+/// A row that has a natural key gets its uid from it (`uidFrom`): a
+/// chapter is `<book id>/chapter/<index>` on every device, a glossary term
+/// `<series uid>/term/<term>`. The same book imported on two devices before
+/// they synced then comes together as one book rather than clashing on
+/// `UNIQUE (book_id, chapter_index)`, and a book deleted and imported again
+/// comes back on every device.
+///
+/// `LibrarySync` (features/account) runs the rounds; the tests sync two
+/// databases through an in-memory log to keep the registry honest.
 List<SyncedTable> honyakuSyncTables() => const [
   SyncedTable(
     'projects',
@@ -48,6 +54,10 @@ List<SyncedTable> honyakuSyncTables() => const [
     ],
     scope: RowScope.fixed(libraryScope),
     references: {'project_id': 'projects'},
+    uidFrom:
+        "CASE WHEN {row}.is_system = 1 THEN 'honorific-' || {row}.term "
+        'ELSE (SELECT uid FROM projects WHERE id = {row}.project_id) '
+        "|| '/term/' || {row}.term END",
   ),
   SyncedTable(
     'books',
@@ -96,6 +106,7 @@ List<SyncedTable> honyakuSyncTables() => const [
     ],
     scope: RowScope.via('book_id'),
     references: {'book_id': 'books'},
+    uidFrom: "{row}.book_id || '/chapter/' || {row}.chapter_index",
   ),
   SyncedTable(
     'batches',
@@ -117,17 +128,23 @@ List<SyncedTable> honyakuSyncTables() => const [
     ],
     scope: RowScope.via('book_id'),
     references: {'book_id': 'books'},
+    uidFrom: "{row}.book_id || '/batch/' || {row}.batch_index",
   ),
   SyncedTable(
     'chapter_batch_junction',
     columns: ['chapter_id', 'batch_id', 'sequence_order', 'part_number'],
     scope: RowScope.via('batch_id'),
     references: {'chapter_id': 'chapters', 'batch_id': 'batches'},
+    uidFrom:
+        '(SELECT uid FROM chapters WHERE id = {row}.chapter_id) '
+        "|| '/in/' || (SELECT uid FROM batches WHERE id = {row}.batch_id) "
+        "|| '/' || COALESCE({row}.part_number, 0)",
   ),
   SyncedTable(
     'book_images',
     columns: ['book_id', 'path', 'sha256', 'media_type', 'byte_size'],
     scope: RowScope.via('book_id'),
     references: {'book_id': 'books'},
+    uidFrom: "{row}.book_id || '/picture/' || {row}.path",
   ),
 ];

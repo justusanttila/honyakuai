@@ -20,6 +20,8 @@ import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../backup_actions.dart';
+import '../../../account/domain/cloud_config.dart';
+import '../../../account/presentation/account_card.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 
 part 'settings_screen_ai_section.dart';
@@ -61,8 +63,12 @@ class SettingsScreen extends HookConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          buildApiKeySection(ref, apiKeyController, isLocalProvider,
-              keyOptional: keyOptional),
+          buildApiKeySection(
+            ref,
+            apiKeyController,
+            isLocalProvider,
+            keyOptional: keyOptional,
+          ),
           const SizedBox(height: 16),
 
           buildProviderModelSection(
@@ -92,6 +98,11 @@ class SettingsScreen extends HookConsumerWidget {
 
           if (BackgroundWork.instance.isSupported) ...[
             const _BackgroundWorkSection(),
+            const SizedBox(height: 16),
+          ],
+
+          if (ref.watch(cloudConfiguredProvider)) ...[
+            const AccountCard(),
             const SizedBox(height: 16),
           ],
 

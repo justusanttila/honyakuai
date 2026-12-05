@@ -1,0 +1,116 @@
+import 'dart:io';
+import 'dart:math';
+import 'dart:ui';
+
+import 'package:encrypted_sync/account/account_keys.dart';
+import 'package:encrypted_sync/cloud/cloud_types.dart';
+import 'package:encrypted_sync/cloud/supabase_cloud.dart';
+import 'package:encrypted_sync/crypto/encrypted_cloud.dart';
+import 'package:encrypted_sync/crypto/key_vault.dart';
+import 'package:encrypted_sync/crypto/keyring.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../core/providers/database_provider.dart';
+import '../books/data/book_image_store.dart';
+import 'domain/cloud_config.dart';
+import 'domain/library_sync.dart';
+import 'domain/pulled_changes.dart';
+
+/// Where HonyakuAI keeps the account's keys on this device. One instance
+/// for the whole app: on macOS each change rewrites one keychain item.
+final KeyVault honyakuKeyVault = appVault(CloudConfig.app);
+
+/// The cloud this build is configured for ([CloudConfig]), or null. The
+/// signed-in session is kept between launches.
+final cloudProvider = FutureProvider<SupabaseCloud?>((ref) async {
+  if (!ref.watch(cloudConfiguredProvider)) return null;
+  await Supabase.initialize(
+    url: CloudConfig.url,
+    publishableKey: CloudConfig.key,
+    authOptions: const FlutterAuthClientOptions(
+      authFlowType: AuthFlowType.implicit,
+    ),
+  );
+  return SupabaseCloud(Supabase.instance.client, appSchema: CloudConfig.app);
+});
+
+/// Sync while the app runs, or null without a cloud.
+final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
+  final cloud = await ref.watch(cloudProvider.future);
+  if (cloud == null) return null;
+  final db = ref.watch(databaseProvider);
+  final preferences = await SharedPreferences.getInstance();
+  final deviceId = await _deviceId(preferences);
+  final keys = AccountKeys(
+    auth: cloud,
+    directory: cloud,
+    keyringFor: (accountId) => Keyring(
+      keys: cloud,
+      vault: honyakuKeyVault,
+      accountId: accountId,
+      deviceId: deviceId,
+      app: CloudConfig.app,
+    ),
+    // Every book is in the account's library, named for the account.
+    projectOf: (_) async => cloud.account?.id,
+    platform: _platform(),
+  );
+  final sync = LibrarySync(
+    db: db,
+    auth: cloud,
+    sealedDirectory: EncryptedDirectory(cloud, keys),
+    store: EncryptedDocumentStore(cloud, keys),
+    files: EncryptedFileStore(cloud, keys),
+    keys: keys,
+    pictures: ref.watch(bookImageStoreProvider),
+    deviceId: deviceId,
+    boundAccount: () async => preferences.getString(accountBoundKey),
+    bindAccount: (id) => preferences.setString(accountBoundKey, id),
+  );
+  final changes = cloud.accountChanges.listen((_) => sync.requestSync());
+  final pulled = sync.pulled.listen((scopes) => showPulledChanges(ref, scopes));
+  ref.onDispose(() {
+    changes.cancel();
+    pulled.cancel();
+    sync.dispose();
+    keys.dispose();
+  });
+  sync.start();
+  return sync;
+});
+
+/// This installation's id: which device a batch and a key request are.
+Future<String> _deviceId(SharedPreferences preferences) async {
+  const key = 'accountSync.deviceId';
+  final existing = preferences.getString(key);
+  if (existing != null) return existing;
+  final random = Random.secure();
+  final bytes = List.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  final id =
+      '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  await preferences.setString(key, id);
+  return id;
+}
+
+/// What kind of device this is, which names it in the account's list of
+/// devices. An iPad is told from an iPhone by its screen.
+DevicePlatform _platform() {
+  if (Platform.isAndroid) return DevicePlatform.android;
+  if (Platform.isIOS) {
+    final display = PlatformDispatcher.instance.displays.firstOrNull;
+    if (display == null) return DevicePlatform.iphone;
+    final size = display.size / display.devicePixelRatio;
+    return size.shortestSide >= 600
+        ? DevicePlatform.ipad
+        : DevicePlatform.iphone;
+  }
+  if (Platform.isMacOS) return DevicePlatform.mac;
+  if (Platform.isLinux) return DevicePlatform.linux;
+  return DevicePlatform.windows;
+}

@@ -22,6 +22,7 @@ The current app supports:
 - Glossary editor with YAML import/export per series, and AI-suggested glossary entries
 - Partial or full translated EPUB export
 - Backup and restore of all app data
+- Sync between your devices with an Anttila.dev account (Settings → Sync): series, books, translations, glossaries and pictures, end-to-end encrypted
 - On Android: translation runs and imports keep going with the screen off or the app in the background, behind a notification, and a second notification says when they finished
 
 For an implementation-level walkthrough, see [`technical_architecture.md`](technical_architecture.md).
@@ -45,9 +46,12 @@ For an implementation-level walkthrough, see [`technical_architecture.md`](techn
 
 ```bash
 flutter pub get
-flutter run -d linux
-# or: flutter run -d windows
+flutter run -d linux --dart-define-from-file=cloud.json
+# or: flutter run -d windows --dart-define-from-file=cloud.json
 ```
+
+`cloud.json` names the Anttila.dev cloud (its publishable key only);
+without it the build has no sync.
 
 ### Android
 

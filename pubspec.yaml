@@ -62,6 +62,13 @@ dependencies:
     git:
       url: https://github.com/justusanttila/drift_row_sync.git
       ref: main
+
+  # Accounts, device keys and the sealed change log on Supabase (sync)
+  encrypted_sync:
+    git:
+      url: https://github.com/justusanttila/encrypted_sync.git
+      ref: main
+  supabase_flutter: ^2.18.0
   url_launcher: ^6.3.3
   super_sliver_list: ^0.4.1
 
