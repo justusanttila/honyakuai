@@ -8,6 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/ai_service_provider.dart';
 import '../../../core/providers/database_provider.dart';
+import '../../../core/providers/settings_provider.dart';
+import '../../../core/language/book_language_detection.dart';
+import '../../../core/language/languages.dart';
+import 'book_language_dialog.dart';
 import '../../../core/providers/project_provider.dart';
 import '../../../core/providers/translation_providers.dart';
 import '../../../core/utils/open_link.dart';
@@ -80,6 +84,23 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       } catch (e) {
         AppLogger().w('Could not load the chapters of ${book.id}: $e');
       }
+    }
+    // The language the book is written in, worked out once from its text;
+    // asked only when the text does not make it clear.
+    try {
+      final language = await BookLanguageDetection.ensure(
+        db,
+        ref.read(sharedPreferencesProvider),
+        book.id,
+      );
+      if (language == Languages.unknown && mounted) {
+        final current = await db.booksDao.getBook(book.id);
+        if (current != null && mounted) {
+          await chooseBookLanguage(context, ref, current, unsure: true);
+        }
+      }
+    } catch (e) {
+      AppLogger().w('Could not work out the language of ${book.id}: $e');
     }
     // A web novel imported before pictures were stored gets them now, in
     // the background, so it reads and exports offline.
@@ -169,7 +190,13 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     }
     setState(() => _translating = true);
     try {
-      await ref.read(bookDetailsServiceProvider).translate(widget.bookId, ai);
+      await ref
+          .read(bookDetailsServiceProvider)
+          .translate(
+            widget.bookId,
+            ai,
+            targetLanguage: ref.read(targetLanguageProvider),
+          );
       if (mounted) setState(() => _showOriginal = false);
     } catch (e) {
       snacks.error('Could not translate the details: $e');
@@ -340,7 +367,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
             if (hasTranslatedDetails)
               TextButton(
                 onPressed: () => setState(() => _showOriginal = !_showOriginal),
-                child: Text(_showOriginal ? 'Show English' : 'Show Japanese'),
+                child: Text(_showOriginal ? 'Show translation' : 'Show original'),
               ),
           ],
         ),
@@ -667,6 +694,8 @@ class _BookMenu extends ConsumerWidget {
           await editBookTitle(context, ref, book);
         } else if (action == 'cover') {
           await showCoverSheet(context, ref, book);
+        } else if (action == 'language') {
+          await chooseBookLanguage(context, ref, book);
         } else if (action == 'search') {
           await searchFromBook(context, ref, book, novel);
         } else if (action == 'refresh') {
@@ -696,6 +725,12 @@ class _BookMenu extends ConsumerWidget {
           key: Key('book-set-cover'),
           value: 'cover',
           child: Text('Set cover…'),
+        ),
+        PopupMenuItem(
+          key: const Key('book-language'),
+          value: 'language',
+          enabled: !running,
+          child: Text('Language: ${Languages.nameOf(book.language)}…'),
         ),
         const PopupMenuItem(
           key: Key('book-add-to-search'),

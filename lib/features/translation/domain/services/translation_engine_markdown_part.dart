@@ -6,6 +6,7 @@ String _buildMarkdownSystemPromptImpl({
   required List<String> priorChapterSummaries,
   required bool isMultiPage,
   List<String> chapterTitles = const [],
+  LanguagePair languages = LanguagePair.japaneseToEnglish,
 }) {
   final regularEntries = glossary.where((g) => g.term.isNotEmpty).toList();
   final englishOnlySuggestions = glossary.where((g) => g.term.isEmpty).toList();
@@ -16,14 +17,14 @@ String _buildMarkdownSystemPromptImpl({
       .join('\n');
 
   final englishSuggestions = englishOnlySuggestions.isNotEmpty
-      ? englishSuggestionsTemplate.replaceFirst(
+      ? TranslationPrompts.englishSuggestions(languages).replaceFirst(
           r'$englishOnlySuggestions',
           englishOnlySuggestions.map((g) => g.preferredEnglish).join(', '),
         )
       : '';
 
   final chapterTitlesSection = chapterTitles.isNotEmpty
-      ? chapterTitlesSectionTemplate.replaceFirst(
+      ? TranslationPrompts.chapterTitlesSection(languages).replaceFirst(
           r'$titles',
           chapterTitles.map((t) => '- $t').join('\n'),
         )
@@ -41,7 +42,7 @@ String _buildMarkdownSystemPromptImpl({
   final pageModeInstructions =
       isMultiPage ? markdownMultiPageInstructions : markdownSinglePageInstructions;
 
-  return markdownTranslationSystemPromptTemplate
+  return TranslationPrompts.systemTemplate(languages)
       .replaceFirst(r'$glossaryLines', glossaryLines)
       .replaceFirst(r'$englishSuggestions', englishSuggestions)
       .replaceFirst(r'$chapterTitlesSection', chapterTitlesSection)
@@ -62,6 +63,7 @@ Future<TranslationResult> _translateChaptersMarkdownImpl({
   int batchIndex = 0,
   int maxRetries = translationMaxRetries,
   int? contextLength,
+  LanguagePair languages = LanguagePair.japaneseToEnglish,
 }) async {
   _throwIfCancelled(cancelToken);
 
@@ -70,6 +72,7 @@ Future<TranslationResult> _translateChaptersMarkdownImpl({
     return TranslationResult.fromOutput(
       _finishBatch(
         prepared,
+        languages: languages,
         batchIndex: batchIndex,
         aiPages: const [],
         glossaryEntries: const [],
@@ -91,6 +94,7 @@ Future<TranslationResult> _translateChaptersMarkdownImpl({
     priorChapterSummaries: priorChapterSummaries,
     isMultiPage: prepared.isMultiPage,
     chapterTitles: chapterTitles,
+    languages: languages,
   );
 
   BatchOutput? best;
@@ -108,14 +112,21 @@ Future<TranslationResult> _translateChaptersMarkdownImpl({
       cancelToken: cancelToken,
       temperature: temperature,
       contextLength: contextLength,
+      languages: languages,
     );
     inputTokens += reply.inputTokens;
     outputTokens += reply.outputTokens;
     cacheReadTokens += reply.cacheReadTokens;
     final output = reply.object == null
-        ? _failedBatch(prepared, batchIndex, reply.failure!)
+        ? _failedBatch(
+            prepared,
+            batchIndex,
+            reply.failure!,
+            languages: languages,
+          )
         : _finishBatch(
             prepared,
+            languages: languages,
             batchIndex: batchIndex,
             aiPages: _markdownPagesFromObject(
               reply.object!,
@@ -179,6 +190,7 @@ Future<_BatchReply> _requestBatchTranslation({
   required CancelToken? cancelToken,
   required double temperature,
   int? contextLength,
+  LanguagePair languages = LanguagePair.japaneseToEnglish,
 }) async {
   final note = retryNote == null ? '' : '\n\n$retryNote';
   final model = aiService.model;
@@ -203,10 +215,14 @@ Future<_BatchReply> _requestBatchTranslation({
     final tool = buildSubmitTranslationTool(
       isMultiPage: prepared.isMultiPage,
       pageKeys: prepared.pagesToSend.keys,
+      languages: languages,
     );
-    final userPrompt =
-        'Translate the following content from Japanese to English and submit '
-        'the result by calling the ${tool.name} tool.$note\n\n${prepared.modelInput}';
+    final ask = TranslationPrompts.named(
+      'Translate the following content from Japanese to English and submit '
+      'the result by calling the ${tool.name} tool.',
+      languages,
+    );
+    final userPrompt = '$ask$note\n\n${prepared.modelInput}';
     final estimatedInput =
         TranslationEngine._countTokens(systemPrompt, model: model) +
         TranslationEngine._countTokens(userPrompt, model: model);
@@ -269,8 +285,11 @@ Future<_BatchReply> _requestBatchTranslation({
     }
   }
 
-  final userPrompt =
-      'Translate the following content from Japanese to English. Return ONLY valid JSON.$note\n\n${prepared.modelInput}';
+  final ask = TranslationPrompts.named(
+    'Translate the following content from Japanese to English. Return ONLY valid JSON.',
+    languages,
+  );
+  final userPrompt = '$ask$note\n\n${prepared.modelInput}';
   final buffer = StringBuffer();
   await for (final chunk in aiService.generateCompletionStream(
     messages: [
@@ -301,9 +320,15 @@ Future<_BatchReply> _requestBatchTranslation({
   );
 }
 
-BatchOutput _failedBatch(PreparedBatch prepared, int batchIndex, String why) {
+BatchOutput _failedBatch(
+  PreparedBatch prepared,
+  int batchIndex,
+  String why, {
+  LanguagePair languages = LanguagePair.japaneseToEnglish,
+}) {
   final empty = _finishBatch(
     prepared,
+    languages: languages,
     batchIndex: batchIndex,
     aiPages: const [],
     glossaryEntries: const [],

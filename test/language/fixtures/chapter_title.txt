@@ -1,0 +1,4 @@
+Translate this Japanese chapter title to English.
+Return ONLY the translated title, no JSON, no extra text.
+
+Chapter Title: $originalTitle

@@ -32,6 +32,19 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
         .get();
   }
 
+  /// The original text of the book's first [limit] content batches, for
+  /// working out what language it is in. Reads only that column.
+  Future<List<String>> firstOriginalTexts(String bookId, {int limit = 3}) {
+    final query = selectOnly(batches)
+      ..addColumns([batches.originalText])
+      ..where(
+        batches.bookId.equals(bookId) & batches.batchType.equals('content'),
+      )
+      ..orderBy([OrderingTerm.asc(batches.batchIndex)])
+      ..limit(limit);
+    return query.map((row) => row.read(batches.originalText) ?? '').get();
+  }
+
   /// Get specific batch by book and index
   Future<TranslationBatch?> getBatchByBookAndIndex(
       String bookId, int batchIndex) async {

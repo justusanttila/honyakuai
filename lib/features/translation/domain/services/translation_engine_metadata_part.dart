@@ -8,6 +8,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
   required double temperature,
   List<GlossaryEntry> glossary = const [],
   CancelToken? cancelToken,
+  LanguagePair languages = LanguagePair.japaneseToEnglish,
 }) async {
   // One answer per title the caller passed, so results line up with its
   // chapters. The caller leaves out titles not worth translating.
@@ -40,7 +41,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
         )
       : '';
 
-  final prompt = metadataTranslationPromptTemplate
+  final prompt = TranslationPrompts.metadataTemplate(languages)
       .replaceFirst(r'$originalTitle', originalTitle)
       .replaceFirst(r'$originalAuthor', originalAuthor)
       .replaceFirst(r'$glossarySectionText', glossarySectionText)
@@ -53,11 +54,13 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
   ) => _metadataFromObject(
     parsed,
     titleCount: titles.length,
+    languages: languages,
     inputTokens: input,
     outputTokens: output,
   );
 
   if (aiService.supportsToolCalls) {
+    final metadataTool = submitMetadataToolFor(languages);
     final toolPrompt =
         '$prompt\n\nSubmit the result by calling the $submitMetadataToolName tool.';
     final inputTokenCount = TranslationEngine._countTokens(
@@ -69,9 +72,9 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
         messages: [
           {'role': 'user', 'content': toolPrompt},
         ],
-        toolName: submitMetadataTool.name,
-        toolDescription: submitMetadataTool.description,
-        inputSchema: submitMetadataTool.inputSchema,
+        toolName: metadataTool.name,
+        toolDescription: metadataTool.description,
+        inputSchema: metadataTool.inputSchema,
         maxTokens: metadataMaxTokens,
         temperature: temperature,
         cancelToken: cancelToken,
@@ -163,10 +166,21 @@ final RegExp _japaneseScript = RegExp(
   r'[\u3040-\u309f\u30a1-\u30fa\u30fd-\u30ff\u3005\u3400-\u4dbf\u4e00-\u9fff]',
 );
 
-String? _translatedText(Object? value) {
+String? _translatedText(Object? value, LanguagePair languages) {
   if (value is! String) return null;
   final text = value.trim();
-  if (text.isEmpty || _japaneseScript.hasMatch(text)) return null;
+  if (text.isEmpty) return null;
+  if (languages.source.isJapanese) {
+    // Japanese into Chinese shares kanji; only kana gives it away there.
+    if (languages.scriptsDiffer
+        ? _japaneseScript.hasMatch(text)
+        : RegExp(r'[\u3040-\u309f\u30a1-\u30fa]').hasMatch(text)) {
+      return null;
+    }
+  } else if (languages.scriptsDiffer &&
+      text.runes.any(languages.source.script.hasLetter)) {
+    return null;
+  }
   return text;
 }
 
@@ -177,16 +191,17 @@ MetadataTranslationResult _metadataFromObject(
   required int titleCount,
   int inputTokens = 0,
   int outputTokens = 0,
+  LanguagePair languages = LanguagePair.japaneseToEnglish,
 }) {
   final raw = parsed['chapters'];
   final chapters = raw is List ? raw : const [];
   return MetadataTranslationResult(
-    title: _translatedText(parsed['title']),
-    author: _translatedText(parsed['author']),
+    title: _translatedText(parsed['title'], languages),
+    author: _translatedText(parsed['author'], languages),
     // A list of another length can't be lined up with the titles asked
     // for, so none of it is used.
     chapterTitles: chapters.length == titleCount
-        ? [for (final c in chapters) _translatedText(c)]
+        ? [for (final c in chapters) _translatedText(c, languages)]
         : List<String?>.filled(titleCount, null),
     inputTokens: inputTokens,
     outputTokens: outputTokens,

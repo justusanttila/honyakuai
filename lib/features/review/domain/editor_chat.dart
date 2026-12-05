@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../core/database/app_database.dart';
+import '../../../core/language/language_profile.dart';
 import '../../../services/app_logger.dart';
 import '../../../services/background_work.dart';
 import '../../../services/work_notices.dart';
@@ -146,6 +147,10 @@ class EditorChat extends ChangeNotifier {
   final ReviewPosition? Function()? position;
 
   final List<EditorEntry> entries = [];
+
+  /// The book's languages, read again as each message is sent.
+  LanguagePair _languages = LanguagePair.japaneseToEnglish;
+
   List<mpa.ChatMessage> _messages = [
     mpa.ChatMessage(role: 'system', content: editorSystemPrompt),
   ];
@@ -222,7 +227,12 @@ class EditorChat extends ChangeNotifier {
   /// Starts over with an empty conversation.
   Future<void> clear() async {
     if (busy) return;
-    _messages = [mpa.ChatMessage(role: 'system', content: editorSystemPrompt)];
+    _messages = [
+      mpa.ChatMessage(
+        role: 'system',
+        content: editorSystemPromptFor(_languages),
+      ),
+    ];
     _meter.reset();
     entries.clear();
     _proposals.clear();
@@ -230,6 +240,26 @@ class EditorChat extends ChangeNotifier {
     await database.aiSessionsDao.closeSessions(workspace.bookId, kind);
     _sessionId = null;
     notifyListeners();
+  }
+
+  /// Reads the book's languages and puts the matching rules in the system
+  /// message. They only change when the book's language or the
+  /// translation language did.
+  Future<void> _useBookLanguages() async {
+    try {
+      _languages = await workspace.repository.languages(workspace.bookId);
+    } catch (e) {
+      AppLogger().w('Could not read the book\'s languages: $e');
+      return;
+    }
+    final prompt = editorSystemPromptFor(_languages);
+    if (_messages.isNotEmpty && _messages.first.role == 'system') {
+      if (_messages.first.content != prompt) {
+        _messages[0] = mpa.ChatMessage(role: 'system', content: prompt);
+      }
+    } else {
+      _messages.insert(0, mpa.ChatMessage(role: 'system', content: prompt));
+    }
   }
 
   void setMode(EditorMode value) {
@@ -288,6 +318,7 @@ class EditorChat extends ChangeNotifier {
         busy = false;
       }
     }
+    await _useBookLanguages();
     // Goes in the user turn, not the system message, so the cached prefix
     // stays the same whatever the user has open.
     final where = position?.call();
@@ -472,7 +503,7 @@ class EditorChat extends ChangeNotifier {
     final limit = _contextLength();
     return _coordinator = mpa.ToolCoordinator(
       service: backend,
-      tools: buildEditorTools(_workspaceForTurn(), mode),
+      tools: buildEditorTools(_workspaceForTurn(), mode, _languages),
       autoApproveRequiredTools: autoApprove,
       options: mpa.ToolRunOptions(
         maxRounds: 24,
@@ -809,7 +840,7 @@ String toolLabel(mpa.ToolCall call) {
       a['batch'] == null ? 'Listed issues' : 'Listed issues in batch ${a['batch']}',
     'run_checks' =>
       a['batch'] == null ? 'Ran the checks' : 'Ran the checks on batch ${a['batch']}',
-    'find_leftover_japanese' => 'Looked for leftover Japanese',
+    'find_leftover_japanese' => 'Looked for untranslated text',
     'flag_issue' => 'Flagged ${a['paragraph']}: ${a['message']}',
     'edit_translation' => 'Edit ${a['from']}${a['to'] != null ? '–${a['to']}' : ''}',
     'update_glossary' => 'Glossary ${a['term']} → ${a['preferred_en']}',

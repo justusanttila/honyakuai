@@ -1,6 +1,9 @@
 import 'dart:convert';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/language/book_languages.dart';
+import '../../../core/language/language_profile.dart';
+import '../../../core/language/languages.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../input/domain/syosetu/syosetu_importer.dart';
 import 'web_novel_details.dart';
@@ -83,10 +86,16 @@ class BookDetailsService {
   static Future<int?> _listedInFile(Book book) =>
       listedEpisodesOfFile(book.epubPath);
 
-  /// Translates the synopsis and tags into English with [ai].
-  Future<void> translate(String bookId, AIService ai) async {
+  /// Translates the synopsis and tags into [targetLanguage] (English when
+  /// not given) with [ai].
+  Future<void> translate(
+    String bookId,
+    AIService ai, {
+    String targetLanguage = Languages.english,
+  }) async {
     final book = await _db.booksDao.getBook(bookId);
     if (book == null) return;
+    final languages = languagesOf(book, targetLanguage);
     final synopsis = (book.synopsis ?? '').trim();
     final tags = book.tagList;
     if (synopsis.isEmpty && tags.isEmpty) return;
@@ -94,7 +103,12 @@ class BookDetailsService {
       messages: [
         {
           'role': 'user',
-          'content': detailsPrompt(book.shownTitle, synopsis, tags),
+          'content': detailsPrompt(
+            book.shownTitle,
+            synopsis,
+            tags,
+            languages: languages,
+          ),
         },
       ],
       // Room for a thinking model to think before it answers.
@@ -117,12 +131,18 @@ class BookDetailsService {
   static String detailsPrompt(
     String title,
     String synopsis,
-    List<String> tags,
-  ) =>
-      '''
-Translate the synopsis and tags of the Japanese web novel "$title" into natural English for a reader deciding whether to read it.
+    List<String> tags, {
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
+  }) {
+    final s = languages.source.name;
+    final t = languages.target.name;
+    final example = languages.source.isJapanese && languages.target.isEnglish
+        ? ' (for example 異世界転生 → Reincarnated in another world, 主人公最強 → Overpowered protagonist)'
+        : '';
+    return '''
+Translate the synopsis and tags of the $s web novel "$title" into natural $t for a reader deciding whether to read it.
 
-Keep names as they are romanised elsewhere, keep the synopsis's paragraphs, and leave out links and notices about books, comics or anime adaptations. Translate each tag as a short English tag (for example 異世界転生 → Reincarnated in another world, 主人公最強 → Overpowered protagonist), in the same order, one for one.
+Keep names as they are romanised elsewhere, keep the synopsis's paragraphs, and leave out links and notices about books, comics or anime adaptations. Translate each tag as a short $t tag$example, in the same order, one for one.
 
 Answer with JSON only, in this shape:
 {"synopsis": "…", "tags": ["…", "…"]}
@@ -132,6 +152,7 @@ ${synopsis.isEmpty ? '(none)' : synopsis}
 
 Tags:
 ${tags.isEmpty ? '(none)' : jsonEncode(tags)}''';
+  }
 
   /// Reads the model's JSON answer; null when it isn't one.
   static ({String synopsis, List<String> tags})? parseDetailsAnswer(

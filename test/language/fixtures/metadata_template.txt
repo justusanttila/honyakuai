@@ -1,0 +1,10 @@
+Translate the following Japanese book metadata and chapter titles to English.
+Return ONLY a JSON object (no markdown, no code blocks) with exactly these fields:
+{
+  "title": "<translated title>",
+  "author": "<translated author name>",
+  "chapters": ["<translated chapter 1>", "<translated chapter 2>", ...]
+}
+
+Original Title: $originalTitle
+Original Author: $originalAuthor$glossarySectionText$chapterTitlesText

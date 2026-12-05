@@ -31,6 +31,8 @@ CI does the same through `.github/actions/setup`.
 lib/
   main.dart            bootstrap, background work wiring, MaterialApp
   core/
+    language/          languages list, LanguageProfile/LanguagePair,
+                       script-aware text helpers, LanguageDetector
     database/          AppDatabase, tables, DAOs, migrations, seed
     platform/          volume_keys.dart (Android volume buttons)
     providers/         settings, database, AI service, project, orchestrator
@@ -323,7 +325,7 @@ one growing conversation, stored in `ai_sessions`:
 
 `TranslationChecks` (review/domain/translation_checks.dart) run on every
 answer with no model call: missing pages, answers cut off at the output
-limit, Japanese left in the English, lost image placeholders, merged or
+limit, source-language text left in the translation, lost image placeholders, merged or
 split paragraphs, pages far shorter or longer than their source, and
 glossary terms not used. Errors send the batch back to the model inside
 the same request loop; warnings are stored as issues on the batch for
@@ -345,6 +347,25 @@ errors are told apart in `ai_service_model_fetch.dart`:
 A paused run (`TranslationRunStats.haltReason`) shows a Continue button,
 and a run with failed batches offers "Retry N failed batches".
 
+### Languages
+
+A book's source language is `books.language`; the target is the global
+Translation language setting (`targetLanguageProvider`). Both are
+resolved per request by `languagesOfBook` (core/language/book_languages.dart)
+into a `LanguagePair`. Imports store `und`; `BookLanguageDetection.ensure`
+detects the language once from the first pages (`LanguageDetector`: script
+first, then common words for Latin/Cyrillic/Arabic/Devanagari text) and the
+book page asks only when detection is unsure. Unknown is read as Japanese.
+
+`LanguageProfile.of(code)` gives any language a generic profile; Japanese,
+Chinese and Korean have special ones (prompt rules, glossary rules, term
+matching, expected length). Prompts come from `TranslationPrompts`
+(translation/domain/services/translation_prompts.dart): Japanese keeps the
+original prompts byte for byte (test/language/fixtures guard this), other
+languages get a generic template plus their profile's rules. A stored
+session whose system prompt differs from the current one starts fresh.
+The issue code `leftover_japanese` is kept for any language.
+
 ### Glossary merge
 
 New terms from an answer are added to the book's project. An existing
@@ -357,8 +378,8 @@ entries from a batch that was rejected are not saved.
 Model requests run inside `withGenerationProgress` (a zone value), which
 feeds `generationActivityProvider` (waiting, thinking, writing plus
 characters). The progress bar moves within a batch as page text streams
-(`TranslatedTextCounter`, expected length about 2.5 times the Japanese
-characters, refined from finished batches, capped at 95%). For providers
+(`TranslatedTextCounter`, expected length about `LanguagePair.lengthRatio`
+times the source characters (2.5 for Japanese to English), refined from finished batches, capped at 95%). For providers
 that send tool arguments only at the end (Venice), it moves by elapsed
 time instead.
 

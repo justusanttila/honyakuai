@@ -187,8 +187,14 @@ List<GlossaryEntry> _glossaryEntriesFromObject(Map<String, dynamic> parsed) {
 /// Cleans one translated page: quotes, leaked escapes, image placeholders
 /// and name capitalisation. The result is what is stored and shown;
 /// [TranslationEngine.renderPage] escapes it for XHTML.
-String _cleanTranslatedPage(String md, List<GlossaryEntry> glossary) {
-  var page = TranslationEngine._normalizeQuotes(md)
+String _cleanTranslatedPage(
+  String md,
+  List<GlossaryEntry> glossary,
+  LanguagePair languages,
+) {
+  var page = (TranslationEngine.keepsCjkPunctuation(languages)
+          ? md
+          : TranslationEngine._normalizeQuotes(md))
       .replaceAll(r'\"', '"')
       // Older answers carry escaped angle brackets; store them plain.
       .replaceAll('&lt;', '<')
@@ -208,6 +214,7 @@ BatchOutput _finishBatch(
   required List<GlossaryEntry> glossaryEntries,
   required List<GlossaryEntry> relevantGlossary,
   String? stopReason,
+  LanguagePair languages = LanguagePair.japaneseToEnglish,
 }) {
   // Put each answer back paragraph by paragraph before anything else, so
   // a split or merged paragraph cannot shift the rest of the page.
@@ -239,7 +246,7 @@ BatchOutput _finishBatch(
       if (aligned.source != null) sourcePages[i] = aligned.source!;
       joined.addAll(aligned.joined);
     }
-    translated.add(_cleanTranslatedPage(page, relevantGlossary));
+    translated.add(_cleanTranslatedPage(page, relevantGlossary, languages));
   }
   if (joined.isNotEmpty) {
     // Later paragraphs moved up by one for each join before them.
@@ -267,6 +274,7 @@ BatchOutput _finishBatch(
         document,
         glossary: relevantGlossary,
         stopReason: stopReason,
+        languages: languages,
       ).where(
         (issue) =>
             issue.code != 'leftover_japanese' ||

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/language/book_language_detection.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/project_provider.dart';
 import '../../../core/providers/settings_provider.dart';
@@ -195,7 +196,16 @@ class ProjectController {
         stackTrace: st,
       );
     }
-    return book;
+    try {
+      await BookLanguageDetection.ensure(
+        _db,
+        ref.read(sharedPreferencesProvider),
+        book.id,
+      );
+    } catch (e) {
+      AppLogger().w('Could not work out the language of ${book.id}: $e');
+    }
+    return (await _db.booksDao.getBook(book.id)) ?? book;
   }
 
   /// Points a book whose file moved at the file's new place.

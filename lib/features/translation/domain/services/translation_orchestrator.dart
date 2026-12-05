@@ -5,6 +5,9 @@ import 'package:dio/dio.dart';
 import 'package:epubx/epubx.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/language/book_languages.dart';
+import '../../../../core/language/language_profile.dart';
+import '../../../../core/providers/settings_provider.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/cost_estimator.dart';
 import '../../../ai/domain/services/ai_service.dart';
@@ -147,6 +150,7 @@ class TranslationOrchestrator {
     List<GlossaryEntry> glossary,
     CancelToken? cancelToken, {
     double temperature = 0.3,
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) {
     return translateMetadataBatchImpl(
       this,
@@ -156,6 +160,7 @@ class TranslationOrchestrator {
       glossary,
       cancelToken,
       temperature: temperature,
+      languages: languages,
     );
   }
 

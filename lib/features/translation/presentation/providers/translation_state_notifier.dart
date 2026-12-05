@@ -457,14 +457,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         state = const TranslationState.error(message: 'No AI model selected. Please select a model before starting translation.');
         return;
       }
-      final sourceLanguage = ref.read(sourceLanguageProvider);
       final targetLanguage = ref.read(targetLanguageProvider);
       final session = await startUsecase.execute(
         bookId: bookId,
         bookTitle: bookTitle,
         author: author,
         epubPath: epubPath,
-        sourceLanguage: sourceLanguage,
+        // The book keeps the language it was added with.
+        sourceLanguage: Languages.unknown,
         targetLanguage: targetLanguage,
         selectedChapterIndices: selectedChapterIndices,
       );
@@ -473,7 +473,13 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Stop was pressed while the book was being prepared.
       if (_stopRequested) progressTracker.cancel();
       ref.read(translationSessionProvider.notifier).state = session;
-      _estimator = BatchProgressEstimator();
+      _estimator = BatchProgressEstimator(
+        startRatio: (await languagesOfBook(
+          ref.read(databaseProvider),
+          bookId,
+          targetLanguage,
+        )).lengthRatio,
+      );
 
       // Load glossary
       final glossary = <GlossaryEntry>[];

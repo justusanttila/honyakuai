@@ -44,6 +44,7 @@ class AddedParagraphsBlock {
     List<AddedParagraph> added,
   ) async {
     if (added.isEmpty) return '';
+    final languages = await repository.languages(bookId);
     final byBatch = <int, ReviewBatch?>{};
     final out = StringBuffer()
       ..writeln('$tag ${added.map((p) => p.alias).join(', ')}]');
@@ -63,9 +64,10 @@ class AddedParagraphsBlock {
         out.writeln('(This paragraph no longer exists.)');
       } else {
         out
-          ..writeln('Japanese: ${_oneLine(paragraph.source)}')
+          ..writeln('${languages.source.name}: ${_oneLine(paragraph.source)}')
           ..writeln(
-            'English: ${_oneLine(paragraph.translation ?? '(missing)')}',
+            '${languages.target.name}: '
+            '${_oneLine(paragraph.translation ?? '(missing)')}',
           );
       }
     }

@@ -4,6 +4,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/providers/ai_service_provider.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/project_provider.dart';
+import '../../../core/providers/settings_provider.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../glossary/data/repositories/glossary_repository.dart';
@@ -27,6 +28,7 @@ final reviewRepositoryProvider = Provider<ReviewRepository>(
     database: ref.watch(databaseProvider),
     isBatchBusy: (bookId, batchIndex) =>
         ref.read(activeRunProvider)?.locks(bookId, batchIndex) ?? false,
+    targetLanguage: () => ref.read(targetLanguageProvider),
   ),
 );
 

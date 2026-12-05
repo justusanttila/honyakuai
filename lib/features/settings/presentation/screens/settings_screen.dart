@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../core/language/languages.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
@@ -34,7 +35,6 @@ class SettingsScreen extends HookConsumerWidget {
     final selectedModel = ref.watch(selectedModelProvider);
     final availableModels = ref.watch(availableModelsProvider);
     final temperature = ref.watch(aiTemperatureProvider);
-    final sourceLanguage = ref.watch(sourceLanguageProvider);
     final targetLanguage = ref.watch(targetLanguageProvider);
 
     final isLocalProvider = aiProvider.backend == null;
@@ -77,7 +77,6 @@ class SettingsScreen extends HookConsumerWidget {
             context,
             ref,
             temperature,
-            sourceLanguage,
             targetLanguage,
           ),
           const SizedBox(height: 16),
@@ -329,26 +328,3 @@ class _DiagnosticsSection extends StatelessWidget {
 
 // ── Language option lists ─────────────────────────────────────────────────────
 
-const _kSourceLanguages = [
-  ('ja', 'Japanese'),
-  ('zh-CN', 'Chinese (Simplified)'),
-  ('zh-TW', 'Chinese (Traditional)'),
-  ('ko', 'Korean'),
-  ('es', 'Spanish'),
-  ('fr', 'French'),
-  ('de', 'German'),
-  ('pt', 'Portuguese'),
-  ('en', 'English'),
-];
-
-const _kTargetLanguages = [
-  ('en', 'English'),
-  ('ja', 'Japanese'),
-  ('zh-CN', 'Chinese (Simplified)'),
-  ('zh-TW', 'Chinese (Traditional)'),
-  ('ko', 'Korean'),
-  ('es', 'Spanish'),
-  ('fr', 'French'),
-  ('de', 'German'),
-  ('pt', 'Portuguese'),
-];

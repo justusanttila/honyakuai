@@ -1,6 +1,9 @@
 import 'package:dio/dio.dart';
 
 import '../../../core/database/app_database.dart' as db;
+import '../../../core/language/book_languages.dart';
+import '../../../core/language/language_profile.dart';
+import '../../../core/language/languages.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../translation/domain/services/translation_engine.dart';
@@ -129,9 +132,23 @@ class BatchBusyException implements Exception {
 
 /// Reads, edits and checks stored batches.
 class ReviewRepository {
-  ReviewRepository({required this.database, this.isBatchBusy});
+  ReviewRepository({
+    required this.database,
+    this.isBatchBusy,
+    this.targetLanguage,
+  });
 
   final db.AppDatabase database;
+
+  /// The app's translation language right now; English when not given.
+  final String Function()? targetLanguage;
+
+  /// The languages [bookId] is translated between.
+  Future<LanguagePair> languages(String bookId) => languagesOfBook(
+    database,
+    bookId,
+    targetLanguage?.call() ?? Languages.english,
+  );
 
   /// Whether a translation run still has [batchIndex] of [bookId] to
   /// translate. Such a batch is not changed here, since the run would
@@ -332,7 +349,11 @@ class ReviewRepository {
       final document = joined.document;
       final issues = TranslationChecks.merge(
         joined.issues,
-        TranslationEngine.checkDocument(document, glossary: glossary),
+        TranslationEngine.checkDocument(
+          document,
+          glossary: glossary,
+          languages: await languages(bookId),
+        ),
       );
       final saved = await database.batchesDao.saveJoinedParagraphs(
         current.row.id,
@@ -423,7 +444,11 @@ class ReviewRepository {
     if (!current.hasText) return current.issues;
     final issues = TranslationChecks.merge(
       current.allIssues,
-      TranslationEngine.checkDocument(current.document, glossary: glossary),
+      TranslationEngine.checkDocument(
+        current.document,
+        glossary: glossary,
+        languages: await languages(bookId),
+      ),
     );
     await database.batchesDao.saveReview(
       current.row.id,
@@ -509,6 +534,7 @@ class ReviewRepository {
   }) async {
     final current = await _writable(bookId, batchIndex);
     final titles = ReviewBatch._titles(current.row.chapterTitles);
+    final pair = await languages(bookId);
     final TranslationResult result;
     if (settings.longContext && aiService.supportsToolCalls) {
       result =
@@ -522,6 +548,7 @@ class ReviewRepository {
             glossary: glossary,
             settings: settings,
             cancelToken: cancelToken,
+            languages: pair,
           );
     } else {
       result = await TranslationEngine.translateChaptersMarkdown(
@@ -536,6 +563,7 @@ class ReviewRepository {
         cancelToken: cancelToken,
         batchIndex: batchIndex,
         contextLength: settings.contextLength,
+        languages: pair,
       );
     }
     final output = result.output;
@@ -629,7 +657,11 @@ class ReviewRepository {
     );
     final issues = TranslationChecks.merge(
       _withoutAnsweredFlags(current, document),
-      TranslationEngine.checkDocument(document, glossary: glossary),
+      TranslationEngine.checkDocument(
+        document,
+        glossary: glossary,
+        languages: await languages(current.row.bookId),
+      ),
     );
     final originalPages = PreparedBatch.splitBatchPages(
       current.row.originalText,

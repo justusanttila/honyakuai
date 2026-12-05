@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/language/book_languages.dart';
 import '../../../../core/providers/ai_service_provider.dart';
+import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../ai/domain/services/ai_service.dart';
@@ -47,8 +49,14 @@ Future<void> explainSelection(
       database,
       projectId,
     ).catchError((_) => <Never>[]);
+    final languages = await languagesOfBook(
+      database,
+      bookId,
+      ref.read(targetLanguageProvider),
+    );
     explain = ExplainContext.fromDocument(
       batch.document,
+      languages: languages,
       first: first,
       last: last,
       selection: selection,

@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../../core/language/language_profile.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import 'batch_document.dart';
@@ -18,7 +19,11 @@ class ExplainContext {
     required this.after,
     this.glossary = const [],
     this.inSource = false,
+    this.languages = LanguagePair.japaneseToEnglish,
   });
+
+  /// The book's language and the translation's.
+  final LanguagePair languages;
 
   /// The words the reader selected, as shown.
   final String selection;
@@ -52,6 +57,7 @@ class ExplainContext {
     String? englishOverride,
     List<GlossaryEntry> glossary = const [],
     bool inSource = false,
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) {
     final paragraphs = document.paragraphs;
     final end = last ?? first;
@@ -78,8 +84,14 @@ class ExplainContext {
       before: from > 0 ? [paragraphs[from - 1]] : const [],
       target: target,
       after: to + 1 < paragraphs.length ? [paragraphs[to + 1]] : const [],
-      glossary: glossaryFor(target, cleanSelection, glossary),
+      glossary: glossaryFor(
+        target,
+        cleanSelection,
+        glossary,
+        languages: languages,
+      ),
       inSource: inSource,
+      languages: languages,
     );
   }
 
@@ -88,8 +100,9 @@ class ExplainContext {
   static List<GlossaryEntry> glossaryFor(
     List<BatchParagraph> target,
     String selection,
-    List<GlossaryEntry> glossary,
-  ) {
+    List<GlossaryEntry> glossary, {
+    LanguagePair languages = LanguagePair.japaneseToEnglish,
+  }) {
     final source = target.map((p) => p.source).join('\n');
     final selected = selection.toLowerCase();
     final hits = <GlossaryEntry>[];
@@ -97,7 +110,7 @@ class ExplainContext {
       final terms = [entry.term, ...entry.aliases].where((t) => t.isNotEmpty);
       final english = entry.preferredEnglish.trim().toLowerCase();
       final inSource = terms.any(
-        (t) => TranslationChecks.containsTerm(source, t),
+        (t) => TranslationChecks.containsTerm(source, t, languages.source),
       );
       final inSelection = english.isNotEmpty && selected.contains(english);
       if (inSource || inSelection) hits.add(entry);
@@ -113,24 +126,28 @@ class ExplainContext {
 
   /// The first user message: the selection, the passage and the glossary.
   String prompt() {
+    final s = languages.source.name;
+    final t = languages.target.name;
+    final src = languages.source.code.split('-').first.toUpperCase();
+    final tgt = languages.target.code.split('-').first.toUpperCase();
     final out = StringBuffer()
       ..writeln(
         inSource
-            ? 'Selected words of the Japanese source: "$selection"'
+            ? 'Selected words of the $s source: "$selection"'
             : 'Selected words: "$selection"',
       )
       ..writeln('They are in $where.')
       ..writeln()
       ..writeln(
-        'The passage, paragraph by paragraph (Japanese source, then the '
-        'English translation). Paragraphs marked with * hold the selection.',
+        'The passage, paragraph by paragraph ($s source, then the '
+        '$t translation). Paragraphs marked with * hold the selection.',
       );
     void write(BatchParagraph p, {bool selected = false}) {
       out
         ..writeln()
         ..writeln('${p.alias}${selected ? ' *' : ''}')
-        ..writeln('JA: ${_oneLine(p.source)}')
-        ..writeln('EN: ${_oneLine(p.translation ?? '(not translated)')}');
+        ..writeln('$src: ${_oneLine(p.source)}')
+        ..writeln('$tgt: ${_oneLine(p.translation ?? '(not translated)')}');
     }
 
     for (final p in before) {
@@ -185,6 +202,18 @@ class PassageExplainer {
   /// Room for the answer and a thinking model's thinking.
   static const maxTokens = 8000;
 
+  /// [systemPrompt] for [pair]: the same advice, naming the languages.
+  static String systemPromptFor(LanguagePair pair) {
+    if (pair.isJapaneseToEnglish) return systemPrompt;
+    var out = systemPrompt
+        .replaceAll('English', pair.target.name)
+        .replaceAll('Japanese', pair.source.name);
+    if (!pair.source.isJapanese) {
+      out = out.replaceAll(' (with reading and a literal meaning)', ' (with a literal meaning)');
+    }
+    return out;
+  }
+
   static const systemPrompt =
       'You help someone reading an English translation of a Japanese novel. '
       'They selected some words of the translation, or of the Japanese '
@@ -206,7 +235,7 @@ class PassageExplainer {
   /// is the one being answered).
   List<Map<String, String>> messages(List<ExplainTurn> turns) {
     final out = <Map<String, String>>[
-      {'role': 'system', 'content': systemPrompt},
+      {'role': 'system', 'content': systemPromptFor(context.languages)},
     ];
     for (var i = 0; i < turns.length; i++) {
       final turn = turns[i];

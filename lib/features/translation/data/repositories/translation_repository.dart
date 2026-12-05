@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'dart:convert';
 import 'package:async/async.dart';
 import '../../../../core/database/app_database.dart';
+import '../../../../core/language/languages.dart';
 import '../../../../services/app_logger.dart';
 import '../models/translatable_chapter.dart';
 import '../models/translation_batch.dart' as model;
