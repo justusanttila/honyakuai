@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Which cloud this build syncs through, from `--dart-define`s. `cloud.json`
-/// holds the Anttila.dev account's project (the one Slugger and ChapterAI
+/// holds the anttila.dev account's project (the one Slugger and ChapterAI
 /// use), and the build workflow passes it:
 ///
 ///     flutter run --dart-define-from-file=cloud.json

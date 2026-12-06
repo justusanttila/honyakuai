@@ -7,7 +7,7 @@ import '../account_providers.dart';
 import '../domain/library_sync.dart';
 import 'account_dialogs.dart';
 
-/// Settings → Sync: the Anttila.dev account the library syncs through, end
+/// Settings → Sync: the anttila.dev account the library syncs through, end
 /// to end encrypted. Hidden in a build without a cloud.
 class AccountCard extends ConsumerWidget {
   const AccountCard({super.key});
@@ -91,7 +91,7 @@ class AccountPanel extends StatelessWidget {
   List<Widget> _signedOut(BuildContext context) => [
     Text(
       'Sync your series, books, translations, glossaries and pictures '
-      'between your devices with your Anttila.dev account (the one Slugger '
+      'between your devices with your anttila.dev account (the one Slugger '
       'and ChapterAI use). Everything is encrypted on this device, so '
       'nobody else can read it.',
       style: Theme.of(context).textTheme.bodySmall,

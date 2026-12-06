@@ -21,7 +21,7 @@ For what the app does and how to build it, see [README.md](README.md).
 - **Sync**: [`drift_row_sync`](https://github.com/justusanttila/drift_row_sync)
   (rows), [`encrypted_sync`](https://github.com/justusanttila/encrypted_sync)
   (account, keys, sealing) and `supabase_flutter`, as ChapterAI uses them,
-  against the Anttila.dev cloud ([`anttila_supabase`](https://github.com/justusanttila/anttila_supabase),
+  against the anttila.dev cloud ([`anttila_supabase`](https://github.com/justusanttila/anttila_supabase),
   schema `honyakuai`) (section 12).
 
 The private packages are git dependencies on `main`. For local work a
@@ -579,7 +579,7 @@ term found only inside a longer katakana or kanji word
   puts them back, moves stored paths to the new install's folders and
   closes the app.
 
-- **Sync between devices**: Settings → Sync signs in to the Anttila.dev
+- **Sync between devices**: Settings → Sync signs in to the anttila.dev
   account (`AccountCard`, features/account). `LibrarySync`
   (features/account/domain/library_sync.dart, ChapterAI's `StorySync`
   without billing) runs a round on sign-in, unlock, every 2 minutes and
