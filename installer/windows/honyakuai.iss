@@ -63,8 +63,16 @@ Name: "{autodesktop}\HonyakuAI"; Filename: "{app}\honyakuai.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\honyakuai.exe"; Description: "{cm:LaunchProgram,HonyakuAI}"; Flags: nowait postinstall skipifsilent
+; The in-app update runs this setup with /SILENT /RELAUNCH=1 and the app
+; quits; this starts it again once the new files are in.
+Filename: "{app}\honyakuai.exe"; Flags: nowait skipifnotsilent; Check: RelaunchAfterUpdate
 
 [Code]
+function RelaunchAfterUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
 // Setup's check boxes lose their left edge at 150% display scaling: Inno
 // Setup reserves room for a box of the old fixed 13-pixel size but draws it
 // at the scaled size. Growing the gap by what scaling adds fits it again.

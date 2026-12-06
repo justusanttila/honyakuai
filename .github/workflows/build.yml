@@ -14,8 +14,9 @@ name: Build
 # HonyakuAI-0.1.0-42-android-arm64.apk, and so is the artifact holding it.
 #
 # The repository's secrets it reads:
-#   PACKAGES_TOKEN             reads multi_provider_ai, conversation_ui and
-#                              drift_row_sync
+#   PACKAGES_TOKEN             reads multi_provider_ai, conversation_ui,
+#                              drift_row_sync, encrypted_sync and
+#                              anttila_updater
 #   ANDROID_KEYSTORE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
 #   ANDROID_KEY_PASSWORD       the APK's signing key (see below)
 #

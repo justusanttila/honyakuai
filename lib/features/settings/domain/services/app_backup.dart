@@ -192,10 +192,7 @@ class AppBackup {
   /// Points paths stored in the restored database at this install's
   /// folders: a book imported into the old app's documents folder now
   /// lives in this app's.
-  static Future<void> movePaths(
-    AppDatabase db,
-    List<PathMove> moves,
-  ) async {
+  static Future<void> movePaths(AppDatabase db, List<PathMove> moves) async {
     for (final move in moves) {
       if (move.from == move.to) continue;
       for (final column in ['epub_path', 'yaml_path']) {

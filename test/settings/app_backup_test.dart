@@ -18,18 +18,18 @@ void main() {
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('backup_test');
-    oldSupport = await Directory(p.join(root.path, 'old', 'files')).create(
-      recursive: true,
-    );
-    oldDocs = await Directory(p.join(root.path, 'old', 'app_flutter')).create(
-      recursive: true,
-    );
-    newSupport = await Directory(p.join(root.path, 'new', 'files')).create(
-      recursive: true,
-    );
-    newDocs = await Directory(p.join(root.path, 'new', 'app_flutter')).create(
-      recursive: true,
-    );
+    oldSupport = await Directory(
+      p.join(root.path, 'old', 'files'),
+    ).create(recursive: true);
+    oldDocs = await Directory(
+      p.join(root.path, 'old', 'app_flutter'),
+    ).create(recursive: true);
+    newSupport = await Directory(
+      p.join(root.path, 'new', 'files'),
+    ).create(recursive: true);
+    newDocs = await Directory(
+      p.join(root.path, 'new', 'app_flutter'),
+    ).create(recursive: true);
   });
   tearDown(() => root.delete(recursive: true));
 
@@ -52,21 +52,21 @@ void main() {
     // the snapshot of the open database stands in for it.
     await put(oldSupport, 'app_database.sqlite', 'stale');
 
-    final db = AppDatabase.connect(
-      DatabaseConnection(NativeDatabase.memory()),
-    );
+    final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
     final now = DateTime(2026, 11, 16);
     for (final (id, path) in [('b1', bookPath), ('b2', outside)]) {
-      await db.into(db.books).insert(
-        BooksCompanion.insert(
-          id: id,
-          title: 'Book $id',
-          language: 'ja',
-          epubPath: Value(path),
-          createdAt: now,
-          lastAccessedAt: now,
-        ),
-      );
+      await db
+          .into(db.books)
+          .insert(
+            BooksCompanion.insert(
+              id: id,
+              title: 'Book $id',
+              language: 'ja',
+              epubPath: Value(path),
+              createdAt: now,
+              lastAccessedAt: now,
+            ),
+          );
     }
 
     final zip = p.join(root.path, 'backup.zip');
@@ -158,10 +158,7 @@ void main() {
     final archive = Archive()
       ..addFile(ArchiveFile('readme.txt', bytes.length, bytes));
     await File(zip).writeAsBytes(ZipEncoder().encode(archive)!);
-    expect(
-      () => AppBackup.readManifest(zip),
-      throwsA(isA<BackupException>()),
-    );
+    expect(() => AppBackup.readManifest(zip), throwsA(isA<BackupException>()));
 
     final notZip = p.join(root.path, 'not.zip');
     await File(notZip).writeAsString('plain text');

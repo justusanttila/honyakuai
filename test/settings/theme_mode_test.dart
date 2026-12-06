@@ -8,9 +8,9 @@ void main() {
   Future<ProviderContainer> containerWith(Map<String, Object> values) async {
     SharedPreferences.setMockInitialValues(values);
     final prefs = await SharedPreferences.getInstance();
-    return ProviderContainer(overrides: [
-      sharedPreferencesProvider.overrideWithValue(prefs),
-    ]);
+    return ProviderContainer(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    );
   }
 
   test('follows the system when nothing is saved', () async {

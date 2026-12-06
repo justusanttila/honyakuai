@@ -19,6 +19,7 @@ import '../../../translation/domain/session/context_pruning.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
+import '../app_update.dart';
 import '../backup_actions.dart';
 import '../widgets/menu_search_field.dart';
 import '../../../account/domain/cloud_config.dart';
@@ -108,6 +109,8 @@ class SettingsScreen extends HookConsumerWidget {
           ],
 
           buildImportExportSection(context, ref),
+          const SizedBox(height: 16),
+          const _SectionCard(title: 'Updates', children: [UpdateTile()]),
           const SizedBox(height: 16),
           const _DiagnosticsSection(),
         ],
@@ -339,4 +342,3 @@ class _DiagnosticsSection extends StatelessWidget {
 }
 
 // ── Language option lists ─────────────────────────────────────────────────────
-

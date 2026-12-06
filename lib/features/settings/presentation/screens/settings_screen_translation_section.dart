@@ -12,17 +12,11 @@ Widget buildTranslationOptionsSection(
       Row(
         children: [
           const Expanded(
-            child: Text(
-              'Temperature',
-              style: TextStyle(fontSize: 16),
-            ),
+            child: Text('Temperature', style: TextStyle(fontSize: 16)),
           ),
           Text(
             temperature.toStringAsFixed(2),
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
         ],
       ),
@@ -85,9 +79,9 @@ String translationLanguageChoice(String code) {
       : Languages.english;
 }
 
-
-String _thousands(int value) =>
-    value >= 1000 ? '${(value / 1000).toStringAsFixed(value % 1000 == 0 ? 0 : 1)}k' : '$value';
+String _thousands(int value) => value >= 1000
+    ? '${(value / 1000).toStringAsFixed(value % 1000 == 0 ? 0 : 1)}k'
+    : '$value';
 
 /// How batches share context: one long cached conversation per book, or
 /// each batch on its own.
@@ -102,9 +96,8 @@ class _TranslationContextSection extends ConsumerWidget {
     final stop = contextLengthStops.indexOf(
       nearestContextLength(settings.contextLength),
     );
-    String k(int tokens) => tokens >= 1000000
-        ? '${tokens ~/ 1000000}M'
-        : '${tokens ~/ 1000}k';
+    String k(int tokens) =>
+        tokens >= 1000000 ? '${tokens ~/ 1000000}M' : '${tokens ~/ 1000}k';
     return _SectionCard(
       title: 'Context',
       children: [
@@ -161,7 +154,7 @@ class _TranslationContextSection extends ConsumerWidget {
         if (settings.longContext) ...[
           const SizedBox(height: 8),
           DropdownButtonFormField<SessionSeed>(
-        isExpanded: true,
+            isExpanded: true,
             initialValue: settings.seed,
             decoration: const InputDecoration(
               labelText: 'A new conversation starts with',
