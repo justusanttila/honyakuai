@@ -47,7 +47,7 @@ enum LibrarySyncStatus {
 
 /// Runs HonyakuAI's sync rounds: the series and glossaries, every book's
 /// rows and its pictures, sealed with the account's keys, through the
-/// account's change log on the Anttila.dev cloud (as ChapterAI's
+/// account's change log on the anttila.dev cloud (as ChapterAI's
 /// `StorySync` does for stories).
 ///
 /// A round runs when someone signs in, when this device is unlocked, every

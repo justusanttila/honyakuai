@@ -92,7 +92,7 @@ class _SignInDialogState extends State<_SignInDialog> {
     return AlertDialog(
       title: Text(switch (_step) {
         _Step.signIn => 'Sign in',
-        _Step.create => 'Create an Anttila.dev account',
+        _Step.create => 'Create an anttila.dev account',
         _Step.confirm => 'Confirm your email',
         _Step.forgot || _Step.reset => 'Set a new password',
       }),
@@ -106,7 +106,7 @@ class _SignInDialogState extends State<_SignInDialog> {
             children: [
               if (_step == _Step.create)
                 const Text(
-                  'One account for every Anttila.dev app. Each app keeps '
+                  'One account for every anttila.dev app. Each app keeps '
                   'its own keys.',
                 ),
               if (_step == _Step.confirm)
