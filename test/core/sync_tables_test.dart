@@ -353,4 +353,46 @@ void main() {
       expect(row.read<String>('uid'), 'honorific-${row.read<String>('term')}');
     }
   });
+
+  test('shelves, what is on them and read as is reach the other device; '
+      'a shelf made on both by the same name is one shelf', () async {
+    final a = await device('a');
+    final b = await device('b');
+    final book = await importBook(a);
+    final reading = await a.db.shelvesDao.createShelf('Reading');
+    await a.db.shelvesDao.addToShelf(reading, book.projectId!);
+    await a.db.booksDao.setReadAsIs(book.id, true);
+    // b made a shelf of the same name before they synced.
+    await b.db.shelvesDao.createShelf('reading');
+    await b.db.shelvesDao.createShelf('To read');
+
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    await a.sync.sync([libraryScope, book.id]);
+
+    for (final d in [a, b]) {
+      final names = [
+        for (final s in await d.db.shelvesDao.getShelves())
+          s.name.toLowerCase(),
+      ];
+      expect(names..sort(), ['reading', 'to read']);
+      final onShelf = await d.rows(
+        'SELECT s.name, p.name AS series FROM shelf_series e '
+        'JOIN shelves s ON s.id = e.shelf_id '
+        'JOIN projects p ON p.id = e.project_id',
+      );
+      expect(onShelf, hasLength(1));
+      expect(onShelf.single['series'], 'Saga');
+      expect((await d.db.booksDao.getBook(book.id))!.readAsIs, isTrue);
+    }
+
+    // Taking the series off the shelf on b takes it off on a.
+    final onB = await b.db.shelvesDao.getShelves();
+    final shelfOnB = onB.firstWhere((s) => s.name.toLowerCase() == 'reading');
+    final seriesOnB = (await b.db.booksDao.getBook(book.id))!.projectId!;
+    await b.db.shelvesDao.removeFromShelf(shelfOnB.id, seriesOnB);
+    await b.sync.sync([libraryScope, book.id]);
+    await a.sync.sync([libraryScope, book.id]);
+    expect(await a.rows('SELECT 1 FROM shelf_series'), isEmpty);
+  });
 }

@@ -14,6 +14,7 @@ import '../../review/domain/review_repository.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../data/reader_images.dart';
+import '../domain/original_text.dart';
 import '../domain/reader_book_builder.dart';
 import '../domain/reader_document.dart';
 
@@ -26,6 +27,7 @@ final readerBookProvider = FutureProvider.autoDispose
       // An older web novel import gets its scene breaks first.
       await ref.watch(sceneGapsProvider(bookId).future);
       final batches = await ref.watch(reviewBatchesProvider(bookId).future);
+      final original = await ref.watch(readAsIsProvider(bookId).future);
       final db = ref.watch(databaseProvider);
       final book = await db.booksDao.getBook(bookId);
       final chapterRows = await db.chaptersDao.getChaptersByBook(bookId);
@@ -34,7 +36,8 @@ final readerBookProvider = FutureProvider.autoDispose
           c.id: ReaderSourceChapter(
             id: c.id,
             title: c.title,
-            translatedTitle: c.translatedTitle,
+            // A book read as is shows its chapters' own titles.
+            translatedTitle: original ? '' : c.translatedTitle,
             sourceHref: c.sourceHref,
             imageRefs: _imageRefs(c.imageRefs),
             sourceUrl: c.sourceUrl,
@@ -43,27 +46,53 @@ final readerBookProvider = FutureProvider.autoDispose
       };
       final sources = <ReaderSourceBatch>[];
       for (final batch in batches) {
+        // The book's details (title, author) are not part of its text.
+        if (original && batch.row.batchType == 'metadata') continue;
         final junctions = await db.chapterBatchJunctionDao.getJunctionsForBatch(
           batch.row.id,
         );
         sources.add(
-          _source(batch, [
+          _source(batch, original: original, [
             for (final j in junctions)
               if (chapters[j.chapterId] != null) chapters[j.chapterId]!,
           ]),
         );
       }
-      final translatedTitle = book?.translatedTitle?.trim() ?? '';
+      final translatedTitle = original
+          ? ''
+          : book?.translatedTitle?.trim() ?? '';
       return buildReaderBook(
         title: translatedTitle.isNotEmpty ? translatedTitle : book?.title ?? '',
         batches: sources,
+        original: original,
       );
     });
 
+/// Whether a book is read as is (in its own language, untranslated).
+/// Changes only when that does, so the reader isn't rebuilt for other
+/// changes to the book.
+final readAsIsProvider = StreamProvider.autoDispose.family<bool, String>(
+  (ref, bookId) => ref
+      .watch(databaseProvider)
+      .booksDao
+      .watchBook(bookId)
+      .map((book) => book?.readAsIs ?? false)
+      .distinct(),
+);
+
 ReaderSourceBatch _source(
   ReviewBatch batch,
-  List<ReaderSourceChapter> chapters,
-) {
+  List<ReaderSourceChapter> chapters, {
+  bool original = false,
+}) {
+  if (original) {
+    return ReaderSourceBatch(
+      batchIndex: batch.batchIndex,
+      originalPages: splitStoredPages(batch.row.originalText),
+      document: originalDocument(batch.batchIndex, batch.row.originalText),
+      chapters: chapters,
+    );
+  }
   return ReaderSourceBatch(
     batchIndex: batch.batchIndex,
     originalPages: splitStoredPages(batch.row.originalText),

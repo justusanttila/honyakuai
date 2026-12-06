@@ -18,15 +18,17 @@ import '../../translation/presentation/widgets/translation_queue_panel.dart';
 import '../../translation/presentation/widgets/web_novel_imports_list.dart';
 import '../domain/book_details_service.dart';
 import '../domain/library_order.dart';
+import '../domain/shelves.dart';
 import 'book_cover.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
 import 'book_screen.dart';
+import 'shelves_ui.dart';
 
 /// The app's home: every series with its books and how far each is
 /// translated, ordered by recent reading or by title (see
 /// [librarySortProvider]), the book read last at the top, and the ways to
-/// add books.
+/// add books. A row of shelves ([ShelfBar]) narrows it to one shelf.
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
 
@@ -41,7 +43,12 @@ class LibraryScreen extends ConsumerWidget {
     }
     final sort = ref.watch(librarySortProvider);
     final lastRead = ref.watch(lastReadProvider);
-    final ordered = orderSeries(projects, byProject, sort, lastRead);
+    final shelf = ref.watch(shownShelfProvider);
+    final ordered = seriesOnShelf(
+      orderSeries(projects, byProject, sort, lastRead),
+      shelf,
+      ref.watch(seriesByShelfProvider).valueOrNull ?? const {},
+    );
     final last = lastReadBook(books, lastRead);
 
     return Scaffold(
@@ -101,6 +108,23 @@ class LibraryScreen extends ConsumerWidget {
                       const WebNovelImportsList(),
                       const SizedBox(height: 8),
                       if (last != null) _LastRead(book: last),
+                      if (books.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        const ShelfBar(),
+                        const SizedBox(height: 4),
+                      ],
+                      if (shelf != null &&
+                          !ordered.any(
+                            (p) => byProject[p.id]?.isNotEmpty ?? false,
+                          ))
+                        Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            'Nothing on "${shelf.name}" yet. Put a book or '
+                            'series on it with Shelves… in its menu.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
                       if (books.isEmpty)
                         const Padding(
                           padding: EdgeInsets.all(24),
@@ -168,6 +192,7 @@ class _LastRead extends ConsumerWidget {
     final counts = ref.watch(chapterCountsProvider).valueOrNull?[book.id];
     final position = ref.watch(readerPositionProvider(book.id));
     final translated = counts?.translated ?? 0;
+    final canRead = book.readAsIs ? (counts?.stored ?? 0) > 0 : translated > 0;
     return Card(
       key: const Key('library-last-read'),
       color: theme.colorScheme.secondaryContainer,
@@ -201,9 +226,9 @@ class _LastRead extends ConsumerWidget {
                       runSpacing: 4,
                       children: [
                         FilledButton.icon(
-                          onPressed: translated == 0
-                              ? null
-                              : () => BookRoutes.openReader(context, book.id),
+                          onPressed: canRead
+                              ? () => BookRoutes.openReader(context, book.id)
+                              : null,
                           icon: const Icon(
                             Icons.chrome_reader_mode_outlined,
                             size: 18,
@@ -254,6 +279,13 @@ class _SeriesCard extends ConsumerWidget {
       tooltip: 'Series options',
       onSelected: (action) async {
         switch (action) {
+          case 'shelves':
+            await showShelvesDialog(
+              context,
+              ref,
+              projectId: project.id,
+              title: seriesShownName(project, sorted),
+            );
           case 'glossary':
             await controller.select(project.id);
             if (!context.mounted) return;
@@ -319,6 +351,11 @@ class _SeriesCard extends ConsumerWidget {
         }
       },
       itemBuilder: (context) => [
+        const PopupMenuItem(
+          key: Key('series-shelves'),
+          value: 'shelves',
+          child: Text('Shelves…'),
+        ),
         const PopupMenuItem(value: 'glossary', child: Text('Glossary…')),
         if (sorted.length == 1)
           const PopupMenuItem(value: 'title', child: Text('Edit title…'))
@@ -412,8 +449,11 @@ class _BookRow extends ConsumerWidget {
     final translated = counts?.translated ?? 0;
     final stored = counts?.stored;
     final total = book.totalChapters ?? stored;
+    final asIs = book.readAsIs;
     final parts = <String>[
-      if (total != null) '$translated of $total translated',
+      if (asIs) 'Read as is',
+      if (asIs && total != null) '$total chapters',
+      if (!asIs && total != null) '$translated of $total translated',
       if (stored != null && book.totalChapters != null && stored < total!)
         '$stored loaded',
       if (counts == null && total == null) 'Not opened yet',
@@ -453,7 +493,7 @@ class _BookRow extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  if (total != null && total > 0) ...[
+                  if (!asIs && total != null && total > 0) ...[
                     const SizedBox(height: 6),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(2),

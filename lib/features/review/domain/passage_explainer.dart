@@ -19,8 +19,14 @@ class ExplainContext {
     required this.after,
     this.glossary = const [],
     this.inSource = false,
+    this.untranslated = false,
     this.languages = LanguagePair.japaneseToEnglish,
   });
+
+  /// The book is read as is, in its own language: the passage is the
+  /// original only, and the reader wants to understand it, not a
+  /// translation of it.
+  final bool untranslated;
 
   /// The book's language and the translation's.
   final LanguagePair languages;
@@ -57,6 +63,7 @@ class ExplainContext {
     String? englishOverride,
     List<GlossaryEntry> glossary = const [],
     bool inSource = false,
+    bool untranslated = false,
     LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) {
     final paragraphs = document.paragraphs;
@@ -90,7 +97,8 @@ class ExplainContext {
         glossary,
         languages: languages,
       ),
-      inSource: inSource,
+      inSource: inSource || untranslated,
+      untranslated: untranslated,
       languages: languages,
     );
   }
@@ -126,6 +134,7 @@ class ExplainContext {
 
   /// The first user message: the selection, the passage and the glossary.
   String prompt() {
+    if (untranslated) return _untranslatedPrompt();
     final s = languages.source.name;
     final t = languages.target.name;
     final src = languages.source.code.split('-').first.toUpperCase();
@@ -175,6 +184,49 @@ class ExplainContext {
     return out.toString().trimRight();
   }
 
+  /// [prompt] for a book read as is: the selection and the original
+  /// passage, with no translation.
+  String _untranslatedPrompt() {
+    final s = languages.source.name;
+    final out = StringBuffer()
+      ..writeln('Selected words: "$selection"')
+      ..writeln('They are in $where.')
+      ..writeln()
+      ..writeln(
+        'The passage, paragraph by paragraph, in the original $s. '
+        'Paragraphs marked with * hold the selection.',
+      );
+    void write(BatchParagraph p, {bool selected = false}) {
+      out
+        ..writeln()
+        ..writeln('${p.alias}${selected ? ' *' : ''}')
+        ..writeln(_oneLine(p.source));
+    }
+
+    for (final p in before) {
+      write(p);
+    }
+    for (final p in target) {
+      write(p, selected: true);
+    }
+    for (final p in after) {
+      write(p);
+    }
+    if (glossary.isNotEmpty) {
+      out
+        ..writeln()
+        ..writeln('Names and terms of this series:');
+      for (final e in glossary) {
+        final reading = (e.reading ?? '').trim();
+        out.writeln(
+          '- ${e.term}${reading.isEmpty ? '' : ' ($reading)'} → '
+          '${e.preferredEnglish}',
+        );
+      }
+    }
+    return out.toString().trimRight();
+  }
+
   static String _oneLine(String text) => text
       .replaceAll(RegExp(r'⟦[^⟧]*⟧'), '')
       .replaceAll(RegExp(r'\s*\n\s*'), ' ')
@@ -201,6 +253,30 @@ class PassageExplainer {
 
   /// Room for the answer and a thinking model's thinking.
   static const maxTokens = 8000;
+
+  /// The system prompt for a book read as is, in its own language: help
+  /// reading the original, for a learner or anyone unsure of a word.
+  static String untranslatedPromptFor(LanguagePair pair) {
+    final s = pair.source.name;
+    final t = pair.target.name;
+    final same =
+        pair.source.code.split('-').first == pair.target.code.split('-').first;
+    final reading = pair.source.isJapanese
+        ? ' Give the reading of kanji words in hiragana.'
+        : '';
+    return 'You help someone reading a novel in the original $s, without a '
+        'translation. They selected some words and want to understand '
+        'them.\n\n'
+        'Answer briefly and concretely${same ? '' : ', in $t'}: what the '
+        'words mean here, their nuance in context, and any grammar, set '
+        'phrase, slang, wordplay or cultural reference that explains them.'
+        '$reading${same ? '' : ' Give a natural $t rendering of the selected words.'} '
+        'When they only want the meaning of a word, give it without a '
+        'lecture.\n\n'
+        'Keep the first answer under about 150 words unless asked for more. '
+        'Use Markdown sparingly (bold, short lists). Do not repeat the whole '
+        'passage back.';
+  }
 
   /// [systemPrompt] for [pair]: the same advice, naming the languages.
   static String systemPromptFor(LanguagePair pair) {
@@ -235,7 +311,12 @@ class PassageExplainer {
   /// is the one being answered).
   List<Map<String, String>> messages(List<ExplainTurn> turns) {
     final out = <Map<String, String>>[
-      {'role': 'system', 'content': systemPromptFor(context.languages)},
+      {
+        'role': 'system',
+        'content': context.untranslated
+            ? untranslatedPromptFor(context.languages)
+            : systemPromptFor(context.languages),
+      },
     ];
     for (var i = 0; i < turns.length; i++) {
       final turn = turns[i];

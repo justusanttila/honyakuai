@@ -86,6 +86,11 @@ class Books extends Table {
   /// When a web novel's newest chapter came out on its site.
   DateTimeColumn get latestChapterAt => dateTime().nullable()();
 
+  /// The book is read in its own language, without translating it: the
+  /// reader shows the original text and the library and book page don't
+  /// ask for a translation. Translating later clears it.
+  BoolColumn get readAsIs => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }

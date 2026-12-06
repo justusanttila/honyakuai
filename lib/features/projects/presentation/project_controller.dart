@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/language/book_language_detection.dart';
+import '../../../core/language/languages.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/project_provider.dart';
 import '../../../core/providers/settings_provider.dart';
@@ -140,11 +141,16 @@ class ProjectController {
   /// its own when that is null, and opens it. A file that is a book
   /// already opens as that book. Throws [BookInOtherProjectException] when
   /// it is a book of another series than [projectId].
-  Future<Book> addFile(String path, {int? projectId}) async {
+  Future<Book> addFile(
+    String path, {
+    int? projectId,
+    bool readAsIs = false,
+  }) async {
     final book = await addFileTo(
       projectId,
       path,
       inputStyle: ref.read(inputStyleIdProvider),
+      readAsIs: readAsIs,
     );
     await openBook(book);
     return book;
@@ -158,12 +164,17 @@ class ProjectController {
   ///
   /// A new book's chapters, batches and pictures are stored right away
   /// (`BookStructure`), so it never needs its file again.
+  ///
+  /// With [readAsIs] the book is read in its own language, untranslated.
+  /// A new book whose language turns out to be the translation language
+  /// is read as is too, since there is nothing to translate it into.
   Future<Book> addFileTo(
     int? projectId,
     String path, {
     String? inputStyle,
     String? seriesName,
     String? bookId,
+    bool readAsIs = false,
   }) async {
     final book = await (projectId == null
         ? _library.addInNewSeries(
@@ -196,14 +207,23 @@ class ProjectController {
         stackTrace: st,
       );
     }
+    final prefs = ref.read(sharedPreferencesProvider);
+    // Detection runs once per book, so a book not looked at before is new.
+    final isNew =
+        !(prefs.getBool(BookLanguageDetection.prefsKey(book.id)) ?? false);
+    var sameLanguage = false;
     try {
-      await BookLanguageDetection.ensure(
-        _db,
-        ref.read(sharedPreferencesProvider),
-        book.id,
-      );
+      final language = await BookLanguageDetection.ensure(_db, prefs, book.id);
+      sameLanguage =
+          isNew &&
+          Languages.isKnown(language) &&
+          Languages.baseOf(language) ==
+              Languages.baseOf(ref.read(targetLanguageProvider));
     } catch (e) {
       AppLogger().w('Could not work out the language of ${book.id}: $e');
+    }
+    if (readAsIs || sameLanguage) {
+      await _db.booksDao.setReadAsIs(book.id, true);
     }
     return (await _db.booksDao.getBook(book.id)) ?? book;
   }

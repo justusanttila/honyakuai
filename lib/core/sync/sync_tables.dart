@@ -13,8 +13,8 @@ const libraryScope = 'library';
 /// book's chapters, batches, the chapters' places in batches and its
 /// pictures go in its log, one row each, so editing one passage sends that
 /// batch's changed fields and nothing else. The series and the glossary
-/// share the library's log; moving a book to another series is a change to
-/// the book's `project_id`.
+/// share the library's log, with the shelves and the series on them;
+/// moving a book to another series is a change to the book's `project_id`.
 ///
 /// Left on the device:
 /// - where a book's file is (`epub_path`, `yaml_path`), and whether its
@@ -59,6 +59,24 @@ List<SyncedTable> honyakuSyncTables() => const [
         'ELSE (SELECT uid FROM projects WHERE id = {row}.project_id) '
         "|| '/term/' || {row}.term END",
   ),
+  // Shelves and what is on them belong to the library, like the series:
+  // every device sees every shelf, whichever books it holds, so a shelf
+  // can be the unit a device chooses to keep ("sync this shelf").
+  SyncedTable(
+    'shelves',
+    columns: ['name', 'position', 'created_at'],
+    scope: RowScope.fixed(libraryScope),
+    uidFrom: "'shelf/' || lower({row}.name)",
+  ),
+  SyncedTable(
+    'shelf_series',
+    columns: ['shelf_id', 'project_id', 'added_at'],
+    scope: RowScope.fixed(libraryScope),
+    references: {'shelf_id': 'shelves', 'project_id': 'projects'},
+    uidFrom:
+        '(SELECT uid FROM shelves WHERE id = {row}.shelf_id) '
+        "|| '/series/' || (SELECT uid FROM projects WHERE id = {row}.project_id)",
+  ),
   SyncedTable(
     'books',
     uid: 'id',
@@ -86,6 +104,8 @@ List<SyncedTable> honyakuSyncTables() => const [
       'details_updated_at',
       'story_started_at',
       'latest_chapter_at',
+      // Read in its own language, not translated.
+      'read_as_is',
     ],
     scope: RowScope.own(),
     references: {'project_id': 'projects'},

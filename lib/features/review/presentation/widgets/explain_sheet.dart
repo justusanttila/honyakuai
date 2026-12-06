@@ -13,6 +13,7 @@ import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../ai/presentation/chat_text.dart';
+import '../../../reader/domain/original_text.dart';
 import '../../domain/passage_explainer.dart';
 import '../review_providers.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
@@ -32,6 +33,7 @@ Future<void> explainSelection(
   required String selection,
   String? englishOverride,
   bool inSource = false,
+  bool original = false,
 }) async {
   final snacks = Snacks.of(context);
   final ai = ref.read(aiServiceProvider);
@@ -55,7 +57,12 @@ Future<void> explainSelection(
       ref.read(targetLanguageProvider),
     );
     explain = ExplainContext.fromDocument(
-      batch.document,
+      // A book read as is: the paragraphs as the reader shows them, with
+      // no translation.
+      original
+          ? originalDocument(batch.batchIndex, batch.row.originalText)
+          : batch.document,
+      untranslated: original,
       languages: languages,
       first: first,
       last: last,

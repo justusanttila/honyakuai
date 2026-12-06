@@ -620,10 +620,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   void _explainSelection() {
     final passages = _selectedPassages();
     final selected = _selected;
+    final original = _book?.original ?? false;
     if (passages.isEmpty || selected == null) {
       Snacks.of(context).warning(
-        'Select translated text to explain. Chapter titles and pictures '
-        'cannot be explained.',
+        'Select ${original ? 'some' : 'translated'} text to explain. '
+        'Chapter titles and pictures cannot be explained.',
       );
       return;
     }
@@ -642,6 +643,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       first: inBatch.reduce(math.min),
       last: inBatch.reduce(math.max),
       selection: selected,
+      original: original,
     );
   }
 
@@ -943,7 +945,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         topBar: _TopBar(
           title: chapter.title.isEmpty ? book.title : chapter.title,
           colors: colors,
-          hasSelection: _selected != null,
+          // A book read as is has no translation to flag.
+          hasSelection: _selected != null && !book.original,
           onFlag: _flagSelection,
           onContents: _showContents,
           onSettings: _showSettings,
@@ -1102,27 +1105,31 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
                 _explainSelection();
               },
             ),
-            ContextMenuButtonItem(
-              label: 'Flag',
-              onPressed: () {
-                state.hideToolbar();
-                _flagSelection();
-              },
-            ),
-            ContextMenuButtonItem(
-              label: 'Assistant',
-              onPressed: () {
-                state.hideToolbar();
-                _addSelectionToAssistant();
-              },
-            ),
-            ContextMenuButtonItem(
-              label: 'Review',
-              onPressed: () {
-                state.hideToolbar();
-                _openInReview();
-              },
-            ),
+            // The original text of a book read as is can only be
+            // explained: there is no translation to work on.
+            if (!(_book?.original ?? false)) ...[
+              ContextMenuButtonItem(
+                label: 'Flag',
+                onPressed: () {
+                  state.hideToolbar();
+                  _flagSelection();
+                },
+              ),
+              ContextMenuButtonItem(
+                label: 'Assistant',
+                onPressed: () {
+                  state.hideToolbar();
+                  _addSelectionToAssistant();
+                },
+              ),
+              ContextMenuButtonItem(
+                label: 'Review',
+                onPressed: () {
+                  state.hideToolbar();
+                  _openInReview();
+                },
+              ),
+            ],
             ...state.contextMenuButtonItems,
           ],
         );

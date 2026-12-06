@@ -86,10 +86,13 @@ final _svgImage = RegExp(
 
 /// Builds the book the reader shows from the stored batches, in order.
 ///
-/// Chapters with nothing translated are left out and counted.
+/// Chapters with nothing translated are left out and counted. An
+/// [original] book (read as is) comes with batches whose documents hold the
+/// original text in place of a translation (see `originalDocument`).
 ReaderBook buildReaderBook({
   required String title,
   required List<ReaderSourceBatch> batches,
+  bool original = false,
 }) {
   final chapters = <ReaderChapter>[];
   var skipped = 0;
@@ -106,7 +109,9 @@ ReaderBook buildReaderBook({
       chapters.add(
         ReaderChapter(
           key: 'c${chapter.id}',
-          title: chapter.displayTitle,
+          title: chapter.displayTitle.isNotEmpty || !original
+              ? chapter.displayTitle
+              : _firstHeading(blocks),
           blocks: blocks,
           sourceUrl: chapter.sourceUrl,
           number: chapter.number,
@@ -237,7 +242,20 @@ ReaderBook buildReaderBook({
     title: title,
     chapters: chapters,
     untranslatedChapters: skipped,
+    original: original,
   );
+}
+
+/// The text of the first heading in [blocks], for an original chapter
+/// stored without a title (a book file's chapters get theirs when
+/// translated).
+String _firstHeading(List<ReaderBlock> blocks) {
+  for (final block in blocks) {
+    if (block is ReaderTextBlock && block.kind == TextBlockKind.heading) {
+      return block.text.plain.trim();
+    }
+  }
+  return '';
 }
 
 /// Splits one translated line into text and pictures.

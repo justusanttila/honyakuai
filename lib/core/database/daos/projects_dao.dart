@@ -53,6 +53,9 @@ class ProjectsDao extends DatabaseAccessor<AppDatabase>
   /// Removes the project row and its glossary. The caller deletes the
   /// project's books first.
   Future<void> deleteProject(int id) async {
+    await customStatement('DELETE FROM shelf_series WHERE project_id = ?', [
+      id,
+    ]);
     await (delete(glossaryEntries)..where((g) => g.projectId.equals(id))).go();
     await (delete(projects)..where((p) => p.id.equals(id))).go();
   }

@@ -429,6 +429,7 @@ void main() {
       title: title,
       translatedTitle: english,
       language: 'ja',
+      readAsIs: false,
       sourceUrl: url,
       createdAt: DateTime(2026),
       lastAccessedAt: DateTime(2026),

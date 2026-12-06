@@ -129,6 +129,9 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   /// The series a new book joins; null makes it a series of its own.
   int? _seriesId;
 
+  /// Add the book to read untranslated (`books.read_as_is`).
+  bool _readAsIs = false;
+
   /// The earlier import of the novel typed in, if there is one.
   SyosetuCombinedFile? _previous;
   String? _previousFor;
@@ -204,6 +207,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         projectId: _seriesId,
         name: widget.bookTitle,
         loadsMore: widget.initialInput != null,
+        readAsIs: _readAsIs,
       );
     });
     widget.onStarted?.call();
@@ -490,6 +494,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                     "this book's translation.",
                     style: TextStyle(color: theme.colorScheme.error),
                   ),
+                  _readAsIsSwitch(),
                 ],
               ],
               ],
@@ -519,6 +524,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 context,
                 ref,
                 projectId: _seriesId,
+                readAsIs: _readAsIs,
                 onPicked: () => Navigator.of(context).pop(),
               ),
               child: const Text('Choose file…'),
@@ -539,6 +545,19 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     );
   }
 
+  /// Whether to add the book just to read it, untranslated.
+  Widget _readAsIsSwitch() => SwitchListTile(
+    key: const Key('import-read-as-is'),
+    contentPadding: EdgeInsets.zero,
+    value: _readAsIs,
+    onChanged: (v) => setState(() => _readAsIs = v),
+    title: const Text('Just read it, without translating'),
+    subtitle: const Text(
+      'The reader shows the original. You can translate it later. '
+      'Books already in your translation language are read as is anyway.',
+    ),
+  );
+
   /// Settings for adding a book file: its format.
   List<Widget> _fileOptions(BuildContext context) {
     final inputStyleId = ref.watch(inputStyleIdProvider);
@@ -552,7 +571,8 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         value: _seriesId,
         onChanged: (id) => setState(() => _seriesId = id),
       ),
-      const SizedBox(height: 12),
+      _readAsIsSwitch(),
+      const SizedBox(height: 4),
       Wrap(
         spacing: 12,
         crossAxisAlignment: WrapCrossAlignment.center,

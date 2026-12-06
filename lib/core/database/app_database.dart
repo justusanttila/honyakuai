@@ -13,6 +13,7 @@ import 'daos/chapter_batch_junction_dao.dart';
 import 'daos/chapters_dao.dart';
 import 'daos/glossary_dao.dart';
 import 'daos/projects_dao.dart';
+import 'daos/shelves_dao.dart';
 import 'tables/ai_sessions_table.dart';
 import 'tables/batches_table.dart';
 import 'tables/book_images_table.dart';
@@ -21,6 +22,7 @@ import 'tables/chapter_batch_junction_table.dart';
 import 'tables/chapters_table.dart';
 import 'tables/glossary_table.dart';
 import 'tables/projects_table.dart';
+import 'tables/shelves_table.dart';
 
 part 'app_database.g.dart';
 part 'app_database_migrations.dart';
@@ -37,6 +39,8 @@ part 'app_database_maintenance.dart';
     AiSessions,
     Projects,
     BookImages,
+    Shelves,
+    ShelfSeries,
   ],
   daos: [
     GlossaryDao,
@@ -46,6 +50,7 @@ part 'app_database_maintenance.dart';
     ChapterBatchJunctionDao,
     AiSessionsDao,
     ProjectsDao,
+    ShelvesDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -61,7 +66,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   @override
-  int get schemaVersion => 23;
+  int get schemaVersion => 24;
 
   @override
   MigrationStrategy get migration => buildAppDatabaseMigration(this);
