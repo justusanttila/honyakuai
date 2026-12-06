@@ -1,0 +1,77 @@
+name: Next build number
+description: >-
+  Raises the build number after the "+" in an app's pubspec.yaml on the
+  default branch by one and pushes that, so the count lives in the repository rather than
+  in a workflow's run count. Run in a checkout of the repository at its
+  root.
+
+inputs:
+  pubspec:
+    description: The app's pubspec.yaml, from the repository's root.
+    required: true
+  app:
+    description: The app's name, for the commit message.
+    required: true
+
+outputs:
+  name:
+    description: The version name, as 1.5.1.
+    value: ${{ steps.bump.outputs.name }}
+  number:
+    description: The new build number.
+    value: ${{ steps.bump.outputs.number }}
+  sha:
+    description: >-
+      The commit every build of the run checks out: the one raising the
+      number on the default branch, or the branch's latest commit.
+    value: ${{ steps.bump.outputs.sha }}
+
+runs:
+  using: composite
+  steps:
+    # The default branch keeps the count for every branch, so no two builds
+    # share a number. A build from another branch raises its number too and
+    # builds the branch as it is, the number passed to flutter build; the
+    # branch's own pubspec.yaml stays untouched, so it merges cleanly. When
+    # two runs push at once, the later one counts again from the first.
+    - id: bump
+      shell: bash
+      env:
+        PUBSPEC: ${{ inputs.pubspec }}
+        APP: ${{ inputs.app }}
+        BRANCH: ${{ github.ref_name }}
+        MAIN: ${{ github.event.repository.default_branch }}
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+        for attempt in 1 2 3 4 5; do
+          git fetch -q --depth=1 origin "+refs/heads/$MAIN:refs/remotes/origin/$MAIN"
+          git reset -q --hard "origin/$MAIN"
+          last=$(sed -n 's/^version: *[^+]*+\([0-9][0-9]*\).*/\1/p' "$PUBSPEC")
+          if [ -z "$last" ]; then
+            echo "::error::$PUBSPEC on $MAIN has no build number after the \"+\" of its version."
+            exit 1
+          fi
+          number=$(( last + 1 ))
+          sed -i "s/^version: *\([^+ ]*\).*/version: \1+$number/" "$PUBSPEC"
+          git commit -q -m "$APP build $number" -- "$PUBSPEC"
+          if git push -q origin "HEAD:refs/heads/$MAIN"; then
+            sha=$(git rev-parse HEAD)
+            if [ "$BRANCH" != "$MAIN" ]; then
+              git fetch -q --depth=1 origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+              git checkout -q "origin/$BRANCH"
+              sha=$(git rev-parse HEAD)
+            fi
+            name=$(sed -n 's/^version: *\([^+]*\).*/\1/p' "$PUBSPEC")
+            {
+              echo "name=$name"
+              echo "number=$number"
+              echo "sha=$sha"
+            } >> "$GITHUB_OUTPUT"
+            echo "Building $APP $name ($number) from $BRANCH" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          sleep $(( attempt * 3 ))
+        done
+        echo "::error::Could not push the new build number to $MAIN."
+        exit 1

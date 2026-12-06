@@ -71,9 +71,15 @@ system's save dialog. Background work lives in
 ### Builds on GitHub
 
 `Build` in the Actions tab (Run workflow) builds an Android APK, a Windows
-installer and a Linux bundle, with a box for each. Every file is named
-after the version in `pubspec.yaml` and the run number, which is also the
-build number. `CI` runs analyze and the tests on pull requests.
+installer and a Linux bundle, with a box for each. The build number is
+the part after the "+" of `version:` in `pubspec.yaml`: each run raises it
+by one on `main`, pushes that, and names every file after the version and
+that number. `CI` runs analyze and the tests on pull requests.
+
+To build on a computer, `git pull`, raise the number by one, build, and
+commit and push the change; `flutter build` reads the number by itself.
+Without a number of its own, a computer build won't install over a GitHub
+build that has the same one.
 
 Both read these repository secrets:
 
