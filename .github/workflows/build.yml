@@ -3,11 +3,14 @@ name: Build
 # Started by hand from the Actions tab ("Run workflow"), on the branch
 # picked there, with a box for each platform to build.
 #
-# Every build of a run carries the same version: the name from
-# pubspec.yaml, and the run number as its build number (Android's version
-# code, the last part of the Windows version). The number goes up with
-# every run, whatever it builds, so each build installs over the last on
-# every platform. Each file is named after both, as
+# Every build of a run carries the same version, both parts from
+# pubspec.yaml: the name before the "+", and the build number after it
+# (Android's version code, the last part of the Windows version). Each run
+# first raises the build number on the default branch by one and pushes
+# that (.github/actions/build-number), whichever branch it builds, so each
+# build installs over the last on every platform, and a build made on a
+# computer from pubspec.yaml after a git pull counts on from the same
+# number. Each file is named after both, as
 # HonyakuAI-0.1.0-42-android-arm64.apk, and so is the artifact holding it.
 #
 # The repository's secrets it reads:
@@ -37,20 +40,26 @@ on:
 jobs:
   version:
     runs-on: ubuntu-latest
+    # Pushes the commit that raises the build number.
+    permissions:
+      contents: write
     outputs:
-      name: ${{ steps.version.outputs.name }}
-      number: ${{ github.run_number }}
-      file: HonyakuAI-${{ steps.version.outputs.name }}-${{ github.run_number }}
+      name: ${{ steps.number.outputs.name }}
+      number: ${{ steps.number.outputs.number }}
+      sha: ${{ steps.number.outputs.sha }}
+      file: HonyakuAI-${{ steps.number.outputs.name }}-${{ steps.number.outputs.number }}
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: pubspec.yaml
+          sparse-checkout: |
+            .github/actions
+            pubspec.yaml
           sparse-checkout-cone-mode: false
-      - id: version
-        run: |
-          name=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml)
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "Building $name (${{ github.run_number }})" >> "$GITHUB_STEP_SUMMARY"
+      - id: number
+        uses: ./.github/actions/build-number
+        with:
+          pubspec: pubspec.yaml
+          app: Honyaku AI
 
   android:
     needs: version
@@ -64,6 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.version.outputs.sha }}
           path: honyakuai
       - name: Set up
         uses: ./honyakuai/.github/actions/setup
@@ -147,6 +157,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.version.outputs.sha }}
           path: honyakuai
       - name: Set up
         uses: ./honyakuai/.github/actions/setup
@@ -200,6 +211,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.version.outputs.sha }}
           path: honyakuai
       - name: Set up
         uses: ./honyakuai/.github/actions/setup
