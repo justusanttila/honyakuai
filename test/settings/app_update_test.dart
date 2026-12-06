@@ -1,0 +1,140 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:anttila_updater/anttila_updater.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:honyakuai/features/settings/presentation/app_update.dart';
+
+/// Settings' update row checks HonyakuAI's feed and offers Update now only
+/// for a file it can install here, from a signed feed.
+void main() {
+  // The feed's file is a Windows installer, which Windows installs.
+  final windows = TargetPlatformVariant.only(TargetPlatform.windows);
+  late SimpleKeyPair key;
+  late String publicKey;
+
+  setUpAll(() async {
+    key = await Ed25519().newKeyPair();
+    publicKey = base64.encode((await key.extractPublicKey()).bytes);
+  });
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    PackageInfo.setMockInitialValues(
+      appName: 'HonyakuAI',
+      packageName: 'dev.anttila.honyakuai',
+      version: '0.1.0',
+      buildNumber: '40',
+      buildSignature: '',
+    );
+  });
+
+  List<int> feed(String version) => utf8.encode(
+    jsonEncode({
+      'schema_version': 2,
+      'download_page_url': 'https://anttila.dev/honyakuai/download',
+      'releases': [
+        {
+          'version': version,
+          'artifacts': [
+            {
+              'filename': 'HonyakuAI-$version-windows-x64-setup.exe',
+              'platform': 'windows',
+              'arch': 'x64',
+              'type': 'installer',
+              'size_bytes': 3,
+              'sha256': 'abc',
+              'download_url': 'https://files/setup.exe',
+            },
+          ],
+        },
+      ],
+    }),
+  );
+
+  Future<UpdateChecker> checker(String version, {bool signed = true}) async {
+    final body = feed(version);
+    final signature = await Ed25519().sign(body, keyPair: key);
+    return UpdateChecker(
+      feedUrl: honyakuUpdateFeed,
+      signature: FeedSignature([publicKey]),
+      dio: Dio()
+        ..httpClientAdapter = _Files({
+          honyakuUpdateFeed: body,
+          if (signed)
+            '$honyakuUpdateFeed.sig': utf8.encode(
+              base64.encode(signature.bytes),
+            ),
+        }),
+    );
+  }
+
+  Future<void> check(WidgetTester tester, UpdateChecker checker) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: UpdateTile(checker: checker)),
+      ),
+    );
+    await tester.tap(find.text('Check for updates'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a signed feed with a newer version offers Update now', (
+    tester,
+  ) async {
+    await check(tester, (await tester.runAsync(() => checker('0.2.0')))!);
+    expect(find.text('Version 0.2.0 is out.'), findsOneWidget);
+    expect(find.text('Update now'), findsOneWidget);
+  }, variant: windows);
+
+  testWidgets('an unsigned feed offers the download', (tester) async {
+    await check(
+      tester,
+      (await tester.runAsync(() => checker('0.2.0', signed: false)))!,
+    );
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.text('Update now'), findsNothing);
+  }, variant: windows);
+
+  testWidgets('the same version is up to date', (tester) async {
+    await check(tester, (await tester.runAsync(() => checker('0.1.0')))!);
+    expect(find.text('HonyakuAI is up to date.'), findsOneWidget);
+  }, variant: windows);
+
+  test('release notes lose their Markdown marks', () {
+    expect(
+      plainNotes("### What's New\n- **Sync**: scripts on every device"),
+      "What's New\n- Sync: scripts on every device",
+    );
+  });
+}
+
+/// Serves fixed bodies by URL; anything else is a 404.
+class _Files implements HttpClientAdapter {
+  _Files(this.bodies);
+
+  final Map<String, List<int>> bodies;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final body = bodies[options.uri.toString()];
+    return body == null
+        ? ResponseBody.fromString('Not found', 404)
+        : ResponseBody.fromBytes(body, 200);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
