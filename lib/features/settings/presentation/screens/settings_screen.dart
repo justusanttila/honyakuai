@@ -20,6 +20,7 @@ import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../backup_actions.dart';
+import '../widgets/menu_search_field.dart';
 import '../../../account/domain/cloud_config.dart';
 import '../../../account/presentation/account_card.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
