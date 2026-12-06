@@ -19,7 +19,10 @@ class SettingsService {
   final SharedPreferences prefs;
   final FlutterSecureStorage secureStorage;
 
-  SettingsService({required this.prefs, required this.secureStorage});
+  SettingsService({
+    required this.prefs,
+    required this.secureStorage,
+  });
 
   // API Key management (stored securely)
   Future<void> setApiKey(String apiKey) async {
@@ -61,8 +64,11 @@ class SettingsService {
   List<mpa.CustomProvider> getCustomProviders() =>
       mpa.CustomProvider.decodeList(prefs.getString(_customProvidersKey));
 
-  Future<void> setCustomProviders(List<mpa.CustomProvider> providers) => prefs
-      .setString(_customProvidersKey, mpa.CustomProvider.encodeList(providers));
+  Future<void> setCustomProviders(List<mpa.CustomProvider> providers) =>
+      prefs.setString(
+        _customProvidersKey,
+        mpa.CustomProvider.encodeList(providers),
+      );
 
   /// Removes the custom provider [id] with its key.
   Future<void> removeCustomProvider(String id) async {

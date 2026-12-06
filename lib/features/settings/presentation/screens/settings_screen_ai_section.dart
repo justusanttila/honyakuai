@@ -18,8 +18,8 @@ Widget buildApiKeySection(
           hintText: isLocalProvider
               ? 'Not required for local providers'
               : keyOptional
-              ? 'Optional for a custom provider'
-              : null,
+                  ? 'Optional for a custom provider'
+                  : null,
         ),
         obscureText: true,
         enabled: !isLocalProvider,
@@ -103,35 +103,37 @@ class _ProviderSelectorState extends ConsumerState<_ProviderSelector> {
       String label,
       VoidCallback onPressed, {
       bool close = true,
-    }) => MenuItemButton(
-      closeOnActivate: close,
-      leadingIcon: Icon(icon, size: 18, color: primary),
-      onPressed: onPressed,
-      child: Text(
-        label,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: primary),
-      ),
-    );
+    }) =>
+        MenuItemButton(
+          closeOnActivate: close,
+          leadingIcon: Icon(icon, size: 18, color: primary),
+          onPressed: onPressed,
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: primary),
+          ),
+        );
 
     Widget entry(String id, String label) => MenuItemButton(
-      onPressed: () => ref.read(aiProviderProvider.notifier).state = id,
-      child: Text(
-        label,
-        overflow: TextOverflow.ellipsis,
-        style: id == selected
-            ? TextStyle(color: primary, fontWeight: FontWeight.w600)
-            : null,
-      ),
-    );
+          onPressed: () => ref.read(aiProviderProvider.notifier).state = id,
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: id == selected
+                ? TextStyle(color: primary, fontWeight: FontWeight.w600)
+                : null,
+          ),
+        );
 
     // While searching, every provider is a candidate, Fake AI too.
     List<(String, String)> search(String query) => [
-      for (final choice in [...menu.main, ...menu.more])
-        if (menuEntryMatches(choice.label, query)) (choice.id, choice.label),
-      if (menuEntryMatches(AIProvider.fakeai.label, query))
-        (AIProvider.fakeaiId, AIProvider.fakeai.label),
-    ];
+          for (final choice in [...menu.main, ...menu.more])
+            if (menuEntryMatches(choice.label, query))
+              (choice.id, choice.label),
+          if (menuEntryMatches(AIProvider.fakeai.label, query))
+            (AIProvider.fakeaiId, AIProvider.fakeai.label),
+        ];
     final query = _search.text.trim();
     final found = search(query);
 
@@ -200,8 +202,7 @@ class _ProviderSelectorState extends ConsumerState<_ProviderSelector> {
             onTap: () {
               if (controller.isOpen) return controller.close();
               // The menu is as wide as the field.
-              final width =
-                  (context.findRenderObject() as RenderBox?)?.size.width;
+              final width = (context.findRenderObject() as RenderBox?)?.size.width;
               if (width != null && width != _menuWidth) {
                 setState(() => _menuWidth = width);
               }
@@ -264,16 +265,15 @@ class _ProviderSelectorState extends ConsumerState<_ProviderSelector> {
     mpa.CustomProvider Function(mpa.CustomProvider p) change,
   ) {
     final customs = ref.read(customProvidersProvider.notifier);
-    customs.state = [for (final p in customs.state) p.id == id ? change(p) : p];
+    customs.state = [
+      for (final p in customs.state) p.id == id ? change(p) : p,
+    ];
   }
 
   Future<void> _add() async {
     final name = await _askName(context, 'Add custom provider', '');
     if (name == null || !mounted) return;
-    final added = mpa.CustomProvider(
-      id: mpa.CustomProvider.newId(),
-      name: name,
-    );
+    final added = mpa.CustomProvider(id: mpa.CustomProvider.newId(), name: name);
     final customs = ref.read(customProvidersProvider.notifier);
     customs.state = [...customs.state, added];
     ref.read(aiProviderProvider.notifier).state = added.id;
@@ -315,8 +315,7 @@ class _ProviderSelectorState extends ConsumerState<_ProviderSelector> {
     );
     if (confirmed != true || !mounted) return;
     final configured = ref.read(backendsWithKeysProvider).value ?? const {};
-    final next =
-        mpa.ApiBackend.values.where(configured.contains).firstOrNull ??
+    final next = mpa.ApiBackend.values.where(configured.contains).firstOrNull ??
         mpa.ApiBackend.anthropic;
     ref.read(aiProviderProvider.notifier).state = next.name;
     final customs = ref.read(customProvidersProvider.notifier);
@@ -336,17 +335,16 @@ class _NothingFound extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(12),
-    child: Text(text, style: TextStyle(color: Theme.of(context).hintColor)),
-  );
+        padding: const EdgeInsets.all(12),
+        child: Text(
+          text,
+          style: TextStyle(color: Theme.of(context).hintColor),
+        ),
+      );
 }
 
 /// Asks for a provider's name; null when cancelled or left blank.
-Future<String?> _askName(
-  BuildContext context,
-  String title,
-  String initial,
-) async {
+Future<String?> _askName(BuildContext context, String title, String initial) async {
   final name = await showDialog<String>(
     context: context,
     builder: (context) => _NameDialog(title: title, initial: initial),
@@ -377,25 +375,25 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: TextField(
-      controller: _name,
-      autofocus: true,
-      textCapitalization: TextCapitalization.words,
-      decoration: const InputDecoration(
-        labelText: 'Name',
-        hintText: 'e.g. KoboldCpp at home',
-      ),
-      onSubmitted: (_) => _submit(),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _submit, child: const Text('Save')),
-    ],
-  );
+        title: Text(widget.title),
+        content: TextField(
+          controller: _name,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Name',
+            hintText: 'e.g. KoboldCpp at home',
+          ),
+          onSubmitted: (_) => _submit(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(onPressed: _submit, child: const Text('Save')),
+        ],
+      );
 }
 
 Widget buildModelSelector(
@@ -463,9 +461,7 @@ Widget buildModelSelector(
       return selectorRow(
         _ModelMenu(
           models: models,
-          selected: models.contains(selectedModel)
-              ? selectedModel
-              : models.first,
+          selected: models.contains(selectedModel) ? selectedModel : models.first,
         ),
       );
     },
@@ -487,9 +483,9 @@ Widget buildModelSelector(
         const SizedBox(height: 4),
         Text(
           'Failed to load: ${error.toString()}',
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: Colors.red),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Colors.red,
+              ),
         ),
       ],
     ),
@@ -522,9 +518,9 @@ class _ModelMenuState extends ConsumerState<_ModelMenu> {
   }
 
   List<String> _found(String query) => [
-    for (final model in widget.models)
-      if (menuEntryMatches(model, query)) model,
-  ];
+        for (final model in widget.models)
+          if (menuEntryMatches(model, query)) model,
+      ];
 
   void _choose(String model) =>
       ref.read(selectedModelProvider.notifier).state = model;
