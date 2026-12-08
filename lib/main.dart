@@ -5,6 +5,7 @@ import 'core/providers/settings_provider.dart';
 import 'core/providers/ai_service_provider.dart';
 import 'core/database/app_database.dart';
 import 'core/database/book_id_upgrade.dart';
+import 'core/utils/app_licenses.dart';
 import 'core/utils/old_app_data.dart';
 import 'features/projects/presentation/project_controller.dart';
 import 'features/translation/presentation/providers/translation_state.dart';
@@ -21,6 +22,9 @@ import 'features/account/account_providers.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // The Licenses page lists these beside the packages'.
+  registerAppLicenses(honyakuAiLicenses);
 
   // Desktop data from before the dev.anttila id moves over on first start,
   // before anything opens files in the new folder.
