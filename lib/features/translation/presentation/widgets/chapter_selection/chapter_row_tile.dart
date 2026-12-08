@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:honyakuai/core/presentation/app_theme.dart';
 
 import 'batch_status_badge.dart';
 import 'chapter_run_marks.dart';
@@ -268,11 +269,16 @@ class ChapterRowTile extends StatelessWidget {
     );
   }
 
-  /// The colour of a row being translated now.
-  static final translatingColor = Colors.blue.withAlpha((0.35 * 255).round());
+  /// The colour of a row being translated now: the app's coral.
+  static final translatingColor = AppTheme.coralLight.withAlpha(
+    (0.35 * 255).round(),
+  );
 
-  /// The colour of a queued row.
-  static final queuedColor = Colors.purple.withAlpha((0.2 * 255).round());
+  /// The colour of a queued row: a paler coral than the one being
+  /// translated.
+  static final queuedColor = AppTheme.coralLight.withAlpha(
+    (0.14 * 255).round(),
+  );
 
   bool get isMetadata => item.isMetadata;
   bool get isBatch => item.isBatchLevel;

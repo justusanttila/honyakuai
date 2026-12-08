@@ -16,6 +16,7 @@ import 'features/translation/presentation/providers/translation_queue_provider.d
 import 'features/translation/presentation/providers/translation_state_provider.dart';
 import 'features/books/presentation/library_screen.dart';
 import 'core/navigation/top_page.dart';
+import 'core/presentation/app_theme.dart';
 import 'features/translation/presentation/widgets/run_status_bar.dart';
 import 'features/ai/domain/services/ai_service.dart';
 import 'services/app_logger.dart';
@@ -186,12 +187,8 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
 
     return MaterialApp(
       title: 'HonyakuAI',
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      darkTheme: ThemeData(
-        colorSchemeSeed: Colors.indigo,
-        brightness: Brightness.dark,
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
       themeMode: ref.watch(themeModeProvider),
       home: const LibraryScreen(),
       navigatorKey: appNavigatorKey,
