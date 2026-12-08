@@ -1,4 +1,5 @@
 import 'package:conversation_ui/conversation_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// The chat composers' look, taken from ChapterAI's prompt field: a filled
@@ -13,7 +14,7 @@ abstract final class ChatComposerStyle {
   static InputDecoration decoration(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     OutlineInputBorder border(Color color, [double width = 1]) =>
-        OutlineInputBorder(
+        (_windows ? _PaddedOutlineBorder.new : OutlineInputBorder.new)(
           borderRadius: BorderRadius.circular(_radius),
           borderSide: BorderSide(color: color, width: width),
         );
@@ -27,9 +28,20 @@ abstract final class ChatComposerStyle {
       enabledBorder: border(scheme.outlineVariant),
       disabledBorder: border(scheme.outlineVariant.withValues(alpha: 0.5)),
       focusedBorder: border(scheme.onSurface, 1.5),
-      contentPadding: const EdgeInsets.fromLTRB(20, 14, 6, 14),
+      contentPadding: EdgeInsets.fromLTRB(20, 14, 6, _windows ? 18 : 14),
     );
   }
+
+  /// The padding of the smaller outlined fields that also write to the AI.
+  /// Give them `isDense: true` and [TextAlignVertical.top] too: an outlined
+  /// field that centres its text ignores the padding.
+  static EdgeInsets get densePadding => _windows
+      ? const EdgeInsets.fromLTRB(12, 10, 12, 14)
+      : const EdgeInsets.all(12);
+
+  /// Segoe UI, the Windows font, has more room above its letters than below,
+  /// so a line centred by its box looks too low. The fields lift it by 2.
+  static bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
 
   /// Send is a faded paper plane; stop is a small square inside a spinning
   /// ring, so the button also shows that the model is working.
@@ -74,4 +86,24 @@ abstract final class ChatComposerStyle {
       ),
     );
   }
+}
+
+/// An outline around a field without a label, whose text goes where the
+/// padding puts it. Flutter centres the text of other outlined fields
+/// whatever their padding, and the composer has no setting for that.
+class _PaddedOutlineBorder extends OutlineInputBorder {
+  const _PaddedOutlineBorder({super.borderSide, super.borderRadius});
+
+  @override
+  bool get isOutline => false;
+
+  @override
+  _PaddedOutlineBorder copyWith({
+    BorderSide? borderSide,
+    BorderRadius? borderRadius,
+    double? gapPadding,
+  }) => _PaddedOutlineBorder(
+    borderSide: borderSide ?? this.borderSide,
+    borderRadius: borderRadius ?? this.borderRadius,
+  );
 }

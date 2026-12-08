@@ -711,12 +711,14 @@ class _ProposalCardState extends State<_ProposalCard> {
         autofocus: true,
         minLines: 1,
         maxLines: 4,
+        textAlignVertical: TextAlignVertical.top,
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => _reject(),
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           hintText: 'Why? (optional)',
           isDense: true,
-          border: OutlineInputBorder(),
+          contentPadding: ChatComposerStyle.densePadding,
+          border: const OutlineInputBorder(),
         ),
       ),
       const SizedBox(height: 8),

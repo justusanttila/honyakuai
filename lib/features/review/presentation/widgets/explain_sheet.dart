@@ -12,6 +12,7 @@ import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../ai/domain/services/ai_service.dart';
+import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../../reader/domain/original_text.dart';
 import '../../domain/passage_explainer.dart';
@@ -342,12 +343,14 @@ class _ExplainSheetState extends State<ExplainSheet> {
                         controller: _question,
                         minLines: 1,
                         maxLines: 4,
+                        textAlignVertical: TextAlignVertical.top,
                         textInputAction: TextInputAction.send,
                         onSubmitted: (_) => _send(),
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           hintText: 'Ask a follow-up',
                           isDense: true,
-                          border: OutlineInputBorder(),
+                          contentPadding: ChatComposerStyle.densePadding,
+                          border: const OutlineInputBorder(),
                         ),
                       ),
                     ),
