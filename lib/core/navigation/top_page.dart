@@ -1,4 +1,5 @@
-import 'package:flutter/scheduler.dart';
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 /// Follows the app's navigator and says which full screen page is on top,
@@ -43,26 +44,17 @@ class TopPageObserver extends NavigatorObserver {
     _update();
   }
 
-  void _update() {
-    String? name;
+  // The navigator can tell us in the middle of building, where listeners
+  // may not rebuild. The scheduler's phase doesn't show that for the app's
+  // first build, which runs outside a frame, so always wait for the running
+  // code to finish.
+  void _update() => scheduleMicrotask(() => topPage.value = _topPageName);
+
+  String? get _topPageName {
     for (final route in _routes.reversed) {
-      if (route is PageRoute) {
-        name = route.settings.name;
-        break;
-      }
+      if (route is PageRoute) return route.settings.name;
     }
-    if (name == topPage.value) return;
-    // The navigator tells us in the middle of building; listeners rebuild
-    // after the frame then.
-    final phase = SchedulerBinding.instance.schedulerPhase;
-    if (phase == SchedulerPhase.persistentCallbacks) {
-      final next = name;
-      SchedulerBinding.instance.addPostFrameCallback(
-        (_) => topPage.value = next,
-      );
-    } else {
-      topPage.value = name;
-    }
+    return null;
   }
 }
 

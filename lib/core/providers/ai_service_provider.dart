@@ -46,6 +46,12 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
   }
 
   Future<void> fetchAndValidateModels() async {
+    // No key yet, as on a new install: there is nothing to fetch.
+    final apiKey = ref.read(apiKeyProvider) ?? '';
+    if (apiKey.isEmpty && ref.read(currentAiProviderProvider).requiresApiKey) {
+      return;
+    }
+
     await fetchModels();
 
     if (state.hasError) {
