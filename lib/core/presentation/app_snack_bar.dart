@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../navigation/top_page.dart';
+import 'app_theme.dart';
 
 /// What a snack bar tells the user, which sets its colour and icon.
 enum SnackKind { info, success, warning, error }
@@ -156,10 +157,7 @@ class SnackColors {
     final dark = theme.brightness == Brightness.dark;
     // Pages like the reader only change the brightness; follow it.
     if (scheme.brightness != theme.brightness) {
-      scheme = ColorScheme.fromSeed(
-        seedColor: scheme.primary,
-        brightness: theme.brightness,
-      );
+      scheme = AppTheme.scheme(theme.brightness);
     }
     return switch (kind) {
       SnackKind.info => SnackColors(
