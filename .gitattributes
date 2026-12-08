@@ -1,0 +1,5 @@
+# Flutter and build_runner write these with LF on every platform. Without
+# this, Git on Windows lists them as changed after each pub get or build.
+generated_plugin_registrant.* text eol=lf
+generated_plugins.cmake text eol=lf
+*.g.dart text eol=lf
