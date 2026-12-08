@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -32,6 +34,9 @@ part 'settings_screen_ai_section.dart';
 part 'settings_screen_translation_section.dart';
 part 'settings_screen_data_section.dart';
 
+/// How wide the settings column gets on wide windows.
+const settingsMaxWidth = 760.0;
+
 class SettingsScreen extends HookConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -65,7 +70,14 @@ class SettingsScreen extends HookConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        // Wide windows keep the settings to a readable column.
+        padding: EdgeInsets.symmetric(
+          vertical: 16,
+          horizontal: max(
+            16,
+            (MediaQuery.sizeOf(context).width - settingsMaxWidth) / 2,
+          ),
+        ),
         children: [
           buildProviderModelSection(
             context,

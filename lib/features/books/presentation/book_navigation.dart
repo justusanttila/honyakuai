@@ -9,6 +9,7 @@ import '../../reader/presentation/reader_providers.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/screens/translation_screen.dart';
 import 'book_screen.dart';
+import 'library_layout.dart';
 
 /// The app's screens stack up as Library → a book's page → its Translate
 /// and Review tabs, with the reader over either. These open a book's
@@ -16,6 +17,9 @@ import 'book_screen.dart';
 /// already open is gone back to rather than opened twice. The one
 /// exception: Translate and Review opened from the book's reader go over
 /// the reader, so going back returns to the same page of the book.
+///
+/// On a wide window the library is split in two ([LibrarySplit]) and a
+/// book's page shows on its right side instead of as a page of its own.
 abstract final class BookRoutes {
   static String page(String bookId) => '/book/$bookId';
   static String work(String bookId) => '/work/$bookId';
@@ -50,8 +54,18 @@ abstract final class BookRoutes {
       return;
     }
     if (!navigator.mounted) return;
+    if (LibrarySplit.on(navigator)) {
+      _back(navigator, const {});
+      _showInLibrary(container, bookId);
+      return;
+    }
     _back(navigator, {page(bookId)});
     if (!_isOn(navigator, page(bookId))) _pushPage(navigator, bookId);
+  }
+
+  /// Shows [bookId]'s page on the right side of the split library.
+  static void _showInLibrary(ProviderContainer container, String bookId) {
+    container.read(libraryPaneProvider.notifier).state = BookPane(bookId);
   }
 
   /// Opens [bookId] on the Translate (0) or Review (1) tab.
@@ -79,7 +93,13 @@ abstract final class BookRoutes {
       container.read(mainTabRequestProvider.notifier).state = tab;
       return;
     }
-    if (!_isOn(navigator, page(bookId))) _pushPage(navigator, bookId);
+    if (LibrarySplit.on(navigator) && !_isOn(navigator, page(bookId))) {
+      // Back from the work screen lands on the book in the library.
+      _back(navigator, const {});
+      _showInLibrary(container, bookId);
+    } else if (!_isOn(navigator, page(bookId))) {
+      _pushPage(navigator, bookId);
+    }
     _pushWork(navigator, bookId, tab);
   }
 
@@ -110,6 +130,10 @@ abstract final class BookRoutes {
       ),
     );
   }
+
+  /// Opens [bookId]'s page as a page of its own, as a narrow window does.
+  static void pushPage(NavigatorState navigator, String bookId) =>
+      _pushPage(navigator, bookId);
 
   static void _pushPage(NavigatorState navigator, String bookId) {
     navigator.push(

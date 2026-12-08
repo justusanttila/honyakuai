@@ -12,6 +12,7 @@ import '../../settings/presentation/screens/settings_screen.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/widgets/find_novel_icon.dart';
+import '../../translation/presentation/widgets/novel_search_page.dart';
 import '../../translation/presentation/widgets/paused_queue_bar.dart';
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../../translation/presentation/widgets/translation_queue_panel.dart';
@@ -24,20 +25,98 @@ import 'book_cover.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
 import 'book_screen.dart';
+import 'library_layout.dart';
 import 'shelves_ui.dart';
 
 /// The app's home: every series with its books and how far each is
 /// translated, ordered by recent reading or by title (see
 /// [librarySortProvider]), the book read last at the top, and the ways to
 /// add books. A row of shelves ([ShelfBar]) narrows it to one shelf.
-class LibraryScreen extends ConsumerWidget {
+///
+/// A wide window ([librarySplits]) keeps the list on the left and shows the
+/// open book's page, or Find a novel, on the right ([libraryPaneProvider]).
+class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  @override
+  void dispose() {
+    LibrarySplit.active = false;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final split = librarySplits(size);
+    LibrarySplit.active = split;
+    final pane = ref.watch(libraryPaneProvider);
+    if (!split && pane != null) _unsplit(pane);
+
+    final appBar = AppBar(
+      title: const Text('Library'),
+      actions: [
+        const _SortButton(),
+        const _QueueButton(),
+        IconButton(
+          icon: const Icon(Icons.settings_outlined),
+          tooltip: 'Settings',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+          ),
+        ),
+      ],
+    );
+    final list = SafeArea(
+      top: false,
+      child: Column(
+        children: [
+          const PausedQueueBar(),
+          Expanded(child: _list(context, ref, narrow: size.width < 600)),
+        ],
+      ),
+    );
+    if (!split) return Scaffold(appBar: appBar, body: list);
+
+    final listWidth = (size.width * 0.36).clamp(360.0, 460.0);
+    return Scaffold(
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: listWidth,
+            child: Scaffold(appBar: appBar, body: list),
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(child: _Pane(pane: pane)),
+        ],
+      ),
+    );
+  }
+
+  /// The window got too narrow to show the book beside the list: it opens
+  /// as a page of its own, as it would have from a narrow window.
+  void _unsplit(LibraryPane pane) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ref.read(libraryPaneProvider) != pane) return;
+      if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+      ref.read(libraryPaneProvider.notifier).state = null;
+      switch (pane) {
+        case BookPane(:final bookId):
+          BookRoutes.pushPage(Navigator.of(context), bookId);
+        case FindNovelPane():
+          showNovelSearch(context);
+      }
+    });
+  }
+
+  Widget _list(BuildContext context, WidgetRef ref, {required bool narrow}) {
     final projects = ref.watch(projectsProvider).valueOrNull ?? const [];
     final books = ref.watch(allBooksProvider).valueOrNull ?? const [];
-    final narrow = MediaQuery.sizeOf(context).width < 600;
     final byProject = <int?, List<Book>>{};
     for (final book in books) {
       byProject.putIfAbsent(book.projectId, () => []).add(book);
@@ -52,119 +131,86 @@ class LibraryScreen extends ConsumerWidget {
     );
     final last = lastReadBook(books, lastRead);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Library'),
-        actions: [
-          const _SortButton(),
-          const _QueueButton(),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Settings',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
-            ),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: Column(
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(narrow ? 8 : 16, 8, narrow ? 8 : 16, 32),
           children: [
-            const PausedQueueBar(),
-            Expanded(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 900),
-                  child: ListView(
-                    padding: EdgeInsets.fromLTRB(
-                      narrow ? 8 : 16,
-                      8,
-                      narrow ? 8 : 16,
-                      32,
-                    ),
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            FilledButton.tonalIcon(
-                              key: const Key('library-import'),
-                              onPressed: () => showImportDialog(context),
-                              icon: const Icon(Icons.download),
-                              label: const Text('Import'),
-                            ),
-                            OutlinedButton.icon(
-                              key: const Key('find-novel-button'),
-                              onPressed: () => findAndImportNovel(context),
-                              icon: const FindNovelIcon(),
-                              label: const Text('Find a novel'),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const WebNovelImportsList(),
-                      const SizedBox(height: 8),
-                      if (last != null) _LastRead(book: last),
-                      if (books.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        const ShelfBar(),
-                        const SizedBox(height: 4),
-                      ],
-                      if (shelf != null &&
-                          !ordered.any(
-                            (p) => byProject[p.id]?.isNotEmpty ?? false,
-                          ))
-                        Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text(
-                            'Nothing on "${shelf.name}" yet. Put a book or '
-                            'series on it with Shelves… in its menu.',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      if (books.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text(
-                            'No books yet. Import a web novel by its link, '
-                            'find one by describing it, or add a book file.',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      for (final project in ordered)
-                        if (byProject[project.id]?.isNotEmpty ?? false)
-                          _SeriesCard(
-                            project: project,
-                            books: byProject[project.id]!,
-                            canDelete: projects.length > 1,
-                          ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () => _newSeries(context, ref),
-                            icon: const Icon(Icons.create_new_folder_outlined),
-                            label: const Text('New series'),
-                          ),
-                        ),
-                      ),
-                      for (final project in ordered)
-                        if (!(byProject[project.id]?.isNotEmpty ?? false))
-                          _SeriesCard(
-                            project: project,
-                            books: const [],
-                            canDelete: projects.length > 1,
-                          ),
-                    ],
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.tonalIcon(
+                    key: const Key('library-import'),
+                    onPressed: () => showImportDialog(context),
+                    icon: const Icon(Icons.download),
+                    label: const Text('Import'),
                   ),
+                  OutlinedButton.icon(
+                    key: const Key('find-novel-button'),
+                    onPressed: () => findAndImportNovel(context),
+                    icon: const FindNovelIcon(),
+                    label: const Text('Find a novel'),
+                  ),
+                ],
+              ),
+            ),
+            const WebNovelImportsList(),
+            const SizedBox(height: 8),
+            if (last != null) _LastRead(book: last),
+            if (books.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              const ShelfBar(),
+              const SizedBox(height: 4),
+            ],
+            if (shelf != null &&
+                !ordered.any((p) => byProject[p.id]?.isNotEmpty ?? false))
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Nothing on "${shelf.name}" yet. Put a book or '
+                  'series on it with Shelves… in its menu.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            if (books.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'No books yet. Import a web novel by its link, '
+                  'find one by describing it, or add a book file.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            for (final project in ordered)
+              if (byProject[project.id]?.isNotEmpty ?? false)
+                _SeriesCard(
+                  project: project,
+                  books: byProject[project.id]!,
+                  canDelete: projects.length > 1,
+                ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => _newSeries(context, ref),
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                  label: const Text('New series'),
                 ),
               ),
             ),
+            for (final project in ordered)
+              if (!(byProject[project.id]?.isNotEmpty ?? false))
+                _SeriesCard(
+                  project: project,
+                  books: const [],
+                  canDelete: projects.length > 1,
+                ),
           ],
         ),
       ),
@@ -178,6 +224,58 @@ class LibraryScreen extends ConsumerWidget {
       hint: 'The series name',
     );
     if (name != null) await ref.read(projectControllerProvider).create(name);
+  }
+}
+
+/// The right side of the split library: the open book's page, Find a
+/// novel, or a word on what goes there.
+class _Pane extends ConsumerWidget {
+  const _Pane({required this.pane});
+
+  final LibraryPane? pane;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final books = ref.watch(allBooksProvider).valueOrNull;
+    final pane = this.pane;
+    return switch (pane) {
+      BookPane(:final bookId)
+          when books == null || books.any((b) => b.id == bookId) =>
+        BookScreen(key: ValueKey('pane-$bookId'), bookId: bookId, inPane: true),
+      FindNovelPane() => const NovelSearchPage(key: Key('pane-find-novel')),
+      _ => const _EmptyPane(),
+    };
+  }
+}
+
+class _EmptyPane extends StatelessWidget {
+  const _EmptyPane();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      key: const Key('library-empty-pane'),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.auto_stories_outlined,
+              size: 48,
+              color: theme.colorScheme.outline,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Choose a book to see it here.',
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -469,65 +567,77 @@ class _BookRow extends ConsumerWidget {
         if (counts == null && total == null) 'Not opened yet',
       ],
     ];
+    // The book shown beside the list in a split library.
+    final selected =
+        LibrarySplit.active &&
+        ref.watch(libraryPaneProvider) == BookPane(book.id);
     return InkWell(
       key: ValueKey('library-book-${book.id}'),
       borderRadius: BorderRadius.circular(8),
       onTap: () => BookRoutes.openPage(context, book.id),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(12, 8, trailing == null ? 12 : 0, 8),
-        child: Row(
-          children: [
-            BookCover(book: book, width: 40),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(book.shownTitle, style: theme.textTheme.bodyLarge),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      if (inCloud) ...[
-                        Icon(
-                          Icons.cloud_outlined,
-                          key: ValueKey('library-book-cloud-${book.id}'),
-                          size: 14,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      if (running) ...[
-                        const SizedBox.square(
-                          dimension: 12,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      Expanded(
-                        child: Text(
-                          parts.join(' · '),
-                          style: theme.textTheme.bodySmall?.copyWith(
+      child: Ink(
+        decoration: BoxDecoration(
+          color: selected
+              ? theme.colorScheme.onSurface.withValues(alpha: 0.08)
+              : null,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(12, 8, trailing == null ? 12 : 0, 8),
+          child: Row(
+            children: [
+              BookCover(book: book, width: 40),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(book.shownTitle, style: theme.textTheme.bodyLarge),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        if (inCloud) ...[
+                          Icon(
+                            Icons.cloud_outlined,
+                            key: ValueKey('library-book-cloud-${book.id}'),
+                            size: 14,
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
+                          const SizedBox(width: 6),
+                        ],
+                        if (running) ...[
+                          const SizedBox.square(
+                            dimension: 12,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: Text(
+                            parts.join(' · '),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (!inCloud && !asIs && total != null && total > 0) ...[
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: LinearProgressIndicator(
+                          minHeight: 3,
+                          value: (translated / total).clamp(0.0, 1.0),
                         ),
                       ),
                     ],
-                  ),
-                  if (!inCloud && !asIs && total != null && total > 0) ...[
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
-                      child: LinearProgressIndicator(
-                        minHeight: 3,
-                        value: (translated / total).clamp(0.0, 1.0),
-                      ),
-                    ),
                   ],
-                ],
+                ),
               ),
-            ),
-            ?trailing,
-          ],
+              ?trailing,
+            ],
+          ),
         ),
       ),
     );

@@ -38,6 +38,7 @@ import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
 import 'book_cover.dart';
 import 'book_navigation.dart';
+import 'library_layout.dart';
 import 'book_providers.dart';
 import 'shelves_ui.dart';
 import '../../../core/presentation/app_snack_bar.dart';
@@ -45,9 +46,13 @@ import '../../../core/presentation/app_snack_bar.dart';
 /// A book's page: what the story is, how much of it is loaded and
 /// translated, and the way back into reading it or working on it.
 class BookScreen extends ConsumerStatefulWidget {
-  const BookScreen({super.key, required this.bookId});
+  const BookScreen({super.key, required this.bookId, this.inPane = false});
 
   final String bookId;
+
+  /// Whether the page shows beside the list of a split library rather
+  /// than as a page of its own.
+  final bool inPane;
 
   @override
   ConsumerState<BookScreen> createState() => _BookScreenState();
@@ -480,6 +485,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
             webNovel: novel != null,
             novel: novel,
             onRefresh: _refresh,
+            inPane: widget.inPane,
           ),
         ],
       ),
@@ -514,24 +520,61 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                     ] else ...[
                       stats,
                       const SizedBox(height: 20),
-                      readButton,
-                      if (chapterLabel != null || !canRead)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            canRead
-                                ? chapterLabel!
-                                : readAsIs
-                                ? 'The chapters are still being stored.'
-                                : 'Translate some chapters to start reading.',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 12),
-                      translateButton,
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final readNote = chapterLabel != null || !canRead
+                              ? Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    canRead
+                                        ? chapterLabel!
+                                        : readAsIs
+                                        ? 'The chapters are still being stored.'
+                                        : 'Translate some chapters to start '
+                                              'reading.',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                )
+                              : null;
+                          // Wide enough: reading and translating side by
+                          // side, the note on where reading goes on under
+                          // its button.
+                          if (constraints.maxWidth >= 520) {
+                            return Row(
+                              key: const Key('book-actions-row'),
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [readButton, ?readNote],
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 52,
+                                    child: translateButton,
+                                  ),
+                                ),
+                              ],
+                            );
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              readButton,
+                              ?readNote,
+                              const SizedBox(height: 12),
+                              translateButton,
+                            ],
+                          );
+                        },
+                      ),
                     ],
                     if (about.isNotEmpty) ...[
                       const SizedBox(height: 24),
@@ -818,10 +861,12 @@ class _BookMenu extends ConsumerWidget {
     required this.running,
     required this.webNovel,
     required this.onRefresh,
+    required this.inPane,
     this.novel,
   });
 
   final Book book;
+  final bool inPane;
   final bool running;
   final bool webNovel;
   final SyosetuNovelRef? novel;
@@ -915,7 +960,12 @@ class _BookMenu extends ConsumerWidget {
           await controller.deleteBook(book);
           ref.invalidate(translatedChaptersProvider(book.id));
           ref.invalidate(translatedBatchesProvider(book.id));
-          if (context.mounted) Navigator.of(context).maybePop();
+          if (!context.mounted) return;
+          if (inPane) {
+            ref.read(libraryPaneProvider.notifier).state = null;
+          } else {
+            Navigator.of(context).maybePop();
+          }
         }
       },
       itemBuilder: (context) => [
