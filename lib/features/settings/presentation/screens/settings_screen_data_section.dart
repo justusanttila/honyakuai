@@ -24,17 +24,17 @@ Widget buildImportExportSection(BuildContext context, WidgetRef ref) {
             label: const Text('Restore backup'),
             onPressed: () => restoreBackup(context, ref),
           ),
+          ElevatedButton.icon(
+            key: const Key('settings-reset-database'),
+            icon: const Icon(Icons.delete_forever),
+            label: const Text('Reset database data'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => confirmResetDatabase(context, ref),
+          ),
         ],
-      ),
-      const SizedBox(height: 12),
-      ElevatedButton.icon(
-        icon: const Icon(Icons.delete_forever),
-        label: const Text('Reset database data'),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.redAccent,
-          foregroundColor: Colors.white,
-        ),
-        onPressed: () => confirmResetDatabase(context, ref),
       ),
     ],
   );

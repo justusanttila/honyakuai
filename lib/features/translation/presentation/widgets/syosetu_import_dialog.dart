@@ -10,6 +10,7 @@ import '../../../../core/utils/platform_files.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../books/presentation/book_navigation.dart';
+import '../../../books/presentation/library_layout.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
 export '../../../input/domain/syosetu/syosetu_importer.dart' show syosetuNovelOfFile;
 import '../../../input/domain/syosetu/syosetu_pages.dart';
@@ -79,8 +80,19 @@ Future<void> showWebNovelImport(BuildContext context, WebNovelImport job) {
 
 /// Opens the novel search. Its Import buttons open the Import screen over
 /// the chat, so the import runs while the chat stays open.
-Future<void> findAndImportNovel(BuildContext context) =>
-    showNovelSearch(context);
+/// A split library ([LibrarySplit]) shows it on its right side instead.
+Future<void> findAndImportNovel(BuildContext context) async {
+  final navigator = Navigator.of(context);
+  if (LibrarySplit.on(navigator)) {
+    navigator.popUntil((route) => route.isFirst);
+    ProviderScope.containerOf(context, listen: false)
+            .read(libraryPaneProvider.notifier)
+            .state =
+        const FindNovelPane();
+    return;
+  }
+  await showNovelSearch(context);
+}
 
 class SyosetuImportDialog extends ConsumerStatefulWidget {
   const SyosetuImportDialog({
