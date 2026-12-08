@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/providers/database_provider.dart';
 import '../books/data/book_image_store.dart';
+import '../reader/data/reading_places.dart';
 import 'domain/cloud_config.dart';
 import 'domain/library_sync.dart';
 import 'domain/pulled_changes.dart';
@@ -63,12 +64,15 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
     sealedDirectory: EncryptedDirectory(cloud, keys),
     store: EncryptedDocumentStore(cloud, keys),
     files: EncryptedFileStore(cloud, keys),
+    space: cloud,
     keys: keys,
     pictures: ref.watch(bookImageStoreProvider),
     deviceId: deviceId,
     boundAccount: () async => preferences.getString(accountBoundKey),
     bindAccount: (id) => preferences.setString(accountBoundKey, id),
   );
+  // Places read before sync, so another device can take them up.
+  await ReadingPlaces(db, preferences).backfill();
   final changes = cloud.accountChanges.listen((_) => sync.requestSync());
   final pulled = sync.pulled.listen((scopes) => showPulledChanges(ref, scopes));
   ref.onDispose(() {

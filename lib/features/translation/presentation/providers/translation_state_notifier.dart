@@ -315,6 +315,36 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     }
   }
 
+  /// Downloads a synced web novel's Japanese from its site when this
+  /// device doesn't have it yet (sync leaves it on the device that
+  /// imported the novel). Shows an error and returns false when some
+  /// chapters still have none.
+  Future<bool> _haveSource(String bookId) async {
+    final refill = WebNovelSourceRefill(
+      db: ref.read(databaseProvider),
+      importer: ref.read(syosetuImporterFactoryProvider),
+    );
+    if (!await refill.needsSource(bookId)) return true;
+    state = const TranslationState.loading(
+      message: 'Downloading the Japanese from the site...',
+    );
+    String? reason;
+    try {
+      final result = await refill.run(bookId);
+      if (result.missing > 0) {
+        reason =
+            '${result.missing} chapters could not be found on the site, '
+            'so there is no Japanese to translate.';
+      }
+    } on Object catch (error) {
+      reason = 'Could not download the Japanese from the site: $error';
+    }
+    if (reason == null) return true;
+    state = TranslationState.error(message: reason);
+    ref.read(isTranslatingProvider.notifier).state = false;
+    return false;
+  }
+
   /// Closes the finished or failed run's report.
   void dismissReport() => _idleUnlessRunning();
 
@@ -377,6 +407,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         epubPath: epubPath,
       );
       final translationRepo = ref.read(translationRepositoryProvider);
+      if (!await _haveSource(bookId)) return;
       final existingBatches = await translationRepo.getBatchesForBook(bookId);
 
       // The run keeps to the book's own project, whichever project is open

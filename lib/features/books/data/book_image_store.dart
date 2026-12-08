@@ -455,7 +455,16 @@ class BookImageStore {
         await (db.select(db.bookImages)
               ..where((i) => i.bookId.equals(book.id) & i.path.equals(path)))
             .getSingleOrNull();
-    if (row == null) return null;
+    if (row == null) {
+      // A book only in the cloud: its pictures aren't here, its cover is.
+      final hash = book.coverSha256;
+      final bytes = hash == null ? null : await bytesOfHash(hash);
+      if (bytes == null) return null;
+      return BookCoverPicture(
+        path,
+        StoredPicture(bytes, pictureTypeOf(bytes) ?? 'image/jpeg', hash!),
+      );
+    }
     final bytes = await bytesOf(row);
     if (bytes == null) return null;
     return BookCoverPicture(
@@ -640,12 +649,15 @@ class BookImageStore {
   }
 
   /// Removes picture files no book refers to any more, after books were
-  /// deleted.
+  /// deleted or their downloads removed. A book's cover stays, so the
+  /// library shows it while the book is only in the cloud.
   Future<void> removeUnused() async {
     final dir = await _directory();
     if (!await dir.exists()) return;
     final used = {
       for (final row in await db.select(db.bookImages).get()) row.sha256,
+      for (final book in await db.select(db.books).get())
+        if (book.coverSha256 case final hash?) hash,
     };
     await for (final entity in dir.list()) {
       if (entity is File && !used.contains(p.basename(entity.path))) {

@@ -20,6 +20,7 @@ import '../../../epub/domain/services/epub_batch_builder.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
+import '../../../input/domain/web_novel_source_refill.dart';
 import '../../data/models/translatable_chapter.dart';
 import '../../data/models/translation_batch.dart';
 import '../../data/models/translation_session.dart';
@@ -32,6 +33,7 @@ import '../../domain/session/translation_context_settings.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'chapter_status_provider.dart';
 import 'translation_state.dart';
+import 'web_novel_imports.dart';
 
 part 'translation_state_helpers.dart';
 part 'translation_state_notifier.dart';

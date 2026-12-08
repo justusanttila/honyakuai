@@ -15,7 +15,9 @@ import 'library_names.dart';
 ///
 /// Run after a round of rows. Each picture this device has and hasn't sent
 /// goes up; each picture a row names and this device lacks comes down, if
-/// another device sent it yet. One that fails is tried again next round.
+/// another device sent it yet, and so does the cover of every book in the
+/// library, downloaded here or not. One that fails is tried again next
+/// round.
 class PictureSync {
   PictureSync({
     required this.db,
@@ -92,11 +94,16 @@ class PictureSync {
 
   Future<int> _fetch() async {
     var fetched = 0;
+    // The books' pictures, and the covers of books only in the cloud,
+    // whose pictures aren't here.
     final missing = await db
         .customSelect(
           'SELECT DISTINCT i.book_id AS book, i.sha256 AS hash '
           'FROM book_images i '
-          "JOIN sync_rows r ON r.tbl = 'books' AND r.uid = i.book_id",
+          "JOIN sync_rows r ON r.tbl = 'books' AND r.uid = i.book_id "
+          'UNION SELECT b.id AS book, b.cover_sha256 AS hash FROM books b '
+          "JOIN sync_rows r ON r.tbl = 'books' AND r.uid = b.id "
+          'WHERE b.cover_sha256 IS NOT NULL',
         )
         .get();
     for (final row in missing) {

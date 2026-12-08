@@ -1,9 +1,12 @@
 import 'package:encrypted_sync/account/account_keys.dart';
+import 'package:encrypted_sync/cloud/cloud_types.dart';
 import 'package:encrypted_sync/crypto/keyring.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../account_providers.dart';
+import '../domain/cloud_config.dart';
 import '../domain/library_sync.dart';
 import 'account_dialogs.dart';
 
@@ -56,6 +59,10 @@ class AccountPanel extends StatelessWidget {
                 key: const Key('account-status'),
                 style: theme.textTheme.bodySmall,
               ),
+              if (sync.storage case final use?) ...[
+                const SizedBox(height: 12),
+                _SpaceUsed(use),
+              ],
               ..._notices(context),
               const SizedBox(height: 12),
               Wrap(
@@ -75,6 +82,11 @@ class AccountPanel extends StatelessWidget {
                       onPressed: () => showDevicesDialog(context, keys),
                       child: const Text('Devices'),
                     ),
+                  OutlinedButton(
+                    key: const Key('account-manage-storage'),
+                    onPressed: openAccountPage,
+                    child: const Text('Manage storage'),
+                  ),
                   TextButton(
                     onPressed: () => _signOut(context),
                     child: const Text('Sign out'),
@@ -123,6 +135,9 @@ class AccountPanel extends StatelessWidget {
             '${when == null ? '' : ' (last at $when)'}',
       LibrarySyncStatus.failed =>
         'Sync stopped: ${sync.error ?? 'unknown error'}',
+      LibrarySyncStatus.full =>
+        'Cloud space full: changes wait on this device'
+            '${when == null ? '' : ' (last synced at $when)'}',
       LibrarySyncStatus.otherAccount =>
         'This device\'s library syncs with another account. Sign in with '
             'that one to sync it.',
@@ -140,6 +155,20 @@ class AccountPanel extends StatelessWidget {
   }
 
   List<Widget> _notices(BuildContext context) => [
+    if (_spaceNotice() case final text?) ...[
+      const SizedBox(height: 12),
+      _Notice(
+        key: const Key('account-space-notice'),
+        icon: Icons.cloud_off,
+        text: text,
+        actions: [
+          TextButton(
+            onPressed: openAccountPage,
+            child: const Text('Manage storage'),
+          ),
+        ],
+      ),
+    ],
     if (keys.state == AccountKeyState.needsUnlock) ...[
       const SizedBox(height: 12),
       _Notice(
@@ -203,6 +232,34 @@ class AccountPanel extends StatelessWidget {
     ],
   ];
 
+  /// What to tell about the account's space, when it is full or nearly.
+  String? _spaceNotice() {
+    final use = sync.storage;
+    final full = sync.status == LibrarySyncStatus.full;
+    if (use == null) {
+      return full
+          ? 'Your cloud space is full, so changes wait on this device.'
+          : null;
+    }
+    if (full && use.usedBytes < use.quota && use.activeNearlyFull) {
+      return 'Your active sync space is full. Books nobody has opened for '
+          'a few days move to the archive tonight, which frees it, and '
+          'changes wait on this device until then. Removing downloads of '
+          'books you are done with frees it sooner.';
+    }
+    if (full || use.nearlyFull) {
+      return '${full ? 'Your cloud space is full' : 'Your cloud space is nearly full'}'
+          ': ${formatBytes(use.usedBytes)} of ${formatBytes(use.quota)}, '
+          'shared by all your anttila.dev apps. Delete books you no longer '
+          'need, or see what takes the space on your account page.';
+    }
+    if (use.activeNearlyFull) {
+      return 'Your active sync space is nearly full. Books nobody has '
+          'opened for a few days move to the archive tonight to free it.';
+    }
+    return null;
+  }
+
   Future<void> _signOut(BuildContext context) async {
     final sure = await showDialog<bool>(
       context: context,
@@ -231,8 +288,70 @@ class AccountPanel extends StatelessWidget {
   }
 }
 
+/// Opens the account page on the web, where the space each app takes is
+/// shown.
+Future<void> openAccountPage() =>
+    launchUrl(CloudConfig.accountPage, mode: LaunchMode.externalApplication);
+
+/// [bytes] in the largest unit that keeps a number of at least 1: "412 MB".
+String formatBytes(int bytes) {
+  const units = ['bytes', 'KB', 'MB', 'GB'];
+  var value = bytes.toDouble();
+  var unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  final shown = unit == 0 || value >= 10
+      ? value.round().toString()
+      : value.toStringAsFixed(1);
+  return '$shown ${units[unit]}';
+}
+
+/// How much of the account's cloud space is used, every app's together.
+class _SpaceUsed extends StatelessWidget {
+  const _SpaceUsed(this.use);
+
+  final CloudStorageUse use;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final share = use.quota == 0 ? 0.0 : use.usedBytes / use.quota;
+    return Column(
+      key: const Key('account-space'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Cloud space: ${formatBytes(use.usedBytes)} of '
+          '${formatBytes(use.quota)} used, by all your apps',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: LinearProgressIndicator(
+            value: share.clamp(0.0, 1.0),
+            minHeight: 6,
+            color: use.nearlyFull ? theme.colorScheme.error : null,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Books you open on this device download from the cloud; ones '
+          'nobody opens for a while move to the cloud\'s archive.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _Notice extends StatelessWidget {
   const _Notice({
+    super.key,
     required this.icon,
     required this.text,
     this.code,
