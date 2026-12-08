@@ -41,7 +41,9 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           // Ignore if already dropped.
         }
         try {
-          await db.customStatement('ALTER TABLE glossary_entries DROP COLUMN pos');
+          await db.customStatement(
+            'ALTER TABLE glossary_entries DROP COLUMN pos',
+          );
         } catch (_) {
           // Ignore if already dropped.
         }
@@ -91,12 +93,14 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
         await m.addColumn(db.glossaryEntries, db.glossaryEntries.projectId);
         // Everything from before projects existed becomes one project, so
         // the books keep the glossary they were translated with.
-        final id = await db.into(db.projects).insert(
-          ProjectsCompanion.insert(
-            name: ProjectsDao.firstProjectName,
-            createdAt: DateTime.now(),
-          ),
-        );
+        final id = await db
+            .into(db.projects)
+            .insert(
+              ProjectsCompanion.insert(
+                name: ProjectsDao.firstProjectName,
+                createdAt: DateTime.now(),
+              ),
+            );
         await db.customStatement('UPDATE books SET project_id = ?', [id]);
         await db.customStatement(
           'UPDATE glossary_entries SET project_id = ? WHERE is_system = 0',
@@ -188,6 +192,22 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           }
         }
       }
+
+      if (from < 24 && to >= 24) {
+        // Sync for big libraries: a cover every device can show, the
+        // reading place across devices, and whether the book is here.
+        final columns = await db.customSelect('PRAGMA table_info(books)').get();
+        for (final column in [
+          db.books.coverSha256,
+          db.books.readingPlace,
+          db.books.downloadState,
+        ]) {
+          if (columns.isNotEmpty &&
+              !columns.any((c) => c.read<String>('name') == column.name)) {
+            await m.addColumn(db.books, column);
+          }
+        }
+      }
     },
   );
 }
@@ -196,9 +216,11 @@ Future<void> dropLegacyBookMetadataTableImpl(AppDatabase db) async {
   AppLogger().i('Checking for legacy book_metadata table');
 
   try {
-    final tableExists = await db.customSelect(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='book_metadata'",
-    ).get();
+    final tableExists = await db
+        .customSelect(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='book_metadata'",
+        )
+        .get();
 
     if (tableExists.isNotEmpty) {
       AppLogger().i('Dropping legacy book_metadata table');
@@ -216,9 +238,11 @@ Future<void> dropLegacyTranslatedChaptersTableImpl(AppDatabase db) async {
   AppLogger().i('Checking for legacy translated_chapters table');
 
   try {
-    final tableExists = await db.customSelect(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='translated_chapters'",
-    ).get();
+    final tableExists = await db
+        .customSelect(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='translated_chapters'",
+        )
+        .get();
 
     if (tableExists.isNotEmpty) {
       AppLogger().i('Dropping legacy translated_chapters table');
@@ -236,9 +260,11 @@ Future<void> dropChapterSummariesTableImpl(AppDatabase db) async {
   AppLogger().i('Checking for chapter_summaries table');
 
   try {
-    final tableExists = await db.customSelect(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='chapter_summaries'",
-    ).get();
+    final tableExists = await db
+        .customSelect(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='chapter_summaries'",
+        )
+        .get();
 
     if (tableExists.isNotEmpty) {
       AppLogger().i('Dropping chapter_summaries table');
@@ -264,7 +290,9 @@ Future<void> cleanupDuplicateBatchesImpl(AppDatabase db) async {
       ''').get();
 
     if (duplicateJunctions.isNotEmpty) {
-      AppLogger().i('Found ${duplicateJunctions.length} sets of duplicate junction entries');
+      AppLogger().i(
+        'Found ${duplicateJunctions.length} sets of duplicate junction entries',
+      );
 
       for (final duplicate in duplicateJunctions) {
         final chapterId = duplicate.data['chapter_id'] as int;
@@ -344,16 +372,20 @@ Future<void> migrateToNormalizedSchemaImpl(AppDatabase db, Migrator m) async {
 
     AppLogger().i('New tables created successfully');
 
-    final tableExists = await db.customSelect(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='translated_chapters'",
-    ).get();
+    final tableExists = await db
+        .customSelect(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='translated_chapters'",
+        )
+        .get();
 
     if (tableExists.isEmpty) {
       AppLogger().i('No old data to migrate');
       return;
     }
 
-    final oldData = await db.customSelect('SELECT * FROM translated_chapters').get();
+    final oldData = await db
+        .customSelect('SELECT * FROM translated_chapters')
+        .get();
     AppLogger().i('Found ${oldData.length} rows in old table');
 
     if (oldData.isEmpty) {
@@ -375,7 +407,9 @@ Future<void> migrateToNormalizedSchemaImpl(AppDatabase db, Migrator m) async {
       final bookRows = entry.value;
 
       try {
-        await db.into(db.books).insert(
+        await db
+            .into(db.books)
+            .insert(
               BooksCompanion.insert(
                 id: bookId,
                 title: bookId,
@@ -403,27 +437,35 @@ Future<void> migrateToNormalizedSchemaImpl(AppDatabase db, Migrator m) async {
           }
           seenIndices.add(chapterIndex);
 
-          final chapterId = await db.into(db.chapters).insert(
+          final chapterId = await db
+              .into(db.chapters)
+              .insert(
                 ChaptersCompanion.insert(
                   bookId: bookId,
                   chapterIndex: chapterIndex,
                   title: row.data['chapter_title'] as String,
-                  translatedTitle: row.data['translated_title'] as String? ?? '',
+                  translatedTitle:
+                      row.data['translated_title'] as String? ?? '',
                   htmlPrefix: row.data['html_prefix'] as String? ?? '',
                   htmlSuffix: row.data['html_suffix'] as String? ?? '',
                   sourceHref: row.data['source_href'] as String? ?? '',
-                  originalFilename: Value(row.data['original_filename'] as String?),
+                  originalFilename: Value(
+                    row.data['original_filename'] as String?,
+                  ),
                   imageRefs: row.data['image_refs'] as String? ?? '[]',
                 ),
               );
 
-          final batchId = await db.into(db.batches).insert(
+          final batchId = await db
+              .into(db.batches)
+              .insert(
                 BatchesCompanion.insert(
                   bookId: bookId,
                   batchIndex: chapterIndex,
                   batchType: 'content',
                   originalText: row.data['original_content'] as String,
-                  translatedText: row.data['translated_content'] as String? ?? '',
+                  translatedText:
+                      row.data['translated_content'] as String? ?? '',
                   isTranslated: Value(row.data['is_translated'] as int == 1),
                   translatedAt: Value(
                     (row.data['translated_at'] as String?) != null
@@ -434,7 +476,9 @@ Future<void> migrateToNormalizedSchemaImpl(AppDatabase db, Migrator m) async {
                 ),
               );
 
-          await db.into(db.chapterBatchJunction).insert(
+          await db
+              .into(db.chapterBatchJunction)
+              .insert(
                 ChapterBatchJunctionCompanion.insert(
                   chapterId: chapterId,
                   batchId: batchId,
@@ -450,18 +494,23 @@ Future<void> migrateToNormalizedSchemaImpl(AppDatabase db, Migrator m) async {
           );
         }
 
-        AppLogger().i('Migrated ${seenIndices.length} chapters for bookId=$bookId');
+        AppLogger().i(
+          'Migrated ${seenIndices.length} chapters for bookId=$bookId',
+        );
       } catch (e) {
         AppLogger().e('Error migrating book $bookId: $e');
       }
     }
 
-    final newBooksCount =
-        await db.customSelect('SELECT COUNT(*) as count FROM books').getSingle();
-    final newChaptersCount =
-        await db.customSelect('SELECT COUNT(*) as count FROM chapters').getSingle();
-    final newBatchesCount =
-        await db.customSelect('SELECT COUNT(*) as count FROM batches').getSingle();
+    final newBooksCount = await db
+        .customSelect('SELECT COUNT(*) as count FROM books')
+        .getSingle();
+    final newChaptersCount = await db
+        .customSelect('SELECT COUNT(*) as count FROM chapters')
+        .getSingle();
+    final newBatchesCount = await db
+        .customSelect('SELECT COUNT(*) as count FROM batches')
+        .getSingle();
     final newJunctionsCount = await db
         .customSelect('SELECT COUNT(*) as count FROM chapter_batch_junction')
         .getSingle();

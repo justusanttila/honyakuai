@@ -20,6 +20,7 @@ import '../../../epub/domain/services/epub_batch_builder.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
+import '../../../input/domain/web_novel_source_refill.dart';
 import '../../data/models/translatable_chapter.dart';
 import '../../data/models/translation_batch.dart';
 import '../../data/models/translation_session.dart';
@@ -32,13 +33,15 @@ import '../../domain/session/translation_context_settings.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'chapter_status_provider.dart';
 import 'translation_state.dart';
+import 'web_novel_imports.dart';
 
 part 'translation_state_helpers.dart';
 part 'translation_state_notifier.dart';
 
 /// Provider for the current translation session
-final translationSessionProvider =
-    StateProvider<TranslationSession?>((ref) => null);
+final translationSessionProvider = StateProvider<TranslationSession?>(
+  (ref) => null,
+);
 
 /// Provider for is translating flag
 final isTranslatingProvider = StateProvider<bool>((ref) => false);
@@ -205,17 +208,20 @@ class GenerationActivity {
 }
 
 /// The running batch's [GenerationActivity]; null between requests.
-final generationActivityProvider =
-    StateProvider<GenerationActivity?>((ref) => null);
+final generationActivityProvider = StateProvider<GenerationActivity?>(
+  (ref) => null,
+);
 
 /// Summary from the latest translation run, shown after completion/stop.
-final lastTranslationRunStatsProvider =
-    StateProvider<TranslationRunStats?>((ref) => null);
+final lastTranslationRunStatsProvider = StateProvider<TranslationRunStats?>(
+  (ref) => null,
+);
 
 /// Per-book set of failed batch indices for the current app session.
 /// Used by selection UI to highlight failed batches in red.
-final failedBatchIndicesProvider =
-    StateProvider.family<Set<int>, String>((ref, bookId) => <int>{});
+final failedBatchIndicesProvider = StateProvider.family<Set<int>, String>(
+  (ref, bookId) => <int>{},
+);
 
 /// Returns the translated book title (falls back to original title, then 'translated_book').
 /// Used by the export dialog to suggest a meaningful default filename.
@@ -245,8 +251,8 @@ final translatedBookTitleProvider = FutureProvider<String>((ref) async {
 /// background) would cut the run off mid-batch.
 final translationStateProvider =
     StateNotifierProvider<TranslationStateNotifier, TranslationState>((ref) {
-  return TranslationStateNotifier(
-    ref: ref,
-    progressTracker: TranslationProgressTracker(),
-  );
-});
+      return TranslationStateNotifier(
+        ref: ref,
+        progressTracker: TranslationProgressTracker(),
+      );
+    });

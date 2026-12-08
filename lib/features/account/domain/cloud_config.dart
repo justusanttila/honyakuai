@@ -19,6 +19,10 @@ class CloudConfig {
   /// The app's schema on the shared cloud, which also names its keys on
   /// this device.
   static const app = 'honyakuai';
+
+  /// The account page on the web, where the account's cloud space is shown
+  /// with each app's part.
+  static final accountPage = Uri.parse('https://anttila.dev/account');
 }
 
 /// Whether this build can sync, as a provider so tests can turn it on.
