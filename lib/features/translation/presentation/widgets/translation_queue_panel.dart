@@ -1,13 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/navigation/top_page.dart';
 import '../../../books/presentation/book_navigation.dart';
 import '../../domain/queue/translation_queue.dart';
 import '../providers/translation_queue_provider.dart';
 import '../providers/translation_state_provider.dart';
 
-/// Shows the queue in a bottom sheet.
+/// The narrowest window that keeps the queue open at its side instead of
+/// in a sheet.
+const queueDockMinWidth = 1000.0;
+
+/// Whether the queue is open at the side of a wide window. It stays open
+/// across pages until closed.
+final queueDockedProvider = StateProvider<bool>((ref) => false);
+
+/// Shows the queue: at the side of a wide window, where it stays while
+/// moving around the app (shown again, it closes), or in a bottom sheet.
 Future<void> showTranslationQueue(BuildContext context) {
+  if (MediaQuery.sizeOf(context).width >= queueDockMinWidth) {
+    final docked = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(queueDockedProvider.notifier);
+    docked.state = !docked.state;
+    return Future.value();
+  }
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -30,9 +48,20 @@ Future<void> goToBook(BuildContext context, String bookId) =>
 /// The queued books in order: drag to reorder, remove, retry the failed,
 /// and pause or resume the queue.
 class TranslationQueuePanel extends ConsumerWidget {
-  const TranslationQueuePanel({super.key, this.scrollController});
+  const TranslationQueuePanel({
+    super.key,
+    this.scrollController,
+    this.onClose,
+    this.onOpenBook,
+  });
 
   final ScrollController? scrollController;
+
+  /// Shows a close button, for the queue open at a window's side.
+  final VoidCallback? onClose;
+
+  /// Opens a queued book; by default through this panel's own navigator.
+  final void Function(String bookId)? onOpenBook;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -98,6 +127,13 @@ class TranslationQueuePanel extends ConsumerWidget {
                   label: const Text('Pause'),
                   onPressed: controller.pause,
                 ),
+              if (onClose != null)
+                IconButton(
+                  key: const Key('queue-dock-close'),
+                  tooltip: 'Close the queue',
+                  icon: const Icon(Icons.close),
+                  onPressed: onClose,
+                ),
             ],
           ),
         ),
@@ -142,7 +178,9 @@ class TranslationQueuePanel extends ConsumerWidget {
                       index: i,
                       onRemove: () => controller.remove(item.id),
                       onRetry: () => controller.retry(item.id),
-                      onOpen: () => goToBook(context, item.bookId),
+                      onOpen: () => onOpenBook != null
+                          ? onOpenBook!(item.bookId)
+                          : goToBook(context, item.bookId),
                     );
                   },
                 ),
@@ -308,4 +346,91 @@ class TranslationQueueLine extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Puts the queue at the right side of a wide window while it is open
+/// ([queueDockedProvider]), beside every page. Wraps the app's navigator,
+/// so it stays while pages come and go.
+class QueueDockHost extends ConsumerWidget {
+  const QueueDockHost({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ValueListenableBuilder<String?>(
+      valueListenable: appTopPage.topPage,
+      builder: (context, topPage, _) => _build(context, ref, topPage),
+    );
+  }
+
+  Widget _build(BuildContext context, WidgetRef ref, String? topPage) {
+    final media = MediaQuery.of(context);
+    // The reader keeps the whole window to itself.
+    final reading = topPage?.startsWith(BookRoutes.read('')) ?? false;
+    final docked =
+        !reading &&
+        ref.watch(queueDockedProvider) &&
+        media.size.width >= queueDockMinWidth;
+    // The tree keeps its shape either way, so the navigator is never
+    // rebuilt from scratch.
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: MediaQuery(
+            data: docked ? media.removePadding(removeRight: true) : media,
+            child: child,
+          ),
+        ),
+        if (docked) ...[
+          const VerticalDivider(width: 1),
+          SizedBox(
+            width: 360,
+            child: MediaQuery(
+              data: media.removePadding(removeLeft: true),
+              child: const _QueueDock(),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The docked queue in an overlay of its own (dragging to reorder and
+/// tooltips need one; the app's is inside the navigator).
+class _QueueDock extends StatefulWidget {
+  const _QueueDock();
+
+  @override
+  State<_QueueDock> createState() => _QueueDockState();
+}
+
+class _QueueDockState extends State<_QueueDock> {
+  late final _entry = OverlayEntry(
+    builder: (context) => Consumer(
+      builder: (context, ref, _) => Material(
+        key: const Key('queue-dock'),
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        child: SafeArea(
+          left: false,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: TranslationQueuePanel(
+              onClose: () =>
+                  ref.read(queueDockedProvider.notifier).state = false,
+              onOpenBook: (bookId) {
+                final context = appNavigatorKey.currentContext;
+                if (context != null) goToBook(context, bookId);
+              },
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Overlay(initialEntries: [_entry]);
 }

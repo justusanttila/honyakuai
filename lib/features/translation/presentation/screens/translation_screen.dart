@@ -10,7 +10,7 @@ import '../widgets/progress_indicator_widget.dart';
 import '../widgets/action_buttons_widget.dart';
 import '../widgets/run_status_bar.dart';
 import '../widgets/web_novel_import_bar.dart';
-import '../widgets/side_pane.dart';
+import '../widgets/work_panes.dart';
 import '../widgets/translation_queue_panel.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../data/models/translation_batch.dart' as models;
@@ -182,10 +182,27 @@ class TranslationScreen extends HookConsumerWidget {
             ],
           );
         }
-        return bookAndChapters(
-          const EdgeInsets.all(16),
-          gap: 16,
-          after: runPanel,
+        // In between, such as a pane beside Review: the run panel stays
+        // pinned under the chapter list rather than after its last row.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: bookAndChapters(const EdgeInsets.all(16), gap: 16)),
+            const Divider(height: 1),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: constraints.maxHeight * 0.45,
+              ),
+              child: SingleChildScrollView(
+                key: const Key('pinned-run-panel'),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: runPanel,
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -197,10 +214,22 @@ class TranslationScreen extends HookConsumerWidget {
       bookId == null ? noBook : _AssistantTab(bookId: bookId),
     ];
 
-    // Wide windows can show a second view beside the tabs.
+    // Wide windows show the views side by side, as many as fit; the tabs
+    // open and close them.
     final width = MediaQuery.sizeOf(context).width;
-    final canSplit = width >= sidePaneMinWidth;
-    final sideView = canSplit ? ref.watch(sidePaneViewProvider) : null;
+    final panesMode = showsWorkPanes(MediaQuery.sizeOf(context));
+    final shown = panesMode
+        ? fittingPanes(ref.watch(openPanesProvider), width)
+        : null;
+    useEffect(() {
+      // Opened on a view: it shows, beside whatever else fits.
+      if (panesMode) {
+        Future.microtask(
+          () => ref.read(openPanesProvider.notifier).reveal(initialTab, width),
+        );
+      }
+      return null;
+    }, const []);
 
     // Wide windows put the tabs in the top bar, right after the title;
     // phones keep them in a row of their own that shares the width.
@@ -236,7 +265,8 @@ class TranslationScreen extends HookConsumerWidget {
       length: views.length,
       initialIndex: initialTab.clamp(0, views.length - 1),
       child: _TabRequests(
-        sideView: sideView,
+        shown: shown,
+        width: width,
         child: Scaffold(
           appBar: AppBar(
             title: wideTabs
@@ -244,12 +274,14 @@ class TranslationScreen extends HookConsumerWidget {
                     children: [
                       Flexible(child: titleText),
                       const SizedBox(width: 24),
-                      Flexible(child: tabBar),
+                      if (shown != null)
+                        WorkPaneTabs(shown: shown, width: width)
+                      else
+                        Flexible(child: tabBar),
                     ],
                   )
                 : titleText,
             actions: [
-              if (canSplit) _SidePaneButton(open: sideView != null),
               IconButton(
                 icon: const Icon(Icons.menu_book_outlined),
                 tooltip: 'Glossary',
@@ -281,11 +313,9 @@ class TranslationScreen extends HookConsumerWidget {
               children: [
                 const WebNovelImportBar(),
                 Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: TabBarView(
+                  child: shown != null
+                      ? WorkPanes(shown: shown, views: views)
+                      : TabBarView(
                           physics: const NeverScrollableScrollPhysics(),
                           children: [
                             // Each tab stays built while another shows, so
@@ -293,15 +323,6 @@ class TranslationScreen extends HookConsumerWidget {
                             for (final view in views) _KeepAlive(child: view),
                           ],
                         ),
-                      ),
-                      if (sideView != null) ...[
-                        const VerticalDivider(width: 1),
-                        Expanded(
-                          child: SidePane(view: sideView, views: views),
-                        ),
-                      ],
-                    ],
-                  ),
                 ),
               ],
             ),
@@ -386,50 +407,42 @@ class TranslationScreen extends HookConsumerWidget {
   }
 }
 
-/// Opens or closes the second pane on wide windows.
-class _SidePaneButton extends ConsumerWidget {
-  const _SidePaneButton({required this.open});
-
-  final bool open;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return IconButton(
-      tooltip: open ? 'Close side pane' : 'Side by side',
-      isSelected: open,
-      icon: const Icon(Icons.vertical_split_outlined),
-      selectedIcon: const Icon(Icons.vertical_split),
-      onPressed: () => ref
-          .read(sidePaneViewProvider.notifier)
-          .toggle(DefaultTabController.of(context).index),
-    );
-  }
-}
-
 /// Switches tabs when another part of the app asks to, such as the reader
 /// opening a passage in Review & edit, and says when the Translate tab is
 /// on screen, where the app's bottom run bar steps aside for its panel.
 class _TabRequests extends HookConsumerWidget {
-  const _TabRequests({required this.child, required this.sideView});
+  const _TabRequests({
+    required this.child,
+    required this.shown,
+    required this.width,
+  });
 
   final Widget child;
 
-  /// The view in the side pane, or null when there is none.
-  final int? sideView;
+  /// The views side by side on a wide window, or null for tabs.
+  final List<int>? shown;
+
+  /// The window's width, which decides what fits side by side.
+  final double width;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen<int?>(mainTabRequestProvider, (_, tab) {
       if (tab == null) return;
-      DefaultTabController.of(context).animateTo(tab);
+      if (this.shown != null) {
+        ref.read(openPanesProvider.notifier).reveal(tab, width);
+      } else {
+        DefaultTabController.of(context).animateTo(tab);
+      }
       ref.read(mainTabRequestProvider.notifier).state = null;
     });
     final controller = DefaultTabController.of(context);
-    final shown = ref.read(translatePanelShownProvider.notifier);
+    final panelShown = ref.read(translatePanelShownProvider.notifier);
+    final translateBeside = shown?.contains(0);
     useEffect(() {
       void update() {
-        if (!context.mounted || !shown.mounted) return;
-        shown.state = controller.index == 0 || sideView == 0;
+        if (!context.mounted || !panelShown.mounted) return;
+        panelShown.state = translateBeside ?? controller.index == 0;
       }
 
       // Not while building.
@@ -438,10 +451,10 @@ class _TabRequests extends HookConsumerWidget {
       return () {
         controller.removeListener(update);
         Future.microtask(() {
-          if (shown.mounted) shown.state = false;
+          if (panelShown.mounted) panelShown.state = false;
         });
       };
-    }, [controller, sideView]);
+    }, [controller, translateBeside]);
     return child;
   }
 }
