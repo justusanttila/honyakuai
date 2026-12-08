@@ -67,19 +67,17 @@ class SettingsScreen extends HookConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          buildApiKeySection(
-            ref,
-            apiKeyController,
-            isLocalProvider,
-            keyOptional: keyOptional,
-          ),
-          const SizedBox(height: 16),
-
           buildProviderModelSection(
             context,
             ref,
             selectedModel,
             availableModels,
+            apiKeyField: buildApiKeyField(
+              ref,
+              apiKeyController,
+              isLocalProvider,
+              keyOptional: keyOptional,
+            ),
           ),
           const SizedBox(height: 16),
 

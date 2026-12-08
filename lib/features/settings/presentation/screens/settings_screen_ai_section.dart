@@ -1,46 +1,46 @@
 part of 'settings_screen.dart';
 
-Widget buildApiKeySection(
+Widget buildApiKeyField(
   WidgetRef ref,
   TextEditingController apiKeyController,
   bool isLocalProvider, {
   bool keyOptional = false,
 }) {
-  return _SectionCard(
-    title: 'API Key',
-    children: [
-      TextField(
-        controller: apiKeyController,
-        decoration: InputDecoration(
-          labelText: 'API Key',
-          border: const OutlineInputBorder(),
-          prefixIcon: const Icon(Icons.key),
-          hintText: isLocalProvider
-              ? 'Not required for local providers'
-              : keyOptional
-                  ? 'Optional for a custom provider'
-                  : null,
-        ),
-        obscureText: true,
-        enabled: !isLocalProvider,
-        onChanged: (value) {
-          ref.read(apiKeyProvider.notifier).state = value;
-        },
-      ),
-    ],
+  return TextField(
+    controller: apiKeyController,
+    decoration: InputDecoration(
+      labelText: 'API Key',
+      border: const OutlineInputBorder(),
+      prefixIcon: const Icon(Icons.key),
+      hintText: isLocalProvider
+          ? 'Not required for local providers'
+          : keyOptional
+              ? 'Optional for a custom provider'
+              : null,
+    ),
+    obscureText: true,
+    enabled: !isLocalProvider,
+    onChanged: (value) {
+      ref.read(apiKeyProvider.notifier).state = value;
+    },
   );
 }
 
+/// The provider, its API key and its model, in the order they are set up:
+/// each provider keeps its own key, and the models load with that key.
 Widget buildProviderModelSection(
   BuildContext context,
   WidgetRef ref,
   String selectedModel,
-  AsyncValue<List<String>> availableModels,
-) {
+  AsyncValue<List<String>> availableModels, {
+  required Widget apiKeyField,
+}) {
   return _SectionCard(
     title: 'Provider & Model',
     children: [
       const _ProviderSelector(),
+      const SizedBox(height: 16),
+      apiKeyField,
       const SizedBox(height: 16),
       buildModelSelector(context, ref, selectedModel, availableModels),
       const SizedBox(height: 8),
