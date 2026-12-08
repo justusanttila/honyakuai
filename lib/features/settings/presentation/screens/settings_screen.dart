@@ -205,7 +205,7 @@ class _FindNovelSection extends ConsumerWidget {
           subtitle: const Text('Also search Nocturne, Moonlight and Midnight.'),
           value: ref.watch(novelSearchIncludeR18Provider),
           onChanged: (value) =>
-              ref.read(novelSearchIncludeR18Provider.notifier).state = value,
+              ref.read(novelSearchIncludeR18Provider.notifier).set(value),
         ),
       ],
     );

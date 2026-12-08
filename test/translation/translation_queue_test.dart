@@ -272,12 +272,13 @@ void main() {
     queue().pause();
     await queue().add(bookId: bookIdForPath(knight));
     await queue().add(bookId: bookIdForPath(slime));
+    Iterable<String> order() =>
+        container.read(translationQueueProvider).items.map((i) => i.bookId);
+
     queue().move(1, 0);
-    final items = container.read(translationQueueProvider).items;
-    expect(items.map((i) => i.bookId), [
-      bookIdForPath(slime),
-      bookIdForPath(knight),
-    ]);
+    expect(order(), [bookIdForPath(slime), bookIdForPath(knight)]);
+    queue().move(0, 1);
+    expect(order(), [bookIdForPath(knight), bookIdForPath(slime)]);
   });
 
   test('the queue is kept, and is paused when the app opens again', () async {

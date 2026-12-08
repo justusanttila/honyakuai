@@ -78,14 +78,20 @@ SharedPreferences? _prefs(Ref ref) {
 
 /// Whether Find a novel also searches the 18+ sites (Nocturne, Moonlight,
 /// Midnight). Set in Settings and used by every search.
-final novelSearchIncludeR18Provider = StateProvider<bool>((ref) {
-  ref.listenSelf((previous, next) {
-    if (previous != null && previous != next) {
-      _prefs(ref)?.setBool(_includeR18Key, next);
-    }
-  });
-  return _prefs(ref)?.getBool(_includeR18Key) ?? false;
-});
+final novelSearchIncludeR18Provider =
+    NotifierProvider<NovelSearchIncludeR18, bool>(NovelSearchIncludeR18.new);
+
+class NovelSearchIncludeR18 extends Notifier<bool> {
+  @override
+  bool build() => _prefs(ref)?.getBool(_includeR18Key) ?? false;
+
+  /// Changes the setting and saves it.
+  void set(bool include) {
+    if (include == state) return;
+    state = include;
+    _prefs(ref)?.setBool(_includeR18Key, include);
+  }
+}
 
 /// Where searches are saved; tests replace it.
 final novelSearchStoreProvider = Provider<NovelSearchStore>(

@@ -133,7 +133,7 @@ class TranslationQueuePanel extends ConsumerWidget {
                   buildDefaultDragHandles: false,
                   padding: const EdgeInsets.only(bottom: 24),
                   itemCount: queue.items.length,
-                  onReorder: controller.move,
+                  onReorderItem: controller.move,
                   itemBuilder: (context, i) {
                     final item = queue.items[i];
                     return _QueueTile(

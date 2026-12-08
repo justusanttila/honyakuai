@@ -158,11 +158,11 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
   }
 
   /// Moves an item from [oldIndex] to [newIndex] of [TranslationQueueState.items],
-  /// as a [ReorderableListView] reports it.
+  /// as [ReorderableListView.onReorderItem] reports it: [newIndex] is the
+  /// item's place once it has been taken out of its old one.
   void move(int oldIndex, int newIndex) {
     final items = [...state.items];
     if (oldIndex < 0 || oldIndex >= items.length) return;
-    if (newIndex > oldIndex) newIndex--;
     final item = items.removeAt(oldIndex);
     items.insert(newIndex.clamp(0, items.length), item);
     _update(state.copyWith(items: items));
