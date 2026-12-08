@@ -9,25 +9,30 @@ import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
 import '../../../translation/presentation/widgets/context_meter.dart';
-import '../../../translation/presentation/widgets/side_pane.dart';
+import '../../../translation/presentation/widgets/work_panes.dart';
 import '../review_providers.dart';
 import 'edit_diff_text.dart';
 
 /// The book screen's tab that holds the assistant.
 const assistantTabIndex = 2;
 
-/// Brings the assistant into view: its tab, unless the side pane of a
-/// wide window already shows it.
+/// Brings the assistant into view: its tab, or on a wide window its pane
+/// beside the others.
 void showAssistant(BuildContext context, WidgetRef ref) {
   if (!assistantInSidePane(context, ref)) {
     ref.read(mainTabRequestProvider.notifier).state = assistantTabIndex;
   }
 }
 
-/// Whether a wide window's side pane shows the assistant.
-bool assistantInSidePane(BuildContext context, WidgetRef ref) =>
-    MediaQuery.sizeOf(context).width >= sidePaneMinWidth &&
-    ref.read(sidePaneViewProvider) == assistantTabIndex;
+/// Whether a wide window shows the assistant beside the other views.
+bool assistantInSidePane(BuildContext context, WidgetRef ref) {
+  final size = MediaQuery.sizeOf(context);
+  return showsWorkPanes(size) &&
+      fittingPanes(
+        ref.read(openPanesProvider),
+        size.width,
+      ).contains(assistantTabIndex);
+}
 
 /// The editing assistant: a chat that reads the book, flags problems and
 /// proposes edits for the user to approve.
@@ -730,10 +735,7 @@ class _ProposalCardState extends State<_ProposalCard> {
             child: const Text('Back'),
           ),
           const SizedBox(width: 8),
-          FilledButton.tonal(
-            onPressed: _reject,
-            child: const Text('Reject'),
-          ),
+          FilledButton.tonal(onPressed: _reject, child: const Text('Reject')),
         ],
       ),
     ],
@@ -815,7 +817,9 @@ class _ProposalCardState extends State<_ProposalCard> {
                       : 'Rejected: ${proposal.rejectReason}',
                   textAlign: TextAlign.end,
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: decided ? Colors.green.shade700 : theme.colorScheme.error,
+                    color: decided
+                        ? Colors.green.shade700
+                        : theme.colorScheme.error,
                   ),
                 ),
               ),

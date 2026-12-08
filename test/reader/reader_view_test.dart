@@ -117,8 +117,9 @@ void main() {
     bool settle = true,
     bool screen = false,
     List<Override> extra = const [],
+    Size size = const Size(400, 640),
   }) async {
-    tester.view.physicalSize = const Size(400, 640);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
@@ -180,6 +181,50 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pumpAndSettle();
     expect(find.textContaining('page 1 of'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a wide window shows two pages side by side and turns both', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false, size: const Size(1400, 800));
+
+    expect(find.byKey(const Key('reader-fold')), findsOneWidget);
+    // A tap in the middle third shows the bars, even on the right page.
+    await tester.tapAt(const Offset(900, 400));
+    await tester.pumpAndSettle();
+    final first = RegExp(r'Chapter 1 of 2 · pages 1–2 of (\d+)');
+    expect(find.textContaining(first), findsOneWidget);
+    final pageCount = int.parse(
+      first
+          .firstMatch(
+            tester.widgetList<Text>(find.textContaining(first)).single.data!,
+          )!
+          .group(1)!,
+    );
+    expect(pageCount, greaterThan(2));
+    expect(find.textContaining('Paragraph 1 of'), findsOneWidget);
+
+    // The arrow at the right side turns to the next two pages.
+    await tester.tap(find.byKey(const Key('reader-next-arrow')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('pages 3–'), findsOneWidget);
+    expect(find.textContaining('Paragraph 1 of'), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('pages 1–2 of'), findsOneWidget);
+    await unmount(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('a phone has no page arrows', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false);
+    expect(find.byKey(const Key('reader-next-arrow')), findsNothing);
+    expect(find.byKey(const Key('reader-fold')), findsNothing);
     await unmount(tester);
   });
 

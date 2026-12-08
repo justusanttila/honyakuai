@@ -681,6 +681,7 @@ class _QueueButton extends ConsumerWidget {
     );
     return IconButton(
       tooltip: 'Translation queue',
+      isSelected: ref.watch(queueDockedProvider),
       icon: Badge(
         isLabelVisible: waiting > 0,
         label: Text('$waiting'),

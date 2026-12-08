@@ -176,9 +176,7 @@ closed first. Opening any of them makes the book the open book
   more than 6 hours old (`BookDetailsService.refresh`).
 - **Translate / Review / Assistant** (`TranslationScreen`): the book's
   title in the app bar (tap for the full title and Edit title), buttons
-  for the glossary and Settings, a **Side by side** button on windows at
-  least 1200 px wide, and three
-  text-only tabs:
+  for the glossary and Settings, and three text-only tabs:
   1. **Translate**: chapter and batch selection, cost estimate, progress,
      the queue line (`TranslationQueueLine`: waiting count, Resume, Show
      queue) and the run report.
@@ -187,13 +185,39 @@ closed first. Opening any of them makes the book the open book
      the chapters' translated titles (`ChapterBatchJunctionDao.
      watchChapterTitlesByBatch`), the original where none.
   3. **Assistant**: the editing assistant (`EditorChatPanel`). Asking the
-     assistant from Review (`showAssistant`) switches to this tab unless
-     the side pane already shows it; Side by side from Review opens it.
+     assistant from Review (`showAssistant`) switches to this tab, or
+     opens its pane beside the others on a wide window.
 
 On windows of 840 px or more the tabs sit after the title instead of
-under it. With the side pane open (`sidePaneViewProvider`, saved in prefs
-`side_pane_view`; widgets/side_pane.dart) the other tab sits beside the
-one shown.
+under it. From 1000 px the views show side by side instead of as tabs
+(widgets/work_panes.dart): the tabs become toggles (`WorkPaneTabs`) that
+open a view beside the others or close it, the open views are kept
+oldest first in `openPanesProvider` (prefs `open_panes`), and
+`fittingPanes` shows the newest ones that fit their minimum widths
+(`paneMinWidths`), so the oldest gives way when a newer one has no room.
+Between 600 and 1000 px of its own width the Translate view pins its run
+panel under the chapter list.
+
+## Desktop layouts
+
+- **Library** (≥ 1000 px, `librarySplits`): the list stays on the left and
+  the book page or Find a novel shows on the right
+  (`libraryPaneProvider`, books/presentation/library_layout.dart).
+  `BookRoutes` and `findAndImportNovel` go there instead of pushing pages
+  while `LibrarySplit.on`; narrowing the window opens the shown book as
+  a page. The book page puts its read and Translate buttons side by side
+  from 520 px.
+- **Reader**: from 1000 px, in a window wider than tall, two pages show
+  side by side (`twoPageMinWidth`, `_per` in reader_view.dart: each page
+  view item is a spread starting at an even page of the chapter). On
+  Windows, Linux and macOS arrows show at the page's sides on mouse hover.
+- **Queue**: on windows ≥ 1000 px `showTranslationQueue` toggles the
+  queue at the window's right side (`QueueDockHost` around the navigator
+  in `MaterialApp.builder`, `queueDockedProvider`); it stays across pages
+  until closed and steps aside in the reader.
+- **Find a novel** ≥ 900 px keeps the saved searches open on the right
+  (prefs `saved_searches_docked`).
+- **Settings** keep to a 760 px column (`settingsMaxWidth`).
 
 Each tab is kept alive (`_KeepAlive` in translation_screen.dart), so
 switching tabs keeps scroll positions and does not rebuild or reload a
@@ -259,7 +283,7 @@ the bottom safe-area inset from the pages above it. It knows the page on
 top from `TopPageObserver` (core/navigation/top_page.dart; dialogs and
 sheets don't count) and steps aside in the reader, on the running book's
 Translate tab (`translatePanelShownProvider`, set by the tab controller
-and side pane) and while the keyboard is up. The reader shows the same
+or the side-by-side views) and while the keyboard is up. The reader shows the same
 bar in its bottom bar overlay, so it appears only with the reader's bars
 and never changes the page size. In the library, `PausedQueueBar` offers
 Resume for a paused queue. The running book's own run and the queue show

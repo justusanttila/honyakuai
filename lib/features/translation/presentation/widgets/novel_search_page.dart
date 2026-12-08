@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../core/providers/ai_service_provider.dart';
+import '../../../../core/providers/settings_provider.dart';
 import '../../../input/domain/syosetu/narou_search_api.dart';
 import '../../../input/domain/syosetu/novel_search_agent.dart';
 import '../../../../core/utils/book_id.dart';
@@ -397,158 +398,225 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
       );
     }
 
-    return PopScope(
-      // Back leaves the edit first, the screen on the next press.
-      canPop: editing == null,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _cancelEdit();
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(
-            search.title ?? 'Find a web novel',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          actions: [
-            const NovelSearchContextMeterButton(),
-            if (search.saved.isNotEmpty)
-              IconButton(
-                key: const Key('saved-searches'),
-                tooltip: 'Saved searches',
-                icon: Badge.count(
-                  count: search.saved.length,
-                  child: const Icon(Icons.history),
-                ),
-                onPressed: () => showSavedSearches(context),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Wide: the saved searches can stay open beside the chat.
+        final dockable = constraints.maxWidth >= savedSearchesDockWidth;
+        final docked = dockable && _savedDocked && search.saved.isNotEmpty;
+        return PopScope(
+          // Back leaves the edit first, the screen on the next press.
+          canPop: editing == null,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _cancelEdit();
+          },
+          child: Scaffold(
+            appBar: AppBar(
+              title: Text(
+                search.title ?? 'Find a web novel',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            if (search.rounds.isNotEmpty && !search.busy)
-              IconButton(
-                key: const Key('new-search'),
-                tooltip: search.attached.isEmpty && search.attachedBooks.isEmpty
-                    ? 'New search (this one stays saved)'
-                    : 'New search with the attached novels (this one stays '
-                          'saved)',
-                icon: const Icon(Icons.add),
-                onPressed: () {
-                  search.startNew(keepAttachments: true);
-                  _text.clear();
-                },
-              ),
-          ],
-        ),
-        body: SafeArea(
-          top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 820),
-              child: GestureDetector(
-                // A tap on the chat (not on a button or the field) closes the
-                // keyboard.
-                behavior: HitTestBehavior.translucent,
-                onTap: () {
-                  if (_editing != null) {
-                    _cancelEdit();
-                  } else {
-                    FocusScope.of(context).unfocus();
-                  }
-                },
-                child: pinScrollListener(
-                  child: ChatConversationView(
-                    theme: ConversationThemeData(
-                      viewportPadding: EdgeInsets.symmetric(
-                        horizontal: narrow ? 8 : 16,
-                        vertical: 12,
-                      ),
-                      itemPadding: const EdgeInsets.only(bottom: 4),
+              actions: [
+                const NovelSearchContextMeterButton(),
+                if (search.saved.isNotEmpty)
+                  IconButton(
+                    key: const Key('saved-searches'),
+                    tooltip: docked ? 'Hide saved searches' : 'Saved searches',
+                    isSelected: docked,
+                    icon: Badge.count(
+                      count: search.saved.length,
+                      child: const Icon(Icons.history),
                     ),
-                    items: items,
-                    controller: _conversation,
-                    streamingItemId: search.busy && rounds.isNotEmpty
-                        ? 'a${rounds.length - 1}'
-                        : null,
-                    behavior: behaviorFor(busy: search.busy),
-                    reserveTrailingViewport: reserveFor(busy: search.busy),
-                    reserveAnchorItemId: rounds.isEmpty
-                        ? null
-                        : 'u${rounds.length - 1}',
-                    reserveAnchorAlignment: PinSentMessage.alignment,
-                    onNearBottomChanged: onPinNearBottomChanged,
-                    builders: ConversationBuilders(
-                      itemBuilder: (context, item, _) =>
-                          entry(item.metadata! as _Entry),
-                      emptyBuilder: (context) => _Intro(onExample: _send),
-                    ),
-                    composer: ChatComposerConfig(
-                      textController: _text,
-                      focusNode: _focus,
-                      mode: search.busy
-                          ? ComposerMode.busy
-                          : editing != null
-                          ? ComposerMode.edit
-                          : ComposerMode.compose,
-                      hintText: editing != null
-                          ? 'Edit your message…'
-                          : rounds.isEmpty
-                          ? 'What do you want to read?'
-                          : 'Reply, refine or ask about a result…',
-                      submitInsideField: true,
-                      decoration: ChatComposerStyle.decoration(context),
-                      actionBuilder: ChatComposerStyle.action,
-                      submitOnEnter: true,
-                      onSubmit: _send,
-                      onCancel: search.stop,
-                      above: editing != null
-                          ? _EditBar(onCancel: _cancelEdit)
-                          : search.attached.isEmpty &&
-                                search.attachedBooks.isEmpty
-                          ? null
-                          : Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                              child: Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: [
-                                  for (final pick in search.attached)
-                                    InputChip(
-                                      key: Key('attached-${pick.novel.ncode}'),
-                                      avatar: const Icon(
-                                        Icons.menu_book,
-                                        size: 16,
+                    onPressed: () {
+                      if (!dockable) {
+                        showSavedSearches(context);
+                        return;
+                      }
+                      setState(() {
+                        ref
+                            .read(sharedPreferencesProvider)
+                            .setBool(_savedDockedKey, !docked);
+                      });
+                    },
+                  ),
+                if (search.rounds.isNotEmpty && !search.busy)
+                  IconButton(
+                    key: const Key('new-search'),
+                    tooltip:
+                        search.attached.isEmpty && search.attachedBooks.isEmpty
+                        ? 'New search (this one stays saved)'
+                        : 'New search with the attached novels (this one stays '
+                              'saved)',
+                    icon: const Icon(Icons.add),
+                    onPressed: () {
+                      search.startNew(keepAttachments: true);
+                      _text.clear();
+                    },
+                  ),
+              ],
+            ),
+            body: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: SafeArea(
+                    top: false,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 820),
+                        child: GestureDetector(
+                          // A tap on the chat (not on a button or the field) closes the
+                          // keyboard.
+                          behavior: HitTestBehavior.translucent,
+                          onTap: () {
+                            if (_editing != null) {
+                              _cancelEdit();
+                            } else {
+                              FocusScope.of(context).unfocus();
+                            }
+                          },
+                          child: pinScrollListener(
+                            child: ChatConversationView(
+                              theme: ConversationThemeData(
+                                viewportPadding: EdgeInsets.symmetric(
+                                  horizontal: narrow ? 8 : 16,
+                                  vertical: 12,
+                                ),
+                                itemPadding: const EdgeInsets.only(bottom: 4),
+                              ),
+                              items: items,
+                              controller: _conversation,
+                              streamingItemId: search.busy && rounds.isNotEmpty
+                                  ? 'a${rounds.length - 1}'
+                                  : null,
+                              behavior: behaviorFor(busy: search.busy),
+                              reserveTrailingViewport: reserveFor(
+                                busy: search.busy,
+                              ),
+                              reserveAnchorItemId: rounds.isEmpty
+                                  ? null
+                                  : 'u${rounds.length - 1}',
+                              reserveAnchorAlignment: PinSentMessage.alignment,
+                              onNearBottomChanged: onPinNearBottomChanged,
+                              builders: ConversationBuilders(
+                                itemBuilder: (context, item, _) =>
+                                    entry(item.metadata! as _Entry),
+                                emptyBuilder: (context) =>
+                                    _Intro(onExample: _send),
+                              ),
+                              composer: ChatComposerConfig(
+                                textController: _text,
+                                focusNode: _focus,
+                                mode: search.busy
+                                    ? ComposerMode.busy
+                                    : editing != null
+                                    ? ComposerMode.edit
+                                    : ComposerMode.compose,
+                                hintText: editing != null
+                                    ? 'Edit your message…'
+                                    : rounds.isEmpty
+                                    ? 'What do you want to read?'
+                                    : 'Reply, refine or ask about a result…',
+                                submitInsideField: true,
+                                decoration: ChatComposerStyle.decoration(
+                                  context,
+                                ),
+                                actionBuilder: ChatComposerStyle.action,
+                                submitOnEnter: true,
+                                onSubmit: _send,
+                                onCancel: search.stop,
+                                above: editing != null
+                                    ? _EditBar(onCancel: _cancelEdit)
+                                    : search.attached.isEmpty &&
+                                          search.attachedBooks.isEmpty
+                                    ? null
+                                    : Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          12,
+                                          0,
+                                          12,
+                                          6,
+                                        ),
+                                        child: Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          children: [
+                                            for (final pick in search.attached)
+                                              InputChip(
+                                                key: Key(
+                                                  'attached-${pick.novel.ncode}',
+                                                ),
+                                                avatar: const Icon(
+                                                  Icons.menu_book,
+                                                  size: 16,
+                                                ),
+                                                label: Text(
+                                                  pick.englishTitle,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                onDeleted: () =>
+                                                    search.detach(pick),
+                                              ),
+                                            for (final book
+                                                in search.attachedBooks)
+                                              InputChip(
+                                                key: Key(
+                                                  'attached-book-${book.title}',
+                                                ),
+                                                avatar: const Icon(
+                                                  Icons.local_library_outlined,
+                                                  size: 16,
+                                                ),
+                                                label: Text(
+                                                  book.title,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                onDeleted: () =>
+                                                    search.detachBook(book),
+                                              ),
+                                          ],
+                                        ),
                                       ),
-                                      label: Text(
-                                        pick.englishTitle,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      onDeleted: () => search.detach(pick),
-                                    ),
-                                  for (final book in search.attachedBooks)
-                                    InputChip(
-                                      key: Key('attached-book-${book.title}'),
-                                      avatar: const Icon(
-                                        Icons.local_library_outlined,
-                                        size: 16,
-                                      ),
-                                      label: Text(
-                                        book.title,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      onDeleted: () => search.detachBook(book),
-                                    ),
-                                ],
                               ),
                             ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+                if (docked) ...[
+                  const VerticalDivider(width: 1),
+                  const SizedBox(
+                    width: 300,
+                    child: SafeArea(
+                      top: false,
+                      left: false,
+                      child: _SavedSearches(docked: true),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
+
+  /// Whether the saved searches stay open beside the chat on a wide
+  /// window. Remembered between runs.
+  bool get _savedDocked =>
+      ref.read(sharedPreferencesProvider).getBool(_savedDockedKey) ?? true;
+
+  static const _savedDockedKey = 'saved_searches_docked';
 }
+
+/// The narrowest search screen that keeps the saved searches open beside
+/// the chat, on the right under their button.
+const savedSearchesDockWidth = 900.0;
 
 /// Over the field while a message is edited: what is happening and a way
 /// out.
@@ -729,7 +797,11 @@ Future<void> showSavedSearches(BuildContext context) =>
     );
 
 class _SavedSearches extends ConsumerWidget {
-  const _SavedSearches();
+  const _SavedSearches({this.docked = false});
+
+  /// Open beside the chat rather than in a sheet: the list fills the
+  /// height and stays open after a search is picked.
+  final bool docked;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -738,14 +810,16 @@ class _SavedSearches extends ConsumerWidget {
     final localizations = MaterialLocalizations.of(context);
     return ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+        maxHeight: docked
+            ? double.infinity
+            : MediaQuery.sizeOf(context).height * 0.7,
       ),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: docked ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            padding: EdgeInsets.fromLTRB(20, docked ? 16 : 0, 20, 8),
             child: Text('Saved searches', style: theme.textTheme.titleMedium),
           ),
           if (search.saved.isEmpty)
@@ -755,12 +829,15 @@ class _SavedSearches extends ConsumerWidget {
             ),
           Flexible(
             child: ListView(
-              shrinkWrap: true,
+              shrinkWrap: !docked,
               children: [
                 for (final saved in search.saved)
                   ListTile(
                     key: ValueKey(saved.id),
                     selected: saved.id == search.currentId,
+                    selectedTileColor: docked
+                        ? theme.colorScheme.onSurface.withValues(alpha: 0.08)
+                        : null,
                     title: Text(
                       saved.title,
                       maxLines: 2,
@@ -774,7 +851,7 @@ class _SavedSearches extends ConsumerWidget {
                     onTap: search.busy
                         ? null
                         : () {
-                            Navigator.of(context).pop();
+                            if (!docked) Navigator.of(context).pop();
                             search.open(saved.id);
                           },
                     trailing: IconButton(

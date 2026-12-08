@@ -88,6 +88,10 @@ class _Anchor extends _Target {
   _Anchor kept() => _Anchor(block, offset, keepSaved: true);
 }
 
+/// The narrowest reader that shows two pages side by side (in a window
+/// wider than it is tall).
+const twoPageMinWidth = 1000.0;
+
 class _ReaderViewState extends ConsumerState<ReaderView> {
   ReaderBook? _book;
   int _chapter = -1;
@@ -103,6 +107,14 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   /// at a time.
   _Anchor? _layoutAnchor;
   Size _pageSize = Size.zero;
+
+  /// How many pages show side by side: two on a wide window, as an open
+  /// book, else one. Each item of the page view is a spread of this many
+  /// pages, starting at an even page of the chapter.
+  int _per = 1;
+
+  /// How many spreads [pageCount] pages make.
+  int _spreads(int pageCount) => (pageCount + _per - 1) ~/ _per;
   ReaderTypography? _typography;
   final _pages = <int, List<ReaderPageLayout>>{};
   final _loading = <int>{};
@@ -309,8 +321,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     }
     final index = (controller.page ?? controller.initialPage.toDouble())
         .round();
-    final page = index - _lead;
-    if (page < 0 || page >= pages.length) return null;
+    final spread = index - _lead;
+    final page = spread * _per;
+    if (spread < 0 || page >= pages.length) return null;
     return page;
   }
 
@@ -324,7 +337,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     }
     final index = (controller.page ?? controller.initialPage.toDouble())
         .round();
-    return (index - _lead).clamp(0, pages.length - 1);
+    return ((index - _lead) * _per).clamp(0, pages.length - 1);
   }
 
   _Anchor? get _currentAnchor {
@@ -363,7 +376,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     if (old != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     }
-    _controller = PageController(initialPage: page + _lead);
+    _controller = PageController(initialPage: page ~/ _per + _lead);
     _generation++;
     _target = null;
     final save = !(target is _Anchor && target.keepSaved);
@@ -416,7 +429,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final index = controller.page!.round();
     if (_hasPrev && index == 0) {
       _openChapter(_chapter - 1, const _LastPage());
-    } else if (_hasNext && index == pages.length + _lead) {
+    } else if (_hasNext && index == _spreads(pages.length) + _lead) {
       _openChapter(_chapter + 1, const _FirstPage());
     } else {
       if (_scrub == null) _savePosition();
@@ -432,7 +445,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _clearSelection();
     final index = page.round().clamp(0, pages.length - 1);
     setState(() => _scrub = index.toDouble());
-    if (index != _currentPage) controller.jumpToPage(index + _lead);
+    final current = _currentPage;
+    if (current == null || index ~/ _per != current ~/ _per) {
+      controller.jumpToPage(index ~/ _per + _lead);
+    }
   }
 
   void _endScrub(double page) {
@@ -465,7 +481,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     if (pages == null) return;
     final index = controller.page!.round();
     final target = index + delta;
-    final last = pages.length - 1 + _lead + (_hasNext ? 1 : 0);
+    final last = _spreads(pages.length) - 1 + _lead + (_hasNext ? 1 : 0);
     if (target < 0 || target > last) return;
     controller.animateToPage(
       target,
@@ -816,18 +832,25 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
     final pageArea = LayoutBuilder(
       builder: (context, constraints) {
+        // A wide window shows two pages side by side, as an open book.
+        final per =
+            constraints.maxWidth >= twoPageMinWidth &&
+                constraints.maxWidth > constraints.maxHeight * 1.2
+            ? 2
+            : 1;
+        final pageWidth = constraints.maxWidth / per;
         // Long lines are tiring to read: on wide windows the text keeps
         // a book-like measure and the rest becomes margin.
         final measure = settings.fontSize * 38;
         final margin = math.max(
           settings.margin
-              .clamp(ReaderSettings.minMargin, constraints.maxWidth / 4)
+              .clamp(ReaderSettings.minMargin, pageWidth / 4)
               .toDouble(),
-          (constraints.maxWidth - measure) / 2,
+          (pageWidth - measure) / 2,
         );
         final vertical = (settings.fontSize * 1.1).clamp(12.0, 40.0);
         final size = Size(
-          (constraints.maxWidth - margin * 2).clamp(40.0, double.infinity),
+          (pageWidth - margin * 2).clamp(40.0, double.infinity),
           // A little room to spare against rounding in text layout.
           (constraints.maxHeight - vertical * 2 - 4).clamp(
             40.0,
@@ -840,11 +863,13 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           size,
           settings.copyWith(theme: ReaderTheme.system),
           textScaler,
+          per,
         );
         if (layoutKey != _layoutKey) {
           if (_layoutKey != null) _relayout();
           _layoutKey = layoutKey;
           _pageSize = size;
+          _per = per;
         }
         _typography = typography;
 
@@ -857,7 +882,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         _pagesFor(_chapter - 1);
         _pagesFor(_chapter + 1);
 
-        final count = pages.length + _lead + (_hasNext ? 1 : 0);
+        final count = _spreads(pages.length) + _lead + (_hasNext ? 1 : 0);
         final padding = EdgeInsets.symmetric(
           horizontal: margin,
           vertical: vertical,
@@ -881,33 +906,33 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             itemBuilder: (context, index) {
               if (_hasPrev && index == 0) {
                 final prev = _pages[_chapter - 1];
-                return prev == null
-                    ? const SizedBox.shrink()
-                    : _pageView(
-                        book.chapters[_chapter - 1],
-                        prev.last,
-                        typography,
-                        colors,
-                        padding,
-                        interactive: false,
-                      );
+                if (prev == null) return const SizedBox.shrink();
+                final start = (_spreads(prev.length) - 1) * _per;
+                return _spread(
+                  book.chapters[_chapter - 1],
+                  prev.sublist(start),
+                  typography,
+                  colors,
+                  padding,
+                  interactive: false,
+                );
               }
               if (_hasNext && index == count - 1) {
                 final next = _pages[_chapter + 1];
-                return next == null
-                    ? const SizedBox.shrink()
-                    : _pageView(
-                        book.chapters[_chapter + 1],
-                        next.first,
-                        typography,
-                        colors,
-                        padding,
-                        interactive: false,
-                      );
+                if (next == null) return const SizedBox.shrink();
+                return _spread(
+                  book.chapters[_chapter + 1],
+                  next.sublist(0, math.min(_per, next.length)),
+                  typography,
+                  colors,
+                  padding,
+                  interactive: false,
+                );
               }
-              return _pageView(
+              final start = (index - _lead) * _per;
+              return _spread(
                 chapter,
-                pages[index - _lead],
+                pages.sublist(start, math.min(start + _per, pages.length)),
                 typography,
                 colors,
                 padding,
@@ -923,7 +948,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final status = pages == null
         ? ''
         : 'Chapter ${_chapter + 1} of ${book.chapters.length}'
-              ' · page ${(page ?? 0) + 1} of ${pages.length}';
+              ' · ${_pagesLabel(page ?? 0, pages.length)}';
 
     return Focus(
       focusNode: _focus,
@@ -1058,6 +1083,36 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             ),
           ),
         ),
+        // A mouse turns pages with arrows that show at the sides as it
+        // comes near them.
+        if (_hoverArrows) ...[
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 64,
+            child: _HoverArrow(
+              key: const Key('reader-previous-arrow'),
+              icon: Icons.chevron_left,
+              tooltip: 'Previous page',
+              colors: colors,
+              onTap: () => _turn(-1),
+            ),
+          ),
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: 64,
+            child: _HoverArrow(
+              key: const Key('reader-next-arrow'),
+              icon: Icons.chevron_right,
+              tooltip: 'Next page',
+              colors: colors,
+              onTap: () => _turn(1),
+            ),
+          ),
+        ],
         if (_chrome) ...[
           Positioned(top: 0, left: 0, right: 0, child: bar(topBar, top: true)),
           Positioned(
@@ -1065,6 +1120,71 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             left: 0,
             right: 0,
             child: bar(bottomBar, top: false),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Whether the page has arrows at its sides: on computers, which are
+  /// read with a mouse, not on phones and tablets.
+  static bool get _hoverArrows => switch (defaultTargetPlatform) {
+    TargetPlatform.windows ||
+    TargetPlatform.linux ||
+    TargetPlatform.macOS => true,
+    _ => false,
+  };
+
+  /// "page 3 of 12", or "pages 3–4 of 12" for two side by side.
+  String _pagesLabel(int page, int pageCount) {
+    final last = math.min(page + _per, pageCount);
+    return last - page > 1
+        ? 'pages ${page + 1}–$last of $pageCount'
+        : 'page ${page + 1} of $pageCount';
+  }
+
+  /// One item of the page view: a page, or on a wide window two side by
+  /// side with a fold between them. A chapter's last spread may hold one.
+  Widget _spread(
+    ReaderChapter chapter,
+    List<ReaderPageLayout> layouts,
+    ReaderTypography typography,
+    ReaderColors colors,
+    EdgeInsets padding, {
+    bool interactive = true,
+  }) {
+    if (_per == 1) {
+      return _pageView(
+        chapter,
+        layouts.single,
+        typography,
+        colors,
+        padding,
+        interactive: interactive,
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < _per; i++) ...[
+          if (i > 0)
+            Container(
+              key: const Key('reader-fold'),
+              width: 1,
+              margin: EdgeInsets.symmetric(vertical: padding.top),
+              color: colors.muted.withValues(alpha: 0.18),
+            ),
+          Expanded(
+            child: i < layouts.length
+                ? _pageView(
+                    chapter,
+                    layouts[i],
+                    typography,
+                    colors,
+                    padding,
+                    interactive: interactive,
+                  )
+                : const SizedBox.shrink(),
           ),
         ],
       ],
@@ -1153,8 +1273,13 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             setState(_clearSelection);
             return;
           }
-          final width = context.size?.width ?? 0;
-          final x = details.localPosition.dx;
+          // Measured across the whole reader, as one of two pages side by
+          // side has only half of it.
+          final box = context.findRenderObject() as RenderBox?;
+          final width = box?.size.width ?? 0;
+          final x =
+              box?.globalToLocal(details.globalPosition).dx ??
+              details.localPosition.dx;
           final touch = details.kind != PointerDeviceKind.mouse;
           if (touch && x < width * 0.3) {
             _turn(-1);
@@ -1165,6 +1290,66 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           }
         },
         child: page,
+      ),
+    );
+  }
+}
+
+/// A strip at a side of the page that shows an arrow while the mouse is
+/// over it; a click turns the page.
+class _HoverArrow extends StatefulWidget {
+  const _HoverArrow({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final ReaderColors colors;
+  final VoidCallback onTap;
+
+  @override
+  State<_HoverArrow> createState() => _HoverArrowState();
+}
+
+class _HoverArrowState extends State<_HoverArrow> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.colors;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Semantics(
+          button: true,
+          label: widget.tooltip,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 150),
+            opacity: _hover ? 1 : 0,
+            child: Center(
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: colors.bar,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: colors.muted.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Icon(widget.icon, color: colors.text, size: 28),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
