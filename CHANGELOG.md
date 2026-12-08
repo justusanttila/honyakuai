@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to HonyakuAI are listed here, newest first. The Release
+workflow in the Anttila.dev releases repository takes the section of the
+version it publishes as the release notes on GitHub and in the in-app update
+check.
+
+---
+
+## [0.1.0] — December 2026
+
+### What's New
+- **Translate Whole Books With AI**: Choose from several AI providers, or any OpenAI-compatible server, and translate a book in batches that share one conversation, so names and style stay consistent and the provider's prompt cache keeps it affordable.
+- **Any Source Language**: The book's language is detected when you import it, and you pick one translation language in Settings.
+- **Checked Batches**: Every batch is checked for missing pages, cut-off answers, untranslated text, lost paragraphs, length and glossary use, and retried automatically, with a clear reason when one still fails.
+- **Library and Series**: Series with their own glossaries and books, a page per book with its synopsis and chapters, Continue reading, and a queue that translates books one after another.
+- **Web Novel Import**: Narou, Nocturne, Moonlight, Midnight and Kakuyomu, a few chapters now and more later, and a Find a novel chat to search for books or ask about ones in your library.
+- **Review and Edit**: A Review tab that steps through flagged passages, hand edits with undo, translating flagged passages again, and an assistant whose edits you approve.
+- **Glossary**: Edit it, import and export it as YAML, and take the AI's suggestions.
+- **Reader**: A full-screen paged reader with themes, and side-by-side views on wide windows.
+- **EPUB Export, Backup and Sync**: Export a translated EPUB, back up all app data, and sync between your devices end-to-end encrypted with an Anttila.dev account.
+- **Runs in the Background on Android**: Translations and imports keep going with the screen off, and a notification says when they finish.
+- **Updates From the App**: HonyakuAI checks for a new version, downloads it and starts the installer for you.
