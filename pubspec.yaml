@@ -96,6 +96,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/book.css
+    - assets/honyakuai_mark.png
     # The licences the Licenses page shows beside the packages'
     # (lib/core/utils/app_licenses.dart).
     - LICENSE.md

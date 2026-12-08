@@ -41,6 +41,7 @@ Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
       untranslated.length < titled.length &&
       (untranslated.isNotEmpty || !hasBookTitle);
   final metadataChapters = resume ? untranslated : titled;
+  final bookContext = book == null ? '' : metadataBookContext(book);
   final needBookTitle = !resume || !hasBookTitle;
 
   var sentTokens = 0;
@@ -81,6 +82,7 @@ Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
         temperature: temperature,
         cancelToken: cancelToken,
         languages: languages,
+        bookContext: bookContext,
       );
     } on MetadataTranslationException catch (e) {
       // Keep going: the other requests' titles are still worth saving.
@@ -135,4 +137,31 @@ Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
 
   AppLogger().i('Metadata translation completed');
   return (sentTokens, receivedTokens);
+}
+
+/// The synopsis and tags of [book], with their translations when there are
+/// some, for the titles' request. Empty when the book has neither.
+String metadataBookContext(Book book, {int maxSynopsis = 2500}) {
+  String cut(String text) => text.length <= maxSynopsis
+      ? text
+      : '${text.substring(0, maxSynopsis)}…';
+  final synopsis = (book.synopsis ?? '').trim();
+  final translatedSynopsis = (book.translatedSynopsis ?? '').trim();
+  final tags = book.tagList;
+  final translatedTags = book.translatedTagList;
+  final lines = <String>[
+    if (synopsis.isNotEmpty) ...['Synopsis:', cut(synopsis)],
+    if (translatedSynopsis.isNotEmpty) ...[
+      'Synopsis, translated:',
+      cut(translatedSynopsis),
+    ],
+    if (tags.isNotEmpty) 'Tags: ${tags.join(', ')}',
+    if (translatedTags.isNotEmpty)
+      'Tags, translated: ${translatedTags.join(', ')}',
+  ];
+  if (lines.isEmpty) return '';
+  return [
+    'ABOUT THE BOOK (for context only; do not translate this part):',
+    ...lines,
+  ].join('\n');
 }

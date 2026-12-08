@@ -193,7 +193,10 @@ class _NewShelfDialogState extends State<_NewShelfDialog> {
             key: const Key('shelf-name-field'),
             controller: _controller,
             autofocus: true,
-            decoration: const InputDecoration(labelText: 'Name'),
+            decoration: const InputDecoration(
+              labelText: 'Name',
+              border: OutlineInputBorder(),
+            ),
             onSubmitted: (value) => Navigator.of(context).pop(value),
           ),
           if (widget.suggestions.isNotEmpty) ...[

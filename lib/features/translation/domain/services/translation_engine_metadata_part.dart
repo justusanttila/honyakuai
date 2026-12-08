@@ -9,6 +9,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
   List<GlossaryEntry> glossary = const [],
   CancelToken? cancelToken,
   LanguagePair languages = LanguagePair.japaneseToEnglish,
+  String bookContext = '',
 }) async {
   // One answer per title the caller passed, so results line up with its
   // chapters. The caller leaves out titles not worth translating.
@@ -44,7 +45,12 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
   final prompt = TranslationPrompts.metadataTemplate(languages)
       .replaceFirst(r'$originalTitle', originalTitle)
       .replaceFirst(r'$originalAuthor', originalAuthor)
-      .replaceFirst(r'$glossarySectionText', glossarySectionText)
+      .replaceFirst(
+        r'$glossarySectionText',
+        // The synopsis and tags, so titles read the way the story does.
+        '${bookContext.trim().isEmpty ? '' : '\n\n${bookContext.trim()}'}'
+        '$glossarySectionText',
+      )
       .replaceFirst(r'$chapterTitlesText', chapterTitlesText);
 
   MetadataTranslationResult result(

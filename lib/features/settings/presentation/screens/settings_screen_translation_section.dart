@@ -37,7 +37,7 @@ Widget buildTranslationOptionsSection(
         },
       ),
       Text(
-        'Lower values produce more consistent output; higher values increase creativity.',
+        'Lower is more consistent, higher more creative.',
         style: Theme.of(context).textTheme.bodySmall,
       ),
       const SizedBox(height: 16),
@@ -60,9 +60,7 @@ Widget buildTranslationOptionsSection(
       ),
       const SizedBox(height: 4),
       Text(
-        'Books are translated into this language. The language each book is '
-        'written in is recognised when it is added; you can change it from '
-        "the book's menu.",
+        "Each book's own language is detected; change it in the book's menu.",
         style: Theme.of(context).textTheme.bodySmall,
       ),
     ],
@@ -130,20 +128,16 @@ class _TranslationContextSection extends ConsumerWidget {
           ),
         ),
         Text(
-          'The most the app sends and receives in one request. Set it to '
-          'your model\'s context window or lower. When a conversation would '
-          'pass it, the oldest batches are dropped in one go and the '
-          'instructions always stay, so the requests in between still hit '
-          'the prompt cache.',
+          "Your model's context window or lower.",
           style: small,
         ),
         const SizedBox(height: 4),
         Text(
-          'Books added from now on are split into batches of up to about '
+          'New books get batches of about '
           '${_thousands(BatchSizing.batchChars(settings.contextLength))} '
-          'characters, and each request leaves '
+          'characters, with '
           '${k(BatchSizing.thinkingTokens(settings.contextLength))} tokens '
-          'for the model to think. Books already added keep their batches.',
+          'left for thinking.',
           style: small,
         ),
         const SizedBox(height: 8),
@@ -151,9 +145,8 @@ class _TranslationContextSection extends ConsumerWidget {
           contentPadding: EdgeInsets.zero,
           title: const Text('Translate in one long conversation'),
           subtitle: const Text(
-            'Earlier batches and their translations stay in context, so names '
-            'and voice stay consistent. Repeated context is cheap with prompt '
-            'caching. Needs a model with tool calling.',
+            'Keeps earlier batches in context for consistent names and voice. '
+            'Needs tool calling.',
           ),
           value: settings.longContext,
           onChanged: (v) => notifier.update(settings.copyWith(longContext: v)),

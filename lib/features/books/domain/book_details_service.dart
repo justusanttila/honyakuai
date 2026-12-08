@@ -99,6 +99,17 @@ class BookDetailsService {
     final synopsis = (book.synopsis ?? '').trim();
     final tags = book.tagList;
     if (synopsis.isEmpty && tags.isEmpty) return;
+    final chapters = await _db.chaptersDao.getChaptersByBook(bookId);
+    final about = bookFacts(
+      title: book.title,
+      translatedTitle: book.translatedTitle,
+      author: book.author,
+      translatedAuthor: book.translatedAuthor,
+      chapterTitles: [
+        for (final c in chapters)
+          if (c.chapterIndex >= 0) (c.title, c.translatedTitle),
+      ],
+    );
     final answer = await ai.generateCompletion(
       messages: [
         {
@@ -108,6 +119,7 @@ class BookDetailsService {
             synopsis,
             tags,
             languages: languages,
+            about: about,
           ),
         },
       ],
@@ -133,6 +145,7 @@ class BookDetailsService {
     String synopsis,
     List<String> tags, {
     LanguagePair languages = LanguagePair.japaneseToEnglish,
+    String about = '',
   }) {
     final s = languages.source.name;
     final t = languages.target.name;
@@ -147,11 +160,51 @@ Keep names as they are romanised elsewhere, keep the synopsis's paragraphs, and 
 Answer with JSON only, in this shape:
 {"synopsis": "…", "tags": ["…", "…"]}
 
-Synopsis:
+${about.isEmpty ? '' : '$about\n\n'}Synopsis:
 ${synopsis.isEmpty ? '(none)' : synopsis}
 
 Tags:
 ${tags.isEmpty ? '(none)' : jsonEncode(tags)}''';
+  }
+
+  /// The book's title, author and chapter titles, with their translations
+  /// where there are some, so the synopsis names people and places the way
+  /// the book's titles already do. Empty when there is nothing to add.
+  static String bookFacts({
+    required String title,
+    String? translatedTitle,
+    String? author,
+    String? translatedAuthor,
+    List<(String, String?)> chapterTitles = const [],
+    int maxChapters = 40,
+  }) {
+    String pair(String original, String? translated) {
+      final t = translated?.trim() ?? '';
+      return t.isEmpty || t == original.trim()
+          ? original.trim()
+          : '${original.trim()} → $t';
+    }
+
+    final lines = <String>[
+      if ((translatedTitle ?? '').trim().isNotEmpty)
+        'Title: ${pair(title, translatedTitle)}',
+      if ((author ?? '').trim().isNotEmpty)
+        'Author: ${pair(author!, translatedAuthor)}',
+    ];
+    final chapters = [
+      for (final (original, translated) in chapterTitles)
+        if (original.trim().isNotEmpty) pair(original, translated),
+    ];
+    if (lines.isEmpty && chapters.isEmpty) return '';
+    final shown = chapters.take(maxChapters).toList();
+    return [
+      'About the book, for context only (do not translate this part):',
+      ...lines,
+      if (shown.isNotEmpty) ...[
+        'Chapter titles${chapters.length > shown.length ? ' (first ${shown.length} of ${chapters.length})' : ''}:',
+        ...shown,
+      ],
+    ].join('\n');
   }
 
   /// Reads the model's JSON answer; null when it isn't one.

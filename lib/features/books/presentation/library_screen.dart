@@ -625,7 +625,11 @@ class _NameDialogState extends State<_NameDialog> {
         key: const Key('project-name-field'),
         controller: _controller,
         autofocus: true,
-        decoration: InputDecoration(labelText: 'Name', hintText: widget.hint),
+        decoration: InputDecoration(
+          labelText: 'Name',
+          hintText: widget.hint,
+          border: const OutlineInputBorder(),
+        ),
         onSubmitted: (value) => Navigator.of(context).pop(value),
       ),
       actions: [
