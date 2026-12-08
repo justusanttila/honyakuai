@@ -24,10 +24,6 @@ class ReportAiContentTile extends StatelessWidget {
     contentPadding: EdgeInsets.zero,
     leading: const Icon(Icons.flag_outlined),
     title: const Text('Report AI content'),
-    subtitle: const Text(
-      'Did the AI write something offensive or harmful? Tell us about it. '
-      'No account needed.',
-    ),
     onTap: () => ReportAiContentDialog.show(context),
   );
 }

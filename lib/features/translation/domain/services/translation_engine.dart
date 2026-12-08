@@ -299,9 +299,11 @@ class TranslationEngine {
     double temperature = translationTemperature,
     CancelToken? cancelToken,
     LanguagePair languages = LanguagePair.japaneseToEnglish,
+    String bookContext = '',
   }) {
     return _translateMetadataImpl(
       languages: languages,
+      bookContext: bookContext,
       aiService: aiService,
       originalTitle: originalTitle,
       originalAuthor: originalAuthor,

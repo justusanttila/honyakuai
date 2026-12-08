@@ -102,10 +102,8 @@ class AccountPanel extends StatelessWidget {
 
   List<Widget> _signedOut(BuildContext context) => [
     Text(
-      'Sync your series, books, translations, glossaries and pictures '
-      'between your devices with your anttila.dev account (the one Slugger '
-      'and ChapterAI use). Everything is encrypted on this device, so '
-      'nobody else can read it.',
+      'Sync your library between devices with your anttila.dev account. '
+      'It is encrypted on this device, so only you can read it.',
       style: Theme.of(context).textTheme.bodySmall,
     ),
     const SizedBox(height: 12),

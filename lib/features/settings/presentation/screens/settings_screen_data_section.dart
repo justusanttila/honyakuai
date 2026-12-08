@@ -5,9 +5,8 @@ Widget buildImportExportSection(BuildContext context, WidgetRef ref) {
     title: 'Import / Export & Data',
     children: [
       Text(
-        'A backup holds every series, book, translation, glossary, '
-        'setting and API key in one .zip file. Restoring one replaces '
-        'what is in the app now, also on another device.',
+        'One .zip with all books, glossaries, settings and API keys. '
+        'Restoring replaces what is in the app.',
         style: Theme.of(context).textTheme.bodySmall,
       ),
       const SizedBox(height: 12),
