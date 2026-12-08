@@ -4,22 +4,36 @@ import 'package:drift_row_sync/drift_row_sync.dart';
 /// glossaries.
 const libraryScope = 'library';
 
+/// Which book ids are web novels, whose Japanese any device can download
+/// from Narou or Kakuyomu again, as SQL over `{row}.book_id`.
+const _webNovel =
+    "({row}.book_id LIKE 'syosetu-%' OR {row}.book_id LIKE 'kakuyomu-%')";
+
 /// HonyakuAI's synced tables for `drift_row_sync`, owners before what they
 /// own.
 ///
-/// Each book is a log of its own, named by its id (which names the book on
-/// every device: `syosetu-n9669bk`, `file-<hash>`), so a device syncs the
-/// books it wants and a long novel's log never mixes with another's. A
-/// book's chapters, batches, the chapters' places in batches and its
-/// pictures go in its log, one row each, so editing one passage sends that
-/// batch's changed fields and nothing else. The series and the glossary
-/// share the library's log, with the shelves and the series on them;
-/// moving a book to another series is a change to the book's `project_id`.
+/// The library's log holds the series, their glossaries, the shelves and
+/// the series on them, and every book's own row (titles, synopsis, cover, reading place), so every device lists
+/// the whole library and knows where it was in each book. Each book's
+/// content is a log of its own, named by its id (which names the book on
+/// every device: `syosetu-n9669bk`, `file-<hash>`): its chapters, batches,
+/// the chapters' places in batches and its pictures, one row each, so
+/// editing one passage sends that batch's changed fields and nothing else.
+/// A device only pulls the logs of the books it keeps (`books.download_state`
+/// is null); the others show a cloud mark and download when opened, and a
+/// log nobody writes to goes to the cloud's archive.
+///
+/// A web novel's Japanese (`batches.original_text`) stays on the device:
+/// each device downloads it from the site again (`WebNovelSourceRefill`),
+/// which keeps what the cloud holds of a novel to its translation. A batch
+/// whose text was joined by hand (`honyakuai-join` markers) sends it, as
+/// the site's text no longer matches it.
 ///
 /// Left on the device:
 /// - where a book's file is (`epub_path`, `yaml_path`), and whether its
 ///   pictures' bytes are here (`images_stored_at`): the bytes travel
 ///   apart from the rows, by their hash;
+/// - whether the book is downloaded here (`download_state`);
 /// - `batches.is_exported`, about this device's export;
 /// - the model conversations (`ai_sessions`): the translator's can be as
 ///   long as the book and only matters to a run in progress.
@@ -104,10 +118,15 @@ List<SyncedTable> honyakuSyncTables() => const [
       'details_updated_at',
       'story_started_at',
       'latest_chapter_at',
+      'cover_sha256',
+      'reading_place',
+      // A web novel's page on its site, where its Japanese is downloaded
+      // from again.
+      'source_url',
       // Read in its own language, not translated.
       'read_as_is',
     ],
-    scope: RowScope.own(),
+    scope: RowScope.fixed(libraryScope),
     references: {'project_id': 'projects'},
   ),
   SyncedTable(
@@ -123,8 +142,11 @@ List<SyncedTable> honyakuSyncTables() => const [
       'original_filename',
       'image_refs',
       'translated_html',
+      // The chapter's page on the site, which the Japanese is fetched
+      // from again on another device.
+      'source_url',
     ],
-    scope: RowScope.via('book_id'),
+    scope: RowScope.under('book_id'),
     references: {'book_id': 'books'},
     uidFrom: "{row}.book_id || '/chapter/' || {row}.chapter_index",
   ),
@@ -146,9 +168,16 @@ List<SyncedTable> honyakuSyncTables() => const [
       'issues',
       'revision',
     ],
-    scope: RowScope.via('book_id'),
+    scope: RowScope.under('book_id'),
     references: {'book_id': 'books'},
     uidFrom: "{row}.book_id || '/batch/' || {row}.batch_index",
+    localWhen: {
+      'original_text': LocalWhen(
+        "$_webNovel AND {row}.batch_type <> 'metadata' "
+        "AND instr({row}.original_text, 'honyakuai-join') = 0",
+        fill: '',
+      ),
+    },
   ),
   SyncedTable(
     'chapter_batch_junction',
@@ -163,7 +192,7 @@ List<SyncedTable> honyakuSyncTables() => const [
   SyncedTable(
     'book_images',
     columns: ['book_id', 'path', 'sha256', 'media_type', 'byte_size'],
-    scope: RowScope.via('book_id'),
+    scope: RowScope.under('book_id'),
     references: {'book_id': 'books'},
     uidFrom: "{row}.book_id || '/picture/' || {row}.path",
   ),

@@ -86,6 +86,22 @@ class Books extends Table {
   /// When a web novel's newest chapter came out on its site.
   DateTimeColumn get latestChapterAt => dateTime().nullable()();
 
+  /// The hash of the [coverPicture]'s bytes, kept by a trigger (see
+  /// `LibrarySync`), so a device that hasn't downloaded the book still
+  /// shows its cover: the library syncs to every device, the book's
+  /// pictures only with the book.
+  TextColumn get coverSha256 => text().nullable()();
+
+  /// Where the reader was, on whichever device read last: a
+  /// `ReaderPosition` as JSON with `at`, its time in milliseconds.
+  TextColumn get readingPlace => text().nullable()();
+
+  /// Whether this device holds the book's chapters and batches: null when
+  /// it does; `cloud` when they are only in the cloud (the book came from
+  /// another device, or its download was removed here); `downloading`
+  /// while they come. Never synced.
+  TextColumn get downloadState => text().nullable()();
+
   /// The book is read in its own language, without translating it: the
   /// reader shows the original text and the library and book page don't
   /// ask for a translation. Translating later clears it.

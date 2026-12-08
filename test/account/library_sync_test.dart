@@ -14,7 +14,10 @@ import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/account/domain/library_names.dart';
 import 'package:honyakuai/features/account/domain/library_sync.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
+import 'package:honyakuai/features/books/domain/book_download.dart';
 import 'package:honyakuai/features/books/domain/book_structure.dart';
+import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
+import 'package:honyakuai/features/input/domain/web_novel_source_refill.dart';
 import 'package:honyakuai/features/projects/domain/project_library.dart';
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
 
@@ -51,6 +54,7 @@ class _Device {
       sealedDirectory: EncryptedDirectory(cloud, keys),
       store: EncryptedDocumentStore(cloud, keys),
       files: EncryptedFileStore(cloud, keys),
+      space: cloud,
       keys: keys,
       pictures: pictures,
       deviceId: 'device-$name',
@@ -93,6 +97,23 @@ class _Device {
             .get())
       row.read<String>('title'),
   ];
+
+  Future<String?> downloadState(String bookId) async =>
+      (await db
+              .customSelect(
+                'SELECT download_state AS s FROM books WHERE id = ?',
+                variables: [Variable.withString(bookId)],
+              )
+              .getSingle())
+          .readNullable<String>('s');
+
+  /// Signs in and unlocks with the [code] another device showed.
+  Future<void> join(String code) async {
+    await signIn();
+    await sync.syncNow();
+    await keys.recover(code);
+    await sync.syncNow();
+  }
 
   Future<int> count(String sql) async =>
       (await db.customSelect(sql).getSingle()).data.values.single! as int;
@@ -184,7 +205,15 @@ void main() {
       LibrarySyncStatus.synced,
       reason: '${phone.sync.error}',
     );
+    // The library lists the book; its content stays in the cloud until
+    // the book is opened.
     expect(await phone.titles(), await laptop.titles());
+    expect(await phone.count('SELECT count(*) FROM batches'), 0);
+    expect(await phone.sync.isDownloaded(book.id), isFalse);
+    expect(await phone.downloadState(book.id), BookDownload.cloud);
+
+    await phone.sync.download(book.id);
+    expect(await phone.sync.isDownloaded(book.id), isTrue);
     expect(
       await phone.count('SELECT count(*) FROM batches'),
       await laptop.count('SELECT count(*) FROM batches'),
@@ -195,7 +224,10 @@ void main() {
       await laptop.pictures.bytesOfHash(hash),
     );
     await Future<void>.delayed(Duration.zero);
-    expect(pulled.single, containsAll([book.id, LibrarySync.picturesArrived]));
+    expect(
+      pulled.expand((s) => s),
+      containsAll([book.id, LibrarySync.picturesArrived]),
+    );
 
     // Another round sends nothing again.
     final before = server.commitCalls;
@@ -243,6 +275,109 @@ void main() {
     },
   );
 
+  test('Remove download frees the device and leaves the book in the cloud; '
+      'deleting the book deletes it in the cloud', () async {
+    final laptop = await device('laptop');
+    final book = await laptop.importBook(epub);
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    final phone = await device('phone');
+    await phone.join(laptop.keys.keptRecoveryCode!);
+    await phone.sync.download(book.id);
+    expect(await phone.count('SELECT count(*) FROM batches'), greaterThan(0));
+
+    await phone.sync.removeDownload(book.id);
+    expect(await phone.count('SELECT count(*) FROM batches'), 0);
+    expect(await phone.count('SELECT count(*) FROM chapters'), 0);
+    expect(await phone.downloadState(book.id), BookDownload.cloud);
+    expect(await phone.titles(), await laptop.titles());
+    final bookScript = await LibraryNames(
+      phone.keys,
+      phone.auth.account!.id,
+    ).scriptOf(book.id);
+    expect(server.scripts[bookScript]!.archiveRequestedAt, isNotNull);
+    expect(server.scripts[bookScript]!.deleted, isFalse);
+
+    // Nothing of the removal reaches the laptop.
+    await phone.sync.syncNow();
+    await laptop.sync.syncNow();
+    expect(await laptop.count('SELECT count(*) FROM batches'), greaterThan(0));
+
+    // Opening it again brings it back.
+    await phone.sync.download(book.id);
+    expect(
+      await phone.count('SELECT count(*) FROM batches'),
+      await laptop.count('SELECT count(*) FROM batches'),
+    );
+
+    // Deleting the book on the laptop deletes its log in the cloud and the
+    // book on the phone.
+    await ProjectLibrary(laptop.db).deleteBook(book.id);
+    await laptop.sync.syncNow();
+    expect(server.scripts[bookScript]!.deleted, isTrue);
+    await phone.sync.syncNow();
+    expect(await phone.titles(), isEmpty);
+  });
+
+  test('a web novel\'s Japanese stays on the device and another device '
+      'downloads it from the site again', () async {
+    final laptop = await device('laptop');
+    final novelDir = Directory('${tmp.path}/laptop/syosetu')
+      ..createSync(recursive: true);
+    final file = File('${novelDir.path}/n0001aa.html')
+      ..writeAsStringSync(_novelHtml);
+    final project = await laptop.db.projectsDao.createProject('Novel');
+    final book = await ProjectLibrary(
+      laptop.db,
+    ).addOrOpenFile(projectId: project, path: file.path);
+    expect(book.id, 'syosetu-n0001aa');
+    await BookStructure(
+      repository: TranslationRepository(db: laptop.db),
+      images: laptop.pictures,
+    ).storeFromFile(bookId: book.id, path: file.path, maxBatchChars: 10000);
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.synced);
+
+    final phone = await device('phone');
+    await phone.join(laptop.keys.keptRecoveryCode!);
+    await phone.sync.download(book.id);
+    const sql =
+        "SELECT original_text AS t FROM batches WHERE batch_type <> 'metadata' "
+        'ORDER BY batch_index';
+    Future<List<String>> texts(_Device d) async => [
+      for (final row in await d.db.customSelect(sql).get())
+        row.read<String>('t'),
+    ];
+    final laptopTexts = await texts(laptop);
+    expect(laptopTexts, hasLength(2));
+    expect(laptopTexts.every((t) => t.contains('本文')), isTrue);
+    expect(await texts(phone), ['', '']);
+
+    // The phone's download (here: the novel's file, as the site gives it).
+    final phoneSites = Directory('${tmp.path}/phone/syosetu')
+      ..createSync(recursive: true);
+    file.copySync('${phoneSites.path}/n0001aa.html');
+    final refill = WebNovelSourceRefill(
+      db: phone.db,
+      importer: () async => SyosetuImporter(
+        fetch: (uri) => throw StateError('no network in tests: $uri'),
+        workDir: phoneSites,
+      ),
+    );
+    expect(await refill.needsSource(book.id), isTrue);
+    final result = await refill.run(book.id);
+    expect(result.filled, 2);
+    expect(result.missing, 0);
+    expect(await texts(phone), laptopTexts);
+    expect(await refill.needsSource(book.id), isFalse);
+
+    // Filling it sends nothing.
+    final before = server.commitCalls;
+    await phone.sync.syncNow();
+    expect(server.commitCalls, before);
+  });
+
   test('a library synced with one account stays out of another', () async {
     final laptop = await device('laptop');
     await laptop.importBook(epub);
@@ -266,3 +401,28 @@ void main() {
     );
   });
 }
+
+const _novelHtml = '''<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>テスト小説</title>
+<meta name="author" content="作者">
+<link rel="canonical" href="https://ncode.syosetu.com/n0001aa/">
+</head>
+<body>
+<article class="p-novel" data-episode="1" data-source="https://ncode.syosetu.com/n0001aa/1/">
+<h1 class="p-novel__title p-novel__title--rensai">第一話</h1>
+<div class="p-novel__body">
+<div class="js-novel-text p-novel__text"><p id="L1">第一話の本文。</p><p id="L2">二行目。</p></div>
+</div>
+</article>
+<article class="p-novel" data-episode="2" data-source="https://ncode.syosetu.com/n0001aa/2/">
+<h1 class="p-novel__title p-novel__title--rensai">第二話</h1>
+<div class="p-novel__body">
+<div class="js-novel-text p-novel__text"><p id="L1">第二話の本文。</p></div>
+</div>
+</article>
+</body>
+</html>
+''';

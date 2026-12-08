@@ -16,7 +16,10 @@ import '../../review/domain/added_paragraphs.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../review/presentation/widgets/explain_sheet.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
+import '../../../core/providers/database_provider.dart';
+import '../../../core/providers/settings_provider.dart';
 import '../data/reader_images.dart';
+import '../data/reading_places.dart';
 import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
 import 'reader_paginator.dart';
@@ -133,8 +136,16 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   @override
   void initState() {
     super.initState();
+    _places = ReadingPlaces(
+      ref.read(databaseProvider),
+      ref.read(sharedPreferencesProvider),
+    );
     _setImmersive(true);
   }
+
+  /// Where the reader's place goes for the other devices; the last one is
+  /// written when the reader closes.
+  late final ReadingPlaces _places;
 
   /// Whether the reader is the screen on top. Review or the Assistant
   /// opened from it go over it; the phone's bars come back while they
@@ -159,6 +170,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   @override
   void dispose() {
+    unawaited(_places.flush(widget.bookId));
     _setImmersive(false);
     VolumeKeys.release(this);
     _controller?.dispose();

@@ -14,6 +14,7 @@ import '../../review/domain/review_repository.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../data/reader_images.dart';
+import '../data/reading_places.dart';
 import '../domain/original_text.dart';
 import '../domain/reader_book_builder.dart';
 import '../domain/reader_document.dart';
@@ -186,8 +187,8 @@ class ReaderPositionNotifier extends StateNotifier<ReaderPosition?> {
   final SharedPreferences _prefs;
   final String _bookId;
 
-  /// Called after each saved move through the book.
-  final void Function()? onSaved;
+  /// Called after each saved move through the book, with the place.
+  final void Function(ReaderPosition position)? onSaved;
 
   static String keyFor(String bookId) => 'reader_position_$bookId';
 
@@ -205,7 +206,7 @@ class ReaderPositionNotifier extends StateNotifier<ReaderPosition?> {
     if (position == state) return;
     state = position;
     _prefs.setString(keyFor(_bookId), jsonEncode(position.toJson()));
-    onSaved?.call();
+    onSaved?.call(position);
   }
 }
 
@@ -219,7 +220,14 @@ final readerPositionProvider =
       (ref, bookId) => ReaderPositionNotifier(
         ref.watch(sharedPreferencesProvider),
         bookId,
-        onSaved: () => ref.read(lastReadProvider.notifier).markRead(bookId),
+        onSaved: (position) {
+          ref.read(lastReadProvider.notifier).markRead(bookId);
+          // The synced copy, for the account's other devices.
+          ReadingPlaces(
+            ref.read(databaseProvider),
+            ref.read(sharedPreferencesProvider),
+          ).storeSoon(bookId, position);
+        },
       ),
     );
 

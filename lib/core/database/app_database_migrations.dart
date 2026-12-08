@@ -188,8 +188,23 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           }
         }
       }
-
       if (from < 24 && to >= 24) {
+        // Sync for big libraries: a cover every device can show, the
+        // reading place across devices, and whether the book is here.
+        final columns = await db.customSelect('PRAGMA table_info(books)').get();
+        for (final column in [
+          db.books.coverSha256,
+          db.books.readingPlace,
+          db.books.downloadState,
+        ]) {
+          if (columns.isNotEmpty &&
+              !columns.any((c) => c.read<String>('name') == column.name)) {
+            await m.addColumn(db.books, column);
+          }
+        }
+      }
+
+      if (from < 25 && to >= 25) {
         // Books read as they are, without translating, and shelves.
         final columns = await db.customSelect('PRAGMA table_info(books)').get();
         if (columns.isNotEmpty &&

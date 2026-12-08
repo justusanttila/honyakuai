@@ -32,7 +32,10 @@ import '../../translation/presentation/widgets/chapter_selection/chapter_selecti
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../../translation/presentation/widgets/web_novel_import_bar.dart';
 import '../data/book_image_store.dart';
+import '../../account/account_providers.dart';
+import '../../account/domain/library_sync.dart';
 import '../domain/book_details_service.dart';
+import '../domain/book_download.dart';
 import 'book_cover.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
@@ -71,6 +74,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     final db = ref.read(databaseProvider);
     final book = await db.booksDao.getBook(widget.bookId);
     if (book == null || !mounted) return;
+    if (book.downloadState != null) {
+      // Only in the cloud: it downloads first, then is prepared as any.
+      if (await _download() && mounted) await _prepare();
+      return;
+    }
     final path = book.epubPath;
     if (path != null &&
         !await db.chapterBatchJunctionDao.bookHasChapters(book.id) &&
@@ -203,6 +211,42 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       snacks.error('Could not translate the details: $e');
     } finally {
       if (mounted) setState(() => _translating = false);
+    }
+  }
+
+  bool _downloading = false;
+  String? _downloadError;
+
+  /// Downloads the book from the cloud. Returns whether it is here now.
+  Future<bool> _download() async {
+    if (_downloading) return false;
+    final sync = await ref.read(librarySyncProvider.future);
+    if (!mounted) return false;
+    if (sync == null || sync.account == null) {
+      setState(() => _downloadError = 'Sign in to sync to download it.');
+      return false;
+    }
+    setState(() {
+      _downloading = true;
+      _downloadError = null;
+    });
+    try {
+      await sync.download(widget.bookId);
+      final here = await sync.isDownloaded(widget.bookId);
+      if (!here && mounted) {
+        setState(
+          () => _downloadError = switch (sync.status) {
+            LibrarySyncStatus.offline =>
+              'The cloud can\'t be reached. It downloads once you are online.',
+            LibrarySyncStatus.locked =>
+              'This device has to be approved in Settings → Sync first.',
+            _ => 'It could not be downloaded: ${sync.error ?? 'try again'}.',
+          },
+        );
+      }
+      return here;
+    } finally {
+      if (mounted) setState(() => _downloading = false);
     }
   }
 
@@ -387,7 +431,9 @@ class _BookScreenState extends ConsumerState<BookScreen> {
             if (hasTranslatedDetails)
               TextButton(
                 onPressed: () => setState(() => _showOriginal = !_showOriginal),
-                child: Text(_showOriginal ? 'Show translation' : 'Show original'),
+                child: Text(
+                  _showOriginal ? 'Show translation' : 'Show original',
+                ),
               ),
           ],
         ),
@@ -455,26 +501,38 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                   children: [
                     header,
                     const SizedBox(height: 20),
-                    stats,
-                    const SizedBox(height: 20),
-                    readButton,
-                    if (chapterLabel != null || !canRead)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          canRead
-                              ? chapterLabel!
-                              : readAsIs
-                              ? 'The chapters are still being stored.'
-                              : 'Translate some chapters to start reading.',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
+                    if (book.downloadState != null) ...[
+                      _CloudPanel(
+                        downloading:
+                            _downloading ||
+                            book.downloadState == BookDownload.downloading,
+                        error: _downloadError,
+                        onDownload: () async {
+                          if (await _download() && mounted) await _prepare();
+                        },
+                      ),
+                    ] else ...[
+                      stats,
+                      const SizedBox(height: 20),
+                      readButton,
+                      if (chapterLabel != null || !canRead)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            canRead
+                                ? chapterLabel!
+                                : readAsIs
+                                ? 'The chapters are still being stored.'
+                                : 'Translate some chapters to start reading.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
-                      ),
-                    const SizedBox(height: 12),
-                    translateButton,
+                      const SizedBox(height: 12),
+                      translateButton,
+                    ],
                     if (about.isNotEmpty) ...[
                       const SizedBox(height: 24),
                       const Divider(),
@@ -523,6 +581,73 @@ class _BookScreenState extends ConsumerState<BookScreen> {
 final _chapterProvider = FutureProvider.autoDispose.family<Chapter?, int>(
   (ref, id) => ref.watch(databaseProvider).chaptersDao.getChapter(id),
 );
+
+/// In place of reading and translating, for a book whose content is only
+/// in the cloud: it is downloading, or can be.
+class _CloudPanel extends StatelessWidget {
+  const _CloudPanel({
+    required this.downloading,
+    required this.error,
+    required this.onDownload,
+  });
+
+  final bool downloading;
+  final String? error;
+  final VoidCallback onDownload;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      key: const Key('book-cloud'),
+      color: theme.colorScheme.surfaceContainerHigh,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.cloud_outlined),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    downloading
+                        ? 'Downloading this book from the cloud…'
+                        : 'This book is in the cloud, not on this device.',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+            if (downloading) ...[
+              const SizedBox(height: 12),
+              const LinearProgressIndicator(),
+            ],
+            if (error case final error?) ...[
+              const SizedBox(height: 8),
+              Text(
+                error,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+            if (!downloading) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                key: const Key('book-download'),
+                onPressed: onDownload,
+                icon: const Icon(Icons.cloud_download_outlined),
+                label: const Text('Download'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _Pill extends StatelessWidget {
   const _Pill(this.text);
@@ -718,6 +843,8 @@ class _BookMenu extends ConsumerWidget {
         1;
     // The novel's page on its site, kept at import (or known from its file).
     final original = book.sourceUrl ?? novel?.indexUri().toString();
+    final sync = ref.watch(librarySyncProvider).valueOrNull;
+    final syncs = sync?.account != null;
     return PopupMenuButton<Object>(
       tooltip: 'Book options',
       onSelected: (action) async {
@@ -769,13 +896,20 @@ class _BookMenu extends ConsumerWidget {
           await openInBrowser(context, original);
         } else if (action == 'locate') {
           await _locate(context, ref);
+        } else if (action == 'undownload') {
+          await _removeDownload(context, ref);
         } else if (action == 'delete') {
           final ok = await confirmDelete(
             context,
             title: 'Delete "${book.shownTitle}"?',
-            message:
-                'This deletes the stored text, translation and chat of '
-                'this book. The series\' glossary and the file itself stay.',
+            message: syncs
+                ? 'This deletes the stored text, translation and chat of '
+                      'this book on all your devices and in the cloud. The '
+                      'series\' glossary and the file itself stay. To free '
+                      'space on this device only, use Remove download.'
+                : 'This deletes the stored text, translation and chat of '
+                      'this book. The series\' glossary and the file itself '
+                      'stay.',
           );
           if (!ok) return;
           await controller.deleteBook(book);
@@ -837,6 +971,13 @@ class _BookMenu extends ConsumerWidget {
           enabled: !running,
           child: const Text('Locate file…'),
         ),
+        if (syncs && book.downloadState == null)
+          PopupMenuItem(
+            key: const Key('book-remove-download'),
+            value: 'undownload',
+            enabled: !running,
+            child: const Text('Remove download…'),
+          ),
         PopupMenuItem(
           value: 'delete',
           enabled: !running,
@@ -888,6 +1029,45 @@ class _BookMenu extends ConsumerWidget {
       ],
     ),
   );
+
+  /// Frees this device of the book, keeping it in the cloud.
+  Future<void> _removeDownload(BuildContext context, WidgetRef ref) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove "${book.shownTitle}" from this device?'),
+        content: const Text(
+          'Its text and translation stay in the cloud and on your other '
+          'devices, and the library keeps listing it with a cloud mark. '
+          'Opening it downloads it again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('book-remove-download-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove download'),
+          ),
+        ],
+      ),
+    );
+    if (!(sure ?? false) || !context.mounted) return;
+    final snacks = Snacks.of(context);
+    final sync = await ref.read(librarySyncProvider.future);
+    if (sync == null) return;
+    try {
+      await sync.removeDownload(book.id);
+      ref.invalidate(translatedChaptersProvider(book.id));
+      ref.invalidate(translatedBatchesProvider(book.id));
+      ref.read(bookStructureRevisionProvider.notifier).state++;
+      snacks.info('Removed from this device. It stays in the cloud.');
+    } catch (e) {
+      snacks.warning('Could not remove the download: it has to sync first. $e');
+    }
+  }
 
   Future<void> _locate(BuildContext context, WidgetRef ref) async {
     final String? path;

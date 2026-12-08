@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, Windows and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 24),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 25),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
@@ -113,13 +113,13 @@ Rules worth knowing:
   (`ProjectLibrary.splitSeries`) does that for every book but the first,
   for series made before imports got series of their own; "My books" is
   then named after the book it keeps.
-- **Shelves** (schema 24): `shelves` (name, position) and `shelf_series`
+- **Shelves** (schema 25): `shelves` (name, position) and `shelf_series`
   (shelf, series). A shelf holds series, like a tag: a series can be on
   several, and a series of one book is that book. `ShelvesDao`; deleting
   a series takes it off its shelves, "Move to a new series" keeps the
   book on the old series' shelves (`copyShelves`). The library shows one
   shelf at a time (prefs `library_shelf`, `libraryShelfProvider`).
-- **Read as is** (`books.readAsIs`, schema 24): the book is read in its
+- **Read as is** (`books.readAsIs`, schema 25): the book is read in its
   own language, untranslated. It is stored exactly like any book, so
   translating later is one tap ("Translate this book" on the book page
   clears the flag) and nothing is imported again. Set by the Import

@@ -17,6 +17,7 @@ import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../../translation/presentation/widgets/translation_queue_panel.dart';
 import '../../translation/presentation/widgets/web_novel_imports_list.dart';
 import '../domain/book_details_service.dart';
+import '../domain/book_download.dart';
 import '../domain/library_order.dart';
 import '../domain/shelves.dart';
 import 'book_cover.dart';
@@ -226,7 +227,10 @@ class _LastRead extends ConsumerWidget {
                       runSpacing: 4,
                       children: [
                         FilledButton.icon(
-                          onPressed: canRead
+                          onPressed: book.downloadState != null
+                              // Only in the cloud: its page downloads it.
+                              ? () => BookRoutes.openPage(context, book.id)
+                              : canRead
                               ? () => BookRoutes.openReader(context, book.id)
                               : null,
                           icon: const Icon(
@@ -449,14 +453,21 @@ class _BookRow extends ConsumerWidget {
     final translated = counts?.translated ?? 0;
     final stored = counts?.stored;
     final total = book.totalChapters ?? stored;
+    final inCloud = book.downloadState != null;
     final asIs = book.readAsIs;
     final parts = <String>[
-      if (asIs) 'Read as is',
-      if (asIs && total != null) '$total chapters',
-      if (!asIs && total != null) '$translated of $total translated',
-      if (stored != null && book.totalChapters != null && stored < total!)
-        '$stored loaded',
-      if (counts == null && total == null) 'Not opened yet',
+      if (inCloud)
+        book.downloadState == BookDownload.downloading
+            ? 'Downloading…'
+            : 'In the cloud: opening it downloads it'
+      else ...[
+        if (asIs) 'Read as is',
+        if (asIs && total != null) '$total chapters',
+        if (!asIs && total != null) '$translated of $total translated',
+        if (stored != null && book.totalChapters != null && stored < total!)
+          '$stored loaded',
+        if (counts == null && total == null) 'Not opened yet',
+      ],
     ];
     return InkWell(
       key: ValueKey('library-book-${book.id}'),
@@ -476,6 +487,15 @@ class _BookRow extends ConsumerWidget {
                   const SizedBox(height: 4),
                   Row(
                     children: [
+                      if (inCloud) ...[
+                        Icon(
+                          Icons.cloud_outlined,
+                          key: ValueKey('library-book-cloud-${book.id}'),
+                          size: 14,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
                       if (running) ...[
                         const SizedBox.square(
                           dimension: 12,
@@ -493,7 +513,7 @@ class _BookRow extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  if (!asIs && total != null && total > 0) ...[
+                  if (!inCloud && !asIs && total != null && total > 0) ...[
                     const SizedBox(height: 6),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(2),

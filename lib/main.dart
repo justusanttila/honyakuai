@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,6 +21,7 @@ import 'services/app_logger.dart';
 import 'services/background_work.dart';
 import 'services/work_notices.dart';
 import 'features/account/account_providers.dart';
+import 'features/settings/presentation/app_update.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -59,6 +63,21 @@ class TranslatorApp extends ConsumerStatefulWidget {
 class _TranslatorAppState extends ConsumerState<TranslatorApp> {
   /// Names the translation run to [BackgroundWork].
   static const _translationKey = 'translation';
+
+  @override
+  void initState() {
+    super.initState();
+    // A newer version is offered once a launch, a little after start so it
+    // doesn't hold up the library. Debug builds aren't released.
+    if (!kDebugMode) {
+      unawaited(
+        Future<void>.delayed(const Duration(seconds: 3), () {
+          final context = appNavigatorKey.currentContext;
+          if (context != null && context.mounted) return offerUpdate(context);
+        }),
+      );
+    }
+  }
 
   /// Keeps a translation run alive in the background, with its progress in
   /// the notification, and says how it ended if nobody is looking.

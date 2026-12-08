@@ -13,12 +13,36 @@ import '../../../core/database/app_database.dart';
 import '../../../core/sync/sync_tables.dart';
 import '../../../services/app_logger.dart';
 import '../../books/data/book_image_store.dart';
+import '../../books/domain/book_download.dart';
 import 'book_row_log.dart';
 import 'library_names.dart';
 import 'picture_sync.dart';
 
 /// The preference holding the account this device's library syncs with.
 const accountBoundKey = 'accountSync.accountId';
+
+/// Keeps `books.cover_sha256` the hash of the book's cover picture, so a
+/// device that hasn't downloaded the book (whose pictures come with it)
+/// still finds the cover's bytes. Run on every open, after `install`.
+const _coverTriggers = [
+  'DROP TRIGGER IF EXISTS honyakuai_cover_hash_book',
+  'DROP TRIGGER IF EXISTS honyakuai_cover_hash_picture',
+  'CREATE TRIGGER honyakuai_cover_hash_book AFTER UPDATE OF cover_picture '
+      'ON books BEGIN UPDATE books SET cover_sha256 = (SELECT i.sha256 FROM '
+      'book_images i WHERE i.book_id = NEW.id AND i.path = NEW.cover_picture) '
+      'WHERE id = NEW.id AND NEW.cover_picture IS NOT NULL AND '
+      'cover_sha256 IS NOT (SELECT i.sha256 FROM book_images i '
+      'WHERE i.book_id = NEW.id AND i.path = NEW.cover_picture); END',
+  'CREATE TRIGGER honyakuai_cover_hash_picture AFTER INSERT ON book_images '
+      'BEGIN UPDATE books SET cover_sha256 = NEW.sha256 '
+      'WHERE id = NEW.book_id AND cover_picture = NEW.path '
+      'AND cover_sha256 IS NOT NEW.sha256; END',
+  // Books whose cover was set before the triggers.
+  'UPDATE books SET cover_sha256 = (SELECT i.sha256 FROM book_images i '
+      'WHERE i.book_id = books.id AND i.path = books.cover_picture) '
+      'WHERE cover_sha256 IS NULL AND cover_picture IS NOT NULL '
+      "AND cover_picture <> ''",
+];
 
 /// Where sync stands, as Settings shows it.
 enum LibrarySyncStatus {
@@ -41,6 +65,10 @@ enum LibrarySyncStatus {
   /// The last round failed for another reason ([LibrarySync.error]).
   failed,
 
+  /// The account's cloud space is full ([LibrarySync.storage] says which
+  /// part): changes wait on this device until there is room.
+  full,
+
   /// This device's library already syncs with another account.
   otherAccount,
 }
@@ -61,6 +89,7 @@ class LibrarySync extends ChangeNotifier {
     required this.sealedDirectory,
     required this.store,
     required this.files,
+    required this.space,
     required this.keys,
     required this.pictures,
     required this.deviceId,
@@ -78,6 +107,9 @@ class LibrarySync extends ChangeNotifier {
   final CloudDirectory sealedDirectory;
   final CloudDocumentStore store;
   final CloudFileStore files;
+
+  /// The account's space, every app's together, and archive requests.
+  final CloudStorageSpace space;
 
   /// The account's keys, which also make the names of books and pictures.
   final AccountKeys keys;
@@ -108,6 +140,12 @@ class LibrarySync extends ChangeNotifier {
   DateTime? get lastSynced => _lastSynced;
   DateTime? _lastSynced;
 
+  /// How full the account's cloud space was at the last look, or null
+  /// before one. Looked up every few rounds, and when the cloud said full.
+  CloudStorageUse? get storage => _storage;
+  CloudStorageUse? _storage;
+  DateTime? _storageReadAt;
+
   /// After each round that brought other devices' changes, the scopes they
   /// went into: book ids, and [libraryScope] for the series and glossaries.
   /// [picturesArrived] says pictures came. The screens showing them read
@@ -118,6 +156,10 @@ class LibrarySync extends ChangeNotifier {
 
   /// The scope name [pulled] uses for "pictures came".
   static const picturesArrived = '#pictures';
+
+  /// The scope name [pulled] uses for "the reading place of book X came",
+  /// followed by the book's id.
+  static const placeArrived = '#place:';
 
   CloudAccount? get account => auth.account;
 
@@ -226,7 +268,10 @@ class LibrarySync extends ChangeNotifier {
       final sync = await _rowSync(account.id);
       if (bound == null) await bindAccount(account.id);
       await _log!.claimLibrary();
-      await sync.sync(await _scopes(account.id));
+      final scripts = await sealedDirectory.scripts();
+      await sync.sync(await _scopes(account.id, scripts));
+      await _finishDownloads();
+      await _deleteGoneBooks(account.id, scripts);
       final arrived = await PictureSync(
         db: db,
         files: files,
@@ -236,9 +281,13 @@ class LibrarySync extends ChangeNotifier {
       ).run();
       if (arrived > 0) _pulledScopes.add(picturesArrived);
       _lastSynced = clock();
+      await _readStorage();
       _set(LibrarySyncStatus.synced);
     } on CloudUnavailable {
       _set(LibrarySyncStatus.offline);
+    } on CloudFull catch (e) {
+      await _readStorage(force: true);
+      _set(LibrarySyncStatus.full, error: e.message);
     } on KeychainUnavailable catch (e) {
       _set(LibrarySyncStatus.failed, error: e.reason);
     } on CloudException catch (e) {
@@ -275,9 +324,27 @@ class LibrarySync extends ChangeNotifier {
         if (await _scopeOf(changes.first) case final scope?) {
           _pulledScopes.add(scope);
         }
+        for (final change in changes) {
+          if (change.table != 'books') continue;
+          if (change.kind == AppliedKind.inserted) {
+            // A book another device has: listed here, its content stays
+            // in the cloud until it is opened.
+            await db.customStatement(
+              'UPDATE books SET download_state = ? WHERE id = ? AND NOT '
+              'EXISTS (SELECT 1 FROM batches WHERE book_id = books.id)',
+              [BookDownload.cloud, change.uid],
+            );
+          }
+          if (change.kind != AppliedKind.deleted) {
+            _pulledScopes.add('$placeArrived${change.uid}');
+          }
+        }
       },
     );
     await sync.install();
+    for (final statement in _coverTriggers) {
+      await db.customStatement(statement);
+    }
     _syncAccount = accountId;
     _names = names;
     _log = log;
@@ -301,9 +368,13 @@ class LibrarySync extends ChangeNotifier {
   }
 
   /// The scopes with batches this device hasn't pulled: the library, and
-  /// the books in the account's library whose log moved on. A book only
-  /// on this device needs no pull; its rows go up anyway.
-  Future<List<String>> _scopes(String accountId) async {
+  /// the books this device keeps (or is downloading) whose log moved on. A
+  /// book only on this device needs no pull; its rows go up anyway. A
+  /// book only in the cloud waits until it is opened ([download]).
+  Future<List<String>> _scopes(
+    String accountId,
+    List<CloudScript> scripts,
+  ) async {
     final positions = {
       for (final row
           in await db
@@ -312,17 +383,165 @@ class LibrarySync extends ChangeNotifier {
         row.read<String>('scope'): row.read<int>('position'),
     };
     final names = _names!;
+    // The books kept here; any other book (only in the cloud, or not
+    // listed here yet) is downloaded when it is opened.
+    final here = {
+      for (final row
+          in await db
+              .customSelect(
+                'SELECT id FROM books WHERE download_state IS NULL '
+                'OR download_state = ?',
+                variables: [Variable.withString(BookDownload.downloading)],
+              )
+              .get())
+        row.read<String>('id'),
+    };
     final scopes = <String>[libraryScope];
-    for (final script in await sealedDirectory.scripts()) {
+    for (final script in scripts) {
       if (script.projectId != accountId || script.deletedAt != null) continue;
       final scope = script.id == accountId ? libraryScope : script.title;
-      if (scope == libraryScope) continue;
+      if (scope == libraryScope || !here.contains(scope)) continue;
       // A title that isn't the book the script is named for was not
       // written by this app.
       if (await names.scriptOf(scope) != script.id) continue;
       if (script.lastPosition > (positions[scope] ?? 0)) scopes.add(scope);
     }
     return scopes;
+  }
+
+  /// Downloads book [bookId] at once: its chapters, batches and pictures
+  /// come with the next round, which this starts. Returns when it ran;
+  /// [isDownloaded] tells whether the book came.
+  Future<void> download(String bookId) async {
+    await db.customStatement(
+      'UPDATE books SET download_state = ? WHERE id = ? AND '
+      'download_state = ?',
+      [BookDownload.downloading, bookId, BookDownload.cloud],
+    );
+    db.notifyUpdates({const TableUpdate('books')});
+    await syncNow();
+  }
+
+  /// Whether book [bookId]'s content is on this device.
+  Future<bool> isDownloaded(String bookId) async {
+    final row = await db
+        .customSelect(
+          'SELECT download_state AS s FROM books WHERE id = ?',
+          variables: [Variable.withString(bookId)],
+        )
+        .getSingleOrNull();
+    return row != null && row.readNullable<String>('s') == null;
+  }
+
+  /// Frees this device of book [bookId]'s content, keeping it in the cloud
+  /// and in the library: what waits to go up goes first, then its
+  /// chapters, batches and pictures are deleted here only, and the cloud is
+  /// asked to move its log to the archive, as no device may need it soon.
+  /// Throws [CloudException] when the cloud can't be reached or the book
+  /// isn't in it, and leaves the book as it was.
+  Future<void> removeDownload(String bookId) async {
+    final account = auth.account;
+    if (account == null || keys.state != AccountKeyState.unlocked) {
+      throw const CloudAccessDenied('Sign in to sync first.');
+    }
+    final sync = await _rowSync(account.id);
+    // Everything of the book goes up first, so nothing is lost.
+    await syncNow();
+    if (_status != LibrarySyncStatus.synced) {
+      throw CloudUnavailable(_error ?? 'The cloud could not be reached.');
+    }
+    final script = await _names!.scriptOf(bookId);
+    await sync.forget(bookId);
+    await db.transaction(() async {
+      await db.customStatement('DELETE FROM ai_sessions WHERE book_id = ?', [
+        bookId,
+      ]);
+      await db.customStatement(
+        'UPDATE books SET download_state = ? WHERE id = ?',
+        [BookDownload.cloud, bookId],
+      );
+    });
+    db.notifyUpdates({
+      const TableUpdate('books'),
+      const TableUpdate('chapters'),
+      const TableUpdate('batches'),
+    });
+    await pictures.removeUnused();
+    try {
+      await space.requestArchive(script);
+    } on CloudException catch (e) {
+      // The nightly run archives it in time anyway.
+      AppLogger().w('Could not ask for $bookId to be archived: $e');
+    }
+  }
+
+  /// The books whose download was asked for and whose log came in this
+  /// round: they are here now.
+  Future<void> _finishDownloads() async {
+    final done = await db
+        .customSelect(
+          'SELECT id FROM books WHERE download_state = ?',
+          variables: [Variable.withString(BookDownload.downloading)],
+        )
+        .get();
+    if (done.isEmpty) return;
+    await db.customStatement(
+      'UPDATE books SET download_state = NULL WHERE download_state = ?',
+      [BookDownload.downloading],
+    );
+    db.notifyUpdates({const TableUpdate('books')});
+    for (final row in done) {
+      final id = row.read<String>('id');
+      _pulledScopes
+        ..add(id)
+        // Its reading place can be taken now that its chapters are here.
+        ..add('$placeArrived$id');
+    }
+  }
+
+  /// Deletes in the cloud the books deleted from the library (on any
+  /// device), so their logs and pictures stop taking room. The cloud
+  /// removes them for good a week later.
+  Future<void> _deleteGoneBooks(
+    String accountId,
+    List<CloudScript> scripts,
+  ) async {
+    final gone = await db
+        .customSelect("SELECT uid FROM sync_tombstones WHERE tbl = 'books'")
+        .get();
+    if (gone.isEmpty) return;
+    final live = {
+      for (final script in scripts)
+        if (script.projectId == accountId && script.deletedAt == null)
+          script.id,
+    };
+    for (final row in gone) {
+      final bookId = row.read<String>('uid');
+      // Imported again since: the book is back.
+      if (await db.booksDao.getBook(bookId) != null) continue;
+      final script = await _names!.scriptOf(bookId);
+      if (!live.contains(script)) continue;
+      try {
+        await sealedDirectory.deleteScript(script);
+      } on CloudUnavailable {
+        rethrow;
+      } on CloudException catch (e) {
+        AppLogger().w('Could not delete $bookId in the cloud: $e');
+      }
+    }
+  }
+
+  /// Reads how full the account's space is, at most every few minutes
+  /// unless [force]d (after the cloud said it is full).
+  Future<void> _readStorage({bool force = false}) async {
+    final at = _storageReadAt;
+    if (!force && at != null && clock().difference(at).inMinutes < 10) return;
+    try {
+      _storage = await space.storageUse();
+      _storageReadAt = clock();
+    } on CloudException catch (e) {
+      AppLogger().w('Could not read the cloud space used: $e');
+    }
   }
 
   void _set(LibrarySyncStatus status, {String? error}) {

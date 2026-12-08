@@ -942,6 +942,39 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         type: DriftSqlType.dateTime,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _coverSha256Meta = const VerificationMeta(
+    'coverSha256',
+  );
+  @override
+  late final GeneratedColumn<String> coverSha256 = GeneratedColumn<String>(
+    'cover_sha256',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _readingPlaceMeta = const VerificationMeta(
+    'readingPlace',
+  );
+  @override
+  late final GeneratedColumn<String> readingPlace = GeneratedColumn<String>(
+    'reading_place',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _downloadStateMeta = const VerificationMeta(
+    'downloadState',
+  );
+  @override
+  late final GeneratedColumn<String> downloadState = GeneratedColumn<String>(
+    'download_state',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _readAsIsMeta = const VerificationMeta(
     'readAsIs',
   );
@@ -984,6 +1017,9 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     coverPicture,
     storyStartedAt,
     latestChapterAt,
+    coverSha256,
+    readingPlace,
+    downloadState,
     readAsIs,
   ];
   @override
@@ -1191,6 +1227,33 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         ),
       );
     }
+    if (data.containsKey('cover_sha256')) {
+      context.handle(
+        _coverSha256Meta,
+        coverSha256.isAcceptableOrUnknown(
+          data['cover_sha256']!,
+          _coverSha256Meta,
+        ),
+      );
+    }
+    if (data.containsKey('reading_place')) {
+      context.handle(
+        _readingPlaceMeta,
+        readingPlace.isAcceptableOrUnknown(
+          data['reading_place']!,
+          _readingPlaceMeta,
+        ),
+      );
+    }
+    if (data.containsKey('download_state')) {
+      context.handle(
+        _downloadStateMeta,
+        downloadState.isAcceptableOrUnknown(
+          data['download_state']!,
+          _downloadStateMeta,
+        ),
+      );
+    }
     if (data.containsKey('read_as_is')) {
       context.handle(
         _readAsIsMeta,
@@ -1306,6 +1369,18 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}latest_chapter_at'],
       ),
+      coverSha256: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cover_sha256'],
+      ),
+      readingPlace: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reading_place'],
+      ),
+      downloadState: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}download_state'],
+      ),
       readAsIs: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}read_as_is'],
@@ -1403,6 +1478,22 @@ class Book extends DataClass implements Insertable<Book> {
   /// When a web novel's newest chapter came out on its site.
   final DateTime? latestChapterAt;
 
+  /// The hash of the [coverPicture]'s bytes, kept by a trigger (see
+  /// `LibrarySync`), so a device that hasn't downloaded the book still
+  /// shows its cover: the library syncs to every device, the book's
+  /// pictures only with the book.
+  final String? coverSha256;
+
+  /// Where the reader was, on whichever device read last: a
+  /// `ReaderPosition` as JSON with `at`, its time in milliseconds.
+  final String? readingPlace;
+
+  /// Whether this device holds the book's chapters and batches: null when
+  /// it does; `cloud` when they are only in the cloud (the book came from
+  /// another device, or its download was removed here); `downloading`
+  /// while they come. Never synced.
+  final String? downloadState;
+
   /// The book is read in its own language, without translating it: the
   /// reader shows the original text and the library and book page don't
   /// ask for a translation. Translating later clears it.
@@ -1433,6 +1524,9 @@ class Book extends DataClass implements Insertable<Book> {
     this.coverPicture,
     this.storyStartedAt,
     this.latestChapterAt,
+    this.coverSha256,
+    this.readingPlace,
+    this.downloadState,
     required this.readAsIs,
   });
   @override
@@ -1503,6 +1597,15 @@ class Book extends DataClass implements Insertable<Book> {
     if (!nullToAbsent || latestChapterAt != null) {
       map['latest_chapter_at'] = Variable<DateTime>(latestChapterAt);
     }
+    if (!nullToAbsent || coverSha256 != null) {
+      map['cover_sha256'] = Variable<String>(coverSha256);
+    }
+    if (!nullToAbsent || readingPlace != null) {
+      map['reading_place'] = Variable<String>(readingPlace);
+    }
+    if (!nullToAbsent || downloadState != null) {
+      map['download_state'] = Variable<String>(downloadState);
+    }
     map['read_as_is'] = Variable<bool>(readAsIs);
     return map;
   }
@@ -1572,6 +1675,15 @@ class Book extends DataClass implements Insertable<Book> {
       latestChapterAt: latestChapterAt == null && nullToAbsent
           ? const Value.absent()
           : Value(latestChapterAt),
+      coverSha256: coverSha256 == null && nullToAbsent
+          ? const Value.absent()
+          : Value(coverSha256),
+      readingPlace: readingPlace == null && nullToAbsent
+          ? const Value.absent()
+          : Value(readingPlace),
+      downloadState: downloadState == null && nullToAbsent
+          ? const Value.absent()
+          : Value(downloadState),
       readAsIs: Value(readAsIs),
     );
   }
@@ -1611,6 +1723,9 @@ class Book extends DataClass implements Insertable<Book> {
       coverPicture: serializer.fromJson<String?>(json['coverPicture']),
       storyStartedAt: serializer.fromJson<DateTime?>(json['storyStartedAt']),
       latestChapterAt: serializer.fromJson<DateTime?>(json['latestChapterAt']),
+      coverSha256: serializer.fromJson<String?>(json['coverSha256']),
+      readingPlace: serializer.fromJson<String?>(json['readingPlace']),
+      downloadState: serializer.fromJson<String?>(json['downloadState']),
       readAsIs: serializer.fromJson<bool>(json['readAsIs']),
     );
   }
@@ -1643,6 +1758,9 @@ class Book extends DataClass implements Insertable<Book> {
       'coverPicture': serializer.toJson<String?>(coverPicture),
       'storyStartedAt': serializer.toJson<DateTime?>(storyStartedAt),
       'latestChapterAt': serializer.toJson<DateTime?>(latestChapterAt),
+      'coverSha256': serializer.toJson<String?>(coverSha256),
+      'readingPlace': serializer.toJson<String?>(readingPlace),
+      'downloadState': serializer.toJson<String?>(downloadState),
       'readAsIs': serializer.toJson<bool>(readAsIs),
     };
   }
@@ -1673,6 +1791,9 @@ class Book extends DataClass implements Insertable<Book> {
     Value<String?> coverPicture = const Value.absent(),
     Value<DateTime?> storyStartedAt = const Value.absent(),
     Value<DateTime?> latestChapterAt = const Value.absent(),
+    Value<String?> coverSha256 = const Value.absent(),
+    Value<String?> readingPlace = const Value.absent(),
+    Value<String?> downloadState = const Value.absent(),
     bool? readAsIs,
   }) => Book(
     id: id ?? this.id,
@@ -1718,6 +1839,11 @@ class Book extends DataClass implements Insertable<Book> {
     latestChapterAt: latestChapterAt.present
         ? latestChapterAt.value
         : this.latestChapterAt,
+    coverSha256: coverSha256.present ? coverSha256.value : this.coverSha256,
+    readingPlace: readingPlace.present ? readingPlace.value : this.readingPlace,
+    downloadState: downloadState.present
+        ? downloadState.value
+        : this.downloadState,
     readAsIs: readAsIs ?? this.readAsIs,
   );
   Book copyWithCompanion(BooksCompanion data) {
@@ -1773,6 +1899,15 @@ class Book extends DataClass implements Insertable<Book> {
       latestChapterAt: data.latestChapterAt.present
           ? data.latestChapterAt.value
           : this.latestChapterAt,
+      coverSha256: data.coverSha256.present
+          ? data.coverSha256.value
+          : this.coverSha256,
+      readingPlace: data.readingPlace.present
+          ? data.readingPlace.value
+          : this.readingPlace,
+      downloadState: data.downloadState.present
+          ? data.downloadState.value
+          : this.downloadState,
       readAsIs: data.readAsIs.present ? data.readAsIs.value : this.readAsIs,
     );
   }
@@ -1805,6 +1940,9 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('coverPicture: $coverPicture, ')
           ..write('storyStartedAt: $storyStartedAt, ')
           ..write('latestChapterAt: $latestChapterAt, ')
+          ..write('coverSha256: $coverSha256, ')
+          ..write('readingPlace: $readingPlace, ')
+          ..write('downloadState: $downloadState, ')
           ..write('readAsIs: $readAsIs')
           ..write(')'))
         .toString();
@@ -1837,6 +1975,9 @@ class Book extends DataClass implements Insertable<Book> {
     coverPicture,
     storyStartedAt,
     latestChapterAt,
+    coverSha256,
+    readingPlace,
+    downloadState,
     readAsIs,
   ]);
   @override
@@ -1868,6 +2009,9 @@ class Book extends DataClass implements Insertable<Book> {
           other.coverPicture == this.coverPicture &&
           other.storyStartedAt == this.storyStartedAt &&
           other.latestChapterAt == this.latestChapterAt &&
+          other.coverSha256 == this.coverSha256 &&
+          other.readingPlace == this.readingPlace &&
+          other.downloadState == this.downloadState &&
           other.readAsIs == this.readAsIs);
 }
 
@@ -1897,6 +2041,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<String?> coverPicture;
   final Value<DateTime?> storyStartedAt;
   final Value<DateTime?> latestChapterAt;
+  final Value<String?> coverSha256;
+  final Value<String?> readingPlace;
+  final Value<String?> downloadState;
   final Value<bool> readAsIs;
   final Value<int> rowid;
   const BooksCompanion({
@@ -1925,6 +2072,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.coverPicture = const Value.absent(),
     this.storyStartedAt = const Value.absent(),
     this.latestChapterAt = const Value.absent(),
+    this.coverSha256 = const Value.absent(),
+    this.readingPlace = const Value.absent(),
+    this.downloadState = const Value.absent(),
     this.readAsIs = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -1954,6 +2104,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.coverPicture = const Value.absent(),
     this.storyStartedAt = const Value.absent(),
     this.latestChapterAt = const Value.absent(),
+    this.coverSha256 = const Value.absent(),
+    this.readingPlace = const Value.absent(),
+    this.downloadState = const Value.absent(),
     this.readAsIs = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -1987,6 +2140,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<String>? coverPicture,
     Expression<DateTime>? storyStartedAt,
     Expression<DateTime>? latestChapterAt,
+    Expression<String>? coverSha256,
+    Expression<String>? readingPlace,
+    Expression<String>? downloadState,
     Expression<bool>? readAsIs,
     Expression<int>? rowid,
   }) {
@@ -2016,6 +2172,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (coverPicture != null) 'cover_picture': coverPicture,
       if (storyStartedAt != null) 'story_started_at': storyStartedAt,
       if (latestChapterAt != null) 'latest_chapter_at': latestChapterAt,
+      if (coverSha256 != null) 'cover_sha256': coverSha256,
+      if (readingPlace != null) 'reading_place': readingPlace,
+      if (downloadState != null) 'download_state': downloadState,
       if (readAsIs != null) 'read_as_is': readAsIs,
       if (rowid != null) 'rowid': rowid,
     });
@@ -2047,6 +2206,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<String?>? coverPicture,
     Value<DateTime?>? storyStartedAt,
     Value<DateTime?>? latestChapterAt,
+    Value<String?>? coverSha256,
+    Value<String?>? readingPlace,
+    Value<String?>? downloadState,
     Value<bool>? readAsIs,
     Value<int>? rowid,
   }) {
@@ -2076,6 +2238,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
       coverPicture: coverPicture ?? this.coverPicture,
       storyStartedAt: storyStartedAt ?? this.storyStartedAt,
       latestChapterAt: latestChapterAt ?? this.latestChapterAt,
+      coverSha256: coverSha256 ?? this.coverSha256,
+      readingPlace: readingPlace ?? this.readingPlace,
+      downloadState: downloadState ?? this.downloadState,
       readAsIs: readAsIs ?? this.readAsIs,
       rowid: rowid ?? this.rowid,
     );
@@ -2159,6 +2324,15 @@ class BooksCompanion extends UpdateCompanion<Book> {
     if (latestChapterAt.present) {
       map['latest_chapter_at'] = Variable<DateTime>(latestChapterAt.value);
     }
+    if (coverSha256.present) {
+      map['cover_sha256'] = Variable<String>(coverSha256.value);
+    }
+    if (readingPlace.present) {
+      map['reading_place'] = Variable<String>(readingPlace.value);
+    }
+    if (downloadState.present) {
+      map['download_state'] = Variable<String>(downloadState.value);
+    }
     if (readAsIs.present) {
       map['read_as_is'] = Variable<bool>(readAsIs.value);
     }
@@ -2196,6 +2370,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('coverPicture: $coverPicture, ')
           ..write('storyStartedAt: $storyStartedAt, ')
           ..write('latestChapterAt: $latestChapterAt, ')
+          ..write('coverSha256: $coverSha256, ')
+          ..write('readingPlace: $readingPlace, ')
+          ..write('downloadState: $downloadState, ')
           ..write('readAsIs: $readAsIs, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -6785,6 +6962,9 @@ typedef $$BooksTableCreateCompanionBuilder =
       Value<String?> coverPicture,
       Value<DateTime?> storyStartedAt,
       Value<DateTime?> latestChapterAt,
+      Value<String?> coverSha256,
+      Value<String?> readingPlace,
+      Value<String?> downloadState,
       Value<bool> readAsIs,
       Value<int> rowid,
     });
@@ -6815,6 +6995,9 @@ typedef $$BooksTableUpdateCompanionBuilder =
       Value<String?> coverPicture,
       Value<DateTime?> storyStartedAt,
       Value<DateTime?> latestChapterAt,
+      Value<String?> coverSha256,
+      Value<String?> readingPlace,
+      Value<String?> downloadState,
       Value<bool> readAsIs,
       Value<int> rowid,
     });
@@ -7027,6 +7210,21 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
 
   ColumnFilters<DateTime> get latestChapterAt => $composableBuilder(
     column: $table.latestChapterAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get coverSha256 => $composableBuilder(
+    column: $table.coverSha256,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get readingPlace => $composableBuilder(
+    column: $table.readingPlace,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get downloadState => $composableBuilder(
+    column: $table.downloadState,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7270,6 +7468,21 @@ class $$BooksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get coverSha256 => $composableBuilder(
+    column: $table.coverSha256,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get readingPlace => $composableBuilder(
+    column: $table.readingPlace,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get downloadState => $composableBuilder(
+    column: $table.downloadState,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get readAsIs => $composableBuilder(
     column: $table.readAsIs,
     builder: (column) => ColumnOrderings(column),
@@ -7383,6 +7596,21 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<DateTime> get latestChapterAt => $composableBuilder(
     column: $table.latestChapterAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get coverSha256 => $composableBuilder(
+    column: $table.coverSha256,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get readingPlace => $composableBuilder(
+    column: $table.readingPlace,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get downloadState => $composableBuilder(
+    column: $table.downloadState,
     builder: (column) => column,
   );
 
@@ -7548,6 +7776,9 @@ class $$BooksTableTableManager
                 Value<String?> coverPicture = const Value.absent(),
                 Value<DateTime?> storyStartedAt = const Value.absent(),
                 Value<DateTime?> latestChapterAt = const Value.absent(),
+                Value<String?> coverSha256 = const Value.absent(),
+                Value<String?> readingPlace = const Value.absent(),
+                Value<String?> downloadState = const Value.absent(),
                 Value<bool> readAsIs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion(
@@ -7576,6 +7807,9 @@ class $$BooksTableTableManager
                 coverPicture: coverPicture,
                 storyStartedAt: storyStartedAt,
                 latestChapterAt: latestChapterAt,
+                coverSha256: coverSha256,
+                readingPlace: readingPlace,
+                downloadState: downloadState,
                 readAsIs: readAsIs,
                 rowid: rowid,
               ),
@@ -7606,6 +7840,9 @@ class $$BooksTableTableManager
                 Value<String?> coverPicture = const Value.absent(),
                 Value<DateTime?> storyStartedAt = const Value.absent(),
                 Value<DateTime?> latestChapterAt = const Value.absent(),
+                Value<String?> coverSha256 = const Value.absent(),
+                Value<String?> readingPlace = const Value.absent(),
+                Value<String?> downloadState = const Value.absent(),
                 Value<bool> readAsIs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion.insert(
@@ -7634,6 +7871,9 @@ class $$BooksTableTableManager
                 coverPicture: coverPicture,
                 storyStartedAt: storyStartedAt,
                 latestChapterAt: latestChapterAt,
+                coverSha256: coverSha256,
+                readingPlace: readingPlace,
+                downloadState: downloadState,
                 readAsIs: readAsIs,
                 rowid: rowid,
               ),

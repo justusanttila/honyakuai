@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/providers/database_provider.dart';
+
 import '../../projects/presentation/project_controller.dart';
 import '../../reader/presentation/reader_view.dart';
 import '../../reader/presentation/reader_providers.dart';
@@ -20,6 +22,16 @@ abstract final class BookRoutes {
   static String read(String bookId) => '/read/$bookId';
 
   /// Opens [bookId]'s page.
+  /// Whether [bookId] is only in the cloud: its page downloads it before
+  /// it can be read or translated.
+  static Future<bool> _inCloud(
+    ProviderContainer container,
+    String bookId,
+  ) async =>
+      (await container.read(databaseProvider).booksDao.getBook(bookId))
+          ?.downloadState !=
+      null;
+
   static Future<void> openPage(BuildContext context, String bookId) =>
       openPageWith(
         Navigator.of(context),
@@ -50,6 +62,9 @@ abstract final class BookRoutes {
   }) async {
     final container = ProviderScope.containerOf(context, listen: false);
     final navigator = Navigator.of(context);
+    if (await _inCloud(container, bookId)) {
+      return openPageWith(navigator, container, bookId);
+    }
     if (!await container.read(projectControllerProvider).showBook(bookId)) {
       return;
     }
@@ -81,6 +96,9 @@ abstract final class BookRoutes {
   static Future<void> openReader(BuildContext context, String bookId) async {
     final container = ProviderScope.containerOf(context, listen: false);
     final navigator = Navigator.of(context);
+    if (await _inCloud(container, bookId)) {
+      return openPageWith(navigator, container, bookId);
+    }
     if (!await container.read(projectControllerProvider).showBook(bookId)) {
       return;
     }
