@@ -164,13 +164,15 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
   /// [projectId], or to a new series of its own when that is null. A novel
   /// imported before stays in its series either way.
   /// [name] is the book's title when it is known already, and [loadsMore]
-  /// marks loading more chapters of a book imported before.
+  /// marks loading more chapters of a book imported before. With [readAsIs]
+  /// the novel is read untranslated.
   int start(
     String label,
     WebNovelImportStart run, {
     int? projectId,
     String? name,
     bool loadsMore = false,
+    bool readAsIs = false,
   }) {
     final id = _nextId++;
     final cancel = SyosetuCancelToken();
@@ -179,7 +181,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       ...state,
       WebNovelImport(id: id, label: label, name: name, loadsMore: loadsMore),
     ];
-    unawaited(_run(id, cancel, run, projectId));
+    unawaited(_run(id, cancel, run, projectId, readAsIs: readAsIs));
     return id;
   }
 
@@ -220,8 +222,9 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     int id,
     SyosetuCancelToken cancel,
     WebNovelImportStart run,
-    int? projectId,
-  ) async {
+    int? projectId, {
+    bool readAsIs = false,
+  }) async {
     _holdBackgroundWork(id);
     try {
       final importer = await _ref.read(syosetuImporterFactoryProvider)();
@@ -246,6 +249,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
           inputStyle: 'syosetu_html',
           seriesName: result.title,
           bookId: bookId,
+          readAsIs: readAsIs,
         );
       } on BookInOtherProjectException catch (e) {
         otherProject = e.projectName;

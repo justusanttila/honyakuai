@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, Windows and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 20),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 25),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
@@ -113,6 +113,20 @@ Rules worth knowing:
   (`ProjectLibrary.splitSeries`) does that for every book but the first,
   for series made before imports got series of their own; "My books" is
   then named after the book it keeps.
+- **Shelves** (schema 25): `shelves` (name, position) and `shelf_series`
+  (shelf, series). A shelf holds series, like a tag: a series can be on
+  several, and a series of one book is that book. `ShelvesDao`; deleting
+  a series takes it off its shelves, "Move to a new series" keeps the
+  book on the old series' shelves (`copyShelves`). The library shows one
+  shelf at a time (prefs `library_shelf`, `libraryShelfProvider`).
+- **Read as is** (`books.readAsIs`, schema 25): the book is read in its
+  own language, untranslated. It is stored exactly like any book, so
+  translating later is one tap ("Translate this book" on the book page
+  clears the flag) and nothing is imported again. Set by the Import
+  screen's "Just read it, without translating" switch, by the book
+  menu's "Read without translating" / "Read the translation", and
+  automatically for a new book whose detected language is the
+  translation language (`ProjectController.addFileTo`).
 - Glossary reads and writes always take a project id. A project holds a
   term once.
 - `batches.revision` is bumped on every change to a translation, so an
@@ -139,9 +153,13 @@ closed first. Opening any of them makes the book the open book
 (`ProjectController.showBook`), so its series is the open project.
 
 - **Library** (`LibraryScreen`, the home): Import and Find a novel, the
-  running imports, the book opened last with Continue reading, then each
-  series as a card with its books (cover, title, translated of total,
-  a progress bar) and a menu (Glossary, Rename, Delete). A series of one
+  running imports, the book opened last with Continue reading, a row of
+  shelves (`ShelfBar` in books/presentation/shelves_ui.dart: All, each
+  shelf with its count, + Shelf; long press renames, moves or deletes
+  one), then each series on the shown shelf as a card with its books
+  (cover, title, translated of total, a progress bar; "Read as is" for a
+  book read untranslated) and a menu (Shelves…, Glossary, Rename,
+  Delete). A series of one
   book shows as that book, with the series menu on its row; there
   "Edit title…" renames the book and its series together. Counts come
   from one grouped query (`ChapterBatchJunctionDao.watchChapterCounts`).
@@ -151,7 +169,8 @@ closed first. Opening any of them makes the book the open book
   reader was left at, one Translate button (opens the Translate /
   Review / Assistant screen), the whole synopsis and tags (English once translated,
   with a switch back to the Japanese), and a menu (Edit title, Add to
-  search chat, Check for new chapters (says what it found), Move to…
+  search chat, Shelves…, Read without translating / Read the
+  translation, Check for new chapters (says what it found), Move to…
   (a picker of series, or a new one, with a close button), Locate file, Delete). Opening it stores the chapters of a book never
   opened before, and looks a web novel's details up again when they are
   more than 6 hours old (`BookDetailsService.refresh`).
@@ -436,7 +455,14 @@ because they reject forced tool choice.
 
 `readerBookProvider` builds a `ReaderBook` from the book's translated
 batches (reader/domain/reader_book_builder.dart); chapters with nothing
-translated are skipped. `ReaderPaginator` lays out pages per chapter with
+translated are skipped. A book read as is (`readAsIsProvider`) is built
+from each batch's original text instead (`originalDocument`,
+reader/domain/original_text.dart: the page Markdown a batch is translated
+from, standing in as its translation), with the chapters' own titles;
+`ReaderBook.original` hides Flag, Assistant and Review in the selection
+menu, and Explain sends the original paragraphs only with a prompt for
+reading the original (`ExplainContext.untranslated`,
+`PassageExplainer.untranslatedPromptFor`). `ReaderPaginator` lays out pages per chapter with
 `TextPainter`, lazily. Settings live in prefs `reader_settings`, the
 place in each book in `reader_position_<bookId>`. Pictures come from
 `BookImageStore`, else the EPUB archive, else (a web novel whose pictures
@@ -590,8 +616,10 @@ term found only inside a longer katakana or kanji word
   - Rows: the registry in core/sync/sync_tables.dart (`honyakuSyncTables`).
     Each book is a log of its own, named by its id (see the book id rule
     in section 3), holding its chapters, batches, the chapters' places in
-    batches and its pictures' rows; the series and the glossary share the
-    `library` log. Left on the device: file paths, `images_stored_at`,
+    batches and its pictures' rows; the series, the glossary, the shelves
+    and the series on them share the `library` log (a shelf's uid is
+    `shelf/<lower-case name>`, so a shelf made on two devices is one).
+    `books.read_as_is` syncs. Left on the device: file paths, `images_stored_at`,
     `batches.is_exported` and the model conversations. Rows with a natural
     key get their uid from it (`uidFrom`: `<book>/chapter/<index>`,
     `<book>/batch/<index>`, `<series uid>/term/<term>`, honorifics

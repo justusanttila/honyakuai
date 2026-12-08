@@ -975,6 +975,21 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _readAsIsMeta = const VerificationMeta(
+    'readAsIs',
+  );
+  @override
+  late final GeneratedColumn<bool> readAsIs = GeneratedColumn<bool>(
+    'read_as_is',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("read_as_is" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1005,6 +1020,7 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     coverSha256,
     readingPlace,
     downloadState,
+    readAsIs,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1238,6 +1254,12 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         ),
       );
     }
+    if (data.containsKey('read_as_is')) {
+      context.handle(
+        _readAsIsMeta,
+        readAsIs.isAcceptableOrUnknown(data['read_as_is']!, _readAsIsMeta),
+      );
+    }
     return context;
   }
 
@@ -1359,6 +1381,10 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.string,
         data['${effectivePrefix}download_state'],
       ),
+      readAsIs: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}read_as_is'],
+      )!,
     );
   }
 
@@ -1467,6 +1493,11 @@ class Book extends DataClass implements Insertable<Book> {
   /// another device, or its download was removed here); `downloading`
   /// while they come. Never synced.
   final String? downloadState;
+
+  /// The book is read in its own language, without translating it: the
+  /// reader shows the original text and the library and book page don't
+  /// ask for a translation. Translating later clears it.
+  final bool readAsIs;
   const Book({
     required this.id,
     required this.title,
@@ -1496,6 +1527,7 @@ class Book extends DataClass implements Insertable<Book> {
     this.coverSha256,
     this.readingPlace,
     this.downloadState,
+    required this.readAsIs,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1574,6 +1606,7 @@ class Book extends DataClass implements Insertable<Book> {
     if (!nullToAbsent || downloadState != null) {
       map['download_state'] = Variable<String>(downloadState);
     }
+    map['read_as_is'] = Variable<bool>(readAsIs);
     return map;
   }
 
@@ -1651,6 +1684,7 @@ class Book extends DataClass implements Insertable<Book> {
       downloadState: downloadState == null && nullToAbsent
           ? const Value.absent()
           : Value(downloadState),
+      readAsIs: Value(readAsIs),
     );
   }
 
@@ -1692,6 +1726,7 @@ class Book extends DataClass implements Insertable<Book> {
       coverSha256: serializer.fromJson<String?>(json['coverSha256']),
       readingPlace: serializer.fromJson<String?>(json['readingPlace']),
       downloadState: serializer.fromJson<String?>(json['downloadState']),
+      readAsIs: serializer.fromJson<bool>(json['readAsIs']),
     );
   }
   @override
@@ -1726,6 +1761,7 @@ class Book extends DataClass implements Insertable<Book> {
       'coverSha256': serializer.toJson<String?>(coverSha256),
       'readingPlace': serializer.toJson<String?>(readingPlace),
       'downloadState': serializer.toJson<String?>(downloadState),
+      'readAsIs': serializer.toJson<bool>(readAsIs),
     };
   }
 
@@ -1758,6 +1794,7 @@ class Book extends DataClass implements Insertable<Book> {
     Value<String?> coverSha256 = const Value.absent(),
     Value<String?> readingPlace = const Value.absent(),
     Value<String?> downloadState = const Value.absent(),
+    bool? readAsIs,
   }) => Book(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -1807,6 +1844,7 @@ class Book extends DataClass implements Insertable<Book> {
     downloadState: downloadState.present
         ? downloadState.value
         : this.downloadState,
+    readAsIs: readAsIs ?? this.readAsIs,
   );
   Book copyWithCompanion(BooksCompanion data) {
     return Book(
@@ -1870,6 +1908,7 @@ class Book extends DataClass implements Insertable<Book> {
       downloadState: data.downloadState.present
           ? data.downloadState.value
           : this.downloadState,
+      readAsIs: data.readAsIs.present ? data.readAsIs.value : this.readAsIs,
     );
   }
 
@@ -1903,7 +1942,8 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('latestChapterAt: $latestChapterAt, ')
           ..write('coverSha256: $coverSha256, ')
           ..write('readingPlace: $readingPlace, ')
-          ..write('downloadState: $downloadState')
+          ..write('downloadState: $downloadState, ')
+          ..write('readAsIs: $readAsIs')
           ..write(')'))
         .toString();
   }
@@ -1938,6 +1978,7 @@ class Book extends DataClass implements Insertable<Book> {
     coverSha256,
     readingPlace,
     downloadState,
+    readAsIs,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1970,7 +2011,8 @@ class Book extends DataClass implements Insertable<Book> {
           other.latestChapterAt == this.latestChapterAt &&
           other.coverSha256 == this.coverSha256 &&
           other.readingPlace == this.readingPlace &&
-          other.downloadState == this.downloadState);
+          other.downloadState == this.downloadState &&
+          other.readAsIs == this.readAsIs);
 }
 
 class BooksCompanion extends UpdateCompanion<Book> {
@@ -2002,6 +2044,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<String?> coverSha256;
   final Value<String?> readingPlace;
   final Value<String?> downloadState;
+  final Value<bool> readAsIs;
   final Value<int> rowid;
   const BooksCompanion({
     this.id = const Value.absent(),
@@ -2032,6 +2075,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.coverSha256 = const Value.absent(),
     this.readingPlace = const Value.absent(),
     this.downloadState = const Value.absent(),
+    this.readAsIs = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BooksCompanion.insert({
@@ -2063,6 +2107,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.coverSha256 = const Value.absent(),
     this.readingPlace = const Value.absent(),
     this.downloadState = const Value.absent(),
+    this.readAsIs = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -2098,6 +2143,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<String>? coverSha256,
     Expression<String>? readingPlace,
     Expression<String>? downloadState,
+    Expression<bool>? readAsIs,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2129,6 +2175,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (coverSha256 != null) 'cover_sha256': coverSha256,
       if (readingPlace != null) 'reading_place': readingPlace,
       if (downloadState != null) 'download_state': downloadState,
+      if (readAsIs != null) 'read_as_is': readAsIs,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2162,6 +2209,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<String?>? coverSha256,
     Value<String?>? readingPlace,
     Value<String?>? downloadState,
+    Value<bool>? readAsIs,
     Value<int>? rowid,
   }) {
     return BooksCompanion(
@@ -2193,6 +2241,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       coverSha256: coverSha256 ?? this.coverSha256,
       readingPlace: readingPlace ?? this.readingPlace,
       downloadState: downloadState ?? this.downloadState,
+      readAsIs: readAsIs ?? this.readAsIs,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2284,6 +2333,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
     if (downloadState.present) {
       map['download_state'] = Variable<String>(downloadState.value);
     }
+    if (readAsIs.present) {
+      map['read_as_is'] = Variable<bool>(readAsIs.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2321,6 +2373,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('coverSha256: $coverSha256, ')
           ..write('readingPlace: $readingPlace, ')
           ..write('downloadState: $downloadState, ')
+          ..write('readAsIs: $readAsIs, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5775,6 +5828,702 @@ class BookImagesCompanion extends UpdateCompanion<BookImage> {
   }
 }
 
+class $ShelvesTable extends Shelves with TableInfo<$ShelvesTable, Shelf> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ShelvesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _positionMeta = const VerificationMeta(
+    'position',
+  );
+  @override
+  late final GeneratedColumn<int> position = GeneratedColumn<int>(
+    'position',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, position, createdAt, uid];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'shelves';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Shelf> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('position')) {
+      context.handle(
+        _positionMeta,
+        position.isAcceptableOrUnknown(data['position']!, _positionMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Shelf map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Shelf(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      position: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}position'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
+    );
+  }
+
+  @override
+  $ShelvesTable createAlias(String alias) {
+    return $ShelvesTable(attachedDatabase, alias);
+  }
+}
+
+class Shelf extends DataClass implements Insertable<Shelf> {
+  final int id;
+  final String name;
+
+  /// Where the shelf comes in the library's row of shelves, lowest first.
+  final int position;
+  final DateTime createdAt;
+
+  /// The row's id on every device, for sync (`drift_row_sync`): made from
+  /// the name the shelf was created with, so a "Reading" shelf made on two
+  /// devices before they synced is one shelf.
+  final String? uid;
+  const Shelf({
+    required this.id,
+    required this.name,
+    required this.position,
+    required this.createdAt,
+    this.uid,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['name'] = Variable<String>(name);
+    map['position'] = Variable<int>(position);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
+    return map;
+  }
+
+  ShelvesCompanion toCompanion(bool nullToAbsent) {
+    return ShelvesCompanion(
+      id: Value(id),
+      name: Value(name),
+      position: Value(position),
+      createdAt: Value(createdAt),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
+    );
+  }
+
+  factory Shelf.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Shelf(
+      id: serializer.fromJson<int>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      position: serializer.fromJson<int>(json['position']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      uid: serializer.fromJson<String?>(json['uid']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'name': serializer.toJson<String>(name),
+      'position': serializer.toJson<int>(position),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'uid': serializer.toJson<String?>(uid),
+    };
+  }
+
+  Shelf copyWith({
+    int? id,
+    String? name,
+    int? position,
+    DateTime? createdAt,
+    Value<String?> uid = const Value.absent(),
+  }) => Shelf(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    position: position ?? this.position,
+    createdAt: createdAt ?? this.createdAt,
+    uid: uid.present ? uid.value : this.uid,
+  );
+  Shelf copyWithCompanion(ShelvesCompanion data) {
+    return Shelf(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      position: data.position.present ? data.position.value : this.position,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      uid: data.uid.present ? data.uid.value : this.uid,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Shelf(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('position: $position, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, position, createdAt, uid);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Shelf &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.position == this.position &&
+          other.createdAt == this.createdAt &&
+          other.uid == this.uid);
+}
+
+class ShelvesCompanion extends UpdateCompanion<Shelf> {
+  final Value<int> id;
+  final Value<String> name;
+  final Value<int> position;
+  final Value<DateTime> createdAt;
+  final Value<String?> uid;
+  const ShelvesCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.position = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.uid = const Value.absent(),
+  });
+  ShelvesCompanion.insert({
+    this.id = const Value.absent(),
+    required String name,
+    this.position = const Value.absent(),
+    required DateTime createdAt,
+    this.uid = const Value.absent(),
+  }) : name = Value(name),
+       createdAt = Value(createdAt);
+  static Insertable<Shelf> custom({
+    Expression<int>? id,
+    Expression<String>? name,
+    Expression<int>? position,
+    Expression<DateTime>? createdAt,
+    Expression<String>? uid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (position != null) 'position': position,
+      if (createdAt != null) 'created_at': createdAt,
+      if (uid != null) 'uid': uid,
+    });
+  }
+
+  ShelvesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? name,
+    Value<int>? position,
+    Value<DateTime>? createdAt,
+    Value<String?>? uid,
+  }) {
+    return ShelvesCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      position: position ?? this.position,
+      createdAt: createdAt ?? this.createdAt,
+      uid: uid ?? this.uid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (position.present) {
+      map['position'] = Variable<int>(position.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ShelvesCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('position: $position, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ShelfSeriesTable extends ShelfSeries
+    with TableInfo<$ShelfSeriesTable, ShelfSeriesEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ShelfSeriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _shelfIdMeta = const VerificationMeta(
+    'shelfId',
+  );
+  @override
+  late final GeneratedColumn<int> shelfId = GeneratedColumn<int>(
+    'shelf_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta(
+    'projectId',
+  );
+  @override
+  late final GeneratedColumn<int> projectId = GeneratedColumn<int>(
+    'project_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _addedAtMeta = const VerificationMeta(
+    'addedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> addedAt = GeneratedColumn<DateTime>(
+    'added_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, shelfId, projectId, addedAt, uid];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'shelf_series';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ShelfSeriesEntry> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('shelf_id')) {
+      context.handle(
+        _shelfIdMeta,
+        shelfId.isAcceptableOrUnknown(data['shelf_id']!, _shelfIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_shelfIdMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(
+        _projectIdMeta,
+        projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('added_at')) {
+      context.handle(
+        _addedAtMeta,
+        addedAt.isAcceptableOrUnknown(data['added_at']!, _addedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_addedAtMeta);
+    }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {shelfId, projectId},
+  ];
+  @override
+  ShelfSeriesEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ShelfSeriesEntry(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      shelfId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}shelf_id'],
+      )!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}project_id'],
+      )!,
+      addedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}added_at'],
+      )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
+    );
+  }
+
+  @override
+  $ShelfSeriesTable createAlias(String alias) {
+    return $ShelfSeriesTable(attachedDatabase, alias);
+  }
+}
+
+class ShelfSeriesEntry extends DataClass
+    implements Insertable<ShelfSeriesEntry> {
+  final int id;
+  final int shelfId;
+  final int projectId;
+
+  /// When the series was put on the shelf.
+  final DateTime addedAt;
+
+  /// The row's id on every device, for sync.
+  final String? uid;
+  const ShelfSeriesEntry({
+    required this.id,
+    required this.shelfId,
+    required this.projectId,
+    required this.addedAt,
+    this.uid,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['shelf_id'] = Variable<int>(shelfId);
+    map['project_id'] = Variable<int>(projectId);
+    map['added_at'] = Variable<DateTime>(addedAt);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
+    return map;
+  }
+
+  ShelfSeriesCompanion toCompanion(bool nullToAbsent) {
+    return ShelfSeriesCompanion(
+      id: Value(id),
+      shelfId: Value(shelfId),
+      projectId: Value(projectId),
+      addedAt: Value(addedAt),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
+    );
+  }
+
+  factory ShelfSeriesEntry.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ShelfSeriesEntry(
+      id: serializer.fromJson<int>(json['id']),
+      shelfId: serializer.fromJson<int>(json['shelfId']),
+      projectId: serializer.fromJson<int>(json['projectId']),
+      addedAt: serializer.fromJson<DateTime>(json['addedAt']),
+      uid: serializer.fromJson<String?>(json['uid']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'shelfId': serializer.toJson<int>(shelfId),
+      'projectId': serializer.toJson<int>(projectId),
+      'addedAt': serializer.toJson<DateTime>(addedAt),
+      'uid': serializer.toJson<String?>(uid),
+    };
+  }
+
+  ShelfSeriesEntry copyWith({
+    int? id,
+    int? shelfId,
+    int? projectId,
+    DateTime? addedAt,
+    Value<String?> uid = const Value.absent(),
+  }) => ShelfSeriesEntry(
+    id: id ?? this.id,
+    shelfId: shelfId ?? this.shelfId,
+    projectId: projectId ?? this.projectId,
+    addedAt: addedAt ?? this.addedAt,
+    uid: uid.present ? uid.value : this.uid,
+  );
+  ShelfSeriesEntry copyWithCompanion(ShelfSeriesCompanion data) {
+    return ShelfSeriesEntry(
+      id: data.id.present ? data.id.value : this.id,
+      shelfId: data.shelfId.present ? data.shelfId.value : this.shelfId,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      addedAt: data.addedAt.present ? data.addedAt.value : this.addedAt,
+      uid: data.uid.present ? data.uid.value : this.uid,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ShelfSeriesEntry(')
+          ..write('id: $id, ')
+          ..write('shelfId: $shelfId, ')
+          ..write('projectId: $projectId, ')
+          ..write('addedAt: $addedAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, shelfId, projectId, addedAt, uid);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ShelfSeriesEntry &&
+          other.id == this.id &&
+          other.shelfId == this.shelfId &&
+          other.projectId == this.projectId &&
+          other.addedAt == this.addedAt &&
+          other.uid == this.uid);
+}
+
+class ShelfSeriesCompanion extends UpdateCompanion<ShelfSeriesEntry> {
+  final Value<int> id;
+  final Value<int> shelfId;
+  final Value<int> projectId;
+  final Value<DateTime> addedAt;
+  final Value<String?> uid;
+  const ShelfSeriesCompanion({
+    this.id = const Value.absent(),
+    this.shelfId = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.addedAt = const Value.absent(),
+    this.uid = const Value.absent(),
+  });
+  ShelfSeriesCompanion.insert({
+    this.id = const Value.absent(),
+    required int shelfId,
+    required int projectId,
+    required DateTime addedAt,
+    this.uid = const Value.absent(),
+  }) : shelfId = Value(shelfId),
+       projectId = Value(projectId),
+       addedAt = Value(addedAt);
+  static Insertable<ShelfSeriesEntry> custom({
+    Expression<int>? id,
+    Expression<int>? shelfId,
+    Expression<int>? projectId,
+    Expression<DateTime>? addedAt,
+    Expression<String>? uid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (shelfId != null) 'shelf_id': shelfId,
+      if (projectId != null) 'project_id': projectId,
+      if (addedAt != null) 'added_at': addedAt,
+      if (uid != null) 'uid': uid,
+    });
+  }
+
+  ShelfSeriesCompanion copyWith({
+    Value<int>? id,
+    Value<int>? shelfId,
+    Value<int>? projectId,
+    Value<DateTime>? addedAt,
+    Value<String?>? uid,
+  }) {
+    return ShelfSeriesCompanion(
+      id: id ?? this.id,
+      shelfId: shelfId ?? this.shelfId,
+      projectId: projectId ?? this.projectId,
+      addedAt: addedAt ?? this.addedAt,
+      uid: uid ?? this.uid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (shelfId.present) {
+      map['shelf_id'] = Variable<int>(shelfId.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<int>(projectId.value);
+    }
+    if (addedAt.present) {
+      map['added_at'] = Variable<DateTime>(addedAt.value);
+    }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ShelfSeriesCompanion(')
+          ..write('id: $id, ')
+          ..write('shelfId: $shelfId, ')
+          ..write('projectId: $projectId, ')
+          ..write('addedAt: $addedAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   _$AppDatabase.connect(DatabaseConnection c) : super.connect(c);
@@ -5790,6 +6539,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $AiSessionsTable aiSessions = $AiSessionsTable(this);
   late final $ProjectsTable projects = $ProjectsTable(this);
   late final $BookImagesTable bookImages = $BookImagesTable(this);
+  late final $ShelvesTable shelves = $ShelvesTable(this);
+  late final $ShelfSeriesTable shelfSeries = $ShelfSeriesTable(this);
   late final GlossaryDao glossaryDao = GlossaryDao(this as AppDatabase);
   late final BooksDao booksDao = BooksDao(this as AppDatabase);
   late final ChaptersDao chaptersDao = ChaptersDao(this as AppDatabase);
@@ -5798,6 +6549,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       ChapterBatchJunctionDao(this as AppDatabase);
   late final AiSessionsDao aiSessionsDao = AiSessionsDao(this as AppDatabase);
   late final ProjectsDao projectsDao = ProjectsDao(this as AppDatabase);
+  late final ShelvesDao shelvesDao = ShelvesDao(this as AppDatabase);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5811,6 +6563,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     aiSessions,
     projects,
     bookImages,
+    shelves,
+    shelfSeries,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -6211,6 +6965,7 @@ typedef $$BooksTableCreateCompanionBuilder =
       Value<String?> coverSha256,
       Value<String?> readingPlace,
       Value<String?> downloadState,
+      Value<bool> readAsIs,
       Value<int> rowid,
     });
 typedef $$BooksTableUpdateCompanionBuilder =
@@ -6243,6 +6998,7 @@ typedef $$BooksTableUpdateCompanionBuilder =
       Value<String?> coverSha256,
       Value<String?> readingPlace,
       Value<String?> downloadState,
+      Value<bool> readAsIs,
       Value<int> rowid,
     });
 
@@ -6469,6 +7225,11 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
 
   ColumnFilters<String> get downloadState => $composableBuilder(
     column: $table.downloadState,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get readAsIs => $composableBuilder(
+    column: $table.readAsIs,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6721,6 +7482,11 @@ class $$BooksTableOrderingComposer
     column: $table.downloadState,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get readAsIs => $composableBuilder(
+    column: $table.readAsIs,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BooksTableAnnotationComposer
@@ -6847,6 +7613,9 @@ class $$BooksTableAnnotationComposer
     column: $table.downloadState,
     builder: (column) => column,
   );
+
+  GeneratedColumn<bool> get readAsIs =>
+      $composableBuilder(column: $table.readAsIs, builder: (column) => column);
 
   Expression<T> chaptersRefs<T extends Object>(
     Expression<T> Function($$ChaptersTableAnnotationComposer a) f,
@@ -7010,6 +7779,7 @@ class $$BooksTableTableManager
                 Value<String?> coverSha256 = const Value.absent(),
                 Value<String?> readingPlace = const Value.absent(),
                 Value<String?> downloadState = const Value.absent(),
+                Value<bool> readAsIs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion(
                 id: id,
@@ -7040,6 +7810,7 @@ class $$BooksTableTableManager
                 coverSha256: coverSha256,
                 readingPlace: readingPlace,
                 downloadState: downloadState,
+                readAsIs: readAsIs,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7072,6 +7843,7 @@ class $$BooksTableTableManager
                 Value<String?> coverSha256 = const Value.absent(),
                 Value<String?> readingPlace = const Value.absent(),
                 Value<String?> downloadState = const Value.absent(),
+                Value<bool> readAsIs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion.insert(
                 id: id,
@@ -7102,6 +7874,7 @@ class $$BooksTableTableManager
                 coverSha256: coverSha256,
                 readingPlace: readingPlace,
                 downloadState: downloadState,
+                readAsIs: readAsIs,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -9787,6 +10560,388 @@ typedef $$BookImagesTableProcessedTableManager =
       BookImage,
       PrefetchHooks Function({bool bookId})
     >;
+typedef $$ShelvesTableCreateCompanionBuilder =
+    ShelvesCompanion Function({
+      Value<int> id,
+      required String name,
+      Value<int> position,
+      required DateTime createdAt,
+      Value<String?> uid,
+    });
+typedef $$ShelvesTableUpdateCompanionBuilder =
+    ShelvesCompanion Function({
+      Value<int> id,
+      Value<String> name,
+      Value<int> position,
+      Value<DateTime> createdAt,
+      Value<String?> uid,
+    });
+
+class $$ShelvesTableFilterComposer
+    extends Composer<_$AppDatabase, $ShelvesTable> {
+  $$ShelvesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ShelvesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ShelvesTable> {
+  $$ShelvesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ShelvesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ShelvesTable> {
+  $$ShelvesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
+}
+
+class $$ShelvesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ShelvesTable,
+          Shelf,
+          $$ShelvesTableFilterComposer,
+          $$ShelvesTableOrderingComposer,
+          $$ShelvesTableAnnotationComposer,
+          $$ShelvesTableCreateCompanionBuilder,
+          $$ShelvesTableUpdateCompanionBuilder,
+          (Shelf, BaseReferences<_$AppDatabase, $ShelvesTable, Shelf>),
+          Shelf,
+          PrefetchHooks Function()
+        > {
+  $$ShelvesTableTableManager(_$AppDatabase db, $ShelvesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ShelvesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ShelvesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ShelvesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<int> position = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
+              }) => ShelvesCompanion(
+                id: id,
+                name: name,
+                position: position,
+                createdAt: createdAt,
+                uid: uid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String name,
+                Value<int> position = const Value.absent(),
+                required DateTime createdAt,
+                Value<String?> uid = const Value.absent(),
+              }) => ShelvesCompanion.insert(
+                id: id,
+                name: name,
+                position: position,
+                createdAt: createdAt,
+                uid: uid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ShelvesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ShelvesTable,
+      Shelf,
+      $$ShelvesTableFilterComposer,
+      $$ShelvesTableOrderingComposer,
+      $$ShelvesTableAnnotationComposer,
+      $$ShelvesTableCreateCompanionBuilder,
+      $$ShelvesTableUpdateCompanionBuilder,
+      (Shelf, BaseReferences<_$AppDatabase, $ShelvesTable, Shelf>),
+      Shelf,
+      PrefetchHooks Function()
+    >;
+typedef $$ShelfSeriesTableCreateCompanionBuilder =
+    ShelfSeriesCompanion Function({
+      Value<int> id,
+      required int shelfId,
+      required int projectId,
+      required DateTime addedAt,
+      Value<String?> uid,
+    });
+typedef $$ShelfSeriesTableUpdateCompanionBuilder =
+    ShelfSeriesCompanion Function({
+      Value<int> id,
+      Value<int> shelfId,
+      Value<int> projectId,
+      Value<DateTime> addedAt,
+      Value<String?> uid,
+    });
+
+class $$ShelfSeriesTableFilterComposer
+    extends Composer<_$AppDatabase, $ShelfSeriesTable> {
+  $$ShelfSeriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get shelfId => $composableBuilder(
+    column: $table.shelfId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get addedAt => $composableBuilder(
+    column: $table.addedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ShelfSeriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ShelfSeriesTable> {
+  $$ShelfSeriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get shelfId => $composableBuilder(
+    column: $table.shelfId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get addedAt => $composableBuilder(
+    column: $table.addedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ShelfSeriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ShelfSeriesTable> {
+  $$ShelfSeriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get shelfId =>
+      $composableBuilder(column: $table.shelfId, builder: (column) => column);
+
+  GeneratedColumn<int> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get addedAt =>
+      $composableBuilder(column: $table.addedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
+}
+
+class $$ShelfSeriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ShelfSeriesTable,
+          ShelfSeriesEntry,
+          $$ShelfSeriesTableFilterComposer,
+          $$ShelfSeriesTableOrderingComposer,
+          $$ShelfSeriesTableAnnotationComposer,
+          $$ShelfSeriesTableCreateCompanionBuilder,
+          $$ShelfSeriesTableUpdateCompanionBuilder,
+          (
+            ShelfSeriesEntry,
+            BaseReferences<_$AppDatabase, $ShelfSeriesTable, ShelfSeriesEntry>,
+          ),
+          ShelfSeriesEntry,
+          PrefetchHooks Function()
+        > {
+  $$ShelfSeriesTableTableManager(_$AppDatabase db, $ShelfSeriesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ShelfSeriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ShelfSeriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ShelfSeriesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> shelfId = const Value.absent(),
+                Value<int> projectId = const Value.absent(),
+                Value<DateTime> addedAt = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
+              }) => ShelfSeriesCompanion(
+                id: id,
+                shelfId: shelfId,
+                projectId: projectId,
+                addedAt: addedAt,
+                uid: uid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required int shelfId,
+                required int projectId,
+                required DateTime addedAt,
+                Value<String?> uid = const Value.absent(),
+              }) => ShelfSeriesCompanion.insert(
+                id: id,
+                shelfId: shelfId,
+                projectId: projectId,
+                addedAt: addedAt,
+                uid: uid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ShelfSeriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ShelfSeriesTable,
+      ShelfSeriesEntry,
+      $$ShelfSeriesTableFilterComposer,
+      $$ShelfSeriesTableOrderingComposer,
+      $$ShelfSeriesTableAnnotationComposer,
+      $$ShelfSeriesTableCreateCompanionBuilder,
+      $$ShelfSeriesTableUpdateCompanionBuilder,
+      (
+        ShelfSeriesEntry,
+        BaseReferences<_$AppDatabase, $ShelfSeriesTable, ShelfSeriesEntry>,
+      ),
+      ShelfSeriesEntry,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -9807,4 +10962,8 @@ class $AppDatabaseManager {
       $$ProjectsTableTableManager(_db, _db.projects);
   $$BookImagesTableTableManager get bookImages =>
       $$BookImagesTableTableManager(_db, _db.bookImages);
+  $$ShelvesTableTableManager get shelves =>
+      $$ShelvesTableTableManager(_db, _db.shelves);
+  $$ShelfSeriesTableTableManager get shelfSeries =>
+      $$ShelfSeriesTableTableManager(_db, _db.shelfSeries);
 }

@@ -12,8 +12,8 @@ const _webNovel =
 /// HonyakuAI's synced tables for `drift_row_sync`, owners before what they
 /// own.
 ///
-/// The library's log holds the series, their glossaries and every book's
-/// own row (titles, synopsis, cover, reading place), so every device lists
+/// The library's log holds the series, their glossaries, the shelves and
+/// the series on them, and every book's own row (titles, synopsis, cover, reading place), so every device lists
 /// the whole library and knows where it was in each book. Each book's
 /// content is a log of its own, named by its id (which names the book on
 /// every device: `syosetu-n9669bk`, `file-<hash>`): its chapters, batches,
@@ -73,6 +73,24 @@ List<SyncedTable> honyakuSyncTables() => const [
         'ELSE (SELECT uid FROM projects WHERE id = {row}.project_id) '
         "|| '/term/' || {row}.term END",
   ),
+  // Shelves and what is on them belong to the library, like the series:
+  // every device sees every shelf, whichever books it holds, so a shelf
+  // can be the unit a device chooses to keep ("sync this shelf").
+  SyncedTable(
+    'shelves',
+    columns: ['name', 'position', 'created_at'],
+    scope: RowScope.fixed(libraryScope),
+    uidFrom: "'shelf/' || lower({row}.name)",
+  ),
+  SyncedTable(
+    'shelf_series',
+    columns: ['shelf_id', 'project_id', 'added_at'],
+    scope: RowScope.fixed(libraryScope),
+    references: {'shelf_id': 'shelves', 'project_id': 'projects'},
+    uidFrom:
+        '(SELECT uid FROM shelves WHERE id = {row}.shelf_id) '
+        "|| '/series/' || (SELECT uid FROM projects WHERE id = {row}.project_id)",
+  ),
   SyncedTable(
     'books',
     uid: 'id',
@@ -105,6 +123,8 @@ List<SyncedTable> honyakuSyncTables() => const [
       // A web novel's page on its site, where its Japanese is downloaded
       // from again.
       'source_url',
+      // Read in its own language, not translated.
+      'read_as_is',
     ],
     scope: RowScope.fixed(libraryScope),
     references: {'project_id': 'projects'},

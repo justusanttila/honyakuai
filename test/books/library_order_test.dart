@@ -16,6 +16,7 @@ Book _book(String id, String title, int? project, DateTime opened) => Book(
   title: title,
   translatedTitle: title,
   language: 'ja',
+  readAsIs: false,
   createdAt: DateTime(2026),
   lastAccessedAt: opened,
   projectId: project,

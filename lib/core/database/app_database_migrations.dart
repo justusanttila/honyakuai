@@ -203,6 +203,25 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           }
         }
       }
+
+      if (from < 25 && to >= 25) {
+        // Books read as they are, without translating, and shelves.
+        final columns = await db.customSelect('PRAGMA table_info(books)').get();
+        if (columns.isNotEmpty &&
+            !columns.any((c) => c.read<String>('name') == 'read_as_is')) {
+          await m.addColumn(db.books, db.books.readAsIs);
+        }
+        for (final table in <TableInfo>[db.shelves, db.shelfSeries]) {
+          final exists = await db
+              .customSelect(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                'AND name = ?',
+                variables: [Variable.withString(table.actualTableName)],
+              )
+              .get();
+          if (exists.isEmpty) await m.createTable(table);
+        }
+      }
     },
   );
 }

@@ -39,6 +39,7 @@ import '../domain/book_download.dart';
 import 'book_cover.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
+import 'shelves_ui.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 
 /// A book's page: what the story is, how much of it is loaded and
@@ -274,8 +275,13 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       finished: book.storyStatus == 'finished',
       shortStory: book.storyStatus == 'short story',
     );
-    final canRead =
-        ref.watch(hasTranslatedChaptersProvider(book.id)).valueOrNull ?? false;
+    final readAsIs = book.readAsIs;
+    final canRead = readAsIs
+        ? (ref.watch(chapterCountsProvider).valueOrNull?[book.id]?.stored ??
+                  0) >
+              0
+        : ref.watch(hasTranslatedChaptersProvider(book.id)).valueOrNull ??
+              false;
     final wide = MediaQuery.sizeOf(context).width >= 600;
     // A series of several books is named on the page; a series of one is
     // the book itself.
@@ -359,6 +365,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                   if (range != null && range.first > 1)
                     _Pill('From chapter ${range.first}'),
                   if (book.storyStatus != null) _Pill(book.storyStatus!),
+                  if (readAsIs) const _Pill('Read as is'),
                   if (running) const _Pill('Translating now'),
                 ],
               ),
@@ -382,6 +389,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       stored: stored,
       translated: translated,
       lookingUp: _lookingUp,
+      readAsIs: readAsIs,
     );
 
     final chapterLabel = _chapterLabel(position);
@@ -394,14 +402,26 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     );
 
     // Review, loading more chapters and queueing live on the Translate
-    // screen it opens.
-    final translateButton = FilledButton.tonalIcon(
-      key: const Key('book-translate'),
-      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-      onPressed: () => BookRoutes.openWork(context, book.id),
-      icon: const Icon(Icons.translate),
-      label: const Text('Translate'),
-    );
+    // screen it opens. A book read as is starts being translated with it.
+    final translateButton = readAsIs
+        ? OutlinedButton.icon(
+            key: const Key('book-translate'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+            onPressed: () => _translateInstead(book),
+            icon: const Icon(Icons.translate),
+            label: const Text('Translate this book'),
+          )
+        : FilledButton.tonalIcon(
+            key: const Key('book-translate'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+            onPressed: () => BookRoutes.openWork(context, book.id),
+            icon: const Icon(Icons.translate),
+            label: const Text('Translate'),
+          );
 
     final about = <Widget>[
       if ((synopsis ?? '').trim().isNotEmpty || tags.isNotEmpty)
@@ -501,6 +521,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                           child: Text(
                             canRead
                                 ? chapterLabel!
+                                : readAsIs
+                                ? 'The chapters are still being stored.'
                                 : 'Translate some chapters to start reading.',
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodySmall?.copyWith(
@@ -525,6 +547,17 @@ class _BookScreenState extends ConsumerState<BookScreen> {
         ],
       ),
     );
+  }
+
+  /// Stops reading [book] as is and opens its Translate tab. The reader
+  /// shows the translation from then on.
+  Future<void> _translateInstead(Book book) async {
+    await ref.read(databaseProvider).booksDao.setReadAsIs(book.id, false);
+    if (!mounted) return;
+    Snacks.of(context).info(
+      'The reader now shows the translation. Choose chapters to translate.',
+    );
+    await BookRoutes.openWork(context, book.id);
   }
 
   /// "Chapter 12: The title" for the place the reader was left at.
@@ -646,12 +679,16 @@ class _ChapterStats extends StatelessWidget {
     required this.stored,
     required this.translated,
     required this.lookingUp,
+    this.readAsIs = false,
   });
 
   final int? total;
   final int? stored;
   final int translated;
   final bool lookingUp;
+
+  /// The book is read untranslated: the bar shows what is loaded.
+  final bool readAsIs;
 
   @override
   Widget build(BuildContext context) {
@@ -686,11 +723,12 @@ class _ChapterStats extends StatelessWidget {
                   'loaded',
                   key: const Key('stat-loaded'),
                 ),
-                stat(
-                  '$translated',
-                  'translated',
-                  key: const Key('stat-translated'),
-                ),
+                if (!readAsIs)
+                  stat(
+                    '$translated',
+                    'translated',
+                    key: const Key('stat-translated'),
+                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -700,7 +738,10 @@ class _ChapterStats extends StatelessWidget {
                 minHeight: 6,
                 value: of == null || of == 0
                     ? (lookingUp ? null : 0)
-                    : (translated / of).clamp(0.0, 1.0),
+                    : ((readAsIs ? stored ?? 0 : translated) / of).clamp(
+                        0.0,
+                        1.0,
+                      ),
               ),
             ),
           ],
@@ -817,6 +858,30 @@ class _BookMenu extends ConsumerWidget {
           }
           // Moving closes the book; open it again in its new series.
           if (context.mounted) await BookRoutes.openPage(context, book.id);
+        } else if (action == 'shelves') {
+          final projectId = book.projectId;
+          if (projectId == null) return;
+          await showShelvesDialog(
+            context,
+            ref,
+            projectId: projectId,
+            title: alone
+                ? book.shownTitle
+                : projects.where((p) => p.id == projectId).firstOrNull?.name ??
+                      book.shownTitle,
+          );
+        } else if (action == 'as-is') {
+          await ref
+              .read(databaseProvider)
+              .booksDao
+              .setReadAsIs(book.id, !book.readAsIs);
+          if (context.mounted) {
+            Snacks.of(context).info(
+              book.readAsIs
+                  ? 'The reader shows the translation again.'
+                  : 'The reader shows the original text now.',
+            );
+          }
         } else if (action == 'title') {
           await editBookTitle(context, ref, book);
         } else if (action == 'cover') {
@@ -854,6 +919,19 @@ class _BookMenu extends ConsumerWidget {
         }
       },
       itemBuilder: (context) => [
+        PopupMenuItem(
+          key: const Key('book-shelves'),
+          value: 'shelves',
+          child: Text(alone ? 'Shelves…' : 'Series shelves…'),
+        ),
+        PopupMenuItem(
+          key: const Key('book-read-as-is'),
+          value: 'as-is',
+          enabled: !running,
+          child: Text(
+            book.readAsIs ? 'Read the translation' : 'Read without translating',
+          ),
+        ),
         const PopupMenuItem(value: 'title', child: Text('Edit title…')),
         const PopupMenuItem(
           key: Key('book-set-cover'),

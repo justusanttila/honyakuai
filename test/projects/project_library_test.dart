@@ -17,6 +17,8 @@ import 'package:honyakuai/features/projects/presentation/project_controller.dart
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/tiny_epub.dart';
+
 AppDatabase memoryDatabase() =>
     AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
 
@@ -492,5 +494,54 @@ void main() {
     final book = await old.booksDao.getBook('b1');
     await ProjectLibrary(old).loadPaths();
     expect(bookIdForPath(ProjectLibrary.pathOf(book!)), 'b1');
+  });
+  group('read as is', () {
+    late Directory tmp;
+    late AppDatabase db;
+    late ProviderContainer c;
+    setUp(() async {
+      BookPaths.clear();
+      tmp = await Directory.systemTemp.createTemp('read_as_is');
+      db = memoryDatabase();
+      c = await container(db);
+    });
+    tearDown(() async {
+      await db.close();
+      await tmp.delete(recursive: true);
+    });
+
+    Future<Book> add(
+      String target, {
+      bool readAsIs = false,
+      String name = 'tiny.epub',
+    }) async {
+      c.read(targetLanguageProvider.notifier).state = target;
+      final file = File('${tmp.path}/$name');
+      if (!await file.exists()) await writeTinyEpub(file.path);
+      return c
+          .read(projectControllerProvider)
+          .addFileTo(null, file.path, readAsIs: readAsIs);
+    }
+
+    test('a book in the translation language is read as is', () async {
+      final book = await add('ja');
+      expect(book.language, 'ja');
+      expect(book.readAsIs, isTrue);
+    });
+
+    test('a book to translate is not, unless asked', () async {
+      expect((await add('en')).readAsIs, isFalse);
+      expect(
+        (await add('en', readAsIs: true, name: 'other.epub')).readAsIs,
+        isTrue,
+      );
+    });
+
+    test('adding a translated book again leaves it translated', () async {
+      final book = await add('en');
+      final again = await add('ja');
+      expect(again.id, book.id);
+      expect(again.readAsIs, isFalse);
+    });
   });
 }

@@ -75,6 +75,12 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
         BooksCompanion(language: Value(language)),
       );
 
+  /// Marks a book as read in its own language ([readAsIs]) or translated.
+  Future<void> setReadAsIs(String bookId, bool readAsIs) =>
+      (update(books)..where((b) => b.id.equals(bookId))).write(
+        BooksCompanion(readAsIs: Value(readAsIs)),
+      );
+
   Future<void> setProject(String bookId, int projectId) =>
       (update(books)..where((b) => b.id.equals(bookId))).write(
         BooksCompanion(projectId: Value(projectId)),

@@ -28,7 +28,7 @@ packages:
   anttila_updater:
     dependency: "direct main"
     description:
-      path: "../packages/anttila_updater"
+      path: "../anttila_updater"
       relative: true
     source: path
     version: "0.1.0"

@@ -253,10 +253,15 @@ class ReaderBook {
     required this.title,
     required List<ReaderChapter> chapters,
     this.untranslatedChapters = 0,
+    this.original = false,
   }) : chapters = List.unmodifiable(chapters);
 
   final String title;
   final List<ReaderChapter> chapters;
+
+  /// The book is read as is: its pages show the original text, which has
+  /// no translation to review, flag or discuss.
+  final bool original;
 
   /// Chapters left out because nothing in them is translated yet.
   final int untranslatedChapters;

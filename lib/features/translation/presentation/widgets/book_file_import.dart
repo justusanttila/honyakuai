@@ -21,6 +21,7 @@ Future<void> pickAndAddBookFile(
   WidgetRef ref, {
   int? projectId,
   VoidCallback? onPicked,
+  bool readAsIs = false,
 }) async {
   // Read before any await: the caller may be gone once the file is added.
   final controller = ref.read(projectControllerProvider);
@@ -44,7 +45,11 @@ Future<void> pickAndAddBookFile(
   onPicked?.call();
 
   try {
-    final book = await controller.addFile(path, projectId: projectId);
+    final book = await controller.addFile(
+      path,
+      projectId: projectId,
+      readAsIs: readAsIs,
+    );
     await BookRoutes.openPageWith(navigator, container, book.id);
   } on BookInOtherProjectException catch (e) {
     await BookRoutes.openPageWith(navigator, container, e.book.id);
