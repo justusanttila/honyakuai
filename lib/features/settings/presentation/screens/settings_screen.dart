@@ -21,6 +21,7 @@ import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../app_update.dart';
 import '../backup_actions.dart';
+import '../report_ai_content.dart';
 import '../widgets/menu_search_field.dart';
 import '../../../account/domain/cloud_config.dart';
 import '../../../account/presentation/account_card.dart';
