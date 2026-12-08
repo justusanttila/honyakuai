@@ -21,6 +21,8 @@ import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../app_update.dart';
 import '../backup_actions.dart';
+import '../report_ai_content.dart';
+import '../licenses_page.dart';
 import '../widgets/menu_search_field.dart';
 import '../../../account/domain/cloud_config.dart';
 import '../../../account/presentation/account_card.dart';
@@ -113,6 +115,8 @@ class SettingsScreen extends HookConsumerWidget {
           const _SectionCard(title: 'Updates', children: [UpdateTile()]),
           const SizedBox(height: 16),
           const _DiagnosticsSection(),
+          const SizedBox(height: 16),
+          const _AboutSection(),
         ],
       ),
     );
@@ -335,6 +339,30 @@ class _DiagnosticsSection extends StatelessWidget {
             },
             child: const Text('Copy log'),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The licences of the app, its font and the packages it is built with.
+class _AboutSection extends StatelessWidget {
+  const _AboutSection();
+
+  @override
+  Widget build(BuildContext context) {
+    return _SectionCard(
+      title: 'About',
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.gavel_outlined),
+          title: const Text('Licenses'),
+          subtitle: const Text(
+            'Honyaku AI\'s license and those of the software it is built with.',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => LicensesPage.open(context),
         ),
       ],
     );

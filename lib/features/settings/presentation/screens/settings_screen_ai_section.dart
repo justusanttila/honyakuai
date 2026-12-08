@@ -43,6 +43,8 @@ Widget buildProviderModelSection(
       const _ProviderSelector(),
       const SizedBox(height: 16),
       buildModelSelector(context, ref, selectedModel, availableModels),
+      const SizedBox(height: 8),
+      const ReportAiContentTile(),
     ],
   );
 }

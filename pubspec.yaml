@@ -96,6 +96,10 @@ flutter:
   uses-material-design: true
   assets:
     - assets/book.css
+    # The licences the Licenses page shows beside the packages'
+    # (lib/core/utils/app_licenses.dart).
+    - LICENSE.md
+    - assets/fonts/merriweather/OFL.txt
   fonts:
     # Reading font, SIL Open Font License (assets/fonts/merriweather/OFL.txt)
     - family: Merriweather

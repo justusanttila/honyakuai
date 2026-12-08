@@ -102,3 +102,7 @@ flutter test
 
 - `fakeai-*` models are useful for local UI/flow testing without API cost.
 - API keys are not required for `KoboldCPP` and `fakeai` providers.
+
+## License
+
+Honyaku AI is licensed under the Functional Source License 1.1 with the Apache 2.0 future license (FSL-1.1-ALv2): see [LICENSE.md](LICENSE.md). Each version becomes Apache 2.0 two years after its release.
