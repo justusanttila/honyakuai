@@ -331,8 +331,9 @@ class TranslationScreen extends HookConsumerWidget {
     // Then add content batches with selected chapters
     if (chapterIndices.isNotEmpty) {
       for (final batch in allBatches) {
-        if (batch.batchType == 'metadata')
+        if (batch.batchType == 'metadata') {
           continue; // Skip metadata, already handled
+        }
         final selectedChaptersInBatch = batch.chapters.where((ch) {
           final chapterIndex = _parseChapterIndex(ch.id);
           return chapterIndex != null && chapterIndices.contains(chapterIndex);

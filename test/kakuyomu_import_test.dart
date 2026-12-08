@@ -178,8 +178,7 @@ void main() {
       // An episode page is not read as a table of contents.
       expect(
         parseKakuyomuWorkPage(
-          episodePage('11', '第1話', '本文') +
-              '<a href="/works/$workId/episodes/12">第2話</a>',
+          '${episodePage('11', '第1話', '本文')}<a href="/works/$workId/episodes/12">第2話</a>',
           workId: workId,
         ).episodes,
         isEmpty,
