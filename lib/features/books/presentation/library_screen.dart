@@ -49,14 +49,18 @@ class LibraryScreen extends ConsumerStatefulWidget {
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   /// What the library is searched for, or null while the search field is
-  /// closed. Ctrl+F opens it; Escape or its X closes it.
+  /// closed. Ctrl+F opens it; Escape or its X closes it. A wide desktop
+  /// window keeps the field open ([_searchStaysOpen]): there the X and
+  /// Escape only empty it.
   String? _query;
   final _searchFocus = FocusNode();
+  final _searchText = TextEditingController();
 
   @override
   void dispose() {
     LibrarySplit.active = false;
     _searchFocus.dispose();
+    _searchText.dispose();
     super.dispose();
   }
 
@@ -65,7 +69,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     _searchFocus.requestFocus();
   }
 
-  void _closeSearch() => setState(() => _query = null);
+  void _closeSearch() {
+    _searchText.clear();
+    _searchFocus.unfocus();
+    setState(() => _query = null);
+  }
+
+  /// Whether the search field is always in the top bar: on desktop, when
+  /// the library is split and has room for it.
+  bool _searchStaysOpen(bool split) => split && !isMobilePlatform;
 
   @override
   Widget build(BuildContext context) {
@@ -76,15 +88,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (!split && pane != null) _unsplit(pane);
 
     final query = _query;
+    final staysOpen = _searchStaysOpen(split);
     final appBar = AppBar(
-      title: query == null
+      title: query == null && !staysOpen
           ? const Text('Library')
           : SizedBox(
               height: 40,
               child: TextField(
                 key: const Key('library-search-field'),
+                controller: _searchText,
                 focusNode: _searchFocus,
-                autofocus: true,
+                autofocus: !staysOpen,
                 textAlignVertical: TextAlignVertical.center,
                 style: Theme.of(context).textTheme.bodyLarge,
                 decoration: InputDecoration(
@@ -98,18 +112,22 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     borderSide: BorderSide.none,
                   ),
                   prefixIcon: const Icon(Icons.search, size: 20),
-                  suffixIcon: IconButton(
-                    key: const Key('library-search-close'),
-                    icon: const Icon(Icons.close, size: 20),
-                    tooltip: 'Close search',
-                    onPressed: _closeSearch,
-                  ),
+                  suffixIcon: staysOpen && (query ?? '').isEmpty
+                      ? null
+                      : IconButton(
+                          key: const Key('library-search-close'),
+                          icon: const Icon(Icons.close, size: 20),
+                          tooltip: staysOpen ? 'Clear search' : 'Close search',
+                          onPressed: _closeSearch,
+                        ),
                 ),
-                onChanged: (text) => setState(() => _query = text),
+                onChanged: (text) => setState(
+                  () => _query = staysOpen && text.isEmpty ? null : text,
+                ),
               ),
             ),
       actions: [
-        if (query == null)
+        if (query == null && !staysOpen)
           IconButton(
             key: const Key('library-search'),
             icon: const Icon(Icons.search),
@@ -161,7 +179,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       const SingleActivator(LogicalKeyboardKey.keyF, control: true):
           _openSearch,
       const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
-      if (_query != null)
+      if (_query != null || _searchFocus.hasFocus)
         const SingleActivator(LogicalKeyboardKey.escape): _closeSearch,
     },
     child: Focus(autofocus: true, child: child),

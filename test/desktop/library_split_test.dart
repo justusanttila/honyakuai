@@ -207,4 +207,27 @@ void main() {
     expect(tester.takeException(), isNull);
     await unmount(tester);
   });
+
+  testWidgets('a wide desktop window keeps the search field open', (
+    tester,
+  ) async {
+    await pump(tester, const Size(1400, 900));
+    expect(find.byKey(const Key('library-search-field')), findsOneWidget);
+    expect(find.byKey(const Key('library-search')), findsNothing);
+    expect(find.byKey(const Key('library-search-close')), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('library-search-field')),
+      'dragon',
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('library-book-book')), findsNothing);
+    // The X empties the field; the field stays.
+    await tester.tap(find.byKey(const Key('library-search-close')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('library-book-book')), findsOneWidget);
+    expect(find.byKey(const Key('library-search-field')), findsOneWidget);
+    expect(find.text('dragon'), findsNothing);
+    await unmount(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }
