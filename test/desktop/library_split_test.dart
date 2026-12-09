@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:honyakuai/core/database/app_database.dart';
@@ -31,12 +33,14 @@ void main() {
         );
   }
 
+  late SharedPreferences prefs;
+
   Future<void> pump(WidgetTester tester, Size size) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
+    prefs = await SharedPreferences.getInstance();
     final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
     addTearDown(db.close);
     await seedBook(db);
@@ -110,6 +114,80 @@ void main() {
     await settle(tester);
     expect(find.byType(BookScreen), findsOneWidget);
     expect(find.byType(BackButton), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('the line beside the library list drags and is remembered', (
+    tester,
+  ) async {
+    await pump(tester, const Size(1400, 900));
+    final list = find.byKey(const ValueKey('library-book-book'));
+    final before = tester.getTopRight(find.byType(Scaffold).at(1)).dx;
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('library-line'))),
+    );
+    await gesture.moveBy(const Offset(100, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    expect(list, findsOneWidget);
+    expect(
+      tester.getTopRight(find.byType(Scaffold).at(1)).dx,
+      closeTo(before + 100, 1),
+    );
+    expect(prefs.getDouble('library_list_width'), closeTo(before + 100, 1));
+    await unmount(tester);
+  });
+
+  testWidgets('Ctrl+F searches the library and Escape closes it', (
+    tester,
+  ) async {
+    await pump(tester, const Size(1400, 900));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(find.byKey(const Key('library-search-field')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('library-search-field')),
+      'lantern',
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('library-book-book')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('library-search-field')),
+      'dragon',
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('library-book-book')), findsNothing);
+    expect(find.textContaining('No book or series matches'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byKey(const Key('library-search-field')), findsNothing);
+    expect(find.byKey(const ValueKey('library-book-book')), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('the library can show covers, and a right click opens a '
+      "book's menu", (tester) async {
+    await pump(tester, const Size(1400, 900));
+    await tester.tap(find.byKey(const Key('library-sort')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library-covers')));
+    await tester.pumpAndSettle();
+    expect(prefs.getBool('library_covers'), isTrue);
+    final tile = find.byKey(const ValueKey('library-book-book'));
+    expect(tester.getSize(tile).width, 120);
+
+    await tester.tap(tile, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Read'), findsOneWidget);
+    expect(find.text('Shelves…'), findsOneWidget);
+    await tester.tap(find.text('Open'));
+    await settle(tester);
+    expect(find.byType(BookScreen), findsOneWidget);
     await unmount(tester);
   });
 }

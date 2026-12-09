@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/translation/data/models/translation_batch.dart'
     as model;
@@ -89,5 +91,61 @@ void main() {
       tester.getSize(rows.at(0)).height,
       tester.getSize(rows.at(1)).height,
     );
+  });
+
+  testWidgets('Shift+click chooses every chapter from the last click, and a '
+      'right click opens the row menu', (tester) async {
+    final selection = ValueNotifier<Set<int>>({});
+    var edited = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ValueListenableBuilder(
+            valueListenable: selection,
+            builder: (context, _, _) => ListView(
+              children: [
+                for (var i = 1; i <= 6; i++)
+                  ChapterRowTile(
+                    item: ChapterSelectionDisplayItem(
+                      isBatchLevel: false,
+                      label: 'Chapter $i',
+                      chapterIndices: [i],
+                    ),
+                    translatedChapters: const {4},
+                    translatedBatches: const {},
+                    failedBatches: const {},
+                    selectedChapters: selection,
+                    selectedMetadata: ValueNotifier(false),
+                    onEditTitle: () => edited++,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Chapter 2'));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tap(find.text('Chapter 6'));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    // Chapter 4 is translated already.
+    expect(selection.value, {2, 3, 5, 6});
+
+    // Shift+click on a chosen row clears the range back to it.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tap(find.text('Chapter 5'));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    expect(selection.value, {2, 3});
+
+    await tester.tap(find.text('Chapter 1'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Select'), findsOneWidget);
+    await tester.tap(find.text('Edit chapter title…'));
+    await tester.pumpAndSettle();
+    expect(edited, 1);
   });
 }

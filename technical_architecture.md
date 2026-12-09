@@ -218,6 +218,28 @@ panel under the chapter list.
 - **Find a novel** ≥ 900 px keeps the saved searches open on the right
   (prefs `saved_searches_docked`).
 - **Settings** keep to a 760 px column (`settingsMaxWidth`).
+- **Dividers**: the line beside the library list and the lines between
+  side-by-side views drag (`ResizableSplit` in
+  core/presentation/resizable_split.dart, `WorkPanes` handles). A raw
+  `Listener` moves them and only that widget rebuilds while dragging; the
+  width is saved once on release (prefs `library_list_width`,
+  `pane_widths` as per-view weights, never below a view's minimum).
+- **Window** (core/platform/window_state.dart, after Slugger): size,
+  place and maximised state are kept in prefs and restored before the
+  first frame; F11 toggles full screen; Windows has a 400 × 560 minimum
+  (`WM_GETMINMAXINFO` in win32_window.cpp). `AppScrollBehavior` gives
+  mouse drags and trackpads desktop scrolling.
+- **Keyboard**: Ctrl+1/2/3 toggle Translate/Review/Assistant (switch
+  tabs when narrow), Ctrl+F searches the library (`filterLibrary`), J/K
+  step through Review notes while no text field has focus.
+- **Mouse**: Shift+click on chapter rows chooses a range from the last
+  clicked row; right clicks open menus on chapter rows, library books and
+  series headings, and Review translations (`showMenuAt`).
+- **Drops**: a book file dropped on the window (`BookFileDropHost`,
+  desktop_drop) opens Import on Book file with it chosen.
+- **Covers**: the library's sort menu has Show covers (prefs
+  `library_covers`): one-book series flow as a grid of `_BookTile`s, a
+  series of several keeps its heading over its own covers.
 
 Each tab is kept alive (`_KeepAlive` in translation_screen.dart), so
 switching tabs keeps scroll positions and does not rebuild or reload a

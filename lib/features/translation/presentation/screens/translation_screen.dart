@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/providers/project_provider.dart';
@@ -429,7 +430,7 @@ class _TabRequests extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen<int?>(mainTabRequestProvider, (_, tab) {
       if (tab == null) return;
-      if (this.shown != null) {
+      if (shown != null) {
         ref.read(openPanesProvider.notifier).reveal(tab, width);
       } else {
         DefaultTabController.of(context).animateTo(tab);
@@ -455,7 +456,32 @@ class _TabRequests extends HookConsumerWidget {
         });
       };
     }, [controller, translateBeside]);
-    return child;
+
+    // Ctrl+1, 2 and 3 do what a click on the Translate, Review and Assistant
+    // tabs does: switch tab, or open and close the view beside the others.
+    void press(int view) {
+      final shown = this.shown;
+      if (shown != null) {
+        ref.read(openPanesProvider.notifier).toggle(view, shown, width);
+      } else {
+        controller.animateTo(view);
+      }
+    }
+
+    const digits = [
+      LogicalKeyboardKey.digit1,
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.digit3,
+    ];
+    return CallbackShortcuts(
+      bindings: {
+        for (var i = 0; i < digits.length; i++) ...{
+          SingleActivator(digits[i], control: true): () => press(i),
+          SingleActivator(digits[i], meta: true): () => press(i),
+        },
+      },
+      child: Focus(autofocus: true, child: child),
+    );
   }
 }
 

@@ -1,6 +1,7 @@
-import 'package:drift/drift.dart' hide isNull;
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:honyakuai/core/database/app_database.dart';
@@ -97,6 +98,75 @@ void main() {
     expect(find.byKey(const ValueKey('pane-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('pane-2')), findsOneWidget);
     expect(prefs.getString('open_panes'), '1,2');
+    await unmount(tester);
+  });
+
+  test("widths follow the weights but keep each view's minimum", () {
+    expect(paneWidths([0, 1], [600, 560, 400], 1160), [600, 560]);
+    expect(paneWidths([0, 1], [900, 300, 400], 1200), [640, 560]);
+  });
+
+  testWidgets('dragging the line between views resizes them and is '
+      'remembered', (tester) async {
+    await pump(tester, const Size(1600, 900));
+    await tester.tap(find.byKey(const Key('pane-tab-1')));
+    await tester.pump(const Duration(milliseconds: 100));
+    final before = tester.getSize(find.byKey(const ValueKey('pane-0'))).width;
+
+    final line = find.byKey(const ValueKey('pane-line-0'));
+    final gesture = await tester.startGesture(tester.getCenter(line));
+    await gesture.moveBy(const Offset(120, 0));
+    await tester.pump();
+    expect(
+      tester.getSize(find.byKey(const ValueKey('pane-0'))).width,
+      closeTo(before + 120, 1),
+    );
+    // Nothing is saved until the line is let go.
+    expect(prefs.getString('pane_widths'), isNull);
+    await gesture.up();
+    await tester.pump();
+    expect(prefs.getString('pane_widths'), isNotNull);
+
+    // A view never shrinks under its minimum.
+    final again = await tester.startGesture(tester.getCenter(line));
+    await again.moveBy(const Offset(1000, 0));
+    await again.up();
+    await tester.pump();
+    expect(
+      tester.getSize(find.byKey(const ValueKey('pane-1'))).width,
+      closeTo(paneMinWidths[1], 1),
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('Ctrl+2 and Ctrl+3 open and close views like their tabs', (
+    tester,
+  ) async {
+    await pump(tester, const Size(1600, 900));
+    Future<void> ctrl(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await ctrl(LogicalKeyboardKey.digit2);
+    expect(find.byKey(const ValueKey('pane-1')), findsOneWidget);
+    await ctrl(LogicalKeyboardKey.digit3);
+    expect(find.byKey(const ValueKey('pane-2')), findsOneWidget);
+    await ctrl(LogicalKeyboardKey.digit1);
+    expect(find.byKey(const ValueKey('pane-0')), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('Ctrl+2 switches tabs on a narrower window', (tester) async {
+    await pump(tester, const Size(800, 900));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    final context = tester.element(find.byType(TabBar));
+    expect(DefaultTabController.of(context).index, 1);
     await unmount(tester);
   });
 

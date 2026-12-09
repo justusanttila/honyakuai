@@ -99,3 +99,23 @@ Book? lastReadBook(List<Book> books, Map<String, DateTime> lastRead) {
   }
   return best;
 }
+
+/// Whether the library shows its books as a grid of covers instead of
+/// rows, kept in prefs as `library_covers`.
+class LibraryCoversNotifier extends StateNotifier<bool> {
+  LibraryCoversNotifier(this._prefs) : super(_prefs.getBool(key) ?? false);
+
+  final SharedPreferences _prefs;
+
+  static const key = 'library_covers';
+
+  void set(bool covers) {
+    state = covers;
+    _prefs.setBool(key, covers);
+  }
+}
+
+final libraryCoversProvider =
+    StateNotifierProvider<LibraryCoversNotifier, bool>(
+      (ref) => LibraryCoversNotifier(ref.watch(sharedPreferencesProvider)),
+    );

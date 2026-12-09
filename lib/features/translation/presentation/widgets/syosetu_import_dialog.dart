@@ -35,8 +35,16 @@ const defaultSyosetuEpisodeBatch = 10;
 
 /// The import screen: a web novel from its link (downloaded in the
 /// background) or a book file, each with its own settings.
-Future<void> showImportDialog(BuildContext context) =>
-    showSyosetuImportDialog(context);
+/// With [droppedFile] (a file dropped on the window) it opens on Book file
+/// with that file chosen.
+Future<void> showImportDialog(BuildContext context, {String? droppedFile}) {
+  if (droppedFile == null) return showSyosetuImportDialog(context);
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => SyosetuImportDialog(droppedFile: droppedFile),
+  );
+}
 
 /// Asks for a Syosetu or Kakuyomu link (or a saved page), downloads the first episodes
 /// (or all of them) and adds the result to the open project as a book.
@@ -102,7 +110,11 @@ class SyosetuImportDialog extends ConsumerStatefulWidget {
     this.bookTitle,
     this.jobId,
     this.onStarted,
+    this.droppedFile,
   });
+
+  /// A book file dropped on the window, added with Add book.
+  final String? droppedFile;
 
   final String? initialInput;
 
@@ -156,11 +168,20 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   String? _error;
 
   /// Importing a book file instead of a web novel.
-  bool _fromFile = false;
+  late bool _fromFile = widget.droppedFile != null;
 
   @override
   void initState() {
     super.initState();
+    final dropped = widget.droppedFile;
+    final parser = dropped == null
+        ? null
+        : InputStyleRegistry.findForFile(dropped);
+    if (parser != null) {
+      Future.microtask(() {
+        if (mounted) ref.read(inputStyleIdProvider.notifier).state = parser.id;
+      });
+    }
     _controller.addListener(_lookUpPrevious);
     _lookUpPrevious();
   }
@@ -530,7 +551,23 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
             onPressed: () => Navigator.of(context).pop(),
             child: Text(result == null ? 'Cancel' : 'Done'),
           ),
-          if (fromFile)
+          if (fromFile && widget.droppedFile != null)
+            FilledButton(
+              key: const Key('import-dropped-file'),
+              onPressed: () {
+                final add = addBookFile(
+                  context,
+                  ref,
+                  widget.droppedFile!,
+                  projectId: _seriesId,
+                  readAsIs: _readAsIs,
+                );
+                Navigator.of(context).pop();
+                unawaited(add);
+              },
+              child: const Text('Add book'),
+            )
+          else if (fromFile)
             FilledButton(
               onPressed: () => pickAndAddBookFile(
                 context,
@@ -573,11 +610,27 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   /// Settings for adding a book file: its format.
   List<Widget> _fileOptions(BuildContext context) {
     final inputStyleId = ref.watch(inputStyleIdProvider);
+    final dropped = widget.droppedFile;
     return [
-      const Text(
-        'Add a book file from this device, such as an EPUB or a saved '
-        'Syosetu HTML file.',
-      ),
+      if (dropped != null)
+        Row(
+          children: [
+            const Icon(Icons.insert_drive_file_outlined),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                p.basename(dropped),
+                key: const Key('import-dropped-name'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+          ],
+        )
+      else
+        const Text(
+          'Add a book file from this device, such as an EPUB or a saved '
+          'Syosetu HTML file.',
+        ),
       const SizedBox(height: 12),
       SeriesPicker(
         value: _seriesId,

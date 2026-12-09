@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
@@ -7,6 +8,8 @@ import '../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../projects/presentation/book_title_dialog.dart';
 import '../../projects/presentation/project_controller.dart';
 import '../../../core/providers/database_provider.dart';
+import '../../../core/presentation/context_menu.dart';
+import '../../../core/presentation/resizable_split.dart';
 import '../../reader/presentation/reader_providers.dart';
 import '../../settings/presentation/screens/settings_screen.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
@@ -19,6 +22,7 @@ import '../../translation/presentation/widgets/translation_queue_panel.dart';
 import '../../translation/presentation/widgets/web_novel_imports_list.dart';
 import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
+import '../domain/library_filter.dart';
 import '../domain/library_order.dart';
 import '../domain/shelves.dart';
 import 'book_cover.dart';
@@ -43,11 +47,24 @@ class LibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  /// What the library is searched for, or null while the search field is
+  /// closed. Ctrl+F opens it; Escape or its X closes it.
+  String? _query;
+  final _searchFocus = FocusNode();
+
   @override
   void dispose() {
     LibrarySplit.active = false;
+    _searchFocus.dispose();
     super.dispose();
   }
+
+  void _openSearch() {
+    if (_query == null) setState(() => _query = '');
+    _searchFocus.requestFocus();
+  }
+
+  void _closeSearch() => setState(() => _query = null);
 
   @override
   Widget build(BuildContext context) {
@@ -57,9 +74,35 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final pane = ref.watch(libraryPaneProvider);
     if (!split && pane != null) _unsplit(pane);
 
+    final query = _query;
     final appBar = AppBar(
-      title: const Text('Library'),
+      title: query == null
+          ? const Text('Library')
+          : TextField(
+              key: const Key('library-search-field'),
+              focusNode: _searchFocus,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'Search the library',
+                border: InputBorder.none,
+              ),
+              onChanged: (text) => setState(() => _query = text),
+            ),
       actions: [
+        if (query != null)
+          IconButton(
+            key: const Key('library-search-close'),
+            icon: const Icon(Icons.close),
+            tooltip: 'Close search',
+            onPressed: _closeSearch,
+          )
+        else if (split)
+          IconButton(
+            key: const Key('library-search'),
+            icon: const Icon(Icons.search),
+            tooltip: 'Search (Ctrl+F)',
+            onPressed: _openSearch,
+          ),
         const _SortButton(),
         const _QueueButton(),
         IconButton(
@@ -80,23 +123,36 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         ],
       ),
     );
-    if (!split) return Scaffold(appBar: appBar, body: list);
+    if (!split) return _shortcuts(Scaffold(appBar: appBar, body: list));
 
-    final listWidth = (size.width * 0.36).clamp(360.0, 460.0);
-    return Scaffold(
-      body: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: listWidth,
-            child: Scaffold(appBar: appBar, body: list),
-          ),
-          const VerticalDivider(width: 1),
-          Expanded(child: _Pane(pane: pane)),
-        ],
+    return _shortcuts(
+      Scaffold(
+        body: ResizableSplit(
+          lineKey: const ValueKey('library-line'),
+          leftWidth:
+              ref.watch(libraryListWidthProvider) ??
+              defaultLibraryListWidth(size.width),
+          minLeft: 320,
+          maxLeft: 640,
+          minRight: 560,
+          onResized: ref.read(libraryListWidthProvider.notifier).set,
+          left: Scaffold(appBar: appBar, body: list),
+          right: _Pane(pane: pane),
+        ),
       ),
     );
   }
+
+  Widget _shortcuts(Widget child) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+          _openSearch,
+      const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
+      if (_query != null)
+        const SingleActivator(LogicalKeyboardKey.escape): _closeSearch,
+    },
+    child: Focus(autofocus: true, child: child),
+  );
 
   /// The window got too narrow to show the book beside the list: it opens
   /// as a page of its own, as it would have from a narrow window.
@@ -121,6 +177,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     for (final book in books) {
       byProject.putIfAbsent(book.projectId, () => []).add(book);
     }
+    final query = _query?.trim() ?? '';
+    final searching = query.isNotEmpty;
+    if (searching) {
+      final found = filterLibrary(projects, byProject, query);
+      byProject
+        ..clear()
+        ..addAll(found);
+    }
     final sort = ref.watch(librarySortProvider);
     final lastRead = ref.watch(lastReadProvider);
     final shelf = ref.watch(shownShelfProvider);
@@ -130,6 +194,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       ref.watch(seriesByShelfProvider).valueOrNull ?? const {},
     );
     final last = lastReadBook(books, lastRead);
+    final covers = ref.watch(libraryCoversProvider);
 
     return Align(
       alignment: Alignment.topCenter,
@@ -161,7 +226,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             ),
             const WebNovelImportsList(),
             const SizedBox(height: 8),
-            if (last != null) _LastRead(book: last),
+            if (last != null && !searching) _LastRead(book: last),
+            if (searching && byProject.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No book or series matches "$query".',
+                  textAlign: TextAlign.center,
+                ),
+              ),
             if (books.isNotEmpty) ...[
               const SizedBox(height: 4),
               const ShelfBar(),
@@ -186,26 +259,30 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   textAlign: TextAlign.center,
                 ),
               ),
-            for (final project in ordered)
-              if (byProject[project.id]?.isNotEmpty ?? false)
-                _SeriesCard(
-                  project: project,
-                  books: byProject[project.id]!,
-                  canDelete: projects.length > 1,
-                ),
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => _newSeries(context, ref),
-                  icon: const Icon(Icons.create_new_folder_outlined),
-                  label: const Text('New series'),
+            if (covers)
+              ..._coverGrid(ordered, byProject, projects.length > 1)
+            else
+              for (final project in ordered)
+                if (byProject[project.id]?.isNotEmpty ?? false)
+                  _SeriesCard(
+                    project: project,
+                    books: byProject[project.id]!,
+                    canDelete: projects.length > 1,
+                  ),
+            if (!searching)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => _newSeries(context, ref),
+                    icon: const Icon(Icons.create_new_folder_outlined),
+                    label: const Text('New series'),
+                  ),
                 ),
               ),
-            ),
             for (final project in ordered)
-              if (!(byProject[project.id]?.isNotEmpty ?? false))
+              if (!searching && !(byProject[project.id]?.isNotEmpty ?? false))
                 _SeriesCard(
                   project: project,
                   books: const [],
@@ -215,6 +292,46 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         ),
       ),
     );
+  }
+
+  /// The library as covers: books of one-book series flow together, and
+  /// a series of several gets its heading over its own covers.
+  List<Widget> _coverGrid(
+    List<Project> ordered,
+    Map<int?, List<Book>> byProject,
+    bool canDelete,
+  ) {
+    final out = <Widget>[];
+    var loose = <Widget>[];
+    void flush() {
+      if (loose.isEmpty) return;
+      out.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Wrap(spacing: 12, runSpacing: 16, children: loose),
+        ),
+      );
+      loose = [];
+    }
+
+    for (final project in ordered) {
+      final books = byProject[project.id];
+      if (books == null || books.isEmpty) continue;
+      final card = _SeriesCard(
+        project: project,
+        books: books,
+        canDelete: canDelete,
+        covers: true,
+      );
+      if (books.length == 1) {
+        loose.add(card);
+      } else {
+        flush();
+        out.add(card);
+      }
+    }
+    flush();
+    return out;
   }
 
   Future<void> _newSeries(BuildContext context, WidgetRef ref) async {
@@ -360,11 +477,15 @@ class _SeriesCard extends ConsumerWidget {
     required this.project,
     required this.books,
     required this.canDelete,
+    this.covers = false,
   });
 
   final Project project;
   final List<Book> books;
   final bool canDelete;
+
+  /// Shows the books as covers ([_BookTile]) rather than rows.
+  final bool covers;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -377,113 +498,136 @@ class _SeriesCard extends ConsumerWidget {
     // Books in reading order within the series: the order they were added.
     final sorted = [...books]
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    Future<void> onSelected(String action) async {
+      switch (action) {
+        case 'shelves':
+          await showShelvesDialog(
+            context,
+            ref,
+            projectId: project.id,
+            title: seriesShownName(project, sorted),
+          );
+        case 'glossary':
+          await controller.select(project.id);
+          if (!context.mounted) return;
+          await showDialog<void>(
+            context: context,
+            builder: (_) => const GlossaryEditorDialog(),
+          );
+        case 'title':
+          // A series of one book is that book: renaming it renames the
+          // book, and the series follows.
+          final book = sorted.single;
+          await editBookTitle(context, ref, book);
+          final updated = await ref
+              .read(databaseProvider)
+              .booksDao
+              .getBook(book.id);
+          if (updated != null) {
+            await controller.rename(project.id, updated.shownTitle);
+          }
+        case 'rename':
+          final name = await askName(
+            context,
+            title: 'Rename series',
+            initial: project.name,
+          );
+          if (name != null) {
+            await controller.rename(project.id, name);
+          }
+        case 'delete':
+          final ok = await confirmDelete(
+            context,
+            title: 'Delete "${project.name}"?',
+            message:
+                'This deletes the series\' glossary and the '
+                'stored translations of its ${books.length} '
+                'book(s). The book files themselves stay.',
+          );
+          if (ok) await controller.deleteProject(project.id);
+        case 'split':
+          final ok = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Give each book its own series?'),
+              content: Text(
+                'Each of the ${books.length} books gets a series of its '
+                'own, named after it, with a copy of this series\' '
+                'glossary. Use this when the series holds different '
+                'stories rather than volumes of one.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Split'),
+                ),
+              ],
+            ),
+          );
+          if (ok == true) await controller.splitSeries(project.id);
+      }
+    }
+
+    List<PopupMenuEntry<String>> items() => [
+      const PopupMenuItem(
+        key: Key('series-shelves'),
+        value: 'shelves',
+        child: Text('Shelves…'),
+      ),
+      const PopupMenuItem(value: 'glossary', child: Text('Glossary…')),
+      if (sorted.length == 1)
+        const PopupMenuItem(value: 'title', child: Text('Edit title…'))
+      else
+        const PopupMenuItem(value: 'rename', child: Text('Rename series…')),
+      if (books.length > 1)
+        PopupMenuItem(
+          value: 'split',
+          enabled: project.id != runningProject,
+          child: const Text('Give each book its own series…'),
+        ),
+      PopupMenuItem(
+        value: 'delete',
+        enabled: canDelete && project.id != runningProject,
+        child: const Text('Delete series…'),
+      ),
+    ];
+
     final menu = PopupMenuButton<String>(
       tooltip: 'Series options',
-      onSelected: (action) async {
-        switch (action) {
-          case 'shelves':
-            await showShelvesDialog(
-              context,
-              ref,
-              projectId: project.id,
-              title: seriesShownName(project, sorted),
-            );
-          case 'glossary':
-            await controller.select(project.id);
-            if (!context.mounted) return;
-            await showDialog<void>(
-              context: context,
-              builder: (_) => const GlossaryEditorDialog(),
-            );
-          case 'title':
-            // A series of one book is that book: renaming it renames the
-            // book, and the series follows.
-            final book = sorted.single;
-            await editBookTitle(context, ref, book);
-            final updated = await ref
-                .read(databaseProvider)
-                .booksDao
-                .getBook(book.id);
-            if (updated != null) {
-              await controller.rename(project.id, updated.shownTitle);
-            }
-          case 'rename':
-            final name = await askName(
-              context,
-              title: 'Rename series',
-              initial: project.name,
-            );
-            if (name != null) {
-              await controller.rename(project.id, name);
-            }
-          case 'delete':
-            final ok = await confirmDelete(
-              context,
-              title: 'Delete "${project.name}"?',
-              message:
-                  'This deletes the series\' glossary and the '
-                  'stored translations of its ${books.length} '
-                  'book(s). The book files themselves stay.',
-            );
-            if (ok) await controller.deleteProject(project.id);
-          case 'split':
-            final ok = await showDialog<bool>(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: const Text('Give each book its own series?'),
-                content: Text(
-                  'Each of the ${books.length} books gets a series of its '
-                  'own, named after it, with a copy of this series\' '
-                  'glossary. Use this when the series holds different '
-                  'stories rather than volumes of one.',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: const Text('Cancel'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    child: const Text('Split'),
-                  ),
-                ],
-              ),
-            );
-            if (ok == true) await controller.splitSeries(project.id);
-        }
-      },
-      itemBuilder: (context) => [
-        const PopupMenuItem(
-          key: Key('series-shelves'),
-          value: 'shelves',
-          child: Text('Shelves…'),
-        ),
-        const PopupMenuItem(value: 'glossary', child: Text('Glossary…')),
-        if (sorted.length == 1)
-          const PopupMenuItem(value: 'title', child: Text('Edit title…'))
-        else
-          const PopupMenuItem(value: 'rename', child: Text('Rename series…')),
-        if (books.length > 1)
-          PopupMenuItem(
-            value: 'split',
-            enabled: project.id != runningProject,
-            child: const Text('Give each book its own series…'),
-          ),
-        PopupMenuItem(
-          value: 'delete',
-          enabled: canDelete && project.id != runningProject,
-          child: const Text('Delete series…'),
-        ),
-      ],
+      onSelected: onSelected,
+      itemBuilder: (_) => items(),
     );
+
+    // A right click opens the same menu where the mouse is.
+    Future<void> menuAt(Offset at) async {
+      final action = await showMenuAt(context, at, items());
+      if (action != null) await onSelected(action);
+    }
+
     // A series of one book is that book: no heading of its own.
+    if (covers && sorted.length == 1) {
+      return _BookTile(
+        book: sorted.single,
+        seriesItems: items,
+        onSeriesAction: onSelected,
+      );
+    }
     if (sorted.length == 1) {
       return Card(
         key: ValueKey('series-${project.id}'),
         margin: EdgeInsets.symmetric(vertical: 6, horizontal: narrow ? 0 : 4),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
-          child: _BookRow(book: sorted.single, trailing: menu),
+          child: _BookRow(
+            book: sorted.single,
+            trailing: menu,
+            seriesItems: items,
+            onSeriesAction: onSelected,
+          ),
         ),
       );
     }
@@ -495,25 +639,29 @@ class _SeriesCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                const SizedBox(width: 12),
-                Icon(
-                  Icons.collections_bookmark_outlined,
-                  size: 20,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    project.name,
-                    style: theme.textTheme.titleMedium,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onSecondaryTapUp: (details) => menuAt(details.globalPosition),
+              child: Row(
+                children: [
+                  const SizedBox(width: 12),
+                  Icon(
+                    Icons.collections_bookmark_outlined,
+                    size: 20,
+                    color: theme.colorScheme.primary,
                   ),
-                ),
-                menu,
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      project.name,
+                      style: theme.textTheme.titleMedium,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  menu,
+                ],
+              ),
             ),
             if (sorted.isEmpty)
               Padding(
@@ -525,7 +673,17 @@ class _SeriesCard extends ConsumerWidget {
                   ),
                 ),
               ),
-            for (final book in sorted) _BookRow(book: book),
+            if (covers)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 16,
+                  children: [for (final book in sorted) _BookTile(book: book)],
+                ),
+              )
+            else
+              for (final book in sorted) _BookRow(book: book),
           ],
         ),
       ),
@@ -535,9 +693,22 @@ class _SeriesCard extends ConsumerWidget {
 
 /// A book in the library: its cover, title and how far it is translated.
 class _BookRow extends ConsumerWidget {
-  const _BookRow({required this.book, this.trailing});
+  const _BookRow({
+    required this.book,
+    this.trailing,
+    this.seriesItems,
+    this.onSeriesAction,
+  });
 
   final Book book;
+
+  /// For a series of this one book, its menu's lines, which a right click
+  /// on the row offers after the book's own.
+  final List<PopupMenuEntry<String>> Function()? seriesItems;
+  final Future<void> Function(String action)? onSeriesAction;
+
+  Future<void> _menu(BuildContext context, Offset at) =>
+      _bookMenu(context, at, book, seriesItems, onSeriesAction);
 
   /// The series menu, for a series of this one book.
   final Widget? trailing;
@@ -575,6 +746,7 @@ class _BookRow extends ConsumerWidget {
       key: ValueKey('library-book-${book.id}'),
       borderRadius: BorderRadius.circular(8),
       onTap: () => BookRoutes.openPage(context, book.id),
+      onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
       child: Ink(
         decoration: BoxDecoration(
           color: selected
@@ -644,6 +816,108 @@ class _BookRow extends ConsumerWidget {
   }
 }
 
+/// What a right click on a book offers: open, read or translate it, then
+/// the series menu of a one-book series ([seriesItems]).
+Future<void> _bookMenu(
+  BuildContext context,
+  Offset at,
+  Book book,
+  List<PopupMenuEntry<String>> Function()? seriesItems,
+  Future<void> Function(String action)? onSeriesAction,
+) async {
+  final action = await showMenuAt<String>(context, at, [
+    const PopupMenuItem(value: 'book:open', child: Text('Open')),
+    const PopupMenuItem(value: 'book:read', child: Text('Read')),
+    const PopupMenuItem(value: 'book:translate', child: Text('Translate')),
+    if (seriesItems != null) ...[const PopupMenuDivider(), ...seriesItems()],
+  ]);
+  if (action == null || !context.mounted) return;
+  switch (action) {
+    case 'book:open':
+      await BookRoutes.openPage(context, book.id);
+    case 'book:read':
+      await BookRoutes.openReader(context, book.id);
+    case 'book:translate':
+      await BookRoutes.openWork(context, book.id);
+    default:
+      await onSeriesAction?.call(action);
+  }
+}
+
+/// A book in the library's cover grid: its cover, a thin bar for how far
+/// it is translated, and its title. A right click, or a long press on a
+/// phone, opens the book's menu.
+class _BookTile extends ConsumerWidget {
+  const _BookTile({required this.book, this.seriesItems, this.onSeriesAction});
+
+  final Book book;
+  final List<PopupMenuEntry<String>> Function()? seriesItems;
+  final Future<void> Function(String action)? onSeriesAction;
+
+  static const width = 120.0;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final counts = ref.watch(chapterCountsProvider).valueOrNull?[book.id];
+    final total = book.totalChapters ?? counts?.stored;
+    final translated = counts?.translated ?? 0;
+    final selected =
+        LibrarySplit.active &&
+        ref.watch(libraryPaneProvider) == BookPane(book.id);
+    void menuAt(Offset at) =>
+        _bookMenu(context, at, book, seriesItems, onSeriesAction);
+    return SizedBox(
+      width: width,
+      child: InkWell(
+        key: ValueKey('library-book-${book.id}'),
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => BookRoutes.openPage(context, book.id),
+        onSecondaryTapUp: (details) => menuAt(details.globalPosition),
+        onLongPress: () {
+          final box = context.findRenderObject()! as RenderBox;
+          menuAt(box.localToGlobal(box.size.center(Offset.zero)));
+        },
+        child: Ink(
+          decoration: BoxDecoration(
+            color: selected
+                ? theme.colorScheme.onSurface.withValues(alpha: 0.08)
+                : null,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          padding: const EdgeInsets.all(4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              BookCover(book: book, width: width - 8),
+              if (!book.readAsIs &&
+                  book.downloadState == null &&
+                  total != null &&
+                  total > 0) ...[
+                const SizedBox(height: 4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(
+                    minHeight: 3,
+                    value: (translated / total).clamp(0.0, 1.0),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              Text(
+                book.shownTitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Picks how the library is ordered: recently read or by title.
 class _SortButton extends ConsumerWidget {
   const _SortButton();
@@ -651,12 +925,15 @@ class _SortButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sort = ref.watch(librarySortProvider);
-    return PopupMenuButton<LibrarySort>(
+    final covers = ref.watch(libraryCoversProvider);
+    // A sort, or the Show covers switch ('covers').
+    return PopupMenuButton<Object>(
       key: const Key('library-sort'),
       tooltip: 'Sort: ${sort.label}',
       icon: const Icon(Icons.sort),
-      initialValue: sort,
-      onSelected: ref.read(librarySortProvider.notifier).set,
+      onSelected: (option) => option is LibrarySort
+          ? ref.read(librarySortProvider.notifier).set(option)
+          : ref.read(libraryCoversProvider.notifier).set(!covers),
       itemBuilder: (context) => [
         for (final option in LibrarySort.values)
           CheckedPopupMenuItem(
@@ -665,6 +942,13 @@ class _SortButton extends ConsumerWidget {
             checked: option == sort,
             child: Text(option.label),
           ),
+        const PopupMenuDivider(),
+        CheckedPopupMenuItem(
+          key: const Key('library-covers'),
+          value: 'covers',
+          checked: covers,
+          child: const Text('Show covers'),
+        ),
       ],
     );
   }

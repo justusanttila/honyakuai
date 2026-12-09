@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/providers/settings_provider.dart';
+
 /// The narrowest window where the library keeps its list on the left and
 /// shows the open book (or Find a novel) on the right, instead of opening
 /// them as pages of their own.
@@ -52,3 +54,36 @@ abstract final class LibrarySplit {
   static bool on(NavigatorState navigator) =>
       active && librarySplits(MediaQuery.sizeOf(navigator.context));
 }
+
+/// How wide the split library's list is, once its line has been dragged;
+/// null keeps the default share of the window. Remembered between runs.
+final libraryListWidthProvider =
+    StateNotifierProvider<LibraryListWidth, double?>(
+      (ref) => LibraryListWidth(ref),
+    );
+
+class LibraryListWidth extends StateNotifier<double?> {
+  LibraryListWidth(this._ref) : super(_load(_ref));
+
+  final Ref _ref;
+  static const _key = 'library_list_width';
+
+  static double? _load(Ref ref) {
+    try {
+      return ref.read(sharedPreferencesProvider).getDouble(_key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void set(double width) {
+    state = width;
+    try {
+      _ref.read(sharedPreferencesProvider).setDouble(_key, width);
+    } catch (_) {}
+  }
+}
+
+/// The list's width in a window [windowWidth] wide when nothing was saved.
+double defaultLibraryListWidth(double windowWidth) =>
+    (windowWidth * 0.36).clamp(360.0, 460.0);

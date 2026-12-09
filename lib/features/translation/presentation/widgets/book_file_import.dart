@@ -43,7 +43,44 @@ Future<void> pickAndAddBookFile(
   }
   if (path == null) return;
   onPicked?.call();
+  await _add(
+    controller,
+    snacks,
+    navigator,
+    container,
+    path,
+    projectId,
+    readAsIs,
+  );
+}
 
+/// Adds the book file at [path] (dropped on the window rather than picked)
+/// like [pickAndAddBookFile] does once a file is chosen.
+Future<void> addBookFile(
+  BuildContext context,
+  WidgetRef ref,
+  String path, {
+  int? projectId,
+  bool readAsIs = false,
+}) => _add(
+  ref.read(projectControllerProvider),
+  Snacks.of(context),
+  Navigator.of(context),
+  ProviderScope.containerOf(context, listen: false),
+  path,
+  projectId,
+  readAsIs,
+);
+
+Future<void> _add(
+  ProjectController controller,
+  Snacks snacks,
+  NavigatorState navigator,
+  ProviderContainer container,
+  String path,
+  int? projectId,
+  bool readAsIs,
+) async {
   try {
     final book = await controller.addFile(
       path,
