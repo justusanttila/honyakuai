@@ -5,10 +5,10 @@ focused change with a clear reason is the easiest to take in.
 
 ## Before you start
 
-Bugs and ideas for the apps go to the issue forms in
-[anttila.dev-releases](https://github.com/justusanttila/anttila.dev-releases/issues/new/choose), one per app. For anything bigger
-than a small fix, open an issue first so we can agree on the approach
-before you spend time on it.
+Open an issue in this repository for bugs and ideas; the form asks for
+the version and device. For anything bigger than a small fix, open one
+before you start, so we can agree on the approach before you spend time on
+it.
 
 ## Building
 
