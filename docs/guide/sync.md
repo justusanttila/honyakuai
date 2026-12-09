@@ -1,0 +1,30 @@
+---
+title: Sync
+category: Your Data
+icon: sync
+order: 17
+---
+
+<p>Sync keeps your library the same on all your devices, such as your phone and your computer, through your <strong>anttila.dev account</strong>: the same account Slugger and ChapterAI use. It is part of <strong>Anttila Sync</strong>, which is coming soon; see <a href="#sync-plan" data-doc-go="sync-plan">Free Version &amp; Sync</a>.</p>
+
+<h3>What Syncs</h3>
+<p>Your series, books, translations, glossaries and pictures. Your API keys and the app's settings stay on each device.</p>
+
+<h3>Books on a New Device</h3>
+<p>A device that starts syncing lists your whole library right away: every series and book, with its cover and where you were reading. A book's chapters and translations come down when you open it, so a new phone doesn't fill up with books you aren't reading. Books not on the device yet show a cloud mark.</p>
+<p>To free space on a device, open a book's <strong>⋮</strong> menu and choose <strong>Remove download</strong>. The book stays in your library and in the cloud, and opening it downloads it again. Deleting a book deletes it on every device and in the cloud.</p>
+<p>A web novel's Japanese text isn't uploaded: each device downloads it from Syosetu or Kakuyomu again when it needs it. Its translation, glossary and your edits do sync. An EPUB's text syncs with the book.</p>
+
+<h3>Space</h3>
+<p>Your account has <strong>1 GB of space</strong>, shared by every anttila.dev app you sync. A translated web novel of a few million characters takes about 5 to 10 MB. Books nobody has opened for a while are moved to cheaper storage on the server by themselves; they open the same as before. The Sync card shows how full your space is, warns you when it is nearly full, and links to your anttila.dev account page, which shows how much each app uses.</p>
+
+<h3>Setting It Up</h3>
+<ol>
+  <li>In <strong>Settings → Sync</strong>, tap <strong>Sign in or create account</strong>.</li>
+  <li>On your first device, save the <strong>recovery code</strong> it shows. Without it, losing every device loses the synced copy of your library.</li>
+  <li>On each further device, sign in with the same account. Approve the new device on one that already syncs by checking that both show the same code, or use your recovery code.</li>
+</ol>
+
+<h3>Encrypted on Your Device</h3>
+<p>Everything is encrypted on your device before it is uploaded, book titles included, and the keys never leave your devices. The server only stores data it can't read, so nobody but you can read your library, the developer included.</p>
+<p>The Sync card shows when your library last synced. Offline, changes wait and sync when the connection is back. Signing out keeps your books on the device.</p>
