@@ -8,6 +8,7 @@ import '../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../projects/presentation/book_title_dialog.dart';
 import '../../projects/presentation/project_controller.dart';
 import '../../../core/providers/database_provider.dart';
+import '../../../core/utils/platform_files.dart';
 import '../../../core/presentation/context_menu.dart';
 import '../../../core/presentation/resizable_split.dart';
 import '../../reader/presentation/reader_providers.dart';
@@ -96,11 +97,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             tooltip: 'Close search',
             onPressed: _closeSearch,
           )
-        else if (split)
+        else
           IconButton(
             key: const Key('library-search'),
             icon: const Icon(Icons.search),
-            tooltip: 'Search (Ctrl+F)',
+            tooltip: isMobilePlatform ? 'Search' : 'Search (Ctrl+F)',
             onPressed: _openSearch,
           ),
         const _SortButton(),
