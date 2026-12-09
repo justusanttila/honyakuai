@@ -179,7 +179,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefs.getBool('library_covers'), isTrue);
     final tile = find.byKey(const ValueKey('library-book-book'));
-    expect(tester.getSize(tile).width, 120);
+    // The list is about 430 px wide: three covers a row.
+    expect(tester.getSize(tile).width, inInclusiveRange(120, 150));
 
     await tester.tap(tile, buttons: kSecondaryButton);
     await tester.pumpAndSettle();
@@ -204,6 +205,45 @@ void main() {
     await tester.tap(find.byKey(const Key('library-search-close')));
     await tester.pump();
     expect(find.byKey(const ValueKey('library-book-book')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await unmount(tester);
+  });
+
+  testWidgets('a desktop window with room keeps the search field open', (
+    tester,
+  ) async {
+    await pump(tester, const Size(700, 900));
+    expect(find.byKey(const Key('library-search-field')), findsOneWidget);
+    expect(find.byKey(const Key('library-search')), findsNothing);
+    expect(find.byKey(const Key('library-search-close')), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('library-search-field')),
+      'dragon',
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('library-book-book')), findsNothing);
+    // The X empties the field; the field stays.
+    await tester.tap(find.byKey(const Key('library-search-close')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('library-book-book')), findsOneWidget);
+    expect(find.byKey(const Key('library-search-field')), findsOneWidget);
+    expect(find.text('dragon'), findsNothing);
+    await unmount(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('a phone shows three covers a row', (tester) async {
+    await pump(tester, const Size(360, 740));
+    await tester.tap(find.byKey(const Key('library-sort')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library-covers')));
+    await tester.pumpAndSettle();
+    final width = tester
+        .getSize(find.byKey(const ValueKey('library-book-book')))
+        .width;
+    // 360 less the list's padding, shared by three with 12 px gaps.
+    expect(width * 3 + 24, lessThanOrEqualTo(360 - 16));
+    expect(width, greaterThan(90));
     expect(tester.takeException(), isNull);
     await unmount(tester);
   });

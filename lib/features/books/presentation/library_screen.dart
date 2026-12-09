@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,14 +51,18 @@ class LibraryScreen extends ConsumerStatefulWidget {
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   /// What the library is searched for, or null while the search field is
-  /// closed. Ctrl+F opens it; Escape or its X closes it.
+  /// closed. Ctrl+F opens it; Escape or its X closes it. A wide desktop
+  /// window keeps the field open ([_searchStaysOpen]): there the X and
+  /// Escape only empty it.
   String? _query;
   final _searchFocus = FocusNode();
+  final _searchText = TextEditingController();
 
   @override
   void dispose() {
     LibrarySplit.active = false;
     _searchFocus.dispose();
+    _searchText.dispose();
     super.dispose();
   }
 
@@ -65,7 +71,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     _searchFocus.requestFocus();
   }
 
-  void _closeSearch() => setState(() => _query = null);
+  void _closeSearch() {
+    _searchText.clear();
+    _searchFocus.unfocus();
+    setState(() => _query = null);
+  }
+
+  /// Whether the search field is always in the top bar: on desktop, when
+  /// the list's top bar has room for it beside its buttons.
+  bool _searchStaysOpen(double width) =>
+      width >= searchFieldMinWidth && !isMobilePlatform;
+
+  /// The narrowest window whose library top bar keeps the search field
+  /// open on desktop.
+  static const searchFieldMinWidth = 500.0;
 
   @override
   Widget build(BuildContext context) {
@@ -76,28 +95,46 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (!split && pane != null) _unsplit(pane);
 
     final query = _query;
+    final staysOpen = _searchStaysOpen(size.width);
     final appBar = AppBar(
-      title: query == null
+      title: query == null && !staysOpen
           ? const Text('Library')
-          : TextField(
-              key: const Key('library-search-field'),
-              focusNode: _searchFocus,
-              autofocus: true,
-              decoration: const InputDecoration(
-                hintText: 'Search the library',
-                border: InputBorder.none,
+          : SizedBox(
+              height: 40,
+              child: TextField(
+                key: const Key('library-search-field'),
+                controller: _searchText,
+                focusNode: _searchFocus,
+                autofocus: !staysOpen,
+                textAlignVertical: TextAlignVertical.center,
+                style: Theme.of(context).textTheme.bodyLarge,
+                decoration: InputDecoration(
+                  hintText: 'Search the library',
+                  filled: true,
+                  fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    borderSide: BorderSide.none,
+                  ),
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: staysOpen && (query ?? '').isEmpty
+                      ? null
+                      : IconButton(
+                          key: const Key('library-search-close'),
+                          icon: const Icon(Icons.close, size: 20),
+                          tooltip: staysOpen ? 'Clear search' : 'Close search',
+                          onPressed: _closeSearch,
+                        ),
+                ),
+                onChanged: (text) => setState(
+                  () => _query = staysOpen && text.isEmpty ? null : text,
+                ),
               ),
-              onChanged: (text) => setState(() => _query = text),
             ),
       actions: [
-        if (query != null)
-          IconButton(
-            key: const Key('library-search-close'),
-            icon: const Icon(Icons.close),
-            tooltip: 'Close search',
-            onPressed: _closeSearch,
-          )
-        else
+        if (query == null && !staysOpen)
           IconButton(
             key: const Key('library-search'),
             icon: const Icon(Icons.search),
@@ -149,7 +186,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       const SingleActivator(LogicalKeyboardKey.keyF, control: true):
           _openSearch,
       const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
-      if (_query != null)
+      if (_query != null || _searchFocus.hasFocus)
         const SingleActivator(LogicalKeyboardKey.escape): _closeSearch,
     },
     child: Focus(autofocus: true, child: child),
@@ -309,7 +346,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       out.add(
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Wrap(spacing: 12, runSpacing: 16, children: loose),
+          child: _CoverWrap(children: loose),
         ),
       );
       loose = [];
@@ -677,9 +714,7 @@ class _SeriesCard extends ConsumerWidget {
             if (covers)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 16,
+                child: _CoverWrap(
                   children: [for (final book in sorted) _BookTile(book: book)],
                 ),
               )
@@ -817,6 +852,43 @@ class _BookRow extends ConsumerWidget {
   }
 }
 
+/// Covers in rows that fill the width: three or more a row, as many as
+/// fit at about 120 px each, all the same width.
+class _CoverWrap extends StatelessWidget {
+  const _CoverWrap({required this.children});
+
+  final List<Widget> children;
+
+  static const _gap = 12.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = constraints.maxWidth;
+        final columns = math.max(3, ((room + _gap) / (120 + _gap)).floor());
+        final width = ((room - _gap * (columns - 1)) / columns).floorToDouble();
+        return _CoverWidth(
+          width: width,
+          child: Wrap(spacing: _gap, runSpacing: 16, children: children),
+        );
+      },
+    );
+  }
+}
+
+class _CoverWidth extends InheritedWidget {
+  const _CoverWidth({required this.width, required super.child});
+
+  final double width;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_CoverWidth>()?.width ?? 120;
+
+  @override
+  bool updateShouldNotify(_CoverWidth old) => old.width != width;
+}
+
 /// What a right click on a book offers: open, read or translate it, then
 /// the series menu of a one-book series ([seriesItems]).
 Future<void> _bookMenu(
@@ -855,8 +927,6 @@ class _BookTile extends ConsumerWidget {
   final List<PopupMenuEntry<String>> Function()? seriesItems;
   final Future<void> Function(String action)? onSeriesAction;
 
-  static const width = 120.0;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -868,6 +938,7 @@ class _BookTile extends ConsumerWidget {
         ref.watch(libraryPaneProvider) == BookPane(book.id);
     void menuAt(Offset at) =>
         _bookMenu(context, at, book, seriesItems, onSeriesAction);
+    final width = _CoverWidth.of(context);
     return SizedBox(
       width: width,
       child: InkWell(
