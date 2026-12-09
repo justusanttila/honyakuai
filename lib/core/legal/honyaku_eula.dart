@@ -11,12 +11,15 @@ Last updated: December 2026
 
 BY INSTALLING, COPYING, OR OTHERWISE USING HONYAKU AI, YOU AGREE TO THE TERMS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT INSTALL OR USE THE APPLICATION.
 
-1. LICENSE GRANT
+1. AGE
+Honyaku AI is for adults only. You must be 18 or older to use it.
+
+2. LICENSE GRANT
 The developer grants you a limited, non-exclusive, non-transferable, revocable license to install and use Honyaku AI on devices you own or control, subject to the terms of this agreement.
 
 Honyaku AI's source code is also offered under the license in LICENSE.md, which you can read in the app under Settings, About, Licenses. Where this agreement and LICENSE.md differ on your rights to use, copy, modify, or share Honyaku AI, LICENSE.md applies.
 
-2. DATA PRIVACY
+3. DATA PRIVACY
 Honyaku AI shows no ads and has no analytics. Your books, translations, glossaries, settings, and API keys are stored on your device. The full privacy policy is at https://anttila.dev/privacy.
 
 AI providers: when you translate or use the assistant, the text being translated and the context it needs are sent directly from your device to the AI provider you chose (such as OpenAI, Anthropic, Google, etc.). Honyaku AI does not act as an intermediary and has no access to those communications. Please review your AI provider's privacy policy for how they handle data.
@@ -31,33 +34,33 @@ Payments: the sync subscription is sold through Polar (polar.sh), which processe
 
 Updates: when Honyaku AI checks for updates, it downloads a version list from anttila.dev. No information about you or your content is sent with that request. anttila.dev counts how many checks it receives each day and from how many different addresses, without keeping the addresses.
 
-3. BOOKS AND TRANSLATIONS
+4. BOOKS AND TRANSLATIONS
 Importing a book or translating it with Honyaku AI does not give you any rights to it. You are responsible for having the right to use the books you import, and for respecting the rights of their authors and publishers. Do not publish or share translations of works you have no permission to translate.
 
 Your own content, including your glossaries, notes, and edits, is your property. Honyaku AI claims no ownership, rights, or interest in it.
 
-4. AI-GENERATED OUTPUT
+5. AI-GENERATED OUTPUT
 Honyaku AI uses third-party AI services to translate. The developer does not control, endorse, or guarantee the accuracy, quality, or appropriateness of AI-generated output. Translations may contain errors, omissions, or unintended content. You are responsible for reviewing them before you rely on them. You agree not to use Honyaku AI to generate content that is illegal, harmful, defamatory, or infringes upon the rights of others.
 
-5. DISCLAIMER OF WARRANTIES
+6. DISCLAIMER OF WARRANTIES
 HONYAKU AI IS PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT, TO THE EXTENT THE LAW ALLOWS. THE DEVELOPER DOES NOT WARRANT THAT THE APPLICATION WILL BE ERROR-FREE, UNINTERRUPTED, OR FREE OF HARMFUL COMPONENTS.
 
-6. LIMITATION OF LIABILITY
+7. LIMITATION OF LIABILITY
 TO THE EXTENT THE LAW ALLOWS, THE DEVELOPER SHALL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR ANY LOSS OF DATA, PROFITS, OR REVENUE, ARISING OUT OF OR IN CONNECTION WITH YOUR USE OF HONYAKU AI.
 
-7. THIRD-PARTY SERVICES
+8. THIRD-PARTY SERVICES
 Honyaku AI integrates with third-party AI providers and book sources, and its optional sync uses an account service hosted on Supabase and payments through Polar. Your use of these services is subject to their respective terms of service and privacy policies. The developer is not responsible for the availability, performance, or policies of third-party services.
 
-8. UPDATES AND CHANGES
+9. UPDATES AND CHANGES
 The developer may release updates to Honyaku AI that modify features, fix issues, or change functionality. This agreement may be updated from time to time; the latest version is always available within the application. When its terms change in a way that affects you, the application asks you to agree to the new version before you continue using it.
 
-9. TERMINATION
+10. TERMINATION
 This license is effective until terminated. It terminates automatically if you fail to comply with any term of this agreement. Upon termination, you must uninstall Honyaku AI and delete all copies.
 
-10. GOVERNING LAW
+11. GOVERNING LAW
 This agreement is governed by the laws of Finland. If you are a consumer, you also keep the protection of the mandatory laws of the country you live in.
 
-11. CONTACT
+12. CONTACT
 Honyaku AI is made by Justus Anttila ("the developer"), Finland. Questions about Honyaku AI or this agreement can be sent to support@anttila.dev.
 
 By using Honyaku AI, you acknowledge that you have read, understood, and agree to be bound by this End-User License Agreement.
