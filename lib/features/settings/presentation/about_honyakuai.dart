@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'eula_dialog.dart';
 import 'licenses_page.dart';
+import 'report_problem.dart';
 
 const honyakuaiDeveloper = 'Justus Anttila';
 const honyakuaiSupportEmail = 'support@anttila.dev';
@@ -26,8 +27,8 @@ Future<void> openHonyakuaiGuide() async {
   }
 }
 
-/// The version this is, who makes it and where to write, the guide, and
-/// the licences of what it is built with.
+/// The version this is, who makes it and where to write, the guide,
+/// Report a problem, and the licences of what it is built with.
 class AboutHonyakuAI extends StatefulWidget {
   const AboutHonyakuAI({super.key});
 
@@ -168,6 +169,15 @@ class _AboutHonyakuAIState extends State<AboutHonyakuAI> {
                               size: 18,
                             ),
                             label: const Text('Guide'),
+                          ),
+                          TextButton.icon(
+                            key: const Key('about-report-problem'),
+                            onPressed: () => ReportProblemDialog.show(context),
+                            icon: const Icon(
+                              Icons.bug_report_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('Report a problem'),
                           ),
                           const SizedBox(height: 8),
                           const Divider(height: 1),

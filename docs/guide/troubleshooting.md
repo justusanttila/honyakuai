@@ -18,4 +18,4 @@ order: 19
 <p>The provider sent broken characters. The checks flag those paragraphs; use <strong>Translate flagged passages again</strong> in the Review tab.</p>
 
 <h3>Something else went wrong</h3>
-<p><strong>Settings → App log</strong> records what the app did, with errors. Tap <strong>Copy log</strong> and include it when you <a href="mailto:support@anttila.dev">email support</a>.</p>
+<p><strong>Settings → App log</strong> records what the app did, with errors. Tap <strong>Copy log</strong> and include it when you <a href="mailto:support@anttila.dev">email support</a>, or paste the part that matters into <strong>Report a problem</strong> in <strong>Settings → About</strong>. That form needs no account; add your email if you want an answer.</p>
