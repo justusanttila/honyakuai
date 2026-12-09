@@ -16,15 +16,17 @@ final aiContentReporterProvider = Provider<AiContentReporter>(
 /// Report AI content, last in the Provider & Model card: offensive or
 /// harmful AI output can be flagged from inside the app, with or without
 /// an account.
-class ReportAiContentTile extends StatelessWidget {
-  const ReportAiContentTile({super.key});
+class ReportAiContentButton extends StatelessWidget {
+  const ReportAiContentButton({super.key});
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    leading: const Icon(Icons.flag_outlined),
-    title: const Text('Report AI content'),
-    onTap: () => ReportAiContentDialog.show(context),
+  Widget build(BuildContext context) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: OutlinedButton.icon(
+      onPressed: () => ReportAiContentDialog.show(context),
+      icon: const Icon(Icons.flag_outlined, size: 18),
+      label: const Text('Report AI content'),
+    ),
   );
 }
 

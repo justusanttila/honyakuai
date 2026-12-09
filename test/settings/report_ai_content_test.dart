@@ -39,7 +39,7 @@ void main() {
           aiContentReporterProvider.overrideWithValue(reporter),
           selectedModelProvider.overrideWith((ref) => 'some-model'),
         ],
-        child: const MaterialApp(home: Scaffold(body: ReportAiContentTile())),
+        child: const MaterialApp(home: Scaffold(body: ReportAiContentButton())),
       ),
     );
     await tester.tap(find.text('Report AI content'));
