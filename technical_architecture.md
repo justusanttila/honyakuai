@@ -229,6 +229,7 @@ panel under the chapter list.
   first frame; F11 toggles full screen; Windows has a 400 × 560 minimum
   (`WM_GETMINMAXINFO` in win32_window.cpp). `AppScrollBehavior` gives
   mouse drags and trackpads desktop scrolling.
+- **Search**: the Library top bar has a search icon on every screen size.
 - **Keyboard**: Ctrl+1/2/3 toggle Translate/Review/Assistant (switch
   tabs when narrow), Ctrl+F searches the library (`filterLibrary`), J/K
   step through Review notes while no text field has focus.

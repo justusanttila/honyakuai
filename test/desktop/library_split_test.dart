@@ -190,4 +190,21 @@ void main() {
     expect(find.byType(BookScreen), findsOneWidget);
     await unmount(tester);
   });
+
+  testWidgets('a phone searches the library from its top bar', (tester) async {
+    await pump(tester, const Size(360, 740));
+    await tester.tap(find.byKey(const Key('library-search')));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const Key('library-search-field')),
+      'dragon',
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('library-book-book')), findsNothing);
+    await tester.tap(find.byKey(const Key('library-search-close')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('library-book-book')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await unmount(tester);
+  });
 }
