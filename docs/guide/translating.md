@@ -1,0 +1,25 @@
+---
+title: Translating a Book
+category: Translating
+icon: translate
+order: 7
+---
+
+<p>Open a book and tap <strong>Translate</strong>. The <strong>Translate</strong> tab lists the book's chapters, 50 to a page, and opens on the page where translating left off. Translated chapters are ticked.</p>
+
+<h3>Choose Chapters</h3>
+<ul>
+  <li>Tap chapters to select them, or use <strong>Select all</strong>.</li>
+  <li><strong>From–to…</strong> selects the untranslated chapters in a range, such as 11 to 40.</li>
+  <li>The ✏️ on a row edits that chapter's translated title by hand.</li>
+</ul>
+<p>Then tap <strong>Start translation</strong>. Chapters are sent in batches, and each batch's chapter titles are translated with it. The progress bar moves as the text streams in, and a run panel shows the batch being translated and how long the run has taken.</p>
+
+<h3>Keep Browsing</h3>
+<p>A running translation doesn't hold you on its screen. Open other books, read, or import while it works; a small bar at the bottom of every page shows the run and opens it with a tap. Only the batches still being translated are locked.</p>
+
+<h3>The Queue</h3>
+<p>To translate several books, one after another, choose chapters in another book and tap <strong>Add to queue</strong>, or use <strong>Queue untranslated</strong> in the chapter list's ⋮ menu. Chapters waiting in the queue are coloured in the list. <strong>Stop</strong> pauses the queue, and a paused queue is kept until you start it again, even after the app is closed. A book that fails is flagged and the queue moves on.</p>
+
+<h3>In the Background on Android</h3>
+<p>With <strong>Keep working in the background</strong> on in Settings, translations and imports go on with the screen off or the app closed, behind a notification, and a second notification tells you when they finish. If Android's battery saving keeps stopping runs, Settings offers to let HonyakuAI run unrestricted.</p>

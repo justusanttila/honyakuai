@@ -1,0 +1,22 @@
+---
+title: Checks & Failed Batches
+category: Translating
+icon: fact_check
+order: 10
+---
+
+<p>Every batch is checked as soon as it is translated. When a check fails badly, the batch is retried automatically before HonyakuAI gives up on it.</p>
+
+<h3>What Is Checked</h3>
+<ul>
+  <li><strong>Missing pages</strong> and <strong>lost paragraphs</strong>: every paragraph of the original has to come back.</li>
+  <li><strong>Cut-off answers</strong>, when the model stopped before the end.</li>
+  <li><strong>Untranslated text left over</strong> in the original language.</li>
+  <li><strong>Length</strong>: a translation much shorter or longer than expected.</li>
+  <li><strong>Glossary</strong>: a term in the original whose translation wasn't used.</li>
+  <li><strong>Broken characters</strong> a provider sent as "?" boxes.</li>
+</ul>
+<p>Paragraphs with a problem are marked in the <a href="#review" data-doc-go="review">Review tab</a>, where you can fix them, translate them again, or ignore the warning.</p>
+
+<h3>When a Batch Fails</h3>
+<p>A batch that still fails after its retries is reported with the reason, such as the provider's own error message, and the run goes on with the next batch. Tap <strong>Retry</strong> to try the failed batches again. If the connection drops, the run waits for it to come back instead of failing.</p>

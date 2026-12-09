@@ -35,6 +35,7 @@ void main() {
     expect(find.text('support@anttila.dev'), findsOneWidget);
     expect(find.byKey(const Key('about-guide')), findsOneWidget);
     expect(find.byKey(const Key('about-licenses')), findsOneWidget);
+    expect(find.byKey(const Key('about-report-problem')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('about-close')));
     await tester.pumpAndSettle();
