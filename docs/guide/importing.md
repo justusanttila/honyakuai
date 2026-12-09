@@ -1,0 +1,27 @@
+---
+title: Importing Web Novels
+category: Your Library
+icon: cloud_download
+order: 5
+---
+
+<p>Tap <strong>Import</strong> in the Library and choose <strong>Web novel</strong>. Paste a link to any page of the novel (its table of contents or any chapter), or just its code.</p>
+
+<h3>Supported Sites</h3>
+<ul>
+  <li><strong>Syosetu</strong> (Shousetsuka ni Narou)</li>
+  <li><strong>Nocturne, Moonlight and Midnight</strong>, Syosetu's 18+ sites, once <strong>Include 18+ sites</strong> is on in Settings</li>
+  <li><strong>Kakuyomu</strong></li>
+</ul>
+<p>You can also use a page you saved from Syosetu (.html) with <strong>Or use a saved page</strong>.</p>
+
+<h3>How Many Chapters</h3>
+<p>Leave <strong>Only the first</strong> on to import a sample, such as ten chapters, and load more once you know you like the story. <strong>Start at chapter</strong> skips chapters you've already read elsewhere; chapters keep the numbers they have on the site.</p>
+<p>Imports run in the background. A bar over the book page shows how far one has come, and you can go on reading or translating while it downloads.</p>
+
+<h3>New Chapters</h3>
+<p>When the author posts new chapters, the book's chapter list shows <strong>Load N new</strong>. <strong>Check for new chapters</strong> in the book page's ⋮ menu looks right away, and <strong>Load more chapters</strong> in the chapter list's ⋮ menu brings in chapters you skipped at import. New chapters can be loaded even while the book is being translated.</p>
+
+<div class="tip-box">
+  <strong>💡 Tip:</strong> Scene breaks the author marked with blank lines are kept, and show as * * * in the reader and in exports.
+</div>

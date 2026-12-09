@@ -1,0 +1,26 @@
+---
+title: The Assistant
+category: Reviewing
+icon: auto_awesome
+order: 13
+---
+
+<p>The <strong>Assistant</strong> tab is a chat about the book you have open. It can read the original and the translation of any chapter, the chapter titles and the glossary, and it knows which paragraph you are looking at in the Review tab.</p>
+
+<h3>Discuss and Edit</h3>
+<ul>
+  <li><strong>Discuss</strong>: ask questions. "Who is speaking in this scene?" "Is this joke a pun in the original?"</li>
+  <li><strong>Edit</strong>: ask for changes. "Fix the leftover Japanese in chapter 3." "Call her Yuki everywhere, not Yukki." "Check chapter 12 against the original."</li>
+</ul>
+
+<h3>You Approve Every Change</h3>
+<p>Each change the assistant suggests, to a paragraph or a chapter title, appears as a card with the old and new words marked. Tap <strong>Approve</strong> to apply it or <strong>Reject</strong> to drop it, and optionally say why, so the assistant can try again. Turn on auto-approve (✅ in the Discuss/Edit row) to apply its changes as it makes them.</p>
+<p>The assistant can also leave notes on paragraphs that need your eye; they appear in the Review tab.</p>
+
+<h3>Good to Know</h3>
+<ul>
+  <li>The ring in the top bar shows how full the chat's context is. Start a <strong>New conversation</strong> when it gets full.</li>
+  <li>On Android the assistant keeps working when you leave the app, and a notification says when it replied or needs your approval.</li>
+  <li>Sending a new message while changes wait for approval leaves those changes unapplied.</li>
+  <li>On a wide window, open the assistant beside the Review tab with <strong>Side by side</strong>.</li>
+</ul>

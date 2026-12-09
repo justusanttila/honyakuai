@@ -33,6 +33,16 @@ flutter test -j $(nproc)
 After changing Drift tables or generated models, run
 `dart run build_runner build`.
 
+## The user guide
+
+The guide on anttila.dev is kept here, in `docs/guide/`: one Markdown file
+a section, with `title`, `category`, `icon` and `order` in its front
+matter and HTML in its body. Change it in the same pull request as the
+feature. The Release workflow in
+[anttila.dev-releases](https://github.com/justusanttila/anttila.dev-releases)
+copies it to the site with each release, so the site shows the guide of
+the version that is out.
+
 ## Writing the change
 
 - Match the surrounding code. Comments are plain prose about what happens

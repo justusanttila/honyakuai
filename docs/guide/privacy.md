@@ -1,0 +1,23 @@
+---
+title: Privacy & Your Data
+category: Help
+icon: lock
+order: 20
+---
+
+<h3>Where Is My Data?</h3>
+<p>Your books, translations, glossaries, settings and API keys are stored on your device. Honyaku AI works fully without an account.</p>
+
+<h3>AI Providers</h3>
+<p>The text being translated, with the glossary and context it needs, goes straight from your device to the provider you chose. Honyaku AI never sits in between. Read your provider's privacy policy for what it does with it.</p>
+
+<h3>Account and Sync</h3>
+<p>Sync is coming soon. Once it opens, an anttila.dev account keeps your email address, your devices (their platform and name) and the state of your Anttila Sync subscription. Your books and translations, their pictures and titles included, are encrypted on your device before they are uploaded, and the keys never leave your devices, so neither the server nor the developer can read them.</p>
+
+<h3>Reports</h3>
+<p><strong>Report AI content</strong> and <strong>Report a problem</strong> send only what you type or paste into the form, with the app version, your platform and, for AI content, the provider and model. Nothing else from your books is sent. Reports are deleted after 90 days.</p>
+
+<h3>No Tracking</h3>
+<p>Honyaku AI shows no ads and has no analytics. The update check downloads a version list from anttila.dev and sends nothing about you or your books; anttila.dev only counts how many checks each app gets per day, and from how many different addresses, without keeping the addresses.</p>
+
+<p>The full <a href="/privacy">Privacy Policy</a> covers every app and the account.</p>
