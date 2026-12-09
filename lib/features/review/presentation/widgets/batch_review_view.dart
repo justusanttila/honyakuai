@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 
+import '../../../../core/presentation/context_menu.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/project_provider.dart';
@@ -124,8 +125,15 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     if (oldWidget.batch.batchIndex != widget.batch.batchIndex) _editing = null;
   }
 
+  final _keys = FocusNode(debugLabel: 'review notes keys');
+
+  /// Whether a text field has the keyboard, so letters are typing.
+  bool get _typing =>
+      FocusManager.instance.primaryFocus?.context?.widget is EditableText;
+
   @override
   void dispose() {
+    _keys.dispose();
     _editController.dispose();
     _scroll.dispose();
     _list.dispose();
@@ -568,116 +576,148 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
             ),
           );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        if (busy)
-          Container(
-            color: theme.colorScheme.secondaryContainer,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.hourglass_top,
-                  size: 18,
-                  color: theme.colorScheme.onSecondaryContainer,
+    // J and K step to the next and previous note, as the arrows do, while
+    // the keyboard is on the review rather than in a text field.
+    return Listener(
+      onPointerDown: (_) {
+        if (!_typing) _keys.requestFocus();
+      },
+      child: Focus(
+        focusNode: _keys,
+        onKeyEvent: (node, event) {
+          if (event is! KeyDownEvent || _typing) return KeyEventResult.ignored;
+          if (HardwareKeyboard.instance.isControlPressed ||
+              HardwareKeyboard.instance.isMetaPressed ||
+              HardwareKeyboard.instance.isAltPressed) {
+            return KeyEventResult.ignored;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.keyJ) {
+            _goToNote(forward: true);
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.keyK) {
+            _goToNote(forward: false);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            if (busy)
+              Container(
+                color: theme.colorScheme.secondaryContainer,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'This batch is being translated right now. It can be '
-                    'edited once the run has translated it.',
-                    style: theme.textTheme.bodySmall?.copyWith(
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.hourglass_top,
+                      size: 18,
                       color: theme.colorScheme.onSecondaryContainer,
                     ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (general.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final issue in general)
-                  _IssueTile(
-                    issue: issue,
-                    onDismiss: () => _dismiss(issue),
-                    onIgnore:
-                        !_working &&
-                            !busy &&
-                            issue.origin == IssueOrigin.check &&
-                            issue.severity != IssueSeverity.error
-                        ? () => _ignore(issue)
-                        : null,
-                  ),
-              ],
-            ),
-          ),
-        const Divider(height: 1),
-        Expanded(
-          child: !batch.hasText
-              ? _EmptyBatch(batch: batch, onTranslate: _retranslate)
-              : SuperListView.builder(
-                  controller: _scroll,
-                  listController: _list,
-                  padding: const EdgeInsets.only(bottom: 48),
-                  itemCount: paragraphs.length,
-                  itemBuilder: (context, i) {
-                    final p = paragraphs[i];
-                    // A paragraph that goes on with the sentence before it
-                    // joins that one; a chapter's first paragraph cannot.
-                    final joinable =
-                        i > 0 &&
-                        paragraphs[i - 1].page == p.page &&
-                        p.source.trim().isNotEmpty;
-                    final row = _ParagraphRow(
-                      highlighted: p.alias == _highlight,
-                      added: added.any((a) => a.alias == p.alias),
-                      paragraph: p,
-                      showSource: _showSource,
-                      issues: byAlias[p.alias] ?? const [],
-                      editing: _editing == p.number,
-                      controller: _editController,
-                      enabled: !_working && !busy,
-                      onEdit: () => setState(() {
-                        _editing = p.number;
-                        _editController.text = p.translation ?? '';
-                      }),
-                      onCancel: () => setState(() => _editing = null),
-                      onSave: (text) => _replace(p.number, text),
-                      onApplySuggestion: (issue) => _replace(
-                        p.number,
-                        issue.suggestion!,
-                        description: 'Applied the suggestion for ${p.alias}',
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'This batch is being translated right now. It can be '
+                        'edited once the run has translated it.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSecondaryContainer,
+                        ),
                       ),
-                      onDismiss: _dismiss,
-                      onIgnore: _ignore,
-                      onJoin: joinable ? () => _join(p.number - 1) : null,
-                      onNote: () => _note(p),
-                      onExplain: () => _explain(p),
-                      onExplainSource: (words) => _explainSource(p, words),
-                      onRetranslate: () => translatePassagesAgain(
-                        context,
-                        ref,
-                        widget.bookId,
-                        aliases: {p.alias},
-                      ),
-                    );
-                    if (_editing == p.number) return row;
-                    return _AddSwipe(
-                      key: ValueKey(('add-swipe', p.alias)),
-                      added: added.any((a) => a.alias == p.alias),
-                      onSwiped: () => _toggleAdded(p),
-                      child: row,
-                    );
-                  },
+                    ),
+                  ],
                 ),
+              ),
+            if (general.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final issue in general)
+                      _IssueTile(
+                        issue: issue,
+                        onDismiss: () => _dismiss(issue),
+                        onIgnore:
+                            !_working &&
+                                !busy &&
+                                issue.origin == IssueOrigin.check &&
+                                issue.severity != IssueSeverity.error
+                            ? () => _ignore(issue)
+                            : null,
+                      ),
+                  ],
+                ),
+              ),
+            const Divider(height: 1),
+            Expanded(
+              child: !batch.hasText
+                  ? _EmptyBatch(batch: batch, onTranslate: _retranslate)
+                  : SuperListView.builder(
+                      controller: _scroll,
+                      listController: _list,
+                      padding: const EdgeInsets.only(bottom: 48),
+                      itemCount: paragraphs.length,
+                      itemBuilder: (context, i) {
+                        final p = paragraphs[i];
+                        // A paragraph that goes on with the sentence before it
+                        // joins that one; a chapter's first paragraph cannot.
+                        final joinable =
+                            i > 0 &&
+                            paragraphs[i - 1].page == p.page &&
+                            p.source.trim().isNotEmpty;
+                        final row = _ParagraphRow(
+                          highlighted: p.alias == _highlight,
+                          added: added.any((a) => a.alias == p.alias),
+                          paragraph: p,
+                          showSource: _showSource,
+                          issues: byAlias[p.alias] ?? const [],
+                          editing: _editing == p.number,
+                          controller: _editController,
+                          enabled: !_working && !busy,
+                          onEdit: () => setState(() {
+                            _editing = p.number;
+                            _editController.text = p.translation ?? '';
+                          }),
+                          onCancel: () => setState(() => _editing = null),
+                          onSave: (text) => _replace(p.number, text),
+                          onApplySuggestion: (issue) => _replace(
+                            p.number,
+                            issue.suggestion!,
+                            description:
+                                'Applied the suggestion for ${p.alias}',
+                          ),
+                          onDismiss: _dismiss,
+                          onIgnore: _ignore,
+                          onJoin: joinable ? () => _join(p.number - 1) : null,
+                          onNote: () => _note(p),
+                          onExplain: () => _explain(p),
+                          onExplainSource: (words) => _explainSource(p, words),
+                          onRetranslate: () => translatePassagesAgain(
+                            context,
+                            ref,
+                            widget.bookId,
+                            aliases: {p.alias},
+                          ),
+                          onToggleAdded: () => _toggleAdded(p),
+                        );
+                        if (_editing == p.number) return row;
+                        return _AddSwipe(
+                          key: ValueKey(('add-swipe', p.alias)),
+                          added: added.any((a) => a.alias == p.alias),
+                          onSwiped: () => _toggleAdded(p),
+                          child: row,
+                        );
+                      },
+                    ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -1014,8 +1054,12 @@ class _ParagraphRow extends StatelessWidget {
     required this.onNote,
     required this.onExplain,
     required this.onExplainSource,
+    required this.onToggleAdded,
     this.onJoin,
   });
+
+  /// Adds the paragraph to the assistant's next message, or takes it out.
+  final VoidCallback onToggleAdded;
 
   /// Opened from the reader.
   final bool highlighted;
@@ -1050,6 +1094,28 @@ class _ParagraphRow extends StatelessWidget {
   /// first.
   final VoidCallback? onJoin;
 
+  /// What a right click on the translation offers: the row's actions that
+  /// otherwise sit behind a tap, a swipe or the editor's buttons.
+  Future<void> _menu(BuildContext context, Offset at) async {
+    final hasNote = issues.any((i) => i.code == readerFlagCode);
+    final actions = <String, VoidCallback>{
+      'Edit': onEdit,
+      hasNote ? 'Edit note…' : 'Add note…': onNote,
+      added ? 'Take out of the assistant message' : 'Add to the assistant '
+          'message': onToggleAdded,
+      if (paragraph.source.trim().isNotEmpty)
+        'Explain the Japanese': () => onExplainSource(paragraph.source.trim()),
+      'Translate again': onRetranslate,
+      'Join with previous': ?onJoin,
+    };
+    final labels = actions.keys.toList();
+    final chosen = await showMenuAt<int>(context, at, [
+      for (var i = 0; i < labels.length; i++)
+        PopupMenuItem(value: i, child: Text(labels[i])),
+    ]);
+    if (chosen != null) actions[labels[chosen]]!();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1079,6 +1145,9 @@ class _ParagraphRow extends StatelessWidget {
           )
         : InkWell(
             onTap: enabled ? onEdit : null,
+            onSecondaryTapUp: enabled
+                ? (details) => _menu(context, details.globalPosition)
+                : null,
             borderRadius: BorderRadius.circular(4),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),

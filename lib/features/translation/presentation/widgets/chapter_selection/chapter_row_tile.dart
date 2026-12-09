@@ -1,5 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:honyakuai/core/presentation/app_theme.dart';
+import 'package:honyakuai/core/presentation/context_menu.dart';
 
 import 'batch_status_badge.dart';
 import 'chapter_run_marks.dart';
@@ -50,10 +54,15 @@ class ChapterRowTile extends StatelessWidget {
   }
 
   Widget _buildBatchTile(BuildContext context) {
-    final allTranslated = item.chapterIndices.every(translatedChapters.contains);
+    final allTranslated = item.chapterIndices.every(
+      translatedChapters.contains,
+    );
     final anyTranslated = item.chapterIndices.any(translatedChapters.contains);
-    final allSelected = item.chapterIndices.every(selectedChapters.value.contains);
-    final isFailed = item.batch != null && failedBatches.contains(item.batch!.id);
+    final allSelected = item.chapterIndices.every(
+      selectedChapters.value.contains,
+    );
+    final isFailed =
+        item.batch != null && failedBatches.contains(item.batch!.id);
     final mark = runMarks.of(
       batches: item.batches.isNotEmpty
           ? item.batches
@@ -101,19 +110,7 @@ class ChapterRowTile extends StatelessWidget {
           : (isFailed ? Colors.red.withAlpha((0.2 * 255).round()) : null),
       disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
       enabled: !(allTranslated || isFailed),
-      onSelected: (selected) {
-        final newSelection = Set<int>.from(selectedChapters.value);
-        if (selected) {
-          for (final idx in item.chapterIndices) {
-            if (!translatedChapters.contains(idx)) {
-              newSelection.add(idx);
-            }
-          }
-        } else {
-          newSelection.removeAll(item.chapterIndices);
-        }
-        selectedChapters.value = newSelection;
-      },
+      onSelected: (selected) => _pick(item.chapterIndices, selected),
       showReset: anyTranslated || isFailed,
       resetTooltip: isFailed
           ? 'Batch failed; reset and retry'
@@ -127,10 +124,13 @@ class ChapterRowTile extends StatelessWidget {
     final isSelected = selectedChapters.value.contains(chapterIndex);
 
     final chapterBatchIndices = item.batches.map((b) => b.id).toSet();
-    final translatedChapterBatches =
-        chapterBatchIndices.intersection(translatedBatches);
+    final translatedChapterBatches = chapterBatchIndices.intersection(
+      translatedBatches,
+    );
     final anyBatchTranslated = translatedChapterBatches.isNotEmpty;
-    final anyBatchFailed = item.batches.any((b) => failedBatches.contains(b.id));
+    final anyBatchFailed = item.batches.any(
+      (b) => failedBatches.contains(b.id),
+    );
     final mark = runMarks.of(
       batches: item.batches,
       chapters: item.chapterIndices,
@@ -176,15 +176,7 @@ class ChapterRowTile extends StatelessWidget {
           : (anyBatchFailed ? Colors.red.withAlpha((0.2 * 255).round()) : null),
       disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
       enabled: !(isTranslated || anyBatchFailed),
-      onSelected: (selected) {
-        final newSelection = Set<int>.from(selectedChapters.value);
-        if (selected) {
-          newSelection.add(chapterIndex);
-        } else {
-          newSelection.remove(chapterIndex);
-        }
-        selectedChapters.value = newSelection;
-      },
+      onSelected: (selected) => _pick([chapterIndex], selected),
       showReset: anyBatchTranslated || anyBatchFailed,
       resetTooltip: anyBatchFailed
           ? 'Chapter failed; reset and retry'
@@ -215,14 +207,15 @@ class ChapterRowTile extends StatelessWidget {
         color: (isTranslated || isFailed) ? Colors.white : null,
       ),
       selected: isSelected,
-      selectedColor: isFailed ? Colors.red : (isTranslated ? Colors.green : null),
+      selectedColor: isFailed
+          ? Colors.red
+          : (isTranslated ? Colors.green : null),
       backgroundColor: isFailed
           ? Colors.red.withAlpha((0.2 * 255).round())
-          : (isTranslated
-              ? Colors.green.withAlpha((0.2 * 255).round())
-              : null),
-      disabledColor: (isFailed ? Colors.red : Colors.green)
-          .withAlpha((0.3 * 255).round()),
+          : (isTranslated ? Colors.green.withAlpha((0.2 * 255).round()) : null),
+      disabledColor: (isFailed ? Colors.red : Colors.green).withAlpha(
+        (0.3 * 255).round(),
+      ),
       enabled: !(isTranslated || isFailed),
       onSelected: (selected) {
         selectedMetadata.value = selected;
@@ -280,6 +273,32 @@ class ChapterRowTile extends StatelessWidget {
     (0.14 * 255).round(),
   );
 
+  /// The row each chapter list's last click chose or cleared, where a
+  /// Shift+click range starts.
+  static final _anchors = Expando<int>('chapter range anchor');
+
+  /// Chooses (or clears) [chapters], or with Shift held, every chapter
+  /// from the last clicked row to these, as file lists do on desktop.
+  /// Translated chapters are never chosen.
+  void _pick(List<int> chapters, bool selected) {
+    if (chapters.isEmpty) return;
+    final anchor = _anchors[selectedChapters];
+    Iterable<int> picked = chapters;
+    if (anchor != null && HardwareKeyboard.instance.isShiftPressed) {
+      final from = [anchor, ...chapters].reduce(math.min);
+      final to = [anchor, ...chapters].reduce(math.max);
+      picked = [for (var i = from; i <= to; i++) i];
+    }
+    final next = Set<int>.from(selectedChapters.value);
+    if (selected) {
+      next.addAll(picked.where((i) => !translatedChapters.contains(i)));
+    } else {
+      next.removeAll(picked);
+    }
+    _anchors[selectedChapters] = chapters.first;
+    selectedChapters.value = next;
+  }
+
   bool get isMetadata => item.isMetadata;
   bool get isBatch => item.isBatchLevel;
 
@@ -327,6 +346,19 @@ class ChapterRowTile extends StatelessWidget {
         backgroundColor: backgroundColor,
         disabledColor: disabledColor,
         onSelected: enabled ? onSelected : null,
+        menu: [
+          if (enabled)
+            _MenuEntry(
+              selected ? 'Deselect' : 'Select',
+              () => onSelected(!selected),
+            ),
+          if (onEditTitle != null && !isMetadata)
+            _MenuEntry(
+              isBatch ? 'Edit chapter titles…' : 'Edit chapter title…',
+              onEditTitle!,
+            ),
+          if (showReset && onReset != null) _MenuEntry(resetTooltip, onReset!),
+        ],
         trailing: [
           if (onEditTitle != null && !isMetadata)
             _rowButton(
@@ -363,7 +395,11 @@ class _WrappingChip extends StatelessWidget {
     required this.onSelected,
     this.trailing = const [],
     this.dimDisabled = true,
+    this.menu = const [],
   });
+
+  /// What a right click on the row offers.
+  final List<_MenuEntry> menu;
 
   /// Whether a row that can't be chosen shows its text faded.
   final bool dimDisabled;
@@ -408,22 +444,24 @@ class _WrappingChip extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: enabled ? () => onSelected!(!selected) : null,
+          onSecondaryTapUp: menu.isEmpty
+              ? null
+              : (details) => _showMenu(context, details.globalPosition),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 40),
             child: Padding(
               // A 32 px button fits the 40 px row with no extra height.
-              padding: EdgeInsets.fromLTRB(
-                12,
-                4,
-                trailing.isEmpty ? 12 : 4,
-                4,
-              ),
+              padding: EdgeInsets.fromLTRB(12, 4, trailing.isEmpty ? 12 : 4, 4),
               child: Row(
                 children: [
                   if (selected && enabled)
                     Icon(Icons.check, size: 18, color: scheme.onSurface)
                   else
-                    SizedBox(width: 18, height: 18, child: Center(child: avatar)),
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: Center(child: avatar),
+                    ),
                   const SizedBox(width: 8),
                   if (number != null) ...[
                     // Wide enough for three digits, so titles line up.
@@ -432,15 +470,12 @@ class _WrappingChip extends StatelessWidget {
                       child: Text(
                         number!,
                         key: const Key('chapter-number'),
-                        style: Theme.of(context).textTheme.labelLarge
-                            ?.copyWith(
-                              color: enabled || !dimDisabled
-                                  ? scheme.onSurfaceVariant
-                                  : textColor,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: enabled || !dimDisabled
+                              ? scheme.onSurfaceVariant
+                              : textColor,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -449,10 +484,9 @@ class _WrappingChip extends StatelessWidget {
                     child: Text(
                       label,
                       softWrap: true,
-                      style: Theme.of(context)
-                          .textTheme
-                          .labelLarge
-                          ?.copyWith(color: textColor),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.labelLarge?.copyWith(color: textColor),
                     ),
                   ),
                   for (final button in trailing) ...[
@@ -467,5 +501,20 @@ class _WrappingChip extends StatelessWidget {
       ),
     );
   }
+
+  Future<void> _showMenu(BuildContext context, Offset at) async {
+    final chosen = await showMenuAt<int>(context, at, [
+      for (var i = 0; i < menu.length; i++)
+        PopupMenuItem(value: i, child: Text(menu[i].label)),
+    ]);
+    if (chosen != null) menu[chosen].onSelected();
+  }
 }
 
+/// One line of a row's right-click menu.
+class _MenuEntry {
+  const _MenuEntry(this.label, this.onSelected);
+
+  final String label;
+  final VoidCallback onSelected;
+}

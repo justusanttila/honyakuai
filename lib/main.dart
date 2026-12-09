@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'core/platform/window_state.dart';
+import 'features/translation/presentation/widgets/book_file_drop.dart';
+import 'core/presentation/app_scroll_behavior.dart';
 import 'core/providers/settings_provider.dart';
 import 'core/providers/ai_service_provider.dart';
 import 'core/database/app_database.dart';
@@ -51,12 +54,16 @@ void main() async {
   BackgroundWork.instance.init(prefs);
   await WorkNotices.instance.init();
 
+  // Desktop: the window opens where and as large as it was left.
+  await WindowState.restore();
+
   runApp(
     ProviderScope(
       overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
       child: const TranslatorApp(),
     ),
   );
+  unawaited(WindowState.applyExpandedState());
 }
 
 class TranslatorApp extends ConsumerStatefulWidget {
@@ -195,8 +202,14 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
       navigatorKey: appNavigatorKey,
       navigatorObservers: [appTopPage],
       // The running translation shows in a bar under every page.
-      builder: (context, child) =>
-          RunBarHost(child: QueueDockHost(child: child!)),
+      // F11 makes the window full screen on desktop, and a book file
+      // dropped on the window opens the Import screen.
+      builder: (context, child) => FullScreenShortcut(
+        child: BookFileDropHost(
+          child: RunBarHost(child: QueueDockHost(child: child!)),
+        ),
+      ),
+      scrollBehavior: AppScrollBehavior(),
       debugShowCheckedModeBanner: false,
     );
   }

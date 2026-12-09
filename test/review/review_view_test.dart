@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
@@ -251,6 +252,22 @@ void main() {
     await unmount(tester, db);
   });
 
+  testWidgets('a right click on a translation opens the row menu', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(1400, 900), db!);
+    await tester.tap(find.text('One.'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Add note…'), findsOneWidget);
+    expect(find.text('Join with previous'), findsNothing);
+    await tester.tap(find.text('Add to the assistant message'));
+    await tester.pumpAndSettle();
+    expect(find.text('Added b1.1 to the assistant message.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await unmount(tester, db);
+  });
+
   testWidgets('the assistant controls fit one row on a phone', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(
@@ -338,6 +355,23 @@ void main() {
     await tester.tap(find.byTooltip('Next note'));
     await tester.pump();
     expect(find.text('No more notes after this one.'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+    await unmount(tester, db);
+  });
+
+  testWidgets('J and K step through the notes from the keyboard', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(1400, 900), db!);
+
+    // A click on the review gives it the keyboard.
+    await tester.tap(find.text('1 note'));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+    await tester.pumpAndSettle();
+    expect(find.text('Note 1 of 1'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.pump();
+    expect(find.text('No notes before this one.'), findsOneWidget);
     await tester.pumpAndSettle(const Duration(seconds: 3));
     await unmount(tester, db);
   });

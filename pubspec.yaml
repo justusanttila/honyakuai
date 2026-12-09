@@ -79,6 +79,12 @@ dependencies:
   url_launcher: ^6.3.3
   super_sliver_list: ^0.4.1
 
+  # Desktop: the window's size and place across launches, full screen, and
+  # files dropped on the window
+  window_manager: ^0.5.2
+  screen_retriever: ^0.2.2
+  desktop_drop: ^0.7.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

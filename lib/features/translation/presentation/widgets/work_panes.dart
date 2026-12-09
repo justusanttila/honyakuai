@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -78,6 +79,16 @@ class OpenPanes extends StateNotifier<List<int>> {
     if (!fittingPanes(state, width).contains(view)) open(view, width);
   }
 
+  /// What a tap on [view]'s tab does: opens it beside the [shown] views,
+  /// or closes it if it is on screen and not the last.
+  void toggle(int view, List<int> shown, double width) {
+    if (!shown.contains(view)) {
+      open(view, width);
+    } else if (shown.length > 1) {
+      close(view);
+    }
+  }
+
   /// Closes [view], unless it is the only one open.
   void close(int view) {
     final next = state.where((v) => v != view).toList();
@@ -117,13 +128,7 @@ class WorkPaneTabs extends ConsumerWidget {
                 : shown.length > 1
                 ? 'Close ${mainViewNames[i]}'
                 : null,
-            onTap: () {
-              if (!shown.contains(i)) {
-                panes.open(i, width);
-              } else if (shown.length > 1) {
-                panes.close(i);
-              }
-            },
+            onTap: () => panes.toggle(i, shown, width),
           ),
       ],
     );
@@ -183,9 +188,78 @@ class _PaneTab extends StatelessWidget {
   }
 }
 
-/// The views on screen side by side, divided by thin lines. Each keeps
-/// its place (and state) as others open and close around it.
-class WorkPanes extends StatelessWidget {
+/// How wide each view would like to be beside the others, in
+/// [mainViewNames] order: a share of the room rather than pixels, set by
+/// dragging the lines between them. Remembered between runs.
+final paneWeightsProvider = StateNotifierProvider<PaneWeights, List<double>>(
+  (ref) => PaneWeights(ref),
+);
+
+class PaneWeights extends StateNotifier<List<double>> {
+  PaneWeights(this._ref) : super(_load(_ref));
+
+  final Ref _ref;
+  static const _key = 'pane_widths';
+
+  static List<double> _load(Ref ref) {
+    try {
+      final saved = ref.read(sharedPreferencesProvider).getString(_key);
+      final parts = [
+        for (final part in (saved ?? '').split(',')) ?double.tryParse(part),
+      ];
+      if (parts.length == mainViewNames.length && parts.every((w) => w > 0)) {
+        return parts;
+      }
+    } catch (_) {}
+    return paneMinWidths;
+  }
+
+  void set(List<double> weights) {
+    state = weights;
+    try {
+      _ref
+          .read(sharedPreferencesProvider)
+          .setString(_key, weights.map((w) => w.toStringAsFixed(1)).join(','));
+    } catch (_) {}
+  }
+}
+
+/// The widths [shown] views get out of [room]: shared by [weights], but
+/// never under a view's minimum while the room allows it.
+List<double> paneWidths(List<int> shown, List<double> weights, double room) {
+  final total = shown.fold<double>(0, (sum, v) => sum + weights[v]);
+  final widths = [for (final v in shown) room * weights[v] / total];
+  final minimum = shown.fold<double>(0, (sum, v) => sum + paneMinWidths[v]);
+  if (minimum > room) return widths;
+  // Views under their minimum get it; the others give up the difference in
+  // proportion to what they have above theirs.
+  for (var round = 0; round < shown.length; round++) {
+    var lacking = 0.0;
+    var spare = 0.0;
+    for (var i = 0; i < shown.length; i++) {
+      final min = paneMinWidths[shown[i]];
+      if (widths[i] < min) {
+        lacking += min - widths[i];
+        widths[i] = min;
+      } else {
+        spare += widths[i] - min;
+      }
+    }
+    if (lacking == 0 || spare == 0) break;
+    for (var i = 0; i < shown.length; i++) {
+      final over = widths[i] - paneMinWidths[shown[i]];
+      if (over > 0) widths[i] -= lacking * over / spare;
+    }
+  }
+  return widths;
+}
+
+/// The views on screen side by side. The lines between them can be
+/// dragged, as Slugger's side panels: a thin handle that follows the
+/// pointer directly (no gesture to win first) and saves once let go. Each
+/// view keeps its place (and state) as others open and close around it,
+/// and paints on its own, so dragging a line repaints only what moves.
+class WorkPanes extends ConsumerStatefulWidget {
   const WorkPanes({super.key, required this.shown, required this.views});
 
   /// The views on screen, in tab order.
@@ -195,20 +269,113 @@ class WorkPanes extends StatelessWidget {
   final List<Widget> views;
 
   @override
+  ConsumerState<WorkPanes> createState() => _WorkPanesState();
+}
+
+class _WorkPanesState extends ConsumerState<WorkPanes> {
+  /// The weights while a line is dragged; saved when it is let go.
+  List<double>? _dragged;
+  double _dragStartX = 0;
+  List<double> _dragStartWidths = const [];
+
+  void _start(int line, double x, List<double> widths) {
+    _dragStartX = x;
+    _dragStartWidths = widths;
+    _move(line, x);
+  }
+
+  void _move(int line, double x) {
+    final shown = widget.shown;
+    final widths = [..._dragStartWidths];
+    final pair = widths[line] + widths[line + 1];
+    final leftMin = paneMinWidths[shown[line]];
+    final rightMin = paneMinWidths[shown[line + 1]];
+    if (pair < leftMin + rightMin) return;
+    final left = (widths[line] + x - _dragStartX)
+        .clamp(leftMin, pair - rightMin)
+        .toDouble();
+    widths[line] = left;
+    widths[line + 1] = pair - left;
+    final List<double> saved = ref.read(paneWeightsProvider);
+    final weights = [...(_dragged ?? saved)];
+    for (var i = 0; i < shown.length; i++) {
+      weights[shown[i]] = widths[i];
+    }
+    setState(() => _dragged = weights);
+  }
+
+  void _end() {
+    final dragged = _dragged;
+    if (dragged == null) return;
+    ref.read(paneWeightsProvider.notifier).set(dragged);
+    setState(() => _dragged = null);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final view in shown) ...[
-          if (view != shown.first)
-            VerticalDivider(key: ValueKey('pane-divider-$view'), width: 1),
-          Expanded(
-            key: ValueKey('pane-$view'),
-            flex: paneMinWidths[view].round(),
-            child: views[view],
-          ),
-        ],
-      ],
+    final shown = widget.shown;
+    final List<double> saved = ref.watch(paneWeightsProvider);
+    final weights = _dragged ?? saved;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final widths = paneWidths(
+          shown,
+          weights,
+          constraints.maxWidth - (shown.length - 1),
+        );
+        final handles = <Widget>[];
+        var x = 0.0;
+        for (var i = 0; i < shown.length - 1; i++) {
+          x += widths[i];
+          handles.add(
+            Positioned(
+              key: ValueKey('pane-line-$i'),
+              left: x - 3,
+              top: 0,
+              bottom: 0,
+              width: 7,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: (event) =>
+                      _start(i, event.position.dx, widths),
+                  onPointerMove: (event) {
+                    if (event.buttons & kPrimaryButton != 0) {
+                      _move(i, event.position.dx);
+                    }
+                  },
+                  onPointerUp: (_) => _end(),
+                  onPointerCancel: (_) => _end(),
+                ),
+              ),
+            ),
+          );
+          x += 1;
+        }
+        return Stack(
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < shown.length; i++) ...[
+                  if (i > 0)
+                    VerticalDivider(
+                      key: ValueKey('pane-divider-${shown[i]}'),
+                      width: 1,
+                    ),
+                  SizedBox(
+                    key: ValueKey('pane-${shown[i]}'),
+                    width: widths[i],
+                    child: RepaintBoundary(child: widget.views[shown[i]]),
+                  ),
+                ],
+              ],
+            ),
+            ...handles,
+          ],
+        );
+      },
     );
   }
 }
