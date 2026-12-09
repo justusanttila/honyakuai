@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -339,7 +341,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       out.add(
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Wrap(spacing: 12, runSpacing: 16, children: loose),
+          child: _CoverWrap(children: loose),
         ),
       );
       loose = [];
@@ -707,9 +709,7 @@ class _SeriesCard extends ConsumerWidget {
             if (covers)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 16,
+                child: _CoverWrap(
                   children: [for (final book in sorted) _BookTile(book: book)],
                 ),
               )
@@ -847,6 +847,43 @@ class _BookRow extends ConsumerWidget {
   }
 }
 
+/// Covers in rows that fill the width: three or more a row, as many as
+/// fit at about 120 px each, all the same width.
+class _CoverWrap extends StatelessWidget {
+  const _CoverWrap({required this.children});
+
+  final List<Widget> children;
+
+  static const _gap = 12.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = constraints.maxWidth;
+        final columns = math.max(3, ((room + _gap) / (120 + _gap)).floor());
+        final width = ((room - _gap * (columns - 1)) / columns).floorToDouble();
+        return _CoverWidth(
+          width: width,
+          child: Wrap(spacing: _gap, runSpacing: 16, children: children),
+        );
+      },
+    );
+  }
+}
+
+class _CoverWidth extends InheritedWidget {
+  const _CoverWidth({required this.width, required super.child});
+
+  final double width;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_CoverWidth>()?.width ?? 120;
+
+  @override
+  bool updateShouldNotify(_CoverWidth old) => old.width != width;
+}
+
 /// What a right click on a book offers: open, read or translate it, then
 /// the series menu of a one-book series ([seriesItems]).
 Future<void> _bookMenu(
@@ -885,8 +922,6 @@ class _BookTile extends ConsumerWidget {
   final List<PopupMenuEntry<String>> Function()? seriesItems;
   final Future<void> Function(String action)? onSeriesAction;
 
-  static const width = 120.0;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -898,6 +933,7 @@ class _BookTile extends ConsumerWidget {
         ref.watch(libraryPaneProvider) == BookPane(book.id);
     void menuAt(Offset at) =>
         _bookMenu(context, at, book, seriesItems, onSeriesAction);
+    final width = _CoverWidth.of(context);
     return SizedBox(
       width: width,
       child: InkWell(
