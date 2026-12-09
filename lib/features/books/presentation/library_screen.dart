@@ -79,25 +79,37 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final appBar = AppBar(
       title: query == null
           ? const Text('Library')
-          : TextField(
-              key: const Key('library-search-field'),
-              focusNode: _searchFocus,
-              autofocus: true,
-              decoration: const InputDecoration(
-                hintText: 'Search the library',
-                border: InputBorder.none,
+          : SizedBox(
+              height: 40,
+              child: TextField(
+                key: const Key('library-search-field'),
+                focusNode: _searchFocus,
+                autofocus: true,
+                textAlignVertical: TextAlignVertical.center,
+                style: Theme.of(context).textTheme.bodyLarge,
+                decoration: InputDecoration(
+                  hintText: 'Search the library',
+                  filled: true,
+                  fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    borderSide: BorderSide.none,
+                  ),
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: IconButton(
+                    key: const Key('library-search-close'),
+                    icon: const Icon(Icons.close, size: 20),
+                    tooltip: 'Close search',
+                    onPressed: _closeSearch,
+                  ),
+                ),
+                onChanged: (text) => setState(() => _query = text),
               ),
-              onChanged: (text) => setState(() => _query = text),
             ),
       actions: [
-        if (query != null)
-          IconButton(
-            key: const Key('library-search-close'),
-            icon: const Icon(Icons.close),
-            tooltip: 'Close search',
-            onPressed: _closeSearch,
-          )
-        else
+        if (query == null)
           IconButton(
             key: const Key('library-search'),
             icon: const Icon(Icons.search),
