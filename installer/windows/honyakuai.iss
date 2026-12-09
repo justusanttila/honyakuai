@@ -1,9 +1,9 @@
 ; The Windows installer (Inno Setup 6), made by the build workflow from a
 ; release build:
 ;
-;   flutter build windows --release --build-name=0.1.0 --build-number=42
-;   iscc /DVersion=0.1.0 /DBuild=42 ^
-;        /DSetup=HonyakuAI-0.1.0-42-windows-x64-setup ^
+;   flutter build windows --release --build-name=1.0.0 --build-number=42
+;   iscc /DVersion=1.0.0 /DBuild=42 ^
+;        /DSetup=HonyakuAI-1.0.0-42-windows-x64-setup ^
 ;        installer\windows\honyakuai.iss
 ;
 ; It installs for the current user only, so it asks for no administrator

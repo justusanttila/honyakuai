@@ -7,7 +7,7 @@ check.
 
 ---
 
-## [0.1.0] — December 2026
+## [1.0.0] — December 2026
 
 ### What's New
 - **Translate Whole Books With AI**: Choose from several AI providers, or any OpenAI-compatible server, and translate a book in batches that share one conversation, so names and style stay consistent and the provider's prompt cache keeps it affordable.
