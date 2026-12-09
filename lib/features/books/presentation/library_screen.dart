@@ -78,8 +78,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   /// Whether the search field is always in the top bar: on desktop, when
-  /// the library is split and has room for it.
-  bool _searchStaysOpen(bool split) => split && !isMobilePlatform;
+  /// the list's top bar has room for it beside its buttons.
+  bool _searchStaysOpen(double width) =>
+      width >= searchFieldMinWidth && !isMobilePlatform;
+
+  /// The narrowest window whose library top bar keeps the search field
+  /// open on desktop.
+  static const searchFieldMinWidth = 500.0;
 
   @override
   Widget build(BuildContext context) {
@@ -90,7 +95,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (!split && pane != null) _unsplit(pane);
 
     final query = _query;
-    final staysOpen = _searchStaysOpen(split);
+    final staysOpen = _searchStaysOpen(size.width);
     final appBar = AppBar(
       title: query == null && !staysOpen
           ? const Text('Library')

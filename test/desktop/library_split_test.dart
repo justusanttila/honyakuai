@@ -209,10 +209,10 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a wide desktop window keeps the search field open', (
+  testWidgets('a desktop window with room keeps the search field open', (
     tester,
   ) async {
-    await pump(tester, const Size(1400, 900));
+    await pump(tester, const Size(700, 900));
     expect(find.byKey(const Key('library-search-field')), findsOneWidget);
     expect(find.byKey(const Key('library-search')), findsNothing);
     expect(find.byKey(const Key('library-search-close')), findsNothing);
