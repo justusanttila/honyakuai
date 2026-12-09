@@ -12,7 +12,7 @@ Last updated: December 2026
 BY INSTALLING, COPYING, OR OTHERWISE USING HONYAKU AI, YOU AGREE TO THE TERMS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT INSTALL OR USE THE APPLICATION.
 
 1. AGE
-Honyaku AI is for adults only. You must be 18 or older to use it.
+You must be 16 or older to use Honyaku AI.
 
 2. LICENSE GRANT
 The developer grants you a limited, non-exclusive, non-transferable, revocable license to install and use Honyaku AI on devices you own or control, subject to the terms of this agreement.
