@@ -25,6 +25,7 @@ import 'services/background_work.dart';
 import 'services/work_notices.dart';
 import 'features/account/account_providers.dart';
 import 'features/settings/presentation/app_update.dart';
+import 'features/settings/presentation/eula_dialog.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -73,16 +74,20 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
   @override
   void initState() {
     super.initState();
-    // A newer version is offered once a launch, a little after start so it
-    // doesn't hold up the library. Debug builds aren't released.
-    if (!kDebugMode) {
-      unawaited(
-        Future<void>.delayed(const Duration(seconds: 3), () {
-          final context = appNavigatorKey.currentContext;
-          if (context != null && context.mounted) return offerUpdate(context);
-        }),
-      );
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_launch()));
+  }
+
+  /// The license agreement comes first, once, before anything else asks.
+  /// Then a newer version is offered once a launch, a little after start so
+  /// it doesn't hold up the library. Debug builds aren't released.
+  Future<void> _launch() async {
+    final context = appNavigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    await EulaGate.atLaunch(context, ref.read(sharedPreferencesProvider));
+    if (kDebugMode) return;
+    await Future<void>.delayed(const Duration(seconds: 3));
+    final later = appNavigatorKey.currentContext;
+    if (later != null && later.mounted) await offerUpdate(later);
   }
 
   /// Keeps a translation run alive in the background, with its progress in

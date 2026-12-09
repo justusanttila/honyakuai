@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'eula_dialog.dart';
 import 'licenses_page.dart';
 
 const honyakuaiDeveloper = 'Justus Anttila';
@@ -171,6 +172,11 @@ class _AboutHonyakuAIState extends State<AboutHonyakuAI> {
                           const SizedBox(height: 8),
                           const Divider(height: 1),
                           const SizedBox(height: 8),
+                          TextButton(
+                            key: const Key('about-eula'),
+                            onPressed: () => EulaDialog.read(context),
+                            child: const Text('License agreement'),
+                          ),
                           TextButton(
                             key: const Key('about-licenses'),
                             onPressed: () => LicensesPage.open(context),
