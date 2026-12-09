@@ -11,7 +11,7 @@ name: Build
 # build installs over the last on every platform, and a build made on a
 # computer from pubspec.yaml after a git pull counts on from the same
 # number. Each file is named after both, as
-# HonyakuAI-0.1.0-42-android-arm64.apk, and so is the artifact holding it.
+# HonyakuAI-1.0.0-42-android-arm64.apk, and so is the artifact holding it.
 #
 # The repository's secrets it reads:
 #   PACKAGES_TOKEN             reads multi_provider_ai, conversation_ui,
