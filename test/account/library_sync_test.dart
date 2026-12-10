@@ -494,6 +494,64 @@ void main() {
     await tester.runAsync(laptop.dispose);
   });
 
+  testWidgets('deleting the account says it goes from every app and which '
+      'plan ends, and only once the address is typed', (tester) async {
+    final billing = FakeBilling()..plan = SyncPlan.sync;
+    final laptop = _Device('laptop', server, keyServer, tmp, billing: billing);
+    await tester.runAsync(() => laptop.importBook(epub));
+    await tester.runAsync(laptop.signIn);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([laptop.sync, laptop.keys]),
+              builder: (context, _) => AccountPanel(sync: laptop.sync),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tapAndWait(Key key) async {
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(key));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await laptop.sync.syncNow();
+      });
+      await tester.pumpAndSettle();
+    }
+
+    await tester.runAsync(laptop.sync.syncNow);
+    await tester.pumpAndSettle();
+    final email = laptop.sync.account!.email!;
+
+    await tapAndWait(const Key('account-delete'));
+    expect(find.textContaining('every anttila.dev app'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('account-delete-plans'))).data,
+      'Your Anttila Sync plan ends now and isn\'t charged again.',
+    );
+    final go = find.byKey(const Key('account-delete-go'));
+    expect(tester.widget<TextButton>(go).onPressed, isNull);
+    await tester.enterText(
+      find.byKey(const Key('account-delete-confirm')),
+      email.toUpperCase(),
+    );
+    await tester.pump();
+    await tapAndWait(const Key('account-delete-go'));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(laptop.sync.account, isNull);
+    expect(laptop.sync.status, LibrarySyncStatus.signedOut);
+    expect(
+      await tester.runAsync(laptop.titles),
+      hasLength(1),
+      reason: 'the books stay on the device',
+    );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(laptop.dispose);
+  });
+
   test('a library synced with one account stays out of another', () async {
     final laptop = await device('laptop');
     await laptop.importBook(epub);

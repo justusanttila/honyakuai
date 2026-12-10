@@ -29,3 +29,6 @@ order: 17
 <h3>Encrypted on Your Device</h3>
 <p>Everything is encrypted on your device before it is uploaded, book titles included, and the keys never leave your devices. The server only stores data it can't read, so nobody but you can read your library, the developer included.</p>
 <p>The Sync card shows when your library last synced. Offline, changes wait and sync when the connection is back. Signing out keeps your books on the device.</p>
+
+<h3>Deleting Your Account</h3>
+<p><strong>Delete account</strong> on the Sync card deletes your anttila.dev account for good, with everything it synced, in every anttila.dev app you use it in, and ends your Anttila Sync subscription. It asks you to type your email first. The books on your device stay there, no longer synced.</p>

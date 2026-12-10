@@ -9,6 +9,7 @@ import '../account_providers.dart';
 import '../domain/cloud_config.dart';
 import '../domain/library_sync.dart';
 import 'account_dialogs.dart';
+import 'delete_account_dialog.dart';
 
 /// Settings → Sync: the anttila.dev account the library syncs through, end
 /// to end encrypted. Hidden in a build without a cloud.
@@ -113,6 +114,17 @@ class AccountPanel extends StatelessWidget {
                   TextButton(
                     onPressed: () => _signOut(context),
                     child: const Text('Sign out'),
+                  ),
+                  TextButton(
+                    key: const Key('account-delete'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.error,
+                    ),
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => DeleteAccountDialog(sync: sync),
+                    ),
+                    child: const Text('Delete account'),
                   ),
                 ],
               ),

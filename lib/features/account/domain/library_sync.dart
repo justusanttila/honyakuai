@@ -188,6 +188,19 @@ class LibrarySync extends ChangeNotifier {
   CloudStorageUse? _storage;
   DateTime? _storageReadAt;
 
+  /// Deletes the signed-in anttila.dev account for good, in every app that
+  /// uses it. The server ends its plans first, so it is never charged
+  /// again. The library stays on this device; its keys for the account are
+  /// forgotten here, and it is signed out.
+  Future<void> deleteAccount() async {
+    final account = auth.account;
+    if (account == null) throw const CloudAccessDenied('Not signed in');
+    await auth.deleteAccount();
+    await keys.forgetAccount(account);
+    _subscription = null;
+    requestSync();
+  }
+
   /// After each round that brought other devices' changes, the scopes they
   /// went into: book ids, and [libraryScope] for the series and glossaries.
   /// [picturesArrived] says pictures came. The screens showing them read
