@@ -15,10 +15,13 @@ const honyakuUpdateFeed =
 /// Checks the feed for a version newer than this build. Null when it
 /// couldn't tell (no network, no feed yet).
 Future<UpdateInfo?> checkForUpdate({UpdateChecker? checker}) async {
-  final version = (await PackageInfo.fromPlatform()).version;
+  final package = await PackageInfo.fromPlatform();
   final platform = UpdatePlatform.current;
   return (checker ?? UpdateChecker(feedUrl: honyakuUpdateFeed)).check(
-    currentVersion: version,
+    currentVersion: package.version,
+    // The "+N" the build was made with, so a rebuild of the same version
+    // with a fix is offered too.
+    currentBuild: int.tryParse(package.buildNumber),
     platform: platform,
     arch: UpdatePlatform.buildArch,
     packageType: platform == 'linux'
@@ -35,13 +38,13 @@ Future<void> offerUpdate(BuildContext context) async {
   final info = await checkForUpdate();
   if (info == null || !info.updateAvailable || !context.mounted) return;
   final prefs = await SharedPreferences.getInstance();
-  if (prefs.getString(_dismissedKey) == info.latestVersion) return;
+  if (prefs.getString(_dismissedKey) == info.dismissKey) return;
   if (!context.mounted) return;
   final later = await showDialog<bool>(
     context: context,
     builder: (_) => UpdateAvailableDialog(info: info),
   );
-  if (later ?? false) await prefs.setString(_dismissedKey, info.latestVersion);
+  if (later ?? false) await prefs.setString(_dismissedKey, info.dismissKey);
 }
 
 /// Whether [info]'s update installs from inside the app: a signed feed with
@@ -95,8 +98,8 @@ class UpdateAvailableDialog extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'HonyakuAI ${info.latestVersion} is out. '
-                'You have ${info.currentVersion}.',
+                'HonyakuAI ${info.latestLabel} is out. '
+                'You have ${info.currentLabel}.',
               ),
               if (notes.isNotEmpty) ...[
                 const SizedBox(height: 12),
@@ -204,7 +207,7 @@ class _UpdateInstallDialogState extends State<UpdateInstallDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final version = widget.info.latestVersion;
+    final version = widget.info.latestLabel;
     return AlertDialog(
       title: Text(switch (_stage) {
         _Stage.downloading => 'Downloading $version',
@@ -316,7 +319,7 @@ class _UpdateTileState extends State<UpdateTile> {
                   info == null
                       ? "Couldn't check for updates right now."
                       : newer
-                      ? 'Version ${info.latestVersion} is out.'
+                      ? 'Version ${info.latestLabel} is out.'
                       : 'HonyakuAI is up to date.',
                 ),
           trailing: newer
