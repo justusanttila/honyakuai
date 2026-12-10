@@ -5,7 +5,7 @@ icon: sync
 order: 17
 ---
 
-<p>Sync keeps your library the same on all your devices, such as your phone and your computer, through your <strong>anttila.dev account</strong>: the same account Slugger and ChapterAI use. It is part of <strong>Anttila Sync</strong>, which is coming soon; see <a href="#sync-plan" data-doc-go="sync-plan">Free Version &amp; Sync</a>.</p>
+<p>Sync keeps your library the same on all your devices, such as your phone and your computer, through your <strong>anttila.dev account</strong>: the same account Slugger and ChapterAI use. It needs an <strong>Anttila Sync</strong> subscription, €9 a year for every anttila.dev app on the account, with the first 7 days free; see <a href="#sync-plan" data-doc-go="sync-plan">Free Version &amp; Sync</a>.</p>
 
 <h3>What Syncs</h3>
 <p>Your series, books, translations, glossaries and pictures. Your API keys and the app's settings stay on each device.</p>
@@ -21,6 +21,7 @@ order: 17
 <h3>Setting It Up</h3>
 <ol>
   <li>In <strong>Settings → Sync</strong>, tap <strong>Sign in or create account</strong>.</li>
+  <li>Tap <strong>Subscribe</strong> and pay in the page that opens, then come back and tap <strong>Done</strong>. An account that already has Anttila Sync from another anttila.dev app syncs right away.</li>
   <li>On your first device, save the <strong>recovery code</strong> it shows. Without it, losing every device loses the synced copy of your library.</li>
   <li>On each further device, sign in with the same account. Approve the new device on one that already syncs by checking that both show the same code, or use your recovery code.</li>
 </ol>

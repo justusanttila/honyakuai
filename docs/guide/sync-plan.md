@@ -21,4 +21,4 @@ order: 2
 </ul>
 
 <h3>Anttila Sync</h3>
-<p>Anttila Sync keeps your library the same on your phone and your computer, end-to-end encrypted, for <strong>€9 a year</strong> on your anttila.dev account. One subscription covers every anttila.dev app you sign in to with the same account. Your account gets <strong>1 GB of space</strong>, shared by all your apps, and your anttila.dev account page shows how much each app uses. Subscriptions are coming soon; see <a href="#sync" data-doc-go="sync">Sync</a> for what it does. Until then, move your library between devices with a backup; see <a href="#backup" data-doc-go="backup">Backup &amp; Restore</a>.</p>
+<p>Anttila Sync keeps your library the same on your phone and your computer, end-to-end encrypted, for <strong>€9 a year</strong> on your anttila.dev account. One subscription covers every anttila.dev app you sign in to with the same account. Your account gets <strong>1 GB of space</strong>, shared by all your apps, and your anttila.dev account page shows how much each app uses. The first 7 days are free; see <a href="#sync" data-doc-go="sync">Sync</a> to set it up.</p>

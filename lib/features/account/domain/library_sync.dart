@@ -15,6 +15,7 @@ import '../../../services/app_logger.dart';
 import '../../books/data/book_image_store.dart';
 import '../../books/domain/book_download.dart';
 import 'book_row_log.dart';
+import 'cloud_config.dart';
 import 'library_names.dart';
 import 'picture_sync.dart';
 
@@ -72,6 +73,10 @@ enum LibrarySyncStatus {
   /// This device's library already syncs with another account.
   otherAccount,
 
+  /// The account has no sync subscription: the library stays on this
+  /// device until it has one ([LibrarySync.subscription]).
+  unpaid,
+
   /// This build is older than the oldest one the cloud still lets sync, as
   /// a release older builds can't sync with safely turns them off. What is
   /// written here waits on this device until the app is updated.
@@ -102,6 +107,7 @@ class LibrarySync extends ChangeNotifier {
     required this.bindAccount,
     required this.versions,
     required this.build,
+    required this.billing,
     this.every = const Duration(minutes: 2),
     this.checkEvery = const Duration(seconds: 15),
     this.clock = DateTime.now,
@@ -139,6 +145,10 @@ class LibrarySync extends ChangeNotifier {
   /// it has none, which no minimum stops.
   final int? build;
 
+  /// The account's sync subscription. Sync is paid for on the account, so
+  /// each round asks whether it may run.
+  final CloudBilling billing;
+
   final Duration every;
 
   /// How often to look for changes written here since the last round.
@@ -158,6 +168,23 @@ class LibrarySync extends ChangeNotifier {
   /// How full the account's cloud space was at the last look, or null
   /// before one. Looked up every few rounds, and when the cloud said full.
   CloudStorageUse? get storage => _storage;
+
+  /// The account's sync subscription as the last round found it; null
+  /// before a round asked.
+  SyncSubscription? get subscription => _subscription;
+  SyncSubscription? _subscription;
+
+  /// Asks the seller for the subscription again (just paid, say) and runs
+  /// a round with what it says.
+  Future<void> refreshSubscription() async {
+    try {
+      await billing.refreshSubscription();
+    } on CloudException {
+      // The round says what is wrong, offline or otherwise.
+    }
+    await syncNow();
+  }
+
   CloudStorageUse? _storage;
   DateTime? _storageReadAt;
 
@@ -266,6 +293,19 @@ class LibrarySync extends ChangeNotifier {
       return;
     }
     try {
+      _subscription = await billing.syncSubscription(CloudConfig.app);
+    } on CloudUnavailable {
+      _set(LibrarySyncStatus.offline);
+      return;
+    } on CloudException catch (e) {
+      _set(LibrarySyncStatus.failed, error: e.message);
+      return;
+    }
+    if (!_subscription!.allowed) {
+      _set(LibrarySyncStatus.unpaid);
+      return;
+    }
+    try {
       await keys.refresh();
     } on CloudUnavailable {
       _set(LibrarySyncStatus.offline);
@@ -304,6 +344,12 @@ class LibrarySync extends ChangeNotifier {
       _set(LibrarySyncStatus.synced);
     } on CloudUnavailable {
       _set(LibrarySyncStatus.offline);
+    } on CloudUnpaid {
+      // It ended since the round asked.
+      _subscription = await billing
+          .syncSubscription(CloudConfig.app)
+          .catchError((_) => _subscription!);
+      _set(LibrarySyncStatus.unpaid);
     } on CloudFull catch (e) {
       await _readStorage(force: true);
       _set(LibrarySyncStatus.full, error: e.message);

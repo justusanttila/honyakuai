@@ -74,6 +74,7 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
     bindAccount: (id) => preferences.setString(accountBoundKey, id),
     versions: cloud,
     build: int.tryParse(package.buildNumber),
+    billing: cloud,
   );
   // Places read before sync, so another device can take them up.
   await ReadingPlaces(db, preferences).backfill();
