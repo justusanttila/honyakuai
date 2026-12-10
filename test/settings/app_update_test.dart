@@ -34,13 +34,14 @@ void main() {
     );
   });
 
-  List<int> feed(String version) => utf8.encode(
+  List<int> feed(String version, {int? build}) => utf8.encode(
     jsonEncode({
       'schema_version': 2,
       'download_page_url': 'https://anttila.dev/honyakuai/download',
       'releases': [
         {
           'version': version,
+          'build': ?build,
           'artifacts': [
             {
               'filename': 'HonyakuAI-$version-windows-x64-setup.exe',
@@ -57,8 +58,12 @@ void main() {
     }),
   );
 
-  Future<UpdateChecker> checker(String version, {bool signed = true}) async {
-    final body = feed(version);
+  Future<UpdateChecker> checker(
+    String version, {
+    bool signed = true,
+    int? build,
+  }) async {
+    final body = feed(version, build: build);
     final signature = await Ed25519().sign(body, keyPair: key);
     return UpdateChecker(
       feedUrl: honyakuUpdateFeed,
@@ -106,6 +111,22 @@ void main() {
 
   testWidgets('the same version is up to date', (tester) async {
     await check(tester, (await tester.runAsync(() => checker('0.1.0')))!);
+    expect(find.text('HonyakuAI is up to date.'), findsOneWidget);
+  }, variant: windows);
+
+  testWidgets('a newer build of the same version is offered', (tester) async {
+    await check(
+      tester,
+      (await tester.runAsync(() => checker('0.1.0', build: 41)))!,
+    );
+    expect(find.text('Version 0.1.0 (build 41) is out.'), findsOneWidget);
+  }, variant: windows);
+
+  testWidgets('the build that is out is up to date', (tester) async {
+    await check(
+      tester,
+      (await tester.runAsync(() => checker('0.1.0', build: 40)))!,
+    );
     expect(find.text('HonyakuAI is up to date.'), findsOneWidget);
   }, variant: windows);
 
