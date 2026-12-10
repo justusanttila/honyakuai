@@ -71,6 +71,11 @@ enum LibrarySyncStatus {
 
   /// This device's library already syncs with another account.
   otherAccount,
+
+  /// This build is older than the oldest one the cloud still lets sync, as
+  /// a release older builds can't sync with safely turns them off. What is
+  /// written here waits on this device until the app is updated.
+  outdated,
 }
 
 /// Runs HonyakuAI's sync rounds: the series and glossaries, every book's
@@ -95,6 +100,8 @@ class LibrarySync extends ChangeNotifier {
     required this.deviceId,
     required this.boundAccount,
     required this.bindAccount,
+    required this.versions,
+    required this.build,
     this.every = const Duration(minutes: 2),
     this.checkEvery = const Duration(seconds: 15),
     this.clock = DateTime.now,
@@ -123,6 +130,14 @@ class LibrarySync extends ChangeNotifier {
   /// without starting over.
   final Future<String?> Function() boundAccount;
   final Future<void> Function(String accountId) bindAccount;
+
+  /// The oldest build of the app that may still sync, asked before each
+  /// round.
+  final CloudAppVersions versions;
+
+  /// This build's number, the one after the "+" in its version; null when
+  /// it has none, which no minimum stops.
+  final int? build;
 
   final Duration every;
 
@@ -246,6 +261,10 @@ class LibrarySync extends ChangeNotifier {
       _set(LibrarySyncStatus.otherAccount);
       return;
     }
+    if (await _outdated()) {
+      _set(LibrarySyncStatus.outdated);
+      return;
+    }
     try {
       await keys.refresh();
     } on CloudUnavailable {
@@ -303,6 +322,19 @@ class LibrarySync extends ChangeNotifier {
         _pulled.add({..._pulledScopes});
       }
       _pulledScopes.clear();
+    }
+  }
+
+  /// Whether the cloud no longer lets this build sync. When it can't say
+  /// (offline, or a server without the minimum yet), the round goes on and
+  /// its next call says what is wrong.
+  Future<bool> _outdated() async {
+    final build = this.build;
+    if (build == null) return false;
+    try {
+      return build < await versions.minimumBuild();
+    } on CloudException {
+      return false;
     }
   }
 

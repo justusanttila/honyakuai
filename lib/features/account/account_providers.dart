@@ -9,6 +9,7 @@ import 'package:encrypted_sync/crypto/encrypted_cloud.dart';
 import 'package:encrypted_sync/crypto/key_vault.dart';
 import 'package:encrypted_sync/crypto/keyring.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -44,6 +45,7 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
   final db = ref.watch(databaseProvider);
   final preferences = await SharedPreferences.getInstance();
   final deviceId = await _deviceId(preferences);
+  final package = await PackageInfo.fromPlatform();
   final keys = AccountKeys(
     auth: cloud,
     directory: cloud,
@@ -70,6 +72,8 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
     deviceId: deviceId,
     boundAccount: () async => preferences.getString(accountBoundKey),
     bindAccount: (id) => preferences.setString(accountBoundKey, id),
+    versions: cloud,
+    build: int.tryParse(package.buildNumber),
   );
   // Places read before sync, so another device can take them up.
   await ReadingPlaces(db, preferences).backfill();

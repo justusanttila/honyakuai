@@ -139,6 +139,9 @@ class AccountPanel extends StatelessWidget {
       LibrarySyncStatus.otherAccount =>
         'This device\'s library syncs with another account. Sign in with '
             'that one to sync it.',
+      LibrarySyncStatus.outdated =>
+        'Not syncing: this version is too old to sync. Update HonyakuAI to '
+            'sync again; changes wait on this device.',
     };
   }
 

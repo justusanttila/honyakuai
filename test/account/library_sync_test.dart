@@ -26,10 +26,15 @@ import '../helpers/tiny_epub.dart';
 /// One of alice's devices running HonyakuAI: its own database and picture
 /// folder, the shared fake cloud.
 class _Device {
-  _Device(this.name, FakeServer server, FakeKeyServer keyServer, this.root)
-    : db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory())),
-      auth = FakeAuth(),
-      cloud = KeyedCloud(server, 'alice@example.com', keyServer) {
+  _Device(
+    this.name,
+    FakeServer server,
+    FakeKeyServer keyServer,
+    this.root, {
+    int? build = 10,
+  }) : db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory())),
+       auth = FakeAuth(),
+       cloud = KeyedCloud(server, 'alice@example.com', keyServer) {
     pictures = BookImageStore(
       db,
       directory: () async => Directory('${root.path}/$name/pictures'),
@@ -60,6 +65,8 @@ class _Device {
       deviceId: 'device-$name',
       boundAccount: () async => bound,
       bindAccount: (id) async => bound = id,
+      versions: cloud,
+      build: build,
     );
   }
 
@@ -386,6 +393,40 @@ void main() {
     await laptop.sync.syncNow();
     expect(laptop.sync.status, LibrarySyncStatus.otherAccount);
     expect(server.scripts, isEmpty);
+  });
+
+  test('a build older than the cloud allows stops syncing and keeps its '
+      'library on the device until it may sync again', () async {
+    server.minimumBuild = 11;
+    final laptop = _Device('laptop', server, keyServer, tmp, build: 10);
+    addTearDown(laptop.dispose);
+    await laptop.importBook(epub);
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.outdated);
+    expect(server.scripts, isEmpty, reason: 'nothing sent');
+
+    server.minimumBuild = 10;
+    await laptop.sync.syncNow();
+    expect(
+      laptop.sync.status,
+      LibrarySyncStatus.synced,
+      reason: '${laptop.sync.error}',
+    );
+    expect(server.scripts, isNotEmpty);
+  });
+
+  test('a build with no build number is never stopped', () async {
+    server.minimumBuild = 11;
+    final laptop = _Device('laptop', server, keyServer, tmp, build: null);
+    addTearDown(laptop.dispose);
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    expect(
+      laptop.sync.status,
+      LibrarySyncStatus.synced,
+      reason: '${laptop.sync.error}',
+    );
   });
 
   test('book script ids are uuids made from the book id', () {
