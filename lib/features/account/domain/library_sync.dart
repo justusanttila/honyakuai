@@ -131,8 +131,8 @@ class LibrarySync extends ChangeNotifier {
   final Future<String?> Function() boundAccount;
   final Future<void> Function(String accountId) bindAccount;
 
-  /// The oldest build of the app that may still sync, asked before each
-  /// round.
+  /// The oldest build of the app that may still sync, asked before a round
+  /// at most every [buildCheckEvery].
   final CloudAppVersions versions;
 
   /// This build's number, the one after the "+" in its version; null when
@@ -325,18 +325,31 @@ class LibrarySync extends ChangeNotifier {
     }
   }
 
-  /// Whether the cloud no longer lets this build sync. When it can't say
-  /// (offline, or a server without the minimum yet), the round goes on and
-  /// its next call says what is wrong.
+  /// Whether the cloud no longer lets this build sync, asked at most every
+  /// [buildCheckEvery]; a failure keeps what was said last.
   Future<bool> _outdated() async {
     final build = this.build;
     if (build == null) return false;
-    try {
-      return build < await versions.minimumBuild();
-    } on CloudException {
-      return false;
+    final at = clock();
+    final checked = _buildCheckedAt;
+    if (checked != null && at.difference(checked) < buildCheckEvery) {
+      return _tooOld;
     }
+    try {
+      _tooOld = build < await versions.minimumBuild();
+      _buildCheckedAt = at;
+    } on CloudException {
+      // Asked again next round.
+    }
+    return _tooOld;
   }
+
+  bool _tooOld = false;
+  DateTime? _buildCheckedAt;
+
+  /// How often a round asks again for the oldest build that may sync. It
+  /// changes rarely, and only by hand.
+  static const buildCheckEvery = Duration(minutes: 15);
 
   Future<RowSync> _rowSync(String accountId) async {
     if (_sync != null && _syncAccount == accountId) return _sync!;

@@ -32,6 +32,7 @@ class _Device {
     FakeKeyServer keyServer,
     this.root, {
     int? build = 10,
+    DateTime Function()? clock,
   }) : db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory())),
        auth = FakeAuth(),
        cloud = KeyedCloud(server, 'alice@example.com', keyServer) {
@@ -67,6 +68,7 @@ class _Device {
       bindAccount: (id) async => bound = id,
       versions: cloud,
       build: build,
+      clock: clock ?? DateTime.now,
     );
   }
 
@@ -398,7 +400,15 @@ void main() {
   test('a build older than the cloud allows stops syncing and keeps its '
       'library on the device until it may sync again', () async {
     server.minimumBuild = 11;
-    final laptop = _Device('laptop', server, keyServer, tmp, build: 10);
+    var now = DateTime(2026, 12, 10);
+    final laptop = _Device(
+      'laptop',
+      server,
+      keyServer,
+      tmp,
+      build: 10,
+      clock: () => now,
+    );
     addTearDown(laptop.dispose);
     await laptop.importBook(epub);
     await laptop.signIn();
@@ -406,7 +416,16 @@ void main() {
     expect(laptop.sync.status, LibrarySyncStatus.outdated);
     expect(server.scripts, isEmpty, reason: 'nothing sent');
 
+    // Lowered, it is asked again only a while later; offline then, the
+    // last answer stands until the cloud can say.
     server.minimumBuild = 10;
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.outdated);
+    now = now.add(LibrarySync.buildCheckEvery);
+    server.offline = true;
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.outdated);
+    server.offline = false;
     await laptop.sync.syncNow();
     expect(
       laptop.sync.status,
