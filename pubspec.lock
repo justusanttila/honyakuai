@@ -369,7 +369,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: e1dfa9f1a66df132bf44a238b206e9dfb8ae1e35
+      resolved-ref: "1f7238d2c74f074c87e87d08cec5e182f48e289c"
       url: "https://github.com/justusanttila/encrypted_sync.git"
     source: git
     version: "0.1.0"

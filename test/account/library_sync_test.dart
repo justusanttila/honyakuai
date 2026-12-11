@@ -8,11 +8,13 @@ import 'package:encrypted_sync/crypto/encrypted_cloud.dart';
 import 'package:encrypted_sync/crypto/keyring.dart';
 import 'package:encrypted_sync/testing/fake_cloud.dart';
 import 'package:encrypted_sync/testing/fake_keys.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/account/domain/library_names.dart';
 import 'package:honyakuai/features/account/domain/library_sync.dart';
+import 'package:honyakuai/features/account/presentation/account_card.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
 import 'package:honyakuai/features/books/domain/book_download.dart';
 import 'package:honyakuai/features/books/domain/book_structure.dart';
@@ -26,10 +28,18 @@ import '../helpers/tiny_epub.dart';
 /// One of alice's devices running HonyakuAI: its own database and picture
 /// folder, the shared fake cloud.
 class _Device {
-  _Device(this.name, FakeServer server, FakeKeyServer keyServer, this.root)
-    : db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory())),
-      auth = FakeAuth(),
-      cloud = KeyedCloud(server, 'alice@example.com', keyServer) {
+  _Device(
+    this.name,
+    FakeServer server,
+    FakeKeyServer keyServer,
+    this.root, {
+    int? build = 10,
+    DateTime Function()? clock,
+    FakeBilling? billing,
+  }) : billing = billing ?? FakeBilling(),
+       db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory())),
+       auth = FakeAuth(),
+       cloud = KeyedCloud(server, 'alice@example.com', keyServer) {
     pictures = BookImageStore(
       db,
       directory: () async => Directory('${root.path}/$name/pictures'),
@@ -60,11 +70,18 @@ class _Device {
       deviceId: 'device-$name',
       boundAccount: () async => bound,
       bindAccount: (id) async => bound = id,
+      versions: cloud,
+      build: build,
+      clock: clock ?? DateTime.now,
+      billing: this.billing,
     );
   }
 
   final String name;
   final Directory root;
+
+  /// The account's subscription, shared by its devices.
+  final FakeBilling billing;
   final AppDatabase db;
   final FakeAuth auth;
   final KeyedCloud cloud;
@@ -378,6 +395,163 @@ void main() {
     expect(server.commitCalls, before);
   });
 
+  test('an account without a sync subscription keeps its library on the '
+      'device, and syncs it once it has one', () async {
+    final billing = FakeBilling()
+      ..subscriptions['honyakuai'] = const SyncSubscription(
+        required: true,
+        allowed: false,
+      );
+    final laptop = _Device('laptop', server, keyServer, tmp, billing: billing);
+    addTearDown(laptop.dispose);
+    await laptop.importBook(epub);
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.unpaid);
+    expect(laptop.sync.subscription?.allowed, isFalse);
+    expect(server.scripts, isEmpty, reason: 'nothing sent');
+
+    await billing.checkoutPlan(SyncPlan.sync);
+    await laptop.sync.refreshSubscription();
+    expect(billing.refreshes, 1);
+    expect(
+      laptop.sync.status,
+      LibrarySyncStatus.synced,
+      reason: '${laptop.sync.error}',
+    );
+    expect(laptop.sync.subscription?.status, SubscriptionStatus.active);
+    expect(server.scripts, isNotEmpty);
+  });
+
+  testWidgets('the card offers a subscription while sync needs one, opens '
+      'the checkout, and syncs once paid; then offers to manage it', (
+    tester,
+  ) async {
+    final billing = FakeBilling()
+      ..subscriptions['honyakuai'] = const SyncSubscription(
+        required: true,
+        allowed: false,
+      );
+    final laptop = _Device('laptop', server, keyServer, tmp, billing: billing);
+    final opened = <Uri>[];
+    await tester.runAsync(laptop.signIn);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([laptop.sync, laptop.keys]),
+              builder: (context, _) => AccountPanel(
+                sync: laptop.sync,
+                openUrl: (url) async {
+                  opened.add(url);
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> round() async {
+      await tester.runAsync(laptop.sync.syncNow);
+      await tester.pumpAndSettle();
+    }
+
+    // Taps outside the test's fake clock, as the rounds it starts do real
+    // work, and waits for them.
+    Future<void> tapAndWait(Key key) async {
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(key));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await laptop.sync.syncNow();
+      });
+      await tester.pumpAndSettle();
+    }
+
+    String status() =>
+        tester.widget<Text>(find.byKey(const Key('account-status'))).data!;
+
+    await round();
+    expect(status(), 'Not syncing: sync needs a subscription');
+    expect(find.textContaining('9 € a year'), findsOneWidget);
+    expect(find.byKey(const Key('account-manage-subscription')), findsNothing);
+
+    await tapAndWait(const Key('account-subscribe'));
+    expect(opened, [Uri.parse('https://polar.test/checkout/sync')]);
+    await tapAndWait(const Key('account-checkout-done'));
+    await round();
+    expect(status(), startsWith('Synced'), reason: '${laptop.sync.error}');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('account-subscription'))).data,
+      startsWith('Anttila Sync paid until'),
+    );
+
+    await tapAndWait(const Key('account-manage-subscription'));
+    expect(opened.last, Uri.parse('https://polar.test/portal'));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(laptop.dispose);
+  });
+
+  testWidgets('deleting the account says it goes from every app and which '
+      'plan ends, and only once the address is typed', (tester) async {
+    final billing = FakeBilling()..plan = SyncPlan.sync;
+    final laptop = _Device('laptop', server, keyServer, tmp, billing: billing);
+    await tester.runAsync(() => laptop.importBook(epub));
+    await tester.runAsync(laptop.signIn);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([laptop.sync, laptop.keys]),
+              builder: (context, _) => AccountPanel(sync: laptop.sync),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tapAndWait(Key key) async {
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(key));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await laptop.sync.syncNow();
+      });
+      await tester.pumpAndSettle();
+    }
+
+    await tester.runAsync(laptop.sync.syncNow);
+    await tester.pumpAndSettle();
+    final email = laptop.sync.account!.email!;
+
+    await tapAndWait(const Key('account-delete'));
+    expect(find.textContaining('every anttila.dev app'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('account-delete-plans'))).data,
+      'Your Anttila Sync plan ends now and isn\'t charged again.',
+    );
+    final go = find.byKey(const Key('account-delete-go'));
+    expect(tester.widget<TextButton>(go).onPressed, isNull);
+    await tester.enterText(
+      find.byKey(const Key('account-delete-confirm')),
+      email.toUpperCase(),
+    );
+    await tester.pump();
+    await tapAndWait(const Key('account-delete-go'));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(laptop.sync.account, isNull);
+    expect(laptop.sync.status, LibrarySyncStatus.signedOut);
+    expect(
+      await tester.runAsync(laptop.titles),
+      hasLength(1),
+      reason: 'the books stay on the device',
+    );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(laptop.dispose);
+  });
+
   test('a library synced with one account stays out of another', () async {
     final laptop = await device('laptop');
     await laptop.importBook(epub);
@@ -386,6 +560,57 @@ void main() {
     await laptop.sync.syncNow();
     expect(laptop.sync.status, LibrarySyncStatus.otherAccount);
     expect(server.scripts, isEmpty);
+  });
+
+  test('a build older than the cloud allows stops syncing and keeps its '
+      'library on the device until it may sync again', () async {
+    server.minimumBuild = 11;
+    var now = DateTime(2026, 12, 10);
+    final laptop = _Device(
+      'laptop',
+      server,
+      keyServer,
+      tmp,
+      build: 10,
+      clock: () => now,
+    );
+    addTearDown(laptop.dispose);
+    await laptop.importBook(epub);
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.outdated);
+    expect(server.scripts, isEmpty, reason: 'nothing sent');
+
+    // Lowered, it is asked again only a while later; offline then, the
+    // last answer stands until the cloud can say.
+    server.minimumBuild = 10;
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.outdated);
+    now = now.add(LibrarySync.buildCheckEvery);
+    server.offline = true;
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.outdated);
+    server.offline = false;
+    await laptop.sync.syncNow();
+    expect(
+      laptop.sync.status,
+      LibrarySyncStatus.synced,
+      reason: '${laptop.sync.error}',
+    );
+    expect(server.scripts, isNotEmpty);
+  });
+
+  test('a build with no build number is never stopped', () async {
+    server.minimumBuild = 11;
+    final laptop = _Device('laptop', server, keyServer, tmp, build: null);
+    addTearDown(laptop.dispose);
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    expect(
+      laptop.sync.status,
+      LibrarySyncStatus.synced,
+      reason: '${laptop.sync.error}',
+    );
   });
 
   test('book script ids are uuids made from the book id', () {

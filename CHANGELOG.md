@@ -18,6 +18,6 @@ check.
 - **Review and Edit**: A Review tab that steps through flagged passages, hand edits with undo, translating flagged passages again, and an assistant whose edits you approve.
 - **Glossary**: Edit it, import and export it as YAML, and take the AI's suggestions.
 - **Reader**: A full-screen paged reader with themes, and side-by-side views on wide windows.
-- **EPUB Export, Backup and Sync**: Export a translated EPUB, back up all app data, and sync between your devices end-to-end encrypted with an Anttila.dev account.
+- **EPUB Export, Backup and Sync**: Export a translated EPUB, back up all app data, and sync between your devices end-to-end encrypted with an Anttila.dev account and an Anttila Sync subscription (€9 a year for every anttila.dev app, the first 7 days free). Delete account on the Sync card deletes the account and everything it synced. If a later release changes what syncs in a way this version can't follow, sync pauses and Settings asks you to update; changes made meanwhile stay on this device.
 - **Runs in the Background on Android**: Translations and imports keep going with the screen off, and a notification says when they finish.
 - **Updates From the App**: HonyakuAI checks for a new version, downloads it and starts the installer for you.

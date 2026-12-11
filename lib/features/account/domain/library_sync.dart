@@ -15,6 +15,7 @@ import '../../../services/app_logger.dart';
 import '../../books/data/book_image_store.dart';
 import '../../books/domain/book_download.dart';
 import 'book_row_log.dart';
+import 'cloud_config.dart';
 import 'library_names.dart';
 import 'picture_sync.dart';
 
@@ -71,6 +72,15 @@ enum LibrarySyncStatus {
 
   /// This device's library already syncs with another account.
   otherAccount,
+
+  /// The account has no sync subscription: the library stays on this
+  /// device until it has one ([LibrarySync.subscription]).
+  unpaid,
+
+  /// This build is older than the oldest one the cloud still lets sync, as
+  /// a release older builds can't sync with safely turns them off. What is
+  /// written here waits on this device until the app is updated.
+  outdated,
 }
 
 /// Runs HonyakuAI's sync rounds: the series and glossaries, every book's
@@ -95,6 +105,9 @@ class LibrarySync extends ChangeNotifier {
     required this.deviceId,
     required this.boundAccount,
     required this.bindAccount,
+    required this.versions,
+    required this.build,
+    required this.billing,
     this.every = const Duration(minutes: 2),
     this.checkEvery = const Duration(seconds: 15),
     this.clock = DateTime.now,
@@ -124,6 +137,18 @@ class LibrarySync extends ChangeNotifier {
   final Future<String?> Function() boundAccount;
   final Future<void> Function(String accountId) bindAccount;
 
+  /// The oldest build of the app that may still sync, asked before a round
+  /// at most every [buildCheckEvery].
+  final CloudAppVersions versions;
+
+  /// This build's number, the one after the "+" in its version; null when
+  /// it has none, which no minimum stops.
+  final int? build;
+
+  /// The account's sync subscription. Sync is paid for on the account, so
+  /// each round asks whether it may run.
+  final CloudBilling billing;
+
   final Duration every;
 
   /// How often to look for changes written here since the last round.
@@ -143,8 +168,38 @@ class LibrarySync extends ChangeNotifier {
   /// How full the account's cloud space was at the last look, or null
   /// before one. Looked up every few rounds, and when the cloud said full.
   CloudStorageUse? get storage => _storage;
+
+  /// The account's sync subscription as the last round found it; null
+  /// before a round asked.
+  SyncSubscription? get subscription => _subscription;
+  SyncSubscription? _subscription;
+
+  /// Asks the seller for the subscription again (just paid, say) and runs
+  /// a round with what it says.
+  Future<void> refreshSubscription() async {
+    try {
+      await billing.refreshSubscription();
+    } on CloudException {
+      // The round says what is wrong, offline or otherwise.
+    }
+    await syncNow();
+  }
+
   CloudStorageUse? _storage;
   DateTime? _storageReadAt;
+
+  /// Deletes the signed-in anttila.dev account for good, in every app that
+  /// uses it. The server ends its plans first, so it is never charged
+  /// again. The library stays on this device; its keys for the account are
+  /// forgotten here, and it is signed out.
+  Future<void> deleteAccount() async {
+    final account = auth.account;
+    if (account == null) throw const CloudAccessDenied('Not signed in');
+    await auth.deleteAccount();
+    await keys.forgetAccount(account);
+    _subscription = null;
+    requestSync();
+  }
 
   /// After each round that brought other devices' changes, the scopes they
   /// went into: book ids, and [libraryScope] for the series and glossaries.
@@ -246,6 +301,23 @@ class LibrarySync extends ChangeNotifier {
       _set(LibrarySyncStatus.otherAccount);
       return;
     }
+    if (await _outdated()) {
+      _set(LibrarySyncStatus.outdated);
+      return;
+    }
+    try {
+      _subscription = await billing.syncSubscription(CloudConfig.app);
+    } on CloudUnavailable {
+      _set(LibrarySyncStatus.offline);
+      return;
+    } on CloudException catch (e) {
+      _set(LibrarySyncStatus.failed, error: e.message);
+      return;
+    }
+    if (!_subscription!.allowed) {
+      _set(LibrarySyncStatus.unpaid);
+      return;
+    }
     try {
       await keys.refresh();
     } on CloudUnavailable {
@@ -285,6 +357,12 @@ class LibrarySync extends ChangeNotifier {
       _set(LibrarySyncStatus.synced);
     } on CloudUnavailable {
       _set(LibrarySyncStatus.offline);
+    } on CloudUnpaid {
+      // It ended since the round asked.
+      _subscription = await billing
+          .syncSubscription(CloudConfig.app)
+          .catchError((_) => _subscription!);
+      _set(LibrarySyncStatus.unpaid);
     } on CloudFull catch (e) {
       await _readStorage(force: true);
       _set(LibrarySyncStatus.full, error: e.message);
@@ -305,6 +383,32 @@ class LibrarySync extends ChangeNotifier {
       _pulledScopes.clear();
     }
   }
+
+  /// Whether the cloud no longer lets this build sync, asked at most every
+  /// [buildCheckEvery]; a failure keeps what was said last.
+  Future<bool> _outdated() async {
+    final build = this.build;
+    if (build == null) return false;
+    final at = clock();
+    final checked = _buildCheckedAt;
+    if (checked != null && at.difference(checked) < buildCheckEvery) {
+      return _tooOld;
+    }
+    try {
+      _tooOld = build < await versions.minimumBuild();
+      _buildCheckedAt = at;
+    } on CloudException {
+      // Asked again next round.
+    }
+    return _tooOld;
+  }
+
+  bool _tooOld = false;
+  DateTime? _buildCheckedAt;
+
+  /// How often a round asks again for the oldest build that may sync. It
+  /// changes rarely, and only by hand.
+  static const buildCheckEvery = Duration(minutes: 15);
 
   Future<RowSync> _rowSync(String accountId) async {
     if (_sync != null && _syncAccount == accountId) return _sync!;

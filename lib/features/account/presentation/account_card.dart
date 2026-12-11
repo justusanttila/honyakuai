@@ -9,6 +9,7 @@ import '../account_providers.dart';
 import '../domain/cloud_config.dart';
 import '../domain/library_sync.dart';
 import 'account_dialogs.dart';
+import 'delete_account_dialog.dart';
 
 /// Settings → Sync: the anttila.dev account the library syncs through, end
 /// to end encrypted. Hidden in a build without a cloud.
@@ -26,11 +27,24 @@ class AccountCard extends ConsumerWidget {
   }
 }
 
+/// Where the checkout and the subscription's portal send the browser back.
+final _returnUrl = Uri.parse('https://anttila.dev/honyakuai/');
+
+Future<bool> _openInBrowser(Uri url) =>
+    launchUrl(url, mode: LaunchMode.externalApplication);
+
 /// The card's contents for [sync] as it stands.
 class AccountPanel extends StatelessWidget {
-  const AccountPanel({super.key, required this.sync});
+  const AccountPanel({
+    super.key,
+    required this.sync,
+    this.openUrl = _openInBrowser,
+  });
 
   final LibrarySync sync;
+
+  /// Opens the subscription's checkout and portal pages.
+  final Future<bool> Function(Uri url) openUrl;
 
   AccountKeys get keys => sync.keys;
 
@@ -59,6 +73,7 @@ class AccountPanel extends StatelessWidget {
                 key: const Key('account-status'),
                 style: theme.textTheme.bodySmall,
               ),
+              ..._subscription(context),
               if (sync.storage case final use?) ...[
                 const SizedBox(height: 12),
                 _SpaceUsed(use),
@@ -82,6 +97,15 @@ class AccountPanel extends StatelessWidget {
                       onPressed: () => showDevicesDialog(context, keys),
                       child: const Text('Devices'),
                     ),
+                  if (sync.subscription case SyncSubscription(
+                    status: SubscriptionStatus.active,
+                    granted: false,
+                  ))
+                    OutlinedButton(
+                      key: const Key('account-manage-subscription'),
+                      onPressed: () => _manage(context),
+                      child: const Text('Manage subscription'),
+                    ),
                   OutlinedButton(
                     key: const Key('account-manage-storage'),
                     onPressed: openAccountPage,
@@ -90,6 +114,17 @@ class AccountPanel extends StatelessWidget {
                   TextButton(
                     onPressed: () => _signOut(context),
                     child: const Text('Sign out'),
+                  ),
+                  TextButton(
+                    key: const Key('account-delete'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.error,
+                    ),
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => DeleteAccountDialog(sync: sync),
+                    ),
+                    child: const Text('Delete account'),
                   ),
                 ],
               ),
@@ -139,6 +174,10 @@ class AccountPanel extends StatelessWidget {
       LibrarySyncStatus.otherAccount =>
         'This device\'s library syncs with another account. Sign in with '
             'that one to sync it.',
+      LibrarySyncStatus.unpaid => 'Not syncing: sync needs a subscription',
+      LibrarySyncStatus.outdated =>
+        'Not syncing: this version is too old to sync. Update HonyakuAI to '
+            'sync again; changes wait on this device.',
     };
   }
 
@@ -150,6 +189,134 @@ class AccountPanel extends StatelessWidget {
       return clock;
     }
     return '${t.year}-${two(t.month)}-${two(t.day)} $clock';
+  }
+
+  /// The account's sync subscription: an offer to subscribe while sync
+  /// needs one, and when it runs until once it does.
+  List<Widget> _subscription(BuildContext context) {
+    final subscription = sync.subscription;
+    if (subscription == null) return const [];
+    if (subscription.required && !subscription.allowed) {
+      final ended = subscription.status == SubscriptionStatus.ended;
+      return [
+        const SizedBox(height: 12),
+        _Notice(
+          key: const Key('account-subscription-notice'),
+          icon: Icons.sync_lock,
+          text: ended
+              ? 'Your sync subscription has ended. Renew it to sync your '
+                    'library again; everything synced so far stays on your '
+                    'devices.'
+              : 'Syncing your library between devices is Anttila Sync, '
+                    '9 € a year for every device signed in to your account, '
+                    'in every anttila.dev app. The first 7 days are free. '
+                    'Until then your library stays on this device.',
+          actions: [
+            TextButton(
+              key: const Key('account-paid'),
+              onPressed: sync.refreshSubscription,
+              child: const Text('I\'ve paid'),
+            ),
+            TextButton(
+              key: const Key('account-subscribe'),
+              onPressed: () => _subscribe(context),
+              child: Text(ended ? 'Renew' : 'Subscribe'),
+            ),
+          ],
+        ),
+      ];
+    }
+    final until = subscription.activeUntil;
+    final date = until == null ? null : _day(until.toLocal());
+    final plan = switch (subscription.plan) {
+      SyncPlan.sluggerCollab => 'Slugger Collab, which includes sync,',
+      _ => 'Anttila Sync',
+    };
+    final text = switch (subscription) {
+      SyncSubscription(granted: true) => 'Sync is included with this account',
+      SyncSubscription(status: SubscriptionStatus.active, trial: true)
+          when date != null =>
+        '$plan free trial until $date',
+      SyncSubscription(status: SubscriptionStatus.active) when date != null =>
+        '$plan paid until $date',
+      _ => null,
+    };
+    if (text == null) return const [];
+    return [
+      const SizedBox(height: 4),
+      Text(
+        text,
+        key: const Key('account-subscription'),
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    ];
+  }
+
+  static String _day(DateTime t) =>
+      '${t.year}-${t.month.toString().padLeft(2, '0')}-'
+      '${t.day.toString().padLeft(2, '0')}';
+
+  Future<void> _subscribe(BuildContext context) async {
+    final Uri? url;
+    try {
+      url = await sync.billing.checkoutPlan(
+        SyncPlan.sync,
+        returnUrl: _returnUrl,
+      );
+    } on CloudException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open the checkout: ${e.message}')),
+        );
+      }
+      return;
+    }
+    if (url == null) {
+      // The account has a plan already (bought in another app): nothing to
+      // pay, only to read it again.
+      await sync.refreshSubscription();
+      return;
+    }
+    await openUrl(url);
+    if (!context.mounted) return;
+    final done = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Finish in your browser'),
+        content: const Text(
+          'Pay for the subscription on the page that opened. When it is '
+          'done, come back and tap Done: sync starts on this device, and on '
+          'every other device signed in to your account.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('account-checkout-done'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+    if (done ?? false) await sync.refreshSubscription();
+  }
+
+  Future<void> _manage(BuildContext context) async {
+    try {
+      final url = await sync.billing.subscriptionPortal(returnUrl: _returnUrl);
+      if (url != null) await openUrl(url);
+    } on CloudException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not open your subscription: ${e.message}'),
+          ),
+        );
+      }
+    }
   }
 
   List<Widget> _notices(BuildContext context) => [
