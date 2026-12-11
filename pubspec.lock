@@ -39,7 +39,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "2b7bdea4b9e1f6c02a2b2cd2feb53ce0cca45f59"
+      resolved-ref: "58d0921c47a33333b30bc4e5f977adbbc687e43b"
       url: "https://github.com/justusanttila/anttila_updater.git"
     source: git
     version: "0.1.0"
@@ -378,7 +378,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "976dbf66bd7a79396fcf6058da78c55ed5b215c1"
+      resolved-ref: "03f2b894152b4a1efed3029b2985219a62d293cb"
       url: "https://github.com/justusanttila/encrypted_sync.git"
     source: git
     version: "0.1.0"
@@ -685,6 +685,46 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.3.0"
+  in_app_purchase:
+    dependency: transitive
+    description:
+      name: in_app_purchase
+      sha256: "532151f6cea6a2606f433bf29ef310a6d243a04aae8f8f9becd88edfd56fc225"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.3.2"
+  in_app_purchase_android:
+    dependency: transitive
+    description:
+      name: in_app_purchase_android
+      sha256: b76ab601573f8a848e72d015496257235066ba3479bef6300482239f417e0d72
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.5"
+  in_app_purchase_platform_interface:
+    dependency: transitive
+    description:
+      name: in_app_purchase_platform_interface
+      sha256: "0b0076cac8ce4fa7048f01e76af8b123aeb6a7c4e0dea2a5206d6664454f3e36"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.4.1"
+  in_app_purchase_storekit:
+    dependency: transitive
+    description:
+      name: in_app_purchase_storekit
+      sha256: e9278eb778170ce65a9e2d17672924f41b0f2f3ad958cd9f6ea7ffc0826efa29
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.4.17"
+  in_app_update:
+    dependency: transitive
+    description:
+      name: in_app_update
+      sha256: c55b4da41baf34b440ba627843932aa6f1689b5c499cfac98aec156b3113d89e
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.0.0"
   io:
     dependency: transitive
     description:
