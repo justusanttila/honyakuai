@@ -130,6 +130,47 @@ void main() {
     expect(find.text('HonyakuAI is up to date.'), findsOneWidget);
   }, variant: windows);
 
+  testWidgets('a Microsoft Store build names the store', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: UpdateTile(distribution: Distribution.microsoftStore),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('HonyakuAI gets its updates from Microsoft Store.'),
+      findsOneWidget,
+    );
+    expect(find.text('Check for updates'), findsNothing);
+  });
+
+  testWidgets('a Flatpak links to Flathub', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: UpdateTile(distribution: Distribution.flatpak)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Open Flathub'), findsOneWidget);
+  });
+
+  testWidgets("Google Play's update is Update now, not the feed's", (
+    tester,
+  ) async {
+    final play = UpdateChecker(
+      feedUrl: honyakuUpdateFeed,
+      distribution: Distribution.googlePlay,
+      store: honyakuStore,
+      dio: Dio()..httpClientAdapter = _Files({}),
+      play: _Play(const PlayUpdate(available: true, versionCode: 41)),
+    );
+    await check(tester, play);
+    expect(find.text('Version build 41 is out.'), findsOneWidget);
+    expect(find.text('Update now'), findsOneWidget);
+  });
+
   test('release notes lose their Markdown marks', () {
     expect(
       plainNotes("### What's New\n- **Sync**: scripts on every device"),
@@ -158,4 +199,17 @@ class _Files implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// Google Play with an update ready.
+class _Play implements PlayUpdates {
+  const _Play(this.result);
+
+  final PlayUpdate result;
+
+  @override
+  Future<PlayUpdate?> check() async => result;
+
+  @override
+  Future<bool> update() async => true;
 }

@@ -20,4 +20,4 @@ check.
 - **Reader**: A full-screen paged reader with themes, and side-by-side views on wide windows.
 - **EPUB Export, Backup and Sync**: Export a translated EPUB, back up all app data, and sync between your devices end-to-end encrypted with an Anttila.dev account and an Anttila Sync subscription (€9 a year for every anttila.dev app, the first 7 days free). Delete account on the Sync card deletes the account and everything it synced. If a later release changes what syncs in a way this version can't follow, sync pauses and Settings asks you to update; changes made meanwhile stay on this device.
 - **Runs in the Background on Android**: Translations and imports keep going with the screen off, and a notification says when they finish.
-- **Updates From the App**: HonyakuAI checks for a new version, downloads it and starts the installer for you.
+- **Updates From the App**: HonyakuAI checks for a new version, downloads it and starts the installer for you. Installed from Google Play, the Microsoft Store, Flathub or the Snap Store, it gets its updates there instead: Google Play's own update screen, or a line in Settings naming the store that keeps it up to date.

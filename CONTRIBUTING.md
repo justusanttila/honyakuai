@@ -22,6 +22,19 @@ flutter pub get
 flutter run
 ```
 
+### Store builds
+
+A build for a store is made with `--dart-define=APP_STORE=...` (`play`,
+`msstore`). It then leaves updates to that store instead of the update feed
+on anttila.dev; a Flatpak or Snap is recognised as it runs and needs no
+flag. `APP_STORE=play` also leaves the permission to install packages out of
+the Android build, which Google Play requires. anttila_updater's README has
+the details.
+
+```sh
+flutter build appbundle --release --dart-define=APP_STORE=play
+```
+
 ## Checks
 
 ```sh

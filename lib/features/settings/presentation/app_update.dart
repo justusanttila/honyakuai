@@ -12,19 +12,30 @@ import 'package:url_launcher/url_launcher.dart';
 const honyakuUpdateFeed =
     'https://anttila.dev/releases/honyakuai/update-feed.json';
 
-/// Checks the feed for a version newer than this build. Null when it
-/// couldn't tell (no network, no feed yet).
+/// HonyakuAI's ids in the stores. A build from a store asks that store for
+/// updates instead of the feed. Add the Microsoft Store's product id once
+/// the listing exists, for its link.
+const honyakuStore = StoreListing(
+  appId: 'dev.anttila.honyakuai',
+  snapName: 'honyakuai',
+);
+
+/// Checks for a version newer than this build: in the feed, or in the
+/// store this build came from. Null when it couldn't tell (no network, no
+/// feed yet), and for a store that updates the app on its own.
 Future<UpdateInfo?> checkForUpdate({UpdateChecker? checker}) async {
   final package = await PackageInfo.fromPlatform();
   final platform = UpdatePlatform.current;
-  return (checker ?? UpdateChecker(feedUrl: honyakuUpdateFeed)).check(
+  final updates =
+      checker ?? UpdateChecker(feedUrl: honyakuUpdateFeed, store: honyakuStore);
+  return updates.check(
     currentVersion: package.version,
     // The "+N" the build was made with, so a rebuild of the same version
     // with a fix is offered too.
     currentBuild: int.tryParse(package.buildNumber),
     platform: platform,
     arch: UpdatePlatform.buildArch,
-    packageType: platform == 'linux'
+    packageType: platform == 'linux' && !updates.distribution.isStore
         ? await UpdatePlatform.linuxPackageType()
         : null,
   );
@@ -51,8 +62,18 @@ Future<void> offerUpdate(BuildContext context) async {
 /// this build's file. Linux tarballs always get the download.
 bool canInstallUpdate(UpdateInfo info) => UpdateInstaller().canInstall(info);
 
+/// The label of the button that gets [info]'s update. Google Play shows its
+/// own update screen, so its update is "Update now" too.
+String updateButtonLabel(UpdateInfo info) =>
+    canInstallUpdate(info) || info.distribution == Distribution.googlePlay
+    ? 'Update now'
+    : info.distribution.isStore
+    ? 'Open ${info.distribution.storeName}'
+    : 'Download';
+
 /// Gets [info]'s update: installs it in a progress dialog when it can, or
-/// else opens its download link.
+/// else hands it to the store this build came from or opens its download
+/// link.
 Future<void> getUpdate(BuildContext context, UpdateInfo info) async {
   if (!canInstallUpdate(info)) {
     await _openDownload(info);
@@ -65,10 +86,8 @@ Future<void> getUpdate(BuildContext context, UpdateInfo info) async {
   );
 }
 
-Future<void> _openDownload(UpdateInfo info) async {
-  final url = Uri.tryParse(info.downloadUrl ?? '');
-  if (url != null) await launchUrl(url, mode: LaunchMode.externalApplication);
-}
+Future<void> _openDownload(UpdateInfo info) =>
+    UpdateInstaller().openDownload(info);
 
 /// Release notes as the feed has them (Markdown), as plain lines.
 String plainNotes(String notes) => notes
@@ -125,7 +144,7 @@ class UpdateAvailableDialog extends StatelessWidget {
             navigator.pop(false);
             await getUpdate(navigator.context, info);
           },
-          child: Text(canInstallUpdate(info) ? 'Update now' : 'Download'),
+          child: Text(updateButtonLabel(info)),
         ),
       ],
     );
@@ -268,12 +287,16 @@ class _UpdateInstallDialogState extends State<UpdateInstallDialog> {
 }
 
 /// Settings' Updates row: the version this is and a check for a newer one,
-/// which then offers it.
+/// which then offers it. A build that a store keeps up to date names the
+/// store instead.
 class UpdateTile extends StatefulWidget {
-  const UpdateTile({super.key, this.checker});
+  const UpdateTile({super.key, this.checker, this.distribution});
 
   /// The feed to read; HonyakuAI's own when null. For tests.
   final UpdateChecker? checker;
+
+  /// Where this build came from; the running build's when null. For tests.
+  final Distribution? distribution;
 
   @override
   State<UpdateTile> createState() => _UpdateTileState();
@@ -300,6 +323,8 @@ class _UpdateTileState extends State<UpdateTile> {
   Widget build(BuildContext context) {
     final info = _info;
     final newer = info != null && info.updateAvailable;
+    final distribution = widget.distribution ?? Distribution.current;
+    final storePage = Uri.tryParse(honyakuStore.pageUrl(distribution) ?? '');
     return FutureBuilder<PackageInfo>(
       future: _package,
       builder: (context, snapshot) {
@@ -313,7 +338,12 @@ class _UpdateTileState extends State<UpdateTile> {
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.system_update_alt),
           title: Text('HonyakuAI $version'),
-          subtitle: !_checked
+          subtitle: !distribution.canCheck
+              ? Text(
+                  'HonyakuAI gets its updates from '
+                  '${distribution.storeName}.',
+                )
+              : !_checked
               ? null
               : Text(
                   info == null
@@ -322,12 +352,20 @@ class _UpdateTileState extends State<UpdateTile> {
                       ? 'Version ${info.latestLabel} is out.'
                       : 'HonyakuAI is up to date.',
                 ),
-          trailing: newer
+          trailing: !distribution.canCheck
+              ? storePage == null || !storePage.hasScheme
+                    ? null
+                    : TextButton(
+                        onPressed: () => launchUrl(
+                          storePage,
+                          mode: LaunchMode.externalApplication,
+                        ),
+                        child: Text('Open ${distribution.storeName}'),
+                      )
+              : newer
               ? FilledButton(
                   onPressed: () => getUpdate(context, info),
-                  child: Text(
-                    canInstallUpdate(info) ? 'Update now' : 'Download',
-                  ),
+                  child: Text(updateButtonLabel(info)),
                 )
               : TextButton(
                   onPressed: _checking ? null : _check,
