@@ -13,8 +13,8 @@ it.
 ## Building
 
 Honyaku AI needs these packages checked out beside it, in `../packages/`:
-`multi_provider_ai`, `conversation_ui`, `drift_row_sync`, `encrypted_sync`
-and `anttila_updater`. [technical_architecture.md](technical_architecture.md)
+`multi_provider_ai`, `conversation_ui`, `drift_row_sync`, `encrypted_sync`,
+`anttila_updater` and `account_databases`. [technical_architecture.md](technical_architecture.md)
 describes how it is built.
 
 ```sh

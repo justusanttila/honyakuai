@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -74,6 +75,7 @@ class _Device {
       deviceId: 'device-$name',
       boundAccount: () async => bound,
       bindAccount: (id) async => bound = id,
+      onAccountDeleted: (id) async => deletedHere.add(id),
       versions: cloud,
       build: build,
       clock: clock ?? DateTime.now,
@@ -95,6 +97,10 @@ class _Device {
   late final AccountKeys keys;
   late final LibrarySync sync;
   String? bound;
+
+  /// The accounts deleted from this device, whose books went to the
+  /// signed-out ones.
+  final deletedHere = <String>[];
 
   Future<void> signIn() =>
       auth.signIn(email: 'alice@example.com', password: 'password');
@@ -183,6 +189,23 @@ void main() {
     expect(laptop.sync.status, LibrarySyncStatus.signedOut);
     expect(await laptop.recording(), isFalse);
     expect(server.scripts, isEmpty);
+  });
+
+  test('once stopped, as its library closes, no round runs; a deleted '
+      'account gives its books to the signed-out ones', () async {
+    final laptop = await device('laptop');
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.synced);
+    final id = laptop.sync.account!.id;
+
+    await laptop.sync.stop();
+    await laptop.importBook(epub);
+    await laptop.sync.syncNow();
+    expect(server.scripts, hasLength(1), reason: 'the book stays here');
+
+    await laptop.sync.deleteAccount();
+    expect(laptop.deletedHere, [id]);
   });
 
   test('a book, its pictures and series reach a second device once the '
@@ -674,6 +697,58 @@ void main() {
       hasLength(1),
       reason: 'the books stay on the device',
     );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(laptop.dispose);
+  });
+
+  testWidgets('signing out waits, behind a progress dialog, while running '
+      'work stops and syncs, and only then signs out', (tester) async {
+    final laptop = _Device('laptop', server, keyServer, tmp);
+    await tester.runAsync(laptop.signIn);
+    final saving = Completer<void>();
+    var signedInWhileSaving = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([laptop.sync, laptop.keys]),
+              builder: (context, _) => AccountPanel(
+                sync: laptop.sync,
+                signOut: () async {
+                  signedInWhileSaving = laptop.sync.account != null;
+                  await saving.future;
+                  await laptop.sync.syncNow();
+                  await laptop.sync.auth.signOut();
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(laptop.sync.syncNow);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign out').last);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('account-signing-out')), findsOneWidget);
+    expect(signedInWhileSaving, isTrue);
+    expect(laptop.sync.account, isNotNull);
+
+    await tester.runAsync(() async {
+      saving.complete();
+      for (var i = 0; i < 100 && laptop.sync.account != null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('account-signing-out')), findsNothing);
+    expect(laptop.sync.account, isNull);
 
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(laptop.dispose);

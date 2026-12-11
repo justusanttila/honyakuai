@@ -3,9 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/database/app_database.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../books/data/book_image_store.dart';
@@ -136,7 +136,7 @@ final readerImageLoaderProvider = Provider.autoDispose
 
 Future<Directory?> _imageCache() async {
   try {
-    final support = await getApplicationSupportDirectory();
+    final support = await databaseFolder();
     return Directory(p.join(support.path, 'reader_images'));
   } catch (_) {
     return null;

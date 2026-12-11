@@ -28,7 +28,12 @@ order: 17
 
 <h3>Encrypted on Your Device</h3>
 <p>Everything is encrypted on your device before it is uploaded, book titles included, and the keys never leave your devices. The server only stores data it can't read, so nobody but you can read your library, the developer included.</p>
-<p>The Sync card shows when your library last synced. Offline, changes wait and sync when the connection is back. Signing out keeps your books on the device.</p>
+<p>The Sync card shows when your library last synced. Offline, changes wait and sync when the connection is back. Signing out keeps your books on the device: it first stops a translation run or web novel import, keeping the batches and chapters already finished, and syncs once more before signing out.</p>
+
+<h3>Several Accounts on One Device</h3>
+<p>Each account that signs in on a device keeps its own books, series and glossaries there, and the books you add signed out are kept apart from them. Signing in shows only that account's library; signing out shows the books added signed out, and the account's come back when it signs in again. Your settings and API keys are the same for everyone on the device.</p>
+<p>The first time an account signs in while there are books added signed out, HonyakuAI asks what to do with them: <strong>Merge</strong> moves them into the account, which syncs them, and <strong>Keep separate</strong> leaves them on the device for whoever is signed out. Kept separate, no account takes them until you tap <strong>Allow merging</strong> on the Sync card while signed out; the next sign-in is then asked again.</p>
+<p>If an account whose books are on the device was deleted somewhere else, HonyakuAI asks whether to keep its books here or delete them from the device. A backup holds the library you see now, and restoring one puts it there.</p>
 
 <h3>Deleting Your Account</h3>
-<p><strong>Delete account</strong> on the Sync card deletes your anttila.dev account for good, with everything it synced, in every anttila.dev app you use it in, and ends an Anttila Sync subscription bought on anttila.dev; one bought in Google Play or the App Store goes on until you cancel it there, as the dialog says. It asks you to type your email first. The books on your device stay there, no longer synced.</p>
+<p><strong>Delete account</strong> on the Sync card deletes your anttila.dev account for good, with everything it synced, in every anttila.dev app you use it in, and ends an Anttila Sync subscription bought on anttila.dev; one bought in Google Play or the App Store goes on until you cancel it there, as the dialog says. It asks you to type your email first. The books on your device stay there, no longer synced, with the ones added signed out.</p>

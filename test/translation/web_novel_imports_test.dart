@@ -9,6 +9,7 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/project_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
+import 'package:honyakuai/features/account/account_switching.dart';
 import 'package:honyakuai/features/books/domain/book_details_service.dart';
 import 'package:honyakuai/features/books/domain/web_novel_details.dart';
 import 'package:honyakuai/features/books/presentation/book_providers.dart';
@@ -174,5 +175,15 @@ void main() {
     expect(job(id).stage, WebNovelImportStage.stopped);
     notifier.dismiss(id);
     expect(container.read(webNovelImportsProvider), isEmpty);
+  });
+
+  // Signing out stops a running import before the library closes, and
+  // only goes on once it has ended, keeping what it fetched.
+  test('stopping running work waits until every import has stopped', () async {
+    final first = start();
+    final second = start();
+    await stopRunningWork(container);
+    expect(job(first).stage, WebNovelImportStage.stopped);
+    expect(job(second).stage, WebNovelImportStage.stopped);
   });
 }

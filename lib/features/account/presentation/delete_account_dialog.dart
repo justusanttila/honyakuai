@@ -86,7 +86,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
               'Your anttila.dev account is deleted for good, with everything '
               'it synced. It goes from every anttila.dev app you use it in, '
               'such as ChapterAI, too. The books on this device stay here, '
-              'no longer synced.',
+              'no longer synced, with the ones added signed out.',
             ),
             if (_plans.isNotEmpty) ...[
               const SizedBox(height: 12),

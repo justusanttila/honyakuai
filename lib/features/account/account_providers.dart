@@ -31,6 +31,16 @@ final KeyVault honyakuKeyVault = appVault(CloudConfig.app);
 /// signed-in session is kept between launches.
 final cloudProvider = FutureProvider<SupabaseCloud?>((ref) async {
   if (!ref.watch(cloudConfiguredProvider)) return null;
+  return openCloud();
+});
+
+Future<SupabaseCloud>? _cloud;
+
+/// Connects to the cloud once, for [cloudProvider] and for the app's start,
+/// which opens the signed-in account's library. The session kept from the
+/// last launch is read from the device, so who is signed in is known
+/// without the network.
+Future<SupabaseCloud> openCloud() => _cloud ??= () async {
   await Supabase.initialize(
     url: CloudConfig.url,
     publishableKey: CloudConfig.key,
@@ -39,13 +49,17 @@ final cloudProvider = FutureProvider<SupabaseCloud?>((ref) async {
     ),
   );
   return SupabaseCloud(Supabase.instance.client, appSchema: CloudConfig.app);
-});
+}();
 
 /// Sync while the app runs, or null without a cloud.
 final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
   final cloud = await ref.watch(cloudProvider.future);
   if (cloud == null) return null;
   final db = ref.watch(databaseProvider);
+  final storage = ref.watch(accountStorageProvider);
+  // Which account the open library is (read now: the provider is built
+  // again for the next one).
+  final bound = storage?.boundAccount;
   final preferences = await SharedPreferences.getInstance();
   final deviceId = await _deviceId(preferences);
   final package = await PackageInfo.fromPlatform();
@@ -73,8 +87,13 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
     keys: keys,
     pictures: ref.watch(bookImageStoreProvider),
     deviceId: deviceId,
-    boundAccount: () async => preferences.getString(accountBoundKey),
-    bindAccount: (id) => preferences.setString(accountBoundKey, id),
+    // Each account has its library; without them (tests) the device is
+    // bound to the first account that syncs.
+    boundAccount: () async => bound ?? preferences.getString(accountBoundKey),
+    bindAccount: (id) async {
+      if (storage == null) await preferences.setString(accountBoundKey, id);
+    },
+    onAccountDeleted: storage?.accountDeletedHere,
     versions: cloud,
     build: int.tryParse(package.buildNumber),
     billing: cloud,

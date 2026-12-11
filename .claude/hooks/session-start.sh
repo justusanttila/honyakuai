@@ -12,7 +12,7 @@ FLUTTER_VERSION=3.47.2
 FLUTTER_DIR=/opt/flutter
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 PARENT_DIR="$(dirname "$PROJECT_DIR")"
-PACKAGES="multi_provider_ai conversation_ui drift_row_sync encrypted_sync anttila_updater"
+PACKAGES="multi_provider_ai conversation_ui drift_row_sync encrypted_sync anttila_updater account_databases"
 
 if [ ! -x "$FLUTTER_DIR/bin/flutter" ]; then
   git clone --depth 1 -b "$FLUTTER_VERSION" \
