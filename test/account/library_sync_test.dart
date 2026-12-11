@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -569,6 +570,58 @@ void main() {
       hasLength(1),
       reason: 'the books stay on the device',
     );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(laptop.dispose);
+  });
+
+  testWidgets('signing out waits, behind a progress dialog, while running '
+      'work stops and syncs, and only then signs out', (tester) async {
+    final laptop = _Device('laptop', server, keyServer, tmp);
+    await tester.runAsync(laptop.signIn);
+    final saving = Completer<void>();
+    var signedInWhileSaving = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([laptop.sync, laptop.keys]),
+              builder: (context, _) => AccountPanel(
+                sync: laptop.sync,
+                signOut: () async {
+                  signedInWhileSaving = laptop.sync.account != null;
+                  await saving.future;
+                  await laptop.sync.syncNow();
+                  await laptop.sync.auth.signOut();
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(laptop.sync.syncNow);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign out').last);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('account-signing-out')), findsOneWidget);
+    expect(signedInWhileSaving, isTrue);
+    expect(laptop.sync.account, isNotNull);
+
+    await tester.runAsync(() async {
+      saving.complete();
+      for (var i = 0; i < 100 && laptop.sync.account != null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('account-signing-out')), findsNothing);
+    expect(laptop.sync.account, isNull);
 
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(laptop.dispose);

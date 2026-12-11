@@ -188,6 +188,18 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
   /// Stops a download. Episodes fetched so far are kept for the next try.
   void cancel(int id) => _cancels[id]?.cancel();
 
+  /// Stops every running download and waits until each has ended, keeping
+  /// the episodes fetched so far: signing out does this before the
+  /// account's library closes.
+  Future<void> stopAll() async {
+    for (final cancel in _cancels.values) {
+      cancel.cancel();
+    }
+    for (var i = 0; i < 100 && _cancels.isNotEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
   /// Removes a finished import from the list.
   void dismiss(int id) {
     final job = byId(id);

@@ -9,6 +9,7 @@ import '../../core/providers/database_provider.dart';
 import '../../services/app_logger.dart';
 import '../translation/presentation/providers/translation_queue_provider.dart';
 import '../translation/presentation/providers/translation_state_provider.dart';
+import '../translation/presentation/providers/web_novel_imports.dart';
 import 'account_providers.dart';
 import 'domain/account_storage.dart';
 import 'domain/cloud_config.dart';
@@ -100,8 +101,18 @@ Future<void> _checkDeleted(
 /// Stops what writes to the open library before it closes: the sync round
 /// and the translation run, which is bound to one of its books.
 Future<void> _stopWork(ProviderContainer container) async {
+  await stopRunningWork(container);
   final sync = container.read(librarySyncProvider).valueOrNull;
   await sync?.stop();
+}
+
+/// Stops what is still writing to the library, as Stop would, and waits
+/// until it has saved: the translation run keeps the batches it finished,
+/// and a web novel import the chapters it fetched. Signing out and
+/// switching accounts do this before the library closes, so nothing is
+/// lost or written into another account's library.
+Future<void> stopRunningWork(ProviderContainer container) async {
+  final imports = container.read(webNovelImportsProvider.notifier).stopAll();
   if (container.read(isTranslatingProvider)) {
     container.read(translationQueueProvider.notifier).clear();
     container.read(translationStateProvider.notifier).cancelTranslation();
@@ -109,6 +120,17 @@ Future<void> _stopWork(ProviderContainer container) async {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
   }
+  await imports;
+}
+
+/// Signs out once running work has stopped and saved, and a last sync
+/// round has sent it while still signed in.
+Future<void> signOutSaving(ProviderContainer container) async {
+  await stopRunningWork(container);
+  final sync = container.read(librarySyncProvider).valueOrNull;
+  if (sync == null) return;
+  await sync.syncNow();
+  await sync.auth.signOut();
 }
 
 /// Shows the library that just opened: the book on screen was the other

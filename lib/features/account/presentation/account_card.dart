@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:encrypted_sync/account/account_keys.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
 import 'package:encrypted_sync/crypto/keyring.dart';
@@ -6,7 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/providers/database_provider.dart';
+import '../../../services/app_logger.dart';
 import '../account_providers.dart';
+import '../account_switching.dart';
 import '../domain/account_storage.dart';
 import '../domain/cloud_config.dart';
 import '../domain/library_sync.dart';
@@ -25,7 +29,12 @@ class AccountCard extends ConsumerWidget {
     final storage = ref.watch(accountStorageProvider);
     return ListenableBuilder(
       listenable: Listenable.merge([sync, sync.keys, ?storage]),
-      builder: (context, _) => AccountPanel(sync: sync, storage: storage),
+      builder: (context, _) => AccountPanel(
+        sync: sync,
+        storage: storage,
+        signOut: () =>
+            signOutSaving(ProviderScope.containerOf(context, listen: false)),
+      ),
     );
   }
 }
@@ -42,6 +51,7 @@ class AccountPanel extends StatelessWidget {
     super.key,
     required this.sync,
     this.storage,
+    this.signOut,
     this.openUrl = _openInBrowser,
   });
 
@@ -50,6 +60,11 @@ class AccountPanel extends StatelessWidget {
   /// Each account's library on this device, for the button that lets the
   /// next sign-in take the books added signed out.
   final AccountStorage? storage;
+
+  /// Signs out once the translation run and imports have stopped and saved
+  /// and a last sync round has sent that, while a progress dialog shows.
+  /// Without it Sign out signs out at once.
+  final Future<void> Function()? signOut;
 
   /// Opens the subscription's checkout and portal pages.
   final Future<bool> Function(Uri url) openUrl;
@@ -471,9 +486,49 @@ class AccountPanel extends StatelessWidget {
         ],
       ),
     );
-    if (sure ?? false) {
+    if (!(sure ?? false)) return;
+    final signOut = this.signOut;
+    if (signOut == null) {
       await sync.auth.signOut();
       sync.requestSync();
+      return;
+    }
+    if (!context.mounted) return;
+    final navigator = Navigator.of(context);
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const PopScope(
+          canPop: false,
+          child: AlertDialog(
+            key: Key('account-signing-out'),
+            content: Row(
+              children: [
+                SizedBox.square(
+                  dimension: 24,
+                  child: CircularProgressIndicator(strokeWidth: 3),
+                ),
+                SizedBox(width: 16),
+                Expanded(child: Text('Saving and syncing before signing out…')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    try {
+      await signOut();
+    } on Object catch (error, stackTrace) {
+      // Signed out even so: what is here stays here, and syncs next time.
+      AppLogger().w(
+        'Saving before signing out failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      await sync.auth.signOut();
+    } finally {
+      navigator.pop();
     }
   }
 }

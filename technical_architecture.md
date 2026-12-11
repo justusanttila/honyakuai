@@ -704,9 +704,15 @@ term found only inside a longer katakana or kanji word
   `book_images` and `reader_images`). `databaseFolder()` is the open one's
   folder, and `AppDatabase()` the open one, which `databaseProvider`
   follows.
-  - A switch stops the sync round and any translation run, puts an empty
+  - A switch first stops running work (`stopRunningWork`: web novel
+    imports through their cancel tokens, and the translation run through
+    `cancelTranslation`, waiting until each has saved what it finished),
+    then the sync round, puts an empty
     database in memory in place of the shared one, opens the next, and
     goes back to the library screen.
+  - Sign out in the Sync card runs `signOutSaving`: running work stops as
+    above, a last sync round sends it while still signed in, and only then
+    the account signs out, behind a progress dialog.
   - `accountSwitchingProvider`, kept alive by `AccountDatabaseQuestions`
     under the navigator, follows the signed-in account, and asks the merge
     question and the deleted-account question.
