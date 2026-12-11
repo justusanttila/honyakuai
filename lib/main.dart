@@ -27,6 +27,9 @@ import 'services/app_logger.dart';
 import 'services/background_work.dart';
 import 'services/work_notices.dart';
 import 'features/account/account_providers.dart';
+import 'features/account/account_switching.dart';
+import 'features/account/presentation/account_database_questions.dart';
+import 'core/providers/database_provider.dart';
 import 'features/settings/presentation/app_update.dart';
 import 'features/settings/presentation/eula_dialog.dart';
 
@@ -50,6 +53,11 @@ void main() async {
   // the book, before anything reads them by id.
   await upgradeBookIds(AppDatabase(), prefs);
 
+  // The signed-in account's library, or the books added signed out.
+  final storage = await startAccountStorage(prefs);
+  // A library adopted from before upgrades its book ids too.
+  await upgradeBookIds(AppDatabase(), prefs);
+
   // On phones: keep translating and importing with the app in the
   // background, and say when a run finished there.
   BackgroundWork.instance.init(prefs);
@@ -60,7 +68,10 @@ void main() async {
 
   runApp(
     ProviderScope(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        accountStorageProvider.overrideWithValue(storage),
+      ],
       child: const TranslatorApp(),
     ),
   );
@@ -211,7 +222,11 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
       // dropped on the window opens the Import screen.
       builder: (context, child) => FullScreenShortcut(
         child: BookFileDropHost(
-          child: RunBarHost(child: QueueDockHost(child: child!)),
+          child: RunBarHost(
+            child: QueueDockHost(
+              child: AccountDatabaseQuestions(child: child!),
+            ),
+          ),
         ),
       ),
       scrollBehavior: AppScrollBehavior(),

@@ -8,7 +8,6 @@ import 'package:drift/drift.dart';
 import 'package:epubx/epubx.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/database_provider.dart';
@@ -57,8 +56,8 @@ class BookImageStore {
   final _downloading = <String, Future<WebPicturesOutcome>>{};
 
   static Future<Directory> defaultDirectory() async {
-    final support = await getApplicationSupportDirectory();
-    return Directory(p.join(support.path, 'book_images'));
+    final folder = await databaseFolder();
+    return Directory(p.join(folder.path, 'book_images'));
   }
 
   /// Copies the pictures of the EPUB at [epubPath] into the store for
@@ -297,7 +296,7 @@ class BookImageStore {
   }
 
   static Future<Directory?> defaultOldWebCache() async {
-    final support = await getApplicationSupportDirectory();
+    final support = await databaseFolder();
     return Directory(p.join(support.path, 'reader_images'));
   }
 

@@ -696,6 +696,36 @@ term found only inside a longer katakana or kanji word
   - Tests: test/account/library_sync_test.dart runs two devices on
     encrypted_sync's fake cloud and keys.
 
+- **A library per account** (features/account/domain/account_storage.dart,
+  account_switching.dart): each account that signs in on the device has
+  its own database, and the books added signed out have one too (the
+  `account_databases` package: `databases/unsigned/` and
+  `databases/accounts/<id>/` in the support folder, each with its
+  `book_images` and `reader_images`). `databaseFolder()` is the open one's
+  folder, and `AppDatabase()` the open one, which `databaseProvider`
+  follows.
+  - A switch first stops running work (`stopRunningWork`: web novel
+    imports through their cancel tokens, and the translation run through
+    `cancelTranslation`, waiting until each has saved what it finished),
+    then the sync round, puts an empty
+    database in memory in place of the shared one, opens the next, and
+    goes back to the library screen.
+  - Sign out in the Sync card runs `signOutSaving`: running work stops as
+    above, a last sync round sends it while still signed in, and only then
+    the account signs out, behind a progress dialog.
+  - `accountSwitchingProvider`, kept alive by `AccountDatabaseQuestions`
+    under the navigator, follows the signed-in account, and asks the merge
+    question and the deleted-account question.
+  - A merge copies the synced tables with `drift_row_sync`'s
+    `copyRowsFrom`, as if another device sent them; a book that came in
+    keeps its file paths, `images_stored_at` and `download_state`. The
+    model conversations stay behind.
+  - The device's binding to an account is the library's account: the
+    signed-out library syncs with none. On the first start of this build
+    the old library goes to the account the device synced with
+    (`accountSync.accountId`), or else to the signed-out books.
+  - Backup and restore cover the open library.
+
 ## 13. Dependency wiring
 
 Riverpod providers in `lib/core/providers` assemble the runtime:

@@ -108,6 +108,7 @@ class LibrarySync extends ChangeNotifier {
     required this.versions,
     required this.build,
     required this.billing,
+    this.onAccountDeleted,
     this.every = const Duration(minutes: 2),
     this.checkEvery = const Duration(seconds: 15),
     this.clock = DateTime.now,
@@ -136,6 +137,10 @@ class LibrarySync extends ChangeNotifier {
   /// without starting over.
   final Future<String?> Function() boundAccount;
   final Future<void> Function(String accountId) bindAccount;
+
+  /// Called once the account is deleted ([deleteAccount]): its books
+  /// become the ones kept signed out (`AccountStorage`).
+  final Future<void> Function(String accountId)? onAccountDeleted;
 
   /// The oldest build of the app that may still sync, asked before a round
   /// at most every [buildCheckEvery].
@@ -198,6 +203,7 @@ class LibrarySync extends ChangeNotifier {
     await auth.deleteAccount();
     await keys.forgetAccount(account);
     _subscription = null;
+    await onAccountDeleted?.call(account.id);
     requestSync();
   }
 
@@ -227,6 +233,7 @@ class LibrarySync extends ChangeNotifier {
   Future<void>? _running;
   bool _again = false;
   bool _disposed = false;
+  bool _stopped = false;
 
   void start() {
     keys.onUnlocked = requestSync;
@@ -237,7 +244,7 @@ class LibrarySync extends ChangeNotifier {
 
   /// Runs a round now, or right after the one running.
   void requestSync() {
-    if (_disposed) return;
+    if (_disposed || _stopped) return;
     if (_running != null) {
       _again = true;
       return;
@@ -272,7 +279,18 @@ class LibrarySync extends ChangeNotifier {
           error: 'Sync stopped on an unexpected error: $error',
         );
       }
-    } while (_again && !_disposed);
+    } while (_again && !_disposed && !_stopped);
+  }
+
+  /// Lets the round running finish and starts no other, before the
+  /// database closes (another account's opens, say).
+  Future<void> stop() async {
+    _stopped = true;
+    _round?.cancel();
+    _check?.cancel();
+    while (_running != null) {
+      await _running;
+    }
   }
 
   /// Starts a round soon after something is written here, while sync is

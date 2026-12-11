@@ -74,6 +74,12 @@ dependencies:
     git:
       url: https://github.com/justusanttila/anttila_updater.git
       ref: main
+
+  # A local database per account, shared by Anttila.dev apps
+  account_databases:
+    git:
+      url: https://github.com/justusanttila/account_databases.git
+      ref: main
   package_info_plus: ^9.0.1
   supabase_flutter: ^2.18.0
   url_launcher: ^6.3.3
