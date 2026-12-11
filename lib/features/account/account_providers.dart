@@ -2,7 +2,9 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:ui';
 
+import 'package:anttila_updater/anttila_updater.dart' show Distribution;
 import 'package:encrypted_sync/account/account_keys.dart';
+import 'package:encrypted_sync/billing/store_checkout.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
 import 'package:encrypted_sync/cloud/supabase_cloud.dart';
 import 'package:encrypted_sync/crypto/encrypted_cloud.dart';
@@ -15,6 +17,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/providers/database_provider.dart';
 import '../books/data/book_image_store.dart';
+import '../settings/presentation/app_update.dart' show honyakuStore;
 import '../reader/data/reading_places.dart';
 import 'domain/cloud_config.dart';
 import 'domain/library_sync.dart';
@@ -75,6 +78,7 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
     versions: cloud,
     build: int.tryParse(package.buildNumber),
     billing: cloud,
+    storeCheckout: honyakuStoreCheckout(cloud, Distribution.current),
   );
   // Places read before sync, so another device can take them up.
   await ReadingPlaces(db, preferences).backfill();
@@ -89,6 +93,23 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
   sync.start();
   return sync;
 });
+
+/// Buying Anttila Sync in Google Play, in a build from there; null in
+/// every other build. Honyaku AI is in no other store that sells plans.
+StoreCheckout? honyakuStoreCheckout(
+  SupabaseCloud cloud,
+  Distribution distribution,
+) {
+  final appId = honyakuStore.appId;
+  if (distribution != Distribution.googlePlay || appId == null) return null;
+  return StoreCheckout(
+    billing: cloud,
+    store: PlanStore.googlePlay,
+    appId: appId,
+    products: {SyncPlan.sync: storeProductId(appId, SyncPlan.sync)},
+    accountId: () => cloud.account?.id,
+  );
+}
 
 /// This installation's id: which device a batch and a key request are.
 Future<String> _deviceId(SharedPreferences preferences) async {

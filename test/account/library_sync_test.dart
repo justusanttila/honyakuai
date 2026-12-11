@@ -2,6 +2,9 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:anttila_updater/anttila_updater.dart' show Distribution;
+import 'package:encrypted_sync/billing/store_checkout.dart';
+import 'package:encrypted_sync/testing/fake_store.dart';
 import 'package:encrypted_sync/account/account_keys.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
 import 'package:encrypted_sync/crypto/encrypted_cloud.dart';
@@ -36,6 +39,7 @@ class _Device {
     int? build = 10,
     DateTime Function()? clock,
     FakeBilling? billing,
+    StoreCheckout Function(FakeBilling billing, FakeAuth auth)? storeCheckout,
   }) : billing = billing ?? FakeBilling(),
        db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory())),
        auth = FakeAuth(),
@@ -74,6 +78,7 @@ class _Device {
       build: build,
       clock: clock ?? DateTime.now,
       billing: this.billing,
+      storeCheckout: storeCheckout?.call(this.billing, auth),
     );
   }
 
@@ -492,6 +497,128 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(laptop.dispose);
+  });
+
+  testWidgets('from Google Play, the card sells the plan in the store at '
+      'its price, and says a store plan outlives the account', (tester) async {
+    final store = FakeStorePurchases();
+    final billing = FakeBilling()
+      ..subscriptions['honyakuai'] = const SyncSubscription(
+        required: true,
+        allowed: false,
+      );
+    final phone = _Device(
+      'phone',
+      server,
+      keyServer,
+      tmp,
+      billing: billing,
+      storeCheckout: (billing, auth) => StoreCheckout(
+        billing: billing,
+        store: PlanStore.googlePlay,
+        appId: 'dev.anttila.honyakuai',
+        products: {SyncPlan.sync: 'dev.anttila.honyakuai.sync'},
+        accountId: () => auth.account?.id,
+        purchases: store,
+      ),
+    );
+    phone.sync.storeCheckout!.start();
+    final opened = <Uri>[];
+    await tester.runAsync(phone.signIn);
+    await tester.runAsync(phone.sync.storePrices);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([
+                phone.sync,
+                phone.keys,
+                phone.sync.storeCheckout,
+              ]),
+              builder: (context, _) => AccountPanel(
+                sync: phone.sync,
+                distribution: Distribution.googlePlay,
+                openUrl: (url) async {
+                  opened.add(url);
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> round() async {
+      await tester.runAsync(() async {
+        await phone.sync.syncNow();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+    }
+
+    await round();
+    // The price arrives outside the test's clock once the offer shows.
+    await round();
+    expect(find.textContaining('€24 a year'), findsOneWidget);
+    expect(find.textContaining('9 €'), findsNothing);
+    expect(find.byKey(const Key('account-paid')), findsNothing);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('account-subscribe')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(store.bought.single.applicationUserName, phone.auth.account!.id);
+    expect(opened, isEmpty);
+    expect(find.text('Waiting for the store…'), findsOneWidget);
+
+    billing
+      ..subscriptions['honyakuai'] = SyncSubscription(
+        required: true,
+        allowed: true,
+        status: SubscriptionStatus.active,
+        activeUntil: DateTime.utc(2099),
+        plan: SyncPlan.sync,
+        store: PlanStore.googlePlay,
+      )
+      ..storePlanList = [
+        StorePlan(
+          plan: SyncPlan.sync,
+          store: PlanStore.googlePlay,
+          appId: 'dev.anttila.honyakuai',
+          productId: 'dev.anttila.honyakuai.sync',
+          activeUntil: DateTime.utc(2099),
+        ),
+      ];
+    await tester.runAsync(
+      () => store.report(storePurchase('GPA.2', 'dev.anttila.honyakuai.sync')),
+    );
+    await round();
+    expect(billing.storePurchases.single.id, 'jws-GPA.2');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('account-status'))).data,
+      startsWith('Synced'),
+    );
+    expect(find.text('Manage in Google Play'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('account-delete')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const Key('account-delete-store-google_play')),
+          )
+          .data,
+      'Your Anttila Sync plan from Google Play doesn\'t end with the '
+      'account. Cancel it in Google Play first, or it is charged again.',
+    );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(phone.dispose);
   });
 
   testWidgets('deleting the account says it goes from every app and which '

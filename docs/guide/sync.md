@@ -31,4 +31,4 @@ order: 17
 <p>The Sync card shows when your library last synced. Offline, changes wait and sync when the connection is back. Signing out keeps your books on the device.</p>
 
 <h3>Deleting Your Account</h3>
-<p><strong>Delete account</strong> on the Sync card deletes your anttila.dev account for good, with everything it synced, in every anttila.dev app you use it in, and ends your Anttila Sync subscription. It asks you to type your email first. The books on your device stay there, no longer synced.</p>
+<p><strong>Delete account</strong> on the Sync card deletes your anttila.dev account for good, with everything it synced, in every anttila.dev app you use it in, and ends an Anttila Sync subscription bought on anttila.dev; one bought in Google Play or the App Store goes on until you cancel it there, as the dialog says. It asks you to type your email first. The books on your device stay there, no longer synced.</p>

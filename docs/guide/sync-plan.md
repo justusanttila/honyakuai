@@ -22,3 +22,4 @@ order: 2
 
 <h3>Anttila Sync</h3>
 <p>Anttila Sync keeps your library the same on your phone and your computer, end-to-end encrypted, for <strong>€9 a year</strong> on your anttila.dev account. One subscription covers every anttila.dev app you sign in to with the same account. Your account gets <strong>1 GB of space</strong>, shared by all your apps, and your anttila.dev account page shows how much each app uses. The first 7 days are free; see <a href="#sync" data-doc-go="sync">Sync</a> to set it up.</p>
+<p>In HonyakuAI from <strong>Google Play</strong>, you buy Anttila Sync there, at the store's price in your currency, and manage or cancel it in Google Play. Restore purchases brings a subscription bought with your Google account to this one. It is the account's wherever it was bought, so it syncs your library on your computer too.</p>

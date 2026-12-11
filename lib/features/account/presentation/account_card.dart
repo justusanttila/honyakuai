@@ -1,4 +1,6 @@
+import 'package:anttila_updater/anttila_updater.dart' show Distribution;
 import 'package:encrypted_sync/account/account_keys.dart';
+import 'package:encrypted_sync/billing/store_checkout.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
 import 'package:encrypted_sync/crypto/keyring.dart';
 import 'package:flutter/material.dart';
@@ -21,8 +23,9 @@ class AccountCard extends ConsumerWidget {
     final sync = ref.watch(librarySyncProvider).valueOrNull;
     if (sync == null) return const SizedBox.shrink();
     return ListenableBuilder(
-      listenable: Listenable.merge([sync, sync.keys]),
-      builder: (context, _) => AccountPanel(sync: sync),
+      listenable: Listenable.merge([sync, sync.keys, sync.storeCheckout]),
+      builder: (context, _) =>
+          AccountPanel(sync: sync, distribution: Distribution.current),
     );
   }
 }
@@ -38,10 +41,16 @@ class AccountPanel extends StatelessWidget {
   const AccountPanel({
     super.key,
     required this.sync,
+    this.distribution = Distribution.direct,
     this.openUrl = _openInBrowser,
   });
 
   final LibrarySync sync;
+
+  /// Where this build came from. Only a build from anttila.dev links to
+  /// the plan's checkout there: the stores forbid it, and Google Play sells
+  /// the plan itself ([LibrarySync.storeCheckout]).
+  final Distribution distribution;
 
   /// Opens the subscription's checkout and portal pages.
   final Future<bool> Function(Uri url) openUrl;
@@ -74,6 +83,7 @@ class AccountPanel extends StatelessWidget {
                 style: theme.textTheme.bodySmall,
               ),
               ..._subscription(context),
+              ..._storeState(context),
               if (sync.storage case final use?) ...[
                 const SizedBox(height: 12),
                 _SpaceUsed(use),
@@ -97,14 +107,23 @@ class AccountPanel extends StatelessWidget {
                       onPressed: () => showDevicesDialog(context, keys),
                       child: const Text('Devices'),
                     ),
+                  // A plan is managed where it was bought: in its store, or
+                  // on Polar's page, which a store build doesn't link to.
                   if (sync.subscription case SyncSubscription(
                     status: SubscriptionStatus.active,
                     granted: false,
-                  ))
+                    :final store,
+                  ) when store != null || _sellsOnWeb)
                     OutlinedButton(
                       key: const Key('account-manage-subscription'),
-                      onPressed: () => _manage(context),
-                      child: const Text('Manage subscription'),
+                      onPressed: () => store == null
+                          ? _manage(context)
+                          : openUrl(storeManagePage(store)),
+                      child: Text(
+                        store == null
+                            ? 'Manage subscription'
+                            : 'Manage in ${store.title}',
+                      ),
                     ),
                   OutlinedButton(
                     key: const Key('account-manage-storage'),
@@ -191,6 +210,8 @@ class AccountPanel extends StatelessWidget {
     return '${t.year}-${two(t.month)}-${two(t.day)} $clock';
   }
 
+  bool get _sellsOnWeb => distribution == Distribution.direct;
+
   /// The account's sync subscription: an offer to subscribe while sync
   /// needs one, and when it runs until once it does.
   List<Widget> _subscription(BuildContext context) {
@@ -198,6 +219,32 @@ class AccountPanel extends StatelessWidget {
     if (subscription == null) return const [];
     if (subscription.required && !subscription.allowed) {
       final ended = subscription.status == SubscriptionStatus.ended;
+      if (sync.storeCheckout case final checkout?) {
+        return [
+          const SizedBox(height: 12),
+          _StoreOffer(sync: sync, checkout: checkout, ended: ended),
+        ];
+      }
+      if (!_sellsOnWeb) {
+        return [
+          const SizedBox(height: 12),
+          _Notice(
+            key: const Key('account-subscription-notice'),
+            icon: Icons.sync_lock,
+            text:
+                'Syncing your library between devices needs Anttila Sync, '
+                'a plan on your anttila.dev account for every anttila.dev '
+                'app. Until then your library stays on this device.',
+            actions: [
+              TextButton(
+                key: const Key('account-paid'),
+                onPressed: sync.refreshSubscription,
+                child: const Text('I have a plan'),
+              ),
+            ],
+          ),
+        ];
+      }
       return [
         const SizedBox(height: 12),
         _Notice(
@@ -255,6 +302,31 @@ class AccountPanel extends StatelessWidget {
   static String _day(DateTime t) =>
       '${t.year}-${t.month.toString().padLeft(2, '0')}-'
       '${t.day.toString().padLeft(2, '0')}';
+
+  /// How a purchase in the store stands while it is under way, or why it
+  /// didn't go through.
+  List<Widget> _storeState(BuildContext context) {
+    final text = switch (sync.storeCheckout?.status) {
+      StoreCheckoutStatus.pending ||
+      StoreCheckoutStatus.saving => 'Waiting for the store…',
+      StoreCheckoutStatus.taken =>
+        'This purchase belongs to another anttila.dev account. Sign in to '
+            'that account to use it.',
+      StoreCheckoutStatus.failed =>
+        'The store couldn\'t finish the purchase. Try again, or restore '
+            'purchases.',
+      _ => null,
+    };
+    if (text == null) return const [];
+    return [
+      const SizedBox(height: 8),
+      Text(
+        text,
+        key: const Key('account-store-state'),
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    ];
+  }
 
   Future<void> _subscribe(BuildContext context) async {
     final Uri? url;
@@ -511,6 +583,67 @@ class _SpaceUsed extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// The offer to buy Anttila Sync in the store this build came from, at the
+/// store's price, with a way to restore one bought before.
+class _StoreOffer extends StatelessWidget {
+  const _StoreOffer({
+    required this.sync,
+    required this.checkout,
+    required this.ended,
+  });
+
+  final LibrarySync sync;
+  final StoreCheckout checkout;
+
+  /// The account had the plan, and it ended.
+  final bool ended;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: sync.storePrices(),
+    builder: (context, prices) {
+      final price = prices.data?[SyncPlan.sync];
+      return _Notice(
+        key: const Key('account-subscription-notice'),
+        icon: Icons.sync_lock,
+        text: ended
+            ? 'Your sync subscription has ended. Renew it to sync your '
+                  'library again; everything synced so far stays on your '
+                  'devices.'
+            : 'Syncing your library between devices is Anttila Sync'
+                  '${price == null ? '' : ', $price a year'}, for every '
+                  'device signed in to your account, in every anttila.dev '
+                  'app. Until then your library stays on this device.',
+        actions: [
+          TextButton(
+            key: const Key('account-restore'),
+            onPressed: () => _run(context, checkout.restore),
+            child: const Text('Restore purchases'),
+          ),
+          TextButton(
+            key: const Key('account-subscribe'),
+            onPressed: () => _run(context, () => checkout.buy(SyncPlan.sync)),
+            child: Text(ended ? 'Renew' : 'Subscribe'),
+          ),
+        ],
+      );
+    },
+  );
+
+  Future<void> _run(BuildContext context, Future<void> Function() step) async {
+    try {
+      await step();
+    } on Object catch (e) {
+      // The store's plugin fails with its own exceptions too.
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('The store couldn\'t open: $e')),
+        );
+      }
+    }
   }
 }
 

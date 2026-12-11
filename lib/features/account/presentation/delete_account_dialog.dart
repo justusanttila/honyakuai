@@ -1,5 +1,7 @@
+import 'package:encrypted_sync/billing/store_checkout.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../domain/library_sync.dart';
 
@@ -19,6 +21,9 @@ class DeleteAccountDialog extends StatefulWidget {
 class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
   final _typed = TextEditingController();
   List<PaidPlan> _plans = const [];
+
+  /// Plans bought in an app store, which deleting the account doesn't end.
+  List<StorePlan> _storePlans = const [];
   bool _busy = false;
   String? _error;
 
@@ -32,6 +37,9 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
     super.initState();
     widget.sync.billing.paidPlans().then((plans) {
       if (mounted) setState(() => _plans = plans);
+    }, onError: (Object _) {});
+    widget.sync.billing.storePlans().then((plans) {
+      if (mounted) setState(() => _storePlans = plans);
     }, onError: (Object _) {});
   }
 
@@ -87,6 +95,23 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
                 'plan ends now and isn\'t charged again.',
                 key: const Key('account-delete-plans'),
                 style: TextStyle(color: scheme.error),
+              ),
+            ],
+            for (final store in {for (final p in _storePlans) p.store}) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Your ${_storePlans.where((p) => p.store == store).map((p) => _planName(p.plan)).join(', ')} '
+                'plan from ${store.title} doesn\'t end with the account. '
+                'Cancel it in ${store.title} first, or it is charged again.',
+                key: Key('account-delete-store-${store.key}'),
+                style: TextStyle(color: scheme.error),
+              ),
+              TextButton(
+                onPressed: () => launchUrl(
+                  storeManagePage(store),
+                  mode: LaunchMode.externalApplication,
+                ),
+                child: Text('Manage in ${store.title}'),
               ),
             ],
             const SizedBox(height: 12),

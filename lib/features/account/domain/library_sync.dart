@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:drift_row_sync/drift_row_sync.dart';
 import 'package:encrypted_sync/account/account_keys.dart';
+import 'package:encrypted_sync/billing/store_checkout.dart';
 import 'package:encrypted_sync/cloud/cloud_services.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
 import 'package:encrypted_sync/crypto/key_vault.dart';
@@ -108,6 +109,7 @@ class LibrarySync extends ChangeNotifier {
     required this.versions,
     required this.build,
     required this.billing,
+    this.storeCheckout,
     this.every = const Duration(minutes: 2),
     this.checkEvery = const Duration(seconds: 15),
     this.clock = DateTime.now,
@@ -149,6 +151,10 @@ class LibrarySync extends ChangeNotifier {
   /// each round asks whether it may run.
   final CloudBilling billing;
 
+  /// Buying the plan in Google Play, in a build from there; null where it
+  /// is bought on anttila.dev.
+  final StoreCheckout? storeCheckout;
+
   final Duration every;
 
   /// How often to look for changes written here since the last round.
@@ -183,6 +189,29 @@ class LibrarySync extends ChangeNotifier {
       // The round says what is wrong, offline or otherwise.
     }
     await syncNow();
+  }
+
+  /// What each plan costs a year in the store, as the store writes it; read
+  /// once, and again after a failure.
+  Future<Map<SyncPlan, String>> storePrices() {
+    final checkout = storeCheckout;
+    if (checkout == null) return _noPrices;
+    return _storePrices ??= checkout.prices().catchError((Object error) {
+      _storePrices = null;
+      AppLogger().w('Could not read the store\'s prices: $error');
+      return const <SyncPlan, String>{};
+    });
+  }
+
+  Future<Map<SyncPlan, String>>? _storePrices;
+  static final _noPrices = Future.value(const <SyncPlan, String>{});
+
+  /// Once the server keeps a plan bought in the store, a round reads the
+  /// subscription again and syncs.
+  void _storeChanged() {
+    if (storeCheckout?.status == StoreCheckoutStatus.saved && !_disposed) {
+      requestSync();
+    }
   }
 
   CloudStorageUse? _storage;
@@ -230,6 +259,9 @@ class LibrarySync extends ChangeNotifier {
 
   void start() {
     keys.onUnlocked = requestSync;
+    storeCheckout
+      ?..addListener(_storeChanged)
+      ..start();
     _round = Timer.periodic(every, (_) => requestSync());
     _check = Timer.periodic(checkEvery, (_) => _syncIfChanged());
     requestSync();
@@ -657,6 +689,9 @@ class LibrarySync extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    storeCheckout
+      ?..removeListener(_storeChanged)
+      ..dispose();
     _round?.cancel();
     _check?.cancel();
     if (keys.onUnlocked == requestSync) keys.onUnlocked = null;
