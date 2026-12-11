@@ -47,9 +47,9 @@ class AccountPanel extends StatelessWidget {
 
   final LibrarySync sync;
 
-  /// Where this build came from. Only a build from anttila.dev links to
-  /// the plan's checkout there: the stores forbid it, and Google Play sells
-  /// the plan itself ([LibrarySync.storeCheckout]).
+  /// Where this build came from. Google Play forbids a link to the
+  /// checkout on anttila.dev and sells the plan itself
+  /// ([LibrarySync.storeCheckout]); other builds link to it.
   final Distribution distribution;
 
   /// Opens the subscription's checkout and portal pages.
@@ -108,7 +108,8 @@ class AccountPanel extends StatelessWidget {
                       child: const Text('Devices'),
                     ),
                   // A plan is managed where it was bought: in its store, or
-                  // on Polar's page, which a store build doesn't link to.
+                  // on Polar's page, which Play and App Store builds don't
+                  // link to.
                   if (sync.subscription case SyncSubscription(
                     status: SubscriptionStatus.active,
                     granted: false,
@@ -210,7 +211,9 @@ class AccountPanel extends StatelessWidget {
     return '${t.year}-${two(t.month)}-${two(t.day)} $clock';
   }
 
-  bool get _sellsOnWeb => distribution == Distribution.direct;
+  /// Whether this build may link to the checkout on anttila.dev: all but
+  /// those from Google Play and the App Store, which forbid it.
+  bool get _sellsOnWeb => !distribution.sellsOnlyInStore;
 
   /// The account's sync subscription: an offer to subscribe while sync
   /// needs one, and when it runs until once it does.
