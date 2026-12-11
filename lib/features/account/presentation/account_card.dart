@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/providers/database_provider.dart';
 import '../account_providers.dart';
+import '../domain/account_storage.dart';
 import '../domain/cloud_config.dart';
 import '../domain/library_sync.dart';
 import 'account_dialogs.dart';
@@ -20,9 +22,10 @@ class AccountCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sync = ref.watch(librarySyncProvider).valueOrNull;
     if (sync == null) return const SizedBox.shrink();
+    final storage = ref.watch(accountStorageProvider);
     return ListenableBuilder(
-      listenable: Listenable.merge([sync, sync.keys]),
-      builder: (context, _) => AccountPanel(sync: sync),
+      listenable: Listenable.merge([sync, sync.keys, ?storage]),
+      builder: (context, _) => AccountPanel(sync: sync, storage: storage),
     );
   }
 }
@@ -38,10 +41,15 @@ class AccountPanel extends StatelessWidget {
   const AccountPanel({
     super.key,
     required this.sync,
+    this.storage,
     this.openUrl = _openInBrowser,
   });
 
   final LibrarySync sync;
+
+  /// Each account's library on this device, for the button that lets the
+  /// next sign-in take the books added signed out.
+  final AccountStorage? storage;
 
   /// Opens the subscription's checkout and portal pages.
   final Future<bool> Function(Uri url) openUrl;
@@ -141,6 +149,23 @@ class AccountPanel extends StatelessWidget {
       'It is encrypted on this device, so only you can read it.',
       style: Theme.of(context).textTheme.bodySmall,
     ),
+    if (storage case final storage? when !storage.unsignedOpenToMerge) ...[
+      const SizedBox(height: 8),
+      Text(
+        'The books added signed out are kept separate: no account takes '
+        'them when it signs in.',
+        key: const Key('account-unsigned-separate'),
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          key: const Key('account-allow-merging'),
+          onPressed: storage.allowMerging,
+          child: const Text('Allow merging'),
+        ),
+      ),
+    ],
     const SizedBox(height: 12),
     Align(
       alignment: Alignment.centerLeft,
@@ -431,8 +456,8 @@ class AccountPanel extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: const Text('Sign out?'),
         content: const Text(
-          'Your books stay on this device. Changes made while signed out '
-          'sync when you sign in again.',
+          'Your books stay on this device and show again when you sign in. '
+          'While signed out you see the books added signed out.',
         ),
         actions: [
           TextButton(

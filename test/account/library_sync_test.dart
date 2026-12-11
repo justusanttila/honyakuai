@@ -70,6 +70,7 @@ class _Device {
       deviceId: 'device-$name',
       boundAccount: () async => bound,
       bindAccount: (id) async => bound = id,
+      onAccountDeleted: (id) async => deletedHere.add(id),
       versions: cloud,
       build: build,
       clock: clock ?? DateTime.now,
@@ -90,6 +91,10 @@ class _Device {
   late final AccountKeys keys;
   late final LibrarySync sync;
   String? bound;
+
+  /// The accounts deleted from this device, whose books went to the
+  /// signed-out ones.
+  final deletedHere = <String>[];
 
   Future<void> signIn() =>
       auth.signIn(email: 'alice@example.com', password: 'password');
@@ -178,6 +183,23 @@ void main() {
     expect(laptop.sync.status, LibrarySyncStatus.signedOut);
     expect(await laptop.recording(), isFalse);
     expect(server.scripts, isEmpty);
+  });
+
+  test('once stopped, as its library closes, no round runs; a deleted '
+      'account gives its books to the signed-out ones', () async {
+    final laptop = await device('laptop');
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    expect(laptop.sync.status, LibrarySyncStatus.synced);
+    final id = laptop.sync.account!.id;
+
+    await laptop.sync.stop();
+    await laptop.importBook(epub);
+    await laptop.sync.syncNow();
+    expect(server.scripts, hasLength(1), reason: 'the book stays here');
+
+    await laptop.sync.deleteAccount();
+    expect(laptop.deletedHere, [id]);
   });
 
   test('a book, its pictures and series reach a second device once the '

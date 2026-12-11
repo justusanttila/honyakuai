@@ -9,6 +9,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "92.0.0"
+  account_databases:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: main
+      resolved-ref: "733d7688c9e57c71178a82442749954f46f0d0db"
+      url: "https://github.com/justusanttila/account_databases.git"
+    source: git
+    version: "0.1.0"
   adaptive_number:
     dependency: transitive
     description:
@@ -30,7 +39,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "66c3f0c2c60e798fad909fe8bb45fb2768b7ce1a"
+      resolved-ref: "2b7bdea4b9e1f6c02a2b2cd2feb53ce0cca45f59"
       url: "https://github.com/justusanttila/anttila_updater.git"
     source: git
     version: "0.1.0"
@@ -223,7 +232,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "318930685bb5c7a59625add4684eea01a54aa201"
+      resolved-ref: "0966bfb9a2566184b909c06ec72d6afe68555df1"
       url: "https://github.com/justusanttila/conversation_ui.git"
     source: git
     version: "0.1.0"
@@ -344,7 +353,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "0436d74b3c0846e905a94f5f6b663526c1342e4e"
+      resolved-ref: "372ee066e181c31b5103b56fec9e010c690df52f"
       url: "https://github.com/justusanttila/drift_row_sync.git"
     source: git
     version: "0.1.5"
@@ -369,7 +378,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "1f7238d2c74f074c87e87d08cec5e182f48e289c"
+      resolved-ref: "976dbf66bd7a79396fcf6058da78c55ed5b215c1"
       url: "https://github.com/justusanttila/encrypted_sync.git"
     source: git
     version: "0.1.0"
@@ -825,7 +834,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "98d6ebb32a489d67d8239e4c454f84133f459291"
+      resolved-ref: "37d9abf896163aa709a9fdfa98b9b844c3ea70ae"
       url: "https://github.com/justusanttila/multi_provider_ai.git"
     source: git
     version: "0.1.0"

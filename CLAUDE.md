@@ -58,7 +58,8 @@ lives and how a run works; read its section on an area before changing it.
 ## Cloud sessions
 
 The packages (`multi_provider_ai`, `conversation_ui`, `drift_row_sync`,
-`encrypted_sync`, `anttila_updater`) are git dependencies on `main`. The
+`encrypted_sync`, `anttila_updater`, `account_databases`) are git
+dependencies on `main`. The
 session-start hook (`.claude/hooks/session-start.sh`) installs the Flutter
 release CI uses, links checkouts at `../packages/<name>` and writes a
 `pubspec_overrides.yaml` (never committed) pointing at them; it can clone

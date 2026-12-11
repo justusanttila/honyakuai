@@ -12,7 +12,8 @@ runs:
   using: composite
   steps:
     # pubspec.yaml takes multi_provider_ai, conversation_ui, drift_row_sync,
-    # encrypted_sync and anttila_updater from their private git repositories,
+    # encrypted_sync, anttila_updater and account_databases from their
+    # private git repositories,
     # which pub can't read here. Check them out
     # beside the app instead, as on a development machine, and point pub at
     # them with a pubspec_overrides.yaml.
@@ -41,6 +42,11 @@ runs:
         repository: justusanttila/anttila_updater
         token: ${{ inputs.packages-token }}
         path: packages/anttila_updater
+    - uses: actions/checkout@v7
+      with:
+        repository: justusanttila/account_databases
+        token: ${{ inputs.packages-token }}
+        path: packages/account_databases
     - name: Use the checked out packages
       shell: bash
       working-directory: honyakuai
@@ -57,6 +63,8 @@ runs:
             path: ../packages/encrypted_sync
           anttila_updater:
             path: ../packages/anttila_updater
+          account_databases:
+            path: ../packages/account_databases
         YAML
 
     - uses: subosito/flutter-action@v2

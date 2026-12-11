@@ -80,10 +80,39 @@ class AppDatabase extends _$AppDatabase {
   /// Closes the shared instance, so its file can be replaced (a backup
   /// being restored). The next [AppDatabase()] opens the file again.
   static Future<void> closeShared() => _closeExistingInstanceImpl();
+
+  /// Opens the database in [databaseFolder] as the shared instance, in
+  /// place of the one open before, and upgrades it before anything reads
+  /// it.
+  static Future<AppDatabase> openShared() async {
+    await _closeExistingInstanceImpl();
+    final db = AppDatabase._internal();
+    _instance = db;
+    await db.customSelect('SELECT 1').get();
+    return db;
+  }
+
+  /// Puts an empty database in memory in place of the shared one and
+  /// closes that, while one account's database closes and the next opens,
+  /// so nothing reads a closed database meanwhile.
+  static Future<void> useStandIn() async {
+    final closing = _instance;
+    _instance = AppDatabase.connect(
+      DatabaseConnection(NativeDatabase.memory()),
+    );
+    await closing?.close();
+  }
 }
 
-/// The folder that holds the database file.
-Future<Directory> databaseFolder() => getApplicationSupportDirectory();
+/// The folder of the database open now, one per account
+/// (`AccountStorage`); null before one opens, when the support folder holds
+/// the database as it did before accounts had their own.
+Directory? currentDatabaseFolder;
+
+/// The folder that holds the database file, and the books' pictures kept
+/// beside it.
+Future<Directory> databaseFolder() async =>
+    currentDatabaseFolder ?? await getApplicationSupportDirectory();
 
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {
