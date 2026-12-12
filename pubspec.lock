@@ -12,11 +12,9 @@ packages:
   account_databases:
     dependency: "direct main"
     description:
-      path: "."
-      ref: main
-      resolved-ref: "733d7688c9e57c71178a82442749954f46f0d0db"
-      url: "https://github.com/justusanttila/account_databases.git"
-    source: git
+      path: "../packages/account_databases"
+      relative: true
+    source: path
     version: "0.1.0"
   adaptive_number:
     dependency: transitive
@@ -37,11 +35,9 @@ packages:
   anttila_updater:
     dependency: "direct main"
     description:
-      path: "."
-      ref: main
-      resolved-ref: "58d0921c47a33333b30bc4e5f977adbbc687e43b"
-      url: "https://github.com/justusanttila/anttila_updater.git"
-    source: git
+      path: "../packages/anttila_updater"
+      relative: true
+    source: path
     version: "0.1.0"
   app_links:
     dependency: transitive
@@ -230,11 +226,9 @@ packages:
   conversation_ui:
     dependency: "direct main"
     description:
-      path: "."
-      ref: main
-      resolved-ref: "0966bfb9a2566184b909c06ec72d6afe68555df1"
-      url: "https://github.com/justusanttila/conversation_ui.git"
-    source: git
+      path: "../packages/conversation_ui"
+      relative: true
+    source: path
     version: "0.1.0"
   convert:
     dependency: transitive
@@ -351,11 +345,9 @@ packages:
   drift_row_sync:
     dependency: "direct main"
     description:
-      path: "."
-      ref: main
-      resolved-ref: "372ee066e181c31b5103b56fec9e010c690df52f"
-      url: "https://github.com/justusanttila/drift_row_sync.git"
-    source: git
+      path: "../packages/drift_row_sync"
+      relative: true
+    source: path
     version: "0.1.5"
   ed25519_edwards:
     dependency: transitive
@@ -376,11 +368,9 @@ packages:
   encrypted_sync:
     dependency: "direct main"
     description:
-      path: "."
-      ref: main
-      resolved-ref: "03f2b894152b4a1efed3029b2985219a62d293cb"
-      url: "https://github.com/justusanttila/encrypted_sync.git"
-    source: git
+      path: "../packages/encrypted_sync"
+      relative: true
+    source: path
     version: "0.1.0"
   epubx:
     dependency: "direct main"
@@ -872,11 +862,9 @@ packages:
   multi_provider_ai:
     dependency: "direct main"
     description:
-      path: "."
-      ref: main
-      resolved-ref: "37d9abf896163aa709a9fdfa98b9b844c3ea70ae"
-      url: "https://github.com/justusanttila/multi_provider_ai.git"
-    source: git
+      path: "../packages/multi_provider_ai"
+      relative: true
+    source: path
     version: "0.1.0"
   native_toolchain_c:
     dependency: transitive
@@ -1540,5 +1528,5 @@ packages:
     source: hosted
     version: "2.1.1"
 sdks:
-  dart: ">=3.12.1 <4.0.0"
+  dart: ">=3.12.0 <4.0.0"
   flutter: ">=3.44.0"

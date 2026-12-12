@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:drift_row_sync/drift_row_sync.dart';
 import 'package:encrypted_sync/cloud/cloud_services.dart';
+import 'package:encrypted_sync/cloud/cloud_types.dart';
 
 import '../../../core/sync/sync_tables.dart';
 import 'library_names.dart';
@@ -34,10 +35,12 @@ class BookRowLog implements RowLog {
   final _ready = <String>{};
   bool _claimed = false;
 
+  /// What goes into a deleted book's script is the book sent whole again,
+  /// by a device that translated or read it after the deletion or imported
+  /// it again: the script comes back for it.
   @override
   Future<int> commit(String scope, String id, Uint8List bytes) async {
-    final script = await join(scope);
-    return store.commitBatch(
+    Future<int> send(String script) => store.commitBatch(
       script,
       batchId: id,
       peerId: deviceId,
@@ -46,14 +49,31 @@ class BookRowLog implements RowLog {
       changeCount: 1,
       payload: bytes,
     );
+    try {
+      return await send(await join(scope, restore: true));
+    } on CloudGone {
+      return send(await _restore(scope));
+    }
   }
 
+  /// A deleted book's log has nothing more to read: its deletion came in
+  /// the library's.
   @override
   Future<List<LoggedBatch>> after(String scope, int position) async {
-    final script = await join(scope);
+    final String script;
+    try {
+      script = await join(scope);
+    } on CloudGone {
+      return const [];
+    }
     final batches = <LoggedBatch>[];
     for (var from = position; ;) {
-      final page = await store.batchesAfter(script, from);
+      final List<CommittedBatch> page;
+      try {
+        page = await store.batchesAfter(script, from);
+      } on CloudGone {
+        return batches;
+      }
       if (page.isEmpty) return batches;
       for (final batch in page) {
         batches.add(LoggedBatch(batch.position, batch.payload));
@@ -61,6 +81,16 @@ class BookRowLog implements RowLog {
       from = page.last.position;
     }
   }
+
+  Future<String> _restore(String scope) async {
+    final script = await _scriptOf(scope);
+    await directory.restoreScript(script);
+    _ready.remove(script);
+    return join(scope);
+  }
+
+  Future<String> _scriptOf(String scope) async =>
+      scope == libraryScope ? libraryId : await names.scriptOf(scope);
 
   /// Makes the library when this device is the first to sync.
   Future<void> claimLibrary() async {
@@ -70,14 +100,18 @@ class BookRowLog implements RowLog {
   }
 
   /// The script of [scope], made in the library when this device is the
-  /// first to sync it, with this device registered as a writer in it.
-  Future<String> join(String scope) async {
+  /// first to sync it, with this device registered as a writer in it. With
+  /// [restore], a script deleted in the cloud comes back.
+  Future<String> join(String scope, {bool restore = false}) async {
     await claimLibrary();
-    final script = scope == libraryScope
-        ? libraryId
-        : await names.scriptOf(scope);
+    final script = await _scriptOf(scope);
     if (_ready.contains(script)) return script;
-    await directory.addScript(script, libraryId, scope);
+    try {
+      await directory.addScript(script, libraryId, scope);
+    } on CloudGone {
+      if (!restore) rethrow;
+      await directory.restoreScript(script);
+    }
     await store.registerPeer(script, peerId: deviceId, deviceId: deviceId);
     _ready.add(script);
     return script;
