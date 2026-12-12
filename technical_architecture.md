@@ -614,7 +614,9 @@ takes follow-up questions, which resend the turns so far.
   (`NarouSearchApi.lookup`, also for Nocturne) or Kakuyomu's work page
   data (`parseKakuyomuWorkDetails`, which also gives a cover). The book
   page's Translate book details runs the metadata batch's request
-  (`translateBookMetadata`) and marks that batch translated.
+  (`translateBookMetadata`) for the title, synopsis, tags and the first
+  ten untranslated chapter titles (`maxTitles`), and marks that batch
+  translated only when no titles are left; a run's batch does the rest.
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
   any dialog. A novel that is being translated waits for its run, then

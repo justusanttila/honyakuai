@@ -16,7 +16,7 @@ order: 3
 </ul>
 
 <h3>The Book Page</h3>
-<p>Tap a book to open its page. It shows the cover, the synopsis and tags (with <strong>Translate book details</strong> for a web novel, which translates the title, author and chapter titles along with the synopsis and tags, just as a run's Book Metadata batch does), and how many chapters are on the site, loaded and translated. From here you can:</p>
+<p>Tap a book to open its page. It shows the cover, the synopsis and tags (with <strong>Translate book details</strong> for a web novel, which translates the title, author and first ten chapter titles along with the synopsis and tags; a run's Book Metadata batch does the remaining titles), and how many chapters are on the site, loaded and translated. From here you can:</p>
 <ul>
   <li><strong>Start reading</strong> or <strong>Continue reading</strong> where you left off.</li>
   <li><strong>Translate</strong> to open the book's Translate, Review and Assistant tabs.</li>

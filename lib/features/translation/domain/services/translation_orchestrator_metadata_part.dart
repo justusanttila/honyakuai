@@ -36,6 +36,10 @@ Future<(int sentTokens, int receivedTokens)> translateMetadataBatchImpl(
 /// come back. What the model left out or left in Japanese stays
 /// untranslated, and this then fails saying what, so a retry asks for only
 /// those.
+///
+/// With [maxTitles], only that many of the chapter titles still to do are
+/// translated, the first ones; the batch is then marked translated only if
+/// none are left, so a run does the rest.
 Future<(int sentTokens, int receivedTokens)> translateBookMetadata({
   required TranslationRepository repo,
   required AIService ai,
@@ -46,6 +50,7 @@ Future<(int sentTokens, int receivedTokens)> translateBookMetadata({
   CancelToken? cancelToken,
   double temperature = 0.3,
   LanguagePair languages = LanguagePair.japaneseToEnglish,
+  int? maxTitles,
 }) async {
   final dbChapters = await repo.getChaptersByBook(bookId);
   final titled = dbChapters
@@ -66,7 +71,11 @@ Future<(int sentTokens, int receivedTokens)> translateBookMetadata({
   final resume =
       untranslated.length < titled.length &&
       (untranslated.isNotEmpty || !hasBookTitle || detailsMissing);
-  final metadataChapters = resume ? untranslated : titled;
+  final toDo = resume ? untranslated : titled;
+  final metadataChapters = maxTitles == null
+      ? toDo
+      : toDo.take(maxTitles).toList();
+  final titlesLeft = toDo.length - metadataChapters.length;
   final needBookTitle = !resume || !hasBookTitle;
   final synopsis = (book?.synopsis ?? '').trim();
   final tags = book?.tagList ?? const <String>[];
@@ -175,7 +184,7 @@ Future<(int sentTokens, int receivedTokens)> translateBookMetadata({
   }
 
   final dbBatch = await repo.getBatchByBookAndIndex(bookId, 0);
-  if (dbBatch != null && dbBatch.batchType == 'metadata') {
+  if (titlesLeft == 0 && dbBatch != null && dbBatch.batchType == 'metadata') {
     final shownTitle = bookTitle ?? book?.translatedTitle ?? originalTitle;
     final shownAuthor = bookAuthor ?? book?.translatedAuthor ?? originalAuthor;
     await repo.markBatchAsTranslated(

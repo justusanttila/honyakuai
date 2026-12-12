@@ -265,13 +265,10 @@ void main() {
       expect(await metadataBatchTranslated(), isTrue);
     });
 
-    test('the book page translates the titles too, under background work, '
-        'and the run then has nothing left to do', () async {
-      final backend = QueueBackend([
-        answer(1, 101, details: true),
-        answer(101, 201),
-        answer(201, 251),
-      ])..hold = Completer<void>();
+    test('the book page translates the first ten titles too, under '
+        'background work, and the run does the rest', () async {
+      final backend = QueueBackend([answer(1, 11, details: true)])
+        ..hold = Completer<void>();
       final key = BookDetailsService.backgroundWorkKey(bookId);
       final done = BookDetailsService(db).translate(bookId, ai(backend));
       await pumpEventQueue();
@@ -282,10 +279,53 @@ void main() {
       expect(BackgroundWork.instance.isHeld(key), isFalse);
       expect((await book()).translatedSynopsis, 'Yuki sets out.');
       expect((await book()).translatedTitle, 'Test Novel');
+      expect(backend.requests, hasLength(1));
+      expect(backend.requests[0].last.content, contains('10. 第10話'));
+      expect(backend.requests[0].last.content, isNot(contains('第11話')));
+      final saved = await titles();
+      expect(saved.take(11), [for (var n = 1; n <= 10; n++) 'Episode $n', '']);
+      expect(await metadataBatchTranslated(), isFalse);
+
+      // The run's metadata batch asks for only the other 240 titles.
+      final rest = QueueBackend([
+        answer(11, 111),
+        answer(111, 211),
+        answer(211, 251),
+      ]);
+      await run(rest);
+      expect(rest.requests, hasLength(3));
+      expect(rest.requests[0].last.content, contains('1. 第11話'));
+      // The synopsis now only sets the tone; it is not asked for again.
+      expect(rest.requests[0].last.content, contains('Yuki sets out.'));
+      expect(
+        rest.requests[0].last.content,
+        isNot(contains('Also translate the synopsis')),
+      );
       expect(await titles(), [for (var n = 1; n <= 250; n++) 'Episode $n']);
-      // A run skips a metadata batch that is translated.
       expect(await metadataBatchTranslated(), isTrue);
     });
+
+    test(
+      'a book with ten titles or fewer is done from the book page',
+      () async {
+        final chapters = await repo.getChaptersByBook(bookId);
+        for (final ch in chapters.skip(5)) {
+          await repo.updateChapterTranslatedTitle(
+            ch.id,
+            'Done ${ch.chapterIndex}',
+          );
+        }
+        await repo.updateTranslatedMetadata(
+          bookId,
+          'Test Novel',
+          'Taro Yamada',
+        );
+        final backend = QueueBackend([answer(1, 6, details: true)]);
+        await BookDetailsService(db).translate(bookId, ai(backend));
+        expect(backend.requests[0].last.content, contains('5. 第5話'));
+        expect(await metadataBatchTranslated(), isTrue);
+      },
+    );
 
     test('a failed book page translation lets go of background work', () async {
       final backend = QueueBackend([

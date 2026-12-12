@@ -93,12 +93,18 @@ class BookDetailsService {
   static Future<int?> _listedInFile(Book book) =>
       listedEpisodesOfFile(book.epubPath);
 
+  /// How many chapter titles Translate book details does, the first ones
+  /// still untranslated: enough for the book page's list to read in the
+  /// translation, while the rest wait for a run's Book Metadata batch.
+  static const detailsChapterTitles = 10;
+
   /// Names the translation of [bookId]'s details to [BackgroundWork].
   static Object backgroundWorkKey(String bookId) => ('book details', bookId);
 
-  /// Translates the book's title, author, chapter titles, synopsis and tags
-  /// into [targetLanguage] (English when not given) with [ai], as the "Book
-  /// metadata" batch of a run does.
+  /// Translates the book's title, author, synopsis, tags and first
+  /// [detailsChapterTitles] chapter titles into [targetLanguage] (English
+  /// when not given) with [ai], with the request of a run's "Book metadata"
+  /// batch.
   ///
   /// Like a translation run, it keeps going with the app in the background
   /// under the background work notification, and says when it finished or
@@ -151,6 +157,7 @@ class BookDetailsService {
       originalAuthor: book.author ?? 'Unknown Author',
       glossary: glossary,
       languages: languagesOf(book, targetLanguage),
+      maxTitles: detailsChapterTitles,
     );
   }
 }
