@@ -36,8 +36,9 @@ class SourceRefillResult {
 /// chapters again. A chapter is found by its page on the site, or by its
 /// place and title for books imported before chapters kept their page.
 ///
-/// A web novel batch holds one chapter, never a part of one, so the text
-/// comes out as the import made it.
+/// An empty batch holds whole chapters, so the text comes out as the
+/// import made it: a batch with part of a long chapter, or one split again
+/// after the Max batch size changed, syncs its Japanese instead.
 class WebNovelSourceRefill {
   WebNovelSourceRefill({required this.db, required this.importer});
 

@@ -14,6 +14,7 @@ import 'package:encrypted_sync/testing/fake_cloud.dart';
 import 'package:encrypted_sync/testing/fake_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/account/domain/library_names.dart';
@@ -114,7 +115,7 @@ class _Device {
     await BookStructure(
       repository: TranslationRepository(db: db),
       images: pictures,
-    ).storeFromFile(bookId: book.id, path: file.path, maxBatchChars: 10000);
+    ).storeFromFile(bookId: book.id, path: file.path, measure: BatchMeasure(maxAnswerTokens: 6000));
     return book;
   }
 
@@ -379,7 +380,7 @@ void main() {
     await BookStructure(
       repository: TranslationRepository(db: laptop.db),
       images: laptop.pictures,
-    ).storeFromFile(bookId: book.id, path: file.path, maxBatchChars: 10000);
+    ).storeFromFile(bookId: book.id, path: file.path, measure: BatchMeasure(maxAnswerTokens: 6000));
     await laptop.signIn();
     await laptop.sync.syncNow();
     expect(laptop.sync.status, LibrarySyncStatus.synced);

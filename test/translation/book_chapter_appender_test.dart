@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/epub/domain/services/epub_batch_builder.dart';
 import 'package:honyakuai/features/input/domain/book_input_parser.dart';
@@ -66,7 +67,7 @@ void main() {
         repository: repo,
         bookId: bookId,
         parsed: book(3),
-        maxBatchChars: 10000,
+        measure: BatchMeasure(maxAnswerTokens: 6000),
       ),
       isA<BookNotLoadedYet>(),
     );
@@ -87,7 +88,7 @@ void main() {
       repository: repo,
       bookId: bookId,
       parsed: book(4),
-      maxBatchChars: 10000,
+      measure: BatchMeasure(maxAnswerTokens: 6000),
     );
     expect(outcome, isA<ChaptersAppended>());
     expect((outcome as ChaptersAppended).added, 2);
@@ -115,7 +116,7 @@ void main() {
       repository: repo,
       bookId: bookId,
       parsed: book(4),
-      maxBatchChars: 10000,
+      measure: BatchMeasure(maxAnswerTokens: 6000),
     );
     expect((again as ChaptersAppended).added, 0);
     expect(await repo.getBatchesForBook(bookId), hasLength(5));
@@ -127,7 +128,7 @@ void main() {
       repository: repo,
       bookId: bookId,
       parsed: book(4, title: (i) => i == 1 ? '別の話' : null),
-      maxBatchChars: 10000,
+      measure: BatchMeasure(maxAnswerTokens: 6000),
     );
     expect(outcome, isA<ChaptersDoNotMatch>());
     expect((outcome as ChaptersDoNotMatch).firstDifference, 2);

@@ -13,7 +13,11 @@ order: 11
 
 <h3>Context Length</h3>
 <p>Set <strong>Context length</strong> to your model's context window, or lower to spend less. It is the most HonyakuAI sends and receives in one request. When the conversation reaches it, the oldest batches are dropped in one go, so the requests in between still hit the cache, and the glossary entries they used are sent again.</p>
-<p>The context length also decides how big a batch is and how much room the model gets to think. Books added after you change it get batches of the new size; books already added keep theirs.</p>
+<p>The context length also decides how much room the model gets to think, and a small one limits how big a batch can be.</p>
+
+<h3>Max Batch Size</h3>
+<p><strong>Max batch size</strong> is about how much translation one batch asks for, from 1k to 6k tokens (3k by default). It is counted from the text the model is sent, not the book's formatting, so batches hold about the same amount of story in every book. Smaller batches are safer: long answers are where models start leaving paragraphs out. Larger ones cost a little less and break chapters less often. A longer context length doesn't make batches bigger; it keeps more of the earlier batches in view instead.</p>
+<p>A chapter longer than one batch is split into parts, each translated in a batch of its own; a web novel's chapters each get their own batches. When you change the setting, the chapters still to be translated are split again the next time you open the book or start translating it, and so is a chapter you translate again. Translated batches keep theirs. Between two translated batches, the untranslated ones are split again only when the new size needs no more batches than they already have.</p>
 
 <h3>Temperature</h3>
 <p>Lower values give steadier, more literal translations; higher ones more varied wording.</p>

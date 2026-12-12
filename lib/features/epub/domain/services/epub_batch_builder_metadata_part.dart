@@ -47,8 +47,9 @@ Future<List<TranslationBatch>> buildTranslationBatchesImpl(
   required List<TranslatableChapter> allPages,
   String? bookTitle,
   String? bookAuthor,
-  int maxBatchSizeBytes = 10000,
-  int minBatchSizeBytes = 2000,
+  PageSize contentSize = _characters,
+  int maxBatchSize = 10000,
+  int minBatchSize = 2000,
   int titleBatchSizeBytes = 3000,
   bool oneChapterPerContentBatch = false,
 }) async {
@@ -86,7 +87,7 @@ Future<List<TranslationBatch>> buildTranslationBatchesImpl(
     final metadataSubPages = <TranslatableChapter>[];
     for (final page in metadataPages) {
       metadataSubPages.addAll(
-        splitPageByDoubleNewlinesImpl(page, titleBatchSizeBytes),
+        splitPageByDoubleNewlinesImpl(page, titleBatchSizeBytes, _characters),
       );
     }
 
@@ -95,17 +96,25 @@ Future<List<TranslationBatch>> buildTranslationBatchesImpl(
       titleBatchSizeBytes,
       'metadata',
       batches.length,
+      _characters,
     );
     batches.addAll(metadataBatches);
   }
 
   final contentBatches = oneChapterPerContentBatch
-      ? createOnePagePerBatchImpl(contentPages, 'content', batches.length)
+      ? createOnePagePerBatchImpl(
+          contentPages,
+          'content',
+          batches.length,
+          contentSize,
+          maxBatchSize,
+        )
       : buildIntelligentContentBatchesImpl(
           contentPages,
-          maxBatchSizeBytes,
-          minBatchSizeBytes,
+          maxBatchSize,
+          minBatchSize,
           batches.length,
+          contentSize,
         );
   batches.addAll(contentBatches);
 

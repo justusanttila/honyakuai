@@ -5,6 +5,7 @@ import 'package:epubx/epubx.dart';
 
 import '../../../translation/data/models/translatable_chapter.dart';
 import '../../../translation/data/models/translation_batch.dart';
+import '../../../translation/domain/session/batch_sizing.dart';
 import 'epub_batch_builder.dart';
 import 'epub_parser.dart';
 
@@ -23,13 +24,13 @@ class EpubPreprocessResult {
 Future<EpubPreprocessResult> preprocessEpubInIsolate({
   required String epubPath,
   bool oneChapterPerContentBatch = false,
-  int maxBatchChars = 10000,
+  BatchMeasure? measure,
 }) async {
   final payload = await Isolate.run(
     () => _buildEpubPreprocessPayload(
       epubPath,
       oneChapterPerContentBatch,
-      maxBatchChars,
+      measure,
     ),
   );
 
@@ -39,7 +40,7 @@ Future<EpubPreprocessResult> preprocessEpubInIsolate({
 Future<Map<String, dynamic>> _buildEpubPreprocessPayload(
   String epubPath,
   bool oneChapterPerContentBatch,
-  int maxBatchChars,
+  BatchMeasure? measure,
 ) async {
   final bytes = await File(epubPath).readAsBytes();
   final book = await EpubReader.readBook(bytes);
@@ -54,7 +55,7 @@ Future<Map<String, dynamic>> _buildEpubPreprocessPayload(
     bookTitle: title,
     bookAuthor: author,
     oneChapterPerContentBatch: oneChapterPerContentBatch,
-    maxBatchSizeBytes: maxBatchChars,
+    measure: measure,
   );
 
   final chaptersPayload = chapters.map(_chapterToPayload).toList();

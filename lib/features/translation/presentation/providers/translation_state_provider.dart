@@ -25,6 +25,7 @@ import '../../data/models/translatable_chapter.dart';
 import '../../data/models/translation_batch.dart';
 import '../../data/models/translation_session.dart';
 import '../../data/repositories/translation_repository.dart';
+import '../../domain/services/batch_resplit.dart';
 import '../../domain/services/translation_orchestrator.dart';
 import '../../domain/services/streaming_progress.dart';
 import '../../domain/services/translation_progress_tracker.dart';

@@ -24,6 +24,7 @@ import 'constants.dart';
 import 'translation_engine.dart';
 import '../../../review/domain/batch_document.dart';
 import '../../../review/domain/translation_issue.dart';
+import '../session/batch_sizing.dart';
 import '../session/translation_context_settings.dart';
 import '../session/translation_session.dart';
 
@@ -102,12 +103,12 @@ class TranslationOrchestrator {
   Future<EpubPreprocessResult> preprocessEpubForTranslation(
     String epubPath, {
     bool oneChapterPerContentBatch = false,
-    int maxBatchChars = 10000,
+    BatchMeasure? measure,
   }) {
     return preprocessEpubForTranslationImpl(
       epubPath,
       oneChapterPerContentBatch: oneChapterPerContentBatch,
-      maxBatchChars: maxBatchChars,
+      measure: measure,
     );
   }
 

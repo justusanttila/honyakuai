@@ -1,13 +1,20 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/core/language/language_profile.dart';
 import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 
 void main() {
-  test('batch size follows the context length within bounds', () {
-    expect(BatchSizing.batchChars(16000), BatchSizing.minBatchChars);
-    expect(BatchSizing.batchChars(128000), 10000);
-    expect(BatchSizing.batchChars(200000), 16000);
-    expect(BatchSizing.batchChars(1000000), BatchSizing.maxBatchChars);
-  });
+  test(
+    'a batch gets the Max batch size, capped where the context is small',
+    () {
+      expect(BatchSizing.maxAnswerTokens(3000, 128000), 3000);
+      expect(BatchSizing.maxAnswerTokens(6000, 1000000), 6000);
+      expect(BatchSizing.maxAnswerTokens(6000, 64000), 3500);
+      expect(BatchSizing.maxAnswerTokens(3000, 32000), 1500);
+      // Never under the smallest stop.
+      expect(BatchSizing.maxAnswerTokens(3000, 16000), 1000);
+      expect(BatchSizing.maxAnswerTokens(1000, 1000000), 1000);
+    },
+  );
 
   test('thinking room grows with the context, answer with the batch', () {
     expect(BatchSizing.thinkingTokens(16000), 4000);
@@ -22,14 +29,51 @@ void main() {
     );
   });
 
-  test('a batch, its answer and thinking fit the context', () {
+  test('the largest batch, its answer and thinking fit the context', () {
     for (final context in [16000, 32000, 64000, 128000, 400000, 1000000]) {
-      final chars = BatchSizing.batchChars(context);
-      // Japanese source is at most about one token per character.
-      final request = chars +
-          BatchSizing.answerTokens(chars) +
-          BatchSizing.thinkingTokens(context);
-      expect(request, lessThan(context), reason: '$context');
+      final answer = BatchSizing.maxAnswerTokens(6000, context);
+      // Japanese source takes about twice the tokens of its English.
+      final request = answer * 2 + answer + BatchSizing.thinkingTokens(context);
+      expect(request, lessThan(context * 0.75), reason: '$context');
     }
+  });
+
+  group('BatchMeasure', () {
+    const japanese =
+        '「お前、本当にそれでいいのか？」\n'
+        '彼は静かに尋ねた。窓の外では雨が降り続いていて、街の灯りがぼんやりと滲んでいた。\n'
+        '私は答えられなかった。あの日、師匠が残した言葉が、今も胸の奥で燻っている。';
+
+    String html(String text) =>
+        [for (final line in text.split('\n')) '<p>$line</p>'].join('\n');
+
+    test('Japanese into English comes to about half its tokens', () {
+      final measure = BatchMeasure(maxAnswerTokens: 3000);
+      expect(measure.answerPerSourceToken, closeTo(0.48, 0.05));
+      // An English translation of these lines is about 70 tokens, with
+      // the three paragraph markers.
+      expect(measure.answerTokens(html(japanese)), inInclusiveRange(60, 110));
+    });
+
+    test('the markup of the stored HTML does not count', () {
+      final measure = BatchMeasure(maxAnswerTokens: 3000);
+      expect(
+        measure.answerTokens(
+          '<div class="main"><p class="indent"><span class="c1">'
+          '<ruby>彼<rt>かれ</rt></ruby>は静かに尋ねた。</span></p></div>',
+        ),
+        measure.answerTokens('<p>彼は静かに尋ねた。</p>'),
+      );
+      expect(measure.answerTokens('<p><br/></p><p></p>'), 0);
+      expect(measure.answerTokens('<p>{{IMG:0}}</p>'), greaterThan(0));
+    });
+
+    test('a translation into Japanese is longer in tokens than its source', () {
+      final measure = BatchMeasure(
+        maxAnswerTokens: 3000,
+        languages: LanguagePair.of('en', 'ja'),
+      );
+      expect(measure.answerPerSourceToken, greaterThan(1.5));
+    });
   });
 }

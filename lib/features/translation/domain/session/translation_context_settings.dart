@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/database/app_database.dart';
+import '../../../../core/language/book_languages.dart';
 import '../../../../core/providers/settings_provider.dart';
+import 'batch_sizing.dart';
 import 'context_pruning.dart';
 
 /// What a new translation session starts with: the first batch after the
@@ -35,23 +38,36 @@ class TranslationContextSettings {
   /// How many earlier batches a new session is seeded with.
   final int seedBatches;
 
+  /// The Max batch size setting: about how many tokens of translation one
+  /// batch may take ([BatchSizing.batchTokenStops]). Untranslated batches
+  /// are split again when it changes.
+  final int maxBatchTokens;
+
   const TranslationContextSettings({
     this.longContext = true,
     this.contextLength = defaultContextLength,
     this.seed = SessionSeed.english,
     this.seedBatches = 3,
+    this.maxBatchTokens = BatchSizing.defaultBatchTokens,
   });
+
+  /// The answer tokens a batch gets: [maxBatchTokens], or less when the
+  /// context length is too small for it.
+  int get batchAnswerTokens =>
+      BatchSizing.maxAnswerTokens(maxBatchTokens, contextLength);
 
   TranslationContextSettings copyWith({
     bool? longContext,
     int? contextLength,
     SessionSeed? seed,
     int? seedBatches,
+    int? maxBatchTokens,
   }) => TranslationContextSettings(
     longContext: longContext ?? this.longContext,
     contextLength: contextLength ?? this.contextLength,
     seed: seed ?? this.seed,
     seedBatches: seedBatches ?? this.seedBatches,
+    maxBatchTokens: maxBatchTokens ?? this.maxBatchTokens,
   );
 }
 
@@ -68,6 +84,7 @@ class TranslationContextSettingsNotifier
   static const _legacyBudgetKey = 'translation_session_token_budget';
   static const _seedKey = 'translation_session_seed';
   static const _seedBatchesKey = 'translation_session_seed_batches';
+  static const _batchTokensKey = 'translation_max_batch_tokens';
 
   static TranslationContextSettings _load(SharedPreferences prefs) {
     const defaults = TranslationContextSettings();
@@ -83,6 +100,9 @@ class TranslationContextSettingsNotifier
         orElse: () => defaults.seed,
       ),
       seedBatches: prefs.getInt(_seedBatchesKey) ?? defaults.seedBatches,
+      maxBatchTokens: _nearestBatchTokens(
+        prefs.getInt(_batchTokensKey) ?? defaults.maxBatchTokens,
+      ),
     );
   }
 
@@ -92,7 +112,11 @@ class TranslationContextSettingsNotifier
     await _prefs.setInt(_contextKey, settings.contextLength);
     await _prefs.setString(_seedKey, settings.seed.name);
     await _prefs.setInt(_seedBatchesKey, settings.seedBatches);
+    await _prefs.setInt(_batchTokensKey, settings.maxBatchTokens);
   }
+
+  static int _nearestBatchTokens(int value) => BatchSizing.batchTokenStops
+      .reduce((a, b) => (a - value).abs() <= (b - value).abs() ? a : b);
 }
 
 final translationContextSettingsProvider =
@@ -104,3 +128,16 @@ final translationContextSettingsProvider =
         ref.watch(sharedPreferencesProvider),
       ),
     );
+
+/// How new batches of book [bookId] are measured: the Max batch size
+/// setting within the context length, from the book's language (Japanese
+/// while it is not known yet, as everywhere else) into [targetLanguage].
+Future<BatchMeasure> batchMeasureForBook(
+  AppDatabase db,
+  String bookId, {
+  required TranslationContextSettings settings,
+  required String targetLanguage,
+}) async => BatchMeasure(
+  maxAnswerTokens: settings.batchAnswerTokens,
+  languages: languagesOf(await db.booksDao.getBook(bookId), targetLanguage),
+);

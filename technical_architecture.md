@@ -327,12 +327,44 @@ line. The queue is saved, and comes back paused after a restart.
 ### Batches and sizing
 
 `EpubPipelineRefactored` and `EpubBatchBuilder` split a book into
-batches when it is first loaded. `BatchSizing`
-(session/batch_sizing.dart) derives the sizes from the context length
-setting: batch characters are 8% of the context length (3k to 20k), the
-thinking room is a eighth of it (4k to 16k), and the answer limit is 1.6
-times the batch's source characters (4k to 32k). Existing books keep the
-batches they were split into.
+batches when it is first loaded. A batch holds up to the Max batch size
+setting (`TranslationContextSettings.maxBatchTokens`, 1k to 6k), in
+answer tokens as `BatchMeasure` (session/batch_sizing.dart) estimates
+them: each page's Markdown (what the model is sent, without the HTML's
+tags and ruby) counted with tiktoken's cl100k, times the expected answer
+tokens per source token for the book's languages (about 0.5 for
+Japanese into English), plus each paragraph's marker. A context too
+small for the setting caps it at 6% of the context length
+(`BatchSizing.maxAnswerTokens`). The splitter takes the size as a
+function (`PageSize`) and adds it up line by line, so the Markdown of
+each line is measured once; measuring a long novel still takes seconds,
+so with a measure it runs in another isolate. Title batches are still sized in
+characters. Web novels (`oneChapterPerContentBatch`) never put two
+chapters in a batch; a chapter too long for one is split into parts,
+each its own batch. The thinking room is an eighth of the context
+length (4k to 16k), and the answer limit is 1.6 times the batch's
+source characters (4k to 32k).
+
+`BatchResplit` (services/batch_resplit.dart) splits the untranslated
+batches again with the current setting: in the background when the
+chapter list loads (the list loads again if anything changed), when a
+run starts (not a retry of failed batches, which names them by
+number), and after a chapter is reset. Batches with anything on them
+(a translation, issues, notes) and web novel batches still waiting for
+their Japanese are left alone; between them, each stretch of untranslated
+batches is split again from its chapters, joining a chapter's parts
+back together when all of them are in the stretch. Batches keep their
+numbers: a stretch reuses its own in order and deletes the rest, and
+only the stretch at the end of the book may add batches after the last
+one. A stretch between translated batches that would need more batches
+than it has keeps its split, since moving a batch number would clash
+with the other devices' rows on the way (sync applies writes before
+deletes). Rewritten web novel batches carry `BatchResplit.marker`, and
+batches holding part of a chapter send their Japanese too (see
+`honyakuSyncTables`): the other devices' Japanese under that batch
+number, or the site's whole chapter, no longer fits them. A book whose
+untranslated batches and setting are as they were when nothing was left
+to change is not measured again in the same session.
 
 ### What a batch request looks like
 

@@ -26,8 +26,11 @@ const _webNovel =
 /// A web novel's Japanese (`batches.original_text`) stays on the device:
 /// each device downloads it from the site again (`WebNovelSourceRefill`),
 /// which keeps what the cloud holds of a novel to its translation. A batch
-/// whose text was joined by hand (`honyakuai-join` markers) sends it, as
-/// the site's text no longer matches it.
+/// sends it where the site's chapter can't stand in for it: text joined by
+/// hand (`honyakuai-join` markers), part of a chapter too long for one
+/// batch (the site has the whole chapter), and a batch split again after
+/// the Max batch size changed (`BatchResplit.marker`), whose number held
+/// other chapters before, so the other devices' text for it is stale.
 ///
 /// Left on the device:
 /// - where a book's file is (`epub_path`, `yaml_path`), and whether its
@@ -174,7 +177,10 @@ List<SyncedTable> honyakuSyncTables() => const [
     localWhen: {
       'original_text': LocalWhen(
         "$_webNovel AND {row}.batch_type <> 'metadata' "
-        "AND instr({row}.original_text, 'honyakuai-join') = 0",
+        "AND instr({row}.original_text, 'honyakuai-join') = 0 "
+        "AND instr({row}.original_text, 'honyakuai-resplit') = 0 "
+        'AND NOT EXISTS (SELECT 1 FROM chapter_batch_junction j '
+        'WHERE j.batch_id = {row}.id AND j.part_number IS NOT NULL)',
         fill: '',
       ),
     },

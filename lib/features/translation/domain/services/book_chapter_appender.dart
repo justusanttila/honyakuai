@@ -1,6 +1,7 @@
 import '../../../epub/domain/services/epub_batch_builder.dart';
 import '../../../input/domain/book_input_parser.dart';
 import '../../data/repositories/translation_repository.dart';
+import '../session/batch_sizing.dart';
 
 /// What [appendNewChapters] did to a book.
 sealed class AppendChaptersOutcome {
@@ -42,7 +43,7 @@ Future<AppendChaptersOutcome> appendNewChapters({
   required TranslationRepository repository,
   required String bookId,
   required BookParseResult parsed,
-  required int maxBatchChars,
+  required BatchMeasure measure,
   bool oneChapterPerContentBatch = true,
 }) async {
   final stored = await repository.getChaptersByBook(bookId);
@@ -70,7 +71,7 @@ Future<AppendChaptersOutcome> appendNewChapters({
   final batches = await EpubBatchBuilder().buildTranslationBatches(
     allPages: added,
     oneChapterPerContentBatch: oneChapterPerContentBatch,
-    maxBatchSizeBytes: maxBatchChars,
+    measure: measure,
   );
   await repository.appendBatches(
     bookId: bookId,

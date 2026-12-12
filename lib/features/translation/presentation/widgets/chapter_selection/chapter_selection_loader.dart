@@ -5,9 +5,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../../services/app_logger.dart';
 import '../../../../../core/database/daos/chapter_batch_junction_dao.dart';
+import '../../../../../core/providers/settings_provider.dart';
 import '../../../../../core/providers/translation_providers.dart';
 import '../../../../books/domain/book_structure.dart';
-import '../../../domain/session/batch_sizing.dart';
 import '../../../domain/session/translation_context_settings.dart';
 import '../../../../translation/data/models/translatable_chapter.dart';
 import '../../../../translation/data/models/translation_batch.dart';
@@ -123,6 +123,12 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
   // A stored book is read from one light query: the list needs titles and
   // sizes, not the text of every batch.
   if (await junctions.bookHasChapters(bookId)) {
+    // What is still to be translated follows the Max batch size setting.
+    // That can take seconds for a long novel, so the list shows the stored
+    // batches meanwhile and loads again when anything changed.
+    unawaited(
+      ref.read(translationStateProvider.notifier).resplitUntranslated(bookId),
+    );
     final outline = await junctions.getBatchOutline(bookId);
     if (outline.isNotEmpty) {
       final createdBatches = batchesFromOutline(outline);
@@ -146,8 +152,11 @@ Future<ChapterSelectionLoadResult> _loadBatchesOnce({
       .storeFromFile(
         bookId: bookId,
         path: epubPath,
-        maxBatchChars: BatchSizing.batchChars(
-          ref.read(translationContextSettingsProvider).contextLength,
+        measure: await batchMeasureForBook(
+          repository.db,
+          bookId,
+          settings: ref.read(translationContextSettingsProvider),
+          targetLanguage: ref.read(targetLanguageProvider),
         ),
       );
 

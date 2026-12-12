@@ -10,6 +10,7 @@ import '../../epub/domain/services/epub_batch_builder.dart';
 import '../../input/domain/input_style_registry.dart';
 import '../../translation/data/models/translation_batch.dart';
 import '../../translation/data/repositories/translation_repository.dart';
+import '../../translation/domain/session/batch_sizing.dart';
 import '../data/book_image_store.dart';
 
 final bookStructureProvider = Provider<BookStructure>(
@@ -36,7 +37,7 @@ class BookStructure {
   Future<List<TranslationBatch>> storeFromFile({
     required String bookId,
     required String path,
-    required int maxBatchChars,
+    required BatchMeasure measure,
   }) async {
     final file = File(path);
     if (!await file.exists()) {
@@ -79,7 +80,7 @@ class BookStructure {
       bookTitle: metadata['title'] ?? 'Unknown',
       bookAuthor: metadata['author'] ?? 'Unknown',
       oneChapterPerContentBatch: parser.id == 'syosetu_html',
-      maxBatchSizeBytes: maxBatchChars,
+      measure: measure,
     );
 
     final chapterIdMap = await repository.saveChaptersBulk(
@@ -101,7 +102,7 @@ class BookStructure {
   Future<bool> storeIfMissing({
     required String bookId,
     required String path,
-    required int maxBatchChars,
+    required BatchMeasure measure,
   }) async {
     if (await repository.db.chapterBatchJunctionDao.bookHasChapters(bookId)) {
       return false;
@@ -109,7 +110,7 @@ class BookStructure {
     await storeFromFile(
       bookId: bookId,
       path: path,
-      maxBatchChars: maxBatchChars,
+      measure: measure,
     );
     return true;
   }

@@ -8,10 +8,10 @@ import '../../../core/language/languages.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/project_provider.dart';
 import '../../../core/providers/settings_provider.dart';
+import '../../../core/providers/translation_providers.dart';
 import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
 import '../../books/domain/book_structure.dart';
-import '../../translation/domain/session/batch_sizing.dart';
 import '../../translation/domain/session/translation_context_settings.dart';
 import '../domain/project_library.dart';
 
@@ -195,8 +195,11 @@ class ProjectController {
           .storeIfMissing(
             bookId: book.id,
             path: path,
-            maxBatchChars: BatchSizing.batchChars(
-              ref.read(translationContextSettingsProvider).contextLength,
+            measure: await batchMeasureForBook(
+              ref.read(translationRepositoryProvider).db,
+              book.id,
+              settings: ref.read(translationContextSettingsProvider),
+              targetLanguage: ref.read(targetLanguageProvider),
             ),
           );
     } catch (e, st) {
