@@ -101,6 +101,10 @@ class MetadataTranslationResult {
 
   /// One entry per requested chapter title, in the same order.
   final List<String?> chapterTitles;
+
+  /// The synopsis and tags, when they were asked for and answered.
+  final String? synopsis;
+  final List<String>? tags;
   final int inputTokens;
   final int outputTokens;
 
@@ -108,6 +112,8 @@ class MetadataTranslationResult {
     required this.title,
     required this.author,
     required this.chapterTitles,
+    this.synopsis,
+    this.tags,
     this.inputTokens = 0,
     this.outputTokens = 0,
   });
@@ -115,6 +121,9 @@ class MetadataTranslationResult {
   int get missingChapterTitles =>
       chapterTitles.where((t) => t == null).length;
 }
+
+/// A book's synopsis and tags, to translate along with its titles.
+typedef BookDetailsToTranslate = ({String synopsis, List<String> tags});
 
 /// The model gave no usable metadata answer at all.
 class MetadataTranslationException implements Exception {
@@ -300,10 +309,12 @@ class TranslationEngine {
     CancelToken? cancelToken,
     LanguagePair languages = LanguagePair.japaneseToEnglish,
     String bookContext = '',
+    BookDetailsToTranslate? details,
   }) {
     return _translateMetadataImpl(
       languages: languages,
       bookContext: bookContext,
+      details: details,
       aiService: aiService,
       originalTitle: originalTitle,
       originalAuthor: originalAuthor,

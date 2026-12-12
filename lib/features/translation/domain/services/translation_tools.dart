@@ -146,9 +146,14 @@ TranslationToolSpec buildSubmitTranslationTool({
   );
 }
 
-/// The `submit_metadata` tool for [pair].
-TranslationToolSpec submitMetadataToolFor(LanguagePair pair) =>
-    pair.isJapaneseToEnglish
+/// The `submit_metadata` tool for [pair]; [withDetails] also takes the
+/// synopsis and tags.
+TranslationToolSpec submitMetadataToolFor(
+  LanguagePair pair, {
+  bool withDetails = false,
+}) => withDetails
+    ? _withDetails(submitMetadataToolFor(pair), pair)
+    : pair.isJapaneseToEnglish
     ? submitMetadataTool
     : TranslationToolSpec(
         name: submitMetadataToolName,
@@ -167,6 +172,33 @@ TranslationToolSpec submitMetadataToolFor(LanguagePair pair) =>
           },
         },
       );
+
+TranslationToolSpec _withDetails(TranslationToolSpec tool, LanguagePair pair) {
+  final schema = tool.inputSchema;
+  return TranslationToolSpec(
+    name: tool.name,
+    description:
+        'Submit the ${pair.target.name} translation of the book title, '
+        'author name, chapter titles, synopsis and tags.',
+    inputSchema: {
+      ...schema,
+      'properties': {
+        ...(schema['properties'] as Map),
+        'synopsis': {
+          'type': 'string',
+          'description': 'Translated synopsis, empty if there is none.',
+        },
+        'tags': {
+          'type': 'array',
+          'description':
+              'Translated tags, in the same order and count as the input.',
+          'items': {'type': 'string'},
+        },
+      },
+      'required': [...(schema['required'] as List), 'synopsis', 'tags'],
+    },
+  );
+}
 
 /// The `submit_metadata` tool for book title, author and chapter titles.
 const TranslationToolSpec submitMetadataTool = TranslationToolSpec(

@@ -101,7 +101,7 @@ void main() {
     expect(find.text('More'), findsNothing);
     await tester.drag(find.byType(ListView), const Offset(0, -2000));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('Translate synopsis and tags'), findsOneWidget);
+    expect(find.text('Translate book details'), findsOneWidget);
     expect(find.text('主人公最強'), findsOneWidget);
     await unmount(tester);
   });

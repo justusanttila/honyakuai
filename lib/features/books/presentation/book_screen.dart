@@ -470,7 +470,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.auto_awesome, size: 18),
-            label: const Text('Translate synopsis and tags'),
+            label: const Text('Translate book details'),
           ),
         ),
       ],

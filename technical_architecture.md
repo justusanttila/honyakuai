@@ -383,8 +383,10 @@ to change is not measured again in the same session.
   or changed glossary entries). Models without tool calling (for example
   KoboldCpp) get the old JSON-in-text prompt, parsed with repair
   heuristics.
-- The metadata batch uses `submit_metadata`. Chapter titles go in requests
-  of 100, and any title left untranslated fails the batch.
+- The metadata batch uses `submit_metadata` (`translateBookMetadata`).
+  Chapter titles go in requests of 100; the synopsis and tags go with the
+  first, with the tool's `synopsis` and `tags` fields. Anything left
+  untranslated fails the batch, and a retry asks for only that.
 
 ### Long-context session
 
@@ -611,7 +613,8 @@ takes follow-up questions, which resend the turns so far.
   total through `WebNovelDetailsFetcher`: the Narou API by ncode
   (`NarouSearchApi.lookup`, also for Nocturne) or Kakuyomu's work page
   data (`parseKakuyomuWorkDetails`, which also gives a cover). The book
-  page translates synopsis and tags with the chosen model on request.
+  page's Translate book details runs the metadata batch's request
+  (`translateBookMetadata`) and marks that batch translated.
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
   any dialog. A novel that is being translated waits for its run, then
