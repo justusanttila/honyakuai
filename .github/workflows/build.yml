@@ -80,10 +80,12 @@ jobs:
         uses: ./honyakuai/.github/actions/setup
         with:
           packages-token: ${{ secrets.PACKAGES_TOKEN }}
+      # Android Gradle Plugin 9.3's lint runs on Java 21 APIs and crashes on
+      # Java 17 at the first plugin with Java sources (in_app_purchase_android).
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       # Android installs an APK over the one on the phone only when it is
       # signed with the same key, so every build signs with the key kept in
