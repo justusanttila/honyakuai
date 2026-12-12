@@ -5,8 +5,7 @@ Widget buildImportExportSection(BuildContext context, WidgetRef ref) {
     title: 'Import / Export & Data',
     children: [
       Text(
-        'One .zip with all books, glossaries, settings and API keys. '
-        'Restoring replaces what is in the app.',
+        'All books, glossaries, settings and API keys in one .zip.',
         style: Theme.of(context).textTheme.bodySmall,
       ),
       const SizedBox(height: 12),

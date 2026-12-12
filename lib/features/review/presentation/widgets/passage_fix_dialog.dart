@@ -117,9 +117,8 @@ class _KindsDialogState extends State<_KindsDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Only these paragraphs are translated again, with the text '
-              'around them as context. The rest stays as it is, and each '
-              'batch can be undone.',
+              'Only these paragraphs are translated again. It can be '
+              'undone.',
             ),
             const SizedBox(height: 8),
             for (final kind in PassageFlagKind.all)

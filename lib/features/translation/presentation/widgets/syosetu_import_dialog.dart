@@ -384,10 +384,8 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 ..._fileOptions(context)
               else ...[
               const Text(
-                'Paste the link to any page of the novel (the table of '
-                'contents or a chapter), or just its code. Works for '
-                'Narou, Nocturne, Moonlight, Midnight and Kakuyomu. The '
-                'chapters are downloaded and turned into one book.',
+                'A link to any page of the novel, or its code. Narou, '
+                'Nocturne, Moonlight, Midnight and Kakuyomu.',
               ),
               const SizedBox(height: 12),
               TextField(
@@ -455,9 +453,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 ),
                 if (downloading)
                   Text(
-                    'Chapters are fetched one at a time with a short pause, '
-                    'so long novels take a while. You can close this '
-                    'window: the import goes on in the background.',
+                    'You can close this window; the import goes on.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.outline,
                     ),
@@ -511,9 +507,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
-                      'The new chapters are in the chapter list, after the '
-                      'ones you have. Their titles are translated with '
-                      '"Book metadata".',
+                      'They are at the end of the chapter list.',
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
@@ -601,10 +595,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     value: _readAsIs,
     onChanged: (v) => setState(() => _readAsIs = v),
     title: const Text('Just read it, without translating'),
-    subtitle: const Text(
-      'The reader shows the original. You can translate it later. '
-      'Books already in your translation language are read as is anyway.',
-    ),
+    subtitle: const Text('You can translate it later.'),
   );
 
   /// Settings for adding a book file: its format.
@@ -627,10 +618,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
           ],
         )
       else
-        const Text(
-          'Add a book file from this device, such as an EPUB or a saved '
-          'Syosetu HTML file.',
-        ),
+        const Text('An EPUB or a saved Syosetu page.'),
       const SizedBox(height: 12),
       SeriesPicker(
         value: _seriesId,
@@ -704,8 +692,7 @@ class _StartChapter extends StatelessWidget {
             ],
           ),
           Text(
-            'Skips the chapters before it, for a story you have started '
-            'reading elsewhere.',
+            'Skips the chapters before it.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.outline,
             ),

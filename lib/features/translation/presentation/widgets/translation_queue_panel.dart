@@ -137,17 +137,6 @@ class TranslationQueuePanel extends ConsumerWidget {
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Text(
-            'Queued books are translated one at a time, each with its own '
-            'series\' glossary. Chapters that are already translated are '
-            'skipped. Pause lets the current book finish first.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
         const Divider(height: 1),
         Expanded(
           child: queue.items.isEmpty
@@ -156,9 +145,8 @@ class TranslationQueuePanel extends ConsumerWidget {
                   padding: const EdgeInsets.all(24),
                   children: [
                     Text(
-                      'Choose chapters on the Translate tab and press "Add to '
-                      'queue" while a translation runs, or use "Queue '
-                      'untranslated chapters" in a book\'s menu.',
+                      'Nothing queued. Use "Queue untranslated chapters" '
+                      'in a book\'s menu.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium,
                     ),

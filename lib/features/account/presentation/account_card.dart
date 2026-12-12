@@ -185,15 +185,13 @@ class AccountPanel extends StatelessWidget {
 
   List<Widget> _signedOut(BuildContext context) => [
     Text(
-      'Sync your library between devices with your anttila.dev account. '
-      'It is encrypted on this device, so only you can read it.',
+      'Sync your library between devices, end-to-end encrypted.',
       style: Theme.of(context).textTheme.bodySmall,
     ),
     if (storage case final storage? when !storage.unsignedOpenToMerge) ...[
       const SizedBox(height: 8),
       Text(
-        'The books added signed out are kept separate: no account takes '
-        'them when it signs in.',
+        'Books added signed out stay separate from accounts.',
         key: const Key('account-unsigned-separate'),
         style: Theme.of(context).textTheme.bodySmall,
       ),
@@ -279,10 +277,7 @@ class AccountPanel extends StatelessWidget {
           _Notice(
             key: const Key('account-subscription-notice'),
             icon: Icons.sync_lock,
-            text:
-                'Syncing your library between devices needs Anttila Sync, '
-                'a plan on your anttila.dev account for every anttila.dev '
-                'app. Until then your library stays on this device.',
+            text: 'Syncing needs an Anttila Sync plan on your account.',
             actions: [
               TextButton(
                 key: const Key('account-paid'),
@@ -299,13 +294,9 @@ class AccountPanel extends StatelessWidget {
           key: const Key('account-subscription-notice'),
           icon: Icons.sync_lock,
           text: ended
-              ? 'Your sync subscription has ended. Renew it to sync your '
-                    'library again; everything synced so far stays on your '
-                    'devices.'
-              : 'Syncing your library between devices is Anttila Sync, '
-                    '9 € a year for every device signed in to your account, '
-                    'in every anttila.dev app. The first 7 days are free. '
-                    'Until then your library stays on this device.',
+              ? 'Your sync subscription has ended. Renew it to sync again.'
+              : 'Syncing needs Anttila Sync: 9 € a year for all your '
+                    'devices and anttila.dev apps, first 7 days free.',
           actions: [
             TextButton(
               key: const Key('account-paid'),
@@ -404,9 +395,7 @@ class AccountPanel extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: const Text('Finish in your browser'),
         content: const Text(
-          'Pay for the subscription on the page that opened. When it is '
-          'done, come back and tap Done: sync starts on this device, and on '
-          'every other device signed in to your account.',
+          'Pay on the page that opened, then come back and tap Done.',
         ),
         actions: [
           TextButton(
@@ -464,8 +453,8 @@ class AccountPanel extends StatelessWidget {
                 'there.',
           ApprovalStep.declined => 'Another device turned this one away.',
           _ =>
-            'Open HonyakuAI on a device that already syncs to let this one '
-                'in, or use your recovery code.',
+            'Approve this device on one that already syncs, or use your '
+                'recovery code.',
         },
         code: keys.approvalStep == ApprovalStep.comparing
             ? keys.approvalCode
@@ -491,8 +480,8 @@ class AccountPanel extends StatelessWidget {
       _Notice(
         icon: Icons.key,
         text:
-            'Save your recovery code. Without it, losing every device '
-            'loses the synced copy of your library.',
+            'Save your recovery code: without it, losing every device '
+            'loses your synced library.',
         actions: [
           TextButton(
             key: const Key('account-save-recovery'),
@@ -527,20 +516,17 @@ class AccountPanel extends StatelessWidget {
           : null;
     }
     if (full && use.usedBytes < use.quota && use.activeNearlyFull) {
-      return 'Your active sync space is full. Books nobody has opened for '
-          'a few days move to the archive tonight, which frees it, and '
-          'changes wait on this device until then. Removing downloads of '
-          'books you are done with frees it sooner.';
+      return 'Your active sync space is full, so changes wait on this '
+          'device. Unopened books move to the archive tonight to free it.';
     }
     if (full || use.nearlyFull) {
       return '${full ? 'Your cloud space is full' : 'Your cloud space is nearly full'}'
           ': ${formatBytes(use.usedBytes)} of ${formatBytes(use.quota)}, '
-          'shared by all your anttila.dev apps. Delete books you no longer '
-          'need, or see what takes the space on your account page.';
+          'across your anttila.dev apps.';
     }
     if (use.activeNearlyFull) {
-      return 'Your active sync space is nearly full. Books nobody has '
-          'opened for a few days move to the archive tonight to free it.';
+      return 'Your active sync space is nearly full. Unopened books move '
+          'to the archive tonight to free it.';
     }
     return null;
   }
@@ -551,8 +537,7 @@ class AccountPanel extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: const Text('Sign out?'),
         content: const Text(
-          'Your books stay on this device and show again when you sign in. '
-          'While signed out you see the books added signed out.',
+          'Your books stay on this device for when you sign in again.',
         ),
         actions: [
           TextButton(
@@ -661,14 +646,6 @@ class _SpaceUsed extends StatelessWidget {
             color: use.nearlyFull ? theme.colorScheme.error : null,
           ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          'Books you open on this device download from the cloud; ones '
-          'nobody opens for a while move to the cloud\'s archive.',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
       ],
     );
   }
@@ -698,13 +675,10 @@ class _StoreOffer extends StatelessWidget {
         key: const Key('account-subscription-notice'),
         icon: Icons.sync_lock,
         text: ended
-            ? 'Your sync subscription has ended. Renew it to sync your '
-                  'library again; everything synced so far stays on your '
-                  'devices.'
-            : 'Syncing your library between devices is Anttila Sync'
-                  '${price == null ? '' : ', $price a year'}, for every '
-                  'device signed in to your account, in every anttila.dev '
-                  'app. Until then your library stays on this device.',
+            ? 'Your sync subscription has ended. Renew it to sync again.'
+            : 'Syncing needs Anttila Sync'
+                  '${price == null ? '' : ', $price a year'}, for all your '
+                  'devices and anttila.dev apps.',
         actions: [
           TextButton(
             key: const Key('account-restore'),

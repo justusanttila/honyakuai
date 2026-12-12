@@ -762,9 +762,7 @@ class _Intro extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'I search Syosetu in Japanese and show the novels that fit, with '
-            'English titles and summaries. Ask about any of them, refine, or '
-            'import one to read. This chat is saved, so you can come back.',
+            'Describe a novel and I find ones on Syosetu that fit.',
             style: theme.textTheme.bodyMedium,
             textAlign: TextAlign.center,
           ),

@@ -645,14 +645,6 @@ class _OtherBookRunCard extends ConsumerWidget {
             LinearProgressIndicator(
               value: percent == null ? null : percent / 100,
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Chapters of this book can be added to the queue; they are '
-              'translated after it.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
           ],
         ),
       ),

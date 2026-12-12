@@ -792,13 +792,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       // The reader keeps the page inside the safe area itself, while its
       // bars reach out behind the status and navigation bars.
       body = book.isEmpty
-          ? SafeArea(
-              child: _Message(
-                'Nothing is translated yet. Translate some chapters, then '
-                'read them here.',
-                colors,
-              ),
-            )
+          ? SafeArea(child: _Message('Nothing is translated yet.', colors))
           : _reader(context, book, settings, colors);
     }
 
@@ -2116,14 +2110,6 @@ class _FlagDialogState extends State<_FlagDialog> {
                     ),
                   ),
                   border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Flagged passages are marked on the Review tab, where the '
-                'assistant can recheck them.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.outline,
                 ),
               ),
             ],

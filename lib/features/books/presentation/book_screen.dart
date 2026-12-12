@@ -948,13 +948,11 @@ class _BookMenu extends ConsumerWidget {
             context,
             title: 'Delete "${book.shownTitle}"?',
             message: syncs
-                ? 'This deletes the stored text, translation and chat of '
-                      'this book on all your devices and in the cloud. The '
-                      'series\' glossary and the file itself stay. To free '
-                      'space on this device only, use Remove download.'
-                : 'This deletes the stored text, translation and chat of '
-                      'this book. The series\' glossary and the file itself '
-                      'stay.',
+                ? 'Its text, translation and chat go from all your devices '
+                      'and the cloud. To free space here only, use Remove '
+                      'download.'
+                : 'Its text, translation and chat are deleted. The series\' '
+                      'glossary stays.',
           );
           if (!ok) return;
           await controller.deleteBook(book);
@@ -1087,9 +1085,7 @@ class _BookMenu extends ConsumerWidget {
       builder: (context) => AlertDialog(
         title: Text('Remove "${book.shownTitle}" from this device?'),
         content: const Text(
-          'Its text and translation stay in the cloud and on your other '
-          'devices, and the library keeps listing it with a cloud mark. '
-          'Opening it downloads it again.',
+          'It stays in the cloud. Opening it downloads it again.',
         ),
         actions: [
           TextButton(
