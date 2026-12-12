@@ -334,7 +334,7 @@ them: each page's Markdown (what the model is sent, without the HTML's
 tags and ruby) counted with tiktoken's cl100k, times the expected answer
 tokens per source token for the book's languages (about 0.5 for
 Japanese into English), plus each paragraph's marker. A context too
-small for the setting caps it at 6% of the context length
+small for the setting caps it at 10% of the context length
 (`BatchSizing.maxAnswerTokens`). The splitter takes the size as a
 function (`PageSize`) and adds it up line by line, so the Markdown of
 each line is measured once; measuring a long novel still takes seconds,

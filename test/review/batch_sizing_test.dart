@@ -8,10 +8,12 @@ void main() {
     () {
       expect(BatchSizing.maxAnswerTokens(3000, 128000), 3000);
       expect(BatchSizing.maxAnswerTokens(6000, 1000000), 6000);
-      expect(BatchSizing.maxAnswerTokens(6000, 64000), 3500);
-      expect(BatchSizing.maxAnswerTokens(3000, 32000), 1500);
+      expect(BatchSizing.maxAnswerTokens(6000, 64000), 6000);
+      expect(BatchSizing.maxAnswerTokens(6000, 48000), 4500);
+      expect(BatchSizing.maxAnswerTokens(6000, 32000), 3000);
+      expect(BatchSizing.maxAnswerTokens(3000, 16000), 1500);
       // Never under the smallest stop.
-      expect(BatchSizing.maxAnswerTokens(3000, 16000), 1000);
+      expect(BatchSizing.maxAnswerTokens(3000, 8000), 1000);
       expect(BatchSizing.maxAnswerTokens(1000, 1000000), 1000);
     },
   );

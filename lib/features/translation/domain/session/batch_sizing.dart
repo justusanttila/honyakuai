@@ -23,7 +23,7 @@ class BatchSizing {
   /// The share of the context one batch's answer may take. The source
   /// takes about twice as much again for Japanese, and the request also
   /// holds the rules, the room to think and earlier batches.
-  static const double _answerShare = 0.06;
+  static const double _answerShare = 0.10;
 
   /// Answer tokens per batch for the [setting] and [contextLength]: the
   /// setting, or less where the context is too small for it, in steps of
