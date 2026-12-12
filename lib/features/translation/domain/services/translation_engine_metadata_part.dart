@@ -10,6 +10,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
   CancelToken? cancelToken,
   LanguagePair languages = LanguagePair.japaneseToEnglish,
   String bookContext = '',
+  BookDetailsToTranslate? details,
 }) async {
   // One answer per title the caller passed, so results line up with its
   // chapters. The caller leaves out titles not worth translating.
@@ -42,7 +43,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
         )
       : '';
 
-  final prompt = TranslationPrompts.metadataTemplate(languages)
+  var prompt = TranslationPrompts.metadataTemplate(languages)
       .replaceFirst(r'$originalTitle', originalTitle)
       .replaceFirst(r'$originalAuthor', originalAuthor)
       .replaceFirst(
@@ -52,6 +53,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
         '$glossarySectionText',
       )
       .replaceFirst(r'$chapterTitlesText', chapterTitlesText);
+  if (details != null) prompt += metadataDetailsSection(details, languages);
 
   MetadataTranslationResult result(
     Map<String, dynamic> parsed,
@@ -60,13 +62,17 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
   ) => _metadataFromObject(
     parsed,
     titleCount: titles.length,
+    details: details,
     languages: languages,
     inputTokens: input,
     outputTokens: output,
   );
 
   if (aiService.supportsToolCalls) {
-    final metadataTool = submitMetadataToolFor(languages);
+    final metadataTool = submitMetadataToolFor(
+      languages,
+      withDetails: details != null,
+    );
     final toolPrompt =
         '$prompt\n\nSubmit the result by calling the $submitMetadataToolName tool.';
     final inputTokenCount = TranslationEngine._countTokens(
@@ -190,18 +196,62 @@ String? _translatedText(Object? value, LanguagePair languages) {
   return text;
 }
 
-/// Reads title, author and chapters from a decoded object. Anything left
-/// out, empty or still in Japanese is null.
+/// The part of the metadata request that asks for the synopsis and tags as
+/// well, worded as the synopsis request was before the two were one.
+String metadataDetailsSection(
+  BookDetailsToTranslate details,
+  LanguagePair languages,
+) {
+  final t = languages.target.name;
+  final example = languages.source.isJapanese && languages.target.isEnglish
+      ? ' (for example 異世界転生 → Reincarnated in another world, 主人公最強 → Overpowered protagonist)'
+      : '';
+  final synopsis = details.synopsis.trim();
+  return '''
+
+
+Also translate the synopsis and tags into natural $t for a reader deciding whether to read the book, and add them to the JSON object as "synopsis": "…" and "tags": ["…", "…"].
+
+Keep names as they are romanised elsewhere, keep the synopsis's paragraphs, and leave out links and notices about books, comics or anime adaptations. Translate each tag as a short $t tag$example, in the same order, one for one.
+
+Synopsis:
+${synopsis.isEmpty ? '(none)' : synopsis}
+
+Tags:
+${details.tags.isEmpty ? '(none)' : jsonEncode(details.tags)}''';
+}
+
+/// Reads title, author and chapters from a decoded object, and with
+/// [details] the synopsis and tags. Anything left out, empty or still in
+/// Japanese is null.
 MetadataTranslationResult _metadataFromObject(
   Map<String, dynamic> parsed, {
   required int titleCount,
+  BookDetailsToTranslate? details,
   int inputTokens = 0,
   int outputTokens = 0,
   LanguagePair languages = LanguagePair.japaneseToEnglish,
 }) {
   final raw = parsed['chapters'];
   final chapters = raw is List ? raw : const [];
+  String? synopsis;
+  List<String>? tags;
+  if (details != null) {
+    // A synopsis may keep a name in its own script, so it is only checked
+    // for being there at all.
+    final text = parsed['synopsis'];
+    if (text is String && text.trim().isNotEmpty) synopsis = text.trim();
+    final rawTags = parsed['tags'];
+    final answered = [
+      if (rawTags is List)
+        for (final tag in rawTags)
+          if ('$tag'.trim().isNotEmpty) '$tag'.trim(),
+    ];
+    if (details.tags.isEmpty || answered.isNotEmpty) tags = answered;
+  }
   return MetadataTranslationResult(
+    synopsis: synopsis,
+    tags: tags,
     title: _translatedText(parsed['title'], languages),
     author: _translatedText(parsed['author'], languages),
     // A list of another length can't be lined up with the titles asked

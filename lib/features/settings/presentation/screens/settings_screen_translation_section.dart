@@ -166,12 +166,10 @@ class _TranslationContextSection extends ConsumerWidget {
         ),
         Text(
           settings.batchAnswerTokens < settings.maxBatchTokens
-              ? 'About ${_thousands(settings.batchAnswerTokens)} tokens of '
-                    'translation per batch: the context length is too small '
-                    'for more. Untranslated batches are split again to fit.'
-              : 'About how much translation one batch asks for. Long '
-                    'answers are where models start leaving paragraphs out. '
-                    'Untranslated batches are split again to fit.',
+              ? 'About ${_thousands(settings.batchAnswerTokens)} tokens: '
+                    'the context length allows no more.'
+              : 'Longer answers are where models start leaving '
+                    'paragraphs out.',
           style: small,
         ),
         const SizedBox(height: 8),
@@ -179,8 +177,7 @@ class _TranslationContextSection extends ConsumerWidget {
           contentPadding: EdgeInsets.zero,
           title: const Text('Translate in one long conversation'),
           subtitle: const Text(
-            'Keeps earlier batches in context for consistent names and voice. '
-            'Needs tool calling.',
+            'Keeps names and voice consistent. Needs tool calling.',
           ),
           value: settings.longContext,
           onChanged: (v) => notifier.update(settings.copyWith(longContext: v)),

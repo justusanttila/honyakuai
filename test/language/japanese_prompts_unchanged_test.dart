@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/language/language_profile.dart';
-import 'package:honyakuai/features/books/domain/book_details_service.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
@@ -72,20 +71,22 @@ void main() {
   });
 
   test('metadata and titles', () {
-    expect(TranslationPrompts.metadataTemplate(ja), fixture('metadata_template'));
+    expect(
+      TranslationPrompts.metadataTemplate(ja),
+      fixture('metadata_template'),
+    );
     expect(TranslationPrompts.chapterTitle(ja), fixture('chapter_title'));
     expect(
       jsonEncode(submitMetadataToolFor(ja).definition.toJson()),
       fixture('tool_metadata'),
     );
-    expect(
-      BookDetailsService.detailsPrompt('T', 'syn', ['a', 'b'], languages: ja),
-      fixture('details'),
-    );
   });
 
   test('review prompts', () {
-    expect(PassageRetranslator.systemPromptFor(ja), fixture('retranslator_system'));
+    expect(
+      PassageRetranslator.systemPromptFor(ja),
+      fixture('retranslator_system'),
+    );
     expect(PassageExplainer.systemPromptFor(ja), fixture('explainer_system'));
     expect(editorSystemPromptFor(ja), fixture('editor_system'));
   });

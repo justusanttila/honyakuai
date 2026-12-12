@@ -12,6 +12,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
+import java.lang.ref.WeakReference
 
 /**
  * Runs HonyakuAI on one Flutter engine that outlives the activity.
@@ -35,6 +36,13 @@ import io.flutter.plugin.common.MethodChannel
  * after every inset change, and when the app comes back, the activity
  * checks again once things settle and hands the real insets to Flutter
  * whenever the keyboard is hidden.
+ *
+ * Only one activity at a time may show the engine. Tapping the background
+ * work notification starts the launcher intent in a new task (the activity
+ * has no task affinity), so a second activity opens and takes the engine
+ * over while the first stays behind with nothing to draw. Swiping back
+ * from the new one then left the old one on screen, black. So a new
+ * activity finishes any older one once it has the engine.
  */
 class MainActivity : FlutterActivity() {
     private var volumeChannel: MethodChannel? = null
@@ -42,6 +50,12 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val older = current?.get()
+        if (older != null && older !== this && !older.isFinishing) {
+            // Its own task goes with it, so recents keep one HonyakuAI.
+            if (older.taskId == taskId) older.finish() else older.finishAndRemoveTask()
+        }
+        current = WeakReference(this)
         // The content frame sees every inset change before the Flutter view,
         // even the ones Flutter's keyboard sync holds back.
         findViewById<View>(android.R.id.content)
@@ -63,6 +77,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         window.decorView.removeCallbacks(keyboardCheck)
+        if (current?.get() === this) current = null
         super.onDestroy()
     }
 
@@ -150,5 +165,8 @@ class MainActivity : FlutterActivity() {
         // Kept with the engine rather than the activity: a new activity
         // attached to the running engine still knows the reader holds them.
         var volumeKeysTaken = false
+
+        // The activity that has the engine now.
+        var current: WeakReference<MainActivity>? = null
     }
 }

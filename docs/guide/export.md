@@ -11,7 +11,7 @@ order: 15
 <ul>
   <li>The <strong>translated title and author</strong>, and a <strong>contents page</strong> with the translated chapter titles.</li>
   <li>The <strong>cover</strong> and every <strong>picture</strong>, where it was in the original. A web novel's illustrations are included too.</li>
-  <li>Scene breaks as * * *, and a clean, readable stylesheet in place of the original's.</li>
+  <li>Breaks between scenes as a wider gap, and a clean, readable stylesheet in place of the original's.</li>
 </ul>
 
 <h3>Partial Exports</h3>

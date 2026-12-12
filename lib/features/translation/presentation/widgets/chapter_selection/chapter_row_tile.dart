@@ -194,12 +194,12 @@ class ChapterRowTile extends StatelessWidget {
         (mark == ChapterRunMark.queued && !isFailed)) {
       return _buildBusyRow(
         mark!,
-        'Book Metadata (title, author, chapter titles)',
+        'Book Metadata (titles, synopsis, tags)',
       );
     }
 
     return _buildFilterChipRow(
-      label: 'Book Metadata (title, author, chapter titles)',
+      label: 'Book Metadata (titles, synopsis, tags)',
       avatar: BatchStatusBadge(
         icon: isFailed
             ? Icons.error

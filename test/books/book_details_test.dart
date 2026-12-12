@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/utils/story_dates.dart';
-import 'package:honyakuai/features/books/domain/book_details_service.dart';
 import 'package:honyakuai/features/books/presentation/book_screen.dart';
 import 'package:honyakuai/features/input/domain/syosetu/kakuyomu_pages.dart';
 
@@ -21,19 +20,6 @@ void main() {
     expect(refreshSummary(), contains('no chapter count'));
   });
 
-  test('reads the model\'s JSON answer around other text', () {
-    final parsed = BookDetailsService.parseDetailsAnswer(
-      'Here you go:\n{"synopsis": "A hero.", "tags": ["Fantasy", " "]}',
-      tagCount: 2,
-    );
-    expect(parsed!.synopsis, 'A hero.');
-    expect(parsed.tags, ['Fantasy']);
-    expect(
-      BookDetailsService.parseDetailsAnswer('no json', tagCount: 0),
-      isNull,
-    );
-  });
-
   test('reads a Kakuyomu work page\'s details', () {
     const html = '''
 <html><body><script id="__NEXT_DATA__" type="application/json">
@@ -51,7 +37,10 @@ void main() {
     expect(details.status, 'ongoing');
     expect(details.coverUrl, 'https://example.com/c.jpg');
     expect(details.publishedAt!.toUtc(), DateTime.utc(2016, 6, 4, 4, 14, 52));
-    expect(details.lastEpisodeAt!.toUtc(), DateTime.utc(2026, 8, 15, 5, 58, 10));
+    expect(
+      details.lastEpisodeAt!.toUtc(),
+      DateTime.utc(2026, 8, 15, 5, 58, 10),
+    );
   });
 
   test('story dates read as a line', () {

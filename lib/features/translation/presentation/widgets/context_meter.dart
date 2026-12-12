@@ -114,11 +114,9 @@ class AssistantContextSheet extends ConsumerWidget {
           details: assistant == null
               ? const []
               : [
-                  'When it gets too long, the model stops seeing the oldest '
-                      'messages; the chat on screen keeps them. New '
-                      'conversation starts empty.'
-                      '${assistant.dropped > 0 ? ' ${assistant.dropped} '
-                                'left out so far.' : ''}',
+                  'When full, the oldest messages are left out'
+                      '${assistant.dropped > 0 ? ' (${assistant.dropped} '
+                                'so far)' : ''}.',
                   ..._cacheAndSource(assistant),
                 ],
         ),
@@ -183,17 +181,15 @@ class NovelSearchContextSheet extends ConsumerWidget {
                   if (usage.remembered > 0)
                     '${usage.remembered} '
                         '${usage.remembered == 1 ? 'message' : 'messages'} '
-                        'so far. Earlier results are shortened as you go.',
-                  'A long search costs more per message and the model may '
-                      'lose track of early details. New search (+) starts '
-                      'empty and keeps this one saved.',
+                        'so far. Earlier results are shortened.',
+                  'Long searches cost more. New search (+) starts empty.',
                   ..._cacheAndSource(usage),
                 ],
         ),
         const SizedBox(height: 16),
         _Footnote(
-          'Measured against the context length in Settings '
-          '(${formatTokens(ref.watch(_searchContextLength))} tokens).',
+          'Context length in Settings: '
+          '${formatTokens(ref.watch(_searchContextLength))} tokens.',
         ),
       ],
     );

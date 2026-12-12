@@ -409,9 +409,7 @@ class _Intro extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            'For example: “Check chapter 3 against the original”, “Fix the '
-            'untranslated text”, or “Call her Yuki everywhere, not Yukki”. In Edit '
-            'mode each change is shown for you to approve.',
+            'For example: “Call her Yuki everywhere, not Yukki”.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: dim.withValues(alpha: 0.5),
             ),

@@ -291,11 +291,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             if (books.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(24),
-                child: Text(
-                  'No books yet. Import a web novel by its link, '
-                  'find one by describing it, or add a book file.',
-                  textAlign: TextAlign.center,
-                ),
+                child: Text('No books yet.', textAlign: TextAlign.center),
               ),
             if (covers)
               ..._coverGrid(ordered, byProject, projects.length > 1)
@@ -590,9 +586,7 @@ class _SeriesCard extends ConsumerWidget {
               title: const Text('Give each book its own series?'),
               content: Text(
                 'Each of the ${books.length} books gets a series of its '
-                'own, named after it, with a copy of this series\' '
-                'glossary. Use this when the series holds different '
-                'stories rather than volumes of one.',
+                'own, with a copy of this glossary.',
               ),
               actions: [
                 TextButton(

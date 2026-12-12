@@ -653,8 +653,8 @@ class _ChapterRangeDialogState extends State<_ChapterRangeDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Selects the untranslated chapters from one to another, '
-            'skipping the rest. Numbers as in the list, $_first to $_last.',
+            'Selects the untranslated chapters in between '
+            '($_first to $_last).',
           ),
           const SizedBox(height: 16),
           Row(

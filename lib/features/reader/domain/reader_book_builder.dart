@@ -150,18 +150,14 @@ ReaderBook buildReaderBook({
   void addSceneBreak(String next) {
     if (!hasContent || blocks.isEmpty) return;
     final last = blocks.last;
+    if (last is ReaderSceneGap) return;
     if (last is ReaderTextBlock &&
         (last.kind == TextBlockKind.centered ||
             last.kind == TextBlockKind.chapterTitle)) {
       return;
     }
     if (isSceneBreak(StyledText.parse(next.trim()).plain)) return;
-    blocks.add(
-      ReaderTextBlock(
-        StyledText.plain(sceneBreakText),
-        kind: TextBlockKind.centered,
-      ),
-    );
+    blocks.add(const ReaderSceneGap());
   }
 
   for (final batch in batches) {
@@ -309,10 +305,6 @@ List<ReaderBlock> _lineBlocks(
   addText(rest.substring(last));
   return result;
 }
-
-/// What the reader shows for a break between scenes that the source marks
-/// only with blank lines.
-const sceneBreakText = '* * *';
 
 /// Lines such as `* * *` or `◇◇◇` that separate scenes.
 ///

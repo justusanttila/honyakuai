@@ -56,7 +56,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Context'), findsOneWidget);
     expect(find.text('6.0k of 128k (5%)'), findsOneWidget);
-    expect(find.textContaining('2 left out so far'), findsOneWidget);
+    expect(find.textContaining('left out (2 so far).'), findsOneWidget);
     expect(find.textContaining('read from the prompt cache'), findsOneWidget);
     expect(find.text('Translation'), findsNothing);
   });

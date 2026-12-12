@@ -6,8 +6,9 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'app_logger.dart';
 import 'background_work.dart';
 
-/// Says that a translation run, an import, a Find a novel reply or a book
-/// Assistant reply finished or failed while HonyakuAI was in the background.
+/// Says that a translation run, an import, a Find a novel reply, a book
+/// Assistant reply or a synopsis translation finished or failed while
+/// HonyakuAI was in the background.
 ///
 /// A notice is only shown when [BackgroundWork.isAway], so nothing changes
 /// while the app is open, and the background setting turns these off with
@@ -25,6 +26,7 @@ class WorkNotices with WidgetsBindingObserver {
   static const translationQueue = 3;
   static const novelSearch = 4;
   static const assistant = 5;
+  static const bookDetails = 6;
 
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
@@ -62,6 +64,7 @@ class WorkNotices with WidgetsBindingObserver {
       await _plugin.cancel(id: translationQueue);
       await _plugin.cancel(id: novelSearch);
       await _plugin.cancel(id: assistant);
+      await _plugin.cancel(id: bookDetails);
     } on Object catch (error) {
       AppLogger().w('Could not clear work notices', error: error);
     }

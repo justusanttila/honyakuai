@@ -216,6 +216,13 @@ class ReaderTextBlock extends ReaderBlock {
   final bool flagged;
 }
 
+/// A break between scenes that the source marks only with blank lines. It
+/// shows as a wider gap before what follows, and as nothing at the top of
+/// a page.
+class ReaderSceneGap extends ReaderBlock {
+  const ReaderSceneGap();
+}
+
 class ReaderImageBlock extends ReaderBlock {
   const ReaderImageBlock(this.image, {this.fullPage = false});
 
