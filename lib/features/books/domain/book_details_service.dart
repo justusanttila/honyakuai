@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/language/book_languages.dart';
 import '../../../core/language/language_profile.dart';
 import '../../../core/language/languages.dart';
+import '../../../services/background_work.dart';
+import '../../../services/work_notices.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../input/domain/syosetu/syosetu_importer.dart';
 import 'web_novel_details.dart';
@@ -86,8 +89,15 @@ class BookDetailsService {
   static Future<int?> _listedInFile(Book book) =>
       listedEpisodesOfFile(book.epubPath);
 
+  /// Names the translation of [bookId]'s details to [BackgroundWork].
+  static Object backgroundWorkKey(String bookId) => ('book details', bookId);
+
   /// Translates the synopsis and tags into [targetLanguage] (English when
   /// not given) with [ai].
+  ///
+  /// Like a translation run, it keeps going with the app in the background
+  /// under the background work notification, and says when it finished or
+  /// failed if nobody was looking.
   Future<void> translate(
     String bookId,
     AIService ai, {
@@ -95,6 +105,37 @@ class BookDetailsService {
   }) async {
     final book = await _db.booksDao.getBook(bookId);
     if (book == null) return;
+    final key = backgroundWorkKey(bookId);
+    BackgroundWork.instance.hold(key, 'Translating the synopsis');
+    try {
+      await _translate(book, ai, targetLanguage);
+      unawaited(
+        WorkNotices.instance.show(
+          id: WorkNotices.bookDetails,
+          title: 'Synopsis translated',
+          message: book.shownTitle,
+        ),
+      );
+    } catch (e) {
+      unawaited(
+        WorkNotices.instance.show(
+          id: WorkNotices.bookDetails,
+          title: 'Synopsis translation failed',
+          message: '${book.shownTitle}: $e',
+        ),
+      );
+      rethrow;
+    } finally {
+      BackgroundWork.instance.release(key);
+    }
+  }
+
+  Future<void> _translate(
+    Book book,
+    AIService ai,
+    String targetLanguage,
+  ) async {
+    final bookId = book.id;
     final languages = languagesOf(book, targetLanguage);
     final synopsis = (book.synopsis ?? '').trim();
     final tags = book.tagList;
