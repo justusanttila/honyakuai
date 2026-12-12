@@ -4,6 +4,7 @@ import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
@@ -82,7 +83,7 @@ void main() {
     await BookStructure(
       repository: TranslationRepository(db: db),
       images: images,
-    ).storeFromFile(bookId: book.id, path: file.path, maxBatchChars: 10000);
+    ).storeFromFile(bookId: book.id, path: file.path, measure: BatchMeasure(maxAnswerTokens: 6000));
     return book.id;
   }
 

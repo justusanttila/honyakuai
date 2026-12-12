@@ -133,11 +133,45 @@ class _TranslationContextSection extends ConsumerWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          'New books get batches of about '
-          '${_thousands(BatchSizing.batchChars(settings.contextLength))} '
-          'characters, with '
           '${k(BatchSizing.thinkingTokens(settings.contextLength))} tokens '
-          'left for thinking.',
+          'are left for thinking.',
+          style: small,
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            const Expanded(
+              child: Text('Max batch size', style: TextStyle(fontSize: 16)),
+            ),
+            Text(
+              '${_thousands(settings.maxBatchTokens)} tokens',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        Slider(
+          value: BatchSizing.batchTokenStops
+              .indexOf(settings.maxBatchTokens)
+              .clamp(0, BatchSizing.batchTokenStops.length - 1)
+              .toDouble(),
+          min: 0,
+          max: (BatchSizing.batchTokenStops.length - 1).toDouble(),
+          divisions: BatchSizing.batchTokenStops.length - 1,
+          label: _thousands(settings.maxBatchTokens),
+          onChanged: (v) => notifier.update(
+            settings.copyWith(
+              maxBatchTokens: BatchSizing.batchTokenStops[v.round()],
+            ),
+          ),
+        ),
+        Text(
+          settings.batchAnswerTokens < settings.maxBatchTokens
+              ? 'About ${_thousands(settings.batchAnswerTokens)} tokens of '
+                    'translation per batch: the context length is too small '
+                    'for more. Untranslated batches are split again to fit.'
+              : 'About how much translation one batch asks for. Long '
+                    'answers are where models start leaving paragraphs out. '
+                    'Untranslated batches are split again to fit.',
           style: small,
         ),
         const SizedBox(height: 8),

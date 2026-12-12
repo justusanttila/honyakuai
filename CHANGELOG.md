@@ -12,6 +12,7 @@ check.
 ### What's New
 - **Translate Whole Books With AI**: Choose from several AI providers, or any OpenAI-compatible server, and translate a book in batches that share one conversation, so names and style stay consistent and the provider's prompt cache keeps it affordable.
 - **Any Source Language**: The book's language is detected when you import it, and you pick one translation language in Settings.
+- **Max Batch Size**: A slider in Settings for about how much translation one batch asks for, 1k to 6k tokens, counted from the text the model is sent rather than the book's formatting. Untranslated chapters, and a chapter you translate again, are split again when it changes, and a web novel chapter too long for one batch is split into parts.
 - **Checked Batches**: Every batch is checked for missing pages, cut-off answers, untranslated text, lost paragraphs, length and glossary use, and retried automatically, with a clear reason when one still fails.
 - **Library and Series**: Series with their own glossaries and books, a page per book with its synopsis and chapters, Continue reading, and a queue that translates books one after another.
 - **Web Novel Import**: Narou, Nocturne, Moonlight, Midnight and Kakuyomu, a few chapters now and more later, and a Find a novel chat to search for books or ask about ones in your library.

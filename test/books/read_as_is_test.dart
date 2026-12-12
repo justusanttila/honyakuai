@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
@@ -37,7 +38,7 @@ void main() {
         db,
         directory: () async => Directory('${tmp.path}/images'),
       ),
-    ).storeFromFile(bookId: book.id, path: file.path, maxBatchChars: 10000);
+    ).storeFromFile(bookId: book.id, path: file.path, measure: BatchMeasure(maxAnswerTokens: 6000));
     await db.booksDao.setReadAsIs(book.id, true);
 
     SharedPreferences.setMockInitialValues({});

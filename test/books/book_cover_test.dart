@@ -4,6 +4,7 @@ import 'package:archive/archive.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
@@ -76,7 +77,7 @@ void main() {
     await structure.storeIfMissing(
       bookId: added.id,
       path: file.path,
-      maxBatchChars: 10000,
+      measure: BatchMeasure(maxAnswerTokens: 6000),
     );
     return added.id;
   }
@@ -93,7 +94,7 @@ void main() {
     await structure.storeFromFile(
       bookId: added.id,
       path: file.path,
-      maxBatchChars: 10000,
+      measure: BatchMeasure(maxAnswerTokens: 6000),
     );
     await images.storeFromWeb(added.id);
     return added.id;

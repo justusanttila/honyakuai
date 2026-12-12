@@ -2,16 +2,21 @@ part of 'epub_batch_builder.dart';
 
 List<TranslatableChapter> splitPageByDoubleNewlinesImpl(
   TranslatableChapter page,
-  int maxSize,
-) {
-  if (page.htmlContent.length <= maxSize) {
+  int maxSize, [
+  PageSize size = _characters,
+]) {
+  if (size(page.htmlContent) <= maxSize) {
     return [page];
   }
 
-  var parts = firstPassSplitByDoubleNewlinesImpl(page.htmlContent, maxSize);
+  var parts = firstPassSplitByDoubleNewlinesImpl(page.htmlContent, maxSize, size);
 
-  if (requiresSecondPassRebalanceImpl(parts, maxSize)) {
-    parts = secondPassRebalanceByParagraphBoundariesImpl(page.htmlContent, maxSize);
+  if (requiresSecondPassRebalanceImpl(parts, maxSize, size)) {
+    parts = secondPassRebalanceByParagraphBoundariesImpl(
+      page.htmlContent,
+      maxSize,
+      size,
+    );
   }
 
   if (parts.isEmpty) {
@@ -42,28 +47,39 @@ List<TranslatableChapter> splitPageByDoubleNewlinesImpl(
   return subPages;
 }
 
-List<String> firstPassSplitByDoubleNewlinesImpl(String content, int maxSize) {
+/// Fills parts line by line and, when one would pass [maxSize], ends it at
+/// its last blank line. Sizes are added up line by line, so a [size] that
+/// reads Markdown runs once per line rather than once per growing part.
+List<String> firstPassSplitByDoubleNewlinesImpl(
+  String content,
+  int maxSize, [
+  PageSize size = _characters,
+]) {
   final parts = <String>[];
   var currentPart = '';
+  var currentSize = 0;
   final lines = content.split('\n');
 
   for (final line in lines) {
-    final candidate = '$currentPart$line\n';
-    if (candidate.length > maxSize && currentPart.isNotEmpty) {
+    final lineSize = size('$line\n');
+    if (currentSize + lineSize > maxSize && currentPart.isNotEmpty) {
       final doubleNewlineIndex = currentPart.lastIndexOf('\n\n');
-      if (doubleNewlineIndex > (maxSize * 0.3).round()) {
-        final beforeSplit = currentPart.substring(0, doubleNewlineIndex);
+      final beforeSplit = doubleNewlineIndex < 0
+          ? ''
+          : currentPart.substring(0, doubleNewlineIndex);
+      if (beforeSplit.isNotEmpty &&
+          size(beforeSplit) > (maxSize * 0.3).round()) {
         final afterSplit = '${currentPart.substring(doubleNewlineIndex)}$line\n';
-
-        if (beforeSplit.isNotEmpty) {
-          parts.add(beforeSplit);
-        }
+        parts.add(beforeSplit);
         currentPart = afterSplit;
+        currentSize = size(afterSplit);
       } else {
-        currentPart = candidate;
+        currentPart = '$currentPart$line\n';
+        currentSize += lineSize;
       }
     } else {
-      currentPart = candidate;
+      currentPart = '$currentPart$line\n';
+      currentSize += lineSize;
     }
   }
 
@@ -74,12 +90,16 @@ List<String> firstPassSplitByDoubleNewlinesImpl(String content, int maxSize) {
   return parts;
 }
 
-bool requiresSecondPassRebalanceImpl(List<String> parts, int maxSize) {
+bool requiresSecondPassRebalanceImpl(
+  List<String> parts,
+  int maxSize, [
+  PageSize size = _characters,
+]) {
   if (parts.isEmpty) return false;
-  if (parts.any((p) => p.length > maxSize)) return true;
+  final sizes = parts.map(size).toList()..sort();
+  if (sizes.last > maxSize) return true;
   if (parts.length < 2) return false;
 
-  final sizes = parts.map((p) => p.length).toList()..sort();
   final smallest = sizes.first;
   final largest = sizes.last;
   return smallest * 2 < largest;
@@ -87,22 +107,24 @@ bool requiresSecondPassRebalanceImpl(List<String> parts, int maxSize) {
 
 List<String> secondPassRebalanceByParagraphBoundariesImpl(
   String content,
-  int maxSize,
-) {
+  int maxSize, [
+  PageSize size = _characters,
+]) {
   final paragraphBlocks = splitIntoParagraphBlocksImpl(content);
   if (paragraphBlocks.length <= 1) {
-    return forceSplitByLineBoundariesImpl(content, maxSize);
+    return forceSplitByLineBoundariesImpl(content, maxSize, size);
   }
 
-  final totalLength = content.length;
-  final minPartCount = (totalLength / maxSize).ceil();
-  final targetSize = (totalLength / minPartCount).ceil();
+  final totalSize = paragraphBlocks.fold<int>(0, (sum, b) => sum + size(b));
+  final minPartCount = (totalSize / maxSize).ceil();
+  final targetSize = (totalSize / minPartCount).ceil();
   final softLimit = targetSize > maxSize ? maxSize : targetSize;
 
   return packBlocksIntoPartsImpl(
     paragraphBlocks,
     softLimit: softLimit,
     hardLimit: maxSize,
+    size: size,
   );
 }
 
@@ -140,12 +162,17 @@ List<String> splitIntoLineBlocksImpl(String content) {
   return blocks;
 }
 
-List<String> forceSplitByLineBoundariesImpl(String content, int maxSize) {
+List<String> forceSplitByLineBoundariesImpl(
+  String content,
+  int maxSize, [
+  PageSize size = _characters,
+]) {
   final lineBlocks = splitIntoLineBlocksImpl(content);
   return packBlocksIntoPartsImpl(
     lineBlocks,
     softLimit: maxSize,
     hardLimit: maxSize,
+    size: size,
   );
 }
 
@@ -153,61 +180,79 @@ List<String> packBlocksIntoPartsImpl(
   List<String> blocks, {
   required int softLimit,
   required int hardLimit,
+  PageSize size = _characters,
 }) {
   if (blocks.isEmpty) return const [];
 
   final parts = <String>[];
+  final sizes = <int>[];
   final buffer = StringBuffer();
-  var currentLength = 0;
+  var currentSize = 0;
 
   void flush() {
-    if (currentLength == 0) return;
+    if (buffer.isEmpty) return;
     parts.add(buffer.toString());
+    sizes.add(currentSize);
     buffer.clear();
-    currentLength = 0;
+    currentSize = 0;
   }
 
   for (final block in blocks) {
-    if (block.length > hardLimit) {
+    final blockSize = size(block);
+    if (blockSize > hardLimit) {
       flush();
-      parts.addAll(forceSplitLongTextImpl(block, hardLimit));
+      for (final piece in forceSplitLongTextImpl(block, hardLimit, size)) {
+        parts.add(piece);
+        sizes.add(size(piece));
+      }
       continue;
     }
 
-    final exceedsSoft = currentLength > 0 && currentLength + block.length > softLimit;
-    final exceedsHard = currentLength > 0 && currentLength + block.length > hardLimit;
+    final exceedsSoft = buffer.isNotEmpty && currentSize + blockSize > softLimit;
+    final exceedsHard = buffer.isNotEmpty && currentSize + blockSize > hardLimit;
     if (exceedsSoft || exceedsHard) {
       flush();
     }
 
     buffer.write(block);
-    currentLength += block.length;
+    currentSize += blockSize;
   }
 
   flush();
 
   while (parts.length >= 2) {
-    final last = parts.last;
-    final secondLast = parts[parts.length - 2];
-    final isTinyTail = last.length < (softLimit * 0.5).round();
-    final canMergeIntoPrevious = secondLast.length + last.length <= hardLimit;
+    final last = sizes.last;
+    final secondLast = sizes[sizes.length - 2];
+    final isTinyTail = last < (softLimit * 0.5).round();
+    final canMergeIntoPrevious = secondLast + last <= hardLimit;
     if (!isTinyTail || !canMergeIntoPrevious) {
       break;
     }
-    parts[parts.length - 2] = secondLast + last;
+    parts[parts.length - 2] = parts[parts.length - 2] + parts.last;
+    sizes[sizes.length - 2] = secondLast + last;
     parts.removeLast();
+    sizes.removeLast();
   }
 
   return parts;
 }
 
-List<String> forceSplitLongTextImpl(String text, int maxSize) {
-  if (text.length <= maxSize) return [text];
+/// Cuts [text], a line with no break in it, into pieces of at most
+/// [maxSize]: by characters, in proportion when [size] counts something
+/// else.
+List<String> forceSplitLongTextImpl(
+  String text,
+  int maxSize, [
+  PageSize size = _characters,
+]) {
+  final total = size(text);
+  if (total <= maxSize) return [text];
+  final chars = (text.length * maxSize / total).floor().clamp(1, text.length);
 
   final parts = <String>[];
   var start = 0;
   while (start < text.length) {
-    final end = (start + maxSize > text.length) ? text.length : start + maxSize;
+    final end = (start + chars > text.length) ? text.length : start + chars;
     parts.add(text.substring(start, end));
     start = end;
   }

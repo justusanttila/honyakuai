@@ -5,13 +5,17 @@ import 'package:drift/native.dart';
 import 'package:drift_row_sync/drift_row_sync.dart';
 import 'package:drift_row_sync/testing/memory_row_log.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/sync/sync_tables.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
 import 'package:honyakuai/features/books/domain/book_structure.dart';
 import 'package:honyakuai/features/projects/domain/project_library.dart';
+import 'package:honyakuai/features/epub/domain/services/epub_batch_builder.dart';
+import 'package:honyakuai/features/translation/data/models/translatable_chapter.dart';
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
+import 'package:honyakuai/features/translation/domain/services/batch_resplit.dart';
 
 import '../helpers/tiny_epub.dart';
 
@@ -77,7 +81,7 @@ void main() {
         d.db,
         directory: () async => Directory('${tmp.path}/images_a'),
       ),
-    ).storeFromFile(bookId: book.id, path: file.path, maxBatchChars: 10000);
+    ).storeFromFile(bookId: book.id, path: file.path, measure: BatchMeasure(maxAnswerTokens: 6000));
     await d.db.glossaryDao.batchInsertEntries([
       GlossaryEntriesCompanion.insert(
         term: '勇者',
@@ -257,6 +261,82 @@ void main() {
       expect(after['images'], before['images']);
     },
   );
+
+  test('a web novel split again sends the Japanese of what changed, so the '
+      'other device has no stale text under a batch number', () async {
+    const novel = 'syosetu-n0001aa';
+    final a = await device('a');
+    final b = await device('b');
+    TranslatableChapter chapter(int i, int lines) => TranslatableChapter(
+      id: 'ch_${i.toString().padLeft(3, '0')}',
+      title: '第$i話',
+      htmlContent: [
+        for (var j = 0; j < lines; j++)
+          '<p id="L$j">第$i話の$j行目。彼は静かに尋ねた。窓の外では雨が降っていた。</p>',
+      ].join('\n\n'),
+      pageType: 'chapter',
+      sourceHref: 'ch_$i.xhtml',
+    );
+    final chapters = [chapter(0, 5), chapter(1, 60), chapter(2, 5)];
+    final repo = TranslationRepository(db: a.db);
+    final ids = await repo.saveChaptersBulk(
+      bookId: novel,
+      chapters: chapters,
+      bookMetadata: {'title': '小説', 'author': '作者'},
+    );
+    await a.db.customStatement(
+      "UPDATE books SET input_style = 'syosetu_html' WHERE id = ?",
+      [novel],
+    );
+    await repo.saveBatchesBulk(
+      bookId: novel,
+      batches: await EpubBatchBuilder().buildTranslationBatches(
+        allPages: chapters,
+        bookTitle: '小説',
+        bookAuthor: '作者',
+        measure: BatchMeasure(maxAnswerTokens: 6000),
+        oneChapterPerContentBatch: true,
+      ),
+      chapterIdMap: ids,
+    );
+
+    Future<List<Map<String, Object?>>> batches(_Device d) => d.rows(
+      'SELECT b.batch_index, b.original_text, c.chapter_index, '
+      'j.part_number FROM batches b '
+      'JOIN chapter_batch_junction j ON j.batch_id = b.id '
+      'JOIN chapters c ON c.id = j.chapter_id '
+      "WHERE b.book_id = '$novel' AND b.batch_type = 'content' "
+      'ORDER BY b.batch_index, j.sequence_order',
+    );
+
+    await a.sync.sync([libraryScope, novel]);
+    await b.sync.sync([libraryScope, novel]);
+    // Whole chapters: the site has them, so their Japanese stays on a.
+    expect(
+      [for (final r in await batches(b)) r['original_text']],
+      ['', '', ''],
+    );
+    // As if b had downloaded them from the site.
+    for (final row in await batches(a)) {
+      await b.db.customStatement(
+        'UPDATE batches SET original_text = ? '
+        'WHERE book_id = ? AND batch_index = ?',
+        [row['original_text'], novel, row['batch_index']],
+      );
+    }
+
+    final result = await BatchResplit(
+      a.db,
+    ).run(novel, BatchMeasure(maxAnswerTokens: 1000));
+    expect(result.changed, isTrue);
+    await a.sync.sync([libraryScope, novel]);
+    await b.sync.sync([libraryScope, novel]);
+
+    final onA = await batches(a);
+    expect(onA.length, greaterThan(3));
+    expect(onA.where((r) => r['part_number'] != null), isNotEmpty);
+    expect(await batches(b), onA);
+  });
 
   test('moving a book to another series is a change to the book', () async {
     final a = await device('a');

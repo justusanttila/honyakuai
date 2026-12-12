@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
@@ -56,7 +57,7 @@ void main() {
         await structure.storeIfMissing(
           bookId: book.id,
           path: book.epubPath!,
-          maxBatchChars: 10000,
+          measure: BatchMeasure(maxAnswerTokens: 6000),
         ),
         isTrue,
       );
@@ -86,7 +87,7 @@ void main() {
         await structure.storeIfMissing(
           bookId: book.id,
           path: book.epubPath!,
-          maxBatchChars: 10000,
+          measure: BatchMeasure(maxAnswerTokens: 6000),
         ),
         isFalse,
       );

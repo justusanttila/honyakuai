@@ -163,10 +163,41 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     _lastActivityUpdate = now;
   }
 
-  /// Batch size for a book split now, from the context length setting.
-  int _batchChars() => BatchSizing.batchChars(
-    ref.read(translationContextSettingsProvider).contextLength,
+  /// How book [bookId] is split now, from the Max batch size setting.
+  Future<BatchMeasure> _batchMeasure(String bookId) => batchMeasureForBook(
+    ref.read(translationRepositoryProvider).db,
+    bookId,
+    settings: ref.read(translationContextSettingsProvider),
+    targetLanguage: ref.read(targetLanguageProvider),
   );
+
+  /// Splits book [bookId]'s untranslated batches again for the Max batch
+  /// size setting now (see [BatchResplit]), unless it is being translated.
+  /// The chapter list reloads when anything changed.
+  Future<void> resplitUntranslated(String bookId) async {
+    if (ref.read(activeRunProvider)?.bookId == bookId) return;
+    await _resplit(bookId);
+  }
+
+  /// [resplitUntranslated] for a book not being translated. A failure
+  /// leaves the batches as they were and is only logged: the book still
+  /// translates.
+  Future<void> _resplit(String bookId) async {
+    try {
+      final result = await BatchResplit(
+        ref.read(databaseProvider),
+      ).run(bookId, await _batchMeasure(bookId));
+      if (!mounted || !result.changed) return;
+      clearFailedBatches(bookId, result.rewritten);
+      ref.read(bookStructureRevisionProvider.notifier).state++;
+    } catch (e, st) {
+      AppLogger().w(
+        'Could not split the untranslated batches of $bookId again',
+        error: e,
+        stackTrace: st,
+      );
+    }
+  }
 
   void _clearActivity() {
     if (!mounted) return;
@@ -408,6 +439,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       );
       final translationRepo = ref.read(translationRepositoryProvider);
       if (!await _haveSource(bookId)) return;
+      // A retry translates the batches that failed, by their numbers.
+      if (onlyBatchIds == null) await _resplit(bookId);
       final existingBatches = await translationRepo.getBatchesForBook(bookId);
 
       // The run keeps to the book's own project, whichever project is open
@@ -437,7 +470,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           final preprocessed = await orchestrator.preprocessEpubForTranslation(
             epubPath,
             oneChapterPerContentBatch: false,
-            maxBatchChars: _batchChars(),
+            measure: await _batchMeasure(bookId),
           );
           bookMetadata = preprocessed.metadata;
           preprocessedChapters = preprocessed.chapters;
@@ -552,7 +585,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             bookTitle: bookTitle,
             bookAuthor: author,
             oneChapterPerContentBatch: parser.id == 'syosetu_html',
-            maxBatchSizeBytes: _batchChars(),
+            measure: await _batchMeasure(bookId),
           );
         }
 
@@ -1289,6 +1322,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Reset the new schema
       await repository.resetChapterTranslation(bookId, chapterIndex);
+      await _resplit(bookId);
 
       // Reset translation state to idle
       _idleUnlessRunning();
@@ -1335,6 +1369,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Reset the new schema
       await repository.resetChaptersTranslation(bookId, chapterIndices);
+      await _resplit(bookId);
 
       // Reset translation state to idle
       _idleUnlessRunning();
@@ -1359,6 +1394,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Reset the new schema
       await repository.resetAllTranslations(bookId);
       clearFailedBatches(bookId);
+      await _resplit(bookId);
 
       // Reset translation state to idle
       _idleUnlessRunning();

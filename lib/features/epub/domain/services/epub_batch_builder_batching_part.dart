@@ -2,38 +2,52 @@ part of 'epub_batch_builder.dart';
 
 List<TranslationBatch> buildIntelligentContentBatchesImpl(
   List<TranslatableChapter> contentPages,
-  int maxBatchSizeBytes,
-  int minBatchSizeBytes,
+  int maxBatchSize,
+  int minBatchSize,
   int startBatchId,
+  PageSize size,
 ) {
   final contentSubPages = <TranslatableChapter>[];
   for (final page in contentPages) {
-    if (page.htmlContent.length <= minBatchSizeBytes) {
+    if (isSplitPartImpl(page.id) || size(page.htmlContent) <= minBatchSize) {
       contentSubPages.add(page);
     } else {
-      contentSubPages.addAll(splitPageByDoubleNewlinesImpl(page, maxBatchSizeBytes));
+      contentSubPages.addAll(
+        splitPageByDoubleNewlinesImpl(page, maxBatchSize, size),
+      );
     }
   }
 
   return createBatchesFromPagesImpl(
     contentSubPages,
-    maxBatchSizeBytes,
+    maxBatchSize,
     'content',
     startBatchId,
+    size,
   );
 }
 
+/// One batch per page, a page too long for one batch split into parts
+/// that each get a batch of their own. A page that already is a part is
+/// kept as it is.
 List<TranslationBatch> createOnePagePerBatchImpl(
   List<TranslatableChapter> pages,
   String batchType,
   int startBatchId,
+  PageSize size,
+  int maxBatchSize,
 ) {
   final batches = <TranslationBatch>[];
   var batchId = startBatchId;
 
   for (final page in pages) {
-    batches.add(createBatchImpl(batchId, [page], batchType));
-    batchId++;
+    final parts = isSplitPartImpl(page.id)
+        ? [page]
+        : splitPageByDoubleNewlinesImpl(page, maxBatchSize, size);
+    for (final part in parts) {
+      batches.add(createBatchImpl(batchId, [part], batchType));
+      batchId++;
+    }
   }
 
   return batches;
@@ -44,6 +58,7 @@ List<TranslationBatch> createBatchesFromPagesImpl(
   int maxBatchSize,
   String batchType,
   int startBatchId,
+  PageSize size,
 ) {
   final batches = <TranslationBatch>[];
   var currentBatch = <TranslatableChapter>[];
@@ -51,8 +66,6 @@ List<TranslationBatch> createBatchesFromPagesImpl(
   var batchId = startBatchId;
 
   for (final page in pages) {
-    final pageSize = page.htmlContent.length;
-
     if (isSplitPartImpl(page.id)) {
       if (currentBatch.isNotEmpty) {
         batches.add(createBatchImpl(batchId, currentBatch, batchType));
@@ -64,6 +77,8 @@ List<TranslationBatch> createBatchesFromPagesImpl(
       batchId++;
       continue;
     }
+
+    final pageSize = size(page.htmlContent);
 
     if (pageSize > maxBatchSize) {
       if (currentBatch.isNotEmpty) {
@@ -104,7 +119,10 @@ TranslationBatch createBatchImpl(
   List<TranslatableChapter> pages,
   String batchType,
 ) {
-  final contentLength = pages.fold<int>(0, (sum, p) => sum + p.htmlContent.length);
+  final contentLength = pages.fold<int>(
+    0,
+    (sum, p) => sum + p.htmlContent.length,
+  );
   final label = pages.length == 1
       ? pages.first.title
       : '${pages.first.title}...${pages.last.title}';
