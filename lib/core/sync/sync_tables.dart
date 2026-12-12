@@ -131,6 +131,9 @@ List<SyncedTable> honyakuSyncTables() => const [
     ],
     scope: RowScope.fixed(libraryScope),
     references: {'project_id': 'projects'},
+    // A book deleted on one device stays where another translated, edited
+    // or read it after the deletion, and comes back on the others.
+    keptByLaterEdits: true,
   ),
   SyncedTable(
     'chapters',
