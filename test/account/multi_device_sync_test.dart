@@ -433,10 +433,89 @@ void main() {
           expect(await d.rows('batches'), isEmpty);
           expect([for (final p in await d.rows('projects')) p['name']], ['S']);
         }
+        await expectSame([laptop, phone, tablet]);
 
+        // Imported again, it comes back everywhere, its cloud log with it.
+        await laptop.importInto('S', epubs[0]);
+        await settle([laptop, phone, tablet]);
+        for (final d in [laptop, phone, tablet]) {
+          expect(await d.books(), [book]);
+        }
         await expectSame([laptop, phone, tablet]);
       },
     );
+
+    test('a book deleted on one device comes back with what another '
+        'translated in it after', () async {
+      final laptop = await first('laptop');
+      final phone = await join('phone');
+      final book = await laptop.importInto('Saga', epubs[0]);
+      await settle([laptop, phone]);
+      await phone.keep(book);
+
+      await ProjectLibrary(laptop.db).deleteBook(book);
+      await round(laptop);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await phone.translate(book, 0, 'Not too late.');
+      await settle([phone, laptop]);
+      await laptop.keep(book);
+      for (final d in [laptop, phone]) {
+        expect(await d.books(), [book]);
+        expect(await d.translation(book), ['Not too late.']);
+      }
+      await expectSame([laptop, phone]);
+    });
+
+    test(
+      'a book deleted on one device stays deleted though another '
+      'translated it before, offline, and that device goes on syncing',
+      () async {
+        final laptop = await first('laptop');
+        final phone = await join('phone');
+        final book = await laptop.importInto('Saga', epubs[0]);
+        await settle([laptop, phone]);
+        await phone.keep(book);
+
+        await phone.translate(book, 0, 'Too early.');
+        await offlineRound(phone);
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        await ProjectLibrary(laptop.db).deleteBook(book);
+        await round(laptop);
+        await settle([phone, laptop]);
+        await settle([phone, laptop]);
+        for (final d in [laptop, phone]) {
+          expect(await d.books(), isEmpty);
+          expect(await d.rows('batches'), isEmpty);
+        }
+        await expectSame([laptop, phone]);
+      },
+    );
+
+    test('once the cloud dropped a deleted book\'s log, a device that '
+        'translated it after sends it all again', () async {
+      final laptop = await first('laptop');
+      final phone = await join('phone');
+      final book = await laptop.importInto('Saga', epubs[0]);
+      await settle([laptop, phone]);
+      await phone.keep(book);
+
+      await ProjectLibrary(laptop.db).deleteBook(book);
+      await round(laptop);
+      server.purgeDeleted();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await phone.translate(book, 0, 'Still here.');
+      await settle([phone, laptop]);
+      final tablet = await join('tablet');
+      await settle([laptop, phone, tablet]);
+      for (final d in [laptop, tablet]) {
+        await d.keep(book);
+      }
+      for (final d in [laptop, phone, tablet]) {
+        expect(await d.books(), [book]);
+        expect(await d.translation(book), ['Still here.']);
+      }
+      await expectSame([laptop, phone, tablet]);
+    });
 
     test('with nothing new, rounds send nothing', () async {
       final laptop = await first('laptop');
