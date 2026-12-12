@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -472,6 +473,49 @@ void main() {
     expect(tester.getRect(close).top, greaterThanOrEqualTo(24));
     expect(tester.getRect(pageView), const Rect.fromLTWH(0, 24, 400, 600));
 
+    await unmount(tester);
+  });
+
+  testWidgets('a swipe from where the back gesture starts does not turn '
+      'the page', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false);
+    tester.view.systemGestureInsets = const FakeViewPadding(
+      left: 30,
+      right: 30,
+    );
+    // A phone's touch slop, smaller than the text selection's, so a swipe
+    // turns the page as on a device.
+    tester.view.gestureSettings = const ui.GestureSettings(
+      physicalTouchSlop: 8,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Paragraph 1 of'), findsOneWidget);
+
+    // A finger moving left a little at a time, as on a device.
+    Future<void> swipeFrom(double x) async {
+      final gesture = await tester.startGesture(Offset(x, 320));
+      for (var i = 0; i < 50; i++) {
+        await gesture.moveBy(const Offset(-5, 0));
+        await tester.pump(const Duration(milliseconds: 8));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    // From the right edge, as Android's back gesture is made.
+    await swipeFrom(395);
+    expect(find.textContaining('Paragraph 1 of'), findsOneWidget);
+
+    // The same swipe inside the page turns it.
+    await swipeFrom(340);
+    expect(find.textContaining('Paragraph 1 of'), findsNothing);
+
+    // A tap on the edge still turns back.
+    await tester.tapAt(const Offset(10, 320));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Paragraph 1 of'), findsOneWidget);
     await unmount(tester);
   });
 

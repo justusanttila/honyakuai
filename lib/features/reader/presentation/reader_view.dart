@@ -892,52 +892,54 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             WidgetsBinding.instance.addPostFrameCallback((_) => _settled());
             return false;
           },
-          child: PageView.builder(
-            key: ValueKey(_generation),
-            controller: _controller,
-            itemCount: count,
-            // Fires as soon as a turn passes the middle of the page, so the
-            // page number and slider follow taps, swipes and the volume
-            // buttons right away rather than after the turn settles.
-            onPageChanged: (_) => setState(() {
-              _layoutAnchor = null;
-              _clearSelection();
-            }),
-            itemBuilder: (context, index) {
-              if (_hasPrev && index == 0) {
-                final prev = _pages[_chapter - 1];
-                if (prev == null) return const SizedBox.shrink();
-                final start = (_spreads(prev.length) - 1) * _per;
+          child: _BackSwipeEdges(
+            child: PageView.builder(
+              key: ValueKey(_generation),
+              controller: _controller,
+              itemCount: count,
+              // Fires as soon as a turn passes the middle of the page, so the
+              // page number and slider follow taps, swipes and the volume
+              // buttons right away rather than after the turn settles.
+              onPageChanged: (_) => setState(() {
+                _layoutAnchor = null;
+                _clearSelection();
+              }),
+              itemBuilder: (context, index) {
+                if (_hasPrev && index == 0) {
+                  final prev = _pages[_chapter - 1];
+                  if (prev == null) return const SizedBox.shrink();
+                  final start = (_spreads(prev.length) - 1) * _per;
+                  return _spread(
+                    book.chapters[_chapter - 1],
+                    prev.sublist(start),
+                    typography,
+                    colors,
+                    padding,
+                    interactive: false,
+                  );
+                }
+                if (_hasNext && index == count - 1) {
+                  final next = _pages[_chapter + 1];
+                  if (next == null) return const SizedBox.shrink();
+                  return _spread(
+                    book.chapters[_chapter + 1],
+                    next.sublist(0, math.min(_per, next.length)),
+                    typography,
+                    colors,
+                    padding,
+                    interactive: false,
+                  );
+                }
+                final start = (index - _lead) * _per;
                 return _spread(
-                  book.chapters[_chapter - 1],
-                  prev.sublist(start),
+                  chapter,
+                  pages.sublist(start, math.min(start + _per, pages.length)),
                   typography,
                   colors,
                   padding,
-                  interactive: false,
                 );
-              }
-              if (_hasNext && index == count - 1) {
-                final next = _pages[_chapter + 1];
-                if (next == null) return const SizedBox.shrink();
-                return _spread(
-                  book.chapters[_chapter + 1],
-                  next.sublist(0, math.min(_per, next.length)),
-                  typography,
-                  colors,
-                  padding,
-                  interactive: false,
-                );
-              }
-              final start = (index - _lead) * _per;
-              return _spread(
-                chapter,
-                pages.sublist(start, math.min(start + _per, pages.length)),
-                typography,
-                colors,
-                padding,
-              );
-            },
+              },
+            ),
           ),
         );
       },
@@ -1291,6 +1293,48 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         },
         child: page,
       ),
+    );
+  }
+}
+
+/// Keeps a swipe that starts where the system's back gesture does (the
+/// screen's edges under Android's gesture navigation) from also turning
+/// the page: strips over [child]'s sides take those drags, so the system
+/// goes back on its own. Taps still reach the page beneath.
+class _BackSwipeEdges extends StatelessWidget {
+  const _BackSwipeEdges({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final insets = MediaQuery.systemGestureInsetsOf(context);
+    // Always a stack, so the page view keeps its place when the insets
+    // come or go.
+    Widget strip() => GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (_) {},
+    );
+    return Stack(
+      children: [
+        Positioned.fill(child: child),
+        if (insets.left > 0)
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: insets.left,
+            child: strip(),
+          ),
+        if (insets.right > 0)
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: insets.right,
+            child: strip(),
+          ),
+      ],
     );
   }
 }

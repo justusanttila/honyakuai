@@ -9,7 +9,7 @@ order: 14
 
 <h3>Turning Pages</h3>
 <ul>
-  <li>Swipe, or tap the left and right edges of the page.</li>
+  <li>Swipe, or tap the left and right edges of the page. A swipe that starts at the very edge of the screen goes back instead, as everywhere on Android.</li>
   <li>Tap the middle of the page to show the bars. The bottom bar has a slider through the current chapter and buttons to skip to the previous or next chapter.</li>
   <li>Tap the chapter title in the top bar for the <strong>Contents</strong>, which marks the chapter you are reading.</li>
   <li>On Android, turn on <strong>Turn pages with volume buttons</strong> in the reading settings.</li>
