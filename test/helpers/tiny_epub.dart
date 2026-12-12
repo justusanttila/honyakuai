@@ -6,9 +6,11 @@ import 'package:archive/archive.dart';
 /// A small EPUB 2 with two chapters, written to [path]: chapter one shows
 /// `Images/pic.png` ([picture] bytes), as a light novel shows an
 /// illustration. With [cover], it also carries `Images/front.jpg` named as
-/// its cover by an EPUB 2 `<meta name="cover">`.
+/// its cover by an EPUB 2 `<meta name="cover">`. [title] tells several
+/// books apart, as a series doesn't hold two books of one title.
 Future<File> writeTinyEpub(
   String path, {
+  String title = '小さな本',
   List<int> picture = const [1, 2, 3],
   List<int>? cover,
 }) async {
@@ -27,7 +29,7 @@ Future<File> writeTinyEpub(
   text('OEBPS/content.opf', '''<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:title>小さな本</dc:title>
+    <dc:title>$title</dc:title>
     <dc:creator>作者</dc:creator>
     <dc:language>ja</dc:language>
     <dc:identifier id="id">tiny</dc:identifier>${cover == null ? '' : '\n    <meta name="cover" content="front"/>'}

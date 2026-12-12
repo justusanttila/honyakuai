@@ -2,24 +2,18 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:anttila_updater/anttila_updater.dart' show Distribution;
 import 'package:encrypted_sync/billing/store_checkout.dart';
 import 'package:encrypted_sync/testing/fake_store.dart';
-import 'package:encrypted_sync/account/account_keys.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
-import 'package:encrypted_sync/crypto/encrypted_cloud.dart';
-import 'package:encrypted_sync/crypto/keyring.dart';
 import 'package:encrypted_sync/testing/fake_cloud.dart';
 import 'package:encrypted_sync/testing/fake_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/account/domain/library_names.dart';
 import 'package:honyakuai/features/account/domain/library_sync.dart';
 import 'package:honyakuai/features/account/presentation/account_card.dart';
-import 'package:honyakuai/features/books/data/book_image_store.dart';
 import 'package:honyakuai/features/books/domain/book_download.dart';
 import 'package:honyakuai/features/books/domain/book_structure.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
@@ -28,136 +22,7 @@ import 'package:honyakuai/features/projects/domain/project_library.dart';
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
 
 import '../helpers/tiny_epub.dart';
-
-/// One of alice's devices running HonyakuAI: its own database and picture
-/// folder, the shared fake cloud.
-class _Device {
-  _Device(
-    this.name,
-    FakeServer server,
-    FakeKeyServer keyServer,
-    this.root, {
-    int? build = 10,
-    DateTime Function()? clock,
-    FakeBilling? billing,
-    StoreCheckout Function(FakeBilling billing, FakeAuth auth)? storeCheckout,
-  }) : billing = billing ?? FakeBilling(),
-       db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory())),
-       auth = FakeAuth(),
-       cloud = KeyedCloud(server, 'alice@example.com', keyServer) {
-    pictures = BookImageStore(
-      db,
-      directory: () async => Directory('${root.path}/$name/pictures'),
-    );
-    keys = AccountKeys(
-      auth: auth,
-      directory: cloud,
-      keyringFor: (accountId) => Keyring(
-        keys: FakeKeyStore(keyServer, accountId),
-        vault: vault,
-        accountId: accountId,
-        deviceId: 'device-$name',
-        app: 'honyakuai',
-      ),
-      projectOf: (_) async => auth.account?.id,
-      platform: DevicePlatform.windows,
-      approvalPoll: null,
-    );
-    sync = LibrarySync(
-      db: db,
-      auth: auth,
-      sealedDirectory: EncryptedDirectory(cloud, keys),
-      store: EncryptedDocumentStore(cloud, keys),
-      files: EncryptedFileStore(cloud, keys),
-      space: cloud,
-      keys: keys,
-      pictures: pictures,
-      deviceId: 'device-$name',
-      boundAccount: () async => bound,
-      bindAccount: (id) async => bound = id,
-      onAccountDeleted: (id) async => deletedHere.add(id),
-      versions: cloud,
-      build: build,
-      clock: clock ?? DateTime.now,
-      billing: this.billing,
-      storeCheckout: storeCheckout?.call(this.billing, auth),
-    );
-  }
-
-  final String name;
-  final Directory root;
-
-  /// The account's subscription, shared by its devices.
-  final FakeBilling billing;
-  final AppDatabase db;
-  final FakeAuth auth;
-  final KeyedCloud cloud;
-  final vault = FakeKeyVault();
-  late final BookImageStore pictures;
-  late final AccountKeys keys;
-  late final LibrarySync sync;
-  String? bound;
-
-  /// The accounts deleted from this device, whose books went to the
-  /// signed-out ones.
-  final deletedHere = <String>[];
-
-  Future<void> signIn() =>
-      auth.signIn(email: 'alice@example.com', password: 'password');
-
-  /// Imports the tiny EPUB (one picture) into a series of its own.
-  Future<Book> importBook(File file) async {
-    final project = await db.projectsDao.createProject('Saga');
-    final book = await ProjectLibrary(
-      db,
-    ).addOrOpenFile(projectId: project, path: file.path);
-    await BookStructure(
-      repository: TranslationRepository(db: db),
-      images: pictures,
-    ).storeFromFile(bookId: book.id, path: file.path, maxBatchChars: 10000);
-    return book;
-  }
-
-  Future<List<String>> titles() async => [
-    for (final row
-        in await db
-            .customSelect('SELECT title FROM books ORDER BY title')
-            .get())
-      row.read<String>('title'),
-  ];
-
-  Future<String?> downloadState(String bookId) async =>
-      (await db
-              .customSelect(
-                'SELECT download_state AS s FROM books WHERE id = ?',
-                variables: [Variable.withString(bookId)],
-              )
-              .getSingle())
-          .readNullable<String>('s');
-
-  /// Signs in and unlocks with the [code] another device showed.
-  Future<void> join(String code) async {
-    await signIn();
-    await sync.syncNow();
-    await keys.recover(code);
-    await sync.syncNow();
-  }
-
-  Future<int> count(String sql) async =>
-      (await db.customSelect(sql).getSingle()).data.values.single! as int;
-
-  Future<bool> recording() async =>
-      await count(
-        "SELECT count(*) FROM sqlite_master WHERE name = 'sync_outbox'",
-      ) ==
-      1;
-
-  Future<void> dispose() async {
-    sync.dispose();
-    keys.dispose();
-    await db.close();
-  }
-}
+import 'library_device.dart';
 
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
@@ -176,8 +41,8 @@ void main() {
   });
   tearDown(() => tmp.delete(recursive: true));
 
-  Future<_Device> device(String name) async {
-    final device = _Device(name, server, keyServer, tmp);
+  Future<LibraryDevice> device(String name) async {
+    final device = LibraryDevice(name, server, keyServer, tmp);
     addTearDown(device.dispose);
     return device;
   }
@@ -390,7 +255,7 @@ void main() {
     const sql =
         "SELECT original_text AS t FROM batches WHERE batch_type <> 'metadata' "
         'ORDER BY batch_index';
-    Future<List<String>> texts(_Device d) async => [
+    Future<List<String>> texts(LibraryDevice d) async => [
       for (final row in await d.db.customSelect(sql).get())
         row.read<String>('t'),
     ];
@@ -430,7 +295,13 @@ void main() {
         required: true,
         allowed: false,
       );
-    final laptop = _Device('laptop', server, keyServer, tmp, billing: billing);
+    final laptop = LibraryDevice(
+      'laptop',
+      server,
+      keyServer,
+      tmp,
+      billing: billing,
+    );
     addTearDown(laptop.dispose);
     await laptop.importBook(epub);
     await laptop.signIn();
@@ -460,7 +331,13 @@ void main() {
         required: true,
         allowed: false,
       );
-    final laptop = _Device('laptop', server, keyServer, tmp, billing: billing);
+    final laptop = LibraryDevice(
+      'laptop',
+      server,
+      keyServer,
+      tmp,
+      billing: billing,
+    );
     final opened = <Uri>[];
     await tester.runAsync(laptop.signIn);
     await tester.pumpWidget(
@@ -530,7 +407,7 @@ void main() {
         required: true,
         allowed: false,
       );
-    final phone = _Device(
+    final phone = LibraryDevice(
       'phone',
       server,
       keyServer,
@@ -647,7 +524,13 @@ void main() {
   testWidgets('deleting the account says it goes from every app and which '
       'plan ends, and only once the address is typed', (tester) async {
     final billing = FakeBilling()..plan = SyncPlan.sync;
-    final laptop = _Device('laptop', server, keyServer, tmp, billing: billing);
+    final laptop = LibraryDevice(
+      'laptop',
+      server,
+      keyServer,
+      tmp,
+      billing: billing,
+    );
     await tester.runAsync(() => laptop.importBook(epub));
     await tester.runAsync(laptop.signIn);
     await tester.pumpWidget(
@@ -704,7 +587,7 @@ void main() {
 
   testWidgets('signing out waits, behind a progress dialog, while running '
       'work stops and syncs, and only then signs out', (tester) async {
-    final laptop = _Device('laptop', server, keyServer, tmp);
+    final laptop = LibraryDevice('laptop', server, keyServer, tmp);
     await tester.runAsync(laptop.signIn);
     final saving = Completer<void>();
     var signedInWhileSaving = false;
@@ -768,7 +651,7 @@ void main() {
       'library on the device until it may sync again', () async {
     server.minimumBuild = 11;
     var now = DateTime(2026, 12, 10);
-    final laptop = _Device(
+    final laptop = LibraryDevice(
       'laptop',
       server,
       keyServer,
@@ -804,7 +687,7 @@ void main() {
 
   test('a build with no build number is never stopped', () async {
     server.minimumBuild = 11;
-    final laptop = _Device('laptop', server, keyServer, tmp, build: null);
+    final laptop = LibraryDevice('laptop', server, keyServer, tmp, build: null);
     addTearDown(laptop.dispose);
     await laptop.signIn();
     await laptop.sync.syncNow();
