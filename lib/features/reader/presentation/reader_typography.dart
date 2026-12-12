@@ -66,6 +66,12 @@ class ReaderTypography {
     _ => paragraphGap,
   };
 
+  /// Space above what follows a break between scenes: a line and a half
+  /// more than between paragraphs, so the break reads as a pause without
+  /// a mark of its own.
+  double get sceneGap =>
+      settings.fontSize * settings.lineHeight * 1.5 + paragraphGap;
+
   /// Space below a chapter title.
   double get afterTitle => settings.fontSize * 1.6;
 

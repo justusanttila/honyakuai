@@ -28,5 +28,5 @@ order: 14
 </ul>
 
 <div class="tip-box">
-  <strong>💡 Tip:</strong> The reader shows the book's pictures, and scene breaks as * * *.
+  <strong>💡 Tip:</strong> The reader shows the book's pictures, and a break between scenes as a wider gap.
 </div>

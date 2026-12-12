@@ -156,4 +156,45 @@ void main() {
       }
     }
   });
+
+  testWidgets('a scene break is a wider gap, and none at the top of a page', (
+    tester,
+  ) async {
+    final typography = ReaderTypography(
+      ReaderSettings(fontSize: 16, font: ReaderFont.system),
+      ReaderColors.light,
+      TextScaler.noScaling,
+    );
+    final line = StyledText.plain('A short line.');
+    final chapter = ReaderChapter(
+      key: 'c1',
+      title: 'One',
+      blocks: [
+        ReaderTextBlock(line),
+        ReaderTextBlock(line),
+        const ReaderSceneGap(),
+        ReaderTextBlock(line),
+      ],
+    );
+    ReaderPaginator paginator(double height) => ReaderPaginator(
+      typography: typography,
+      pageSize: Size(320, height),
+      imageSize: (_) => null,
+    );
+
+    final page = paginator(480).paginate(chapter).single;
+    expect([for (final item in page.items) item.block], [0, 1, 3]);
+    expect(page.items[1].gapBefore, typography.paragraphGap);
+    expect(page.items[2].gapBefore, typography.sceneGap);
+    expect(typography.sceneGap, greaterThan(typography.paragraphGap * 2));
+
+    // A page that holds two lines: the third starts the next page flush.
+    final lineHeight = (page.items[0] as TextSlice).height;
+    final pages = paginator(
+      lineHeight * 2 + typography.paragraphGap + 1,
+    ).paginate(chapter);
+    expect(pages, hasLength(2));
+    expect(pages[1].items.single.block, 3);
+    expect(pages[1].items.single.gapBefore, 0);
+  });
 }

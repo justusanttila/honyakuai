@@ -104,12 +104,16 @@ class ReaderPaginator {
           previous.kind == TextBlockKind.chapterTitle) {
         return typography.afterTitle;
       }
+      if (previous is ReaderSceneGap) return typography.sceneGap;
       return typography.gapBefore(chapter.blocks[index]);
     }
 
     for (var i = 0; i < chapter.blocks.length; i++) {
       final block = chapter.blocks[i];
       switch (block) {
+        // Placed as the space above the block after it.
+        case ReaderSceneGap():
+          continue;
         case ReaderImageBlock():
           final natural = imageSize(block.image);
           if (natural == null || natural.isEmpty) continue;

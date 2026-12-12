@@ -121,9 +121,13 @@ void readerAndBackfillTests() {
     expect(
       [
         for (final b in book.chapters.single.blocks)
-          if (b is ReaderTextBlock) b.text.plain,
+          switch (b) {
+            ReaderTextBlock() => b.text.plain,
+            ReaderSceneGap() => '(gap)',
+            ReaderImageBlock() => '(picture)',
+          },
       ],
-      ['One', 'One', 'Two', sceneBreakText, 'Three', '◇◇◇', 'Four'],
+      ['One', 'One', 'Two', '(gap)', 'Three', '◇◇◇', 'Four'],
     );
   });
 
