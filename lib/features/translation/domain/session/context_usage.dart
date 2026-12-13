@@ -31,6 +31,22 @@ int countReplyTokens(mpa.ToolTurn turn) {
   return tokens;
 }
 
+/// What [turn] wrote as its answer, without its thinking: the text and
+/// tool calls counted with tiktoken, and never more than the provider
+/// says the turn wrote in all. What the provider counted beyond this was
+/// thinking, shown or hidden.
+int countWrittenTokens(mpa.ToolTurn turn) {
+  var tokens = _count(turn.text);
+  for (final call in turn.toolCalls) {
+    tokens += _count(call.name) + _count(jsonEncode(call.arguments));
+  }
+  final reported = turn.outputTokens;
+  return reported != null && reported < tokens ? reported : tokens;
+}
+
+/// [text] counted with tiktoken (cl100k_base).
+int countTextTokens(String text) => _count(text);
+
 Tiktoken? _encoder;
 
 Tiktoken _cl100k() {

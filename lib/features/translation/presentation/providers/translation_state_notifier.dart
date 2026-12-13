@@ -27,12 +27,38 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   DateTime? _lastActivityUpdate;
 
-  /// Expected English length per batch, learned over the run.
+  /// How far into the running batch its streamed translation is, learned
+  /// over the run.
   BatchProgressEstimator _estimator = BatchProgressEstimator();
 
-  /// Japanese characters in the running batch (0 for metadata, which never
-  /// moves the bar).
-  int _batchSource = 0;
+  /// The run's progress by the expected tokens of its batches.
+  RunProgress _progress = RunProgress(const []);
+
+  /// Answer tokens the running batch's latest attempt wrote, for the
+  /// thinking and writing in the finished run's card.
+  int _attemptWritten = 0;
+
+  /// Starts measuring the bar for [batches], the run's batches in order.
+  void _beginRunProgress(String bookId, List<TranslationBatch> batches) {
+    final progress = RunProgress([
+      for (final b in batches) b.batchIndex ?? b.id,
+    ]);
+    _progress = progress;
+    unawaited(
+      ref
+          .read(batchEstimatesProvider(bookId).future)
+          .then((estimates) {
+            progress.estimates = estimates;
+          })
+          .catchError((Object e, StackTrace st) {
+            AppLogger().w(
+              'Could not measure the batches of $bookId for the progress bar',
+              error: e,
+              stackTrace: st,
+            );
+          }),
+    );
+  }
 
   /// The running batch's share so far; never goes back, even when a retry
   /// starts its answer again.
@@ -43,12 +69,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   /// Starts the bar's movement within [batch].
   void _beginBatchProgress(TranslationBatch batch) {
-    _batchSource = batch.batchType == 'metadata'
-        ? 0
-        : batch.chapters.fold(
-            0,
-            (sum, chapter) => sum + sourceTextCharacters(chapter.htmlContent),
-          );
+    _progress.running = batch.batchIndex ?? batch.id;
     _batchShare = 0;
     _requestTranslated = 0;
     _batchStarted = DateTime.now();
@@ -78,14 +99,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     _batchStarted = null;
   }
 
-  /// Teaches the estimate how long the finished batch's English was and
-  /// how long it took.
+  /// Teaches the estimate how long the finished batch's translation was
+  /// and how long it took.
   void _finishBatchProgress() {
-    _estimator.record(_batchSource, _requestTranslated);
+    _estimator.record(_progress.expected, _requestTranslated);
     final started = _batchStarted;
     if (started != null) {
       _estimator.recordDuration(
-        _batchSource,
+        _progress.expected,
         DateTime.now().difference(started),
       );
     }
@@ -105,11 +126,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   void _reportBatchShare() {
     final started = _batchStarted;
     final share = _requestTranslated > 0
-        ? _estimator.share(_batchSource, _requestTranslated)
+        ? _estimator.share(_progress.expected, _requestTranslated)
         : started == null
         ? 0.0
         : _estimator.timeShare(
-            _batchSource,
+            _progress.expected,
             DateTime.now().difference(started),
           );
     if (share <= _batchShare) return;
@@ -123,8 +144,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           current: done,
           total: total,
           currentChapter: chapter,
-          progressPercent:
-              (session.completedBatches + share) / session.totalBatches * 100,
+          progressPercent: _progress.percent(share),
           elapsedTime: session.elapsedTime,
         );
       },
@@ -399,6 +419,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
     var totalSentTokens = 0;
     var totalReceivedTokens = 0;
+    var totalWrittenTokens = 0;
     final failures = <BatchFailure>[];
     final unfinished = <BatchFailure>[];
     String? haltReason;
@@ -538,11 +559,13 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       if (_stopRequested) progressTracker.cancel();
       ref.read(translationSessionProvider.notifier).state = session;
       _estimator = BatchProgressEstimator(
-        startRatio: (await languagesOfBook(
-          ref.read(databaseProvider),
-          bookId,
-          targetLanguage,
-        )).lengthRatio,
+        tokensPerCharacter: BatchMeasure.tokensPerCharacter(
+          (await languagesOfBook(
+            ref.read(databaseProvider),
+            bookId,
+            targetLanguage,
+          )).target.script,
+        ),
       );
 
       // Load glossary
@@ -750,6 +773,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Update session with correct total batches
       session.totalBatches = selectedBatches.length;
+      _beginRunProgress(bookId, selectedBatches);
 
       // From here on only the batches this run will translate are busy;
       // the rest of the book can be reviewed and edited.
@@ -769,6 +793,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                 duration: session.elapsedTime,
                 sentTokens: totalSentTokens,
                 receivedTokens: totalReceivedTokens,
+                writtenTokens: totalWrittenTokens,
                 completedBatches: 0,
                 totalBatches: 0,
                 wasStopped: false,
@@ -811,6 +836,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         if (dbBatch != null && dbBatch.isTranslated) {
           AppLogger().i('Skipping already translated batch: ${batch.label} (batchIndex: ${batch.batchIndex}, isTranslated: ${dbBatch.isTranslated})');
           session.completedBatches++;
+          _progress.done.add(batch.batchIndex ?? batch.id);
           _releaseBatch(batch.batchIndex);
           continue;
         }
@@ -826,7 +852,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             current: progressTracker.completedBatches,
             total: session.totalBatches,
             currentChapter: batch.label,
-            progressPercent: progressTracker.progressRatio * 100.0,
+            progressPercent: _progress.percent(0),
             elapsedTime: session.elapsedTime,
           );
         }
@@ -852,8 +878,10 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             }
 
             try {
+              _attemptWritten = 0;
               batchResult = await withGenerationProgress(
                 _reportActivity,
+                onWritten: (tokens) => _attemptWritten += tokens,
                 () => orchestrator.translateBatch(
                   bookMetadata,
                   batch,
@@ -879,6 +907,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                 // retried, so another round would only cost tokens.
                 totalSentTokens += e.sentTokens;
                 totalReceivedTokens += e.receivedTokens;
+                totalWrittenTokens += _attemptWritten;
                 AppLogger().w(e.toString());
                 break;
               }
@@ -930,6 +959,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
             totalSentTokens += batchResult?.sentTokens ?? 0;
             totalReceivedTokens += batchResult?.receivedTokens ?? 0;
+            totalWrittenTokens += _attemptWritten;
 
             // Invalidate providers so chapter_selection_widget immediately reflects the status change.
             ref.invalidate(translatedChaptersProvider(bookId));
@@ -980,6 +1010,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           // Always clean up cancel token.
           _cancelTokens.remove(batch.id.toString());
           _clearActivity();
+          _progress.done.add(batch.batchIndex ?? batch.id);
           _releaseBatch(batch.batchIndex ?? batch.id);
         }
       }
@@ -992,6 +1023,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           duration: metrics.totalTime,
           sentTokens: totalSentTokens,
           receivedTokens: totalReceivedTokens,
+          writtenTokens: totalWrittenTokens,
           completedBatches: metrics.completedBatches,
           totalBatches: metrics.totalBatches,
           wasStopped: haltReason != null,
@@ -1022,6 +1054,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                 duration: duration,
                 sentTokens: totalSentTokens,
                 receivedTokens: totalReceivedTokens,
+                writtenTokens: totalWrittenTokens,
                 completedBatches: completedBatches,
                 totalBatches: totalBatches,
                 wasStopped: true,
@@ -1115,7 +1148,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             current: progressTracker.completedBatches,
             total: progressTracker.currentSession!.totalBatches,
             currentChapter: progressTracker.getCurrentChapterName(),
-            progressPercent: progressTracker.progressRatio * 100.0,
+            progressPercent: _progress.percent(0),
             elapsedTime: progressTracker.currentSession!.elapsedTime,
           );
         }

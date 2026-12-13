@@ -107,12 +107,12 @@ class BatchMeasure {
 
   static double _answerPerSourceToken(LanguagePair languages) =>
       languages.lengthRatio *
-      _tokensPerChar(languages.target.script) /
-      _tokensPerChar(languages.source.script);
+      tokensPerCharacter(languages.target.script) /
+      tokensPerCharacter(languages.source.script);
 
   /// cl100k tokens per character of running text in [script]: about 1.2
   /// for Japanese and Chinese, under a quarter for English.
-  static double _tokensPerChar(WritingScript script) => switch (script) {
+  static double tokensPerCharacter(WritingScript script) => switch (script) {
     WritingScript.japanese || WritingScript.han || WritingScript.hangul => 1.2,
     WritingScript.latin => 0.23,
     _ => 0.6,

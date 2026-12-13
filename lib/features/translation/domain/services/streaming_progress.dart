@@ -5,6 +5,8 @@
 /// glossary entries and metadata (titles, author) never move the bar.
 library;
 
+import 'batch_estimates.dart';
+
 /// Counts the characters of translated text inside a streamed answer.
 ///
 /// Feed it the answer's JSON (tool call arguments, or a model's JSON reply)
@@ -98,83 +100,121 @@ class _Frame {
   String? key;
 }
 
-/// Roughly how many characters of Japanese text an HTML page holds: tags,
-/// furigana and whitespace are left out, and an entity counts as one.
-int sourceTextCharacters(String html) {
-  final text = html
-      .replaceAll(RegExp(r'<(rt|rp)\b[^>]*>.*?</\1>', dotAll: true), '')
-      .replaceAll(RegExp(r'<[^>]*>'), '')
-      .replaceAll(RegExp(r'&#?\w+;'), '_')
-      .replaceAll(RegExp(r'\s+'), '');
-  return text.length;
-}
-
-/// Turns translated characters into a share of the running batch.
+/// Turns the translated text streamed so far into a share of the running
+/// batch, by comparing the tokens written with the tokens the batch was
+/// expected to take ([BatchEstimates]).
 ///
-/// The expected length of the English is the batch's Japanese length times
-/// a ratio: [defaultRatio] until a batch of this run has finished, then the
-/// ratio measured over the run's finished batches.
+/// The written text arrives as characters; [tokensPerCharacter] of the
+/// target language turns them into tokens. The estimate is corrected by
+/// what this run's finished batches really wrote against theirs.
 class BatchProgressEstimator {
-  BatchProgressEstimator({this.startRatio = defaultRatio});
+  BatchProgressEstimator({this.tokensPerCharacter = defaultTokensPerCharacter});
 
-  /// English characters (spaces and Markdown included) per Japanese one.
-  static const double defaultRatio = 2.5;
+  /// cl100k tokens per character of English.
+  static const double defaultTokensPerCharacter = 0.23;
 
-  /// Translated characters per source character until a batch has
-  /// finished: [defaultRatio] for Japanese into English, otherwise the
-  /// languages' [LanguagePair.lengthRatio].
-  final double startRatio;
+  /// Tokens per character of the target language's text.
+  final double tokensPerCharacter;
 
   /// The share a batch never passes until it is done, so the bar stops short
   /// of the next batch boundary.
   static const double cap = 0.95;
 
-  int _measuredSource = 0;
-  int _measuredTranslated = 0;
+  double _measuredExpected = 0;
+  double _measuredWritten = 0;
 
-  double get ratio => _measuredSource > 0 && _measuredTranslated > 0
-      ? _measuredTranslated / _measuredSource
-      : startRatio;
+  /// Tokens written per expected token, over this run's finished batches;
+  /// 1 until one has finished.
+  double get ratio => _measuredExpected > 0 && _measuredWritten > 0
+      ? _measuredWritten / _measuredExpected
+      : 1;
 
-  /// The share of a batch with [sourceCharacters] of Japanese that
-  /// [translatedCharacters] of English stand for, from 0 to [cap].
-  double share(int sourceCharacters, int translatedCharacters) {
-    if (sourceCharacters <= 0 || translatedCharacters <= 0) return 0;
-    final expected = sourceCharacters * ratio;
-    final share = translatedCharacters / expected;
+  /// The share of a batch expected to take [expectedTokens] that
+  /// [translatedCharacters] of translation stand for, from 0 to [cap].
+  double share(int expectedTokens, int translatedCharacters) {
+    if (expectedTokens <= 0 || translatedCharacters <= 0) return 0;
+    final written = translatedCharacters * tokensPerCharacter;
+    final share = written / (expectedTokens * ratio);
     return share > cap ? cap : share;
   }
 
   /// Learns from a finished batch.
-  void record(int sourceCharacters, int translatedCharacters) {
-    if (sourceCharacters <= 0 || translatedCharacters <= 0) return;
-    _measuredSource += sourceCharacters;
-    _measuredTranslated += translatedCharacters;
+  void record(int expectedTokens, int translatedCharacters) {
+    if (expectedTokens <= 0 || translatedCharacters <= 0) return;
+    _measuredExpected += expectedTokens;
+    _measuredWritten += translatedCharacters * tokensPerCharacter;
   }
 
-  int _timedSource = 0;
+  int _timedTokens = 0;
   Duration _timed = Duration.zero;
 
   /// Whether a finished batch has taught how long a batch takes.
-  bool get knowsDuration => _timedSource > 0 && _timed > Duration.zero;
+  bool get knowsDuration => _timedTokens > 0 && _timed > Duration.zero;
 
-  /// The share of a batch with [sourceCharacters] of Japanese that
-  /// [elapsed] stands for, from the time this run's finished batches took
-  /// per character; 0 until one has finished. For providers that send a
+  /// The share of a batch expected to take [expectedTokens] that [elapsed]
+  /// stands for, from the time this run's finished batches took per
+  /// expected token; 0 until one has finished. For providers that send a
   /// tool call's text only once it is complete, so nothing streams to count.
-  double timeShare(int sourceCharacters, Duration elapsed) {
-    if (sourceCharacters <= 0 || !knowsDuration) return 0;
-    final expected =
-        _timed.inMilliseconds * sourceCharacters / _timedSource;
+  double timeShare(int expectedTokens, Duration elapsed) {
+    if (expectedTokens <= 0 || !knowsDuration) return 0;
+    final expected = _timed.inMilliseconds * expectedTokens / _timedTokens;
     if (expected <= 0) return 0;
     final share = elapsed.inMilliseconds / expected;
     return share > cap ? cap : share;
   }
 
-  /// Learns how long a finished batch with [sourceCharacters] took.
-  void recordDuration(int sourceCharacters, Duration took) {
-    if (sourceCharacters <= 0 || took <= Duration.zero) return;
-    _timedSource += sourceCharacters;
+  /// Learns how long a finished batch expected to take [expectedTokens]
+  /// took.
+  void recordDuration(int expectedTokens, Duration took) {
+    if (expectedTokens <= 0 || took <= Duration.zero) return;
+    _timedTokens += expectedTokens;
     _timed += took;
+  }
+}
+
+/// How far a translation run is, as a percentage: the expected tokens of
+/// the batches it is done with, plus the share of the running batch,
+/// against the expected tokens of all its batches ([BatchEstimates]).
+/// Until the batches are measured, each batch counts the same.
+class RunProgress {
+  RunProgress(this.batches);
+
+  /// The run's batch numbers.
+  final List<int> batches;
+
+  /// The batches the run is done with: translated, failed or found
+  /// translated already.
+  final Set<int> done = {};
+
+  /// The running batch's number.
+  int? running;
+
+  /// Expected tokens per batch; null until measured.
+  BatchEstimates? estimates;
+
+  double _shown = 0;
+
+  /// The tokens of translation the running batch is expected to take; 0
+  /// while that is not known.
+  int get expected {
+    final batch = running;
+    final known = estimates;
+    return batch == null || known == null ? 0 : known.of(batch);
+  }
+
+  /// The percentage with [share] of the running batch done. It never goes
+  /// back, also when the estimates arrive after the run started.
+  double percent(double share) {
+    final known = estimates;
+    final total = known?.total(batches) ?? 0;
+    var percent = known != null && total > 0
+        ? (known.total(done) + expected * share) / total * 100
+        : batches.isEmpty
+        ? 0.0
+        : (done.length + share) / batches.length * 100;
+    if (percent < _shown) percent = _shown;
+    if (percent > 100) percent = 100;
+    _shown = percent;
+    return percent;
   }
 }

@@ -177,7 +177,8 @@ closed first. Opening any of them makes the book the open book
 - **Translate / Review / Assistant** (`TranslationScreen`): the book's
   title in the app bar (tap for the full title and Edit title), buttons
   for the glossary and Settings, and three text-only tabs:
-  1. **Translate**: chapter and batch selection, cost estimate, progress,
+  1. **Translate**: chapter and batch selection, the token estimate,
+     progress,
      the queue line (`TranslationQueueLine`: waiting count, Resume, Show
      queue) and the run report.
   2. **Review**: `ReviewView`, batch list plus batch review with issues
@@ -480,11 +481,30 @@ entries from a batch that was rejected are not saved.
 
 Model requests run inside `withGenerationProgress` (a zone value), which
 feeds `generationActivityProvider` (waiting, thinking, writing plus
-characters). The progress bar moves within a batch as page text streams
-(`TranslatedTextCounter`, expected length about `LanguagePair.lengthRatio`
-times the source characters (2.5 for Japanese to English), refined from finished batches, capped at 95%). For providers
-that send tool arguments only at the end (Venice), it moves by elapsed
-time instead.
+characters) and hears what each finished request wrote as its answer
+(`countWrittenTokens`, session/context_usage.dart: text and tool calls
+counted with tiktoken, never more than the provider's output count).
+
+`batchEstimatesProvider` (chapter_status_provider.dart) measures every
+stored batch's `original_text` with `BatchMeasure.answerTokens` in an
+isolate (`BatchEstimates`, services/batch_estimates.dart); a batch with no
+text on the device (a web novel imported elsewhere) counts as the average.
+The card above the Translate button adds them up for the selection.
+
+The run's percentage (`RunProgress`, services/streaming_progress.dart) is
+the expected tokens of the batches it is done with (translated, failed or
+found translated) plus a share of the running batch, against the expected
+tokens of all its batches; by batch count until the estimates arrive, and
+it never goes back. The share compares the page text streamed so far
+(`TranslatedTextCounter`, turned into tokens with the target language's
+tokens per character) with the batch's estimate, corrected by what this
+run's finished batches wrote against theirs (`BatchProgressEstimator`,
+capped at 95%). For providers that send tool arguments only at the end
+(Venice), it moves by elapsed time instead.
+
+The finished run's card splits the tokens received into writing (the
+answers' tiktoken count) and thinking (what the provider counted beyond
+it, shown or hidden), so both are estimates.
 
 ## 6. AI layer
 

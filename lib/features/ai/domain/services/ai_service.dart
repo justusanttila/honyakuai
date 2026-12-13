@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import 'package:honyakuai/features/translation/domain/services/streaming_progress.dart';
+import 'package:honyakuai/features/translation/domain/session/context_usage.dart';
 import 'package:honyakuai/services/app_logger.dart';
 
 import 'fake_ai_generator.dart';
@@ -135,13 +136,35 @@ typedef GenerationProgress =
 /// pass it through each layer.
 const Symbol generationProgressZoneKey = #honyakuaiGenerationProgress;
 
-/// Runs [body] with [progress] hearing every model request made inside it.
-R withGenerationProgress<R>(GenerationProgress progress, R Function() body) =>
-    runZoned(body, zoneValues: {generationProgressZoneKey: progress});
+/// Hears, after each model request, how many tokens of answer it wrote:
+/// its text and tool calls, not its thinking ([countWrittenTokens]).
+typedef GenerationWritten = void Function(int tokens);
+
+/// Zone key for a [GenerationWritten], set beside the progress.
+const Symbol generationWrittenZoneKey = #honyakuaiGenerationWritten;
+
+/// Runs [body] with [progress] hearing every model request made inside it,
+/// and [onWritten] what each finished request wrote.
+R withGenerationProgress<R>(
+  GenerationProgress progress,
+  R Function() body, {
+  GenerationWritten? onWritten,
+}) => runZoned(
+  body,
+  zoneValues: {
+    generationProgressZoneKey: progress,
+    if (onWritten != null) generationWrittenZoneKey: onWritten,
+  },
+);
 
 GenerationProgress? _zoneProgress() {
   final value = Zone.current[generationProgressZoneKey];
   return value is GenerationProgress ? value : null;
+}
+
+GenerationWritten? _zoneWritten() {
+  final value = Zone.current[generationWrittenZoneKey];
+  return value is GenerationWritten ? value : null;
 }
 
 /// KoboldCpp's OpenAI-compatible endpoint on the local machine.

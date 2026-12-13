@@ -81,4 +81,34 @@ void main() {
     // Without a prompt count the whole conversation is estimated instead.
     expect(turnContextTokens(mpa.ToolTurn(text: 'Hi')), isNull);
   });
+
+  test(
+    'written tokens leave out thinking and never pass the reported total',
+    () {
+      final call = mpa.ToolCall(
+        id: 'c1',
+        name: 'submit_translation',
+        arguments: {
+          'pages': ['The rain had not stopped since morning.'],
+        },
+      );
+      final written = countWrittenTokens(mpa.ToolTurn(toolCalls: [call]));
+      expect(written, greaterThan(5));
+
+      // A model that thought first: the thinking is not part of the answer,
+      // and the provider's total holds both.
+      final thinking = 'Let me consider how to render this line. ' * 20;
+      final thought = mpa.ToolTurn(
+        thinking: thinking,
+        toolCalls: [call],
+        outputTokens: written + 400,
+      );
+      expect(countWrittenTokens(thought), written);
+
+      // A provider that counts fewer tokens than tiktoken: all of it was the
+      // answer.
+      final small = mpa.ToolTurn(toolCalls: [call], outputTokens: written - 2);
+      expect(countWrittenTokens(small), written - 2);
+    },
+  );
 }

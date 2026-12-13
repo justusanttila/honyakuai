@@ -62,9 +62,10 @@ extension AIServiceToolCall on AIService {
       translatedCharacters(),
     );
     try {
+      final mpa.ToolTurn turn;
       if (capabilities.streamingToolCalls &&
           backend is mpa.StreamingToolTurns) {
-        return await (backend as mpa.StreamingToolTurns)
+        turn = await (backend as mpa.StreamingToolTurns)
             .generateToolTurnStreamWithOptions(
               context,
               model: model,
@@ -94,7 +95,7 @@ extension AIServiceToolCall on AIService {
               maxTokens: maxTokens,
             );
       } else if (backend is mpa.StreamingToolTurns) {
-        return await (backend as mpa.StreamingToolTurns)
+        turn = await (backend as mpa.StreamingToolTurns)
             .generateToolTurnWithOptions(
               context,
               model: model,
@@ -104,13 +105,16 @@ extension AIServiceToolCall on AIService {
               temperature: temperature,
               maxTokens: maxTokens,
             );
+      } else {
+        turn = await backend.generateToolTurn(
+          context,
+          model: model,
+          tools: tools,
+          cancelToken: cancelToken,
+        );
       }
-      return await backend.generateToolTurn(
-        context,
-        model: model,
-        tools: tools,
-        cancelToken: cancelToken,
-      );
+      _zoneWritten()?.call(countWrittenTokens(turn));
+      return turn;
     } on mpa.ProviderInterruptedFailure catch (e) {
       // Overloaded mid-answer, a stream closed early or a dropped
       // connection: nothing was wrong with the request, so wait and retry.

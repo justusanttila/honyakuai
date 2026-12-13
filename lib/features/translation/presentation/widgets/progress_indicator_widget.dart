@@ -238,6 +238,23 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                 'Tokens received: ${_formatCount(runStats?.receivedTokens ?? 0)}',
                 style: TextStyle(color: textColor),
               ),
+              if (runStats != null && runStats.writtenTokens > 0)
+                Padding(
+                  padding: const EdgeInsets.only(left: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Thinking: ${_formatCount(runStats.thinkingTokens)}',
+                        style: TextStyle(color: textColor),
+                      ),
+                      Text(
+                        'Writing: ${_formatCount(runStats.writingTokens)}',
+                        style: TextStyle(color: textColor),
+                      ),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),
@@ -578,7 +595,8 @@ class _FailedRunCard extends StatelessWidget {
             Text(
               'Total time: ${formatDuration(stats.duration)} · '
               'Tokens sent: ${formatCount(stats.sentTokens)} · '
-              'received: ${formatCount(stats.receivedTokens)}',
+              'received: ${formatCount(stats.receivedTokens)}'
+              '${stats.writtenTokens > 0 ? ' (thinking ${formatCount(stats.thinkingTokens)}, writing ${formatCount(stats.writingTokens)})' : ''}',
               style: text,
             ),
             if (onRetry != null) ...[
