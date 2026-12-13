@@ -9,7 +9,6 @@ import '../../../../core/language/book_languages.dart';
 import '../../../../core/language/language_profile.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../services/app_logger.dart';
-import '../../../../services/cost_estimator.dart';
 import '../../../../core/database/app_database.dart' show Book;
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../books/domain/book_details_service.dart' show BookDetailsOf;
@@ -30,7 +29,6 @@ import '../session/translation_session.dart';
 
 part 'translation_orchestrator_batch_setup_part.dart';
 part 'translation_orchestrator_batch_execution_part.dart';
-part 'translation_orchestrator_costing_part.dart';
 part 'translation_orchestrator_metadata_part.dart';
 part 'translation_orchestrator_shared_part.dart';
 
@@ -136,14 +134,6 @@ class TranslationOrchestrator {
       batches: batches,
       chapterIdMap: chapterIdMap,
     );
-  }
-
-  Future<(double cost, int tokens)> calculateActualCost(
-    String epubPath,
-    List<int> selectedBatchIds,
-    String model,
-  ) {
-    return calculateActualCostImpl(this, epubPath, selectedBatchIds, model);
   }
 
   Future<(int sentTokens, int receivedTokens)> translateMetadataBatch(

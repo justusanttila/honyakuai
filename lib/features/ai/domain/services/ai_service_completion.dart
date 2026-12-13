@@ -46,6 +46,7 @@ extension AIServiceCompletion on AIService {
     AppLogger().d('API STREAM CALL: ${provider.name} $model');
     progress?.call(GenerationPhase.waiting, 0, 0);
     var characters = 0;
+    final written = StringBuffer();
     // A JSON reply (models without tool calling) carries its pages the same
     // way the tool does; plain text counts nothing.
     final translated = TranslatedTextCounter();
@@ -64,6 +65,7 @@ extension AIServiceCompletion on AIService {
             (chunk.textContent?.isNotEmpty ?? false)) {
           characters += chunk.textContent!.length;
           translated.add(chunk.textContent!);
+          written.write(chunk.textContent!);
           progress?.call(
             GenerationPhase.writing,
             characters,
@@ -72,6 +74,7 @@ extension AIServiceCompletion on AIService {
           yield chunk.textContent!;
         }
       }
+      _zoneWritten()?.call(countTextTokens(written.toString()));
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
       throw await handleApiError(e, provider);

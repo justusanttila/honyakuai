@@ -77,8 +77,11 @@ class TranslationScreen extends HookConsumerWidget {
     final hasSelection =
         selectedChapters.value.isNotEmpty || selectedMetadata.value;
     final runPanel = <Widget>[
-      if (hasSelection) ...[
-        CostEstimateWidget(selectedBatches: selectedBatchesList),
+      if (hasSelection && bookId != null) ...[
+        CostEstimateWidget(
+          bookId: bookId,
+          selectedBatches: selectedBatchesList,
+        ),
         const SizedBox(height: 12),
       ],
       const ProgressIndicatorWidget(bottomGap: 12),
@@ -168,8 +171,11 @@ class TranslationScreen extends HookConsumerWidget {
               PhoneRunPanel(
                 availableHeight: constraints.maxHeight,
                 children: [
-                  if (hasSelection)
-                    CostEstimateWidget(selectedBatches: selectedBatchesList),
+                  if (hasSelection && bookId != null)
+                    CostEstimateWidget(
+                      bookId: bookId,
+                      selectedBatches: selectedBatchesList,
+                    ),
                   const ProgressIndicatorWidget(compact: true),
                   const SizedBox(height: 4),
                   const TranslationQueueLine(),

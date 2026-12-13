@@ -127,6 +127,20 @@ class TranslationRunStats {
   final Duration duration;
   final int sentTokens;
   final int receivedTokens;
+
+  /// Of [receivedTokens], those that were the answer itself (text and tool
+  /// calls) rather than thinking. Counted here with tiktoken, so it is an
+  /// estimate.
+  final int writtenTokens;
+
+  /// Received tokens that went to the answer.
+  int get writingTokens =>
+      writtenTokens < receivedTokens ? writtenTokens : receivedTokens;
+
+  /// Received tokens that went to thinking, shown or hidden: what the
+  /// provider counted beyond the answer.
+  int get thinkingTokens => receivedTokens - writingTokens;
+
   final int completedBatches;
   final int totalBatches;
   final bool wasStopped;
@@ -135,6 +149,7 @@ class TranslationRunStats {
     required this.duration,
     required this.sentTokens,
     required this.receivedTokens,
+    this.writtenTokens = 0,
     required this.completedBatches,
     required this.totalBatches,
     this.wasStopped = false,
