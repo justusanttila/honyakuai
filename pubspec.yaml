@@ -44,41 +44,46 @@ dependencies:
   crypto: ^3.0.3
   tiktoken: 1.0.3
 
+  # The shared packages below are pinned to a commit, so a push to one of
+  # them can't change a build of this app. CI and the builds check out each
+  # package at the ref given here (.github/actions/setup); to take a newer
+  # version, change the ref on purpose and let CI run against it.
+
   # Provider-neutral model calls and tool use
   multi_provider_ai:
     git:
       url: https://github.com/justusanttila/multi_provider_ai.git
-      ref: main
+      ref: 37d9abf896163aa709a9fdfa98b9b844c3ea70ae
 
   # Chat surface for the editing assistant
   conversation_ui:
     git:
       url: https://github.com/justusanttila/conversation_ui.git
-      ref: main
+      ref: 0966bfb9a2566184b909c06ec72d6afe68555df1
 
   # Row-level sync between devices (the registry is in lib/core/sync)
   drift_row_sync:
     git:
       url: https://github.com/justusanttila/drift_row_sync.git
-      ref: main
+      ref: b5e8b0ce2931ab9c626e729f6f9b37f7b0c8cd8b
 
   # Accounts, device keys and the sealed change log on Supabase (sync)
   encrypted_sync:
     git:
       url: https://github.com/justusanttila/encrypted_sync.git
-      ref: main
+      ref: 571b86b73c5029e06522aea10eb2af853a146991
 
   # The update check and in-app install, shared by Anttila.dev apps
   anttila_updater:
     git:
       url: https://github.com/justusanttila/anttila_updater.git
-      ref: main
+      ref: 2e8cb35355b86df17388109c7b9a1bae5e110c3c
 
   # A local database per account, shared by Anttila.dev apps
   account_databases:
     git:
       url: https://github.com/justusanttila/account_databases.git
-      ref: main
+      ref: 733d7688c9e57c71178a82442749954f46f0d0db
   package_info_plus: ^9.0.1
   supabase_flutter: ^2.18.0
   url_launcher: ^6.3.3

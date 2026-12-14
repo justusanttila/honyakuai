@@ -24,9 +24,13 @@ For what the app does and how to build it, see [README.md](README.md).
   against the anttila.dev cloud ([`anttila_supabase`](https://github.com/justusanttila/anttila_supabase),
   schema `honyakuai`) (section 12).
 
-The private packages are git dependencies on `main`. For local work a
-`pubspec_overrides.yaml` (never committed) points them at `../` checkouts;
-CI does the same through `.github/actions/setup`.
+The private packages are git dependencies, each pinned to a commit in
+`pubspec.yaml`, so a push to a package can't change a build of this app and
+an old build can be made again. For local work a `pubspec_overrides.yaml`
+(never committed) points them at `../` checkouts, whatever they hold; CI and
+the builds do the same through `.github/actions/setup`, after checking each
+package out at its pinned commit. Taking a newer package means moving its
+pin in a commit of its own.
 
 ## 2. Module layout
 

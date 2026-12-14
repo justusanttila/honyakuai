@@ -59,7 +59,8 @@ lives and how a run works; read its section on an area before changing it.
 
 The packages (`multi_provider_ai`, `conversation_ui`, `drift_row_sync`,
 `encrypted_sync`, `anttila_updater`, `account_databases`) are git
-dependencies on `main`. The
+dependencies pinned to a commit in `pubspec.yaml`; CI and the builds check
+out those commits. Moving a pin is a deliberate change of its own. The
 session-start hook (`.claude/hooks/session-start.sh`) installs the Flutter
 release CI uses, links checkouts at `../packages/<name>` and writes a
 `pubspec_overrides.yaml` (never committed) pointing at them; it can clone
