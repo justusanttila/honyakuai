@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -73,10 +75,12 @@ void main() {
     );
     await settle();
 
-    BookRoutes.openWork(
-      tester.element(find.text('Reader stand-in')),
-      'book',
-      tab: 1,
+    unawaited(
+      BookRoutes.openWork(
+        tester.element(find.text('Reader stand-in')),
+        'book',
+        tab: 1,
+      ),
     );
     await settle();
     expect(find.byType(TranslationScreen), findsOneWidget);

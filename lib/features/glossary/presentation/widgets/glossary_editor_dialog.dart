@@ -153,7 +153,7 @@ class GlossaryEditorDialog extends HookConsumerWidget {
   void _showEditEntryDialog(
     BuildContext context,
     WidgetRef ref,
-    dynamic entry,
+    GlossaryEntry entry,
   ) {
     _showEntryFormDialog(context, ref, entry);
   }
@@ -161,17 +161,17 @@ class GlossaryEditorDialog extends HookConsumerWidget {
   void _showEntryFormDialog(
     BuildContext context,
     WidgetRef ref,
-    dynamic existingEntry,
+    GlossaryEntry? existingEntry,
   ) {
     showDialog(
       context: context,
       builder: (context) => _GlossaryEntryForm(
         existingEntry: existingEntry,
         onSave: (entry) async {
-          if (existingEntry != null && existingEntry.id != null) {
+          if (existingEntry?.id != null) {
             await ref
                 .read(glossaryManagerProvider.notifier)
-                .updateEntry(existingEntry.id!, entry);
+                .updateEntry(existingEntry!.id!, entry);
           } else {
             await ref.read(glossaryManagerProvider.notifier).addEntry(entry);
           }
@@ -221,7 +221,7 @@ class GlossaryEditorDialog extends HookConsumerWidget {
 }
 
 class _GlossaryEntryForm extends HookWidget {
-  final dynamic existingEntry;
+  final GlossaryEntry? existingEntry;
   final Future<void> Function(GlossaryEntry) onSave;
 
   const _GlossaryEntryForm({this.existingEntry, required this.onSave});
@@ -238,7 +238,7 @@ class _GlossaryEntryForm extends HookWidget {
       text: existingEntry?.notes ?? '',
     );
     final priorityController = useTextEditingController(
-      text: existingEntry?.priority?.toString() ?? '0',
+      text: existingEntry?.priority.toString() ?? '0',
     );
     final isLoading = useState(false);
 

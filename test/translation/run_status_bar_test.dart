@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -147,9 +149,11 @@ void main() {
     // A sheet over a page leaves that page on top.
     appNavigatorKey.currentState!.pop();
     await _settle(tester);
-    showModalBottomSheet<void>(
-      context: appNavigatorKey.currentContext!,
-      builder: (_) => const Text('Sheet'),
+    unawaited(
+      showModalBottomSheet<void>(
+        context: appNavigatorKey.currentContext!,
+        builder: (_) => const Text('Sheet'),
+      ),
     );
     await _settle(tester);
     expect(find.byKey(const Key('run-status-bar')), findsOneWidget);

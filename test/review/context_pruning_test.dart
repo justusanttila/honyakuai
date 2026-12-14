@@ -49,7 +49,7 @@ void main() {
   });
 
   test('after a prune the next requests fit again without another prune', () {
-    var c = conversation(4);
+    final c = conversation(4);
     var messages = c.messages;
     var starts = c.starts;
     var prunes = 0;

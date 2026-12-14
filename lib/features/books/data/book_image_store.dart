@@ -617,7 +617,7 @@ class BookImageStore {
         if (found != null) return found;
       }
     }
-    for (final meta in pkg?.Metadata?.MetaItems ?? const []) {
+    for (final meta in [...?pkg?.Metadata?.MetaItems]) {
       if ((meta.Name ?? '').toLowerCase() != 'cover') continue;
       final id = meta.Content;
       final item = items.where((i) => i.Id == id).firstOrNull;

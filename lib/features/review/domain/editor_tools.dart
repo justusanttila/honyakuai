@@ -111,14 +111,14 @@ String _renamed(String text, LanguagePair pair) {
 }
 
 Object? _renamedSchema(Object? value, LanguagePair pair) => switch (value) {
-  String text => _renamed(text, pair),
-  Map map => {
+  final String text => _renamed(text, pair),
+  final Map map => {
     for (final MapEntry(:key, :value) in map.entries)
       key: key == 'description' || value is Map || value is List
           ? _renamedSchema(value, pair)
           : value,
   },
-  List list => [for (final v in list) _renamedSchema(v, pair)],
+  final List list => [for (final v in list) _renamedSchema(v, pair)],
   _ => value,
 };
 

@@ -66,7 +66,7 @@ class TranslationBatch {
   static int? _parseChapterIndex(String chapterId) {
     try {
       // Remove _part_X suffix if present
-      String cleanId = chapterId.split('_part_').first;
+      final cleanId = chapterId.split('_part_').first;
 
       // Extract numeric portion using regex
       // Matches: ch_123, front_456, chapter_789, page_012, or just numbers

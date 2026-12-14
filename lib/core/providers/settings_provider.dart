@@ -2,6 +2,7 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'dart:async';
 import 'dart:io';
 import '../../features/settings/domain/services/settings_service.dart';
 import '../../services/app_logger.dart';
@@ -46,7 +47,7 @@ final apiKeyInitializerProvider = FutureProvider<void>((ref) async {
       settings.getProvider() ?? defaultAiProviderId,
     );
     if (apiKey != null) {
-      Future.microtask(() {
+      scheduleMicrotask(() {
         try {
           ref.read(apiKeyProvider.notifier).state = apiKey;
         } catch (e, st) {
@@ -110,7 +111,7 @@ final aiProviderInitializerProvider = FutureProvider<void>((ref) async {
     await settings.migrateProviders();
     final customs = settings.getCustomProviders();
     final savedProvider = settings.getProvider();
-    Future.microtask(() {
+    scheduleMicrotask(() {
       try {
         ref.read(customProvidersProvider.notifier).state = customs;
         if (savedProvider != null) {
@@ -140,7 +141,7 @@ final selectedModelInitializerProvider = FutureProvider<void>((ref) async {
         SettingsService(prefs: prefs, secureStorage: secureStorage);
     final savedModel = settings.getSelectedModel();
     if (savedModel != null) {
-      Future.microtask(() {
+      scheduleMicrotask(() {
         try {
           ref.read(selectedModelProvider.notifier).state = savedModel;
         } catch (e, st) {
@@ -168,7 +169,7 @@ final sourceLanguageInitializerProvider = FutureProvider<void>((ref) async {
         SettingsService(prefs: prefs, secureStorage: secureStorage);
     final savedLanguage = settings.getSourceLanguage();
     if (savedLanguage != null) {
-      Future.microtask(() {
+      scheduleMicrotask(() {
         try {
           ref.read(sourceLanguageProvider.notifier).state = savedLanguage;
         } catch (e, st) {
@@ -196,7 +197,7 @@ final targetLanguageInitializerProvider = FutureProvider<void>((ref) async {
         SettingsService(prefs: prefs, secureStorage: secureStorage);
     final savedLanguage = settings.getTargetLanguage();
     if (savedLanguage != null) {
-      Future.microtask(() {
+      scheduleMicrotask(() {
         try {
           ref.read(targetLanguageProvider.notifier).state = savedLanguage;
         } catch (e, st) {
@@ -242,7 +243,7 @@ final filePathInitializerProvider = FutureProvider<void>((ref) async {
     final savedInputStyleId = settings.getInputStyleId();
 
     if (savedInputStyleId != null) {
-      Future.microtask(() {
+      scheduleMicrotask(() {
         try {
           ref.read(inputStyleIdProvider.notifier).state = savedInputStyleId;
         } catch (e, st) {
@@ -264,7 +265,7 @@ final filePathInitializerProvider = FutureProvider<void>((ref) async {
         epubExists =
             id != null && await db.chapterBatchJunctionDao.bookHasChapters(id);
       }
-      Future.microtask(() {
+      scheduleMicrotask(() {
         try {
           ref.read(epubPathProvider.notifier).state = epubPath;
           ref.read(epubPathValidProvider.notifier).state = epubExists;
@@ -277,7 +278,7 @@ final filePathInitializerProvider = FutureProvider<void>((ref) async {
 
     if (yamlPath != null) {
       final yamlExists = await File(yamlPath).exists();
-      Future.microtask(() {
+      scheduleMicrotask(() {
         try {
           ref.read(yamlPathProvider.notifier).state = yamlPath;
           ref.read(yamlPathValidProvider.notifier).state = yamlExists;
@@ -386,7 +387,7 @@ final aiTemperatureInitializerProvider = FutureProvider<void>((ref) async {
   try {
     final settings = ref.watch(settingsServiceProvider);
     final savedTemperature = settings.getTemperature();
-    Future.microtask(() {
+    scheduleMicrotask(() {
       try {
         ref.read(aiTemperatureProvider.notifier).state = savedTemperature;
       } catch (e, st) {
