@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
+import '../../../../services/app_logger.dart';
 import 'syosetu_pages.dart';
 
 /// Kakuyomu (kakuyomu.jp) pages, read into the same shapes as Narou's so
@@ -45,7 +46,14 @@ SyosetuIndexPage? _fromNextData(dom.Document doc, String workId) {
     state =
         ((data['props'] as Map)['pageProps'] as Map)['__APOLLO_STATE__']
             as Map<String, dynamic>;
-  } catch (_) {
+  } catch (e) {
+    // Kakuyomu changed the page's data; the table of contents is read from
+    // the markup instead, which may find fewer chapters.
+    AppLogger().w(
+      'Kakuyomu work $workId: unexpected __NEXT_DATA__, '
+      'reading the markup instead',
+      error: e,
+    );
     return null;
   }
 
@@ -213,7 +221,11 @@ KakuyomuWorkDetails? parseKakuyomuWorkDetails(
         ((data['props'] as Map)['pageProps'] as Map)['__APOLLO_STATE__']
             as Map<String, dynamic>;
     work = state['Work:$workId'] as Map<String, dynamic>;
-  } catch (_) {
+  } catch (e) {
+    AppLogger().w(
+      'Kakuyomu work $workId: no work details in __NEXT_DATA__',
+      error: e,
+    );
     return null;
   }
   String? text(Object? v) {

@@ -141,5 +141,4 @@ const int metadataMaxTokens = 16000;
 /// Chapter titles per metadata request. A long web novel has a thousand
 /// chapters, far more than one answer can hold.
 const int metadataTitlesPerRequest = 100;
-const int chapterTitleMaxTokens = 4000;
 const double translationTemperature = 0.3;

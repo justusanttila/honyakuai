@@ -325,32 +325,6 @@ class TranslationEngine {
     );
   }
 
-  static Future<String> translateChapterTitle({
-    required AIService aiService,
-    required String originalTitle,
-    CancelToken? cancelToken,
-    double temperature = translationTemperature,
-    LanguagePair languages = LanguagePair.japaneseToEnglish,
-  }) async {
-    final prompt = TranslationPrompts.chapterTitle(
-      languages,
-    ).replaceFirst(r'$originalTitle', originalTitle);
-
-    try {
-      final response = await aiService.generateCompletion(
-        messages: [
-          {'role': 'user', 'content': prompt},
-        ],
-        maxTokens: chapterTitleMaxTokens,
-        temperature: temperature,
-        cancelToken: cancelToken,
-      );
-      return response.trim();
-    } catch (_) {
-      return originalTitle;
-    }
-  }
-
   /// Target languages that write their own quote marks and full stops,
   /// which [quoteReplacements] would turn into Western ones.
   static bool keepsCjkPunctuation(LanguagePair languages) => const {
@@ -551,19 +525,19 @@ class TranslationEngine {
         model.trim().toLowerCase().isEmpty ? '__default__' : model.trim().toLowerCase();
 
     final encoder = _tokenEncoderCache.putIfAbsent(key, () {
-      try {
-        if (model.trim().isNotEmpty) {
+      if (model.trim().isNotEmpty) {
+        try {
           return encodingForModel(model.trim());
+        } catch (e) {
+          // tiktoken only knows OpenAI's models; every other model is
+          // counted with cl100k_base, which is close enough for estimates.
+          AppLogger().d(
+            'No tokenizer for "$model"; counting with cl100k_base',
+            error: e,
+          );
         }
-      } catch (_) {
-        // Fallback below.
       }
-
-      try {
-        return getEncoding('cl100k_base');
-      } catch (_) {
-        return getEncoding('cl100kBase');
-      }
+      return getEncoding('cl100k_base');
     });
 
     return encoder.encodeOrdinary(text).length;

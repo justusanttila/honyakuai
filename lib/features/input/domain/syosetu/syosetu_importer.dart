@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:path/path.dart' as p;
 
+import '../../../../services/app_logger.dart';
 import 'kakuyomu_pages.dart';
 import 'syosetu_pages.dart';
 
@@ -154,14 +155,8 @@ class SyosetuImportResult {
   /// Listed episodes after the last one in the file, still to be loaded.
   /// Episodes that failed to download are not counted.
   int get remainingEpisodes =>
-      (listedEpisodes -
-              episodeCount -
-              missingEpisodes.length -
-              skippedEpisodes)
-          .clamp(
-        0,
-        listedEpisodes,
-      );
+      (listedEpisodes - episodeCount - missingEpisodes.length - skippedEpisodes)
+          .clamp(0, listedEpisodes);
 }
 
 /// What an earlier import wrote: the episodes in the combined file, in
@@ -209,7 +204,13 @@ class SyosetuCombinedFile {
     final path = file.path;
     try {
       return await Isolate.run(() => _readSync(path));
-    } catch (_) {
+    } catch (e, stack) {
+      AppLogger().w(
+        'Could not read the imported novel file $path; '
+        'treating it as not imported',
+        error: e,
+        stackTrace: stack,
+      );
       return null;
     }
   }
@@ -745,11 +746,17 @@ Future<T?> _fileFact<T extends Object>(
     _fileFacts[key] = (modified: stat.modified, size: stat.size, value: value);
     try {
       return await value;
-    } catch (_) {
+    } catch (e, stack) {
       if (identical(_fileFacts[key]?.value, value)) _fileFacts.remove(key);
+      AppLogger().w(
+        'Could not read the $kind of $path',
+        error: e,
+        stackTrace: stack,
+      );
       return null;
     }
-  } catch (_) {
+  } catch (e, stack) {
+    AppLogger().w('Could not look at $path', error: e, stackTrace: stack);
     return null;
   }
 }

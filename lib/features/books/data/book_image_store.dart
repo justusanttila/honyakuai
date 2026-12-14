@@ -173,8 +173,12 @@ class BookImageStore {
         for (final ref in decoded) {
           if (ref is String && isWebRef(ref)) refs.add(ref);
         }
-      } catch (_) {
+      } catch (e) {
         // A chapter without readable refs shows no pictures.
+        AppLogger().w(
+          'Unreadable image refs on chapter ${chapter.id} of '
+          '$bookId: $e',
+        );
       }
     }
     return refs.toList();
@@ -281,7 +285,9 @@ class BookImageStore {
   Future<Directory?> _safeOldCache() async {
     try {
       return await _oldWebCache();
-    } catch (_) {
+    } catch (e) {
+      // Pictures cached by older builds are then downloaded again.
+      AppLogger().w('Could not find the old picture cache: $e');
       return null;
     }
   }
@@ -291,7 +297,12 @@ class BookImageStore {
     final file = File(p.join(dir.path, webCacheName(url)));
     try {
       if (await file.exists()) return await file.readAsBytes();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger().w(
+        'Could not read ${file.path} from the old picture '
+        'cache; downloading it again: $e',
+      );
+    }
     return null;
   }
 

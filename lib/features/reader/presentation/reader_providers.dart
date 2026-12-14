@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
+import '../../../services/app_logger.dart';
 import '../../books/data/book_image_store.dart';
 import '../../input/presentation/scene_gaps_provider.dart';
 import '../../review/domain/review_repository.dart';
@@ -106,11 +107,20 @@ ReaderSourceBatch _source(
   );
 }
 
+/// A chapter whose stored image list can't be read opens without its
+/// pictures; the log says which list was unreadable.
 List<String> _imageRefs(String json) {
+  if (json.trim().isEmpty) return const [];
   try {
     final decoded = jsonDecode(json);
     if (decoded is List) return [for (final r in decoded) r.toString()];
-  } catch (_) {}
+  } catch (e) {
+    AppLogger().w(
+      'Unreadable image refs on a chapter, showing it without '
+      'pictures: $json',
+      error: e,
+    );
+  }
   return const [];
 }
 

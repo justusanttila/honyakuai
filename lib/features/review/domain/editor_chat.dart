@@ -206,7 +206,10 @@ class EditorChat extends ChangeNotifier {
     try {
       final state = jsonDecode(row.state);
       if (state is Map) _meter.restore(Map<String, dynamic>.from(state));
-    } catch (_) {}
+    } catch (e) {
+      // The conversation still loads; only its context meter starts over.
+      AppLogger().w('Could not read the editor chat\'s context meter: $e');
+    }
     try {
       final raw = jsonDecode(row.messages);
       if (raw is List && raw.isNotEmpty) {

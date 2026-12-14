@@ -28,6 +28,7 @@ import 'reader_settings.dart';
 import 'reader_settings_sheet.dart';
 import 'reader_typography.dart';
 import '../../../core/presentation/app_snack_bar.dart';
+import '../../../services/app_logger.dart';
 
 /// Reads the translated book a page at a time, like an e-book reader, on a
 /// screen of its own with the bars hidden until the middle is tapped.
@@ -555,7 +556,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       if (!flagged.contains(passage.ref)) continue;
       try {
         note = await flagNoteOf(repository, widget.bookId, passage.ref);
-      } catch (_) {}
+      } catch (e) {
+        // The flag dialog still opens, with an empty note to write over.
+        AppLogger().w('Could not read the note of a flagged passage', error: e);
+      }
       if (note != null) break;
     }
     if (!mounted) return;

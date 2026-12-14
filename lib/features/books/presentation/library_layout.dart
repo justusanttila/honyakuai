@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers/settings_provider.dart';
+import '../../../services/app_logger.dart';
 
 /// The narrowest window where the library keeps its list on the left and
 /// shows the open book (or Find a novel) on the right, instead of opening
@@ -71,7 +72,9 @@ class LibraryListWidth extends StateNotifier<double?> {
   static double? _load(Ref ref) {
     try {
       return ref.read(sharedPreferencesProvider).getDouble(_key);
-    } catch (_) {
+    } catch (e) {
+      // A layout preference: without it the list takes its usual width.
+      AppLogger().d('Could not read the library list width', error: e);
       return null;
     }
   }
@@ -80,7 +83,9 @@ class LibraryListWidth extends StateNotifier<double?> {
     state = width;
     try {
       _ref.read(sharedPreferencesProvider).setDouble(_key, width);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger().d('Could not save the library list width', error: e);
+    }
   }
 }
 

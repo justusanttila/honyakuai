@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../core/providers/settings_provider.dart';
+import '../../../../services/app_logger.dart';
 
 /// The narrowest window that shows the book screen's views side by side
 /// instead of as tabs.
@@ -53,7 +54,11 @@ class OpenPanes extends StateNotifier<List<int>> {
         for (final part in (saved ?? '').split(',')) ?int.tryParse(part.trim()),
       ].where((v) => v >= 0 && v < mainViewNames.length).toSet().toList();
       if (views.isNotEmpty) return views;
-    } catch (_) {}
+    } catch (e) {
+      // A layout preference: without it the work area opens as it does at
+      // first launch.
+      AppLogger().d('Could not read the open panes', error: e);
+    }
     return const [0];
   }
 
@@ -63,7 +68,9 @@ class OpenPanes extends StateNotifier<List<int>> {
       _ref
           .read(sharedPreferencesProvider)
           .setString(_prefsKey, views.join(','));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger().d('Could not save the open panes', error: e);
+    }
   }
 
   /// Opens [view] beside the others, or brings it back if it had given way.
@@ -210,7 +217,9 @@ class PaneWeights extends StateNotifier<List<double>> {
       if (parts.length == mainViewNames.length && parts.every((w) => w > 0)) {
         return parts;
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLogger().d('Could not read the pane widths', error: e);
+    }
     return paneMinWidths;
   }
 
@@ -220,7 +229,9 @@ class PaneWeights extends StateNotifier<List<double>> {
       _ref
           .read(sharedPreferencesProvider)
           .setString(_key, weights.map((w) => w.toStringAsFixed(1)).join(','));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger().d('Could not save the pane widths', error: e);
+    }
   }
 }
 
