@@ -311,7 +311,7 @@ class AccountPanel extends StatelessWidget {
               TextButton(
                 key: const Key('account-paid'),
                 onPressed: sync.refreshSubscription,
-                child: const Text('I have a plan'),
+                child: const Text('Recheck'),
               ),
             ],
           ),
@@ -331,7 +331,7 @@ class AccountPanel extends StatelessWidget {
             TextButton(
               key: const Key('account-paid'),
               onPressed: sync.refreshSubscription,
-              child: const Text('I\'ve paid'),
+              child: const Text('Recheck'),
             ),
             TextButton(
               key: const Key('account-subscribe'),
