@@ -56,13 +56,13 @@ dependencies:
   multi_provider_ai:
     git:
       url: https://github.com/justusanttila/multi_provider_ai.git
-      ref: 1e354dbdc3e893603895ffd118cecd0a714d1643
+      ref: 716cc4b1221ca6846bb73cfb0da66edb84c5552a
 
   # Chat surface for the editing assistant
   conversation_ui:
     git:
       url: https://github.com/justusanttila/conversation_ui.git
-      ref: e3e6d7a2d8a9ff27426458d722f9fee6f207a7cb
+      ref: 1b12ac9ca5d9c91b73fe56bc9e0d740c03033657
 
   # Row-level sync between devices (the registry is in lib/core/sync)
   drift_row_sync:
@@ -74,7 +74,7 @@ dependencies:
   encrypted_sync:
     git:
       url: https://github.com/justusanttila/encrypted_sync.git
-      ref: 2e895c1b184276ef627b97a283784bf62029b95e
+      ref: 90c9d912435d29ec693bd61cafe12959f5f5631d
 
   # The update check and in-app install, shared by Anttila.dev apps
   anttila_updater:
