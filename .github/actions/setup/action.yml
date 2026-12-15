@@ -92,6 +92,16 @@ runs:
             path: ../packages/account_databases
         YAML
 
+    # window_manager and screen_retriever run on nativeapi, whose build hook
+    # compiles against GTK, X11 and Xi whenever Dart code runs on Linux,
+    # tests included.
+    - name: Native libraries for nativeapi (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libgtk-3-dev libx11-dev libxi-dev pkg-config
+
     - uses: subosito/flutter-action@v2
       with:
         channel: stable
