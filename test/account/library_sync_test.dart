@@ -611,6 +611,80 @@ void main() {
     await tester.runAsync(phone.dispose);
   });
 
+  testWidgets('before 80% extra space waits behind More space; from Google '
+      'Play it is a choice of the store\'s tiers', (tester) async {
+    final store = FakeStorePurchases();
+    final billing = FakeBilling()
+      ..subscriptions['honyakuai'] = SyncSubscription(
+        required: true,
+        allowed: true,
+        status: SubscriptionStatus.active,
+        activeUntil: DateTime.utc(2027, 12),
+      );
+    server.storageUse = const CloudStorageUse(
+      activeBytes: 0,
+      activeQuota: 100,
+      usedBytes: 500,
+      quota: 1000,
+      extraUnits: 1,
+    );
+    final phone = LibraryDevice(
+      'phone',
+      server,
+      keyServer,
+      tmp,
+      billing: billing,
+      storeCheckout: (billing, auth) => StoreCheckout(
+        billing: billing,
+        store: PlanStore.googlePlay,
+        appId: 'dev.anttila.honyakuai',
+        products: {SyncPlan.sync: 'dev.anttila.honyakuai.sync'},
+        spaceProducts: storeSpaceProducts('dev.anttila.honyakuai'),
+        accountId: () => auth.account?.id,
+        purchases: store,
+      ),
+    );
+    phone.sync.storeCheckout!.start();
+    await tester.runAsync(phone.signIn);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([phone.sync, phone.keys]),
+              builder: (context, _) => AccountPanel(
+                sync: phone.sync,
+                distribution: Distribution.googlePlay,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(phone.sync.syncNow);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('account-add-space')), findsNothing);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('account-more-space')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('5 GB more, €24 a year (current)'), findsOneWidget);
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('account-space-tier-10')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(
+      store.bought.single.productDetails.id,
+      'dev.anttila.honyakuai.space10',
+    );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(phone.dispose);
+  });
+
   testWidgets('deleting the account says it goes from every app and which '
       'plan ends, and only once the address is typed', (tester) async {
     final billing = FakeBilling()..plan = SyncPlan.sync;

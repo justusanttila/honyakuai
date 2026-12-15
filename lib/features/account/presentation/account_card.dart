@@ -115,6 +115,15 @@ class AccountPanel extends StatelessWidget {
               if (sync.storage case final use?) ...[
                 const SizedBox(height: 12),
                 _SpaceUsed(use),
+                if (_canAddSpace && !use.nearlyFull)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      key: const Key('account-more-space'),
+                      onPressed: () => _addSpace(context),
+                      child: const Text('More space'),
+                    ),
+                  ),
                 if (use.extraUnits > 0) ...[
                   const SizedBox(height: 4),
                   Row(
@@ -470,7 +479,9 @@ class AccountPanel extends StatelessWidget {
             TextButton(
               key: const Key('account-add-space'),
               onPressed: () => _addSpace(context),
-              child: const Text('Add 5 GB'),
+              child: Text(
+                sync.storeCheckout == null ? 'Add 5 GB' : 'More space',
+              ),
             ),
           TextButton(
             onPressed: openAccountPage,
@@ -624,12 +635,44 @@ class AccountPanel extends StatelessWidget {
     await sync.readStorage(force: true);
   }
 
+  /// Asks which of the store's tiers of extra space to have, at the
+  /// store's prices; the one running is marked. Null when none was chosen.
+  Future<int?> _chooseTier(BuildContext context, StoreCheckout checkout) async {
+    final prices = await checkout.spacePrices().catchError(
+      (Object _) => const <int, String>{},
+    );
+    if (!context.mounted) return null;
+    final current = (sync.storage?.extraUnits ?? 0) * 5;
+    return showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Extra space'),
+        children: [
+          for (final gb in storeSpaceTiers)
+            SimpleDialogOption(
+              key: Key('account-space-tier-$gb'),
+              onPressed: gb == current
+                  ? null
+                  : () => Navigator.pop(context, gb),
+              child: Text(
+                '$gb GB more'
+                '${prices[gb] == null ? '' : ', ${prices[gb]} a year'}'
+                '${gb == current ? ' (current)' : ''}',
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// Buys 5 GB more: in the store this build came from, or else on Polar's
   /// checkout (or at once, when the account already has extra space).
   Future<void> _addSpace(BuildContext context) async {
     if (sync.storeCheckout case final checkout?) {
+      final gb = await _chooseTier(context, checkout);
+      if (gb == null) return;
       try {
-        await checkout.buySpace();
+        await checkout.buySpace(gb);
       } on CloudException catch (e) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
