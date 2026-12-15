@@ -8,7 +8,7 @@ if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
 fi
 
 # The release CI and the builds use (.github/actions/setup).
-FLUTTER_VERSION=3.47.2
+FLUTTER_VERSION=3.50.3
 FLUTTER_DIR=/opt/flutter
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 PARENT_DIR="$(dirname "$PROJECT_DIR")"
