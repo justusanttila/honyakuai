@@ -83,8 +83,13 @@ class PictureSync {
         );
       } on CloudUnavailable {
         rethrow;
+      } on CloudFull catch (e) {
+        // The account's space is past where pictures stop: the rest would
+        // be refused too. They go once there is room; the rows still sync.
+        AppLogger().w('Pictures wait for room in the cloud: $e');
+        return;
       } on CloudException catch (e) {
-        // Full, say, or the book deleted meanwhile: the rows still sync.
+        // The book deleted meanwhile, say: the rows still sync.
         AppLogger().w('Could not send a picture of ${picture.book}: $e');
         continue;
       }

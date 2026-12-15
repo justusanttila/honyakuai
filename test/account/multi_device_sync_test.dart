@@ -57,7 +57,11 @@ extension on LibraryDevice {
     await BookStructure(
       repository: TranslationRepository(db: db),
       images: pictures,
-    ).storeFromFile(bookId: book.id, path: file.path, measure: BatchMeasure(maxAnswerTokens: 6000));
+    ).storeFromFile(
+      bookId: book.id,
+      path: file.path,
+      measure: BatchMeasure(maxAnswerTokens: 6000),
+    );
     return book.id;
   }
 
@@ -317,6 +321,30 @@ void main() {
         isNotNull,
       );
       await expectSame([laptop, phone, tablet]);
+    });
+
+    test('once pictures stop for space, the book still syncs and its '
+        'pictures follow when there is room', () async {
+      final laptop = await first('laptop');
+      server.picturesFull = true;
+      final book = await laptop.importInto('Saga', epubs[0]);
+      await laptop.translate(book, 0, 'The first chapter.');
+      await round(laptop);
+      expect(server.files.values.expand((f) => f.keys), isEmpty);
+
+      final phone = await join('phone');
+      await phone.keep(book);
+      expect((await phone.translation(book)).first, 'The first chapter.');
+
+      server.picturesFull = false;
+      await round(laptop);
+      await round(phone);
+      expect(
+        await phone.pictures.bytesOfHash(
+          (await laptop.rows('book_images')).single['sha256']! as String,
+        ),
+        isNotNull,
+      );
     });
 
     test('edits in review, a renamed series, shelves and glossary changes '

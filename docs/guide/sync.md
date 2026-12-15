@@ -16,7 +16,8 @@ order: 17
 <p>A web novel's Japanese text isn't uploaded: each device downloads it from Syosetu or Kakuyomu again when it needs it. Its translation, glossary and your edits do sync. An EPUB's text syncs with the book.</p>
 
 <h3>Space</h3>
-<p>Your account has <strong>1 GB of space</strong>, shared by every anttila.dev app you sync. A translated web novel of a few million characters takes about 5 to 10 MB. Books nobody has opened for a while are moved to cheaper storage on the server by themselves; they open the same as before. The Sync card shows how full your space is, warns you when it is nearly full, and links to your anttila.dev account page, which shows how much each app uses.</p>
+<p>Your account has <strong>1 GB of space</strong> with Anttila Sync (2 GB with Slugger Collab), shared by every anttila.dev app you sync. A translated web novel of a few million characters takes about 5 to 10 MB. Books nobody has opened for a while are moved to cheaper storage on the server by themselves; they open the same as before. The Sync card shows how full your space is and warns you at 80%. At 90% pictures stop syncing, and the rest of your space is kept for text, which keeps syncing until text alone fills it; then changes wait on your devices until there is room. Deleting a book frees its space at once. Extra space is €5 a year for each 5 GB: from 80% full the card offers <strong>Add 5 GB</strong>, and before that it is under <strong>More space</strong>. <strong>Remove 5 GB</strong> takes 5 GB off again from the next renewal. In HonyakuAI from Google Play the store sells 5, 10 or 20 GB more at its own prices, and you change or cancel it in the store. Extra space counts while your plan runs.</p>
+<p>If your plan ends, your books stay in the cloud for a year after it ended, and the Sync card says until when; renewing within that year picks up where you left off. The copies on your devices stay either way.</p>
 
 <h3>Setting It Up</h3>
 <ol>

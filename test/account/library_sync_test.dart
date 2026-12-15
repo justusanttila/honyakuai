@@ -245,7 +245,11 @@ void main() {
     await BookStructure(
       repository: TranslationRepository(db: laptop.db),
       images: laptop.pictures,
-    ).storeFromFile(bookId: book.id, path: file.path, measure: BatchMeasure(maxAnswerTokens: 6000));
+    ).storeFromFile(
+      bookId: book.id,
+      path: file.path,
+      measure: BatchMeasure(maxAnswerTokens: 6000),
+    );
     await laptop.signIn();
     await laptop.sync.syncNow();
     expect(laptop.sync.status, LibrarySyncStatus.synced);
@@ -400,6 +404,91 @@ void main() {
     await tester.runAsync(laptop.dispose);
   });
 
+  testWidgets('past 90% the card says pictures stopped, and Add 5 GB opens '
+      'the checkout for extra space', (tester) async {
+    final billing = FakeBilling()
+      ..subscriptions['honyakuai'] = SyncSubscription(
+        required: true,
+        allowed: true,
+        status: SubscriptionStatus.active,
+        activeUntil: DateTime.utc(2027, 12),
+      );
+    server.storageUse = const CloudStorageUse(
+      activeBytes: 0,
+      activeQuota: 100,
+      usedBytes: 920,
+      quota: 1000,
+      fileBytes: 800,
+    );
+    final laptop = LibraryDevice(
+      'laptop',
+      server,
+      keyServer,
+      tmp,
+      billing: billing,
+    );
+    final opened = <Uri>[];
+    await tester.runAsync(laptop.signIn);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([laptop.sync, laptop.keys]),
+              builder: (context, _) => AccountPanel(
+                sync: laptop.sync,
+                openUrl: (url) async {
+                  opened.add(url);
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(laptop.sync.syncNow);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Pictures have stopped syncing'),
+      findsOneWidget,
+    );
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('account-add-space')));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pumpAndSettle();
+    expect(opened, [Uri.parse('https://polar.test/checkout/space')]);
+    expect(billing.spaceUnits, 1);
+    await tester.tap(find.byKey(const Key('account-space-done')));
+    await tester.pumpAndSettle();
+
+    server.storageUse = const CloudStorageUse(
+      activeBytes: 0,
+      activeQuota: 100,
+      usedBytes: 920,
+      quota: 1000,
+      fileBytes: 800,
+      extraUnits: 2,
+    );
+    await tester.runAsync(() => laptop.sync.readStorage(force: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Includes 10 GB of extra space'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('account-remove-space')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account-remove-space-confirm')));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pump();
+    expect(billing.spaceUnits, 1, reason: 'one unit fewer, at renewal');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(laptop.dispose);
+  });
+
   testWidgets('from Google Play, the card sells the plan in the store at '
       'its price, and says a store plan outlives the account', (tester) async {
     final store = FakeStorePurchases();
@@ -516,6 +605,80 @@ void main() {
           .data,
       'Your Anttila Sync plan from Google Play doesn\'t end with the '
       'account. Cancel it in Google Play first, or it is charged again.',
+    );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(phone.dispose);
+  });
+
+  testWidgets('before 80% extra space waits behind More space; from Google '
+      'Play it is a choice of the store\'s tiers', (tester) async {
+    final store = FakeStorePurchases();
+    final billing = FakeBilling()
+      ..subscriptions['honyakuai'] = SyncSubscription(
+        required: true,
+        allowed: true,
+        status: SubscriptionStatus.active,
+        activeUntil: DateTime.utc(2027, 12),
+      );
+    server.storageUse = const CloudStorageUse(
+      activeBytes: 0,
+      activeQuota: 100,
+      usedBytes: 500,
+      quota: 1000,
+      extraUnits: 1,
+    );
+    final phone = LibraryDevice(
+      'phone',
+      server,
+      keyServer,
+      tmp,
+      billing: billing,
+      storeCheckout: (billing, auth) => StoreCheckout(
+        billing: billing,
+        store: PlanStore.googlePlay,
+        appId: 'dev.anttila.honyakuai',
+        products: {SyncPlan.sync: 'dev.anttila.honyakuai.sync'},
+        spaceProducts: storeSpaceProducts('dev.anttila.honyakuai'),
+        accountId: () => auth.account?.id,
+        purchases: store,
+      ),
+    );
+    phone.sync.storeCheckout!.start();
+    await tester.runAsync(phone.signIn);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([phone.sync, phone.keys]),
+              builder: (context, _) => AccountPanel(
+                sync: phone.sync,
+                distribution: Distribution.googlePlay,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(phone.sync.syncNow);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('account-add-space')), findsNothing);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('account-more-space')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('5 GB more, €24 a year (current)'), findsOneWidget);
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('account-space-tier-10')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(
+      store.bought.single.productDetails.id,
+      'dev.anttila.honyakuai.space10',
     );
 
     await tester.pumpWidget(const SizedBox());

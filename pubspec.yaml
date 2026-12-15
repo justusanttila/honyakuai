@@ -74,7 +74,7 @@ dependencies:
   encrypted_sync:
     git:
       url: https://github.com/justusanttila/encrypted_sync.git
-      ref: 90c9d912435d29ec693bd61cafe12959f5f5631d
+      ref: 4c7833b6a38ebcea1771ddd0afab7575bc7116aa
 
   # The update check and in-app install, shared by Anttila.dev apps
   anttila_updater:
