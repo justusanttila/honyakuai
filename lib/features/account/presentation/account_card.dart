@@ -295,6 +295,7 @@ class AccountPanel extends StatelessWidget {
           icon: Icons.sync_lock,
           text: ended
               ? 'Your sync subscription has ended. Renew it to sync again.'
+                    '${_keptUntil()}'
               : 'Syncing needs Anttila Sync: 9 € a year for all your '
                     'devices and anttila.dev apps, first 7 days free.',
           actions: [
@@ -337,6 +338,15 @@ class AccountPanel extends StatelessWidget {
       ),
     ];
   }
+
+  /// When the cloud copy of an account whose plan ended goes, as a
+  /// sentence to follow the notice; empty while nothing is due.
+  String _keptUntil() => switch (sync.storage?.keptUntil) {
+    final until? =>
+      ' Your books in the cloud are kept until ${_day(until.toLocal())}; '
+          'the copies on your devices stay.',
+    _ => '',
+  };
 
   static String _day(DateTime t) =>
       '${t.year}-${t.month.toString().padLeft(2, '0')}-'
@@ -436,6 +446,12 @@ class AccountPanel extends StatelessWidget {
         icon: Icons.cloud_off,
         text: text,
         actions: [
+          if (_canAddSpace)
+            TextButton(
+              key: const Key('account-add-space'),
+              onPressed: () => _addSpace(context),
+              child: const Text('Add 5 GB'),
+            ),
           TextButton(
             onPressed: openAccountPage,
             child: const Text('Manage storage'),
@@ -506,7 +522,8 @@ class AccountPanel extends StatelessWidget {
     ],
   ];
 
-  /// What to tell about the account's space, when it is full or nearly.
+  /// What to tell about the account's space: warned at 80%, pictures
+  /// stopped at 90%, and full once text alone fills it.
   String? _spaceNotice() {
     final use = sync.storage;
     final full = sync.status == LibrarySyncStatus.full;
@@ -515,20 +532,94 @@ class AccountPanel extends StatelessWidget {
           ? 'Your cloud space is full, so changes wait on this device.'
           : null;
     }
-    if (full && use.usedBytes < use.quota && use.activeNearlyFull) {
+    final used =
+        '${formatBytes(use.usedBytes)} of ${formatBytes(use.quota)} used '
+        'across your anttila.dev apps';
+    if (use.full || (full && !use.activeNearlyFull)) {
+      return 'Your cloud space is full ($used), so changes wait on this '
+          'device. Delete books you no longer need, or add space.';
+    }
+    if (full) {
       return 'Your active sync space is full, so changes wait on this '
           'device. Unopened books move to the archive tonight to free it.';
     }
-    if (full || use.nearlyFull) {
-      return '${full ? 'Your cloud space is full' : 'Your cloud space is nearly full'}'
-          ': ${formatBytes(use.usedBytes)} of ${formatBytes(use.quota)}, '
-          'across your anttila.dev apps.';
+    if (use.picturesStopped) {
+      return 'Pictures have stopped syncing ($used). Text keeps syncing; '
+          'free some space or add more to sync pictures again.';
+    }
+    if (use.nearlyFull) {
+      return 'Your cloud space is nearly full ($used). Pictures stop '
+          'syncing at 90%.';
     }
     if (use.activeNearlyFull) {
       return 'Your active sync space is nearly full. Unopened books move '
           'to the archive tonight to free it.';
     }
     return null;
+  }
+
+  /// Whether the account can buy extra space here: it has a plan that
+  /// syncs, which extra space only adds to.
+  bool get _canAddSpace =>
+      (sync.storeCheckout != null || _sellsOnWeb) &&
+      sync.subscription?.allowed == true &&
+      sync.subscription?.status == SubscriptionStatus.active;
+
+  /// Buys 5 GB more: in the store this build came from, or else on Polar's
+  /// checkout (or at once, when the account already has extra space).
+  Future<void> _addSpace(BuildContext context) async {
+    if (sync.storeCheckout case final checkout?) {
+      try {
+        await checkout.buySpace();
+      } on CloudException catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not add space: ${e.message}')),
+          );
+        }
+      }
+      return;
+    }
+    final Uri? url;
+    try {
+      url = await sync.billing.buySpace(
+        (sync.storage?.extraUnits ?? 0) + 1,
+        returnUrl: _returnUrl,
+      );
+    } on CloudException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not add space: ${e.message}')),
+        );
+      }
+      return;
+    }
+    if (url != null) {
+      await openUrl(url);
+      if (!context.mounted) return;
+      final done = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Finish in your browser'),
+          content: const Text(
+            'Pay on the page that opened, then come back and tap Done.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              key: const Key('account-space-done'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+      if (!(done ?? false)) return;
+    }
+    await sync.refreshSubscription();
   }
 
   Future<void> _signOut(BuildContext context) async {

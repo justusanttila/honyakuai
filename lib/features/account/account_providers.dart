@@ -126,6 +126,7 @@ StoreCheckout? honyakuStoreCheckout(
     store: PlanStore.googlePlay,
     appId: appId,
     products: {SyncPlan.sync: storeProductId(appId, SyncPlan.sync)},
+    spaceProduct: storeSpaceProductId(appId),
     accountId: () => cloud.account?.id,
   );
 }

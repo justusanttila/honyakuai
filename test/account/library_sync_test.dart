@@ -245,7 +245,11 @@ void main() {
     await BookStructure(
       repository: TranslationRepository(db: laptop.db),
       images: laptop.pictures,
-    ).storeFromFile(bookId: book.id, path: file.path, measure: BatchMeasure(maxAnswerTokens: 6000));
+    ).storeFromFile(
+      bookId: book.id,
+      path: file.path,
+      measure: BatchMeasure(maxAnswerTokens: 6000),
+    );
     await laptop.signIn();
     await laptop.sync.syncNow();
     expect(laptop.sync.status, LibrarySyncStatus.synced);
@@ -395,6 +399,70 @@ void main() {
 
     await tapAndWait(const Key('account-manage-subscription'));
     expect(opened.last, Uri.parse('https://polar.test/portal'));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(laptop.dispose);
+  });
+
+  testWidgets('past 90% the card says pictures stopped, and Add 5 GB opens '
+      'the checkout for extra space', (tester) async {
+    final billing = FakeBilling()
+      ..subscriptions['honyakuai'] = SyncSubscription(
+        required: true,
+        allowed: true,
+        status: SubscriptionStatus.active,
+        activeUntil: DateTime.utc(2027, 12),
+      );
+    server.storageUse = const CloudStorageUse(
+      activeBytes: 0,
+      activeQuota: 100,
+      usedBytes: 920,
+      quota: 1000,
+      fileBytes: 800,
+    );
+    final laptop = LibraryDevice(
+      'laptop',
+      server,
+      keyServer,
+      tmp,
+      billing: billing,
+    );
+    final opened = <Uri>[];
+    await tester.runAsync(laptop.signIn);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([laptop.sync, laptop.keys]),
+              builder: (context, _) => AccountPanel(
+                sync: laptop.sync,
+                openUrl: (url) async {
+                  opened.add(url);
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(laptop.sync.syncNow);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Pictures have stopped syncing'),
+      findsOneWidget,
+    );
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('account-add-space')));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pumpAndSettle();
+    expect(opened, [Uri.parse('https://polar.test/checkout/space')]);
+    expect(billing.spaceUnits, 1);
+    await tester.tap(find.byKey(const Key('account-space-done')));
+    await tester.pumpAndSettle();
 
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(laptop.dispose);
