@@ -1,11 +1,16 @@
+// window_manager 0.7 and screen_retriever 0.4 keep their 0.5 and 0.2 APIs
+// in legacy.dart, deprecated, on top of their new native API. Moving to that
+// API needs trying on each desktop.
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:screen_retriever/screen_retriever.dart';
+import 'package:screen_retriever/legacy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:window_manager/legacy.dart';
 
 import '../../services/app_logger.dart';
 

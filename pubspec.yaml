@@ -94,8 +94,8 @@ dependencies:
 
   # Desktop: the window's size and place across launches, full screen, and
   # files dropped on the window
-  window_manager: ^0.5.2
-  screen_retriever: ^0.2.2
+  window_manager: ^0.7.2
+  screen_retriever: ^0.4.2
   desktop_drop: ^0.8.4
 
 dev_dependencies:
