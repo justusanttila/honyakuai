@@ -30,7 +30,8 @@ an old build can be made again. For local work a `pubspec_overrides.yaml`
 (never committed) points them at `../` checkouts, whatever they hold; CI and
 the builds do the same through `.github/actions/setup`, after checking each
 package out at its pinned commit. Taking a newer package means moving its
-pin in a commit of its own.
+pin in a commit of its own; `tool/bump_packages.sh` moves every pin (or the
+named ones) to the package's `main`.
 
 ## 2. Module layout
 

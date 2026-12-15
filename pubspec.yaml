@@ -47,7 +47,7 @@ dependencies:
   # The shared packages below are pinned to a commit, so a push to one of
   # them can't change a build of this app. CI and the builds check out each
   # package at the ref given here (.github/actions/setup); to take a newer
-  # version, change the ref on purpose and let CI run against it.
+  # version, run tool/bump_packages.sh and let CI run against it.
 
   # Provider-neutral model calls and tool use
   multi_provider_ai:
