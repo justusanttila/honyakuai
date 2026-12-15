@@ -209,8 +209,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   Widget _list(BuildContext context, WidgetRef ref, {required bool narrow}) {
-    final projects = ref.watch(projectsProvider).valueOrNull ?? const [];
-    final books = ref.watch(allBooksProvider).valueOrNull ?? const [];
+    final projects = ref.watch(projectsProvider).value ?? const [];
+    final books = ref.watch(allBooksProvider).value ?? const [];
     final byProject = <int?, List<Book>>{};
     for (final book in books) {
       byProject.putIfAbsent(book.projectId, () => []).add(book);
@@ -229,7 +229,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final ordered = seriesOnShelf(
       orderSeries(projects, byProject, sort, lastRead),
       shelf,
-      ref.watch(seriesByShelfProvider).valueOrNull ?? const {},
+      ref.watch(seriesByShelfProvider).value ?? const {},
     );
     final last = lastReadBook(books, lastRead);
     final covers = ref.watch(libraryCoversProvider);
@@ -387,7 +387,7 @@ class _Pane extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final books = ref.watch(allBooksProvider).valueOrNull;
+    final books = ref.watch(allBooksProvider).value;
     final pane = this.pane;
     return switch (pane) {
       BookPane(:final bookId)
@@ -439,7 +439,7 @@ class _LastRead extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final counts = ref.watch(chapterCountsProvider).valueOrNull?[book.id];
+    final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final position = ref.watch(readerPositionProvider(book.id));
     final translated = counts?.translated ?? 0;
     final canRead = book.readAsIs ? (counts?.stored ?? 0) > 0 : translated > 0;
@@ -746,7 +746,7 @@ class _BookRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final counts = ref.watch(chapterCountsProvider).valueOrNull?[book.id];
+    final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
     final translated = counts?.translated ?? 0;
@@ -924,7 +924,7 @@ class _BookTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final counts = ref.watch(chapterCountsProvider).valueOrNull?[book.id];
+    final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final total = book.totalChapters ?? counts?.stored;
     final translated = counts?.translated ?? 0;
     final selected =

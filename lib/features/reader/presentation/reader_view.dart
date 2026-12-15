@@ -788,7 +788,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       Theme.of(context).brightness,
     );
 
-    final book = bookAsync.valueOrNull;
+    final book = bookAsync.value;
     Widget body;
     if (book == null) {
       body = SafeArea(

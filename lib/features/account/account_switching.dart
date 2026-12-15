@@ -102,7 +102,7 @@ Future<void> _checkDeleted(
 /// and the translation run, which is bound to one of its books.
 Future<void> _stopWork(ProviderContainer container) async {
   await stopRunningWork(container);
-  final sync = container.read(librarySyncProvider).valueOrNull;
+  final sync = container.read(librarySyncProvider).value;
   await sync?.stop();
 }
 
@@ -127,7 +127,7 @@ Future<void> stopRunningWork(ProviderContainer container) async {
 /// round has sent it while still signed in.
 Future<void> signOutSaving(ProviderContainer container) async {
   await stopRunningWork(container);
-  final sync = container.read(librarySyncProvider).valueOrNull;
+  final sync = container.read(librarySyncProvider).value;
   if (sync == null) return;
   await sync.syncNow();
   await sync.auth.signOut();

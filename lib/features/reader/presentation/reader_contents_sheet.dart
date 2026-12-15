@@ -47,7 +47,7 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet> {
     final scheme = theme.colorScheme;
     // Follows the book, so an edited chapter title shows here at once.
     final book =
-        ref.watch(readerBookProvider(widget.bookId)).valueOrNull ?? widget.book;
+        ref.watch(readerBookProvider(widget.bookId)).value ?? widget.book;
     final offset = ref.watch(chapterNumberOffsetProvider(widget.bookId));
     final numberStyle = theme.textTheme.bodyMedium?.copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],

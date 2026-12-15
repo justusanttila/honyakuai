@@ -24,7 +24,7 @@ Future<void> pickAndImportGlossary(BuildContext context, WidgetRef ref) async {
   }
   if (yamlPath == null) return;
 
-  final before = ref.read(userGlossaryEntriesProvider).valueOrNull?.length ?? 0;
+  final before = ref.read(userGlossaryEntriesProvider).value?.length ?? 0;
   await ref.read(glossaryManagerProvider.notifier).importFromYaml(yamlPath);
   final failure = ref.read(glossaryManagerProvider).error;
   if (failure != null) {

@@ -54,7 +54,7 @@ class TranslationScreen extends HookConsumerWidget {
       );
     }, [batches.value, selectedChapters.value, selectedMetadata.value]);
 
-    final book = ref.watch(currentBookProvider).valueOrNull;
+    final book = ref.watch(currentBookProvider).value;
     final translatedTitle = book?.translatedTitle;
     final bookTitle = epubPath == null
         ? null

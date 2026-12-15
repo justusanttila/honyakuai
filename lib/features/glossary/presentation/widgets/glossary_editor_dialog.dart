@@ -19,7 +19,7 @@ class GlossaryEditorDialog extends HookConsumerWidget {
     final projectId = ref.watch(currentProjectIdProvider);
     final projectName = ref
         .watch(projectsProvider)
-        .valueOrNull
+        .value
         ?.where((p) => p.id == projectId)
         .firstOrNull
         ?.name;

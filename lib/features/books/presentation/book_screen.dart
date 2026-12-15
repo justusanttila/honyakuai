@@ -257,7 +257,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final book = ref.watch(bookProvider(widget.bookId)).valueOrNull;
+    final book = ref.watch(bookProvider(widget.bookId)).value;
     if (book == null) {
       return Scaffold(
         appBar: AppBar(),
@@ -267,11 +267,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       );
     }
     final theme = Theme.of(context);
-    final counts = ref.watch(chapterCountsProvider).valueOrNull?[book.id];
+    final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
     final novel = book.isWebNovel
-        ? ref.watch(syosetuNovelOfBookProvider(book.epubPath)).valueOrNull
+        ? ref.watch(syosetuNovelOfBookProvider(book.epubPath)).value
         : null;
     final position = ref.watch(readerPositionProvider(book.id));
     final dates = storyDatesLabel(
@@ -282,19 +282,19 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     );
     final readAsIs = book.readAsIs;
     final canRead = readAsIs
-        ? (ref.watch(chapterCountsProvider).valueOrNull?[book.id]?.stored ??
+        ? (ref.watch(chapterCountsProvider).value?[book.id]?.stored ??
                   0) >
               0
-        : ref.watch(hasTranslatedChaptersProvider(book.id)).valueOrNull ??
+        : ref.watch(hasTranslatedChaptersProvider(book.id)).value ??
               false;
     final wide = MediaQuery.sizeOf(context).width >= 600;
     // A series of several books is named on the page; a series of one is
     // the book itself.
-    final seriesBooks = (ref.watch(allBooksProvider).valueOrNull ?? const [])
+    final seriesBooks = (ref.watch(allBooksProvider).value ?? const [])
         .where((b) => b.projectId == book.projectId)
         .length;
     final series = seriesBooks > 1
-        ? (ref.watch(projectsProvider).valueOrNull ?? const [])
+        ? (ref.watch(projectsProvider).value ?? const [])
               .where((p) => p.id == book.projectId)
               .firstOrNull
         : null;
@@ -307,7 +307,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
         ? null
         : ref
               .watch(webNovelChapterRangeProvider((book.epubPath, stored)))
-              .valueOrNull;
+              .value;
 
     final synopsis = _showOriginal
         ? book.synopsis
@@ -608,7 +608,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     if (position == null) return null;
     final id = chapterIdOfKey(position.chapterKey);
     if (id == null) return null;
-    final chapter = ref.watch(_chapterProvider(id)).valueOrNull;
+    final chapter = ref.watch(_chapterProvider(id)).value;
     if (chapter == null) return null;
     final title = chapter.translatedTitle.isNotEmpty
         ? chapter.translatedTitle
@@ -874,7 +874,7 @@ class _BookMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final projects = ref.watch(projectsProvider).valueOrNull ?? const [];
+    final projects = ref.watch(projectsProvider).value ?? const [];
     final others = [
       for (final p in projects)
         if (p.id != book.projectId) p,
@@ -882,13 +882,13 @@ class _BookMenu extends ConsumerWidget {
     final controller = ref.read(projectControllerProvider);
     // The only book of its series has a series of its own already.
     final alone =
-        (ref.watch(allBooksProvider).valueOrNull ?? const [])
+        (ref.watch(allBooksProvider).value ?? const [])
             .where((b) => b.projectId == book.projectId)
             .length <=
         1;
     // The novel's page on its site, kept at import (or known from its file).
     final original = book.sourceUrl ?? novel?.indexUri().toString();
-    final sync = ref.watch(librarySyncProvider).valueOrNull;
+    final sync = ref.watch(librarySyncProvider).value;
     final syncs = sync?.account != null;
     return PopupMenuButton<Object>(
       tooltip: 'Book options',

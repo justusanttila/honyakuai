@@ -19,7 +19,7 @@ class CostEstimateWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final estimates = ref.watch(batchEstimatesProvider(bookId)).valueOrNull;
+    final estimates = ref.watch(batchEstimatesProvider(bookId)).value;
     final chapterCount = selectedBatches.fold<int>(
       0,
       (sum, batch) => sum + batch.chapters.length,

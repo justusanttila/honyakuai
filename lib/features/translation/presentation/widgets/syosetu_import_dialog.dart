@@ -788,7 +788,7 @@ class SeriesPicker extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final projects = ref.watch(projectsProvider).valueOrNull ?? const [];
+    final projects = ref.watch(projectsProvider).value ?? const [];
     final known = value == null || projects.any((p) => p.id == value);
     return DropdownButtonFormField<int?>(
       key: const Key('import-series'),

@@ -118,7 +118,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
     }, [translatedBatchesAsync, batches.value]);
 
     // Chapters that become queued or start translating can't stay chosen.
-    final translatedSoFar = translatedChaptersAsync.valueOrNull;
+    final translatedSoFar = translatedChaptersAsync.value;
     final busyChapters = useMemoized(
       () => runMarks.busyChapters(batches.value, translatedSoFar ?? const {}),
       [runMarks, batches.value, translatedSoFar],
@@ -197,7 +197,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
       displayItems,
     ]);
     final chosenPage = useState<int?>(null);
-    final translatedNow = translatedChaptersAsync.valueOrNull;
+    final translatedNow = translatedChaptersAsync.value;
     final pageIndex = pages.isEmpty
         ? 0
         : (chosenPage.value ??
@@ -278,7 +278,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                   bookId: bookId,
                   epubPath: epubPath,
                   translatedBatches:
-                      translatedBatchesAsync.valueOrNull ?? const {},
+                      translatedBatchesAsync.value ?? const {},
                 ),
                 actions: SelectionActionsBar(
                   extra: [_LoadNewChaptersButton(bookId, epubPath)],
@@ -817,12 +817,12 @@ Future<void> _loadMore(
 ) {
   final loading = _loadingJob(ref.read(webNovelImportsProvider), bookId);
   if (loading != null) return showWebNovelImport(context, loading);
-  final novel = ref.read(syosetuNovelOfBookProvider(epubPath)).valueOrNull;
+  final novel = ref.read(syosetuNovelOfBookProvider(epubPath)).value;
   if (novel == null) return Future.value();
   return showSyosetuImportDialog(
     context,
     initialInput: novel.toString(),
-    bookTitle: ref.read(bookProvider(bookId)).valueOrNull?.shownTitle,
+    bookTitle: ref.read(bookProvider(bookId)).value?.shownTitle,
   );
 }
 
@@ -840,7 +840,7 @@ class _LoadNewChaptersButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final more = ref.watch(newChaptersOnSiteProvider(bookId));
-    final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).valueOrNull;
+    final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).value;
     final loading = ref.watch(
       webNovelImportsProvider.select((jobs) => _loadingJob(jobs, bookId)),
     );
@@ -882,9 +882,9 @@ class _ChapterMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).valueOrNull;
+    final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).value;
     final more = ref.watch(newChaptersOnSiteProvider(bookId));
-    final counts = ref.watch(chapterCountsProvider).valueOrNull?[bookId];
+    final counts = ref.watch(chapterCountsProvider).value?[bookId];
     final canQueue = counts != null && counts.translated < counts.stored;
     final loading = ref.watch(
       webNovelImportsProvider.select((jobs) => _loadingJob(jobs, bookId)),

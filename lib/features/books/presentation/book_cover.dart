@@ -67,7 +67,7 @@ class BookCover extends ConsumerWidget {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     Widget cover;
     if (path != null && path.isNotEmpty) {
-      final bytes = ref.watch(bookCoverProvider((book.id, path))).valueOrNull;
+      final bytes = ref.watch(bookCoverProvider((book.id, path))).value;
       cover = bytes == null
           ? placeholder
           : ClipRRect(

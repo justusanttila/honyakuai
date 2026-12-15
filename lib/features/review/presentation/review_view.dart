@@ -308,7 +308,7 @@ class _FlagsSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final batches =
-        ref.watch(reviewBatchesProvider(bookId)).valueOrNull ?? const [];
+        ref.watch(reviewBatchesProvider(bookId)).value ?? const [];
     final flags = readingFlags(batches);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

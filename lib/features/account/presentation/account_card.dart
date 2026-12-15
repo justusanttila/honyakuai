@@ -26,7 +26,7 @@ class AccountCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sync = ref.watch(librarySyncProvider).valueOrNull;
+    final sync = ref.watch(librarySyncProvider).value;
     if (sync == null) return const SizedBox.shrink();
     final storage = ref.watch(accountStorageProvider);
     return ListenableBuilder(

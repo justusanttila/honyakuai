@@ -166,7 +166,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   /// following (or earlier) batches once this one has no more.
   void _goToNote({required bool forward}) {
     final batches =
-        ref.read(reviewBatchesProvider(widget.bookId)).valueOrNull ??
+        ref.read(reviewBatchesProvider(widget.bookId)).value ??
         [widget.batch];
     final stop = nextNote(
       batches,
@@ -429,7 +429,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
         noted.isNotEmpty ||
         (ref
                 .watch(reviewBatchesProvider(widget.bookId))
-                .valueOrNull
+                .value
                 ?.any((b) => notedAliases(b).isNotEmpty) ??
             false);
 
