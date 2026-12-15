@@ -27,7 +27,7 @@ class ChapterSelectionHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              if (menu != null) menu!,
+              ?menu,
             ],
           ),
         ),

@@ -7010,7 +7010,7 @@ final class $$BooksTableReferences
     _$AppDatabase db,
   ) => MultiTypedResultKey.fromTable(
     db.chapters,
-    aliasName: $_aliasNameGenerator(db.books.id, db.chapters.bookId),
+    aliasName: 'books__id__chapters__book_id',
   );
 
   $$ChaptersTableProcessedTableManager get chaptersRefs {
@@ -7028,7 +7028,7 @@ final class $$BooksTableReferences
   static MultiTypedResultKey<$BatchesTable, List<TranslationBatch>>
   _batchesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.batches,
-    aliasName: $_aliasNameGenerator(db.books.id, db.batches.bookId),
+    aliasName: 'books__id__batches__book_id',
   );
 
   $$BatchesTableProcessedTableManager get batchesRefs {
@@ -7046,7 +7046,7 @@ final class $$BooksTableReferences
   static MultiTypedResultKey<$AiSessionsTable, List<AiSessionRow>>
   _aiSessionsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.aiSessions,
-    aliasName: $_aliasNameGenerator(db.books.id, db.aiSessions.bookId),
+    aliasName: 'books__id__ai_sessions__book_id',
   );
 
   $$AiSessionsTableProcessedTableManager get aiSessionsRefs {
@@ -7064,7 +7064,7 @@ final class $$BooksTableReferences
   static MultiTypedResultKey<$BookImagesTable, List<BookImage>>
   _bookImagesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.bookImages,
-    aliasName: $_aliasNameGenerator(db.books.id, db.bookImages.bookId),
+    aliasName: 'books__id__book_images__book_id',
   );
 
   $$BookImagesTableProcessedTableManager get bookImagesRefs {
@@ -8037,9 +8037,8 @@ final class $$ChaptersTableReferences
     extends BaseReferences<_$AppDatabase, $ChaptersTable, Chapter> {
   $$ChaptersTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $BooksTable _bookIdTable(_$AppDatabase db) => db.books.createAlias(
-    $_aliasNameGenerator(db.chapters.bookId, db.books.id),
-  );
+  static $BooksTable _bookIdTable(_$AppDatabase db) =>
+      db.books.createAlias('chapters__book_id__books__id');
 
   $$BooksTableProcessedTableManager get bookId {
     final $_column = $_itemColumn<String>('book_id')!;
@@ -8062,10 +8061,7 @@ final class $$ChaptersTableReferences
   _chapterBatchJunctionRefsTable(_$AppDatabase db) =>
       MultiTypedResultKey.fromTable(
         db.chapterBatchJunction,
-        aliasName: $_aliasNameGenerator(
-          db.chapters.id,
-          db.chapterBatchJunction.chapterId,
-        ),
+        aliasName: 'chapters__id__chapter_batch_junction__chapter_id',
       );
 
   $$ChapterBatchJunctionTableProcessedTableManager
@@ -8627,9 +8623,8 @@ final class $$BatchesTableReferences
     extends BaseReferences<_$AppDatabase, $BatchesTable, TranslationBatch> {
   $$BatchesTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $BooksTable _bookIdTable(_$AppDatabase db) => db.books.createAlias(
-    $_aliasNameGenerator(db.batches.bookId, db.books.id),
-  );
+  static $BooksTable _bookIdTable(_$AppDatabase db) =>
+      db.books.createAlias('batches__book_id__books__id');
 
   $$BooksTableProcessedTableManager get bookId {
     final $_column = $_itemColumn<String>('book_id')!;
@@ -8652,10 +8647,7 @@ final class $$BatchesTableReferences
   _chapterBatchJunctionRefsTable(_$AppDatabase db) =>
       MultiTypedResultKey.fromTable(
         db.chapterBatchJunction,
-        aliasName: $_aliasNameGenerator(
-          db.batches.id,
-          db.chapterBatchJunction.batchId,
-        ),
+        aliasName: 'batches__id__chapter_batch_junction__batch_id',
       );
 
   $$ChapterBatchJunctionTableProcessedTableManager
@@ -9278,10 +9270,8 @@ final class $$ChapterBatchJunctionTableReferences
     super.$_typedResult,
   );
 
-  static $ChaptersTable _chapterIdTable(_$AppDatabase db) =>
-      db.chapters.createAlias(
-        $_aliasNameGenerator(db.chapterBatchJunction.chapterId, db.chapters.id),
-      );
+  static $ChaptersTable _chapterIdTable(_$AppDatabase db) => db.chapters
+      .createAlias('chapter_batch_junction__chapter_id__chapters__id');
 
   $$ChaptersTableProcessedTableManager get chapterId {
     final $_column = $_itemColumn<int>('chapter_id')!;
@@ -9298,9 +9288,7 @@ final class $$ChapterBatchJunctionTableReferences
   }
 
   static $BatchesTable _batchIdTable(_$AppDatabase db) =>
-      db.batches.createAlias(
-        $_aliasNameGenerator(db.chapterBatchJunction.batchId, db.batches.id),
-      );
+      db.batches.createAlias('chapter_batch_junction__batch_id__batches__id');
 
   $$BatchesTableProcessedTableManager get batchId {
     final $_column = $_itemColumn<int>('batch_id')!;
@@ -9716,9 +9704,8 @@ final class $$AiSessionsTableReferences
     extends BaseReferences<_$AppDatabase, $AiSessionsTable, AiSessionRow> {
   $$AiSessionsTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $BooksTable _bookIdTable(_$AppDatabase db) => db.books.createAlias(
-    $_aliasNameGenerator(db.aiSessions.bookId, db.books.id),
-  );
+  static $BooksTable _bookIdTable(_$AppDatabase db) =>
+      db.books.createAlias('ai_sessions__book_id__books__id');
 
   $$BooksTableProcessedTableManager get bookId {
     final $_column = $_itemColumn<String>('book_id')!;
@@ -10235,9 +10222,8 @@ final class $$BookImagesTableReferences
     extends BaseReferences<_$AppDatabase, $BookImagesTable, BookImage> {
   $$BookImagesTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $BooksTable _bookIdTable(_$AppDatabase db) => db.books.createAlias(
-    $_aliasNameGenerator(db.bookImages.bookId, db.books.id),
-  );
+  static $BooksTable _bookIdTable(_$AppDatabase db) =>
+      db.books.createAlias('book_images__book_id__books__id');
 
   $$BooksTableProcessedTableManager get bookId {
     final $_column = $_itemColumn<String>('book_id')!;

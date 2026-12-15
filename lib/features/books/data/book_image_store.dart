@@ -506,8 +506,7 @@ class BookImageStore {
         if (isWebRef(row.path)) row.path: row,
     };
     final ordered = <BookImage>[
-      for (final ref in await webRefsOf(bookId))
-        if (web.remove(ref) case final row?) row,
+      for (final ref in await webRefsOf(bookId)) ?web.remove(ref),
       ...web.values,
     ];
     return [...own, ...ordered];
@@ -666,8 +665,7 @@ class BookImageStore {
     if (!await dir.exists()) return;
     final used = {
       for (final row in await db.select(db.bookImages).get()) row.sha256,
-      for (final book in await db.select(db.books).get())
-        if (book.coverSha256 case final hash?) hash,
+      for (final book in await db.select(db.books).get()) ?book.coverSha256,
     };
     await for (final entity in dir.list()) {
       if (entity is File && !used.contains(p.basename(entity.path))) {

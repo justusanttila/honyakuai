@@ -24,5 +24,7 @@ class ChapterBatchJunctionDaoManager {
       $$BatchesTableTableManager(_db.attachedDatabase, _db.batches);
   $$ChapterBatchJunctionTableTableManager get chapterBatchJunction =>
       $$ChapterBatchJunctionTableTableManager(
-          _db.attachedDatabase, _db.chapterBatchJunction);
+        _db.attachedDatabase,
+        _db.chapterBatchJunction,
+      );
 }

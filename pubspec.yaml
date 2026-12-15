@@ -9,39 +9,39 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  cupertino_icons: ^1.0.8
-  dio: ^5.4.3+1
-  logger: ^2.3.0
+  cupertino_icons: ^1.0.9
+  dio: ^5.11.1
+  logger: ^2.8.0
   retry: ^3.1.2
-  yaml: ^3.1.2
+  yaml: ^3.1.4
   json2yaml: ^3.0.1
   json_repair_flutter: ^2.0.2
   epubx: ^4.0.0
   file_picker: ^10.3.10
-  path: ^1.9.0
-  path_provider: ^2.1.4
-  shared_preferences: ^2.2.3
+  path: ^1.9.1
+  path_provider: ^2.1.6
+  shared_preferences: ^2.5.6
   archive: ^3.6.1
-  flutter_secure_storage: ^10.0.0
+  flutter_secure_storage: ^10.3.4
 
   # Phones: keep long runs alive in the background and say when they end
   flutter_foreground_task: ^11.0.3
   flutter_local_notifications: ^22.3.3
 
   # State Management
-  flutter_riverpod: ^2.5.1
-  flutter_hooks: ^0.21.3+1
-  hooks_riverpod: ^2.5.1
+  flutter_riverpod: ^2.6.1
+  flutter_hooks: ^0.21.4
+  hooks_riverpod: ^2.6.1
   
   # Database
-  drift: ^2.16.0
-  sqlite3_flutter_libs: ^0.5.20
+  drift: ^2.34.4
+  sqlite3_flutter_libs: ^0.5.42
   
   # Utilities
   freezed_annotation: ^3.1.0
-  html: ^0.15.4
-  async: ^2.11.0
-  crypto: ^3.0.3
+  html: ^0.15.8
+  async: ^2.13.1
+  crypto: ^3.0.8
   tiktoken: 1.0.3
 
   # The shared packages below are pinned to a commit, so a push to one of
@@ -85,7 +85,7 @@ dependencies:
       url: https://github.com/justusanttila/account_databases.git
       ref: 733d7688c9e57c71178a82442749954f46f0d0db
   package_info_plus: ^9.0.1
-  supabase_flutter: ^2.18.0
+  supabase_flutter: ^2.18.5
   url_launcher: ^6.3.3
   super_sliver_list: ^0.4.1
 
@@ -99,14 +99,14 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  build_runner: ^2.4.12
-  drift_dev: ^2.16.0
-  freezed: ^3.2.4
-  json_serializable: ^6.7.1
-  mockito: ^5.4.4
-  shared_preferences_platform_interface: ^2.4.1
+  build_runner: ^2.15.1
+  drift_dev: ^2.34.0
+  freezed: ^3.2.5
+  json_serializable: ^6.15.2
+  mockito: ^5.6.4
+  shared_preferences_platform_interface: ^2.4.2
   # Signs test update feeds
-  cryptography: ^2.7.0
+  cryptography: ^2.9.0
 
 flutter:
   uses-material-design: true

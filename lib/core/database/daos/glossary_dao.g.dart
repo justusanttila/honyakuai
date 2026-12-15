@@ -13,5 +13,7 @@ class GlossaryDaoManager {
   GlossaryDaoManager(this._db);
   $$GlossaryEntriesTableTableManager get glossaryEntries =>
       $$GlossaryEntriesTableTableManager(
-          _db.attachedDatabase, _db.glossaryEntries);
+        _db.attachedDatabase,
+        _db.glossaryEntries,
+      );
 }
