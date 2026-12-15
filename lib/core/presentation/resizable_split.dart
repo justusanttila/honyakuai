@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart' show kPrimaryButton;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Two sides with a line between them that the mouse can drag. The left
 /// side keeps [leftWidth] until the line moves; while it does, only this

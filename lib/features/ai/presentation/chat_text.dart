@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Chat messages are written in the body text size of the app (16), not the
 /// smaller default of Markdown and plain text (14).

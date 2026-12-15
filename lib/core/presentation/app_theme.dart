@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The app's look: ink on warm paper, like the icon, with the icon's coral
 /// kept for a few small marks of activity (progress bars, the selected tab,

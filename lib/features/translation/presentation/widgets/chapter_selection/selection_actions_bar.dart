@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Small tonal buttons for selecting chapters: Select all / Deselect all,
 /// and Select chapters… (a from–to range), side by side.

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The run panel pinned under a phone's chapter list: cost, progress, the
 /// queue line and the buttons.

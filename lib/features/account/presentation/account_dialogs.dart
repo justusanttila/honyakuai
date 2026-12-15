@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:encrypted_sync/account/account_keys.dart';
 import 'package:encrypted_sync/cloud/cloud_services.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 /// Signs in, or creates the account, with email and password; a new

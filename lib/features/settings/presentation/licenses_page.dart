@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The licences of the app and the packages it is built with, gathered from
 /// each package as the app is built: a list of packages beside the text of

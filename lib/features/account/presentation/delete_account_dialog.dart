@@ -1,6 +1,6 @@
 import 'package:encrypted_sync/billing/store_checkout.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../domain/library_sync.dart';

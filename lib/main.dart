@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/platform/window_state.dart';
@@ -219,12 +219,17 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
       navigatorObservers: [appTopPage],
       // The running translation shows in a bar under every page.
       // F11 makes the window full screen on desktop, and a book file
-      // dropped on the window opens the Import screen.
-      builder: (context, child) => FullScreenShortcut(
-        child: BookFileDropHost(
-          child: RunBarHost(
-            child: QueueDockHost(
-              child: AccountDatabaseQuestions(child: child!),
+      // dropped on the window opens the Import screen. Packages still on
+      // the SDK's Material library (window_manager, super_sliver_list) get
+      // the app's theme through material_ui's bridge.
+      // ignore: deprecated_member_use
+      builder: (context, child) => MaterialUiCompatibilityBridge(
+        child: FullScreenShortcut(
+          child: BookFileDropHost(
+            child: RunBarHost(
+              child: QueueDockHost(
+                child: AccountDatabaseQuestions(child: child!),
+              ),
             ),
           ),
         ),

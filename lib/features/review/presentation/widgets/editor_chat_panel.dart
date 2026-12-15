@@ -1,5 +1,5 @@
 import 'package:conversation_ui/conversation_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/added_paragraphs.dart';

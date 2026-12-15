@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// "Chapters" with an optional ⋮ menu beside it, then the selection
 /// buttons.
