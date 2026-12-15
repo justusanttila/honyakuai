@@ -271,10 +271,19 @@ class _BatchAggregate {
   _BatchAggregate({required this.batchIndex, required this.batchType});
 }
 
+/// A chapter whose stored image list can't be read is still translated,
+/// without its images; the log says which list was unreadable.
 List<String> _decodeImageRefs(String encodedImageRefs) {
+  if (encodedImageRefs.trim().isEmpty) return const <String>[];
   try {
-    return List<String>.from(jsonDecode(encodedImageRefs));
-  } catch (_) {
+    return List<String>.from(jsonDecode(encodedImageRefs) as List);
+  } catch (e, stack) {
+    AppLogger().w(
+      'Unreadable image refs on a chapter, translating it without images: '
+      '$encodedImageRefs',
+      error: e,
+      stackTrace: stack,
+    );
     return const <String>[];
   }
 }

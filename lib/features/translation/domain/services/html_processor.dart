@@ -252,7 +252,7 @@ class HtmlProcessor {
     withoutImages =
         withoutImages.replaceAll(RegExp(r'\{\{IMG:\d+\}\}'), '');
     // Strip remaining HTML tags.
-    var textOnly = stripHtmlTags(withoutImages);
+    final textOnly = stripHtmlTags(withoutImages);
     return textOnly.trim().isEmpty;
   }
 

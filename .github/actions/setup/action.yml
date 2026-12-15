@@ -13,38 +13,63 @@ runs:
   steps:
     # pubspec.yaml takes multi_provider_ai, conversation_ui, drift_row_sync,
     # encrypted_sync, anttila_updater and account_databases from their
-    # private git repositories,
-    # which pub can't read here. Check them out
-    # beside the app instead, as on a development machine, and point pub at
-    # them with a pubspec_overrides.yaml.
+    # private git repositories, each pinned to a commit, which pub can't
+    # read here. Check them out beside the app instead, at the commit
+    # pubspec.yaml names, and point pub at them with a
+    # pubspec_overrides.yaml. A build then uses the packages it was tested
+    # with, whatever has been pushed to them since.
+    - name: Read the pinned package refs
+      id: refs
+      shell: bash
+      working-directory: honyakuai
+      run: |
+        for name in multi_provider_ai conversation_ui drift_row_sync \
+            encrypted_sync anttila_updater account_databases; do
+          ref=$(awk -v name="$name" '
+            $0 == "  " name ":" { inside = 1; next }
+            inside && /^  [^ ]/ { exit }
+            inside && $1 == "ref:" { print $2; exit }
+          ' pubspec.yaml)
+          if [ -z "$ref" ]; then
+            echo "::error::pubspec.yaml gives no git ref for $name"
+            exit 1
+          fi
+          echo "$name=$ref" >> "$GITHUB_OUTPUT"
+        done
     - uses: actions/checkout@v7
       with:
         repository: justusanttila/multi_provider_ai
+        ref: ${{ steps.refs.outputs.multi_provider_ai }}
         token: ${{ inputs.packages-token }}
         path: packages/multi_provider_ai
     - uses: actions/checkout@v7
       with:
         repository: justusanttila/conversation_ui
+        ref: ${{ steps.refs.outputs.conversation_ui }}
         token: ${{ inputs.packages-token }}
         path: packages/conversation_ui
     - uses: actions/checkout@v7
       with:
         repository: justusanttila/drift_row_sync
+        ref: ${{ steps.refs.outputs.drift_row_sync }}
         token: ${{ inputs.packages-token }}
         path: packages/drift_row_sync
     - uses: actions/checkout@v7
       with:
         repository: justusanttila/encrypted_sync
+        ref: ${{ steps.refs.outputs.encrypted_sync }}
         token: ${{ inputs.packages-token }}
         path: packages/encrypted_sync
     - uses: actions/checkout@v7
       with:
         repository: justusanttila/anttila_updater
+        ref: ${{ steps.refs.outputs.anttila_updater }}
         token: ${{ inputs.packages-token }}
         path: packages/anttila_updater
     - uses: actions/checkout@v7
       with:
         repository: justusanttila/account_databases
+        ref: ${{ steps.refs.outputs.account_databases }}
         token: ${{ inputs.packages-token }}
         path: packages/account_databases
     - name: Use the checked out packages

@@ -1,0 +1,365 @@
+part of 'reader_view.dart';
+
+/// Keeps a swipe that starts where the system's back gesture does (the
+/// screen's edges under Android's gesture navigation) from also turning
+/// the page: strips over [child]'s sides take those drags, so the system
+/// goes back on its own. Taps still reach the page beneath.
+class _BackSwipeEdges extends StatelessWidget {
+  const _BackSwipeEdges({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final insets = MediaQuery.systemGestureInsetsOf(context);
+    // Always a stack, so the page view keeps its place when the insets
+    // come or go.
+    Widget strip() => GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (_) {},
+    );
+    return Stack(
+      children: [
+        Positioned.fill(child: child),
+        if (insets.left > 0)
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: insets.left,
+            child: strip(),
+          ),
+        if (insets.right > 0)
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: insets.right,
+            child: strip(),
+          ),
+      ],
+    );
+  }
+}
+
+/// A strip at a side of the page that shows an arrow while the mouse is
+/// over it; a click turns the page.
+class _HoverArrow extends StatefulWidget {
+  const _HoverArrow({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final ReaderColors colors;
+  final VoidCallback onTap;
+
+  @override
+  State<_HoverArrow> createState() => _HoverArrowState();
+}
+
+class _HoverArrowState extends State<_HoverArrow> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.colors;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Semantics(
+          button: true,
+          label: widget.tooltip,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 150),
+            opacity: _hover ? 1 : 0,
+            child: Center(
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: colors.bar,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: colors.muted.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Icon(widget.icon, color: colors.text, size: 28),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({
+    required this.title,
+    required this.colors,
+    required this.hasSelection,
+    required this.onFlag,
+    required this.onContents,
+    required this.onSettings,
+    required this.onClose,
+  });
+
+  final String title;
+  final ReaderColors colors;
+  final bool hasSelection;
+  final VoidCallback onFlag;
+  final VoidCallback onContents;
+  final VoidCallback onSettings;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      height: 48,
+      child: Row(
+        children: [
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Close',
+            icon: const Icon(Icons.arrow_back),
+            color: colors.muted,
+            onPressed: onClose,
+          ),
+          // Tapping the chapter title opens the Contents sheet.
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Tooltip(
+                message: 'Contents',
+                child: InkWell(
+                  key: const Key('reader-title-contents'),
+                  onTap: onContents,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: colors.muted,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.arrow_drop_down,
+                          size: 20,
+                          color: colors.muted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (hasSelection)
+            TextButton.icon(
+              onPressed: onFlag,
+              icon: const Icon(Icons.flag_outlined, size: 18),
+              label: const Text('Flag'),
+              style: TextButton.styleFrom(foregroundColor: colors.text),
+            ),
+          IconButton(
+            tooltip: 'Text and page settings',
+            icon: const Icon(Icons.text_fields),
+            color: colors.muted,
+            onPressed: onSettings,
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+}
+
+class _BottomBar extends StatelessWidget {
+  const _BottomBar({
+    required this.status,
+    required this.colors,
+    required this.onPrevious,
+    required this.onNext,
+    required this.runBar,
+    this.scrubber,
+  });
+
+  /// The running translation's bar, under the page buttons.
+  final Widget runBar;
+
+  final String status;
+  final ReaderColors colors;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+
+  /// The page slider, shown above the page buttons.
+  final Widget? scrubber;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: colors.muted);
+    final buttons = SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Previous page',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.chevron_left),
+            color: colors.muted,
+            onPressed: onPrevious,
+          ),
+          Expanded(
+            child: Text(status, textAlign: TextAlign.center, style: style),
+          ),
+          IconButton(
+            tooltip: 'Next page',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.chevron_right),
+            color: colors.muted,
+            onPressed: onNext,
+          ),
+        ],
+      ),
+    );
+    final scrubber = this.scrubber;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [?scrubber, buttons, runBar],
+    );
+  }
+}
+
+/// A slider over the pages of the open chapter, with buttons to the start
+/// of the previous and next chapters.
+class _Scrubber extends StatelessWidget {
+  const _Scrubber({
+    required this.colors,
+    required this.page,
+    required this.pageCount,
+    required this.onChanged,
+    required this.onChangeEnd,
+    required this.onPreviousChapter,
+    required this.onNextChapter,
+  });
+
+  final ReaderColors colors;
+
+  /// Zero-based.
+  final double page;
+  final int pageCount;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onChangeEnd;
+  final VoidCallback? onPreviousChapter;
+  final VoidCallback? onNextChapter;
+
+  @override
+  Widget build(BuildContext context) {
+    final last = math.max(pageCount - 1, 0).toDouble();
+    final value = page.clamp(0.0, last);
+    // No divisions: Flutter animates a discrete slider's thumb over
+    // 75 ms divided by the share of the track it moves, so one page of a
+    // 40 page chapter took three seconds and the thumb trailed page turns.
+    // The pages are whole numbers anyway (the reader rounds them).
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Previous chapter',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.skip_previous),
+            color: colors.muted,
+            disabledColor: colors.muted.withValues(alpha: 0.3),
+            onPressed: onPreviousChapter,
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                activeTrackColor: colors.text.withValues(alpha: 0.7),
+                inactiveTrackColor: colors.muted.withValues(alpha: 0.3),
+                thumbColor: colors.text,
+                overlayColor: colors.text.withValues(alpha: 0.12),
+                valueIndicatorColor: colors.text,
+                valueIndicatorTextStyle: TextStyle(color: colors.background),
+                showValueIndicator: ShowValueIndicator.onDrag,
+                trackHeight: 3,
+              ),
+              child: Slider(
+                value: value,
+                max: last,
+                label: 'Page ${value.round() + 1} of $pageCount',
+                semanticFormatterCallback: (v) =>
+                    'Page ${v.round() + 1} of $pageCount',
+                onChanged: pageCount > 1 ? onChanged : null,
+                onChangeEnd: pageCount > 1 ? onChangeEnd : null,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Next chapter',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.skip_next),
+            color: colors.muted,
+            disabledColor: colors.muted.withValues(alpha: 0.3),
+            onPressed: onNextChapter,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Message extends StatelessWidget {
+  const _Message(this.text, this.colors, {this.busy = false});
+  final String text;
+  final ReaderColors colors;
+
+  /// Shows a spinner above the text.
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (busy) ...[
+            CircularProgressIndicator(color: colors.muted),
+            const SizedBox(height: 16),
+          ],
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: colors.muted),
+          ),
+        ],
+      ),
+    ),
+  );
+}

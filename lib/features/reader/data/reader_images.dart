@@ -74,9 +74,11 @@ class ReaderImageLoader {
 
   Future<ReaderImage?> _load(ReaderImageRef ref) async {
     try {
-      final bytes = await (ref.archivePath != null
-          ? _fromBook(ref.archivePath!)
-          : _fromUrl(ref.url!)).timeout(timeout);
+      final bytes =
+          await (ref.archivePath != null
+                  ? _fromBook(ref.archivePath!)
+                  : _fromUrl(ref.url!))
+              .timeout(timeout);
       if (bytes == null || bytes.isEmpty) {
         _ready[ref] = null;
         return null;
@@ -195,7 +197,10 @@ class ReaderImageLoader {
   void dispose() {
     try {
       _input?.close();
-    } catch (_) {}
+    } catch (e) {
+      // The book is closed either way; a file left open goes with the app.
+      AppLogger().d('Could not close the book file', error: e);
+    }
     _input = null;
     _archive = null;
   }

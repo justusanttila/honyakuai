@@ -65,7 +65,8 @@ class FakeAIGenerator {
     final jsonString = prompt.substring(jsonStart);
     try {
       final data = jsonDecode(jsonString);
-      
+      if (data is! Map) return null;
+
       // Single-page envelope: {"content": "..."}
       if (data['content'] != null) {
         return data['content'] as String;

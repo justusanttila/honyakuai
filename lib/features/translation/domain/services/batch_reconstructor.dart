@@ -106,7 +106,7 @@ class BatchReconstructor {
     }
 
     // 2. Fallback: triple newline (old batches stored with \n\n\n between pages)
-    var parts = text.split('\n\n\n');
+    final parts = text.split('\n\n\n');
 
     if (parts.length >= numParts) {
       return parts.take(numParts).toList();
