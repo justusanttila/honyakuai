@@ -417,6 +417,89 @@ void main() {
     expect(tester.takeException(), isNull);
     await unmount(tester, db);
   });
+  Future<String?> translationOf(WidgetTester tester, AppDatabase db, String alias) async {
+    final batch = await tester.runAsync(() => ReviewRepository(database: db).batch('book', 1));
+    return batch!.document.paragraphs.where((p) => p.alias == alias).firstOrNull?.translation;
+  }
+
+  Future<void> settleSave(WidgetTester tester) async {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('an edit by hand is saved, and Undo takes it back', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+
+    await tester.tap(find.text('One.'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'One.'), 'Just one.');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await settleSave(tester);
+
+    expect(await translationOf(tester, db, 'b1.1'), 'Just one.');
+    expect(find.text('Just one.'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Save'), findsNothing);
+
+    await tester.tap(find.byTooltip('Undo: Edited b1.1'));
+    await settleSave(tester);
+    expect(await translationOf(tester, db, 'b1.1'), 'One.');
+    expect(find.text('One.'), findsOneWidget);
+    await unmount(tester, db);
+  });
+
+  testWidgets('Cancel leaves the paragraph as it was', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+
+    await tester.tap(find.text('One.'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'One.'), 'Not this.');
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await settleSave(tester);
+
+    expect(await translationOf(tester, db, 'b1.1'), 'One.');
+    expect(find.text('One.'), findsOneWidget);
+    expect(find.text('Not this.'), findsNothing);
+    await unmount(tester, db);
+  });
+
+  testWidgets('a check issue ignored stays away', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(1400, 900), db!);
+    Future<List<TranslationIssue>> issues() async =>
+        (await tester.runAsync(() => ReviewRepository(database: db).batch('book', 1)))!.issues;
+    final before = await issues();
+    expect(before.where((i) => i.alias == 'b1.2'), isNotEmpty);
+
+    await tester.tap(find.byTooltip('Ignore: not a real problem').first);
+    await settleSave(tester);
+
+    expect((await issues()).where((i) => i.alias == 'b1.2'), isEmpty);
+    await unmount(tester, db);
+  });
+
+  testWidgets('a note can be dismissed', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+    await tester.tap(find.text('One.'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review-note')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('review-note-field')), 'Sounds stiff');
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await settleSave(tester);
+    expect(find.text('Sounds stiff'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Dismiss'));
+    await settleSave(tester);
+
+    expect(find.text('Sounds stiff'), findsNothing);
+    final batch = await tester.runAsync(() => ReviewRepository(database: db).batch('book', 1));
+    expect(batch!.issues.where((i) => i.code == readerFlagCode), isEmpty);
+    await unmount(tester, db);
+  });
+
   testWidgets('the Japanese can be selected and explained on a phone', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
