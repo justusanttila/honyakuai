@@ -6911,7 +6911,16 @@ class $$GlossaryEntriesTableTableManager
                 uid: uid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$GlossaryEntriesTable, GlossaryEntryData>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $GlossaryEntriesTable,
+                    GlossaryEntryData
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -7879,8 +7888,10 @@ class $$BooksTableTableManager
               ),
           withReferenceMapper: (p0) => p0
               .map(
-                (e) =>
-                    (e.readTable(table), $$BooksTableReferences(db, table, e)),
+                (e) => (
+                  e.readTable<$BooksTable, Book>(table),
+                  $$BooksTableReferences(db, table, e),
+                ),
               )
               .toList(),
           prefetchHooksCallback:
@@ -7902,7 +7913,12 @@ class $$BooksTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (chaptersRefs)
-                        await $_getPrefetchedData<Book, $BooksTable, Chapter>(
+                        await $_getPrefetchedDataByColumns<
+                          Book,
+                          $BooksTable,
+                          Chapter,
+                          $ChaptersTable
+                        >(
                           currentTable: table,
                           referencedTable: $$BooksTableReferences
                               ._chaptersRefsTable(db),
@@ -7912,34 +7928,32 @@ class $$BooksTableTableManager
                                 table,
                                 p0,
                               ).chaptersRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.bookId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'book_id',
                           typedResults: items,
                         ),
                       if (batchesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Book,
                           $BooksTable,
-                          TranslationBatch
+                          TranslationBatch,
+                          $BatchesTable
                         >(
                           currentTable: table,
                           referencedTable: $$BooksTableReferences
                               ._batchesRefsTable(db),
                           managerFromTypedResult: (p0) =>
                               $$BooksTableReferences(db, table, p0).batchesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.bookId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'book_id',
                           typedResults: items,
                         ),
                       if (aiSessionsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Book,
                           $BooksTable,
-                          AiSessionRow
+                          AiSessionRow,
+                          $AiSessionsTable
                         >(
                           currentTable: table,
                           referencedTable: $$BooksTableReferences
@@ -7950,14 +7964,17 @@ class $$BooksTableTableManager
                                 table,
                                 p0,
                               ).aiSessionsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.bookId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'book_id',
                           typedResults: items,
                         ),
                       if (bookImagesRefs)
-                        await $_getPrefetchedData<Book, $BooksTable, BookImage>(
+                        await $_getPrefetchedDataByColumns<
+                          Book,
+                          $BooksTable,
+                          BookImage,
+                          $BookImagesTable
+                        >(
                           currentTable: table,
                           referencedTable: $$BooksTableReferences
                               ._bookImagesRefsTable(db),
@@ -7967,10 +7984,8 @@ class $$BooksTableTableManager
                                 table,
                                 p0,
                               ).bookImagesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.bookId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'book_id',
                           typedResults: items,
                         ),
                     ];
@@ -8489,7 +8504,7 @@ class $$ChaptersTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$ChaptersTable, Chapter>(table),
                   $$ChaptersTableReferences(db, table, e),
                 ),
               )
@@ -8536,10 +8551,11 @@ class $$ChaptersTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (chapterBatchJunctionRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Chapter,
                           $ChaptersTable,
-                          ChapterBatchJunctionData
+                          ChapterBatchJunctionData,
+                          $ChapterBatchJunctionTable
                         >(
                           currentTable: table,
                           referencedTable: $$ChaptersTableReferences
@@ -8550,10 +8566,8 @@ class $$ChaptersTableTableManager
                                 table,
                                 p0,
                               ).chapterBatchJunctionRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.chapterId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'chapter_id',
                           typedResults: items,
                         ),
                     ];
@@ -9149,7 +9163,7 @@ class $$BatchesTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$BatchesTable, TranslationBatch>(table),
                   $$BatchesTableReferences(db, table, e),
                 ),
               )
@@ -9196,10 +9210,11 @@ class $$BatchesTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (chapterBatchJunctionRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           TranslationBatch,
                           $BatchesTable,
-                          ChapterBatchJunctionData
+                          ChapterBatchJunctionData,
+                          $ChapterBatchJunctionTable
                         >(
                           currentTable: table,
                           referencedTable: $$BatchesTableReferences
@@ -9210,10 +9225,8 @@ class $$BatchesTableTableManager
                                 table,
                                 p0,
                               ).chapterBatchJunctionRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.batchId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'batch_id',
                           typedResults: items,
                         ),
                     ];
@@ -9598,7 +9611,10 @@ class $$ChapterBatchJunctionTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<
+                    $ChapterBatchJunctionTable,
+                    ChapterBatchJunctionData
+                  >(table),
                   $$ChapterBatchJunctionTableReferences(db, table, e),
                 ),
               )
@@ -9964,7 +9980,7 @@ class $$AiSessionsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$AiSessionsTable, AiSessionRow>(table),
                   $$AiSessionsTableReferences(db, table, e),
                 ),
               )
@@ -10176,7 +10192,16 @@ class $$ProjectsTableTableManager
                 uid: uid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$ProjectsTable, Project>(table),
+                  BaseReferences<_$AppDatabase, $ProjectsTable, Project>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -10482,7 +10507,7 @@ class $$BookImagesTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$BookImagesTable, BookImage>(table),
                   $$BookImagesTableReferences(db, table, e),
                 ),
               )
@@ -10713,7 +10738,16 @@ class $$ShelvesTableTableManager
                 uid: uid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$ShelvesTable, Shelf>(table),
+                  BaseReferences<_$AppDatabase, $ShelvesTable, Shelf>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -10904,7 +10938,16 @@ class $$ShelfSeriesTableTableManager
                 uid: uid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$ShelfSeriesTable, ShelfSeriesEntry>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ShelfSeriesTable,
+                    ShelfSeriesEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),

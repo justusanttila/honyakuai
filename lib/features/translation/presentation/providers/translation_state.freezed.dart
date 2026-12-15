@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'translation_state.dart';
@@ -9,6 +9,7 @@ part of 'translation_state.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -20,7 +21,7 @@ mixin _$TranslationState {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is TranslationState);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is TranslationState);
 }
 
 
@@ -29,7 +30,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'TranslationState()';
+    return 'TranslationState()';
 }
 
 
@@ -215,7 +216,7 @@ class _Idle implements TranslationState {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Idle);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Idle);
 }
 
 
@@ -224,7 +225,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'TranslationState.idle()';
+    return 'TranslationState.idle()';
 }
 
 
@@ -252,16 +253,18 @@ _$LoadingCopyWith<_Loading> get copyWith => __$LoadingCopyWithImpl<_Loading>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Loading&&(identical(other.message, message) || other.message == message));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Loading&&(identical(other.message, message) || other.message == message));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,message);
+int get hashCode {
+    return Object.hash(runtimeType,message);
+}
 
 @override
 String toString() {
-  return 'TranslationState.loading(message: $message)';
+    return 'TranslationState.loading(message: $message)';
 }
 
 
@@ -322,16 +325,18 @@ _$TranslatingCopyWith<_Translating> get copyWith => __$TranslatingCopyWithImpl<_
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Translating&&(identical(other.current, current) || other.current == current)&&(identical(other.total, total) || other.total == total)&&(identical(other.currentChapter, currentChapter) || other.currentChapter == currentChapter)&&(identical(other.progressPercent, progressPercent) || other.progressPercent == progressPercent)&&(identical(other.elapsedTime, elapsedTime) || other.elapsedTime == elapsedTime));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Translating&&(identical(other.current, current) || other.current == current)&&(identical(other.total, total) || other.total == total)&&(identical(other.currentChapter, currentChapter) || other.currentChapter == currentChapter)&&(identical(other.progressPercent, progressPercent) || other.progressPercent == progressPercent)&&(identical(other.elapsedTime, elapsedTime) || other.elapsedTime == elapsedTime));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,current,total,currentChapter,progressPercent,elapsedTime);
+int get hashCode {
+    return Object.hash(runtimeType,current,total,currentChapter,progressPercent,elapsedTime);
+}
 
 @override
 String toString() {
-  return 'TranslationState.translating(current: $current, total: $total, currentChapter: $currentChapter, progressPercent: $progressPercent, elapsedTime: $elapsedTime)';
+    return 'TranslationState.translating(current: $current, total: $total, currentChapter: $currentChapter, progressPercent: $progressPercent, elapsedTime: $elapsedTime)';
 }
 
 
@@ -395,16 +400,18 @@ _$PausedCopyWith<_Paused> get copyWith => __$PausedCopyWithImpl<_Paused>(this, _
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Paused&&(identical(other.current, current) || other.current == current)&&(identical(other.total, total) || other.total == total)&&(identical(other.lastChapter, lastChapter) || other.lastChapter == lastChapter)&&(identical(other.elapsedTime, elapsedTime) || other.elapsedTime == elapsedTime));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Paused&&(identical(other.current, current) || other.current == current)&&(identical(other.total, total) || other.total == total)&&(identical(other.lastChapter, lastChapter) || other.lastChapter == lastChapter)&&(identical(other.elapsedTime, elapsedTime) || other.elapsedTime == elapsedTime));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,current,total,lastChapter,elapsedTime);
+int get hashCode {
+    return Object.hash(runtimeType,current,total,lastChapter,elapsedTime);
+}
 
 @override
 String toString() {
-  return 'TranslationState.paused(current: $current, total: $total, lastChapter: $lastChapter, elapsedTime: $elapsedTime)';
+    return 'TranslationState.paused(current: $current, total: $total, lastChapter: $lastChapter, elapsedTime: $elapsedTime)';
 }
 
 
@@ -465,16 +472,18 @@ _$CompletedCopyWith<_Completed> get copyWith => __$CompletedCopyWithImpl<_Comple
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Completed&&(identical(other.totalBatches, totalBatches) || other.totalBatches == totalBatches)&&(identical(other.totalTime, totalTime) || other.totalTime == totalTime));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Completed&&(identical(other.totalBatches, totalBatches) || other.totalBatches == totalBatches)&&(identical(other.totalTime, totalTime) || other.totalTime == totalTime));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,totalBatches,totalTime);
+int get hashCode {
+    return Object.hash(runtimeType,totalBatches,totalTime);
+}
 
 @override
 String toString() {
-  return 'TranslationState.completed(totalBatches: $totalBatches, totalTime: $totalTime)';
+    return 'TranslationState.completed(totalBatches: $totalBatches, totalTime: $totalTime)';
 }
 
 
@@ -533,16 +542,18 @@ _$ErrorCopyWith<_Error> get copyWith => __$ErrorCopyWithImpl<_Error>(this, _$ide
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Error&&(identical(other.message, message) || other.message == message)&&(identical(other.details, details) || other.details == details));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Error&&(identical(other.message, message) || other.message == message)&&(identical(other.details, details) || other.details == details));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,message,details);
+int get hashCode {
+    return Object.hash(runtimeType,message,details);
+}
 
 @override
 String toString() {
-  return 'TranslationState.error(message: $message, details: $details)';
+    return 'TranslationState.error(message: $message, details: $details)';
 }
 
 
@@ -595,16 +606,21 @@ $TranslationProgressCopyWith<TranslationProgress> get copyWith => _$TranslationP
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is TranslationProgress&&(identical(other.completedChapters, completedChapters) || other.completedChapters == completedChapters)&&(identical(other.totalChapters, totalChapters) || other.totalChapters == totalChapters)&&(identical(other.currentChapter, currentChapter) || other.currentChapter == currentChapter)&&(identical(other.startTime, startTime) || other.startTime == startTime)&&(identical(other.pauseTime, pauseTime) || other.pauseTime == pauseTime));
+  final _this = this as TranslationProgress;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is TranslationProgress&&(identical(other.completedChapters, _this.completedChapters) || other.completedChapters == _this.completedChapters)&&(identical(other.totalChapters, _this.totalChapters) || other.totalChapters == _this.totalChapters)&&(identical(other.currentChapter, _this.currentChapter) || other.currentChapter == _this.currentChapter)&&(identical(other.startTime, _this.startTime) || other.startTime == _this.startTime)&&(identical(other.pauseTime, _this.pauseTime) || other.pauseTime == _this.pauseTime));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,completedChapters,totalChapters,currentChapter,startTime,pauseTime);
+int get hashCode {
+  final _this = this as TranslationProgress;
+  return Object.hash(runtimeType,_this.completedChapters,_this.totalChapters,_this.currentChapter,_this.startTime,_this.pauseTime);
+}
 
 @override
 String toString() {
-  return 'TranslationProgress(completedChapters: $completedChapters, totalChapters: $totalChapters, currentChapter: $currentChapter, startTime: $startTime, pauseTime: $pauseTime)';
+  final _this = this as TranslationProgress;
+  return 'TranslationProgress(completedChapters: ${_this.completedChapters}, totalChapters: ${_this.totalChapters}, currentChapter: ${_this.currentChapter}, startTime: ${_this.startTime}, pauseTime: ${_this.pauseTime})';
 }
 
 
@@ -633,7 +649,7 @@ class _$TranslationProgressCopyWithImpl<$Res>
 /// Create a copy of TranslationProgress
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? completedChapters = null,Object? totalChapters = null,Object? currentChapter = freezed,Object? startTime = null,Object? pauseTime = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(TranslationProgress(
 completedChapters: null == completedChapters ? _self.completedChapters : completedChapters // ignore: cast_nullable_to_non_nullable
 as int,totalChapters: null == totalChapters ? _self.totalChapters : totalChapters // ignore: cast_nullable_to_non_nullable
 as int,currentChapter: freezed == currentChapter ? _self.currentChapter : currentChapter // ignore: cast_nullable_to_non_nullable
@@ -799,16 +815,18 @@ _$TranslationProgressCopyWith<_TranslationProgress> get copyWith => __$Translati
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _TranslationProgress&&(identical(other.completedChapters, completedChapters) || other.completedChapters == completedChapters)&&(identical(other.totalChapters, totalChapters) || other.totalChapters == totalChapters)&&(identical(other.currentChapter, currentChapter) || other.currentChapter == currentChapter)&&(identical(other.startTime, startTime) || other.startTime == startTime)&&(identical(other.pauseTime, pauseTime) || other.pauseTime == pauseTime));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _TranslationProgress&&(identical(other.completedChapters, completedChapters) || other.completedChapters == completedChapters)&&(identical(other.totalChapters, totalChapters) || other.totalChapters == totalChapters)&&(identical(other.currentChapter, currentChapter) || other.currentChapter == currentChapter)&&(identical(other.startTime, startTime) || other.startTime == startTime)&&(identical(other.pauseTime, pauseTime) || other.pauseTime == pauseTime));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,completedChapters,totalChapters,currentChapter,startTime,pauseTime);
+int get hashCode {
+    return Object.hash(runtimeType,completedChapters,totalChapters,currentChapter,startTime,pauseTime);
+}
 
 @override
 String toString() {
-  return 'TranslationProgress(completedChapters: $completedChapters, totalChapters: $totalChapters, currentChapter: $currentChapter, startTime: $startTime, pauseTime: $pauseTime)';
+    return 'TranslationProgress(completedChapters: $completedChapters, totalChapters: $totalChapters, currentChapter: $currentChapter, startTime: $startTime, pauseTime: $pauseTime)';
 }
 
 

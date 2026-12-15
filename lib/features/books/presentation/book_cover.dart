@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -212,16 +211,12 @@ Future<void> showCoverSheet(
 }
 
 Future<List<int>?> _pickPictureFile() async {
-  final result = await FilePicker.platform.pickFiles(
+  final file = await FilePicker.pickFile(
     type: FileType.image,
     dialogTitle: 'Choose a cover picture',
   );
-  final file = result?.files.singleOrNull;
   if (file == null) return null;
-  if (file.bytes != null) return file.bytes;
-  final path = file.path;
-  if (path == null) return null;
-  return File(path).readAsBytes();
+  return file.xFile.readAsBytes();
 }
 
 /// A grid of the book's pictures to choose the cover from.

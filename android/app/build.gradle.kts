@@ -9,7 +9,9 @@ plugins {
 
 android {
     namespace = "dev.anttila.honyakuai"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_secure_storage 11 and flutter_local_notifications 23 build
+    // against API 37; Flutter still defaults to 36.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
