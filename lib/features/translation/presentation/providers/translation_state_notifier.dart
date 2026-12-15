@@ -10,17 +10,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   final TranslationOrchestrator? _orchestrator;
   final TranslationProgressTracker progressTracker;
 
-  static const int _maxBatchAttempts = 3; // Initial try + 2 retries.
-
-  /// Waits before retrying a batch whose request failed in a way that
-  /// passes (see [ProviderTemporaryError]), about four minutes in all.
-  static const _temporaryErrorWaits = [
-    Duration(seconds: 5),
-    Duration(seconds: 15),
-    Duration(seconds: 30),
-    Duration(seconds: 60),
-    Duration(seconds: 120),
-  ];
+  /// When a failed batch is tried again, and when the run stops.
+  final BatchRetryPolicy retryPolicy;
 
   // Store cancel tokens for in-flight batches
   final Map<String, CancelToken> _cancelTokens = {};
@@ -228,77 +219,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     required this.ref,
     TranslationOrchestrator? orchestrator,
     required this.progressTracker,
+    this.retryPolicy = const BatchRetryPolicy(),
   }) : _orchestrator = orchestrator,
        super(const TranslationState.idle());
-
-  /// Reconstruct TranslationBatch objects from database structure but with EPUB content
-  Future<List<TranslationBatch>> _reconstructBatchesFromDatabase(
-    String bookId,
-    List<TranslatableChapter> allChapters,
-    TranslationRepository translationRepo,
-  ) async {
-    try {
-      final batches = await translationRepo.getBatchesForBook(bookId);
-      AppLogger().i('Found ${batches.length} batches in database for book $bookId');
-      final reconstructedBatches = <TranslationBatch>[];
-
-      // Create a map of chapter index to chapter for quick lookup
-      final chapterMap = <int, TranslatableChapter>{};
-      for (final chapter in allChapters) {
-        final index = _parseChapterIndex(chapter.id);
-        if (index != null) {
-          chapterMap[index] = chapter;
-        }
-      }
-      AppLogger().i('Built chapter map with ${chapterMap.length} entries');
-
-      for (final batch in batches) {
-        // Get chapters for this batch from database
-        final dbChapters = await translationRepo.getChaptersForBatch(batch.id);
-
-        // Match DB chapters with loaded content by chapter index
-        final batchChapters = <TranslatableChapter>[];
-        for (final dbChapter in dbChapters) {
-          final chapter = chapterMap[dbChapter.chapterIndex];
-          if (chapter != null) {
-            batchChapters.add(chapter);
-          } else {
-            AppLogger().w('  Warning: Chapter index ${dbChapter.chapterIndex} not found in chapterMap');
-          }
-        }
-
-        // Create reconstructed batch
-        final reconstructedBatch = TranslationBatch(
-          id: batch.batchIndex,
-          label: 'Batch ${batch.batchIndex + 1}', // Generate label from batchIndex
-          pageIds: batchChapters.map((ch) => ch.id).toList(),
-          chapters: batchChapters,
-          pageCount: batchChapters.length,
-          approxContentLength: batchChapters.fold<int>(
-            0,
-            (sum, ch) => sum + ch.htmlContent.length,
-          ),
-          batchType: batch.batchType,
-          batchIndex: batch.batchIndex,
-          dbId: batch.id,
-        );
-
-        reconstructedBatches.add(reconstructedBatch);
-      }
-
-      AppLogger().i('Successfully reconstructed ${reconstructedBatches.length} batches');
-      return reconstructedBatches;
-    } catch (e, st) {
-      AppLogger().e('Error reconstructing batches from database', error: e, stackTrace: st);
-      rethrow;
-    }
-  }
-
-  /// Parse chapter index from chapter ID (e.g., "chapter_5" or "ch_5" -> 5)
-  int? _parseChapterIndex(String chapterId) {
-    final match = RegExp(r'(?:ch_|chapter_)(\d+)').firstMatch(chapterId);
-    return match != null ? int.tryParse(match.group(1) ?? '') : null;
-  }
 
   /// Translates the chosen chapters of the book at [epubPath], and
   /// completes when the run has ended.
@@ -590,6 +513,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       List<TranslatableChapter> allChapters;
       Map<int, int> chapterIdMap;
       List<TranslationBatch> allBatches;
+      final loader = RunBatchLoader(translationRepo);
 
       if (existingBatches.isEmpty) {
         // Book not parsed yet – parse the source file and save to database.
@@ -627,144 +551,46 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         );
 
         // Reload chapters from database to ensure single source of truth
-        final dbChapters = await translationRepo.getChaptersByBook(bookId);
-        allChapters = dbChapters.map((dbChapter) {
-          List<String> imageRefs = [];
-          try {
-            imageRefs = List<String>.from(jsonDecode(dbChapter.imageRefs));
-          } catch (e) {
-            AppLogger().w('Failed to parse imageRefs for chapter ${dbChapter.id}: $e');
-          }
-          return TranslatableChapter(
-            id: 'chapter_${dbChapter.chapterIndex}',
-            title: dbChapter.title,
-            htmlContent: '', // Will be loaded from batches
-            htmlPrefix: dbChapter.htmlPrefix,
-            htmlSuffix: dbChapter.htmlSuffix,
-            imageRefs: imageRefs,
-            originalFilename: dbChapter.originalFilename,
-            pageType: 'chapter',
-            sourceHref: dbChapter.sourceHref,
-          );
-        }).toList();
-
-        // Reconstruct batches using DB structure
-        allBatches = await _reconstructBatchesFromDatabase(
-          bookId,
-          allChapters,
-          translationRepo,
-        );
+        allChapters = await loader.chapters(bookId);
+        allBatches = await loader.batches(bookId, allChapters);
       } else {
         // Book already parsed - load batches and chapters from database
         AppLogger().i('Book found in database, loading existing batches...');
 
-        // Load chapters from database
-        final dbChapters = await translationRepo.getChaptersByBook(bookId);
-        AppLogger().i('Loaded ${dbChapters.length} chapters from database');
-        allChapters = dbChapters.map((dbChapter) {
-          List<String> imageRefs = [];
-          try {
-            imageRefs = List<String>.from(jsonDecode(dbChapter.imageRefs));
-          } catch (e) {
-            AppLogger().w('Failed to parse imageRefs for chapter ${dbChapter.id}: $e');
-          }
-          return TranslatableChapter(
-            id: 'chapter_${dbChapter.chapterIndex}',
-            title: dbChapter.title,
-            htmlContent: '', // Will be loaded from batches
-            htmlPrefix: dbChapter.htmlPrefix,
-            htmlSuffix: dbChapter.htmlSuffix,
-            imageRefs: imageRefs,
-            originalFilename: dbChapter.originalFilename,
-            pageType: 'chapter',
-            sourceHref: dbChapter.sourceHref,
-          );
-        }).toList();
-
-        // Reconstruct batches using DB structure
-        allBatches = await _reconstructBatchesFromDatabase(bookId, allChapters, translationRepo);
+        allChapters = await loader.chapters(bookId);
+        AppLogger().i('Loaded ${allChapters.length} chapters from database');
+        allBatches = await loader.batches(bookId, allChapters);
         AppLogger().i('Reconstructed ${allBatches.length} batches from database');
       }
 
-      // Group selected chapter indices into filtered batches
-      final selectedBatches = <TranslationBatch>[];
-      final chapterIndicesSet = wholeBook
-          ? {
-              for (final batch in allBatches)
-                if (batch.batchType != 'metadata')
-                  ...batch.getChapterIndices(),
-            }
-          : selectedChapterIndices.toSet();
-      AppLogger().i('Grouping batches for ${chapterIndicesSet.length} selected chapters: $chapterIndicesSet');
-
-      // First, add the metadata batch if requested and not already translated
-      if (translateMetadata) {
-        final metadataBatch = allBatches
-            .where((batch) => batch.batchType == 'metadata')
-            .firstOrNull;
-        if (metadataBatch != null) {
-          // Check if metadata batch is already translated
-          final translationRepo = ref.read(translationRepositoryProvider);
-          final dbMetadataBatch = await translationRepo.getBatchByBookAndIndex(
-            bookId,
-            metadataBatch.batchIndex!,
-          );
-          if (dbMetadataBatch == null || !dbMetadataBatch.isTranslated) {
-            selectedBatches.add(metadataBatch);
-            AppLogger().i('Added metadata batch to translation queue');
-          } else {
-            AppLogger().i('Skipping already translated metadata batch');
-          }
-        }
-      }
-
-      // Then add filtered content batches
-      for (final batch in allBatches) {
-        if (batch.batchType == 'metadata') continue; // Skip metadata, already handled
-        final filteredBatch = batch.filterByChapterIndices(chapterIndicesSet);
-        if (filteredBatch.chapters.isNotEmpty) {
-          selectedBatches.add(filteredBatch);
-          AppLogger().i('Added batch ${batch.label} with ${filteredBatch.chapters.length} chapters to translation queue');
-        }
-      }
-
-      // A retry translates only the batches that failed, not the other
-      // parts of their chapters.
-      if (onlyBatchIds != null) {
-        selectedBatches.removeWhere((b) => !onlyBatchIds.contains(b.id));
-      }
-
-      // Keep only failed or untranslated batches for this run.
-      final failedBatchIds = ref.read(failedBatchIndicesProvider(bookId));
-      final eligibleBatches = <TranslationBatch>[];
-      for (final batch in selectedBatches) {
-        final batchIndex = batch.batchIndex ?? batch.id;
-        final dbBatch = await translationRepo.getBatchByBookAndIndex(
-          bookId,
-          batchIndex,
+      final storedBatches = {
+        for (final b in await translationRepo.getBatchesForBook(bookId))
+          b.batchIndex: b,
+      };
+      final selection = RunBatchSelection.pick(
+        allBatches: allBatches,
+        chapterIndices: selectedChapterIndices,
+        wholeBook: wholeBook,
+        translateMetadata: translateMetadata,
+        translated: {
+          for (final b in storedBatches.values)
+            if (b.isTranslated) b.batchIndex,
+        },
+        failed: ref.read(failedBatchIndicesProvider(bookId)),
+        onlyBatchIds: onlyBatchIds,
+        skipTranslated: skipTranslated,
+      );
+      // The user chose translated batches to translate again: clear them
+      // so the loop below translates them.
+      for (final batch in selection.toReset) {
+        final stored = storedBatches[batch.batchIndex ?? batch.id];
+        if (stored == null) continue;
+        await translationRepo.resetBatchTranslationById(stored.id);
+        AppLogger().i(
+          'Resetting already-translated batch for retranslation: ${batch.label}',
         );
-        final isFailed = failedBatchIds.contains(batch.id);
-        final isUntranslated = dbBatch == null || !dbBatch.isTranslated;
-
-        if (isFailed || isUntranslated) {
-          eligibleBatches.add(batch);
-        } else if (skipTranslated) {
-          continue;
-        } else {
-          // Batch is already translated, but the user explicitly selected it
-          // for retranslation. Reset its status so the translation loop will
-          // process it again.
-          await translationRepo.resetBatchTranslationById(dbBatch.id);
-          eligibleBatches.add(batch);
-          AppLogger().i(
-            'Resetting already-translated batch for retranslation: ${batch.label}',
-          );
-        }
       }
-
-      selectedBatches
-        ..clear()
-        ..addAll(eligibleBatches);
+      final selectedBatches = selection.batches;
 
       AppLogger().i('Total batches to translate: ${selectedBatches.length}');
 
@@ -869,7 +695,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           BatchTranslationResult? batchResult;
 
           var waits = 0;
-          for (int attempt = 1; attempt <= _maxBatchAttempts; attempt++) {
+          for (var attempt = 1; attempt <= retryPolicy.maxAttempts; attempt++) {
             if (cancelToken.isCancelled) {
               throw DioException(
                 requestOptions: RequestOptions(path: ''),
@@ -903,51 +729,38 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
               lastError = e;
               if (e is BatchChecksFailedException) {
-                // Saved with its issues for review; the engine already
-                // retried, so another round would only cost tokens.
                 totalSentTokens += e.sentTokens;
                 totalReceivedTokens += e.receivedTokens;
                 totalWrittenTokens += _attemptWritten;
                 AppLogger().w(e.toString());
-                break;
-              }
-              AppLogger().e(
-                'Batch translation failed (attempt $attempt/$_maxBatchAttempts): ${batch.label}',
-                error: e,
-              );
-
-              if (e is ProviderFatalError) {
-                // A refused key or no credit: every batch would fail alike.
-                haltReason = e.message;
-                break;
-              }
-              if (e is ProviderTemporaryError &&
-                  waits >= _temporaryErrorWaits.length) {
-                // Out of reach for minutes: pause the run instead of
-                // failing the rest of the book batch after batch.
-                haltReason =
-                    'Stopped after several minutes of retrying: ${e.message}';
-                break;
-              }
-              if (e is ProviderTemporaryError &&
-                  waits < _temporaryErrorWaits.length) {
-                // A dropped connection or a busy provider: wait it out
-                // without using up the batch's attempts.
-                final wait = _temporaryErrorWaits[waits++];
-                AppLogger().i(
-                  'Retrying ${batch.label} in ${wait.inSeconds} s: $e',
+              } else {
+                AppLogger().e(
+                  'Batch translation failed (attempt $attempt/'
+                  '${retryPolicy.maxAttempts}): ${batch.label}',
+                  error: e,
                 );
+              }
+              final step = retryPolicy.after(
+                e,
+                attempt: attempt,
+                waitsUsed: waits,
+              );
+              if (step is HaltRun) {
+                haltReason = step.reason;
+                break;
+              }
+              if (step is! RetryBatch) break;
+              if (!step.usesAttempt) {
+                waits++;
                 attempt--;
-                await Future.any<void>([
-                  Future<void>.delayed(wait),
-                  cancelToken.whenCancel.then((_) {}),
-                ]);
-                continue;
+                AppLogger().i(
+                  'Retrying ${batch.label} in ${step.wait.inSeconds} s: $e',
+                );
               }
-              final isLastAttempt = attempt >= _maxBatchAttempts;
-              if (!isLastAttempt) {
-                await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
-              }
+              await Future.any<void>([
+                Future<void>.delayed(step.wait),
+                cancelToken.whenCancel.then((_) {}),
+              ]);
             }
           }
 
@@ -998,7 +811,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
             if (lastError != null) {
               AppLogger().e(
-                'Batch translation failed after $_maxBatchAttempts attempts: ${batch.label}',
+                'Batch translation failed after ${retryPolicy.maxAttempts} attempts: ${batch.label}',
                 error: lastError,
               );
             }
