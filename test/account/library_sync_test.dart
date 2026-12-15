@@ -464,6 +464,27 @@ void main() {
     await tester.tap(find.byKey(const Key('account-space-done')));
     await tester.pumpAndSettle();
 
+    server.storageUse = const CloudStorageUse(
+      activeBytes: 0,
+      activeQuota: 100,
+      usedBytes: 920,
+      quota: 1000,
+      fileBytes: 800,
+      extraUnits: 2,
+    );
+    await tester.runAsync(() => laptop.sync.readStorage(force: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Includes 10 GB of extra space'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('account-remove-space')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account-remove-space-confirm')));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pump();
+    expect(billing.spaceUnits, 1, reason: 'one unit fewer, at renewal');
+
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(laptop.dispose);
   });

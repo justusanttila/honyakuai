@@ -115,6 +115,26 @@ class AccountPanel extends StatelessWidget {
               if (sync.storage case final use?) ...[
                 const SizedBox(height: 12),
                 _SpaceUsed(use),
+                if (use.extraUnits > 0) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Includes ${use.extraUnits * 5} GB of extra space',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                      // Extra space bought in a store is changed there.
+                      if (sync.storeCheckout == null && _sellsOnWeb)
+                        TextButton(
+                          key: const Key('account-remove-space'),
+                          onPressed: () => _removeSpace(context, use),
+                          child: const Text('Remove 5 GB'),
+                        ),
+                    ],
+                  ),
+                ],
               ],
               ..._notices(context),
               const SizedBox(height: 12),
@@ -565,6 +585,45 @@ class AccountPanel extends StatelessWidget {
       sync.subscription?.allowed == true &&
       sync.subscription?.status == SubscriptionStatus.active;
 
+  /// Takes 5 GB off at the next renewal; the space stays until then.
+  Future<void> _removeSpace(BuildContext context, CloudStorageUse use) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove 5 GB?'),
+        content: const Text(
+          'Your space stays as it is until your extra space renews, and is '
+          '5 GB smaller from then on. If what you keep in the cloud is '
+          'larger by then, pictures stop syncing first.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('account-remove-space-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (!(sure ?? false)) return;
+    try {
+      await sync.billing.buySpace(use.extraUnits - 1, returnUrl: _returnUrl);
+    } on CloudException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not change your space: ${e.message}')),
+        );
+      }
+      return;
+    }
+    await sync.refreshSubscription();
+    await sync.readStorage(force: true);
+  }
+
   /// Buys 5 GB more: in the store this build came from, or else on Polar's
   /// checkout (or at once, when the account already has extra space).
   Future<void> _addSpace(BuildContext context) async {
@@ -620,6 +679,7 @@ class AccountPanel extends StatelessWidget {
       if (!(done ?? false)) return;
     }
     await sync.refreshSubscription();
+    await sync.readStorage(force: true);
   }
 
   Future<void> _signOut(BuildContext context) async {

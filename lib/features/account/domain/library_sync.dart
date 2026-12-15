@@ -403,7 +403,7 @@ class LibrarySync extends ChangeNotifier {
       ).run();
       if (arrived > 0) _pulledScopes.add(picturesArrived);
       _lastSynced = clock();
-      await _readStorage();
+      await readStorage();
       _set(LibrarySyncStatus.synced);
     } on CloudUnavailable {
       _set(LibrarySyncStatus.offline);
@@ -414,7 +414,7 @@ class LibrarySync extends ChangeNotifier {
           .catchError((_) => _subscription!);
       _set(LibrarySyncStatus.unpaid);
     } on CloudFull catch (e) {
-      await _readStorage(force: true);
+      await readStorage(force: true);
       _set(LibrarySyncStatus.full, error: e.message);
     } on KeychainUnavailable catch (e) {
       _set(LibrarySyncStatus.failed, error: e.reason);
@@ -686,13 +686,15 @@ class LibrarySync extends ChangeNotifier {
   }
 
   /// Reads how full the account's space is, at most every few minutes
-  /// unless [force]d (after the cloud said it is full).
-  Future<void> _readStorage({bool force = false}) async {
+  /// unless [force]d (after the cloud said it is full, or the space was
+  /// changed).
+  Future<void> readStorage({bool force = false}) async {
     final at = _storageReadAt;
     if (!force && at != null && clock().difference(at).inMinutes < 10) return;
     try {
       _storage = await space.storageUse();
       _storageReadAt = clock();
+      if (!_disposed) notifyListeners();
     } on CloudException catch (e) {
       AppLogger().w('Could not read the cloud space used: $e');
     }
