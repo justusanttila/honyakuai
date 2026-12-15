@@ -283,11 +283,14 @@ own themes, including Black.
 ### Who does what
 
 - `TranslationStateNotifier` (translation/presentation/providers) owns a
-  run: it picks the batches, loops over them, retries, collects
-  `TranslationRunStats` and moves the state through
-  idle → loading → translating → completed / error. It is not autoDispose,
-  and it reads the orchestrator once per run, so changing the model
-  mid-run does not rebuild the run.
+  run: it loops over the batches, collects `TranslationRunStats` and
+  moves the state through idle → loading → translating → completed /
+  error. It is not autoDispose, and it reads the orchestrator once per
+  run, so changing the model mid-run does not rebuild the run. Its
+  decisions are plain Dart in translation/domain/run: `RunBatchSelection`
+  picks the batches, `BatchRetryPolicy` decides retries and stops, and
+  `RunBatchLoader` reads the stored chapters and batches. The run itself
+  is tested with a scripted orchestrator (test/translation/translation_run_test.dart).
 - `TranslationOrchestrator` (translation/domain/services) loads a book
   through its input parser, builds and stores chapters and batches,
   translates the metadata batch and translates one content batch at a time,
@@ -440,7 +443,7 @@ the same request loop; warnings are stored as issues on the batch for
 review. A batch that still fails its checks is saved with its issues and
 marked failed.
 
-Around that, the notifier retries a batch up to three times. Provider
+Around that, the run retries a batch up to three times (`BatchRetryPolicy`). Provider
 errors are told apart in `ai_service_model_fetch.dart`:
 
 - `ProviderTemporaryError` (dropped connection, timeout, 429, 5xx, a
