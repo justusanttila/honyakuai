@@ -9,39 +9,42 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  cupertino_icons: ^1.0.8
-  dio: ^5.4.3+1
-  logger: ^2.3.0
+  # Material widgets, which Flutter 3.50 moved out of the SDK.
+  material_ui: ^1.14.0
+  cupertino_icons: ^2.0.0
+  dio: ^5.11.1
+  logger: ^2.8.0
   retry: ^3.1.2
-  yaml: ^3.1.2
+  yaml: ^3.1.4
   json2yaml: ^3.0.1
   json_repair_flutter: ^2.0.2
   epubx: ^4.0.0
-  file_picker: ^10.3.10
-  path: ^1.9.0
-  path_provider: ^2.1.4
-  shared_preferences: ^2.2.3
+  file_picker: ^13.6.3
+  path: ^1.9.1
+  path_provider: ^2.1.6
+  shared_preferences: ^2.5.6
   archive: ^3.6.1
-  flutter_secure_storage: ^10.0.0
+  flutter_secure_storage: ^11.2.0
 
   # Phones: keep long runs alive in the background and say when they end
   flutter_foreground_task: ^11.0.3
-  flutter_local_notifications: ^22.3.3
+  flutter_local_notifications: ^23.1.0
 
   # State Management
-  flutter_riverpod: ^2.5.1
-  flutter_hooks: ^0.21.3+1
-  hooks_riverpod: ^2.5.1
+  flutter_riverpod: ^3.5.0
+  flutter_hooks: ^0.21.4
+  hooks_riverpod: ^3.5.0
   
   # Database
-  drift: ^2.16.0
-  sqlite3_flutter_libs: ^0.5.20
+  drift: ^2.36.0
+  # SQLite itself comes with sqlite3 3, built by its hooks.
+  sqlite3: ^3.9.3
   
   # Utilities
   freezed_annotation: ^3.1.0
-  html: ^0.15.4
-  async: ^2.11.0
-  crypto: ^3.0.3
+  html: ^0.15.8
+  async: ^2.13.1
+  crypto: ^3.0.8
   tiktoken: 1.0.3
 
   # The shared packages below are pinned to a commit, so a push to one of
@@ -53,13 +56,13 @@ dependencies:
   multi_provider_ai:
     git:
       url: https://github.com/justusanttila/multi_provider_ai.git
-      ref: 37d9abf896163aa709a9fdfa98b9b844c3ea70ae
+      ref: 716cc4b1221ca6846bb73cfb0da66edb84c5552a
 
   # Chat surface for the editing assistant
   conversation_ui:
     git:
       url: https://github.com/justusanttila/conversation_ui.git
-      ref: 0966bfb9a2566184b909c06ec72d6afe68555df1
+      ref: 1b12ac9ca5d9c91b73fe56bc9e0d740c03033657
 
   # Row-level sync between devices (the registry is in lib/core/sync)
   drift_row_sync:
@@ -71,7 +74,7 @@ dependencies:
   encrypted_sync:
     git:
       url: https://github.com/justusanttila/encrypted_sync.git
-      ref: 571b86b73c5029e06522aea10eb2af853a146991
+      ref: 90c9d912435d29ec693bd61cafe12959f5f5631d
 
   # The update check and in-app install, shared by Anttila.dev apps
   anttila_updater:
@@ -84,29 +87,29 @@ dependencies:
     git:
       url: https://github.com/justusanttila/account_databases.git
       ref: 733d7688c9e57c71178a82442749954f46f0d0db
-  package_info_plus: ^9.0.1
-  supabase_flutter: ^2.18.0
+  package_info_plus: ^10.2.2
+  supabase_flutter: ^2.18.5
   url_launcher: ^6.3.3
   super_sliver_list: ^0.4.1
 
   # Desktop: the window's size and place across launches, full screen, and
   # files dropped on the window
-  window_manager: ^0.5.2
-  screen_retriever: ^0.2.2
-  desktop_drop: ^0.7.1
+  window_manager: ^0.7.2
+  screen_retriever: ^0.4.2
+  desktop_drop: ^0.8.4
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  build_runner: ^2.4.12
-  drift_dev: ^2.16.0
-  freezed: ^3.2.4
-  json_serializable: ^6.7.1
-  mockito: ^5.4.4
-  shared_preferences_platform_interface: ^2.4.1
+  build_runner: ^2.17.1
+  drift_dev: ^2.36.0
+  freezed: ^4.0.3
+  json_serializable: ^6.15.2
+  mockito: ^5.6.4
+  shared_preferences_platform_interface: ^2.4.2
   # Signs test update feeds
-  cryptography: ^2.7.0
+  cryptography: ^2.9.0
 
 flutter:
   uses-material-design: true

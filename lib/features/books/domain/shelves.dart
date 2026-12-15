@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/database/app_database.dart';
@@ -45,7 +46,7 @@ final libraryShelfProvider = StateNotifierProvider<LibraryShelfNotifier, int?>(
 final shownShelfProvider = Provider<Shelf?>((ref) {
   final id = ref.watch(libraryShelfProvider);
   if (id == null) return null;
-  final shelves = ref.watch(shelvesProvider).valueOrNull ?? const [];
+  final shelves = ref.watch(shelvesProvider).value ?? const [];
   return shelves.where((s) => s.id == id).firstOrNull;
 });
 

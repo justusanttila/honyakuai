@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
@@ -15,10 +15,10 @@ class ShelfBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final shelves = ref.watch(shelvesProvider).valueOrNull ?? const <Shelf>[];
+    final shelves = ref.watch(shelvesProvider).value ?? const <Shelf>[];
     final shown = ref.watch(shownShelfProvider);
     final byShelf =
-        ref.watch(seriesByShelfProvider).valueOrNull ?? const <int, Set<int>>{};
+        ref.watch(seriesByShelfProvider).value ?? const <int, Set<int>>{};
     final notifier = ref.read(libraryShelfProvider.notifier);
     return SingleChildScrollView(
       key: const Key('shelf-bar'),
@@ -147,7 +147,7 @@ class ShelfBar extends ConsumerWidget {
 /// Asks for a new shelf's name and makes it. Returns its id.
 Future<int?> newShelf(BuildContext context, WidgetRef ref) async {
   final existing = {
-    for (final s in ref.read(shelvesProvider).valueOrNull ?? const <Shelf>[])
+    for (final s in ref.read(shelvesProvider).value ?? const <Shelf>[])
       s.name.toLowerCase(),
   };
   final suggestions = [
@@ -263,7 +263,7 @@ class _ShelvesDialogState extends ConsumerState<_ShelvesDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final shelves = ref.watch(shelvesProvider).valueOrNull ?? const <Shelf>[];
+    final shelves = ref.watch(shelvesProvider).value ?? const <Shelf>[];
     return AlertDialog(
       title: const Text('Shelves'),
       contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -44,6 +44,13 @@ Map<String, Object?> _novel(String ncode, {int episodes = 400, int end = 0}) =>
     };
 
 void main() {
+  // The scope's Drift streams close on a zero timer when the tree goes;
+  // unmounting inside the test lets that timer run before it ends.
+  Future<void> unmount(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
+  }
+
   group('NarouSearchQuery', () {
     test('maps the filters to API parameters', () {
       const query = NarouSearchQuery(
@@ -656,6 +663,7 @@ void main() {
     expect(find.text('Tell me what you want to read.'), findsOneWidget);
     // The 18+ switch lives in Settings, not in the top bar.
     expect(find.text('18+'), findsNothing);
+    await unmount(tester);
   });
 
   test('a search is saved and comes back with its conversation', () async {
@@ -861,6 +869,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('attached-n2222bb')), findsOneWidget);
     expect(find.text('Attached'), findsOneWidget);
+    await unmount(tester);
   });
 
   testWidgets('a reply with results leaves the sent message where it was', (
@@ -977,6 +986,7 @@ void main() {
     // view does not land at the end of the chat.
     expect(find.text('only finished'), findsOneWidget);
     expect(tester.getTopLeft(find.text('only finished')).dy, pinned);
+    await unmount(tester);
   });
 
   test('a question is answered in words after reading an episode', () async {
@@ -1382,6 +1392,7 @@ void main() {
       expect(search.rounds.map((r) => r.request), ['slow life', 'long ones']);
       expect(search.rounds.last.answer, 'Many.');
       expect(find.byKey(const Key('cancel-edit')), findsNothing);
+      await unmount(tester);
     });
   });
 

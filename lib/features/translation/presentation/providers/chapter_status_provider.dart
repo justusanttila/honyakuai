@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../domain/services/batch_estimates.dart';

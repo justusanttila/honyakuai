@@ -92,6 +92,10 @@ void main() {
       );
 
       // The glossary screen follows the open project.
+      // Riverpod 3 pauses a provider nobody listens to, so a bare read of a
+      // stream's future would wait forever; the screen listens.
+      final screen = c.listen(userGlossaryEntriesProvider, (_, _) {});
+      addTearDown(screen.close);
       expect(
         userTerms(await c.read(userGlossaryEntriesProvider.future)),
         ['勇者=the Brave'],

@@ -39,11 +39,11 @@ Future<String?> pickFileWithExtensions(
 }) async {
   // Android's picker filters by MIME type and knows none for .yaml or
   // .epub on many devices, so everything is offered and checked afterwards.
-  final result = await FilePicker.platform.pickFiles(
+  final picked = await FilePicker.pickFile(
     type: isMobilePlatform ? FileType.any : FileType.custom,
     allowedExtensions: isMobilePlatform ? null : extensions,
   );
-  final path = result?.files.single.path;
+  final path = picked?.path;
   if (path == null) return null;
   if (!isMobilePlatform) return path;
 
@@ -66,11 +66,12 @@ Future<String?> pickFileWithExtensions(
 }
 
 /// Asks where to save a file named [fileName] and has [write] produce it.
-/// Returns where it was saved, or null when the dialog was dismissed.
+/// Returns where it was saved (on phones its name), or null when the dialog
+/// was dismissed.
 ///
-/// Desktops give a path to write to. Phones give no writable path: the file
-/// is written to a temporary folder first and its bytes are handed to the
-/// system's save dialog.
+/// [write] fills a temporary file whose bytes go to the place the user
+/// picks. Where the dialog can take a stream (the desktops), [write] runs
+/// only once a place is picked, so a dismissed dialog costs nothing.
 Future<String?> saveFileWith({
   required String fileName,
   required String extension,
@@ -86,30 +87,39 @@ Future<String?> saveFileWith({
         : fileName,
     extension: extension,
   );
-  if (!isMobilePlatform) {
-    var path = await FilePicker.platform.saveFile(
-      dialogTitle: dialogTitle,
-      fileName: fileName,
-      type: FileType.custom,
-      allowedExtensions: [extension],
-    );
-    if (path == null) return null;
-    if (!path.toLowerCase().endsWith('.$extension')) path += '.$extension';
-    await write(path);
-    return path;
-  }
-
   final temp = await getTemporaryDirectory();
   final dir = await Directory(p.join(temp.path, 'exports')).create();
   final file = File(p.join(dir.path, fileName));
+  final extensions = [extension];
   try {
-    await write(file.path);
-    final saved = await FilePicker.platform.saveFile(
-      dialogTitle: dialogTitle,
-      fileName: fileName,
-      bytes: await file.readAsBytes(),
-    );
-    return saved == null ? null : fileName;
+    final Uri? saved;
+    if (FilePicker.supportsSaveFileFromStream) {
+      Stream<Uint8List> produce() async* {
+        await write(file.path);
+        yield* file.openRead().map(Uint8List.fromList);
+      }
+
+      saved = await FilePicker.saveFileFromStream(
+        dialogTitle: dialogTitle,
+        fileName: fileName,
+        data: produce(),
+        darwinOptions: DarwinOptions(saveExtensions: extensions),
+        windowsOptions: WindowsOptions(saveExtensions: extensions),
+        linuxOptions: LinuxOptions(saveExtensions: extensions),
+      );
+    } else {
+      await write(file.path);
+      saved = await FilePicker.saveFile(
+        dialogTitle: dialogTitle,
+        fileName: fileName,
+        bytes: await file.readAsBytes(),
+        darwinOptions: DarwinOptions(saveExtensions: extensions),
+        windowsOptions: WindowsOptions(saveExtensions: extensions),
+        linuxOptions: LinuxOptions(saveExtensions: extensions),
+      );
+    }
+    if (saved == null) return null;
+    return saved.isScheme('file') ? saved.toFilePath() : fileName;
   } finally {
     if (await file.exists()) await file.delete();
   }

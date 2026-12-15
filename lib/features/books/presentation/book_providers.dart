@@ -49,12 +49,12 @@ final chapterNumberOffsetProvider = Provider.autoDispose.family<int, String>((
   ref,
   bookId,
 ) {
-  final book = ref.watch(bookProvider(bookId)).valueOrNull;
+  final book = ref.watch(bookProvider(bookId)).value;
   if (book == null || !book.isWebNovel) return 0;
-  final stored = ref.watch(chapterCountsProvider).valueOrNull?[bookId]?.stored;
+  final stored = ref.watch(chapterCountsProvider).value?[bookId]?.stored;
   final range = ref
       .watch(webNovelChapterRangeProvider((book.epubPath, stored)))
-      .valueOrNull;
+      .value;
   return range == null ? 0 : range.first - 1;
 });
 
@@ -68,14 +68,14 @@ final newChaptersOnSiteProvider = Provider.autoDispose.family<int, String>((
   ref,
   bookId,
 ) {
-  final book = ref.watch(bookProvider(bookId)).valueOrNull;
+  final book = ref.watch(bookProvider(bookId)).value;
   final total = book?.totalChapters;
   if (book == null || !book.isWebNovel || total == null) return 0;
-  final stored = ref.watch(chapterCountsProvider).valueOrNull?[bookId]?.stored;
+  final stored = ref.watch(chapterCountsProvider).value?[bookId]?.stored;
   // A novel imported from a later chapter goes on after its last one.
   final range = ref
       .watch(webNovelChapterRangeProvider((book.epubPath, stored)))
-      .valueOrNull;
+      .value;
   final loadedUpTo = range?.last ?? stored;
   return loadedUpTo != null && total > loadedUpTo ? total - loadedUpTo : 0;
 });

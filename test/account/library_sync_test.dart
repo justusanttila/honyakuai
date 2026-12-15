@@ -8,7 +8,7 @@ import 'package:encrypted_sync/testing/fake_store.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
 import 'package:encrypted_sync/testing/fake_cloud.dart';
 import 'package:encrypted_sync/testing/fake_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/utils/book_id.dart';

@@ -5,7 +5,7 @@ import 'package:encrypted_sync/account/account_keys.dart';
 import 'package:encrypted_sync/billing/store_checkout.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
 import 'package:encrypted_sync/crypto/keyring.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -26,7 +26,7 @@ class AccountCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sync = ref.watch(librarySyncProvider).valueOrNull;
+    final sync = ref.watch(librarySyncProvider).value;
     if (sync == null) return const SizedBox.shrink();
     final storage = ref.watch(accountStorageProvider);
     return ListenableBuilder(

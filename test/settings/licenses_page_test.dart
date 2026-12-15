@@ -2,7 +2,7 @@
 // text of the one picked, under an ordinary bar, with the app's own licence
 // and its font's among the packages'.
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/utils/app_licenses.dart';
 import 'package:honyakuai/features/settings/presentation/licenses_page.dart';

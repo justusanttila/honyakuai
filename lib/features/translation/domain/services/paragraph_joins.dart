@@ -20,8 +20,7 @@ abstract final class ParagraphJoins {
     final match = _comment.firstMatch(html);
     if (match == null) return const {};
     return {
-      for (final part in match.group(1)!.split(','))
-        if (int.tryParse(part.trim()) case final n?) n,
+      for (final part in match.group(1)!.split(',')) ?int.tryParse(part.trim()),
     };
   }
 

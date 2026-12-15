@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../core/providers/database_provider.dart';
@@ -74,7 +74,7 @@ class AssistantContextMeterButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final usage = ref.watch(assistantContextUsageProvider(bookId)).valueOrNull;
+    final usage = ref.watch(assistantContextUsageProvider(bookId)).value;
     if (usage == null) return const SizedBox.shrink();
     return IconButton(
       key: const Key('context-meter'),
@@ -104,7 +104,7 @@ class AssistantContextSheet extends ConsumerWidget {
     );
     final assistant = ref
         .watch(assistantContextUsageProvider(bookId))
-        .valueOrNull;
+        .value;
     return _Sheet(
       children: [
         _UsageSection(

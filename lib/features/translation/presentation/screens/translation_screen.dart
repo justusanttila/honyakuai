@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -54,7 +54,7 @@ class TranslationScreen extends HookConsumerWidget {
       );
     }, [batches.value, selectedChapters.value, selectedMetadata.value]);
 
-    final book = ref.watch(currentBookProvider).valueOrNull;
+    final book = ref.watch(currentBookProvider).value;
     final translatedTitle = book?.translatedTitle;
     final bookTitle = epubPath == null
         ? null

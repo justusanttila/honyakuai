@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import '../../features/ai/domain/services/ai_service.dart';
 import 'settings_provider.dart';
 import '../../services/app_logger.dart';

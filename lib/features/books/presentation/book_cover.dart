@@ -1,8 +1,7 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
@@ -67,7 +66,7 @@ class BookCover extends ConsumerWidget {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     Widget cover;
     if (path != null && path.isNotEmpty) {
-      final bytes = ref.watch(bookCoverProvider((book.id, path))).valueOrNull;
+      final bytes = ref.watch(bookCoverProvider((book.id, path))).value;
       cover = bytes == null
           ? placeholder
           : ClipRRect(
@@ -212,16 +211,12 @@ Future<void> showCoverSheet(
 }
 
 Future<List<int>?> _pickPictureFile() async {
-  final result = await FilePicker.platform.pickFiles(
+  final file = await FilePicker.pickFile(
     type: FileType.image,
     dialogTitle: 'Choose a cover picture',
   );
-  final file = result?.files.singleOrNull;
   if (file == null) return null;
-  if (file.bytes != null) return file.bytes;
-  final path = file.path;
-  if (path == null) return null;
-  return File(path).readAsBytes();
+  return file.xFile.readAsBytes();
 }
 
 /// A grid of the book's pictures to choose the cover from.

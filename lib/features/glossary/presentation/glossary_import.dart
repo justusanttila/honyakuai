@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../core/providers/project_provider.dart';
@@ -24,7 +24,7 @@ Future<void> pickAndImportGlossary(BuildContext context, WidgetRef ref) async {
   }
   if (yamlPath == null) return;
 
-  final before = ref.read(userGlossaryEntriesProvider).valueOrNull?.length ?? 0;
+  final before = ref.read(userGlossaryEntriesProvider).value?.length ?? 0;
   await ref.read(glossaryManagerProvider.notifier).importFromYaml(yamlPath);
   final failure = ref.read(glossaryManagerProvider).error;
   if (failure != null) {

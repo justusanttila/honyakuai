@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/translation_batch.dart';
@@ -19,7 +19,7 @@ class CostEstimateWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final estimates = ref.watch(batchEstimatesProvider(bookId)).valueOrNull;
+    final estimates = ref.watch(batchEstimatesProvider(bookId)).value;
     final chapterCount = selectedBatches.fold<int>(
       0,
       (sum, batch) => sum + batch.chapters.length,

@@ -28,8 +28,7 @@ class RunBatchLoader {
   ) async {
     final stored = await repository.getBatchesForBook(bookId);
     final byIndex = <int, TranslatableChapter>{
-      for (final chapter in chapters)
-        if (_chapterIndex(chapter.id) case final index?) index: chapter,
+      for (final chapter in chapters) ?_chapterIndex(chapter.id): chapter,
     };
     final result = <TranslationBatch>[];
     for (final batch in stored) {

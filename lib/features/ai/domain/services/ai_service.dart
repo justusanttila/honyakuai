@@ -153,7 +153,7 @@ R withGenerationProgress<R>(
   body,
   zoneValues: {
     generationProgressZoneKey: progress,
-    if (onWritten != null) generationWrittenZoneKey: onWritten,
+    generationWrittenZoneKey: ?onWritten,
   },
 );
 
@@ -194,10 +194,7 @@ class AIService {
     }
   }
 
-  static Future<List<String>> fetchModels(
-    AIProvider provider,
-    String apiKey,
-  ) {
+  static Future<List<String>> fetchModels(AIProvider provider, String apiKey) {
     return fetchModelsImpl(provider, apiKey);
   }
 

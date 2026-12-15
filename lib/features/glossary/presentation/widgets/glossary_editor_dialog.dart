@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../../../core/providers/project_provider.dart';
@@ -19,7 +19,7 @@ class GlossaryEditorDialog extends HookConsumerWidget {
     final projectId = ref.watch(currentProjectIdProvider);
     final projectName = ref
         .watch(projectsProvider)
-        .valueOrNull
+        .value
         ?.where((p) => p.id == projectId)
         .firstOrNull
         ?.name;

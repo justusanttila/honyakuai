@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Opens a popup menu of [items] where the mouse was right-clicked
 /// ([globalPosition]) and returns the chosen value, as desktop apps do.

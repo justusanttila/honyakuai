@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show SelectionStatus;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -788,7 +788,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       Theme.of(context).brightness,
     );
 
-    final book = bookAsync.valueOrNull;
+    final book = bookAsync.value;
     Widget body;
     if (book == null) {
       body = SafeArea(

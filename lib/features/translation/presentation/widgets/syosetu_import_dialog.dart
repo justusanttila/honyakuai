@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -788,7 +788,7 @@ class SeriesPicker extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final projects = ref.watch(projectsProvider).valueOrNull ?? const [];
+    final projects = ref.watch(projectsProvider).value ?? const [];
     final known = value == null || projects.any((p) => p.id == value);
     return DropdownButtonFormField<int?>(
       key: const Key('import-series'),

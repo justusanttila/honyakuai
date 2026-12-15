@@ -1,6 +1,6 @@
 import 'package:conversation_ui/conversation_ui.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The chat composers' look, taken from ChapterAI's prompt field: a filled
 /// pill-shaped field with the send or stop button inside it at the trailing

@@ -1,9 +1,16 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/syosetu_import_dialog.dart';
 
 void main() {
+  // The scope's Drift streams close on a zero timer when the tree goes;
+  // unmounting inside the test lets that timer run before it ends.
+  Future<void> unmount(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
+  }
+
   testWidgets('dialog offers a link field, saved-page option and Import', (
     tester,
   ) async {
@@ -45,6 +52,7 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
+    await unmount(tester);
   });
 
   testWidgets('a novel picked in the search is filled in, not started', (
@@ -74,5 +82,6 @@ void main() {
       tester.widget<Checkbox>(find.byKey(const Key('syosetu-limit'))).onChanged,
       isNotNull,
     );
+    await unmount(tester);
   });
 }
