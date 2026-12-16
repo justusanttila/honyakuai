@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/beta.dart';
 import 'eula_dialog.dart';
 import 'licenses_page.dart';
 import 'report_problem.dart';
@@ -44,10 +45,6 @@ class _AboutHonyakuAIState extends State<AboutHonyakuAI> {
   /// Shown when no mail app took the address, which is then copied.
   bool _mailCopied = false;
 
-  static String _describe(PackageInfo info) => info.buildNumber.isEmpty
-      ? info.version
-      : '${info.version} (build ${info.buildNumber})';
-
   Future<void> _copy(String version) async {
     await Clipboard.setData(ClipboardData(text: 'HonyakuAI $version'));
     if (mounted) setState(() => _copied = true);
@@ -81,7 +78,7 @@ class _AboutHonyakuAIState extends State<AboutHonyakuAI> {
           future: _info,
           builder: (context, snapshot) {
             final info = snapshot.data;
-            final version = info == null ? null : _describe(info);
+            final version = info == null ? null : describeAppVersion(info);
             return SingleChildScrollView(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(24, 8, 8, 16),

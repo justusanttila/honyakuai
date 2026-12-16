@@ -29,6 +29,14 @@ on:
         description: Android APK
         type: boolean
         default: true
+      # Beta builds are the same app with the features still in beta shown
+      # (lib/core/beta.dart), on the same signing key, so they install
+      # over the other builds; they read the beta update feed, and each
+      # file's name ends in -beta.
+      beta:
+        description: Beta features
+        type: boolean
+        default: false
       windows:
         description: Windows installer
         type: boolean
@@ -37,6 +45,10 @@ on:
         description: Linux
         type: boolean
         default: false
+
+# Empty, or "all" for a build with the beta features (lib/core/beta.dart).
+env:
+  BETA: ${{ inputs.beta && 'all' || '' }}
 
 jobs:
   version:
@@ -48,7 +60,7 @@ jobs:
       name: ${{ steps.number.outputs.name }}
       number: ${{ steps.number.outputs.number }}
       sha: ${{ steps.number.outputs.sha }}
-      file: HonyakuAI-${{ steps.number.outputs.name }}-${{ steps.number.outputs.number }}
+      file: HonyakuAI-${{ steps.number.outputs.name }}-${{ steps.number.outputs.number }}${{ inputs.beta && '-beta' || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -135,6 +147,7 @@ jobs:
         run: |
           flutter build apk --release --target-platform android-arm64 \
             --dart-define-from-file=cloud.json \
+            --dart-define=BETA=${{ env.BETA }} \
             --build-name=$VERSION --build-number=$BUILD
           mv build/app/outputs/flutter-apk/app-release.apk $APK.apk
 
@@ -172,6 +185,7 @@ jobs:
         run: >-
           flutter build windows --release
           --dart-define-from-file=cloud.json
+          --dart-define=BETA=${{ env.BETA }}
           --build-name=$env:VERSION --build-number=$env:BUILD
 
       # The Visual C++ runtime goes beside the app (Flutter's documented
@@ -236,6 +250,7 @@ jobs:
         run: |
           flutter build linux --release \
             --dart-define-from-file=cloud.json \
+            --dart-define=BETA=${{ env.BETA }} \
             --build-name=$VERSION --build-number=$BUILD
           tar -czf $FILE-linux-x64.tar.gz -C build/linux/x64/release \
             --transform 's,^bundle,honyakuai,' bundle
