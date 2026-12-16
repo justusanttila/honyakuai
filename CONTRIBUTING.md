@@ -35,6 +35,9 @@ the details.
 flutter build appbundle --release --dart-define=APP_STORE=play
 ```
 
+The Build workflow makes the Play bundle with its Google Play box, signed
+with the same key as the APK.
+
 ## Checks
 
 ```sh
