@@ -8,9 +8,21 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/beta.dart';
+
 /// HonyakuAI's update feed, which its Release workflow writes on anttila.dev.
 const honyakuUpdateFeed =
     'https://anttila.dev/releases/honyakuai/update-feed.json';
+
+/// The feed of builds with the beta features (see `core/beta.dart`). A beta
+/// build reads it instead, so an update never swaps it for a build without
+/// them.
+const honyakuBetaUpdateFeed =
+    'https://anttila.dev/releases/honyakuai/update-feed-beta.json';
+
+/// The feed this build looks for new versions in.
+String get honyakuFeedForThisBuild =>
+    isBetaBuild ? honyakuBetaUpdateFeed : honyakuUpdateFeed;
 
 /// HonyakuAI's ids in the stores. A build from a store asks that store for
 /// updates instead of the feed. Add the Microsoft Store's product id once
@@ -27,7 +39,8 @@ Future<UpdateInfo?> checkForUpdate({UpdateChecker? checker}) async {
   final package = await PackageInfo.fromPlatform();
   final platform = UpdatePlatform.current;
   final updates =
-      checker ?? UpdateChecker(feedUrl: honyakuUpdateFeed, store: honyakuStore);
+      checker ??
+      UpdateChecker(feedUrl: honyakuFeedForThisBuild, store: honyakuStore);
   return updates.check(
     currentVersion: package.version,
     // The "+N" the build was made with, so a rebuild of the same version
@@ -329,11 +342,7 @@ class _UpdateTileState extends State<UpdateTile> {
       future: _package,
       builder: (context, snapshot) {
         final package = snapshot.data;
-        final version = package == null
-            ? ''
-            : package.buildNumber.isEmpty
-            ? package.version
-            : '${package.version} (build ${package.buildNumber})';
+        final version = package == null ? '' : describeAppVersion(package);
         return ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.system_update_alt),

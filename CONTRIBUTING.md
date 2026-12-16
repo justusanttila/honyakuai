@@ -25,15 +25,20 @@ flutter run
 ### Store builds
 
 A build for a store is made with `--dart-define=APP_STORE=...` (`play`,
-`msstore`). It then leaves updates to that store instead of the update feed
-on anttila.dev; a Flatpak or Snap is recognised as it runs and needs no
-flag. `APP_STORE=play` also leaves the permission to install packages out of
-the Android build, which Google Play requires. anttila_updater's README has
-the details.
+`appstore`, `msstore`). It then leaves updates to that store instead of the
+update feed on anttila.dev; a Flatpak or Snap is recognised as it runs and
+needs no flag. `APP_STORE=play` also leaves the permission to install
+packages out of the Android build, which Google Play requires.
+anttila_updater's README has the details.
 
 ```sh
 flutter build appbundle --release --dart-define=APP_STORE=play
 ```
+
+The Build workflow makes them with its Google Play, App Store and Mac App
+Store boxes, and can send the App Store ones to App Store Connect for
+TestFlight. The App Store builds need the signing secrets listed at the top
+of the workflow; the Play bundle is signed with the same key as the APK.
 
 ## Checks
 

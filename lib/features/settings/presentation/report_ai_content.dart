@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../../core/beta.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../report/ai_content_report.dart';
@@ -91,9 +92,7 @@ class _ReportAiContentDialogState extends ConsumerState<ReportAiContentDialog> {
       String? version;
       try {
         final info = await PackageInfo.fromPlatform();
-        version = info.buildNumber.isEmpty
-            ? info.version
-            : '${info.version} (build ${info.buildNumber})';
+        version = describeAppVersion(info);
       } on Object {
         version = null;
       }
