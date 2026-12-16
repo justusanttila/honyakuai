@@ -1,6 +1,6 @@
 # Honyaku AI
 
-A Flutter app (Android, Windows, Linux) that translates whole books with AI
+A Flutter app (Android, iOS, Windows, macOS, Linux) that translates whole books with AI
 in batches sharing one conversation, checks every batch, and lets you
 review, read and export the result.
 [technical_architecture.md](technical_architecture.md) says where each part

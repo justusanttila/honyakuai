@@ -1,0 +1,25 @@
+#!/bin/bash
+# Runs as root before the installer copies the new HonyakuAI in. Asks a
+# running HonyakuAI to quit, so it closes as it would from its menu, and
+# stops it if it hasn't gone in ten seconds. Then removes the old app, so
+# no file of the earlier version is left inside the new one, which would
+# break its signature.
+bundle_id=dev.anttila.honyakuai
+target=/Applications/HonyakuAI.app
+
+if pgrep -xq HonyakuAI; then
+  user=$(stat -f %Su /dev/console)
+  launchctl asuser "$(id -u "$user")" sudo -u "$user" \
+    osascript -e "tell application id \"$bundle_id\" to quit" || true
+  for _ in $(seq 10); do
+    pgrep -xq HonyakuAI || break
+    sleep 1
+  done
+  pkill -x HonyakuAI || true
+fi
+
+if [ -d "$target" ] &&
+  [ "$(defaults read "$target/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "$bundle_id" ]; then
+  rm -rf "$target"
+fi
+exit 0

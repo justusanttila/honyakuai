@@ -1,6 +1,6 @@
 # HonyakuAI
 
-HonyakuAI is a Flutter app (Linux, Windows and Android) for reading untranslated novels: it translates web novels and book files from any language (with special rules for Japanese, Chinese and Korean) into the language you choose, using LLM providers, with persistent translation progress, glossary tooling, and EPUB export.
+HonyakuAI is a Flutter app (Linux, Windows, macOS, Android, iPhone and iPad) for reading untranslated novels: it translates web novels and book files from any language (with special rules for Japanese, Chinese and Korean) into the language you choose, using LLM providers, with persistent translation progress, glossary tooling, and EPUB export.
 
 ## Current App State
 

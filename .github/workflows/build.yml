@@ -5,12 +5,12 @@ name: Build
 #
 # Every build of a run carries the same version, both parts from
 # pubspec.yaml: the name before the "+", and the build number after it
-# (Android's version code, the last part of the Windows version). Each run
-# first raises the build number on the default branch by one and pushes
-# that (.github/actions/build-number), whichever branch it builds, so each
-# build installs over the last on every platform, and a build made on a
-# computer from pubspec.yaml after a git pull counts on from the same
-# number. Each file is named after both, as
+# (Android's version code, CFBundleVersion, the last part of the Windows
+# version). Each run first raises the build number on the default branch
+# by one and pushes that (.github/actions/build-number), whichever branch
+# it builds, so each build installs over the last on every platform, and a
+# build made on a computer from pubspec.yaml after a git pull counts on
+# from the same number. Each file is named after both, as
 # HonyakuAI-1.0.0-42-android-arm64.apk, and so is the artifact holding it.
 #
 # The repository's secrets it reads:
@@ -20,8 +20,18 @@ name: Build
 #   ANDROID_KEYSTORE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
 #   ANDROID_KEY_PASSWORD       the APK's signing key (see below)
 #
-# There is no macOS or iOS project in the repository yet, so no Apple
-# builds, for the App Store or otherwise.
+# and for the App Store builds:
+#   APPLE_CERTIFICATES, APPLE_CERTIFICATES_PASSWORD
+#                              a .p12 exported from Keychain Access holding
+#                              the Apple Distribution identity and, for the
+#                              Mac App Store, Mac Installer Distribution
+#   APPSTORE_IOS_PROFILE, APPSTORE_MACOS_PROFILE
+#                              the App Store provisioning profiles for
+#                              dev.anttila.honyakuai (base64), made in the
+#                              developer account for iOS and for macOS
+#   APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID,
+#   APP_STORE_CONNECT_KEY      an App Store Connect API key (the .p8 file's
+#                              text), only to send the builds there
 on:
   workflow_dispatch:
     inputs:
@@ -45,10 +55,34 @@ on:
         description: Linux
         type: boolean
         default: false
+      # macOS runner minutes count ten times against a private repository's
+      # quota, so build these only when needed.
+      macos:
+        description: macOS
+        type: boolean
+        default: false
+      ios:
+        description: iOS
+        type: boolean
+        default: false
       # An app bundle for Google Play, built with APP_STORE=play so Play
       # updates it and the install permission is left out.
       play:
         description: Google Play (AAB)
+        type: boolean
+        default: false
+      # Signed for the stores (APP_STORE=appstore), so the store updates
+      # them; the secrets are listed at the top.
+      app_store_ios:
+        description: App Store, iPhone and iPad (IPA)
+        type: boolean
+        default: false
+      app_store_macos:
+        description: Mac App Store (PKG)
+        type: boolean
+        default: false
+      app_store_upload:
+        description: Send the App Store builds to App Store Connect (TestFlight)
         type: boolean
         default: false
 
@@ -298,3 +332,165 @@ jobs:
           path: honyakuai/${{ env.FILE }}-linux-x64.tar.gz
           if-no-files-found: error
           retention-days: 14
+
+  # macOS and iOS, for anttila.dev and for the App Store, share one runner,
+  # so their setup is paid for once.
+  apple:
+    needs: version
+    if: inputs.macos || inputs.ios || inputs.app_store_ios || inputs.app_store_macos
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.name }}
+      BUILD: ${{ needs.version.outputs.number }}
+      FILE: ${{ needs.version.outputs.file }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          path: honyakuai
+      - name: Set up
+        uses: ./honyakuai/.github/actions/setup
+        with:
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
+
+      # An installer (installer/macos/build-pkg.sh) that quits a running
+      # HonyakuAI and replaces the one in Applications. Neither it nor the
+      # app is notarized, so Gatekeeper refuses the installer when it is
+      # first opened: then System Settings → Privacy & Security → Open
+      # Anyway (right-click → Open before macOS 15).
+      - name: Build macOS
+        if: inputs.macos
+        working-directory: honyakuai
+        run: |
+          flutter build macos --release \
+            --dart-define-from-file=cloud.json \
+            --dart-define=BETA=${{ env.BETA }} \
+            --build-name=$VERSION --build-number=$BUILD
+          bash installer/macos/build-pkg.sh $VERSION $BUILD $FILE-macos.pkg
+
+      # Unsigned: a sideloading tool (Sideloadly, AltStore) signs it with
+      # the installer's own Apple ID.
+      - name: Build iOS
+        if: inputs.ios
+        working-directory: honyakuai
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define-from-file=cloud.json \
+            --dart-define=BETA=${{ env.BETA }} \
+            --build-name=$VERSION --build-number=$BUILD
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr $FILE-ios-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.macos
+        with:
+          name: ${{ env.FILE }}-macos
+          path: honyakuai/${{ env.FILE }}-macos.pkg
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.ios
+        with:
+          name: ${{ env.FILE }}-ios-unsigned
+          path: honyakuai/${{ env.FILE }}-ios-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      # The App Store builds come after the ones above, which the signing
+      # setup would otherwise sign for the store as well.
+      - name: App Store signing (iOS)
+        id: ios_signing
+        if: inputs.app_store_ios
+        uses: ./honyakuai/.github/actions/app-store-signing
+        with:
+          platform: ios
+          project: honyakuai
+          certificates: ${{ secrets.APPLE_CERTIFICATES }}
+          certificates-password: ${{ secrets.APPLE_CERTIFICATES_PASSWORD }}
+          profile: ${{ secrets.APPSTORE_IOS_PROFILE }}
+
+      - name: Build for the App Store (iOS)
+        if: inputs.app_store_ios
+        working-directory: honyakuai
+        run: |
+          flutter build ipa --release \
+            --export-options-plist=${{ steps.ios_signing.outputs.export-options }} \
+            --dart-define-from-file=cloud.json \
+            --dart-define=APP_STORE=appstore --dart-define=BETA=${{ env.BETA }} \
+            --build-name=$VERSION --build-number=$BUILD
+          mv build/ios/ipa/*.ipa $FILE-app-store-ios.ipa
+
+      - name: App Store signing (macOS)
+        id: macos_signing
+        if: inputs.app_store_macos
+        uses: ./honyakuai/.github/actions/app-store-signing
+        with:
+          platform: macos
+          project: honyakuai
+          certificates: ${{ secrets.APPLE_CERTIFICATES }}
+          certificates-password: ${{ secrets.APPLE_CERTIFICATES_PASSWORD }}
+          profile: ${{ secrets.APPSTORE_MACOS_PROFILE }}
+
+      # The Mac App Store takes the app as an installer package signed with
+      # the Mac Installer Distribution identity.
+      - name: Build for the Mac App Store
+        if: inputs.app_store_macos
+        working-directory: honyakuai
+        env:
+          INSTALLER: ${{ steps.macos_signing.outputs.installer-identity }}
+          KEYCHAIN: ${{ steps.macos_signing.outputs.keychain }}
+        run: |
+          flutter build macos --release \
+            --dart-define-from-file=cloud.json \
+            --dart-define=APP_STORE=appstore --dart-define=BETA=${{ env.BETA }} \
+            --build-name=$VERSION --build-number=$BUILD
+          app=$(ls -d build/macos/Build/Products/Release/*.app | head -n 1)
+          productbuild --component "$app" /Applications \
+            --sign "$INSTALLER" --keychain "$KEYCHAIN" $FILE-app-store-macos.pkg
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.app_store_ios
+        with:
+          name: ${{ env.FILE }}-app-store-ios
+          path: honyakuai/${{ env.FILE }}-app-store-ios.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.app_store_macos
+        with:
+          name: ${{ env.FILE }}-app-store-macos
+          path: honyakuai/${{ env.FILE }}-app-store-macos.pkg
+          if-no-files-found: error
+          retention-days: 14
+
+      # Sends the builds to App Store Connect, where they appear in
+      # TestFlight once Apple has processed them; nothing is submitted for
+      # review.
+      - name: Send to App Store Connect
+        if: inputs.app_store_upload && (inputs.app_store_ios || inputs.app_store_macos)
+        working-directory: honyakuai
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+          IOS: ${{ inputs.app_store_ios }}
+          MACOS: ${{ inputs.app_store_macos }}
+        run: |
+          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$KEY" ]; then
+            echo "::error::Sending builds needs the APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID and APP_STORE_CONNECT_KEY secrets."
+            exit 1
+          fi
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$KEY" > ~/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8
+          if [ "$IOS" = true ]; then
+            xcrun altool --upload-app -t ios -f $FILE-app-store-ios.ipa \
+              --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+          fi
+          if [ "$MACOS" = true ]; then
+            xcrun altool --upload-app -t macos -f $FILE-app-store-macos.pkg \
+              --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+          fi
