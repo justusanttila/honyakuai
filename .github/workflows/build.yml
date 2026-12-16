@@ -21,7 +21,7 @@ name: Build
 #   ANDROID_KEY_PASSWORD       the APK's signing key (see below)
 #
 # There is no macOS or iOS project in the repository yet, so no Apple
-# builds.
+# builds, for the App Store or otherwise.
 on:
   workflow_dispatch:
     inputs:
@@ -43,6 +43,12 @@ on:
         default: true
       linux:
         description: Linux
+        type: boolean
+        default: false
+      # An app bundle for Google Play, built with APP_STORE=play so Play
+      # updates it and the install permission is left out.
+      play:
+        description: Google Play (AAB)
         type: boolean
         default: false
 
@@ -74,9 +80,10 @@ jobs:
           pubspec: pubspec.yaml
           app: Honyaku AI
 
+  # The APK and the Google Play bundle share one runner and signing key.
   android:
     needs: version
-    if: inputs.android
+    if: inputs.android || inputs.play
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -143,6 +150,7 @@ jobs:
 
       # 64-bit ARM only: every phone it is meant for.
       - name: Build
+        if: inputs.android
         working-directory: honyakuai
         run: |
           flutter build apk --release --target-platform android-arm64 \
@@ -152,9 +160,38 @@ jobs:
           mv build/app/outputs/flutter-apk/app-release.apk $APK.apk
 
       - uses: actions/upload-artifact@v7
+        if: inputs.android
         with:
           name: ${{ env.APK }}
           path: honyakuai/${{ env.APK }}.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # Every processor in one bundle, from which Play hands each phone its
+      # own. Play only takes a bundle signed with the upload key it knows,
+      # so this one never falls back to the debug key. Play signs what it
+      # delivers with its own app signing key: for its copy to install over
+      # an APK from anttila.dev, give Play the key above as the app signing
+      # key when the app is first set up there.
+      - name: Build for Google Play
+        if: inputs.play
+        working-directory: honyakuai
+        run: |
+          if [ ! -f android/key.properties ]; then
+            echo "::error::A Google Play bundle needs the ANDROID_KEYSTORE secrets to sign it."
+            exit 1
+          fi
+          flutter build appbundle --release \
+            --dart-define-from-file=cloud.json \
+            --dart-define=APP_STORE=play --dart-define=BETA=${{ env.BETA }} \
+            --build-name=$VERSION --build-number=$BUILD
+          mv build/app/outputs/bundle/release/app-release.aab ${{ needs.version.outputs.file }}-play.aab
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.play
+        with:
+          name: ${{ needs.version.outputs.file }}-play
+          path: honyakuai/${{ needs.version.outputs.file }}-play.aab
           if-no-files-found: error
           retention-days: 14
 
