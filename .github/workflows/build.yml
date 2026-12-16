@@ -32,6 +32,9 @@ name: Build
 #   APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID,
 #   APP_STORE_CONNECT_KEY      an App Store Connect API key (the .p8 file's
 #                              text), only to send the builds there
+#
+# "Release when done" reads RELEASE_TOKEN: a fine-grained token with
+# Actions read and write on anttila.dev-releases, to start its Release.
 on:
   workflow_dispatch:
     inputs:
@@ -83,6 +86,13 @@ on:
         default: false
       app_store_upload:
         description: Send the App Store builds to App Store Connect (TestFlight)
+        type: boolean
+        default: false
+      # Once every platform built, starts the Release workflow of
+      # anttila.dev-releases for this build (a beta build to the beta
+      # feed). Only from the default branch, where releases come from.
+      release:
+        description: Release when done
         type: boolean
         default: false
 
@@ -494,3 +504,29 @@ jobs:
             xcrun altool --upload-app -t macos -f $FILE-app-store-macos.pkg \
               --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
           fi
+
+  release:
+    needs: [version, android, windows, linux, apple]
+    # The platform jobs not ticked are skipped; any that failed or was
+    # cancelled holds the release back.
+    if: >-
+      always() && inputs.release
+      && github.ref_name == github.event.repository.default_branch
+      && needs.version.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          BUILD: ${{ needs.version.outputs.number }}
+          BETA: ${{ inputs.beta }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::No RELEASE_TOKEN secret: a token with Actions read and write on anttila.dev-releases."
+            exit 1
+          fi
+          gh workflow run release.yml --repo justusanttila/anttila.dev-releases \
+            -f honyakuai=true -f build="$BUILD" -f beta="$BETA"
+          echo "Started the release of build $BUILD: https://github.com/justusanttila/anttila.dev-releases/actions/workflows/release.yml" >> "$GITHUB_STEP_SUMMARY"
