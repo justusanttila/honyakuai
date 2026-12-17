@@ -48,7 +48,7 @@ class AccountCard extends ConsumerWidget {
 }
 
 /// Where the checkout and the subscription's portal send the browser back.
-final _returnUrl = Uri.parse('https://anttila.dev/honyakuai/');
+final _returnUrl = Uri.parse('https://anttila.dev/honyakuai');
 
 Future<bool> _openInBrowser(Uri url) =>
     launchUrl(url, mode: LaunchMode.externalApplication);
