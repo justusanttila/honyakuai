@@ -121,6 +121,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
               enabled: !_busy,
               autocorrect: false,
               decoration: InputDecoration(
+                border: const OutlineInputBorder(),
                 labelText: widget.sync.account?.email == null
                     ? 'Type delete to confirm'
                     : 'Type your email to confirm',

@@ -123,7 +123,10 @@ class _SignInDialogState extends State<_SignInDialog> {
                   enabled: _step != _Step.reset,
                   keyboardType: TextInputType.emailAddress,
                   autofillHints: const [AutofillHints.email],
-                  decoration: const InputDecoration(labelText: 'Email'),
+                  decoration: const InputDecoration(
+                    labelText: 'Email',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
               if (asksCode)
                 TextField(
@@ -131,7 +134,10 @@ class _SignInDialogState extends State<_SignInDialog> {
                   controller: _code,
                   keyboardType: TextInputType.number,
                   autofillHints: const [AutofillHints.oneTimeCode],
-                  decoration: const InputDecoration(labelText: 'Code'),
+                  decoration: const InputDecoration(
+                    labelText: 'Code',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
               if (asksPassword)
                 TextField(
@@ -144,6 +150,7 @@ class _SignInDialogState extends State<_SignInDialog> {
                         : AutofillHints.newPassword,
                   ],
                   decoration: InputDecoration(
+                    border: const OutlineInputBorder(),
                     labelText: _step == _Step.signIn
                         ? 'Password'
                         : 'New password',
@@ -342,6 +349,7 @@ class _CodeDialogState extends State<_CodeDialog> {
           controller: _code,
           autofocus: true,
           decoration: InputDecoration(
+            border: const OutlineInputBorder(),
             labelText: 'Recovery code',
             errorText: _error,
           ),
