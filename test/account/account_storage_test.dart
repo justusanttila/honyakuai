@@ -170,6 +170,25 @@ void main() {
     expect(storage!.question, isNull);
   });
 
+  test('a library the app only opened, with its empty first series, asks '
+      'nothing', () async {
+    await start();
+    await AppDatabase().projectsDao.ensureProject();
+
+    await storage!.signedIn('a');
+
+    expect(storage!.question, isNull);
+  });
+
+  test('a series made signed out, even with no books, asks to merge', () async {
+    await start();
+    await AppDatabase().projectsDao.createProject('Light novels');
+
+    await storage!.signedIn('a');
+
+    expect(storage!.question, const MergeUnsignedQuestion('a'));
+  });
+
   test(
     'an account deleted here gives its books to the signed-out ones',
     () async {

@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/database/daos/projects_dao.dart';
 import '../../../core/sync/sync_tables.dart';
 import 'library_sync.dart';
 
@@ -163,13 +164,15 @@ class _LibraryHooks implements AccountDatabaseHooks {
           .customSelect(
             'SELECT '
             '(SELECT COUNT(*) FROM books) AS books, '
-            '(SELECT COUNT(*) FROM projects) AS series, '
+            '(SELECT COUNT(*) FROM projects WHERE name != ?) AS series, '
             '(SELECT COUNT(*) FROM shelves) AS shelves, '
             '(SELECT COUNT(*) FROM glossary_entries WHERE is_system = 0) '
             'AS terms',
+            variables: [Variable.withString(ProjectsDao.firstProjectName)],
           )
           .getSingle();
-      // The honorifics a new library starts with are not the user's.
+      // The honorifics and the empty first series a new library starts
+      // with are not the user's: an untouched library asks nothing.
       return row.data.values.every((count) => count == 0);
     } finally {
       await db.close();
