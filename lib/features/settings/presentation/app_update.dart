@@ -25,10 +25,13 @@ String get honyakuFeedForThisBuild =>
     isBetaBuild ? honyakuBetaUpdateFeed : honyakuUpdateFeed;
 
 /// HonyakuAI's ids in the stores. A build from a store asks that store for
-/// updates instead of the feed. Add the Microsoft Store's product id once
-/// the listing exists, for its link.
+/// updates instead of the feed. The store builds get the App Store's and
+/// Microsoft Store's numbers from the repository's variables (see the Build
+/// workflow), for their links.
 const honyakuStore = StoreListing(
   appId: 'dev.anttila.honyakuai',
+  appleAppId: String.fromEnvironment('APPLE_APP_ID'),
+  microsoftProductId: String.fromEnvironment('MS_STORE_PRODUCT_ID'),
   snapName: 'honyakuai',
 );
 
