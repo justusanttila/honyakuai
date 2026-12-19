@@ -353,10 +353,12 @@ class NovelSearchAgent {
     return note.isEmpty ? null : note;
   }
 
-  /// Shortens the results of earlier requests' searches to one line per
+  /// Shortens the results of finished requests' searches to one line per
   /// novel, so a long refining session doesn't fill the context. The model
   /// keeps every ncode, and full details stay in [_seen].
   void _compactOldResults() {
+    final before = ContextPruner.estimate(_messages);
+    var changed = false;
     for (var i = 0; i < _messages.length; i++) {
       final m = _messages[i];
       if (m.role != 'tool' || m.content.startsWith(_compactedMark)) continue;
@@ -370,7 +372,9 @@ class NovelSearchAgent {
         content: [_compactedMark, ...lines].join('\n'),
         isError: m.toolResultIsError,
       );
+      changed = true;
     }
+    if (changed) _meter.shrink(before - ContextPruner.estimate(_messages));
   }
 
   /// How the reminder to search or answer begins.
@@ -408,7 +412,11 @@ class NovelSearchAgent {
     );
     final start = _messages.length;
     try {
-      return await _loop(onActivity, cancelToken);
+      final reply = await _loop(onActivity, cancelToken);
+      // Shorten this request's results now rather than at the next send,
+      // so the meter shows the room the next request really has.
+      _compactOldResults();
+      return reply;
     } catch (_) {
       // A broken exchange would make the next request fail too.
       _messages.removeRange(start - 1, _messages.length);
