@@ -153,7 +153,15 @@ Future<void> resetSettings(WidgetRef ref) async {
       .update(const TranslationContextSettings());
 }
 
+/// Resets the library open now. Signed out, that is the books made signed
+/// out. Signed in, it is the account's copy on this device only: the
+/// account signs out and its books stay in the account and on its other
+/// devices, so signing in again downloads them, as on a new device.
 Future<void> confirmResetDatabase(BuildContext context, WidgetRef ref) async {
+  final signedIn =
+      ref.read(accountStorageProvider)?.slot?.accountId != null &&
+      ref.read(librarySyncProvider).value?.auth.account != null;
+  if (signedIn) return _resetAccountCopy(context);
   final confirm = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
@@ -216,6 +224,58 @@ Future<void> confirmResetDatabase(BuildContext context, WidgetRef ref) async {
         'Database file is in use. Please restart the app to complete the reset.',
       );
     } else {
+      Snacks.of(context).error('Failed to reset database: $e');
+    }
+  }
+}
+
+Future<void> _resetAccountCopy(BuildContext context) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  Future<bool?> ask(String title, String text, String action) =>
+      showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(title),
+          content: Text(text),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(c).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(c).pop(true),
+              child: Text(action, style: const TextStyle(color: Colors.red)),
+            ),
+          ],
+        ),
+      );
+
+  final confirm = await ask(
+    'Confirm Reset',
+    'This deletes your books from this device and signs you out. They stay '
+        'in your account and on your other devices: signing in again '
+        'downloads them. Other settings (API key, language, etc.) will be '
+        'kept. Continue?',
+    'Delete and Sign Out',
+  );
+  if (confirm != true || !context.mounted) return;
+  if (!await syncBeforeDeleting(container)) {
+    if (!context.mounted) return;
+    final anyway = await ask(
+      'Not Synced',
+      'Sync did not go through just now, so what was done on this device '
+          'and has not reached your account yet would be lost.',
+      'Delete Anyway',
+    );
+    if (anyway != true) return;
+  }
+  try {
+    await deleteAccountFromDevice(container);
+    if (context.mounted) {
+      Snacks.of(context).success('Database deleted from this device.');
+    }
+  } catch (e) {
+    if (context.mounted) {
       Snacks.of(context).error('Failed to reset database: $e');
     }
   }
