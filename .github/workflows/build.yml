@@ -33,6 +33,29 @@ name: Build
 #   APP_STORE_CONNECT_KEY      an App Store Connect API key (the .p8 file's
 #                              text), only to send the builds there
 #
+# and for the Google Play and Microsoft Store uploads:
+#   PLAY_SERVICE_ACCOUNT_JSON  the key (JSON) of a Google Cloud service account
+#                              invited in Play Console with release rights
+#   MS_STORE_TENANT_ID, MS_STORE_CLIENT_ID, MS_STORE_CLIENT_SECRET,
+#   MS_STORE_SELLER_ID         the Microsoft Entra app added in Partner Center
+#                              with the Manager role, and the seller id
+#
+# and these variables of the repository (Settings, Secrets and variables,
+# Actions, Variables), none of them secret:
+#   MS_STORE_IDENTITY_NAME, MS_STORE_PUBLISHER,
+#   MS_STORE_PUBLISHER_DISPLAY_NAME
+#                              Partner Center's Product identity for HonyakuAI
+#                              (Package/Identity/Name, Publisher "CN=...",
+#                              Publisher display name)
+#   MS_STORE_PRODUCT_ID   its Store id (9N...), which the upload and the
+#                              app's link to its Store page use
+#   APPLE_APP_ID          its App Store number (from its App Store link),
+#                              for the app's link to its App Store page
+#   APPLE_EXPORT_COMPLIANCE    "exempt", or the compliance code App Store
+#                              Connect gave for the apps' encryption; empty
+#                              leaves each build waiting for the question
+#                              to be answered in App Store Connect
+#
 # "Release when done" reads RELEASE_TOKEN: a fine-grained token with
 # Actions read and write on anttila.dev-releases, to start its Release.
 on:
@@ -88,6 +111,31 @@ on:
         description: Send the App Store builds to App Store Connect (TestFlight)
         type: boolean
         default: false
+      # Sends the Google Play bundle (built for it if its box isn't ticked)
+      # to the track below, with the version's changelog headings as its
+      # "What's new". Play takes uploads only once the app's first bundle
+      # was uploaded by hand in Play Console.
+      play_upload:
+        description: Send the Google Play bundle to Play
+        type: boolean
+        default: false
+      play_track:
+        description: Google Play track to send it to
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+      # An MSIX package for the Microsoft Store (APP_STORE=msstore), which
+      # the Store signs and updates.
+      ms_store:
+        description: Microsoft Store (MSIX)
+        type: boolean
+        default: false
+      # Submits it in Partner Center: the Store publishes it once it passes
+      # certification, unless the submission is set to wait.
+      ms_store_upload:
+        description: Submit the MSIX to the Microsoft Store
+        type: boolean
+        default: false
       # Once every platform built, starts the Release workflow of
       # anttila.dev-releases for this build (a beta build to the beta
       # feed). Only from the default branch, where releases come from.
@@ -127,7 +175,7 @@ jobs:
   # The APK and the Google Play bundle share one runner and signing key.
   android:
     needs: version
-    if: inputs.android || inputs.play
+    if: inputs.android || inputs.play || inputs.play_upload
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -218,7 +266,7 @@ jobs:
       # an APK from anttila.dev, give Play the key above as the app signing
       # key when the app is first set up there.
       - name: Build for Google Play
-        if: inputs.play
+        if: inputs.play || inputs.play_upload
         working-directory: honyakuai
         run: |
           if [ ! -f android/key.properties ]; then
@@ -232,21 +280,70 @@ jobs:
           mv build/app/outputs/bundle/release/app-release.aab ${{ needs.version.outputs.file }}-play.aab
 
       - uses: actions/upload-artifact@v7
-        if: inputs.play
+        if: inputs.play || inputs.play_upload
         with:
           name: ${{ needs.version.outputs.file }}-play
           path: honyakuai/${{ needs.version.outputs.file }}-play.aab
           if-no-files-found: error
           retention-days: 14
 
+      # Play shows at most 500 characters under "What's new": the headings
+      # of the version's changelog section fit, the full entries don't.
+      - name: What's new for Google Play
+        if: inputs.play_upload
+        working-directory: honyakuai
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$SERVICE_ACCOUNT" ]; then
+            echo "::error::Sending to Google Play needs the PLAY_SERVICE_ACCOUNT_JSON secret."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/whatsnew"
+          python3 - "$VERSION" CHANGELOG.md > "$RUNNER_TEMP/whatsnew/whatsnew-en-US" <<'EOF'
+          import re, sys
+          version, path = sys.argv[1], sys.argv[2]
+          heading = re.compile(r"^##\s*\[?v?" + re.escape(version) + r"\]?(\s|$)")
+          lines, inside = [], False
+          for line in open(path, encoding="utf-8"):
+              if heading.match(line.strip()):
+                  inside = True
+              elif inside and line.startswith("## "):
+                  break
+              elif inside:
+                  title = re.match(r"^\s*[-*]\s+\*\*(.+?)\*\*", line)
+                  if title:
+                      lines.append("• " + title.group(1).rstrip(":."))
+          text = ""
+          for line in lines:
+              if len(text) + len(line) + 1 > 500:
+                  break
+              text += line + "\n"
+          print(text.strip() or "Improvements and fixes.")
+          EOF
+          cat "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
+
+      - name: Send to Google Play
+        if: inputs.play_upload
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: dev.anttila.honyakuai
+          releaseFiles: honyakuai/${{ needs.version.outputs.file }}-play.aab
+          releaseName: ${{ env.VERSION }} (${{ env.BUILD }})
+          track: ${{ inputs.play_track }}
+          status: completed
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew
+
   windows:
     needs: version
-    if: inputs.windows
+    if: inputs.windows || inputs.ms_store || inputs.ms_store_upload
     runs-on: windows-latest
     timeout-minutes: 45
     env:
       VERSION: ${{ needs.version.outputs.name }}
       BUILD: ${{ needs.version.outputs.number }}
+      STORE: ${{ needs.version.outputs.file }}-ms-store-x64
       SETUP: ${{ needs.version.outputs.file }}-windows-x64-setup
     defaults:
       run:
@@ -262,6 +359,7 @@ jobs:
           packages-token: ${{ secrets.PACKAGES_TOKEN }}
 
       - name: Build
+        if: inputs.windows
         working-directory: honyakuai
         run: >-
           flutter build windows --release
@@ -273,6 +371,7 @@ jobs:
       # app-local deployment), so it starts on a PC that never installed
       # the redistributable.
       - name: Visual C++ runtime
+        if: inputs.windows
         working-directory: honyakuai
         run: |
           foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
@@ -282,6 +381,7 @@ jobs:
       # Unsigned: SmartScreen warns on the first run ("More info" → "Run
       # anyway") until the installer is code-signed.
       - name: Installer
+        if: inputs.windows
         working-directory: honyakuai
         run: |
           choco install innosetup --no-progress -y
@@ -291,9 +391,59 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v7
+        if: inputs.windows
         with:
           name: ${{ env.SETUP }}
           path: honyakuai/build/windows/installer/${{ env.SETUP }}.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      # The Microsoft Store's package: the app built again with
+      # APP_STORE=msstore, so the Store updates it, with the Visual C++
+      # runtime beside it as above, packed by msix under the identity
+      # Partner Center gave the app. The Store signs it. Its version is
+      # MAJOR.MINOR.BUILD.0: the Store keeps the fourth part for itself, and
+      # the build number keeps each package newer than the last.
+      - name: Build for the Microsoft Store
+        if: inputs.ms_store || inputs.ms_store_upload
+        working-directory: honyakuai
+        env:
+          IDENTITY: ${{ vars.MS_STORE_IDENTITY_NAME }}
+          PUBLISHER: ${{ vars.MS_STORE_PUBLISHER }}
+          PUBLISHER_NAME: ${{ vars.MS_STORE_PUBLISHER_DISPLAY_NAME }}
+          PRODUCT_ID: ${{ vars.MS_STORE_PRODUCT_ID }}
+        run: |
+          if (-not $env:IDENTITY -or -not $env:PUBLISHER -or -not $env:PUBLISHER_NAME) {
+            Write-Output "::error::The Microsoft Store package needs the MS_STORE_IDENTITY_NAME, MS_STORE_PUBLISHER and MS_STORE_PUBLISHER_DISPLAY_NAME variables."
+            exit 1
+          }
+          flutter build windows --release `
+            --dart-define-from-file=cloud.json `
+            --dart-define=APP_STORE=msstore "--dart-define=MS_STORE_PRODUCT_ID=$env:PRODUCT_ID" `
+            --dart-define=BETA=${{ env.BETA }} `
+            --build-name=$env:VERSION --build-number=$env:BUILD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item "$env:SystemRoot\System32\$dll" build\windows\x64\runner\Release\
+          }
+          $parts = $env:VERSION.Split('.')
+          dart pub global activate msix 3.18.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dart pub global run msix:create --store --build-windows false `
+            --display-name "HonyakuAI" `
+            --identity-name "$env:IDENTITY" --publisher "$env:PUBLISHER" `
+            --publisher-display-name "$env:PUBLISHER_NAME" `
+            --version "$($parts[0]).$($parts[1]).$env:BUILD.0" `
+            --logo-path ios\Runner\Assets.xcassets\AppIcon.appiconset\Icon-App-1024x1024@1x.png `
+            --capabilities internetClient --architecture x64 `
+            --output-path build\windows\msix --output-name "$env:STORE"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.ms_store || inputs.ms_store_upload
+        with:
+          name: ${{ env.STORE }}
+          path: honyakuai/build/windows/msix/${{ env.STORE }}.msix
           if-no-files-found: error
           retention-days: 14
 
@@ -409,6 +559,29 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # Apple asks of every build whether it uses encryption that needs
+      # export documents. The APPLE_EXPORT_COMPLIANCE variable answers for
+      # the store builds: "exempt", or the code App Store Connect gave once
+      # the documents were accepted.
+      - name: Export compliance
+        if: inputs.app_store_ios || inputs.app_store_macos
+        working-directory: honyakuai
+        env:
+          ANSWER: ${{ vars.APPLE_EXPORT_COMPLIANCE }}
+        run: |
+          if [ -z "$ANSWER" ]; then
+            echo "::warning::No APPLE_EXPORT_COMPLIANCE variable: App Store Connect asks about encryption before the build can be tested or reviewed."
+            exit 0
+          fi
+          for plist in ios/Runner/Info.plist macos/Runner/Info.plist; do
+            if [ "$ANSWER" = exempt ]; then
+              /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$plist"
+            else
+              /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool true" \
+                -c "Add :ITSEncryptionExportComplianceCode string $ANSWER" "$plist"
+            fi
+          done
+
       # The App Store builds come after the ones above, which the signing
       # setup would otherwise sign for the store as well.
       - name: App Store signing (iOS)
@@ -430,6 +603,7 @@ jobs:
             --export-options-plist=${{ steps.ios_signing.outputs.export-options }} \
             --dart-define-from-file=cloud.json \
             --dart-define=APP_STORE=appstore --dart-define=BETA=${{ env.BETA }} \
+            --dart-define=APPLE_APP_ID=${{ vars.APPLE_APP_ID }} \
             --build-name=$VERSION --build-number=$BUILD
           mv build/ios/ipa/*.ipa $FILE-app-store-ios.ipa
 
@@ -456,6 +630,7 @@ jobs:
           flutter build macos --release \
             --dart-define-from-file=cloud.json \
             --dart-define=APP_STORE=appstore --dart-define=BETA=${{ env.BETA }} \
+            --dart-define=APPLE_APP_ID=${{ vars.APPLE_APP_ID }} \
             --build-name=$VERSION --build-number=$BUILD
           app=$(ls -d build/macos/Build/Products/Release/*.app | head -n 1)
           productbuild --component "$app" /Applications \
@@ -505,8 +680,61 @@ jobs:
               --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
           fi
 
+  # Submits the MSIX packages to the Microsoft Store: one alone as it is,
+  # or several (one per processor) bundled into one upload.
+  ms_store:
+    needs: [version, windows]
+    if: always() && inputs.ms_store_upload && needs.windows.result == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.name }}
+      BUILD: ${{ needs.version.outputs.number }}
+      FILE: ${{ needs.version.outputs.file }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: ${{ needs.version.outputs.file }}-ms-store-*
+          merge-multiple: true
+          path: msix
+      - uses: microsoft/microsoft-store-apppublisher@v1.1
+      - name: Submit to the Microsoft Store
+        env:
+          TENANT_ID: ${{ secrets.MS_STORE_TENANT_ID }}
+          CLIENT_ID: ${{ secrets.MS_STORE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
+          SELLER_ID: ${{ secrets.MS_STORE_SELLER_ID }}
+          PRODUCT_ID: ${{ vars.MS_STORE_PRODUCT_ID }}
+        run: |
+          if (-not $env:TENANT_ID -or -not $env:CLIENT_ID -or -not $env:CLIENT_SECRET -or -not $env:SELLER_ID -or -not $env:PRODUCT_ID) {
+            Write-Output "::error::Submitting needs the MS_STORE_TENANT_ID, MS_STORE_CLIENT_ID, MS_STORE_CLIENT_SECRET and MS_STORE_SELLER_ID secrets and the MS_STORE_PRODUCT_ID variable."
+            exit 1
+          }
+          $packages = @(Get-ChildItem msix -Filter *.msix)
+          if ($packages.Count -eq 1) {
+            $upload = $packages[0].FullName
+          } else {
+            $parts = $env:VERSION.Split('.')
+            $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
+              Sort-Object FullName | Select-Object -Last 1
+            & $makeappx.FullName bundle /d msix /p "$env:FILE-ms-store.msixbundle" `
+              /bv "$($parts[0]).$($parts[1]).$env:BUILD.0" /o
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Compress-Archive "$env:FILE-ms-store.msixbundle" "$env:FILE-ms-store.zip"
+            Move-Item "$env:FILE-ms-store.zip" "$env:FILE-ms-store.msixupload"
+            $upload = (Resolve-Path "$env:FILE-ms-store.msixupload").Path
+          }
+          msstore reconfigure --tenantId $env:TENANT_ID --sellerId $env:SELLER_ID `
+            --clientId $env:CLIENT_ID --clientSecret $env:CLIENT_SECRET
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          msstore publish $upload -id $env:PRODUCT_ID --replacePackages
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
   release:
-    needs: [version, android, windows, linux, apple]
+    needs: [version, android, windows, linux, apple, ms_store]
     # The platform jobs not ticked are skipped; any that failed or was
     # cancelled holds the release back.
     if: >-
