@@ -131,8 +131,12 @@ class SettingsScreen extends HookConsumerWidget {
                 ),
                 const SizedBox(height: 16),
                 const _TranslationContextSection(),
-                const SizedBox(height: 16),
-                const _FindNovelSection(),
+                // Its one option, the 18+ sites, isn't offered in a store
+                // build (storeBuildProvider).
+                if (!ref.watch(storeBuildProvider)) ...[
+                  const SizedBox(height: 16),
+                  const _FindNovelSection(),
+                ],
               ],
             ),
             // The app itself, the account and the data on this device.
