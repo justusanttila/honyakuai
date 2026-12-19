@@ -814,7 +814,7 @@ constructors and are tested without Flutter where possible.
 - `Build` (manual) makes an Android APK, a Windows installer and a Linux
   bundle. Both check out the two packages beside the app with the
   `PACKAGES_TOKEN` secret; signing secrets are listed in the README.
-- Its Beta features box builds with `--dart-define=BETA=all`: the same
+- Its beta channel builds with `--dart-define=BETA=all`: the same
   app on the same key, with `-beta` in its file names. `lib/core/beta.dart`
   answers `isBeta(feature)` for a feature still in beta (a value of an enum
   of its own) and `isBetaBuild`; a beta build reads
