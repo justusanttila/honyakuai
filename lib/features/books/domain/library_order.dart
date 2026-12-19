@@ -88,12 +88,22 @@ List<Project> orderSeries(
   });
 }
 
-/// The book read (or else opened) most recently.
+/// The book read most recently. Only when no book has been read yet is it
+/// the one opened last: opening a book to check something doesn't take the
+/// place of the one being read.
 Book? lastReadBook(List<Book> books, Map<String, DateTime> lastRead) {
   Book? best;
+  DateTime? bestAt;
   for (final book in books) {
-    if (best == null ||
-        bookRecency(book, lastRead).isAfter(bookRecency(best, lastRead))) {
+    final at = lastRead[book.id];
+    if (at != null && (bestAt == null || at.isAfter(bestAt))) {
+      best = book;
+      bestAt = at;
+    }
+  }
+  if (best != null) return best;
+  for (final book in books) {
+    if (best == null || book.lastAccessedAt.isAfter(best.lastAccessedAt)) {
       best = book;
     }
   }

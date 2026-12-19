@@ -198,8 +198,9 @@ class ReaderPositionNotifier extends StateNotifier<ReaderPosition?> {
   final SharedPreferences _prefs;
   final String _bookId;
 
-  /// Called after each saved move through the book, with the place.
-  final void Function(ReaderPosition position)? onSaved;
+  /// Called after each saved move through the book, with the place and
+  /// whether the book had a place before (false the first time it opens).
+  final void Function(ReaderPosition position, {required bool moved})? onSaved;
 
   static String keyFor(String bookId) => 'reader_position_$bookId';
 
@@ -215,9 +216,10 @@ class ReaderPositionNotifier extends StateNotifier<ReaderPosition?> {
 
   void save(ReaderPosition position) {
     if (position == state) return;
+    final moved = state != null;
     state = position;
     _prefs.setString(keyFor(_bookId), jsonEncode(position.toJson()));
-    onSaved?.call(position);
+    onSaved?.call(position, moved: moved);
   }
 }
 
@@ -231,8 +233,10 @@ final readerPositionProvider =
       (ref, bookId) => ReaderPositionNotifier(
         ref.watch(sharedPreferencesProvider),
         bookId,
-        onSaved: (position) {
-          ref.read(lastReadProvider.notifier).markRead(bookId);
+        onSaved: (position, {required moved}) {
+          // Opening a book for the first time only looks at it; reading
+          // starts with the first move from the page it opened on.
+          if (moved) ref.read(lastReadProvider.notifier).markRead(bookId);
           // The synced copy, for the account's other devices.
           ReadingPlaces(
             ref.read(databaseProvider),
@@ -242,8 +246,9 @@ final readerPositionProvider =
       ),
     );
 
-/// When each book was last read: stamped when the reader opens and as pages
-/// turn. Kept in prefs as `reader_read_at_<bookId>` (milliseconds).
+/// When each book was last read: stamped as pages turn, not when a book or
+/// its reader is only opened, so looking into another book leaves the one
+/// being read where it was. Kept in prefs as `reader_read_at_<bookId>` (milliseconds).
 class LastReadNotifier extends StateNotifier<Map<String, DateTime>> {
   LastReadNotifier(this._prefs, {DateTime Function()? clock})
     : _clock = clock ?? DateTime.now,
