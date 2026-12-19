@@ -38,6 +38,7 @@ import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
 import 'book_cover.dart';
 import 'book_navigation.dart';
+import 'book_queue_card.dart';
 import 'library_layout.dart';
 import 'book_providers.dart';
 import 'shelves_ui.dart';
@@ -519,6 +520,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                       ),
                     ] else ...[
                       stats,
+                      BookQueueCard(bookId: book.id),
                       const SizedBox(height: 20),
                       LayoutBuilder(
                         builder: (context, constraints) {
