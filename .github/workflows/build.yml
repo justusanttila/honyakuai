@@ -1,5 +1,8 @@
 name: Build
 
+# The run's title in the Actions list says which build it is.
+run-name: ${{ inputs.channel == 'beta' && 'Beta · Build' || 'Build' }}
+
 # Started by hand from the Actions tab ("Run workflow"), on the branch
 # picked there, with a box for each platform to build.
 #
@@ -61,18 +64,22 @@ name: Build
 on:
   workflow_dispatch:
     inputs:
+      # Public or beta, apart from the platforms below. A beta build is the
+      # same app with the features still in beta shown (lib/core/beta.dart),
+      # on the same signing key, so it installs over the public builds. It
+      # reads the beta update feed, each file's name ends in -beta, its run
+      # is titled Beta, and Release when done sends it to the beta feed. It
+      # may go to TestFlight and Play's testing tracks, never to Play
+      # production or the Microsoft Store.
+      channel:
+        description: Public build or beta build
+        type: choice
+        options: [public, beta]
+        default: public
       android:
         description: Android APK
         type: boolean
         default: true
-      # Beta builds are the same app with the features still in beta shown
-      # (lib/core/beta.dart), on the same signing key, so they install
-      # over the other builds; they read the beta update feed, and each
-      # file's name ends in -beta.
-      beta:
-        description: Beta features
-        type: boolean
-        default: false
       windows:
         description: Windows installer
         type: boolean
@@ -146,7 +153,7 @@ on:
 
 # Empty, or "all" for a build with the beta features (lib/core/beta.dart).
 env:
-  BETA: ${{ inputs.beta && 'all' || '' }}
+  BETA: ${{ inputs.channel == 'beta' && 'all' || '' }}
 
 jobs:
   version:
@@ -158,8 +165,18 @@ jobs:
       name: ${{ steps.number.outputs.name }}
       number: ${{ steps.number.outputs.number }}
       sha: ${{ steps.number.outputs.sha }}
-      file: HonyakuAI-${{ steps.number.outputs.name }}-${{ steps.number.outputs.number }}${{ inputs.beta && '-beta' || '' }}
+      file: HonyakuAI-${{ steps.number.outputs.name }}-${{ steps.number.outputs.number }}${{ inputs.channel == 'beta' && '-beta' || '' }}
     steps:
+      # A beta build's features aren't meant for everyone, so it stops here,
+      # before the build number is raised, rather than reach the public
+      # store listings.
+      - name: Beta builds stay in testing
+        if: >-
+          inputs.channel == 'beta'
+          && ((inputs.play_upload && inputs.play_track == 'production') || inputs.ms_store_upload)
+        run: |
+          echo "::error::A beta build goes to TestFlight or Play's internal, alpha or beta track, not to Play production or the Microsoft Store."
+          exit 1
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
@@ -749,7 +766,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           BUILD: ${{ needs.version.outputs.number }}
-          BETA: ${{ inputs.beta }}
+          BETA: ${{ inputs.channel == 'beta' }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::No RELEASE_TOKEN secret: a token with Actions read and write on anttila.dev-releases."
