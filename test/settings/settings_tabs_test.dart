@@ -8,6 +8,7 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/settings/presentation/sampling_page.dart';
 import 'package:honyakuai/features/settings/presentation/screens/settings_screen.dart';
+import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,6 +20,7 @@ void main() {
   Future<void> pumpSettings(
     WidgetTester tester, {
     Map<String, Object> saved = const {},
+    bool storeBuild = false,
   }) async {
     tester.view
       ..physicalSize = const Size(800, 2400)
@@ -34,6 +36,7 @@ void main() {
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
           databaseProvider.overrideWithValue(db),
+          storeBuildProvider.overrideWithValue(storeBuild),
         ],
         child: MaterialApp(
           home: Consumer(
@@ -76,6 +79,26 @@ void main() {
     expect(find.text('Copy log'), findsNothing);
     expect(find.text('Check for updates'), findsNothing);
 
+    await unmount(tester);
+  });
+
+  const savedR18 = {'novel_search_include_r18': true};
+
+  testWidgets('a build from anttila.dev offers the 18+ switch', (tester) async {
+    await pumpSettings(tester, saved: savedR18);
+    expect(find.byKey(const Key('settings-novel-search-r18')), findsOneWidget);
+    expect(ref.read(novelSearchIncludeR18Provider), isTrue);
+    await unmount(tester);
+  });
+
+  testWidgets('a store build offers no 18+ switch and searches without '
+      'the 18+ sites, whatever was saved', (tester) async {
+    await pumpSettings(tester, saved: savedR18, storeBuild: true);
+    expect(find.text('Find a novel'), findsNothing);
+    expect(find.byKey(const Key('settings-novel-search-r18')), findsNothing);
+    expect(ref.read(novelSearchIncludeR18Provider), isFalse);
+    ref.read(novelSearchIncludeR18Provider.notifier).set(true);
+    expect(ref.read(novelSearchIncludeR18Provider), isFalse);
     await unmount(tester);
   });
 

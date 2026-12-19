@@ -12,7 +12,8 @@ import '../../../../core/providers/project_provider.dart';
 import '../../../books/presentation/book_navigation.dart';
 import '../../../books/presentation/library_layout.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
-export '../../../input/domain/syosetu/syosetu_importer.dart' show syosetuNovelOfFile;
+export '../../../input/domain/syosetu/syosetu_importer.dart'
+    show syosetuNovelOfFile;
 import '../../../input/domain/syosetu/syosetu_pages.dart';
 import '../../domain/services/book_chapter_appender.dart';
 import '../providers/web_novel_imports.dart';
@@ -21,6 +22,7 @@ import '../../../input/domain/input_style_registry.dart';
 import 'book_file_import.dart';
 import 'find_novel_icon.dart';
 import 'novel_search_page.dart';
+import '../providers/novel_search.dart';
 
 /// Folder holding downloaded episodes and the combined input files.
 Future<Directory> syosetuImportDirectory() async {
@@ -93,10 +95,10 @@ Future<void> findAndImportNovel(BuildContext context) async {
   final navigator = Navigator.of(context);
   if (LibrarySplit.on(navigator)) {
     navigator.popUntil((route) => route.isFirst);
-    ProviderScope.containerOf(context, listen: false)
-            .read(libraryPaneProvider.notifier)
-            .state =
-        const FindNovelPane();
+    ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(libraryPaneProvider.notifier).state = const FindNovelPane();
     return;
   }
   await showNovelSearch(context);
@@ -246,9 +248,51 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     widget.onStarted?.call();
   }
 
-  void _importLink() {
+  /// In a store build, asks once per run before a link to an 18+ site is
+  /// imported, as the site itself would in a browser. False when the
+  /// reader says they aren't 18 or older.
+  Future<bool> _ageAllows(SyosetuNovelRef? novel) async {
+    if (!asksAgeBeforeImport(
+      storeBuild: ref.read(storeBuildProvider),
+      confirmed: ref.read(adultConfirmedProvider),
+      novel: novel,
+    )) {
+      return true;
+    }
+    final adult = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('syosetu-age-question'),
+        title: const Text('Are you 18 or older?'),
+        content: const Text(
+          'This novel is on an 18+ site (Nocturne, Moonlight or Midnight), '
+          'which is only for readers 18 or older.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text("I'm 18 or older"),
+          ),
+        ],
+      ),
+    );
+    if (adult != true) return false;
+    ref.read(adultConfirmedProvider.notifier).state = true;
+    return true;
+  }
+
+  Future<void> _importLink() async {
     final input = _controller.text.trim();
     if (input.isEmpty) return;
+    if (widget.initialInput == null &&
+        !await _ageAllows(SyosetuNovelRef.fromUserInput(input))) {
+      return;
+    }
+    if (!mounted) return;
     final limit = _maxNewEpisodes;
     final first = _firstEpisode;
     _start(
@@ -281,6 +325,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     }
     if (path == null) return;
     final html = await File(path).readAsString();
+    if (!mounted || !await _ageAllows(SyosetuNovelRef.fromHtml(html))) return;
     if (!mounted) return;
     final limit = _maxNewEpisodes;
     final first = _firstEpisode;
@@ -350,7 +395,9 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
       titleTextStyle: narrow ? theme.textTheme.titleLarge : null,
       contentPadding: narrow ? const EdgeInsets.fromLTRB(20, 10, 20, 0) : null,
       actionsPadding: narrow ? const EdgeInsets.fromLTRB(16, 4, 16, 8) : null,
-      title: Text(widget.initialInput != null ? 'Load more chapters' : 'Import'),
+      title: Text(
+        widget.initialInput != null ? 'Load more chapters' : 'Import',
+      ),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -383,147 +430,151 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
               if (fromFile)
                 ..._fileOptions(context)
               else ...[
-              const Text(
-                'A link to any page of the novel, or its code. Narou, '
-                'Nocturne, Moonlight, Midnight and Kakuyomu.',
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _controller,
-                enabled: !running,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Novel link or code',
-                  hintText: 'https://ncode.syosetu.com/n1234ab/',
-                  border: OutlineInputBorder(),
+                const Text(
+                  'A link to any page of the novel, or its code. Narou, '
+                  'Nocturne, Moonlight, Midnight and Kakuyomu.',
                 ),
-                onSubmitted: (_) => running ? null : _importLink(),
-              ),
-              if (widget.initialInput == null && !running)
-                TextButton.icon(
-                  key: const Key('find-novel'),
-                  onPressed: _findNovel,
-                  icon: const FindNovelIcon(),
-                  label: const Text("Don't have a link? Find a novel"),
-                ),
-              if (previous != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Already imported: ${previous.episodes.length} chapters'
-                  '${previous.listedEpisodes == null ? '' : ' of ${previous.listedEpisodes} listed at the last import'}'
-                  '. New chapters are added after them, and the '
-                  'translation so far stays.',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
-              if (widget.initialInput == null &&
-                  previous == null &&
-                  !running &&
-                  result == null) ...[
                 const SizedBox(height: 12),
-                SeriesPicker(
-                  value: _seriesId,
-                  onChanged: (id) => setState(() => _seriesId = id),
-                ),
-              ],
-              const SizedBox(height: 8),
-              _EpisodeLimit(
-                enabled: !running,
-                limited: _limited,
-                next: previous != null,
-                countController: _countController,
-                onLimitedChanged: (v) => setState(() => _limited = v),
-              ),
-              if (previous == null && widget.initialInput == null)
-                _StartChapter(enabled: !running, controller: _startController),
-              TextButton.icon(
-                onPressed: running ? null : _importSavedPage,
-                icon: const Icon(Icons.file_open_outlined),
-                label: const Text('Or use a saved page (.html)'),
-              ),
-              if (downloading || progress != null && result == null && error == null) ...[
-                const SizedBox(height: 12),
-                LinearProgressIndicator(value: progress?.fraction),
-                const SizedBox(height: 6),
-                Text(
-                  progress?.message ?? 'Starting…',
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall,
-                ),
-                if (downloading)
-                  Text(
-                    'You can close this window; the import goes on.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.outline,
-                    ),
+                TextField(
+                  controller: _controller,
+                  enabled: !running,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Novel link or code',
+                    hintText: 'https://ncode.syosetu.com/n1234ab/',
+                    border: OutlineInputBorder(),
                   ),
-              ],
-              if (error != null) ...[
-                const SizedBox(height: 12),
-                Text(error, style: TextStyle(color: theme.colorScheme.error)),
-              ],
-              if (job?.otherProject != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'This novel is already a book of the series '
-                  '"${job!.otherProject}", so it stays there.',
-                  style: theme.textTheme.bodySmall,
+                  onSubmitted: (_) => running ? null : _importLink(),
                 ),
-              ],
-              if (result != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  '${result.title}'
-                  '${result.author == null ? '' : ' by ${result.author}'}',
-                  style: theme.textTheme.titleSmall,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  result.keptEpisodes > 0
-                      ? (result.addedEpisodes == 0
-                            ? 'No new chapters to add. The book has all '
-                                  '${result.episodeCount}.'
-                            : 'Added ${result.addedEpisodes} chapters; the '
-                                  'book now has ${result.episodeCount}.')
-                      : '${result.episodeCount} chapters ready to translate'
-                            '${result.cachedEpisodes > 0 ? ' (${result.cachedEpisodes} from earlier downloads)' : ''}.',
-                ),
-                if (result.remainingEpisodes > 0)
-                  Text(
-                    '${result.remainingEpisodes} more chapters are listed. '
-                    'Load them any time with "Load more chapters" in the '
-                    "book's menu, or by importing this novel again.",
-                    style: theme.textTheme.bodySmall,
+                if (widget.initialInput == null && !running)
+                  TextButton.icon(
+                    key: const Key('find-novel'),
+                    onPressed: _findNovel,
+                    icon: const FindNovelIcon(),
+                    label: const Text("Don't have a link? Find a novel"),
                   ),
-                if (result.missingEpisodes.isNotEmpty)
-                  Text(
-                    'Could not download ${result.missingEpisodes.length} '
-                    'chapter(s): ${_describe(result.missingEpisodes)}. '
-                    'They are left out of the book.',
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                if (appended is ChaptersAppended && appended.added > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      'They are at the end of the chapter list.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                if (appended is ChaptersDoNotMatch) ...[
+                if (previous != null) ...[
                   const SizedBox(height: 8),
                   Text(
-                    "The book's stored chapters differ from the downloaded "
-                    'ones from chapter ${appended.firstDifference} on, so the '
-                    'new chapters were not added to it. To use them, delete '
-                    "the book data (book menu) and open it again. That resets "
-                    "this book's translation.",
-                    style: TextStyle(color: theme.colorScheme.error),
+                    'Already imported: ${previous.episodes.length} chapters'
+                    '${previous.listedEpisodes == null ? '' : ' of ${previous.listedEpisodes} listed at the last import'}'
+                    '. New chapters are added after them, and the '
+                    'translation so far stays.',
+                    style: theme.textTheme.bodySmall,
                   ),
-                  _readAsIsSwitch(),
                 ],
-              ],
+                if (widget.initialInput == null &&
+                    previous == null &&
+                    !running &&
+                    result == null) ...[
+                  const SizedBox(height: 12),
+                  SeriesPicker(
+                    value: _seriesId,
+                    onChanged: (id) => setState(() => _seriesId = id),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                _EpisodeLimit(
+                  enabled: !running,
+                  limited: _limited,
+                  next: previous != null,
+                  countController: _countController,
+                  onLimitedChanged: (v) => setState(() => _limited = v),
+                ),
+                if (previous == null && widget.initialInput == null)
+                  _StartChapter(
+                    enabled: !running,
+                    controller: _startController,
+                  ),
+                TextButton.icon(
+                  onPressed: running ? null : _importSavedPage,
+                  icon: const Icon(Icons.file_open_outlined),
+                  label: const Text('Or use a saved page (.html)'),
+                ),
+                if (downloading ||
+                    progress != null && result == null && error == null) ...[
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(value: progress?.fraction),
+                  const SizedBox(height: 6),
+                  Text(
+                    progress?.message ?? 'Starting…',
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  if (downloading)
+                    Text(
+                      'You can close this window; the import goes on.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                ],
+                if (error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(error, style: TextStyle(color: theme.colorScheme.error)),
+                ],
+                if (job?.otherProject != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'This novel is already a book of the series '
+                    '"${job!.otherProject}", so it stays there.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+                if (result != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    '${result.title}'
+                    '${result.author == null ? '' : ' by ${result.author}'}',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    result.keptEpisodes > 0
+                        ? (result.addedEpisodes == 0
+                              ? 'No new chapters to add. The book has all '
+                                    '${result.episodeCount}.'
+                              : 'Added ${result.addedEpisodes} chapters; the '
+                                    'book now has ${result.episodeCount}.')
+                        : '${result.episodeCount} chapters ready to translate'
+                              '${result.cachedEpisodes > 0 ? ' (${result.cachedEpisodes} from earlier downloads)' : ''}.',
+                  ),
+                  if (result.remainingEpisodes > 0)
+                    Text(
+                      '${result.remainingEpisodes} more chapters are listed. '
+                      'Load them any time with "Load more chapters" in the '
+                      "book's menu, or by importing this novel again.",
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  if (result.missingEpisodes.isNotEmpty)
+                    Text(
+                      'Could not download ${result.missingEpisodes.length} '
+                      'chapter(s): ${_describe(result.missingEpisodes)}. '
+                      'They are left out of the book.',
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                  if (appended is ChaptersAppended && appended.added > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'They are at the end of the chapter list.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  if (appended is ChaptersDoNotMatch) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      "The book's stored chapters differ from the downloaded "
+                      'ones from chapter ${appended.firstDifference} on, so the '
+                      'new chapters were not added to it. To use them, delete '
+                      "the book data (book menu) and open it again. That resets "
+                      "this book's translation.",
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                    _readAsIsSwitch(),
+                  ],
+                ],
               ],
             ],
           ),

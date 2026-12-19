@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:honyakuai/features/input/domain/syosetu/syosetu_pages.dart';
+import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/syosetu_import_dialog.dart';
 
 void main() {
@@ -82,6 +84,64 @@ void main() {
       tester.widget<Checkbox>(find.byKey(const Key('syosetu-limit'))).onChanged,
       isNotNull,
     );
+    await unmount(tester);
+  });
+
+  test('only a store build asks the age, for 18+ links, once', () {
+    final r18 = SyosetuNovelRef.fromUserInput(
+      'https://novel18.syosetu.com/n1234ab/',
+    );
+    final nocturne = SyosetuNovelRef.fromUserInput(
+      'https://noc.syosetu.com/novelview/infotop/ncode/n1234ab/',
+    );
+    final general = SyosetuNovelRef.fromUserInput(
+      'https://ncode.syosetu.com/n1234ab/',
+    );
+    bool asks(SyosetuNovelRef? novel, {bool store = true, bool ok = false}) =>
+        asksAgeBeforeImport(storeBuild: store, confirmed: ok, novel: novel);
+    expect(asks(r18), isTrue);
+    expect(asks(nocturne), isTrue);
+    expect(asks(general), isFalse);
+    expect(asks(null), isFalse);
+    expect(asks(r18, store: false), isFalse);
+    expect(asks(r18, ok: true), isFalse);
+  });
+
+  testWidgets('a store build asks the age before importing an 18+ link, '
+      'and Cancel imports nothing', (tester) async {
+    const link = 'https://novel18.syosetu.com/n1234ab/';
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [storeBuildProvider.overrideWithValue(true)],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showSyosetuImportDialog(context, link: link),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Import'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('syosetu-age-question')), findsOneWidget);
+    expect(find.text('Are you 18 or older?'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('syosetu-age-question')),
+        matching: find.text('Cancel'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('syosetu-age-question')), findsNothing);
+    // Nothing started: the options and Import are still there.
+    expect(find.widgetWithText(FilledButton, 'Import'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
     await unmount(tester);
   });
 }

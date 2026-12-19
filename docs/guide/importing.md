@@ -10,7 +10,7 @@ order: 5
 <h3>Supported Sites</h3>
 <ul>
   <li><strong>Syosetu</strong> (Shousetsuka ni Narou)</li>
-  <li><strong>Nocturne, Moonlight and Midnight</strong>, Syosetu's 18+ sites, once <strong>Include 18+ sites</strong> is on in Settings</li>
+  <li><strong>Nocturne, Moonlight and Midnight</strong>, Syosetu's 18+ sites. <strong>Find a novel</strong> searches them once <strong>Include 18+ sites</strong> is on in Settings. The app from Google Play, the App Store or the Microsoft Store doesn't search them, and asks whether you're 18 or older before it imports a link to one.</li>
   <li><strong>Kakuyomu</strong></li>
 </ul>
 <p>You can also use a page you saved from Syosetu (.html) with <strong>Or use a saved page</strong>.</p>

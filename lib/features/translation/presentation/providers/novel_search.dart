@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:anttila_updater/anttila_updater.dart' show Distribution;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -77,18 +78,52 @@ SharedPreferences? _prefs(Ref ref) {
   }
 }
 
+/// Whether this build came from Google Play, the App Store or the
+/// Microsoft Store. Those stores don't let an app lead people to adult
+/// content itself, so their builds search only the general sites, the
+/// 18+ switch isn't offered, and a link to an 18+ site that the reader
+/// brings is imported after they say they are 18 or older, as the site
+/// would ask in a browser.
+final storeBuildProvider = Provider<bool>(
+  (ref) => switch (Distribution.current) {
+    Distribution.googlePlay ||
+    Distribution.appStore ||
+    Distribution.macAppStore ||
+    Distribution.microsoftStore => true,
+    _ => false,
+  },
+);
+
+/// Whether the reader said they are 18 or older in this run of the app, so
+/// a store build asks only once before importing links to the 18+ sites.
+final adultConfirmedProvider = StateProvider<bool>((ref) => false);
+
+/// Whether importing [input] should first ask the reader's age: in a store
+/// build, for a link to one of the 18+ sites that the reader hasn't
+/// already confirmed their age for. A bare ncode isn't asked about, since
+/// nothing shows which site it is on.
+bool asksAgeBeforeImport({
+  required bool storeBuild,
+  required bool confirmed,
+  required SyosetuNovelRef? novel,
+}) => storeBuild && !confirmed && (novel?.isR18 ?? false);
+
 /// Whether Find a novel also searches the 18+ sites (Nocturne, Moonlight,
-/// Midnight). Set in Settings and used by every search.
+/// Midnight). Set in Settings and used by every search; always off in a
+/// store build.
 final novelSearchIncludeR18Provider =
     NotifierProvider<NovelSearchIncludeR18, bool>(NovelSearchIncludeR18.new);
 
 class NovelSearchIncludeR18 extends Notifier<bool> {
   @override
-  bool build() => _prefs(ref)?.getBool(_includeR18Key) ?? false;
+  bool build() {
+    if (ref.watch(storeBuildProvider)) return false;
+    return _prefs(ref)?.getBool(_includeR18Key) ?? false;
+  }
 
   /// Changes the setting and saves it.
   void set(bool include) {
-    if (include == state) return;
+    if (include == state || ref.read(storeBuildProvider)) return;
     state = include;
     _prefs(ref)?.setBool(_includeR18Key, include);
   }
