@@ -750,7 +750,7 @@ void main() {
     expect(search.saved.single.id, 'search-2');
   });
 
-  test('earlier search results are shortened for the next request', () async {
+  test('earlier search results are dropped for the next request', () async {
     final sent = <List<mpa.ChatMessage>>[];
     var turn = 0;
     final turns = [
@@ -811,12 +811,122 @@ void main() {
     final picks = (await agent.ask('only finished')).picks!;
     expect(picks.single.novel.ncode, 'n0821go');
     final searchResult = sent.last.firstWhere((m) => m.role == 'tool');
-    expect(searchResult.content, startsWith('(Earlier results'));
-    expect(searchResult.content, contains('[narou:n0821go]'));
+    expect(searchResult.content, startsWith('(Results of an earlier request'));
     expect(searchResult.content, isNot(contains('Synopsis')));
   });
 
-  test('results are shortened as soon as the reply is in', () async {
+  test('a new search marks novels from earlier requests', () async {
+    mpa.ToolTurn search(String id) => mpa.ToolTurn(
+      toolCalls: [
+        mpa.ToolCall(
+          id: id,
+          name: NovelSearchAgent.searchTool,
+          arguments: {
+            'words': ['スローライフ'],
+          },
+        ),
+      ],
+    );
+    mpa.ToolTurn submit(String id) => mpa.ToolTurn(
+      toolCalls: [
+        mpa.ToolCall(
+          id: id,
+          name: NovelSearchAgent.submitTool,
+          arguments: {
+            'results': [
+              {'site': 'narou', 'ncode': 'n0821go'},
+            ],
+          },
+        ),
+      ],
+    );
+    final turns = [search('a'), submit('b'), search('c'), submit('d')];
+    final sent = <List<mpa.ChatMessage>>[];
+    var turn = 0;
+    var searches = 0;
+    final agent = NovelSearchAgent(
+      runTurn:
+          ({
+            required messages,
+            required tools,
+            requiredTool,
+            required maxTokens,
+            cancelToken,
+          }) async {
+            sent.add(List.of(messages));
+            return turns[turn++];
+          },
+      search: (query, {cancelToken}) async => NarouSearchApi.parse(
+        _apiBody([
+          _novel('n0821go'),
+          _novel('n2222bb'),
+          if (searches++ > 0) _novel('n3333cc'),
+        ]),
+        query,
+      ),
+    );
+    await agent.ask('slow life');
+    final first = sent.last.lastWhere((m) => m.role == 'tool').content;
+    expect(first, isNot(contains('earlier')));
+
+    await agent.ask('also newer ones');
+    final tools = sent.last.where((m) => m.role == 'tool').toList();
+    // The first request's results are gone from the conversation.
+    expect(tools.first.content, startsWith('(Results of an earlier request'));
+    String line(String ncode) => tools.last.content
+        .split('\n')
+        .firstWhere((l) => l.startsWith('[narou:$ncode]'));
+    expect(line('n0821go'), endsWith(NovelSearchAgent.pickedMark));
+    expect(line('n2222bb'), endsWith(NovelSearchAgent.shownMark));
+    expect(line('n3333cc'), isNot(contains('earlier')));
+  });
+
+  test('results shortened by an older build are dropped too', () async {
+    final agent = NovelSearchAgent(
+      runTurn:
+          ({
+            required messages,
+            required tools,
+            requiredTool,
+            required maxTokens,
+            cancelToken,
+          }) async => mpa.ToolTurn(text: 'It is a slow-life story.'),
+      search: (query, {cancelToken}) async =>
+          const NarouSearchResult(total: 0, novels: []),
+    );
+    agent.restore({
+      'messages': [
+        mpa.ChatMessage(role: 'system', content: 'prompt').toJson(),
+        mpa.ChatMessage(role: 'user', content: 'slow life').toJson(),
+        mpa.ChatMessage(
+          role: 'assistant',
+          content: '',
+          toolCalls: [
+            mpa.ToolCall(
+              id: 'a',
+              name: NovelSearchAgent.searchTool,
+              arguments: const {},
+            ),
+          ],
+        ).toJson(),
+        mpa.ChatMessage.toolResult(
+          toolCallId: 'a',
+          content:
+              '(Earlier results, shortened:)\n'
+              '[narou:n0821go] 長いタイトル / 作者\n'
+              '[r18:n2222bb] 別のタイトル / 作者',
+        ).toJson(),
+      ],
+    });
+    await agent.ask('is the first one dark?');
+    final result = (agent.toJson()['messages'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(mpa.ChatMessage.fromJson)
+        .firstWhere((m) => m.role == 'tool');
+    expect(result.content, startsWith('(Results of an earlier request'));
+  });
+
+  test('results are dropped as soon as the reply is in', () async {
     final turns = [
       mpa.ToolTurn(
         inputTokens: 1000,
@@ -867,7 +977,7 @@ void main() {
         .cast<Map<String, dynamic>>()
         .map(mpa.ChatMessage.fromJson);
     final result = saved.firstWhere((m) => m.role == 'tool');
-    expect(result.content, startsWith('(Earlier results'));
+    expect(result.content, startsWith('(Results of an earlier request'));
     expect(result.content, isNot(contains('Synopsis')));
     // The meter shows the shortened conversation, not the last turn's count.
     final usage = agent.contextUsage(100000)!;
