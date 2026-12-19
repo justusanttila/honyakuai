@@ -14,9 +14,8 @@ void main() {
     );
   });
 
-  testWidgets('About shows the version, contact, guide and licences', (
-    tester,
-  ) async {
+  testWidgets('About shows the version, contact, guide, update check and '
+      'licences', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -36,6 +35,9 @@ void main() {
     expect(find.byKey(const Key('about-guide')), findsOneWidget);
     expect(find.byKey(const Key('about-licenses')), findsOneWidget);
     expect(find.byKey(const Key('about-report-problem')), findsOneWidget);
+    // Checking for updates lives here rather than in Settings.
+    expect(find.byKey(const Key('about-updates')), findsOneWidget);
+    expect(find.text('Check for updates'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('about-close')));
     await tester.pumpAndSettle();

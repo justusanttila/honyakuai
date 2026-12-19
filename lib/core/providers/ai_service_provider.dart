@@ -9,6 +9,7 @@ final aiServiceProvider = Provider.autoDispose<AIService?>((ref) {
   final apiKey = ref.watch(apiKeyProvider) ?? '';
   final provider = ref.watch(currentAiProviderProvider);
   final model = ref.watch(selectedModelProvider);
+  final sampling = ref.watch(aiSamplingProvider);
 
   if (model.isEmpty) {
     return null;
@@ -18,6 +19,7 @@ final aiServiceProvider = Provider.autoDispose<AIService?>((ref) {
     apiKey: apiKey,
     provider: provider,
     model: model,
+    sampling: sampling,
   );
 });
 

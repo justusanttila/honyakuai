@@ -299,11 +299,20 @@ class _UpdateInstallDialogState extends State<UpdateInstallDialog> {
   }
 }
 
-/// Settings' Updates row: the version this is and a check for a newer one,
-/// which then offers it. A build that a store keeps up to date names the
-/// store instead.
+/// The About dialog's Updates row: a check for a newer version, which then
+/// offers it. A build that a store keeps up to date names the store
+/// instead.
 class UpdateTile extends StatefulWidget {
-  const UpdateTile({super.key, this.checker, this.distribution});
+  const UpdateTile({
+    super.key,
+    this.checker,
+    this.distribution,
+    this.showVersion = true,
+  });
+
+  /// Whether the row names the version this is; the About dialog shows it
+  /// above already.
+  final bool showVersion;
 
   /// The feed to read; HonyakuAI's own when null. For tests.
   final UpdateChecker? checker;
@@ -346,7 +355,7 @@ class _UpdateTileState extends State<UpdateTile> {
         return ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.system_update_alt),
-          title: Text('HonyakuAI $version'),
+          title: Text(widget.showVersion ? 'HonyakuAI $version' : 'Updates'),
           subtitle: !distribution.canCheck
               ? Text(
                   'HonyakuAI gets its updates from '

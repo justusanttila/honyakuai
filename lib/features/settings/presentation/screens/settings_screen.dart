@@ -1,7 +1,6 @@
 import 'dart:math' show max;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -19,15 +18,16 @@ import '../../../translation/presentation/providers/novel_search.dart';
 import '../../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../../translation/domain/session/context_pruning.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
-import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
-import '../app_update.dart';
 import '../backup_actions.dart';
 import '../report_ai_content.dart';
 import '../about_honyakuai.dart';
+import '../sampling_page.dart';
 import '../widgets/menu_search_field.dart';
 import '../../../account/domain/cloud_config.dart';
+import '../../../account/account_providers.dart';
 import '../../../account/presentation/account_card.dart';
+import '../../../../core/presentation/card_actions.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 
 part 'settings_screen_ai_section.dart';
@@ -67,81 +67,95 @@ class SettingsScreen extends HookConsumerWidget {
       }
     });
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-        actions: [
-          IconButton(
-            key: const Key('settings-guide'),
-            tooltip: 'Guide',
-            icon: const Icon(Icons.help_outline),
-            onPressed: openHonyakuaiGuide,
-          ),
-          IconButton(
-            key: const Key('settings-about'),
-            tooltip: 'About HonyakuAI',
-            icon: const Icon(Icons.info_outline),
-            onPressed: () => showAboutHonyakuAI(context),
-          ),
-        ],
+    // Wide windows keep the settings to a readable column.
+    final padding = EdgeInsets.symmetric(
+      vertical: 16,
+      horizontal: max(
+        16,
+        (MediaQuery.sizeOf(context).width - settingsMaxWidth) / 2,
       ),
-      body: ListView(
-        // Wide windows keep the settings to a readable column.
-        padding: EdgeInsets.symmetric(
-          vertical: 16,
-          horizontal: max(
-            16,
-            (MediaQuery.sizeOf(context).width - settingsMaxWidth) / 2,
+    );
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Settings'),
+          actions: [
+            IconButton(
+              key: const Key('settings-guide'),
+              tooltip: 'Guide',
+              icon: const Icon(Icons.help_outline),
+              onPressed: openHonyakuaiGuide,
+            ),
+            IconButton(
+              key: const Key('settings-about'),
+              tooltip: 'About HonyakuAI',
+              icon: const Icon(Icons.info_outline),
+              onPressed: () => showAboutHonyakuAI(context),
+            ),
+          ],
+          bottom: const TabBar(
+            tabs: [
+              Tab(key: Key('settings-tab-ai'), text: 'AI'),
+              Tab(key: Key('settings-tab-app'), text: 'App & Data'),
+            ],
           ),
         ),
-        children: [
-          buildProviderModelSection(
-            context,
-            ref,
-            selectedModel,
-            availableModels,
-            apiKeyField: buildApiKeyField(
-              ref,
-              apiKeyController,
-              isLocalProvider,
-              keyOptional: keyOptional,
+        body: TabBarView(
+          children: [
+            // What the model is and how it translates.
+            ListView(
+              key: const PageStorageKey('settings-ai'),
+              padding: padding,
+              children: [
+                buildProviderModelSection(
+                  context,
+                  ref,
+                  selectedModel,
+                  availableModels,
+                  apiKeyField: buildApiKeyField(
+                    ref,
+                    apiKeyController,
+                    isLocalProvider,
+                    keyOptional: keyOptional,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                buildTranslationOptionsSection(
+                  context,
+                  ref,
+                  temperature,
+                  targetLanguage,
+                ),
+                const SizedBox(height: 16),
+                const _TranslationContextSection(),
+                const SizedBox(height: 16),
+                const _FindNovelSection(),
+              ],
             ),
-          ),
-          const SizedBox(height: 16),
-
-          const _AppearanceSection(),
-          const SizedBox(height: 16),
-
-          buildTranslationOptionsSection(
-            context,
-            ref,
-            temperature,
-            targetLanguage,
-          ),
-          const SizedBox(height: 16),
-
-          const _TranslationContextSection(),
-          const SizedBox(height: 16),
-
-          const _FindNovelSection(),
-          const SizedBox(height: 16),
-
-          if (BackgroundWork.instance.isSupported) ...[
-            const _BackgroundWorkSection(),
-            const SizedBox(height: 16),
+            // The app itself, the account and the data on this device.
+            ListView(
+              key: const PageStorageKey('settings-app'),
+              padding: padding,
+              children: [
+                const _AppearanceSection(),
+                const SizedBox(height: 16),
+                if (BackgroundWork.instance.isSupported) ...[
+                  const _BackgroundWorkSection(),
+                  const SizedBox(height: 16),
+                ],
+                if (ref.watch(cloudConfiguredProvider)) ...[
+                  const AccountCard(),
+                  const SizedBox(height: 16),
+                ],
+                const _BackupSection(),
+                const SizedBox(height: 16),
+                const _DeleteDataSection(),
+              ],
+            ),
           ],
-
-          if (ref.watch(cloudConfiguredProvider)) ...[
-            const AccountCard(),
-            const SizedBox(height: 16),
-          ],
-
-          buildImportExportSection(context, ref),
-          const SizedBox(height: 16),
-          const _SectionCard(title: 'Updates', children: [UpdateTile()]),
-          const SizedBox(height: 16),
-          const _DiagnosticsSection(),
-        ],
+        ),
       ),
     );
   }
@@ -276,7 +290,9 @@ class _BackgroundWorkSectionState extends State<_BackgroundWorkSection> {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.notifications_off_outlined),
               title: const Text('Notifications are off'),
-              subtitle: const Text('Run progress and finish notices are hidden.'),
+              subtitle: const Text(
+                'Run progress and finish notices are hidden.',
+              ),
               trailing: TextButton(
                 onPressed: () async {
                   await _work.requestNotifications();
@@ -318,43 +334,6 @@ class _BackgroundWorkSectionState extends State<_BackgroundWorkSection> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),
-      ],
-    );
-  }
-}
-
-/// Lets the log be copied, to see why a run failed with nobody watching.
-class _DiagnosticsSection extends StatelessWidget {
-  const _DiagnosticsSection();
-
-  @override
-  Widget build(BuildContext context) {
-    return _SectionCard(
-      title: 'Diagnostics',
-      children: [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.description_outlined),
-          title: const Text('App log'),
-          subtitle: Text(
-            'API keys are masked.'
-            '${LogFile.instance.path == null ? '' : '\n${LogFile.instance.path}'}',
-          ),
-          trailing: TextButton(
-            onPressed: () async {
-              final log = await LogFile.instance.read();
-              await Clipboard.setData(ClipboardData(text: log));
-              if (context.mounted) {
-                Snacks.of(context).success(
-                  log.isEmpty
-                      ? 'The log is empty'
-                      : 'Copied ${(log.length / 1000).round()}k characters of log',
-                );
-              }
-            },
-            child: const Text('Copy log'),
-          ),
-        ),
       ],
     );
   }

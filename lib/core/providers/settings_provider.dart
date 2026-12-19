@@ -378,6 +378,12 @@ final settingsAutoSaveProvider = Provider<void>((ref) {
       await settings.setTemperature(next);
     }
   });
+
+  ref.listen<mpa.SamplingSettings>(aiSamplingProvider, (previous, next) async {
+    if (previous != next) {
+      await settings.setSampling(next);
+    }
+  });
 });
 
 /// AI temperature provider (0.0–1.0, default 0.3)
@@ -400,6 +406,12 @@ final aiTemperatureInitializerProvider = FutureProvider<void>((ref) async {
     AppLogger().e('Failed to initialize temperature', error: e);
   }
 });
+
+/// Top P, Top K, Min P and the penalties, each off (the provider's own
+/// default) until set. Read straight from saved settings.
+final aiSamplingProvider = StateProvider<mpa.SamplingSettings>(
+  (ref) => ref.read(settingsServiceProvider).getSampling(),
+);
 
 /// Light, dark, or following the system. Read straight from saved
 /// settings so the app opens in the right mode without a flash.

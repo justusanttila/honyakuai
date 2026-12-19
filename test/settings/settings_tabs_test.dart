@@ -1,0 +1,170 @@
+import 'package:drift/drift.dart' show DatabaseConnection;
+import 'package:drift/native.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/providers/database_provider.dart';
+import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/settings/presentation/sampling_page.dart';
+import 'package:honyakuai/features/settings/presentation/screens/settings_screen.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  late SharedPreferences prefs;
+  late WidgetRef ref;
+
+  Future<void> pumpSettings(
+    WidgetTester tester, {
+    Map<String, Object> saved = const {},
+  }) async {
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues(saved);
+    FlutterSecureStorage.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+    final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
+    addTearDown(db.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          databaseProvider.overrideWithValue(db),
+        ],
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, r, _) {
+              ref = r;
+              r.watch(settingsAutoSaveProvider);
+              return const SettingsScreen();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  Future<void> unmount(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
+  }
+
+  testWidgets('the AI tab holds the AI settings and App & Data the rest, '
+      'with no log export or update check', (tester) async {
+    await pumpSettings(tester);
+
+    expect(find.text('Provider & Model'), findsOneWidget);
+    expect(find.text('Translation Options'), findsOneWidget);
+    expect(find.text('Context'), findsOneWidget);
+    expect(find.text('Appearance'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('settings-tab-app')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Appearance'), findsOneWidget);
+    expect(find.text('Backup & Restore'), findsOneWidget);
+    expect(find.text('Delete & Reset'), findsOneWidget);
+    expect(find.byKey(const Key('settings-reset-database')), findsOneWidget);
+    expect(find.byKey(const Key('settings-reset-settings')), findsOneWidget);
+    // Signed out (no cloud in tests), there is no account to delete.
+    expect(find.byKey(const Key('account-delete')), findsNothing);
+    expect(find.text('Copy log'), findsNothing);
+    expect(find.text('Check for updates'), findsNothing);
+
+    await unmount(tester);
+  });
+
+  testWidgets('sampling shows only what the provider takes, and is saved', (
+    tester,
+  ) async {
+    await pumpSettings(
+      tester,
+      saved: {'ai_provider': 'openrouter', 'selected_model': 'some/model'},
+    );
+    ref.read(aiProviderProvider.notifier).state = 'openrouter';
+    await tester.pump();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('settings-sampling')),
+        matching: find.text('Temperature 0.30'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('settings-sampling')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SamplingPage), findsOneWidget);
+    expect(find.byKey(const Key('sampling-temperature')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sampling-topK')));
+    await tester.pumpAndSettle();
+    expect(ref.read(aiSamplingProvider).topK, 40);
+    expect(prefs.getString('ai_sampling'), contains('40'));
+
+    // Anthropic chooses its own sampling, so nothing is offered.
+    ref.read(aiProviderProvider.notifier).state = 'anthropic';
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sampling-temperature')), findsNothing);
+    expect(find.byKey(const Key('sampling-topK')), findsNothing);
+    expect(find.textContaining('chooses its own sampling'), findsOneWidget);
+    // Kept for when another provider is chosen again.
+    expect(ref.read(aiSamplingProvider).topK, 40);
+
+    await unmount(tester);
+  });
+
+  test('a provider that takes no sampling has an empty summary', () {
+    expect(
+      samplingSummary(
+        0.3,
+        const mpa.SamplingSettings(topK: 40),
+        mpa.ApiBackend.anthropic,
+      ),
+      isEmpty,
+    );
+    expect(
+      samplingSummary(
+        0.3,
+        const mpa.SamplingSettings(topK: 40),
+        mpa.ApiBackend.openrouter,
+      ),
+      'Temperature 0.30 · Top K 40',
+    );
+  });
+
+  testWidgets('Reset settings puts the options back and keeps the provider', (
+    tester,
+  ) async {
+    await pumpSettings(tester);
+    ref.read(aiProviderProvider.notifier).state = 'openrouter';
+    ref.read(aiTemperatureProvider.notifier).state = 0.8;
+    ref.read(aiSamplingProvider.notifier).state = const mpa.SamplingSettings(
+      topP: 0.5,
+    );
+    ref.read(targetLanguageProvider.notifier).state = 'de';
+    ref.read(themeModeProvider.notifier).state = ThemeMode.dark;
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('settings-tab-app')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-reset-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-reset-settings-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(ref.read(aiTemperatureProvider), 0.3);
+    expect(ref.read(aiSamplingProvider), mpa.SamplingSettings.none);
+    expect(prefs.getString('ai_sampling'), isNull);
+    expect(ref.read(targetLanguageProvider), 'en');
+    expect(ref.read(themeModeProvider), ThemeMode.system);
+    expect(ref.read(aiProviderProvider), 'openrouter');
+
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+    await unmount(tester);
+  });
+}

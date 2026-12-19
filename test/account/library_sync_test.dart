@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/drift.dart' hide Column, isNull, isNotNull;
 import 'package:anttila_updater/anttila_updater.dart' show Distribution;
 import 'package:encrypted_sync/billing/store_checkout.dart';
 import 'package:encrypted_sync/testing/fake_store.dart';
@@ -526,13 +526,19 @@ void main() {
                 phone.keys,
                 phone.sync.storeCheckout,
               ]),
-              builder: (context, _) => AccountPanel(
-                sync: phone.sync,
-                distribution: Distribution.googlePlay,
-                openUrl: (url) async {
-                  opened.add(url);
-                  return true;
-                },
+              builder: (context, _) => Column(
+                children: [
+                  AccountPanel(
+                    sync: phone.sync,
+                    distribution: Distribution.googlePlay,
+                    openUrl: (url) async {
+                      opened.add(url);
+                      return true;
+                    },
+                  ),
+                  // Deleting the account is in Settings' Delete & Reset card.
+                  DeleteAccountButton(sync: phone.sync),
+                ],
               ),
             ),
           ),
@@ -703,7 +709,12 @@ void main() {
           body: SingleChildScrollView(
             child: ListenableBuilder(
               listenable: Listenable.merge([laptop.sync, laptop.keys]),
-              builder: (context, _) => AccountPanel(sync: laptop.sync),
+              builder: (context, _) => Column(
+                children: [
+                  AccountPanel(sync: laptop.sync),
+                  DeleteAccountButton(sync: laptop.sync),
+                ],
+              ),
             ),
           ),
         ),

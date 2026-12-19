@@ -18,6 +18,6 @@ order: 20
 <p><strong>Report AI content</strong> and <strong>Report a problem</strong> send only what you type or paste into the form, with the app version, your platform and, for AI content, the provider and model. Nothing else from your books is sent. Reports are deleted after 90 days.</p>
 
 <h3>No Tracking</h3>
-<p>Honyaku AI shows no ads and has no analytics. The update check downloads a version list from anttila.dev and sends nothing about you or your books; anttila.dev only counts how many checks each app gets per day, and from how many different addresses, without keeping the addresses. A copy from Google Play asks Google Play instead, and one from another store leaves updates to that store.</p>
+<p>Honyaku AI shows no ads and has no analytics. The update check, under <strong>Settings → About</strong>, downloads a version list from anttila.dev and sends nothing about you or your books; anttila.dev only counts how many checks each app gets per day, and from how many different addresses, without keeping the addresses. A copy from Google Play asks Google Play instead, and one from another store leaves updates to that store.</p>
 
 <p>The full <a href="/privacy">Privacy Policy</a> covers every app and the account.</p>

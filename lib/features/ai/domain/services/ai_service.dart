@@ -188,7 +188,8 @@ class AIService {
     required this.provider,
     required this.model,
     mpa.AiService? backend,
-  }) : _backend = backend ?? _createBackend(provider, apiKey) {
+    mpa.SamplingSettings sampling = mpa.SamplingSettings.none,
+  }) : _backend = backend ?? _createBackend(provider, apiKey, sampling) {
     if (model.isEmpty) {
       throw ArgumentError('Model cannot be empty');
     }
@@ -203,7 +204,11 @@ class AIService {
 
   static String? _baseUrlFor(AIProvider provider) => provider.baseUrl;
 
-  static mpa.AiService? _createBackend(AIProvider provider, String apiKey) {
+  static mpa.AiService? _createBackend(
+    AIProvider provider,
+    String apiKey,
+    mpa.SamplingSettings sampling,
+  ) {
     final backend = backendFor(provider);
     if (backend == null) return null;
     return mpa.AiServiceFactory.createService(
@@ -217,6 +222,8 @@ class AIService {
       // Translation sessions and the editor chat resend a growing
       // conversation, so caching its prefix saves most of the input cost.
       promptCaching: true,
+      // Only what the provider takes is sent.
+      sampling: sampling,
     );
   }
 

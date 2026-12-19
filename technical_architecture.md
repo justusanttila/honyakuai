@@ -223,7 +223,11 @@ panel under the chapter list.
   until closed and steps aside in the reader.
 - **Find a novel** ≥ 900 px keeps the saved searches open on the right
   (prefs `saved_searches_docked`).
-- **Settings** keep to a 760 px column (`settingsMaxWidth`).
+- **Settings** keep to a 760 px column (`settingsMaxWidth`), in two tabs:
+  AI (provider and model, translation options with the Sampling page,
+  context, Find a novel) and App & Data (appearance, background, the
+  account card, Backup & Restore, Delete & Reset). The update check is in
+  the About dialog (`UpdateTile`).
 - **Dividers**: the line beside the library list and the lines between
   side-by-side views drag (`ResizableSplit` in
   core/presentation/resizable_split.dart, `WorkPanes` handles). A raw
@@ -710,14 +714,14 @@ term found only inside a longer katakana or kanji word
   engine so a run outlives the activity. Settings can turn it off and
   offer to lift battery limits.
 - **Log**: `AppLogger` also writes to `<appSupport>/logs/honyakuai.log`
-  (`LogFile`); Settings > Diagnostics copies it.
+  (`LogFile`), kept on the device; Settings no longer exports it.
 - **Backup and restore**: `AppBackup`
   (settings/domain/services/app_backup.dart) writes one zip with the
   database, the app's own files, every setting and the API keys. Restore
   puts them back, moves stored paths to the new install's folders and
   closes the app.
 
-- **Sync between devices**: Settings → Sync signs in to the anttila.dev
+- **Sync between devices**: Settings → App & Data's account card signs in to the anttila.dev
   account (`AccountCard`, features/account). `LibrarySync`
   (features/account/domain/library_sync.dart, ChapterAI's `StorySync`
   without billing) runs a round on sign-in, unlock, every 2 minutes and
@@ -775,7 +779,7 @@ term found only inside a longer katakana or kanji word
     then the sync round, puts an empty
     database in memory in place of the shared one, opens the next, and
     goes back to the library screen.
-  - Sign out in the Sync card runs `signOutSaving`: running work stops as
+  - Sign out in the account card runs `signOutSaving`: running work stops as
     above, a last sync round sends it while still signed in, and only then
     the account signs out, behind a progress dialog.
   - `accountSwitchingProvider`, kept alive by `AccountDatabaseQuestions`
@@ -795,7 +799,9 @@ term found only inside a longer katakana or kanji word
 
 Riverpod providers in `lib/core/providers` assemble the runtime:
 settings (`settings_provider.dart`, with initializer and auto-save
-providers watched by `TranslatorApp`), the database, the AI service, the
+providers watched by `TranslatorApp`), the database, the AI service (with
+the sampling settings, `aiSamplingProvider`, which the package filters to
+what each provider takes), the
 open project (`currentProjectIdProvider`) and the orchestrator
 (`translation_providers.dart`). Feature providers sit next to their
 features. Widgets stay thin; domain classes take their dependencies in

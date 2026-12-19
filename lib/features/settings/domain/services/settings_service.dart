@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
@@ -13,6 +15,7 @@ class SettingsService {
   static const String _epubPathKey = 'epub_path';
   static const String _yamlPathKey = 'yaml_path';
   static const String _temperatureKey = 'ai_temperature';
+  static const String _samplingKey = 'ai_sampling';
   static const String _inputStyleIdKey = 'input_style_id';
   static const String _customProvidersKey = 'custom_ai_providers';
 
@@ -170,6 +173,24 @@ class SettingsService {
       prefs.setDouble(_temperatureKey, temperature);
 
   double getTemperature() => prefs.getDouble(_temperatureKey) ?? 0.3;
+
+  /// The sampling settings besides temperature. Each provider is sent
+  /// only those it takes; one that can't be read is left to the provider.
+  mpa.SamplingSettings getSampling() {
+    final stored = prefs.getString(_samplingKey);
+    if (stored == null) return mpa.SamplingSettings.none;
+    try {
+      return mpa.SamplingSettings.fromJson(
+        jsonDecode(stored) as Map<String, dynamic>,
+      );
+    } on Object {
+      return mpa.SamplingSettings.none;
+    }
+  }
+
+  Future<void> setSampling(mpa.SamplingSettings sampling) => sampling.isEmpty
+      ? prefs.remove(_samplingKey)
+      : prefs.setString(_samplingKey, jsonEncode(sampling.toJson()));
 
   // Clear all settings
   Future<void> clearAll() async {

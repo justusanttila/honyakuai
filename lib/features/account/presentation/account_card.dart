@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/presentation/card_actions.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../services/app_logger.dart';
 import '../account_providers.dart';
@@ -19,7 +20,7 @@ import '../domain/library_sync.dart';
 import 'account_dialogs.dart';
 import 'delete_account_dialog.dart';
 
-/// Settings → Sync: the anttila.dev account the library syncs through, end
+/// Settings → App: the anttila.dev account the library syncs through, end
 /// to end encrypted. Hidden in a build without a cloud.
 class AccountCard extends ConsumerWidget {
   const AccountCard({super.key});
@@ -45,6 +46,25 @@ class AccountCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Deletes the signed-in anttila.dev account, after a dialog that says what
+/// goes with it. It sits with the other deletions in Settings' Delete &
+/// reset card rather than on the account card.
+class DeleteAccountButton extends StatelessWidget {
+  const DeleteAccountButton({super.key, required this.sync});
+
+  final LibrarySync sync;
+
+  @override
+  Widget build(BuildContext context) => DangerButton(
+    key: const Key('account-delete'),
+    label: 'Delete account',
+    onPressed: () => showDialog<void>(
+      context: context,
+      builder: (_) => DeleteAccountDialog(sync: sync),
+    ),
+  );
 }
 
 /// Where the checkout and the subscription's portal send the browser back.
@@ -95,11 +115,8 @@ class AccountPanel extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Sync',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
+            Text('anttila.dev account', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
             if (account == null)
               ..._signedOut(context)
             else ...[
@@ -114,44 +131,32 @@ class AccountPanel extends StatelessWidget {
               ..._storeState(context),
               if (sync.storage case final use?) ...[
                 const SizedBox(height: 12),
-                _SpaceUsed(use),
-                if (_canAddSpace && !use.nearlyFull)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      key: const Key('account-more-space'),
-                      onPressed: () => _addSpace(context),
-                      child: const Text('More space'),
-                    ),
-                  ),
-                if (use.extraUnits > 0) ...[
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Includes ${use.extraUnits * 5} GB of extra space',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
+                _SpaceUsed(
+                  use,
+                  actions: [
+                    if (_canAddSpace && !use.nearlyFull)
+                      TextButton(
+                        key: const Key('account-more-space'),
+                        onPressed: () => _addSpace(context),
+                        child: const Text('More space'),
                       ),
-                      // Extra space bought in a store is changed there.
-                      if (sync.storeCheckout == null && _sellsOnWeb)
-                        TextButton(
-                          key: const Key('account-remove-space'),
-                          onPressed: () => _removeSpace(context, use),
-                          child: const Text('Remove 5 GB'),
-                        ),
-                    ],
-                  ),
-                ],
+                    // Extra space bought in a store is changed there.
+                    if (use.extraUnits > 0 &&
+                        sync.storeCheckout == null &&
+                        _sellsOnWeb)
+                      TextButton(
+                        key: const Key('account-remove-space'),
+                        onPressed: () => _removeSpace(context, use),
+                        child: const Text('Remove 5 GB'),
+                      ),
+                  ],
+                ),
               ],
               ..._notices(context),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              const SizedBox(height: 16),
+              CardButtonRow(
                 children: [
-                  FilledButton.tonalIcon(
+                  FilledButton.icon(
                     key: const Key('account-sync-now'),
                     onPressed: sync.status == LibrarySyncStatus.syncing
                         ? null
@@ -160,50 +165,46 @@ class AccountPanel extends StatelessWidget {
                     label: const Text('Sync now'),
                   ),
                   if (keys.state == AccountKeyState.unlocked)
-                    OutlinedButton(
+                    OutlinedButton.icon(
                       onPressed: () => showDevicesDialog(context, keys),
-                      child: const Text('Devices'),
+                      icon: const Icon(Icons.devices),
+                      label: const Text('Devices'),
                     ),
-                  // A plan is managed where it was bought: in its store, or
-                  // on Polar's page, which Play and App Store builds don't
-                  // link to.
-                  if (sync.subscription case SyncSubscription(
-                    status: SubscriptionStatus.active,
-                    granted: false,
-                    :final store,
-                  ) when store != null || _sellsOnWeb)
-                    OutlinedButton(
-                      key: const Key('account-manage-subscription'),
-                      onPressed: () => store == null
-                          ? _manage(context)
-                          : openUrl(storeManagePage(store)),
-                      child: Text(
-                        store == null
-                            ? 'Manage subscription'
-                            : 'Manage in ${store.title}',
-                      ),
-                    ),
-                  OutlinedButton(
-                    key: const Key('account-manage-storage'),
-                    onPressed: openAccountPage,
-                    child: const Text('Manage storage'),
-                  ),
-                  TextButton(
-                    onPressed: () => _signOut(context),
-                    child: const Text('Sign out'),
-                  ),
-                  TextButton(
-                    key: const Key('account-delete'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: theme.colorScheme.error,
-                    ),
-                    onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (_) => DeleteAccountDialog(sync: sync),
-                    ),
-                    child: const Text('Delete account'),
-                  ),
                 ],
+              ),
+              const SizedBox(height: 8),
+              const Divider(),
+              // A plan is managed where it was bought: in its store, or
+              // on Polar's page, which Play and App Store builds don't
+              // link to.
+              if (sync.subscription case SyncSubscription(
+                status: SubscriptionStatus.active,
+                granted: false,
+                :final store,
+              ) when store != null || _sellsOnWeb)
+                CardActionRow(
+                  key: const Key('account-manage-subscription'),
+                  icon: Icons.receipt_long,
+                  label: store == null
+                      ? 'Manage subscription'
+                      : 'Manage in ${store.title}',
+                  trailing: const Icon(Icons.open_in_new, size: 18),
+                  onTap: () => store == null
+                      ? _manage(context)
+                      : openUrl(storeManagePage(store)),
+                ),
+              CardActionRow(
+                key: const Key('account-manage-storage'),
+                icon: Icons.cloud_outlined,
+                label: 'Manage storage',
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                onTap: openAccountPage,
+              ),
+              CardActionRow(
+                key: const Key('account-sign-out'),
+                icon: Icons.logout,
+                label: 'Sign out',
+                onTap: () => _signOut(context),
               ),
             ],
           ],
@@ -812,11 +813,15 @@ String formatBytes(int bytes) {
   return '$shown ${units[unit]}';
 }
 
-/// How much of the account's cloud space is used, every app's together.
+/// How much of the account's cloud space is used, every app's together,
+/// with the extra space bought and the buttons to change it under the bar.
 class _SpaceUsed extends StatelessWidget {
-  const _SpaceUsed(this.use);
+  const _SpaceUsed(this.use, {this.actions = const []});
 
   final CloudStorageUse use;
+
+  /// Buttons to add or remove extra space, on the line under the bar.
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -828,7 +833,7 @@ class _SpaceUsed extends StatelessWidget {
       children: [
         Text(
           'Cloud space: ${formatBytes(use.usedBytes)} of '
-          '${formatBytes(use.quota)} used, by all your apps',
+          '${formatBytes(use.quota)} used, by all your anttila.dev apps',
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 6),
@@ -840,6 +845,21 @@ class _SpaceUsed extends StatelessWidget {
             color: use.nearlyFull ? theme.colorScheme.error : null,
           ),
         ),
+        if (use.extraUnits > 0 || actions.isNotEmpty)
+          Row(
+            children: [
+              Expanded(
+                child: use.extraUnits > 0
+                    ? Text(
+                        'Includes ${use.extraUnits * 5} GB of extra space',
+                        key: const Key('account-extra-space'),
+                        style: theme.textTheme.bodySmall,
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              ...actions,
+            ],
+          ),
       ],
     );
   }
