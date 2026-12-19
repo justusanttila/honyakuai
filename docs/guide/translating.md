@@ -21,7 +21,7 @@ order: 7
 <p>A running translation doesn't hold you on its screen. Open other books, read, or import while it works; a small bar at the bottom of every page shows the run and opens it with a tap. Only the batches still being translated are locked.</p>
 
 <h3>The Queue</h3>
-<p>To translate several books, one after another, choose chapters in another book and tap <strong>Add to queue</strong>, or use <strong>Queue untranslated</strong> in the chapter list's ⋮ menu. Chapters waiting in the queue are coloured in the list. <strong>Stop</strong> pauses the queue, and a paused queue is kept until you start it again, even after the app is closed. A book that fails is flagged and the queue moves on.</p>
+<p>To translate several books, one after another, choose chapters in another book and tap <strong>Add to queue</strong>, or use <strong>Queue untranslated</strong> in the chapter list's ⋮ menu. Chapters waiting in the queue are coloured in the list. <strong>Stop</strong> pauses the queue, and a paused queue is kept until you start it again, even after the app is closed. A book that fails is flagged and the queue moves on. A queued book's page says how many books go before it, whether the queue is paused, or why its run failed, with <strong>Resume</strong> or <strong>Retry</strong> beside it.</p>
 
 <h3>In the Background on Android</h3>
 <p>With <strong>Keep working in the background</strong> on in Settings, translations, imports and Translate book details go on with the screen off or the app closed, behind a notification, and a second notification tells you when they finish. If Android's battery saving keeps stopping runs, Settings offers to let HonyakuAI run unrestricted.</p>

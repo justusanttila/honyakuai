@@ -9,36 +9,24 @@ Widget buildTranslationOptionsSection(
   return _SectionCard(
     title: 'Translation Options',
     children: [
-      Row(
-        children: [
-          const Expanded(
-            child: Text(
-              'Temperature',
-              style: TextStyle(fontSize: 16),
-            ),
-          ),
-          Text(
-            temperature.toStringAsFixed(2),
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-      Slider(
-        value: temperature,
-        min: 0.0,
-        max: 1.0,
-        divisions: 20,
-        label: temperature.toStringAsFixed(2),
-        onChanged: (value) {
-          ref.read(aiTemperatureProvider.notifier).state = value;
-        },
-      ),
-      Text(
-        'Lower is more consistent, higher more creative.',
-        style: Theme.of(context).textTheme.bodySmall,
+      // Temperature and the rest of the sampling have their own page,
+      // which shows only what the provider takes.
+      ListTile(
+        key: const Key('settings-sampling'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Sampling'),
+        subtitle: Text(switch (samplingSummary(
+          temperature,
+          ref.watch(aiSamplingProvider),
+          ref.watch(currentAiProviderProvider).backend,
+        )) {
+          '' => 'Chosen by the provider',
+          final summary => summary,
+        }),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const SamplingPage())),
       ),
       const SizedBox(height: 16),
       DropdownButtonFormField<String>(

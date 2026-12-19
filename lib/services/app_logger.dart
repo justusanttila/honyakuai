@@ -131,7 +131,7 @@ class _ConsoleAndFile extends LogOutput {
 }
 
 /// The app's log on disk, so a run that failed with nobody watching can be
-/// looked at afterwards (Settings > Diagnostics > Copy log). One line per
+/// looked at afterwards on this device. One line per
 /// entry, long messages cut short, API keys masked; the file is rotated at
 /// [_maxBytes], keeping one older file.
 class LogFile {

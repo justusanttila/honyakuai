@@ -210,6 +210,14 @@ class ChatContextMeter {
     droppedTurns = 0;
   }
 
+  /// The conversation was shortened in place by about [tokens], so the
+  /// last count goes down by as much instead of being thrown away.
+  void shrink(int tokens) {
+    final reported = _reported;
+    if (reported == null || tokens <= 0) return;
+    _reported = reported - tokens > 0 ? reported - tokens : null;
+  }
+
   /// Tokens the conversation takes now: the provider's last count, or
   /// [estimate] of the messages when there is none.
   int used(int Function() estimate) => _reported ?? estimate();

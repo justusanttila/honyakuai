@@ -816,6 +816,65 @@ void main() {
     expect(searchResult.content, isNot(contains('Synopsis')));
   });
 
+  test('results are shortened as soon as the reply is in', () async {
+    final turns = [
+      mpa.ToolTurn(
+        inputTokens: 1000,
+        outputTokens: 50,
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'a',
+            name: NovelSearchAgent.searchTool,
+            arguments: {
+              'words': ['スローライフ'],
+            },
+          ),
+        ],
+      ),
+      mpa.ToolTurn(
+        inputTokens: 5000,
+        outputTokens: 50,
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'b',
+            name: NovelSearchAgent.submitTool,
+            arguments: {
+              'results': [
+                {'site': 'narou', 'ncode': 'n0821go'},
+              ],
+            },
+          ),
+        ],
+      ),
+    ];
+    var turn = 0;
+    final agent = NovelSearchAgent(
+      runTurn:
+          ({
+            required messages,
+            required tools,
+            requiredTool,
+            required maxTokens,
+            cancelToken,
+          }) async => turns[turn++],
+      search: (query, {cancelToken}) async => NarouSearchApi.parse(
+        _apiBody([_novel('n0821go'), _novel('n2222bb')]),
+        query,
+      ),
+    );
+    await agent.ask('slow life');
+    final saved = (agent.toJson()['messages'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(mpa.ChatMessage.fromJson);
+    final result = saved.firstWhere((m) => m.role == 'tool');
+    expect(result.content, startsWith('(Earlier results'));
+    expect(result.content, isNot(contains('Synopsis')));
+    // The meter shows the shortened conversation, not the last turn's count.
+    final usage = agent.contextUsage(100000)!;
+    expect(usage.reported, isTrue);
+    expect(usage.used, lessThan(5050));
+  });
+
   testWidgets('the chat keeps earlier results, folded', (tester) async {
     tester.view.physicalSize = const Size(360, 1600);
     tester.view.devicePixelRatio = 1;

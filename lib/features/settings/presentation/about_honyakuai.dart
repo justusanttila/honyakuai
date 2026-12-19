@@ -4,6 +4,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/beta.dart';
+import 'app_update.dart';
 import 'eula_dialog.dart';
 import 'licenses_page.dart';
 import 'report_problem.dart';
@@ -29,7 +30,8 @@ Future<void> openHonyakuaiGuide() async {
 }
 
 /// The version this is, who makes it and where to write, the guide,
-/// Report a problem, and the licences of what it is built with.
+/// Report a problem, the check for updates, and the licences of what it is
+/// built with.
 class AboutHonyakuAI extends StatefulWidget {
   const AboutHonyakuAI({super.key});
 
@@ -175,6 +177,12 @@ class _AboutHonyakuAIState extends State<AboutHonyakuAI> {
                               size: 18,
                             ),
                             label: const Text('Report a problem'),
+                          ),
+                          const SizedBox(height: 8),
+                          const Divider(height: 1),
+                          const UpdateTile(
+                            key: Key('about-updates'),
+                            showVersion: false,
                           ),
                           const SizedBox(height: 8),
                           const Divider(height: 1),

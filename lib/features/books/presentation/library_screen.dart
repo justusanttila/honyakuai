@@ -430,7 +430,8 @@ class _EmptyPane extends StatelessWidget {
   }
 }
 
-/// The book opened last, to go back to it in one tap.
+/// The book read last (or opened last, before any is read), to go back to
+/// it in one tap.
 class _LastRead extends ConsumerWidget {
   const _LastRead({required this.book});
 

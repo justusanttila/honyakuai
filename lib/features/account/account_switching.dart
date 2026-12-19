@@ -13,6 +13,7 @@ import '../translation/presentation/providers/web_novel_imports.dart';
 import 'account_providers.dart';
 import 'domain/account_storage.dart';
 import 'domain/cloud_config.dart';
+import 'domain/library_sync.dart';
 
 /// Opens the library of whoever is signed in, as the app starts: their
 /// account's, or the signed-out one. Without a cloud that is always the
@@ -131,6 +132,33 @@ Future<void> signOutSaving(ProviderContainer container) async {
   if (sync == null) return;
   await sync.syncNow();
   await sync.auth.signOut();
+}
+
+/// Readies Reset database data while an account is signed in: running work
+/// stops and saves, and one round sends it to the account. Whether that
+/// round went through, so what is deleted here is all in the account; when
+/// it didn't, the user is warned first.
+Future<bool> syncBeforeDeleting(ProviderContainer container) async {
+  await stopRunningWork(container);
+  final sync = container.read(librarySyncProvider).value;
+  if (sync == null) return false;
+  await sync.syncNow();
+  return sync.status == LibrarySyncStatus.synced;
+}
+
+/// Reset database data while an account is signed in: the account signs
+/// out and its library is deleted from this device, and nowhere else. Its
+/// books stay in the account and on its other devices, and signing in here
+/// again downloads them as on a new device. Emptying the tables instead
+/// would send the deletion to every device.
+Future<void> deleteAccountFromDevice(ProviderContainer container) async {
+  final storage = container.read(accountStorageProvider);
+  final accountId = storage?.slot?.accountId;
+  if (storage == null || accountId == null) return;
+  await stopRunningWork(container);
+  final sync = container.read(librarySyncProvider).value;
+  await sync?.auth.signOut();
+  await storage.deleteFromDevice(accountId);
 }
 
 /// Shows the library that just opened: the book on screen was the other

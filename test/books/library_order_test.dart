@@ -71,6 +71,13 @@ void main() {
     expect(lastReadBook(books, {'a': DateTime(2026, 4, 1)})!.id, 'a');
   });
 
+  test('opening another book later keeps the one read as last read', () {
+    final books = byProject.values.expand((b) => b).toList();
+    // Middle Book was opened in March, after Zeta 1 was last read in
+    // January: Zeta 1 stays the book being read.
+    expect(lastReadBook(books, {'z1': DateTime(2026, 1, 5)})!.id, 'z1');
+  });
+
   test('sort choice and reading times are kept in prefs', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -92,16 +99,18 @@ void main() {
     expect(read.state['b'], now);
   });
 
-  test('turning a page stamps the book as read', () async {
+  test('turning a page stamps the book as read; opening it does not', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final container = ProviderContainer(
       overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
     );
     addTearDown(container.dispose);
-    container
-        .read(readerPositionProvider('b').notifier)
-        .save(const ReaderPosition('c1', 2, 0));
+    final position = container.read(readerPositionProvider('b').notifier);
+    // The reader keeps the page a new book opens on.
+    position.save(const ReaderPosition('c1', 0, 0));
+    expect(container.read(lastReadProvider), isNot(contains('b')));
+    position.save(const ReaderPosition('c1', 2, 0));
     expect(container.read(lastReadProvider), contains('b'));
   });
 

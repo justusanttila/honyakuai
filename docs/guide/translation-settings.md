@@ -5,7 +5,7 @@ icon: tune
 order: 11
 ---
 
-<p>The <strong>Translation Options</strong> in Settings decide how much text goes in each request.</p>
+<p>The <strong>AI</strong> tab of Settings holds the provider and model, the <strong>Translation Options</strong> and the <strong>Context</strong> settings, which decide how much text goes in each request. The <strong>App &amp; Data</strong> tab holds the appearance, the account, backups, and <strong>Delete &amp; Reset</strong>, where <strong>Reset settings</strong> puts these options back to their defaults (your providers, keys, model and books stay).</p>
 
 <h3>One Long Conversation</h3>
 <p>With <strong>Translate in one long conversation</strong> on (the default), all of a book's batches share one growing conversation: earlier chapters and their translations stay in view, so names, tone and voice stay consistent. The instructions and earlier batches come first in every request, so providers with a prompt cache charge much less for that repeated part.</p>
@@ -19,5 +19,5 @@ order: 11
 <p><strong>Max batch size</strong> is about how much translation one batch asks for, from 1k to 6k tokens (3k by default). It is counted from the text the model is sent, not the book's formatting, so batches hold about the same amount of story in every book. Smaller batches are safer: long answers are where models start leaving paragraphs out. Larger ones cost a little less and break chapters less often. A longer context length doesn't make batches bigger; it keeps more of the earlier batches in view instead.</p>
 <p>A chapter longer than one batch is split into parts, each translated in a batch of its own; a web novel's chapters each get their own batches. When you change the setting, the chapters still to be translated are split again the next time you open the book or start translating it, and so is a chapter you translate again. Translated batches keep theirs. Between two translated batches, the untranslated ones are split again only when the new size needs no more batches than they already have.</p>
 
-<h3>Temperature</h3>
-<p>Lower values give steadier, more literal translations; higher ones more varied wording.</p>
+<h3>Sampling</h3>
+<p><strong>Sampling</strong> in Translation Options opens the temperature and the other sampling settings: Top P, Top K, Min P and the repetition, frequency and presence penalties. Only what the chosen provider takes is shown; Anthropic and OpenAI choose their own. Each setting is off until you turn it on, and one that is off is not sent, so the provider uses its own default. Lower temperatures give steadier, more literal translations; higher ones more varied wording.</p>
