@@ -353,23 +353,22 @@ class NovelSearchAgent {
     return note.isEmpty ? null : note;
   }
 
-  /// Shortens the results of finished requests' searches to one line per
-  /// novel, so a long refining session doesn't fill the context. The model
-  /// keeps every ncode, and full details stay in [_seen].
+  /// Drops the results of finished requests, so a long refining session
+  /// doesn't fill the context. The reader only saw the novels the model
+  /// submitted, and those stay in full in its submit calls. The app keeps
+  /// every novel in [_seen], and a later search marks the ones that come
+  /// up again ([_describe]), so the model needn't carry the old lists.
+  /// Results shortened by older builds (one line per novel) go too.
   void _compactOldResults() {
     final before = ContextPruner.estimate(_messages);
     var changed = false;
     for (var i = 0; i < _messages.length; i++) {
       final m = _messages[i];
-      if (m.role != 'tool' || m.content.startsWith(_compactedMark)) continue;
-      final lines = RegExp(
-        r'^\[(?:narou|r18):[a-z0-9]+\] .*$',
-        multiLine: true,
-      ).allMatches(m.content).map((x) => x.group(0)!).toList();
-      if (lines.isEmpty) continue;
+      if (m.role != 'tool' || m.content == _droppedNote) continue;
+      if (!_resultLine.hasMatch(m.content)) continue;
       _messages[i] = mpa.ChatMessage.toolResult(
         toolCallId: m.toolCallId ?? '',
-        content: [_compactedMark, ...lines].join('\n'),
+        content: _droppedNote,
         isError: m.toolResultIsError,
       );
       changed = true;
@@ -377,10 +376,44 @@ class NovelSearchAgent {
     if (changed) _meter.shrink(before - ContextPruner.estimate(_messages));
   }
 
+  static final _resultLine = RegExp(
+    r'^\[(?:narou|r18):[a-z0-9]+\] ',
+    multiLine: true,
+  );
+
+  /// Novels earlier requests' searches showed, and those the model
+  /// submitted for them, as they stood when the current request began.
+  final Set<String> _shownBefore = {};
+  final Set<String> _pickedBefore = {};
+
+  void _noteEarlierNovels() {
+    _shownBefore
+      ..clear()
+      ..addAll(_seen.keys);
+    _pickedBefore.clear();
+    for (final m in _messages) {
+      for (final call in m.toolCalls) {
+        final results = call.name == submitTool
+            ? call.arguments['results']
+            : null;
+        if (results is! List) continue;
+        for (final item in results) {
+          if (item is! Map) continue;
+          final ncode = '${item['ncode'] ?? ''}'.trim();
+          if (ncode.isEmpty) continue;
+          final site = NarouSite.parse(item['site']) ?? NarouSite.narou;
+          _pickedBefore.add(_key(site, ncode));
+        }
+      }
+    }
+  }
+
   /// How the reminder to search or answer begins.
   static const _nudge = 'Use $searchTool to search';
 
-  static const _compactedMark = '(Earlier results, shortened:)';
+  static const _droppedNote =
+      '(Results of an earlier request, dropped. Novels from them that a '
+      'new search shows again are marked.)';
 
   static String _key(NarouSite site, String ncode) =>
       '${site.name}:${ncode.toLowerCase()}';
@@ -397,6 +430,7 @@ class NovelSearchAgent {
     } else {
       _compactOldResults();
     }
+    _noteEarlierNovels();
     final toldBefore = Map.of(_libraryTold);
     final libraryNote = _libraryNote();
     _requestAt.add(_messages.length);
@@ -843,18 +877,28 @@ class NovelSearchAgent {
     );
   }
 
-  /// A novel as search results show it, marked when it's in the library.
-  /// The mark sits on the first line, so it survives [_compactOldResults].
+  /// A novel as search results show it, marked when it's in the library
+  /// or came up for an earlier request. The marks sit on the first line.
   String _describe(NarouNovel novel, {int storyChars = 260}) {
     final text = novel.describe(storyChars: storyChars);
-    if (!inLibrary(novel.ncode)) return text;
+    final key = _key(novel.site, novel.ncode);
+    final mark = inLibrary(novel.ncode)
+        ? libraryMark
+        : _pickedBefore.contains(key)
+        ? pickedMark
+        : _shownBefore.contains(key)
+        ? shownMark
+        : null;
+    if (mark == null) return text;
     final end = text.indexOf('\n');
     return end < 0
-        ? '$text $libraryMark'
-        : '${text.substring(0, end)} $libraryMark${text.substring(end)}';
+        ? '$text $mark'
+        : '${text.substring(0, end)} $mark${text.substring(end)}';
   }
 
   static const libraryMark = '(already in my library)';
+  static const pickedMark = '(you recommended this earlier)';
+  static const shownMark = '(shown in an earlier search)';
 
   static String _describeSearch(Map<String, dynamic> args) {
     final words = args['words'];
@@ -893,7 +937,7 @@ Also give the search a short name in search_title (2 to 6 words, like a shelf la
 
 The reader's messages may list the web novels already in their library (by ncode, original title and English title), and later say which were added or removed; search results mark those novels "$libraryMark". The reader already has them, so leave them out of results. If one would have been a top pick, you may mention it in the message instead (e.g. "X, which you already have, also fits"). They are not a guide to the reader's taste unless the reader says so. When the reader asks about a novel in their library, or asks for it by name, talk about it or show it as usual.
 
-When the reader follows up, refine the last answer: search again if needed and submit a new full list.
+When the reader follows up, refine the last answer: search again if needed and submit a new full list. Results of earlier requests are later dropped; the novels you submitted stay in your earlier answers. When a new search shows a novel again, it is marked "$pickedMark" or "$shownMark". One shown before but not picked was not rejected for good: if it fits the request as it stands now, pick it.
 
 This is a chat. The reader sees your results as numbered cards (1, 2, 3 in the order you submitted them); "number 2" or "#2" means that novel in your latest list unless they say otherwise. A message may end with "(Attached: ...)" naming novels the reader picked from the cards; that is what "this one" or "these" refers to. Answers in words may use short Markdown (bold, lists).
 
