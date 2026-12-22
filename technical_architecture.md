@@ -642,6 +642,15 @@ them through the `honyakuai/volume_keys` channel
 (core/platform/volume_keys.dart), and the reader holds them only while it
 is the current route.
 
+The reader's search looks through every text block of the open
+`ReaderBook` with conversation_ui's `TextSearchController`; a text's id is
+its chapter's key and block index. A match opens its page as a kept anchor,
+so looking something up saves no place. Each page marks its own part of a
+match (`_MatchMarks` in reader_search.dart), painted behind the laid-out
+text so the spans, and with them the line breaks, stay as measured. The
+page's size never changes for the search bar or the keyboard: the page
+moves up when the match would lie under them (`_liftSoon`).
+
 Readers can flag a paragraph with a note (`reader_flags.dart`, issue code
 `reader_flag`); flags show up in Review, and editing a flagged paragraph
 clears its flag.

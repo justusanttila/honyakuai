@@ -62,7 +62,7 @@ dependencies:
   conversation_ui:
     git:
       url: https://github.com/justusanttila/conversation_ui.git
-      ref: 1b12ac9ca5d9c91b73fe56bc9e0d740c03033657
+      ref: c5d70d49614bb64632b8c76b16f445fcbc92e4ea
 
   # Row-level sync between devices (the registry is in lib/core/sync)
   drift_row_sync:
