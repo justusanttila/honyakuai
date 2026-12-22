@@ -15,7 +15,7 @@ order: 2
   <li>EPUB import with pictures, and translated EPUB export</li>
   <li>Glossaries, checks on every batch, and a translation queue</li>
   <li>The Review tab and the editing assistant</li>
-  <li>The paged reader and Explain</li>
+  <li>The paged reader and Ask</li>
   <li>All 16 AI providers, your own custom providers, or a local model</li>
   <li>Backups of all your data</li>
 </ul>

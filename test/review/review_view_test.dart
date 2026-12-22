@@ -626,19 +626,48 @@ void main() {
     expect(source, findsOneWidget);
     await tester.longPressAt(tester.getTopLeft(source) + const Offset(6, 10));
     await tester.pumpAndSettle();
-    // Long-press selects the paragraph and offers Explain next to Copy.
+    // Long-press selects the paragraph and offers Ask next to Copy.
     expect(find.text('Copy'), findsOneWidget);
-    expect(find.text('Explain'), findsOneWidget);
+    expect(find.text('Ask'), findsOneWidget);
     // The English editor did not open.
     expect(find.byKey(const ValueKey('review-note')), findsNothing);
 
-    await tester.tap(find.text('Explain'));
+    await tester.tap(find.text('Ask'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
     await tester.pumpAndSettle();
-    // The explain sheet opens on the selected Japanese.
-    expect(find.byKey(const ValueKey('explain-source')), findsOneWidget);
+    // The Ask panel opens on the selected Japanese.
+    expect(find.byKey(const ValueKey('ask-source')), findsOneWidget);
     expect(find.text('“一。”'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await unmount(tester, db);
+  });
+
+  testWidgets('a change made in Ask shows in the open editor', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend([
+      mpa.ToolTurn(toolCalls: [
+        mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
+          'from': 'c1.1',
+          'lines': ['Number one.'],
+        }),
+      ]),
+      mpa.ToolTurn(text: 'Done.'),
+    ], texts: ['It means one.']);
+    await pump(tester, const Size(390, 800), db!, backend: backend);
+    await tester.tap(find.text('One.'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review-ask')));
+    await settleSave(tester);
+    await tester.enterText(find.byKey(const ValueKey('ask-question')), 'Say number one');
+    await tester.tap(find.byKey(const ValueKey('ask-send')));
+    await settleSave(tester);
+    await tester.tap(find.text('Approve'));
+    await settleSave(tester);
+    await tester.tapAt(const Offset(10, 10));
+    await settleSave(tester);
+
+    // Saving the editor now keeps the change rather than the old text.
+    expect(find.widgetWithText(TextField, 'Number one.'), findsOneWidget);
     await unmount(tester, db);
   });
 

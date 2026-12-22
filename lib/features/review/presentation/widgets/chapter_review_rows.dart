@@ -177,8 +177,8 @@ class _ParagraphRow extends StatelessWidget {
     required this.onIgnore,
     required this.onRetranslate,
     required this.onNote,
-    required this.onExplain,
-    required this.onExplainSource,
+    required this.onAsk,
+    required this.onAskSource,
     required this.onToggleAdded,
     this.onJoin,
     this.onSplit,
@@ -212,10 +212,10 @@ class _ParagraphRow extends StatelessWidget {
 
   /// Asks the model to explain the selected words of the paragraph being
   /// edited (or all of it).
-  final VoidCallback onExplain;
+  final VoidCallback onAsk;
 
   /// Asks the model to explain the given words selected in the Japanese.
-  final ValueChanged<String> onExplainSource;
+  final ValueChanged<String> onAskSource;
 
   /// Joins the paragraph to the one before it; null for a chapter's
   /// first.
@@ -242,7 +242,7 @@ class _ParagraphRow extends StatelessWidget {
                     'message':
           onToggleAdded,
       if (paragraph.source.trim().isNotEmpty)
-        'Explain the Japanese': () => onExplainSource(paragraph.source.trim()),
+        'Ask about the Japanese': () => onAskSource(paragraph.source.trim()),
       'Translate again': onRetranslate,
       'Join with previous': ?onJoin,
       'Split joined lines': ?onSplit,
@@ -271,7 +271,7 @@ class _ParagraphRow extends StatelessWidget {
       style: theme.textTheme.bodyMedium?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,
       ),
-      onExplain: onExplainSource,
+      onAsk: onAskSource,
     );
     final Widget target = editing
         ? _Editor(
@@ -282,7 +282,7 @@ class _ParagraphRow extends StatelessWidget {
             onSplit: onSplit,
             onShift: onShift,
             onNote: onNote,
-            onExplain: onExplain,
+            onAsk: onAsk,
             hasNote: issues.any((i) => i.code == readerFlagCode),
           )
         : InkWell(
@@ -426,14 +426,14 @@ class _SelectableSource extends StatefulWidget {
     super.key,
     required this.text,
     required this.style,
-    required this.onExplain,
+    required this.onAsk,
   });
 
   final String text;
   final TextStyle? style;
 
-  /// Explains the selected words.
-  final ValueChanged<String> onExplain;
+  /// Opens Ask on the selected words.
+  final ValueChanged<String> onAsk;
 
   @override
   State<_SelectableSource> createState() => _SelectableSourceState();
@@ -497,10 +497,10 @@ class _SelectableSourceState extends State<_SelectableSource> {
           buttonItems: [
             if (selected.isNotEmpty)
               ContextMenuButtonItem(
-                label: 'Explain',
+                label: 'Ask',
                 onPressed: () {
                   state.hideToolbar();
-                  widget.onExplain(selected);
+                  widget.onAsk(selected);
                 },
               ),
             ...state.contextMenuButtonItems,
@@ -518,7 +518,7 @@ class _Editor extends StatelessWidget {
     required this.onSave,
     required this.onCancel,
     required this.onNote,
-    required this.onExplain,
+    required this.onAsk,
     required this.hasNote,
     this.onJoin,
     this.onSplit,
@@ -533,8 +533,8 @@ class _Editor extends StatelessWidget {
   final VoidCallback onNote;
   final bool hasNote;
 
-  /// Explains the selected words, or the whole paragraph.
-  final VoidCallback onExplain;
+  /// Opens Ask on the selected words, or the whole paragraph.
+  final VoidCallback onAsk;
 
   /// Joins the paragraph to the one before it.
   final VoidCallback? onJoin;
@@ -571,10 +571,10 @@ class _Editor extends StatelessWidget {
                 buttonItems: [
                   if (selection.isValid && !selection.isCollapsed)
                     ContextMenuButtonItem(
-                      label: 'Explain',
+                      label: 'Ask',
                       onPressed: () {
                         state.hideToolbar();
-                        onExplain();
+                        onAsk();
                       },
                     ),
                   ...state.contextMenuButtonItems,
@@ -613,10 +613,10 @@ class _Editor extends StatelessWidget {
                   label: const Text('Move translations'),
                 ),
               TextButton.icon(
-                key: const ValueKey('review-explain'),
-                onPressed: onExplain,
+                key: const ValueKey('review-ask'),
+                onPressed: onAsk,
                 icon: const Icon(Icons.lightbulb_outline, size: 18),
-                label: const Text('Explain'),
+                label: const Text('Ask'),
               ),
               TextButton.icon(
                 key: const ValueKey('review-note'),

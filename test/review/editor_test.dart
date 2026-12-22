@@ -2,10 +2,12 @@ import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/review/domain/added_paragraphs.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
+import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 import 'package:honyakuai/features/review/domain/review_position.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
@@ -134,6 +136,53 @@ void main() {
           model: 'm',
           database: db,
         );
+
+    test('a conversation taken along from Ask follows the one here and is '
+        'read back short', () async {
+      final chat = chatWith(QueueBackend([say('Hello.')]), []);
+      await chat.send('Hi');
+      final aside = EditorChat.aside(
+        workspace: chat.workspace,
+        backend: QueueBackend([say('Because it fits.')]),
+        model: 'm',
+        database: db,
+        systemPrompt: PassageExplainer.followUpPromptFor,
+        toolNames: PassageExplainer.followUpTools,
+        opening: PassageExplainer(
+          ai: AIService(apiKey: 'k', provider: AIProvider.openai, model: 'm'),
+          context: ExplainContext.fromDocument(
+            (await repo.chapter('book', 0)).document,
+            first: 1,
+            selection: 'One',
+          )!,
+        ).opening([ExplainTurn(null)..answer = 'It is the number.']),
+      );
+      await aside.send('Why?');
+      // Nothing of it is stored on its own.
+      var stored = chatWith(QueueBackend([]), []);
+      await stored.load();
+      expect(stored.entries, hasLength(2));
+
+      expect(await chat.continueFrom(aside), isTrue);
+      aside.dispose();
+      const texts = [
+        'Hi',
+        'Hello.',
+        'Explain “One”.',
+        'It is the number.',
+        'Why?',
+        'Because it fits.',
+      ];
+      List<String> shown(EditorChat chat) => [
+        for (final e in chat.entries)
+          if (e is UserEntry) e.text else if (e is AssistantEntry) e.text,
+      ];
+      expect(shown(chat), texts);
+      expect({for (final e in chat.entries) e.id}, hasLength(6));
+      stored = chatWith(QueueBackend([]), []);
+      await stored.load();
+      expect(shown(stored), texts);
+    });
 
     test('an edit waits for approval, then applies and can be undone per turn', () async {
       final backend = QueueBackend([

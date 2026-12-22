@@ -22,5 +22,6 @@ order: 13
   <li>The ring in the top bar shows how full the chat's context is. Start a <strong>New conversation</strong> when it gets full.</li>
   <li>On Android the assistant keeps working when you leave the app, and a notification says when it replied or needs your approval.</li>
   <li>Sending a new message while changes wait for approval, to ask about them say, leaves them unapplied. <strong>Apply</strong> on the card still applies one afterwards, unless its paragraph has changed since.</li>
+  <li>A conversation from <strong>Ask</strong> in the reader or the Review tab can go on here: choose <strong>Continue in Assistant</strong> in its ⋮ menu.</li>
   <li>On a wide window, open the assistant beside the Review tab with <strong>Side by side</strong>.</li>
 </ul>

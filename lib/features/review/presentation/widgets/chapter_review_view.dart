@@ -27,8 +27,8 @@ import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
 import '../../domain/translation_shift.dart';
 import '../review_providers.dart';
+import 'ask_panel.dart';
 import 'editor_chat_panel.dart';
-import 'explain_sheet.dart';
 import 'passage_fix_dialog.dart';
 import 'review_status.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
@@ -346,45 +346,62 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
   Future<void> _undo(TranslationEdit edit) =>
       _run(() async => _repo.undo(widget.bookId, edit, await _glossary()));
 
-  /// Asks the model to explain the words selected in [p]'s editor, or the
-  /// whole paragraph when nothing is selected. Unsaved edits are what the
-  /// model sees.
-  void _explain(ChapterParagraph p) {
+  /// Opens Ask on the words selected in [p]'s editor, or on the whole
+  /// paragraph when nothing is selected.
+  void _ask(ChapterParagraph p) {
     final value = _editController.value;
     final text = value.text.trim();
     final selection = value.selection;
     final selected = selection.isValid && !selection.isCollapsed
         ? selection.textInside(value.text).trim()
         : '';
-    explainSelection(
-      context,
-      ref,
-      bookId: widget.bookId,
-      chapterIndex: widget.chapter.chapterIndex,
-      first: p.number,
-      selection: selected.isEmpty ? text : selected,
-      englishOverride: text.isNotEmpty && text != (p.translation ?? '').trim()
-          ? text
-          : null,
-    );
+    if (text.isEmpty) {
+      _askSource(p, p.source.trim());
+    } else {
+      _openAsk(p, selected.isEmpty ? text : selected);
+    }
   }
 
-  /// Asks the model to explain [words] selected in [p]'s Japanese. An
-  /// open editor's unsaved English is what the model sees.
-  void _explainSource(ChapterParagraph p, String words) {
-    final text = _editing == p.number ? _editController.text.trim() : '';
-    explainSelection(
+  /// Opens Ask on [words] selected in [p]'s Japanese.
+  void _askSource(ChapterParagraph p, String words) =>
+      _openAsk(p, words, inSource: true);
+
+  /// An open editor's unsaved text is what the model sees. When it held
+  /// the saved text and Ask changed that, it takes the new text: saving the
+  /// old one would undo the change.
+  Future<void> _openAsk(
+    ChapterParagraph p,
+    String words, {
+    bool inSource = false,
+  }) async {
+    final editing = _editing == p.number;
+    final saved = p.translation ?? '';
+    final typed = editing ? _editController.text.trim() : '';
+    final draft = typed.isNotEmpty && typed != saved.trim();
+    await askAboutSelection(
       context,
       ref,
       bookId: widget.bookId,
       chapterIndex: widget.chapter.chapterIndex,
       first: p.number,
       selection: words,
-      inSource: true,
-      englishOverride: text.isNotEmpty && text != (p.translation ?? '').trim()
-          ? text
-          : null,
+      inSource: inSource,
+      englishOverride: draft ? typed : null,
+      openAssistant: () => showAssistant(context, ref),
     );
+    if (!mounted || !editing || draft) return;
+    final OpenChapter now;
+    try {
+      now = await _repo.chapter(widget.bookId, p.chapterIndex);
+    } catch (_) {
+      // The chapter is gone; so is its editor.
+      return;
+    }
+    final text = now.document.paragraph(p.number)?.translation;
+    if (!mounted || _editing != p.number || text == null || text == saved) {
+      return;
+    }
+    if (_editController.text.trim() == typed) _editController.text = text;
   }
 
   /// Adds a note to paragraph [p] (a flag, as when flagging while
@@ -770,8 +787,8 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                               ? null
                               : () => _shift(p),
                           onNote: () => _note(p),
-                          onExplain: () => _explain(p),
-                          onExplainSource: (words) => _explainSource(p, words),
+                          onAsk: () => _ask(p),
+                          onAskSource: (words) => _askSource(p, words),
                           onRetranslate: () => translatePassagesAgain(
                             context,
                             ref,

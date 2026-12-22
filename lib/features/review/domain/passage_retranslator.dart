@@ -149,11 +149,14 @@ class PassageFixResult {
   /// Paragraphs that still contain source text afterwards.
   final List<String> stillJapanese = [];
 
-  String summary() {
+  /// What happened, in a sentence or two; without [again] for paragraphs
+  /// that had no translation before.
+  String summary({bool again = true}) {
+    final end = again ? ' again.' : '.';
     final parts = <String>[
       changed == 1
-          ? 'Translated 1 passage again.'
-          : 'Translated $changed passages again.',
+          ? 'Translated 1 passage$end'
+          : 'Translated $changed passages$end',
       if (stillJapanese.isNotEmpty)
         '${stillJapanese.length} still contain $sourceLanguage '
             '(${stillJapanese.take(8).join(', ')}).',

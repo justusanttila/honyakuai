@@ -74,6 +74,11 @@ class AddedParagraphsBlock {
     return out.toString();
   }
 
+  /// A block that says [body] about the paragraphs [aliases], for a
+  /// message about a passage put together elsewhere.
+  static String wrap(Iterable<String> aliases, String body) =>
+      '$tag ${aliases.join(', ')}]\n$body\n$end\n';
+
   static Future<OpenChapter?> _chapter(
     ReviewRepository repository,
     String bookId,

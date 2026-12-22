@@ -132,7 +132,49 @@ class EditorChat extends ChangeNotifier {
     required this.database,
     int Function()? contextLength,
     this.position,
-  }) : _contextLength = contextLength ?? (() => defaultContextLength);
+  }) : _contextLength = contextLength ?? (() => defaultContextLength),
+       aside = false,
+       _systemPrompt = editorSystemPromptFor,
+       _toolNames = null,
+       _opening = const [];
+
+  /// A conversation of its own beside the Assistant tab's: Ask, once the
+  /// reader writes back. It goes on from [opening] (what was asked about a
+  /// passage and the explanation of it), works by [systemPrompt] with only
+  /// the tools in [toolNames], and isn't stored unless it is taken along to
+  /// the Assistant tab ([continueFrom]).
+  EditorChat.aside({
+    required this.workspace,
+    required this.backend,
+    required this.model,
+    required this.database,
+    required String Function(LanguagePair pair) systemPrompt,
+    required Set<String> toolNames,
+    required List<mpa.ChatMessage> opening,
+    int Function()? contextLength,
+  }) : _contextLength = contextLength ?? (() => defaultContextLength),
+       position = null,
+       aside = true,
+       _systemPrompt = systemPrompt,
+       _toolNames = toolNames,
+       _opening = opening {
+    _messages = [
+      mpa.ChatMessage(role: 'system', content: systemPrompt(_languages)),
+      ...opening,
+    ];
+  }
+
+  /// Whether this conversation is beside the Assistant tab's.
+  final bool aside;
+
+  final String Function(LanguagePair pair) _systemPrompt;
+
+  /// The tools the model has; null for all of them.
+  final Set<String>? _toolNames;
+
+  /// What was said before this conversation started, which the panel shows
+  /// itself.
+  final List<mpa.ChatMessage> _opening;
 
   static const kind = 'editor';
 
@@ -179,7 +221,11 @@ class EditorChat extends ChangeNotifier {
   /// next message: nothing may come between a call and its result.
   final List<String> _heldNotes = [];
   AssistantEntry? _streaming;
-  int _ids = 0;
+
+  /// Counts for every chat, so entries taken over from another one keep
+  /// ids of their own.
+  static int _ids = 0;
+  bool _disposed = false;
 
   bool get awaitingApproval => _paused != null;
   List<EditProposal> get pendingProposals =>
@@ -205,8 +251,12 @@ class EditorChat extends ChangeNotifier {
     dropped: _meter.droppedTurns,
   );
 
+  Future<void>? _loading;
+
   /// Loads the book's last conversation.
-  Future<void> load() async {
+  Future<void> load() => _loading = _load();
+
+  Future<void> _load() async {
     final row = await database.aiSessionsDao.activeSession(
       workspace.bookId,
       kind,
@@ -241,10 +291,7 @@ class EditorChat extends ChangeNotifier {
   Future<void> clear() async {
     if (busy) return;
     _messages = [
-      mpa.ChatMessage(
-        role: 'system',
-        content: editorSystemPromptFor(_languages),
-      ),
+      mpa.ChatMessage(role: 'system', content: _systemPrompt(_languages)),
     ];
     _meter.reset();
     entries.clear();
@@ -266,7 +313,7 @@ class EditorChat extends ChangeNotifier {
       AppLogger().w('Could not read the book\'s languages: $e');
       return;
     }
-    final prompt = editorSystemPromptFor(_languages);
+    final prompt = _systemPrompt(_languages);
     if (_messages.isNotEmpty && _messages.first.role == 'system') {
       if (_messages.first.content != prompt) {
         _messages[0] = mpa.ChatMessage(role: 'system', content: prompt);
@@ -529,7 +576,14 @@ class EditorChat extends ChangeNotifier {
     final limit = _contextLength();
     return _coordinator = mpa.ToolCoordinator(
       service: backend,
-      tools: buildEditorTools(_workspaceForTurn(), mode, _languages),
+      tools: [
+        for (final tool in buildEditorTools(
+          _workspaceForTurn(),
+          mode,
+          _languages,
+        ))
+          if (_toolNames?.contains(tool.definition.name) ?? true) tool,
+      ],
       autoApproveRequiredTools: autoApprove,
       options: mpa.ToolRunOptions(
         maxRounds: 24,
@@ -596,9 +650,8 @@ class EditorChat extends ChangeNotifier {
     final (title, message) = waiting > 0
         ? (
             'Assistant needs your approval',
-            waiting == 1
-                ? '1 change is waiting in the Assistant tab.'
-                : '$waiting changes are waiting in the Assistant tab.',
+            '${waiting == 1 ? '1 change is' : '$waiting changes are'} '
+                'waiting${aside ? '' : ' in the Assistant tab'}.',
           )
         : last is ErrorEntry
         ? ('Assistant stopped', last.message)
@@ -606,6 +659,8 @@ class EditorChat extends ChangeNotifier {
             'Assistant replied',
             last is AssistantEntry && last.text.trim().isNotEmpty
                 ? _snippet(last.text)
+                : aside
+                ? 'The answer is in the book.'
                 : 'The answer is in the Assistant tab.',
           );
     WorkNotices.instance
@@ -618,8 +673,42 @@ class EditorChat extends ChangeNotifier {
     return flat.length <= 160 ? flat : '${flat.substring(0, 157)}…';
   }
 
+  /// Goes on with [other], a conversation held beside this one: what was
+  /// said there follows what is here, and its changes can still be applied
+  /// or undone. Changes still waiting for approval on either side are left
+  /// unapplied, as when a new message is sent. False while this one is
+  /// working.
+  Future<bool> continueFrom(EditorChat other) async {
+    await _loading;
+    if (busy || other.busy || _disposed) return false;
+    await _closePending();
+    await other._closePending();
+    _answerOpenCalls();
+    other._answerOpenCalls();
+    final held = List.of(_heldNotes);
+    _heldNotes.clear();
+    held.forEach(_tellModel);
+    _messages.addAll(other._messages.where((m) => m.role != 'system'));
+    entries
+      ..addAll(_entriesFrom(other._opening))
+      ..addAll(other.entries);
+    _proposals.addAll(other._proposals);
+    workspace.shownBefore.addAll(other.workspace.shownBefore);
+    _meter.invalidate();
+    await _persist();
+    notifyListeners();
+    return true;
+  }
+
+  /// Work that ends after the panel closed has nobody left to tell.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     BackgroundWork.instance.release(_workKey);
     super.dispose();
   }
@@ -853,6 +942,7 @@ class EditorChat extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
+    if (aside) return;
     final encoded = jsonEncode([for (final m in _messages) m.toJson()]);
     final state = jsonEncode(
       _meter.chatState(

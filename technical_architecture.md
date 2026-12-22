@@ -597,8 +597,8 @@ EPUB export does the same with the class `untranslated`). A book read as is (`re
 from each chapter's original instead (`originalText`,
 reader/domain/original_text.dart: the source standing in as its
 translation, without its readings), with the chapters' own titles;
-`ReaderBook.original` hides Flag, Assistant and Review in the selection
-menu, and Explain sends the original paragraphs only with a prompt for
+`ReaderBook.original` leaves only Ask, Copy and Search the web in the selection
+menu, and Ask sends the original paragraphs only with a prompt for
 reading the original (`ExplainContext.untranslated`,
 `PassageExplainer.untranslatedPromptFor`). `ReaderPaginator` lays out pages per chapter with
 `TextPainter`, lazily. Settings live in prefs `reader_settings`, the
@@ -655,16 +655,29 @@ Readers can flag a paragraph with a note (`reader_flags.dart`, issue code
 `reader_flag`); flags show up in Review, and editing a flagged paragraph
 clears its flag.
 
-**Explain** (reader selection menu; Review paragraph editor button and
-selection menu) asks the model what selected words mean or why they were
-translated so. It is one plain streamed text request, no tools and no
-saved session: `ExplainContext` (review/domain/passage_explainer.dart)
+**Ask** (reader selection menu; Review paragraph editor button and
+selection menus) opens `AskPanel` (review/presentation/widgets/ask_panel.dart)
+through `askAboutSelection`. It explains first: what the selected words mean
+or why they were translated so. That answer is one plain streamed text
+request, no tools: `ExplainContext` (review/domain/passage_explainer.dart)
 sends the selection's paragraphs with one paragraph either side (same
 chapter), each with its Japanese, plus glossary entries whose term is in the
-source or whose English is in the selection. `ExplainSheet`
-(review/presentation/widgets/explain_sheet.dart) streams the answer and
-takes follow-up questions, which resend the turns so far. A follow-up
-moves to the top of the sheet and its answer grows below it.
+source or whose English is in the selection.
+
+When the reader writes back, the panel starts an `EditorChat.aside`: the
+assistant's chat, going on from the explanation (`PassageExplainer.opening`),
+with a prompt of its own (`followUpPromptFor`), only `followUpTools`, and
+nothing stored. Its changes are the assistant's proposal cards
+(`EditorEntryView`). **Continue in Assistant** appends it to the book's
+stored chat (`EditorChat.continueFrom`). Without tool calling, in a book read
+as is, or while Review holds an unsaved draft of the paragraph, follow-ups
+stay plain text and resend the turns so far. A follow-up moves to the top of
+the panel and its answer grows below it.
+
+**Edit** in the same menu opens the panel on `ParagraphFields`: the
+paragraphs ready to type in, saved with `replaceLines` against the text they
+were read from. It needs no model. Tapping a gray paragraph (or Translate in
+the selection menu) runs `translatePassagesAgain` on it.
 
 ## 9. Input and imports
 

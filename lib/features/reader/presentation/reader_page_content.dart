@@ -109,6 +109,20 @@ class _PageContentState extends State<_PageContent> {
     return null;
   }
 
+  /// The text on the page at [position], in global coordinates.
+  ReaderTextBlock? textAt(Offset position) {
+    for (final MapEntry(key: index, value: key) in _marks.entries) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.hasSize) continue;
+      if (!(Offset.zero & box.size).contains(box.globalToLocal(position))) {
+        continue;
+      }
+      final block = widget.chapter.blocks[widget.layout.items[index].block];
+      if (block is ReaderTextBlock) return block;
+    }
+    return null;
+  }
+
   /// What the search found in [item]. A paragraph can run over two pages,
   /// and so can a match: each page marks its own part.
   _PieceMatches? _matchesIn(TextSlice item, ReaderTextBlock block) {

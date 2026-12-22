@@ -20,3 +20,18 @@ Future<void> openInBrowser(BuildContext context, String url) async {
     snacks.error('Could not open $url');
   }
 }
+
+/// Looks [words] up on the web, in the browser.
+Future<void> searchTheWeb(BuildContext context, String words) {
+  final query = words.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return openInBrowser(context, webSearchUrl(query));
+}
+
+/// The longest search sent: a whole paragraph finds its page as well by its
+/// start, and search engines cut off longer ones.
+const _maxQuery = 150;
+
+@visibleForTesting
+String webSearchUrl(String query) => Uri.https('www.google.com', '/search', {
+  'q': query.characters.take(_maxQuery).toString(),
+}).toString();

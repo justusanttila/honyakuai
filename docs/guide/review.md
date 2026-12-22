@@ -18,7 +18,7 @@ order: 12
   <li><strong>Split joined lines</strong>, on a paragraph that was joined, to take it apart again. Check where the translation is divided.</li>
   <li><strong>Move translations</strong>, when the model skipped or split a paragraph and every translation after it is one off: they move up or down along the paragraphs, with their notes, as far as you choose.</li>
   <li>Ignore a check's warning on that paragraph, when the translation is right after all.</li>
-  <li><strong>Explain</strong> selected words of the original; see <a href="#reader" data-doc-go="reader">the reader</a>.</li>
+  <li><strong>Ask</strong> about the selected words, or the whole paragraph; selecting words of the original offers it too. It explains first, and changes the translation when you ask it to, as in <a href="#reader" data-doc-go="reader">the reader</a>. While the paragraph has typing you haven't saved, it only answers.</li>
 </ul>
 <p>Any edit closes the notes on that paragraph. Undo takes back the latest changes one by one, also after the app was closed. Moving translations is one change.</p>
 

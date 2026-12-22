@@ -14,11 +14,14 @@ import 'package:super_sliver_list/super_sliver_list.dart';
 import '../../../core/platform/volume_keys.dart';
 import '../../books/presentation/book_navigation.dart';
 import '../../books/presentation/book_providers.dart';
-import '../../review/domain/added_paragraphs.dart';
 import '../../review/presentation/review_providers.dart';
-import '../../review/presentation/widgets/explain_sheet.dart';
+import '../../review/presentation/widgets/ask_panel.dart';
+import '../../review/presentation/widgets/editor_chat_panel.dart'
+    show assistantTabIndex;
+import '../../review/presentation/widgets/passage_fix_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
 import '../../../core/providers/database_provider.dart';
+import '../../../core/utils/open_link.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../data/reader_images.dart';
 import '../data/reading_places.dart';
@@ -45,8 +48,9 @@ part 'reader_search.dart';
 /// Pages are laid out per chapter for the window and text settings, and
 /// laid out again when either changes, keeping the place. Swiping or
 /// tapping the edges turns pages (arrow keys and the mouse wheel on
-/// desktop). A search finds words anywhere in the book. Selected text can be explained by the model, flagged for
-/// another translation look or opened in Review & edit.
+/// desktop). A search finds words anywhere in the book. Selected text can
+/// be asked about, edited in place, flagged for another look or opened in
+/// Review & edit.
 class ReaderView extends ConsumerStatefulWidget {
   const ReaderView({super.key, required this.bookId});
 
@@ -890,80 +894,44 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     }
   }
 
-  /// Adds the selected paragraphs to the assistant's next message.
-  void _addSelectionToAssistant() {
+  /// Whether the selection is all original text that has no translation.
+  bool get _selectionUntranslated {
     final passages = _selectedPassages();
-    final snacks = Snacks.of(context);
-    if (passages.isEmpty) {
-      snacks.warning(
-        'Select translated text to add. Chapter titles and pictures '
-        'cannot be added.',
-      );
-      return;
-    }
-    final texts = <ParagraphRef, String>{
-      for (final block in _book!.chapters[_chapter].blocks)
-        if (block is ReaderTextBlock && block.ref != null)
-          block.ref!: block.text.plain,
-    };
-    final notifier = ref.read(addedParagraphsProvider(widget.bookId).notifier);
-    var list = notifier.state;
-    var fresh = 0;
-    for (final passage in passages) {
-      final paragraph = AddedParagraph(
-        chapterIndex: passage.ref.chapterIndex,
-        number: passage.ref.number,
-        preview: previewOf(texts[passage.ref], passage.quote),
-      );
-      if (list.contains(paragraph)) continue;
-      list = [...list, paragraph];
-      fresh++;
-    }
-    notifier.state = list;
-    setState(_clearSelection);
-    final bookId = widget.bookId;
-    final navigatorContext = context;
-    snacks.info(
-      fresh == 0
-          ? 'Already added to the assistant message.'
-          : fresh == 1
-          ? 'Added ${passages.first.ref.alias} to the assistant message.'
-          : 'Added $fresh paragraphs to the assistant message.',
-      // Goes by itself, even with its Open button.
-      duration: const Duration(seconds: 3),
-      actionLabel: 'Open',
-      onAction: () {
-        if (!navigatorContext.mounted) return;
-        BookRoutes.openWork(navigatorContext, bookId, tab: 2);
-      },
-    );
+    final untranslated = _untranslatedOnChapter;
+    return passages.isNotEmpty &&
+        passages.every((p) => untranslated.contains(p.ref));
   }
 
-  /// Asks the model what the selected words mean or why they were
-  /// translated so, with the passage around them and its Japanese.
-  void _explainSelection() {
+  /// The paragraphs of the chapter that show the original in gray.
+  Set<ParagraphRef> get _untranslatedOnChapter => {
+    if (!(_book?.original ?? true))
+      for (final block in _book!.chapters[_chapter].blocks)
+        if (block is ReaderTextBlock && block.untranslated) ?block.ref,
+  };
+
+  /// Opens the Ask panel on the selection: explaining it, or with [edit]
+  /// its paragraphs ready to type in.
+  void _askAboutSelection({bool edit = false}) {
     final passages = _selectedPassages();
     final selected = _selected;
     final original = _book?.original ?? false;
     if (passages.isEmpty || selected == null) {
       Snacks.of(context).warning(
-        'Select ${original ? 'some' : 'translated'} text to explain. '
-        'Chapter titles and pictures cannot be explained.',
+        'Select ${original ? 'some' : 'translated'} text first. '
+        'Chapter titles and pictures cannot be '
+        '${edit ? 'edited here' : 'explained'}.',
       );
       return;
     }
-    // A selection over two chapters is explained in the first.
+    // A selection over two chapters is about the first.
     final chapterIndex = passages.first.ref.chapterIndex;
     final inChapter = [
       for (final p in passages)
         if (p.ref.chapterIndex == chapterIndex) p.ref.number,
     ];
-    final untranslated = {
-      for (final block in _book!.chapters[_chapter].blocks)
-        if (block is ReaderTextBlock && block.untranslated) ?block.ref,
-    };
+    final untranslated = _selectionUntranslated;
     setState(_clearSelection);
-    explainSelection(
+    askAboutSelection(
       context,
       ref,
       bookId: widget.bookId,
@@ -972,9 +940,44 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       last: inChapter.reduce(math.max),
       selection: selected,
       // The original shows where there is no translation.
-      inSource:
-          !original && passages.every((p) => untranslated.contains(p.ref)),
+      inSource: untranslated,
       original: original,
+      canEdit: true,
+      startEditing: edit,
+      openAssistant: () =>
+          BookRoutes.openWork(context, widget.bookId, tab: assistantTabIndex),
+    );
+  }
+
+  /// Translates the paragraphs of the selection that have no translation.
+  void _translateSelection() {
+    final aliases = {for (final p in _selectedPassages()) p.ref.alias};
+    setState(_clearSelection);
+    _translate(aliases);
+  }
+
+  void _translate(Set<String> aliases) => translatePassagesAgain(
+    context,
+    ref,
+    widget.bookId,
+    aliases: aliases,
+    first: true,
+  );
+
+  /// Offers to translate the paragraph at [position] when it shows the
+  /// original in gray.
+  void _offerTranslation(ReaderPageLayout layout, Offset position) {
+    final block = _pageContents[layout]?.textAt(position);
+    final paragraph = block?.ref;
+    if (paragraph == null || !_untranslatedOnChapter.contains(paragraph)) {
+      return;
+    }
+    Snacks.of(context).info(
+      'This paragraph has no translation yet.',
+      actionLabel: 'Translate',
+      onAction: () {
+        if (mounted) _translate({paragraph.alias});
+      },
     );
   }
 
@@ -1554,44 +1557,45 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         if (changed && mounted) setState(() {});
       },
       contextMenuBuilder: (context, state) {
-        return AdaptiveTextSelectionToolbar.buttonItems(
-          anchors: state.contextMenuAnchors,
-          // The reader's own actions first, so a phone's toolbar shows them
-          // without opening its overflow menu.
-          buttonItems: [
+        // The original text of a book read as is can only be explained:
+        // there is no translation to work on.
+        final original = _book?.original ?? false;
+        final selected = _selected;
+        ContextMenuButtonItem item(String label, VoidCallback action) =>
             ContextMenuButtonItem(
-              label: 'Explain',
+              label: label,
               onPressed: () {
                 state.hideToolbar();
-                _explainSelection();
+                action();
               },
-            ),
-            // The original text of a book read as is can only be
-            // explained: there is no translation to work on.
-            if (!(_book?.original ?? false)) ...[
-              ContextMenuButtonItem(
-                label: 'Flag',
-                onPressed: () {
-                  state.hideToolbar();
-                  _flagSelection();
-                },
-              ),
-              ContextMenuButtonItem(
-                label: 'Assistant',
-                onPressed: () {
-                  state.hideToolbar();
-                  _addSelectionToAssistant();
-                },
-              ),
-              ContextMenuButtonItem(
-                label: 'Review',
-                onPressed: () {
-                  state.hideToolbar();
-                  _openInReview();
-                },
-              ),
+            );
+        // The platform's own items but for copying and selecting: Android
+        // adds one for every app that takes text.
+        ContextMenuButtonItem? own(ContextMenuButtonType type) => state
+            .contextMenuButtonItems
+            .where((item) => item.type == type)
+            .firstOrNull;
+        return AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: state.contextMenuAnchors,
+          // The most used first: a phone's toolbar puts what doesn't fit
+          // in its overflow menu.
+          buttonItems: [
+            item('Ask', _askAboutSelection),
+            if (!original) ...[
+              if (_selectionUntranslated)
+                item('Translate', _translateSelection)
+              else
+                item('Edit', () => _askAboutSelection(edit: true)),
+              item('Flag', _flagSelection),
             ],
-            ...state.contextMenuButtonItems,
+            ?own(ContextMenuButtonType.copy),
+            if (selected != null)
+              item(
+                'Search the web',
+                () => searchTheWeb(this.context, selected),
+              ),
+            if (!original) item('Open in Review', _openInReview),
+            ?own(ContextMenuButtonType.selectAll),
           ],
         );
       },
@@ -1619,6 +1623,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             _focus.requestFocus();
           } else {
             _setChrome(!_chrome);
+            _offerTranslation(layout, details.globalPosition);
           }
         },
         child: page,
