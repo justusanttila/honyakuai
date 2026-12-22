@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
@@ -110,10 +112,11 @@ void main() {
     expect(backend.requests.single.last.content, contains('JA: 魔王が来た。'));
 
     await tester.enterText(
-      find.byKey(const ValueKey('ask-question')),
+      find.byKey(const Key('conversation-composer-field')),
       'Why not Maou?',
     );
-    await tester.tap(find.byKey(const ValueKey('ask-send')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
     await tester.pumpAndSettle();
 
     expect(find.text('Why not Maou?'), findsOneWidget);
@@ -161,10 +164,11 @@ void main() {
 
     Future<void> ask(String question) async {
       await tester.enterText(
-        find.byKey(const ValueKey('ask-question')),
+        find.byKey(const Key('conversation-composer-field')),
         question,
       );
-      await tester.tap(find.byKey(const ValueKey('ask-send')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('conversation-composer-submit')));
       await tester.pumpAndSettle();
     }
 
@@ -262,8 +266,9 @@ void main() {
     }
 
     Future<void> ask(WidgetTester tester, String text) async {
-      await tester.enterText(find.byKey(const ValueKey('ask-question')), text);
-      await tester.tap(find.byKey(const ValueKey('ask-send')));
+      await tester.enterText(find.byKey(const Key('conversation-composer-field')), text);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('conversation-composer-submit')));
       await settle(tester);
     }
 
@@ -348,6 +353,42 @@ void main() {
       expect(find.text('Approve'), findsOneWidget);
       // The conversation is under way: the shortcuts have done their part.
       expect(find.byKey(const ValueKey('ask-fix')), findsNothing);
+      await unmount(tester, db);
+    });
+
+    testWidgets('the message field is the Assistant\'s: Enter sends, and it '
+        'says what the model is doing until Stop', (tester) async {
+      final backend = QueueBackend([
+        mpa.ToolTurn(text: 'Because it fits.'),
+      ], texts: ['It means demon king.']);
+      final db = await pump(tester, backend);
+      await settle(tester);
+      final hold = backend.hold = Completer<void>();
+      final field = find.byKey(const Key('conversation-composer-field'));
+      await tester.enterText(field, 'Why?');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(backend.requests.single.last.content, 'Why?');
+      expect(
+        find.descendant(of: field, matching: find.text('Thinking…')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('conversation-composer-cancel')),
+        findsOneWidget,
+      );
+      hold.complete();
+      await settle(tester);
+      expect(find.text('Because it fits.'), findsOneWidget);
+      expect(
+        find.byKey(const Key('conversation-composer-submit')),
+        findsOneWidget,
+      );
       await unmount(tester, db);
     });
 
