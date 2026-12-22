@@ -12,6 +12,7 @@ import '../../../services/work_notices.dart';
 import '../../translation/domain/session/context_pruning.dart';
 import '../../translation/domain/session/context_usage.dart';
 import 'added_paragraphs.dart';
+import 'editor_chat_store.dart';
 import 'editor_tools.dart';
 import 'review_position.dart';
 import 'review_repository.dart';
@@ -284,8 +285,9 @@ class EditorChat extends ChangeNotifier {
     );
     if (row == null) return;
     _sessionId = row.id;
+    Object? state;
     try {
-      final state = jsonDecode(row.state);
+      state = jsonDecode(row.state);
       if (state is Map) _meter.restore(Map<String, dynamic>.from(state));
     } catch (e) {
       // The conversation still loads; only its context meter starts over.
@@ -302,10 +304,76 @@ class EditorChat extends ChangeNotifier {
     } catch (e) {
       AppLogger().w('Could not read the editor chat: $e');
     }
+    StoredChat? stored;
+    try {
+      stored = StoredChat.fromJson(state is Map ? state['chat'] : null, _id);
+    } catch (e) {
+      AppLogger().w('Could not read the editor chat\'s cards: $e');
+    }
+    if (stored == null) {
+      // Stored by a version that kept only the messages.
+      entries
+        ..clear()
+        ..addAll(_entriesFrom(_messages));
+    } else {
+      _takeUp(stored);
+    }
+    notifyListeners();
+  }
+
+  /// Puts the chat back as it was left, with its cards: the ones that
+  /// waited can still be approved or rejected, and the model then goes on.
+  void _takeUp(StoredChat stored) {
     entries
       ..clear()
-      ..addAll(_entriesFrom(_messages));
-    notifyListeners();
+      ..addAll(stored.entries);
+    final cards = [
+      for (final e in entries)
+        if (e is ProposalEntry) e.proposal,
+    ];
+    _proposals
+      ..clear()
+      ..addAll({for (final p in cards) p.call.id: p});
+    workspace.shownBefore.addAll(stored.shownBefore);
+    _heldNotes
+      ..clear()
+      ..addAll(stored.notes);
+
+    // The results of cards already applied follow the reply in the stored
+    // messages; while others wait they are given again with theirs.
+    final open = List.of(_messages);
+    while (open.isNotEmpty && open.last.toolCallId != null) {
+      open.removeLast();
+    }
+    final asked = {...?open.lastOrNull?.toolCalls.map((c) => c.id)};
+    final waits =
+        stored.waiting.isNotEmpty &&
+        stored.waiting.every((w) => asked.contains(w.call.id));
+    if (waits) {
+      _messages = open;
+      _paused = mpa.ToolRunOutcome(
+        messages: open,
+        pendingCalls: stored.waiting,
+        rounds: stored.rounds,
+        callsUsed: stored.callsUsed,
+      );
+      _turnId = _id('turn');
+      _turnEdits.addAll(stored.turnEdits);
+    } else if (stored.turnEdits.isNotEmpty) {
+      entries.add(TurnEditsEntry(_id('edits'), stored.turnEdits));
+    }
+    for (final p in cards) {
+      // Approved, but the app closed before it was applied.
+      final unapplied = p.approved == true && p.result == null;
+      if (!unapplied && p.approved != null) continue;
+      if (waits && asked.contains(p.call.id)) {
+        p.approved = null;
+      } else {
+        p
+          ..approved = false
+          ..skipped = true;
+      }
+    }
   }
 
   /// Starts over with an empty conversation.
@@ -537,6 +605,8 @@ class EditorChat extends ChangeNotifier {
       // The model answers once all are decided, but the text changes now:
       // the user may write or leave before deciding on the rest.
       await (_applying = _applying.then((_) => _applyApproved(proposal)));
+    } else {
+      await _store();
     }
   }
 
@@ -555,6 +625,12 @@ class EditorChat extends ChangeNotifier {
     notifyListeners();
     // Not for a conversation cleared meanwhile.
     if (!identical(_proposals[call.id], proposal)) return;
+    await _store();
+  }
+
+  /// Stores the chat after something the user did to a card, which counts
+  /// also when that fails.
+  Future<void> _store() async {
     try {
       await _persist();
     } catch (e) {
@@ -906,6 +982,7 @@ class EditorChat extends ChangeNotifier {
       await _persist();
     } on StaleEditException catch (e) {
       entry.undoError = e.message;
+      await _store();
     }
     notifyListeners();
   }
@@ -948,7 +1025,9 @@ class EditorChat extends ChangeNotifier {
     if (result.isError) {
       proposal.applyError = result.content;
     } else {
-      proposal.approved = true;
+      proposal
+        ..approved = true
+        ..result = result;
       _tellModel(
         '[The user applied the change you proposed before: '
         '${proposal.preview.title}.]',
@@ -962,8 +1041,7 @@ class EditorChat extends ChangeNotifier {
     activity = null;
     BackgroundWork.instance.release(_workKey);
     notifyListeners();
-    // While other proposals wait, the conversation is stored as it was.
-    if (_paused == null) await _persist();
+    await _store();
   }
 
   Future<void> _onEvent(mpa.ToolRunEvent event) async {
@@ -1048,12 +1126,21 @@ class EditorChat extends ChangeNotifier {
             isError: result.isError,
           ).toJson(),
     ]);
-    final state = jsonEncode(
-      _meter.chatState(
+    final state = jsonEncode({
+      ..._meter.chatState(
         used: contextTokens,
         turns: _messages.where((m) => m.role == 'user').length,
       ),
-    );
+      'chat': StoredChat(
+        entries: entries,
+        shownBefore: workspace.shownBefore,
+        turnEdits: _turnEdits,
+        notes: _heldNotes,
+        waiting: _paused?.pendingCalls ?? const [],
+        rounds: _paused?.rounds ?? 0,
+        callsUsed: _paused?.callsUsed ?? 0,
+      ).toJson(),
+    });
     if (_sessionId == null) {
       _sessionId = await database.aiSessionsDao.startSession(
         workspace.bookId,

@@ -616,7 +616,8 @@ because they reject forced tool choice.
   can still be applied (`EditorChat.applySkipped`): the tool runs without
   the model, checked against the text shown, and the model is told in the
   conversation. The conversation is stored in
-  `ai_sessions` and pruned whole turns at a time to fit the context
+  `ai_sessions`, with the chat as shown (its cards, what waits for the
+  user, undo) in the `state` column (`StoredChat`), and pruned whole turns at a time to fit the context
   length. The chat UI comes from `conversation_ui`. Each user message
   starts with an `[Open in Review: …]` line (`ReviewPosition`,
   review/domain/review_position.dart) naming the open chapter,
