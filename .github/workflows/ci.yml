@@ -1,7 +1,9 @@
 name: CI
 
-# Actions minutes are scarce. A pull request gets analyze and the tests,
-# merging to main runs nothing, and the same check can be started by hand
+# Actions minutes are scarce, and every branch runs the full suite locally
+# before it goes into a pull request. So a pull request gets a quick check
+# that the clean checkout builds (analyze and a smoke set of tests), merging
+# to main runs nothing, and the full suite runs only when started by hand
 # from the Actions tab (Run workflow, on any branch).
 on:
   pull_request:
@@ -24,10 +26,28 @@ jobs:
         with:
           packages-token: ${{ secrets.PACKAGES_TOKEN }}
 
+      # Before the first test can run, flutter test builds the native
+      # libraries of sqlite3 and nativeapi (GTK included), which takes about
+      # two minutes. Keep what it built: the build checks its inputs by their
+      # contents and builds again only what changed. A pull request finds
+      # what an earlier run of its own or a run on main kept.
+      - name: Keep the native builds
+        uses: actions/cache@v5
+        with:
+          path: honyakuai/.dart_tool/hooks_runner
+          key: native-hooks-${{ runner.os }}-${{ hashFiles('honyakuai/pubspec.lock') }}
+          restore-keys: native-hooks-${{ runner.os }}-
+
       - name: Analyze
         working-directory: honyakuai
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      # One quick file from each part a translation passes through: the app
+      # starting, importing a web novel, cutting the book into batches,
+      # translating them and repairing the answers, checking them, syncing,
+      # and reading the result. A run started by hand takes the full suite
+      # instead.
+      #
       # flutter test runs half as many files at once as there are cores by
       # default; take all of the runner's.
       #
@@ -39,9 +59,22 @@ jobs:
       - name: Tests
         working-directory: honyakuai
         shell: bash
+        env:
+          SMOKE: >-
+            test/widget_test.dart
+            test/syosetu_importer_test.dart
+            test/epub_batch_builder_test.dart
+            test/translation/translation_run_test.dart
+            test/translation_engine_json_repair_test.dart
+            test/review/translation_checks_test.dart
+            test/core/sync_tables_test.dart
+            test/reader/reader_paginator_test.dart
+            test/books/library_navigation_test.dart
         run: |
           set -o pipefail
-          if flutter test -j $(nproc) 2>&1 | tee test.log; then exit 0; fi
+          files=
+          if [ "${{ github.event_name }}" = pull_request ]; then files=$SMOKE; fi
+          if flutter test -j $(nproc) $files 2>&1 | tee test.log; then exit 0; fi
           if grep -q '❌' test.log || ! grep -qiE 'segmentation fault|SIGSEGV' test.log; then
             exit 1
           fi
