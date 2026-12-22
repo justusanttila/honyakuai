@@ -420,7 +420,15 @@ void main() {
     await pump(tester, const Size(390, 800), db!);
     await tester.tap(find.byTooltip('Chapter actions'));
     await tester.pumpAndSettle();
-    expect(find.byType(PopupMenuItem<String>), findsNWidgets(2));
+    expect(
+      [
+        for (final item in tester.widgetList<PopupMenuItem<String>>(
+          find.byType(PopupMenuItem<String>),
+        ))
+          item.value,
+      ],
+      ['translate', 'checks', 'summary'],
+    );
     await tester.tap(find.text('Translate…'));
     await tester.pumpAndSettle();
     // Everything is translated, and c1.2 is flagged.
