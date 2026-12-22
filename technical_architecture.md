@@ -609,7 +609,10 @@ because they reject forced tool choice.
   `list_issues`, `run_checks`, `find_leftover_japanese`, `flag_issue`,
   `edit_translation`, `update_glossary`, `shift_translations`,
   `edit_title`, `retranslate_chapters` and `retranslate_passages`. Edits arrive as proposals to approve or reject,
-  and each turn can be undone. A proposal passed over with a new message
+  and each turn can be undone. An approved one is applied and stored at
+  once, also while others of the same reply wait; the model answers when
+  all are decided. One that would change nothing goes back to the model
+  without a card. A proposal passed over with a new message
   can still be applied (`EditorChat.applySkipped`): the tool runs without
   the model, checked against the text shown, and the model is told in the
   conversation. The conversation is stored in

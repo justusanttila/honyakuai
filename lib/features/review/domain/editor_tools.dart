@@ -1327,6 +1327,12 @@ _summaryRows(
   return rows;
 }
 
+/// Tells the model that a proposal is what the book already says, most
+/// often one it made before and the user approved.
+const _nothingToChange =
+    'the text already reads exactly like this, so there is nothing to '
+    'change. If you proposed this before, it has been applied.';
+
 /// Describes a proposed call for the approval card.
 Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
   final args = call.arguments;
@@ -1371,6 +1377,9 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
           );
         } on ArgumentError catch (e) {
           error = '${e.message}';
+        }
+        if (error == null && rows.every((r) => r.before == r.after)) {
+          error = _nothingToChange;
         }
         return EditPreview(
           title:
@@ -1473,6 +1482,7 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
               ),
             ],
             reason: args['reason'] as String?,
+            error: book.translated.trim() == title ? _nothingToChange : null,
           );
         }
         final chapter = (await ws.repository.chapterTitles(
@@ -1490,7 +1500,11 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
               ),
           ],
           reason: args['reason'] as String?,
-          error: chapter == null ? 'There is no chapter $number.' : null,
+          error: chapter == null
+              ? 'There is no chapter $number.'
+              : chapter.translatedTitle.trim() == title
+              ? _nothingToChange
+              : null,
         );
       } on ArgumentError catch (e) {
         return EditPreview(
