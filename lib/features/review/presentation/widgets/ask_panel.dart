@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:conversation_ui/conversation_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +25,7 @@ import '../review_providers.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 import 'editor_entry_view.dart';
 import 'paragraph_fields.dart';
+import 'paragraph_peek.dart';
 import 'searchable_source.dart';
 
 /// Opens the Ask panel on [selection], which lies in paragraphs [first] to
@@ -103,6 +103,7 @@ Future<void> askAboutSelection(
   final result = await showAskPanel(
     context,
     AskPanel(
+      bookId: bookId,
       passage: passage,
       explainer: ai == null ? null : PassageExplainer(ai: ai, context: passage),
       startChat: !canChange
@@ -218,6 +219,7 @@ Future<AskResult?> showAskPanel(BuildContext context, AskPanel panel) =>
 class AskPanel extends StatefulWidget {
   const AskPanel({
     super.key,
+    required this.bookId,
     required this.passage,
     required this.explainer,
     this.startChat,
@@ -226,6 +228,7 @@ class AskPanel extends StatefulWidget {
     this.startEditing = false,
   }) : assert(explainer != null || (startEditing && editor != null));
 
+  final String bookId;
   final ExplainContext passage;
 
   /// Null without a model: then the panel only edits.
@@ -686,9 +689,7 @@ class _AskPanelState extends State<AskPanel> {
       }
       if (turn.answer.isNotEmpty) {
         children.add(
-          inset(
-            ChatText.sized(context, MarkdownBlockView(source: turn.answer)),
-          ),
+          inset(AnswerText(text: turn.answer, bookId: widget.bookId)),
         );
       }
       if (last && _subscription != null && turn.answer.isEmpty) {

@@ -1,11 +1,12 @@
-import 'package:conversation_ui/conversation_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../domain/editor_chat.dart';
 import '../../domain/editor_tools.dart';
+import '../../domain/paragraph_mentions.dart';
 import 'edit_diff_text.dart';
+import 'paragraph_peek.dart';
 
 /// One entry of an [EditorChat] on screen: a message, the tools used, a
 /// change to approve, or the changes a turn made with their Undo. Shared by
@@ -17,6 +18,7 @@ class EditorEntryView extends StatelessWidget {
     required this.chat,
     this.openGroups = const {},
     this.onToggleGroup,
+    this.onOpenInReview,
   });
 
   final EditorEntry entry;
@@ -24,62 +26,89 @@ class EditorEntryView extends StatelessWidget {
   final Set<String> openGroups;
   final ValueChanged<String>? onToggleGroup;
 
+  /// Opens paragraphs in Review from the sheet that shows them; without it
+  /// they are only shown.
+  final ValueChanged<List<String>>? onOpenInReview;
+
+  void _show(
+    BuildContext context,
+    List<String> aliases, [
+    Map<String, String> words = const {},
+  ]) => showParagraphs(
+    context,
+    bookId: chat.workspace.bookId,
+    spans: [for (final alias in aliases) ?ParagraphMentions.of(alias)],
+    words: words,
+    onOpenInReview: onOpenInReview,
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return switch (entry) {
-      UserEntry(:final text, :final mode, :final added) => Padding(
-        padding: const EdgeInsets.fromLTRB(48, 8, 12, 4),
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (added.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.format_quote,
-                          size: 14,
-                          color: theme.colorScheme.outline,
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            added.join(', '),
-                            style: theme.textTheme.labelSmall?.copyWith(
+      UserEntry(:final text, :final mode, :final added, :final words) =>
+        Padding(
+          padding: const EdgeInsets.fromLTRB(48, 8, 12, 4),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (added.isNotEmpty)
+                    InkWell(
+                      key: const ValueKey('sent-paragraphs'),
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => _show(context, added, words),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.format_quote,
+                              size: 14,
                               color: theme.colorScheme.outline,
                             ),
-                          ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                added.join(', '),
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: theme.colorScheme.onPrimaryContainer,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                SelectableText(text, style: ChatText.of(context)),
-                if (mode == EditorMode.discuss)
-                  Text(
-                    'Discuss',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.outline,
+                  SelectableText(text, style: ChatText.of(context)),
+                  if (mode == EditorMode.discuss)
+                    Text(
+                      'Discuss',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-      ),
       AssistantEntry(:final text) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 24, 6),
-        child: ChatText.sized(context, MarkdownBlockView(source: text)),
+        child: AnswerText(
+          text: text,
+          bookId: chat.workspace.bookId,
+          onOpenInReview: onOpenInReview,
+        ),
       ),
       final ToolEntry tool => _ToolRow(tool: tool),
       final ToolGroupEntry group => _ToolGroup(
@@ -93,6 +122,7 @@ class EditorEntryView extends StatelessWidget {
           key: ValueKey(proposal.call.id),
           proposal: proposal,
           chat: chat,
+          onShow: (alias) => _show(context, [alias]),
         ),
       ),
       final TurnEditsEntry e => Padding(
@@ -239,9 +269,17 @@ class _ToolGroup extends StatelessWidget {
 }
 
 class _ProposalCard extends StatefulWidget {
-  const _ProposalCard({super.key, required this.proposal, required this.chat});
+  const _ProposalCard({
+    super.key,
+    required this.proposal,
+    required this.chat,
+    required this.onShow,
+  });
 
   final EditProposal proposal;
+
+  /// Shows the paragraph with this alias.
+  final ValueChanged<String> onShow;
   final EditorChat chat;
 
   @override
@@ -355,10 +393,16 @@ class _ProposalCardState extends State<_ProposalCard> {
               ),
             for (final row in preview.rows) ...[
               const SizedBox(height: 8),
-              Text(
-                '${row.alias}  ${row.source}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.outline,
+              InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: ParagraphMentions.of(row.alias) == null
+                    ? null
+                    : () => widget.onShow(row.alias),
+                child: Text(
+                  '${row.alias}  ${row.source}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
                 ),
               ),
               const SizedBox(height: 2),

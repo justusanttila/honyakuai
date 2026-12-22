@@ -614,6 +614,11 @@ because they reject forced tool choice.
   `ChapterReviewView` keeps `reviewPositionProvider` current; the line goes
   in the user turn so the cached system prompt never changes, and is
   stripped when the stored chat is shown.
+- Paragraphs named in an answer are links (`ParagraphMentions`,
+  review/domain/paragraph_mentions.dart), made when it is shown and never
+  stored. They, the added paragraphs and a change card's row open
+  `showParagraphs` (paragraph_peek.dart), which reads the chapter as it is
+  now.
 - **Translate flagged passages again**: `PassageRetranslator`
   (review/domain/passage_retranslator.dart) sends only the paragraphs
   that carry chosen kinds of flags, with the reason for each, and puts

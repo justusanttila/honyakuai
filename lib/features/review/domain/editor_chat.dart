@@ -46,12 +46,21 @@ sealed class EditorEntry {
 }
 
 class UserEntry extends EditorEntry {
-  UserEntry(super.id, this.text, {this.mode, this.added = const []});
+  UserEntry(
+    super.id,
+    this.text, {
+    this.mode,
+    this.added = const [],
+    this.words = const {},
+  });
   final String text;
   final EditorMode? mode;
 
   /// Aliases of the paragraphs the user added to the message.
   final List<String> added;
+
+  /// The words selected in those, when only they were meant, by alias.
+  final Map<String, String> words;
 }
 
 class AssistantEntry extends EditorEntry {
@@ -357,6 +366,10 @@ class EditorChat extends ChangeNotifier {
         trimmed,
         mode: mode,
         added: [for (final p in added) p.alias],
+        words: {
+          for (final p in added)
+            if (p.words.isNotEmpty) p.alias: p.words,
+        },
       ),
     );
     var addedBlock = '';
@@ -982,9 +995,8 @@ class EditorChat extends ChangeNotifier {
               m.content.startsWith('[The user applied')) {
             continue;
           }
-          final (text, added) = AddedParagraphsBlock.strip(
-            ReviewPosition.strip(m.content),
-          );
+          final content = ReviewPosition.strip(m.content);
+          final (text, added) = AddedParagraphsBlock.strip(content);
           final discuss = text.startsWith('[Discuss mode: do not edit.]\n');
           out.add(
             UserEntry(
@@ -994,6 +1006,7 @@ class EditorChat extends ChangeNotifier {
                   : text,
               mode: discuss ? EditorMode.discuss : EditorMode.edit,
               added: added,
+              words: AddedParagraphsBlock.wordsIn(content),
             ),
           );
         case 'assistant':
