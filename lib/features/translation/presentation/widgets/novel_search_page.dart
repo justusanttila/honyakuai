@@ -179,12 +179,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
             onStarted: () => search.markImported(pick),
           );
         },
-        onMoreLike: () {
-          _keepOpenResults();
-          search.moreLike(pick, ai: ref.read(aiServiceProvider));
-          pinSentMessage(_lastUserItemId);
-        },
-        onDiscuss: () {
+        onReference: () {
           if (search.attached.any((a) => a.novel.link == pick.novel.link)) {
             search.detach(pick);
           } else {
@@ -516,9 +511,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                                   ? 'What do you want to read?'
                                   : 'Reply, refine or ask about a result…',
                               submitInsideField: true,
-                              decoration: ChatComposerStyle.decoration(
-                                context,
-                              ),
+                              decoration: ChatComposerStyle.decoration(context),
                               actionBuilder: ChatComposerStyle.action,
                               submitOnEnter: true,
                               onSubmit: _send,
@@ -550,8 +543,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                                               ),
                                               label: Text(
                                                 pick.englishTitle,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
                                               onDeleted: () =>
                                                   search.detach(pick),
@@ -568,12 +560,21 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                                               ),
                                               label: Text(
                                                 book.title,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
                                               onDeleted: () =>
                                                   search.detachBook(book),
                                             ),
+                                          _MoreLikeChip(
+                                            field: _text,
+                                            several:
+                                                search.attached.length +
+                                                    search
+                                                        .attachedBooks
+                                                        .length >
+                                                1,
+                                            onSend: search.busy ? null : _send,
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -614,6 +615,36 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
 /// The narrowest search screen that keeps the saved searches open beside
 /// the chat, on the right under their button.
 const savedSearchesDockWidth = 900.0;
+
+/// With novels attached and nothing written yet: asks for others like them
+/// in one tap. Writing something hides it, since the message then says what
+/// is wanted.
+class _MoreLikeChip extends StatelessWidget {
+  const _MoreLikeChip({
+    required this.field,
+    required this.several,
+    required this.onSend,
+  });
+
+  final TextEditingController field;
+  final bool several;
+  final ValueChanged<String>? onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = several ? 'More like these' : 'More like this';
+    return ValueListenableBuilder(
+      valueListenable: field,
+      builder: (context, value, _) => value.text.trim().isNotEmpty
+          ? const SizedBox.shrink()
+          : ActionChip(
+              key: const Key('more-like'),
+              label: Text(label),
+              onPressed: onSend == null ? null : () => onSend!(label),
+            ),
+    );
+  }
+}
 
 /// Over the field while a message is edited: what is happening and a way
 /// out.
@@ -889,16 +920,15 @@ class _SavedSearches extends ConsumerWidget {
 }
 
 /// One result: translated title, facts from the API, summary, tags, why it
-/// fits, and the Discuss / More like this / Import buttons. Tapping it shows
-/// the original synopsis.
+/// fits, and the Reference and Import buttons. Tapping it shows the
+/// original synopsis.
 class NovelPickCard extends StatefulWidget {
   const NovelPickCard({
     super.key,
     required this.rank,
     required this.pick,
     required this.onImport,
-    required this.onMoreLike,
-    this.onDiscuss,
+    this.onReference,
     this.busy = false,
     this.imported = false,
     this.inLibrary = false,
@@ -911,10 +941,9 @@ class NovelPickCard extends StatefulWidget {
   final int rank;
   final NovelPick pick;
   final VoidCallback onImport;
-  final VoidCallback onMoreLike;
 
   /// Attaches this novel to the next chat message (or takes it off).
-  final VoidCallback? onDiscuss;
+  final VoidCallback? onReference;
 
   /// Attached to the next message.
   final bool attached;
@@ -1153,8 +1182,7 @@ class _NovelPickCardState extends State<NovelPickCard> {
     );
   }
 
-  /// Discuss, More like this and Import in one row. On phones the row
-  /// gets short labels and tight padding so all three fit side by side.
+  /// Reference and Import in one row, with tight padding on phones.
   Widget _buttons(bool narrow) {
     final novel = widget.pick.novel;
     final style = narrow
@@ -1170,37 +1198,22 @@ class _NovelPickCardState extends State<NovelPickCard> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        if (widget.onDiscuss != null)
+        if (widget.onReference != null)
           Flexible(
             child: TextButton.icon(
-              key: Key('discuss-${novel.ncode}'),
+              key: Key('reference-${novel.ncode}'),
               style: style,
-              onPressed: widget.onDiscuss,
+              onPressed: widget.onReference,
               icon: Icon(
-                widget.attached ? Icons.check : Icons.chat_bubble_outline,
+                widget.attached ? Icons.check : Icons.attach_file,
                 size: iconSize,
               ),
               label: Text(
-                widget.attached ? 'Attached' : 'Discuss',
+                widget.attached ? 'Attached' : 'Reference',
                 overflow: TextOverflow.ellipsis,
               ),
             ),
           ),
-        SizedBox(width: narrow ? 2 : 8),
-        Flexible(
-          child: Tooltip(
-            message: 'More like this',
-            child: TextButton(
-              key: Key('more-like-${novel.ncode}'),
-              style: style,
-              onPressed: widget.busy ? null : widget.onMoreLike,
-              child: Text(
-                narrow ? 'Similar' : 'More like this',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-        ),
         SizedBox(width: narrow ? 4 : 8),
         if (widget.imported || widget.inLibrary)
           OutlinedButton.icon(

@@ -259,7 +259,8 @@ class NovelSearchRound {
   final String request;
 
   /// What was sent to the model, when it says more than [request] (the
-  /// attached novels, or the details of a "More like" request).
+  /// attached novels, or the details of a "More like" request from an
+  /// older build).
   String? sent;
   List<NovelPick>? picks;
 
@@ -624,7 +625,7 @@ class NovelSearch extends ChangeNotifier {
       // The attachments' descriptions follow the words.
       request = trimmed + sent.substring(old.request.length);
     } else {
-      // A "More like" request: unchanged words ask the same again.
+      // A "More like" request from an older build: unchanged words ask the same again.
       request = trimmed == old.request ? sent : trimmed;
     }
     _agent.rewindTo(index);
@@ -762,17 +763,6 @@ class NovelSearch extends ChangeNotifier {
     }
     return ok;
   }
-
-  /// Searches for novels like [pick] (keeping the conversation, so the
-  /// model knows what the user asked for).
-  Future<bool> moreLike(NovelPick pick, {required AIService? ai}) => ask(
-    'More like "${pick.englishTitle}" (${pick.novel.site.name}:${pick.novel.ncode}): '
-    '${pick.summary} Tags: ${pick.tags.join(', ')}. Find other novels with a '
-    'similar premise and feel, and leave this one out.',
-    ai: ai,
-    refine: true,
-    label: 'More like "${pick.englishTitle}"',
-  );
 
   void stop() => _cancel?.cancel();
 }

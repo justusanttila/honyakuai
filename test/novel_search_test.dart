@@ -473,7 +473,6 @@ void main() {
             ),
             inLibrary: true,
             onImport: () {},
-            onMoreLike: () {},
           ),
         ),
       ),
@@ -509,7 +508,6 @@ void main() {
                   why: 'Finished, long, and centred on slow life.',
                 ),
                 onImport: () => imported = novel.link,
-                onMoreLike: () {},
               ),
             ],
           ),
@@ -560,8 +558,7 @@ void main() {
                     why: '',
                   ),
                   onImport: () {},
-                  onMoreLike: () {},
-                  onDiscuss: () {},
+                  onReference: () {},
                   attached: done,
                   imported: done,
                 ),
@@ -571,15 +568,13 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
-      final discuss = tester.getRect(find.byKey(const Key('discuss-n0821go')));
-      final more = tester.getRect(find.byKey(const Key('more-like-n0821go')));
+      final reference = tester.getRect(
+        find.byKey(const Key('reference-n0821go')),
+      );
       final import = tester.getRect(find.byKey(const Key('import-n0821go')));
-      expect(more.center.dy, discuss.center.dy);
-      expect(import.center.dy, discuss.center.dy);
-      expect(discuss.right, lessThanOrEqualTo(more.left));
-      expect(more.right, lessThanOrEqualTo(import.left));
-      expect(find.text(done ? 'Attached' : 'Discuss'), findsOneWidget);
-      expect(find.text('Similar'), findsOneWidget);
+      expect(import.center.dy, reference.center.dy);
+      expect(reference.right, lessThanOrEqualTo(import.left));
+      expect(find.text(done ? 'Attached' : 'Reference'), findsOneWidget);
       expect(find.text(done ? 'Imported' : 'Import'), findsOneWidget);
     }
   });
@@ -607,7 +602,6 @@ void main() {
                 rank: 1,
                 pick: pick,
                 onImport: () {},
-                onMoreLike: () {},
                 importJob: job,
                 onShowImport: (j) => shown.add(j.id),
                 onOpenBook: opened.add,
@@ -1033,11 +1027,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('narou:n0821go')), findsOneWidget);
 
-    // Discuss attaches a novel as a chip above the input.
-    await tester.tap(find.byKey(const Key('discuss-n2222bb')));
+    // Reference attaches a novel as a chip above the input.
+    await tester.tap(find.byKey(const Key('reference-n2222bb')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('attached-n2222bb')), findsOneWidget);
     expect(find.text('Attached'), findsOneWidget);
+    // With nothing written yet, novels like it are one more tap away.
+    expect(find.text('More like this'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Is it finished?');
+    await tester.pump();
+    expect(find.text('More like this'), findsNothing);
     await unmount(tester);
   });
 

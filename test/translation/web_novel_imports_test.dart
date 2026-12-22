@@ -177,6 +177,23 @@ void main() {
     expect(container.read(webNovelImportsProvider), isEmpty);
   });
 
+  test(
+    'Clear finished removes the ended imports and keeps running ones',
+    () async {
+      final notifier = container.read(webNovelImportsProvider.notifier);
+      final stopped = start();
+      notifier.cancel(stopped);
+      final done = start();
+      await until(() => !job(stopped).running && !job(done).running);
+      final running = start();
+      notifier.clearFinished();
+      expect(container.read(webNovelImportsProvider).map((j) => j.id), [
+        running,
+      ]);
+      await until(() => !job(running).running);
+    },
+  );
+
   // Signing out stops a running import before the library closes, and
   // only goes on once it has ended, keeping what it fetched.
   test('stopping running work waits until every import has stopped', () async {

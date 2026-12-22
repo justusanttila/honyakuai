@@ -209,6 +209,13 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     ];
   }
 
+  /// Removes every import that has ended, however it went. Running ones
+  /// stay.
+  void clearFinished() => state = [
+    for (final job in state)
+      if (job.running) job,
+  ];
+
   void _update(int id, WebNovelImport Function(WebNovelImport) change) {
     if (!mounted) return;
     state = [for (final j in state) j.id == id ? change(j) : j];

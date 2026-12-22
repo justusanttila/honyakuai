@@ -19,7 +19,21 @@ class WebNovelImportsList extends ConsumerWidget {
       padding: const EdgeInsets.only(top: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [for (final job in jobs.reversed) _ImportTile(job: job)],
+        children: [
+          // One is closed by its own X; from two on they go together.
+          if (jobs.where((job) => !job.running).length > 1)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const Key('imports-clear-finished'),
+                onPressed: ref
+                    .read(webNovelImportsProvider.notifier)
+                    .clearFinished,
+                child: const Text('Clear finished'),
+              ),
+            ),
+          for (final job in jobs.reversed) _ImportTile(job: job),
+        ],
       ),
     );
   }
