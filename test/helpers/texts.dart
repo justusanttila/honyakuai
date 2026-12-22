@@ -117,3 +117,23 @@ extension SeedTexts on AppDatabase {
     ];
   }
 }
+
+/// A chapter whose [source] and [translated] pair up line by line. An empty
+/// line, or a missing one, is not translated.
+ChapterText paired(
+  String source,
+  String translated, {
+  int chapterIndex = 0,
+}) {
+  final left = [
+    for (final line in source.split('\n'))
+      if (line.trim().isNotEmpty) line,
+  ];
+  final right = [
+    for (final line in translated.split('\n'))
+      if (line.trim().isNotEmpty) line,
+  ];
+  return textOf([
+    for (final (i, line) in left.indexed) (line, right.elementAtOrNull(i)),
+  ], chapterIndex: chapterIndex);
+}

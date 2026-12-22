@@ -3,8 +3,9 @@ import 'package:honyakuai/core/language/language_profile.dart';
 import 'package:honyakuai/core/language/language_text.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/glossary/domain/services/glossary_names.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
+
+import '../helpers/texts.dart';
 
 GlossaryEntry _entry(String term, String english) =>
     GlossaryEntry(term: term, preferredEnglish: english);
@@ -16,11 +17,7 @@ void main() {
     List<GlossaryEntry> glossary,
   ) => [
     for (final issue in TranslationChecks.run(
-      BatchDocument(
-        batchIndex: 1,
-        sourcePages: [source],
-        translatedPages: [translation],
-      ),
+      paired(source, translation).paragraphs,
       glossary: glossary,
     ))
       if (issue.code == 'glossary') issue.quote,

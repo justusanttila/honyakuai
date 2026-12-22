@@ -1,12 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/language/language_profile.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 import 'package:honyakuai/features/review/domain/passage_retranslator.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_prompts.dart';
 import 'package:honyakuai/features/translation/domain/session/translation_session.dart';
+
+import '../helpers/texts.dart';
 
 void main() {
   final koEn = LanguagePair.of('ko', 'en');
@@ -53,11 +54,10 @@ void main() {
   });
 
   test('checks find Korean left in an English translation', () {
-    final doc = BatchDocument(
-      batchIndex: 1,
-      sourcePages: const ['그는 웃었다.\n안녕하세요, 여러분.'],
-      translatedPages: const ['He laughed.\n안녕하세요, everyone.'],
-    );
+    final doc = paired(
+      '그는 웃었다.\n안녕하세요, 여러분.',
+      'He laughed.\n안녕하세요, everyone.',
+    ).paragraphs;
     final issues = TranslationChecks.run(doc, languages: koEn);
     final leftover = issues.where((i) => i.code == 'leftover_japanese');
     expect(leftover, hasLength(1));
@@ -66,11 +66,7 @@ void main() {
   });
 
   test('Spanish into English has no script check but keeps the rest', () {
-    final doc = BatchDocument(
-      batchIndex: 1,
-      sourcePages: const ['Hola.'],
-      translatedPages: const ['Hola.'],
-    );
+    final doc = paired('Hola.', 'Hola.').paragraphs;
     final issues = TranslationChecks.run(
       doc,
       languages: LanguagePair.of('es', 'en'),
@@ -80,13 +76,10 @@ void main() {
 
   test('length check scales with the languages', () {
     final source = List.filled(40, 'El caballero miró el castillo.').join(' ');
-    final doc = BatchDocument(
-      batchIndex: 1,
-      sourcePages: [source],
-      translatedPages: [
-        List.filled(40, 'The knight looked at the castle.').join(' '),
-      ],
-    );
+    final doc = paired(
+      source,
+      List.filled(40, 'The knight looked at the castle.').join(' '),
+    ).paragraphs;
     final issues = TranslationChecks.run(
       doc,
       languages: LanguagePair.of('es', 'en'),

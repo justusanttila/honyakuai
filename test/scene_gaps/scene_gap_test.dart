@@ -1,10 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/features/input/domain/scene_gap_backfill.dart';
 import 'package:honyakuai/features/input/domain/syosetu_html_parser.dart';
 import 'package:honyakuai/features/reader/domain/reader_book_builder.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
+import 'package:honyakuai/features/paragraphs/domain/source_lines.dart';
 import 'package:honyakuai/features/translation/domain/services/markdown_converter.dart';
+
+import '../helpers/texts.dart';
 
 String _novel(String body) =>
     '''
@@ -35,7 +36,12 @@ void main() {
       final chapter = SyosetuHtmlParser().parseContent(html).chapters.single;
       final md = MarkdownConverter.htmlToMarkdown(chapter.htmlContent);
       expect(md, '朝だった。\n外は晴れ。\n「行こう」\n\n\n夜になった。');
-      expect(BatchDocument.sourceGaps(md), {3});
+      expect(sourceLinesOf(chapter.htmlContent), const [
+        SourceLine('朝だった。'),
+        SourceLine('外は晴れ。'),
+        SourceLine('「行こう」'),
+        SourceLine('夜になった。', gapBefore: true),
+      ]);
     });
 
     test('blank lines before the first line are no gap', () {
@@ -82,39 +88,29 @@ void main() {
     });
   });
 
-  test('BatchDocument paragraphs know the gap before them', () {
-    final doc = BatchDocument(
-      batchIndex: 1,
-      sourcePages: ['一\n二\n\n\n三'],
-      translatedPages: ['One\nTwo\n\n\nThree'],
-    );
-    expect([for (final p in doc.paragraphs) p.gapBefore], [false, false, true]);
-  });
-
-  readerAndBackfillTests();
+  readerTests();
 }
 
-void readerAndBackfillTests() {
+void readerTests() {
   test('the reader shows a scene break once, never next to one written', () {
-    final c = ReaderSourceChapter(
-      id: 1,
-      title: '第1話',
-      translatedTitle: 'One',
-      sourceHref: 'chapter_0.xhtml',
-      imageRefs: const [],
-    );
     final book = buildReaderBook(
       title: 'Book',
-      batches: [
-        ReaderSourceBatch(
-          batchIndex: 1,
-          originalPages: const ['<p>x</p>'],
-          document: BatchDocument(
-            batchIndex: 1,
-            sourcePages: const ['\n\n\n一\n二\n\n\n三\n\n\n◇◇◇\n\n\n四'],
-            translatedPages: const ['One\nTwo\n\n\nThree\n\n\n◇◇◇\n\n\nFour'],
-          ),
-          chapters: [c],
+      chapters: [
+        ReaderSourceChapter(
+          id: 1,
+          title: '第1話',
+          translatedTitle: 'One',
+          sourceHref: 'chapter_0.xhtml',
+          paragraphs: textOf(
+            [
+              ('一', 'One'),
+              ('二', 'Two'),
+              ('三', 'Three'),
+              ('◇◇◇', '◇◇◇'),
+              ('四', 'Four'),
+            ],
+            gaps: {1, 3, 4, 5},
+          ).paragraphs,
         ),
       ],
     );
@@ -129,52 +125,5 @@ void readerAndBackfillTests() {
       ],
       ['One', 'One', 'Two', '(gap)', 'Three', '◇◇◇', 'Four'],
     );
-  });
-
-  group('SceneGapBackfill', () {
-    const oldHtml =
-        '<p><span id="L1">朝だった。</span><br><span id="L2">外は晴れ。</span></p>'
-        '<p><span id="L4">「行こう」</span></p>'
-        '<p><span id="L8">夜になった。</span></p>';
-
-    test('finds lines after gaps in the parser output', () {
-      expect(
-        SceneGapBackfill.linesAfterGaps(
-          '<p><span id="L4">「行こう」</span></p>'
-          '${SyosetuHtmlParser.sceneGapHtml}'
-          '<p><span id="L8">夜になった。</span></p>',
-        ),
-        ['<p><span id="L8">夜になった。'],
-      );
-    });
-
-    test('patches an older page once', () {
-      final patched = SceneGapBackfill.patch(oldHtml, [
-        '<p><span id="L8">夜になった。',
-      ]);
-      expect(
-        patched,
-        contains('${SyosetuHtmlParser.sceneGapHtml}<p><span id="L8">'),
-      );
-      expect(
-        SceneGapBackfill.patch(patched, ['<p><span id="L8">夜になった。']),
-        patched,
-      );
-      expect(
-        MarkdownConverter.htmlToMarkdown(patched),
-        '朝だった。\n外は晴れ。\n「行こう」\n\n\n夜になった。',
-      );
-    });
-
-    test('carries gaps into stored source Markdown, joined lines too', () {
-      const fresh = '朝だった。\n外は\n晴れ。\n\n\n夜になった。\n眠い。';
-      // The model joined 外は + 晴れ。 when it translated.
-      const stored = '朝だった。\n外は晴れ。\n夜になった。\n眠い。';
-      expect(
-        SceneGapBackfill.gapsInto(stored, fresh),
-        '朝だった。\n外は晴れ。\n\n\n夜になった。\n眠い。',
-      );
-      expect(SceneGapBackfill.gapsInto(fresh, fresh), fresh);
-    });
   });
 }

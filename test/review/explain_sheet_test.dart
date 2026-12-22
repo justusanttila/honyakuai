@@ -2,10 +2,11 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 import 'package:honyakuai/features/review/presentation/widgets/explain_sheet.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
+import '../helpers/texts.dart';
 
 /// Streams one queued answer per request, a few characters at a time.
 class _TextBackend implements mpa.AiService {
@@ -73,11 +74,7 @@ void main() {
       model: 'test',
       backend: backend,
     );
-    final doc = BatchDocument(
-      batchIndex: 1,
-      sourcePages: const ['魔王が来た。'],
-      translatedPages: const ['The Demon King came.'],
-    );
+    final doc = paired('魔王が来た。', 'The Demon King came.');
     final explain = ExplainContext.fromDocument(
       doc,
       first: 1,
@@ -129,11 +126,7 @@ void main() {
       backend: _TextBackend([long, 'Short answer.', long]),
     );
     final explain = ExplainContext.fromDocument(
-      BatchDocument(
-        batchIndex: 1,
-        sourcePages: const ['魔王が来た。'],
-        translatedPages: const ['The Demon King came.'],
-      ),
+      paired('魔王が来た。', 'The Demon King came.'),
       first: 1,
       selection: 'Demon King',
     )!;

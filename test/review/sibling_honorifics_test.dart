@@ -6,10 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/language/language_profile.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_engine.dart';
+
+import '../helpers/texts.dart';
 
 GlossaryEntry _builtIn(String term, String english) => GlossaryEntry(
   term: term,
@@ -79,11 +80,7 @@ void main() {
       List<GlossaryEntry> own = const [],
       LanguagePair languages = LanguagePair.japaneseToEnglish,
     }) => TranslationChecks.run(
-      BatchDocument(
-        batchIndex: 1,
-        sourcePages: [source],
-        translatedPages: [translation],
-      ),
+      paired(source, translation).paragraphs,
       languages: languages,
       glossary: [
         _builtIn('お姉ちゃん', 'onee-chan'),
@@ -98,7 +95,7 @@ void main() {
     test('notes an onee-chan the model wrote as something else, once', () {
       final issues = check('「お姉ちゃん、待って」', '"Big sister, wait."');
       expect(issues.single.quote, 'お姉ちゃん');
-      expect(issues.single.alias, 'b1.1');
+      expect(issues.single.alias, 'c1.1');
       expect(check('兄貴は笑った。', 'My brother laughed.'), hasLength(1));
     });
 

@@ -1,14 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 
+import '../helpers/texts.dart';
+
 void main() {
-  final doc = BatchDocument(
-    batchIndex: 3,
-    sourcePages: const ['一だ。\n\n魔王が来た。\n\n三だ。\n\n四だ。'],
-    translatedPages: const ['One.\n\nThe Demon King came.\n\nThree.\n\nFour.'],
+  final doc = paired(
+    '一だ。\n\n魔王が来た。\n\n三だ。\n\n四だ。',
+    'One.\n\nThe Demon King came.\n\nThree.\n\nFour.',
+    chapterIndex: 2,
   );
   final glossary = [
     GlossaryEntry(term: '魔王', reading: 'maou', preferredEnglish: 'Demon King'),
@@ -23,12 +24,12 @@ void main() {
       glossary: glossary,
     )!;
     expect(explain.selection, 'Demon King');
-    expect(explain.before.map((p) => p.alias), ['b3.1']);
-    expect(explain.target.map((p) => p.alias), ['b3.2']);
-    expect(explain.after.map((p) => p.alias), ['b3.3']);
+    expect(explain.before.map((p) => p.alias), ['c3.1']);
+    expect(explain.target.map((p) => p.alias), ['c3.2']);
+    expect(explain.after.map((p) => p.alias), ['c3.3']);
     expect(explain.glossary.map((e) => e.term), ['魔王']);
     final prompt = explain.prompt();
-    expect(prompt, contains('b3.2 *\nJA: 魔王が来た。\nEN: The Demon King came.'));
+    expect(prompt, contains('c3.2 *\nJA: 魔王が来た。\nEN: The Demon King came.'));
     expect(prompt, contains('- 魔王 (maou) → Demon King'));
     expect(prompt, isNot(contains('四だ')));
     expect(prompt, isNot(contains('勇者')));
@@ -52,26 +53,32 @@ void main() {
     );
   });
 
-  test('covers a range, stops at the batch edges, uses edited English', () {
-    final range = ExplainContext.fromDocument(
-      doc,
-      first: 3,
-      last: 4,
-      selection: 'Three. Four.',
-    )!;
-    expect(range.where, 'b3.3–b3.4');
-    expect(range.after, isEmpty);
+  test(
+    'covers a range, stops at the chapter\'s edges, uses edited English',
+    () {
+      final range = ExplainContext.fromDocument(
+        doc,
+        first: 3,
+        last: 4,
+        selection: 'Three. Four.',
+      )!;
+      expect(range.where, 'c3.3–c3.4');
+      expect(range.after, isEmpty);
 
-    final edited = ExplainContext.fromDocument(
-      doc,
-      first: 1,
-      selection: 'Uno',
-      englishOverride: 'Uno.',
-    )!;
-    expect(edited.before, isEmpty);
-    expect(edited.target.single.translation, 'Uno.');
-    expect(ExplainContext.fromDocument(doc, first: 9, selection: 'x'), isNull);
-  });
+      final edited = ExplainContext.fromDocument(
+        doc,
+        first: 1,
+        selection: 'Uno',
+        englishOverride: 'Uno.',
+      )!;
+      expect(edited.before, isEmpty);
+      expect(edited.target.single.translation, 'Uno.');
+      expect(
+        ExplainContext.fromDocument(doc, first: 9, selection: 'x'),
+        isNull,
+      );
+    },
+  );
 
   test('follow-ups carry earlier answers, the passage only once', () {
     final explain = ExplainContext.fromDocument(

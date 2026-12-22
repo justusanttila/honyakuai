@@ -1,84 +1,86 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
 
-void main() {
-  List<String> codes(List<TranslationIssue> issues) => issues.map((i) => i.code).toList();
+import '../helpers/texts.dart';
 
-  test('a clean batch has no issues', () {
-    final doc = BatchDocument(
-      batchIndex: 0,
-      sourcePages: const ['こんにちは。'],
-      translatedPages: const ['Hello.'],
-    );
+void main() {
+  List<String> codes(List<TranslationIssue> issues) =>
+      issues.map((i) => i.code).toList();
+
+  test('a clean text has no issues', () {
+    final doc = paired('こんにちは。', 'Hello.').paragraphs;
     expect(TranslationChecks.run(doc), isEmpty);
   });
 
-  test('flags truncation, missing pages and lost images as errors', () {
-    final doc = BatchDocument(
-      batchIndex: 0,
-      sourcePages: const ['一。{{IMG:0}}', '二。'],
-      translatedPages: const ['One.', ''],
+  test('a lost picture is an error', () {
+    final issues = TranslationChecks.run(
+      paired('一。{{IMG:0}}\n二。', 'One.\nTwo.').paragraphs,
     );
-    final issues = TranslationChecks.run(doc, stopReason: 'max_tokens');
-    expect(codes(issues), containsAll(['truncated', 'missing_page', 'image_placeholder']));
+    expect(codes(issues), ['image_placeholder']);
+    expect(issues.single.alias, 'c1.1');
     expect(ReviewStatus.fromIssues(issues), ReviewStatus.failed);
   });
 
-  test('flags leftover Japanese with the paragraph alias', () {
-    final doc = BatchDocument(
-      batchIndex: 2,
-      sourcePages: const ['一。\n二。'],
-      translatedPages: const ['One.\nShe said 大丈夫.'],
+  test('what is not translated is not checked', () {
+    final issues = TranslationChecks.run(
+      paired('一。\n${'あ' * 200}', 'One.').paragraphs,
     );
-    final issue = TranslationChecks.run(doc).firstWhere((i) => i.code == 'leftover_japanese');
-    expect(issue.alias, 'b2.2');
+    expect(issues, isEmpty);
+  });
+
+  test('flags leftover Japanese with the paragraph alias', () {
+    final doc = paired(
+      '一。\n二。',
+      'One.\nShe said 大丈夫.',
+      chapterIndex: 1,
+    ).paragraphs;
+    final issue = TranslationChecks.run(
+      doc,
+    ).firstWhere((i) => i.code == 'leftover_japanese');
+    expect(issue.alias, 'c2.2');
     expect(issue.quote, contains('大丈夫'));
     expect(issue.severity, IssueSeverity.warning);
   });
 
   test('flags a broken character the provider sent', () {
-    final doc = BatchDocument(
-      batchIndex: 1,
-      sourcePages: const ['一。\n待って――それは違う。'],
-      translatedPages: const ['One.\nWait\uFFFD that is not right.'],
-    );
-    final issue = TranslationChecks.run(doc).firstWhere((i) => i.code == 'broken_character');
-    expect(issue.alias, 'b1.2');
+    final doc = paired(
+      '一。\n待って――それは違う。',
+      'One.\nWait\uFFFD that is not right.',
+    ).paragraphs;
+    final issue = TranslationChecks.run(
+      doc,
+    ).firstWhere((i) => i.code == 'broken_character');
+    expect(issue.alias, 'c1.2');
     expect(issue.quote, 'Wait\uFFFD that is not right.');
     expect(issue.severity, IssueSeverity.warning);
   });
 
   test('a paragraph left in Japanese is an error', () {
-    final doc = BatchDocument(
-      batchIndex: 2,
-      sourcePages: const ['一。\n彼女は静かに窓の外を眺めていた。'],
-      translatedPages: const ['One.\n彼女は静かに窓の外を眺めていた。'],
-    );
-    final issue = TranslationChecks.run(doc).firstWhere((i) => i.code == 'leftover_japanese');
-    expect(issue.alias, 'b2.2');
+    final doc = paired(
+      '一。\n彼女は静かに窓の外を眺めていた。',
+      'One.\n彼女は静かに窓の外を眺めていた。',
+      chapterIndex: 1,
+    ).paragraphs;
+    final issue = TranslationChecks.run(
+      doc,
+    ).firstWhere((i) => i.code == 'leftover_japanese');
+    expect(issue.alias, 'c2.2');
     expect(issue.severity, IssueSeverity.error);
   });
 
   test('a page that lost most of its text is an error', () {
     final source = 'あ' * 200;
-    final doc = BatchDocument(
-      batchIndex: 0,
-      sourcePages: [source],
-      translatedPages: const ['Ah, ah, ah.'],
-    );
-    final issue = TranslationChecks.run(doc).firstWhere((i) => i.code == 'too_short');
+    final doc = paired(source, 'Ah, ah, ah.').paragraphs;
+    final issue = TranslationChecks.run(
+      doc,
+    ).firstWhere((i) => i.code == 'too_short');
     expect(issue.severity, IssueSeverity.error);
   });
 
   test('flags a glossary term whose English is missing', () {
-    final doc = BatchDocument(
-      batchIndex: 0,
-      sourcePages: const ['刃更は笑った。'],
-      translatedPages: const ['Blade laughed.'],
-    );
+    final doc = paired('刃更は笑った。', 'Blade laughed.').paragraphs;
     final issues = TranslationChecks.run(
       doc,
       glossary: [GlossaryEntry(term: '刃更', preferredEnglish: 'Basara')],
@@ -114,34 +116,32 @@ void main() {
       expect(TranslationChecks.containsTerm('リンゴとリンが。', 'リン'), isTrue);
     });
 
-    test('a kanji term inside a compound is not a match, but honorifics are fine', () {
-      expect(TranslationChecks.containsTerm('雪崩が起きた。', '雪'), isFalse);
-      expect(TranslationChecks.containsTerm('大雪だ。', '雪'), isFalse);
-      expect(TranslationChecks.containsTerm('雪が来た。', '雪'), isTrue);
-      expect(TranslationChecks.containsTerm('刃更様が来た。', '刃更'), isTrue);
-      expect(TranslationChecks.containsTerm('刃更達は行く。', '刃更'), isTrue);
-    });
+    test(
+      'a kanji term inside a compound is not a match, but honorifics are fine',
+      () {
+        expect(TranslationChecks.containsTerm('雪崩が起きた。', '雪'), isFalse);
+        expect(TranslationChecks.containsTerm('大雪だ。', '雪'), isFalse);
+        expect(TranslationChecks.containsTerm('雪が来た。', '雪'), isTrue);
+        expect(TranslationChecks.containsTerm('刃更様が来た。', '刃更'), isTrue);
+        expect(TranslationChecks.containsTerm('刃更達は行く。', '刃更'), isTrue);
+      },
+    );
 
-    test('the batch check skips embedded terms', () {
-      final doc = BatchDocument(
-        batchIndex: 0,
-        sourcePages: const ['リンゴを食べた。\nリンは笑った。'],
-        translatedPages: const ['I ate an apple.\nShe laughed.'],
-      );
+    test('the check skips embedded terms', () {
+      final doc = paired(
+        'リンゴを食べた。\nリンは笑った。',
+        'I ate an apple.\nShe laughed.',
+      ).paragraphs;
       final issues = TranslationChecks.run(
         doc,
         glossary: [GlossaryEntry(term: 'リン', preferredEnglish: 'Rin')],
       ).where((i) => i.code == 'glossary').toList();
-      expect(issues.map((i) => i.alias), ['b0.2']);
+      expect(issues.map((i) => i.alias), ['c1.2']);
     });
   });
 
   test('an ignored check issue stays away when the checks run again', () {
-    final doc = BatchDocument(
-      batchIndex: 0,
-      sourcePages: const ['リンは笑った。'],
-      translatedPages: const ['She laughed.'],
-    );
+    final doc = paired('リンは笑った。', 'She laughed.').paragraphs;
     final glossary = [GlossaryEntry(term: 'リン', preferredEnglish: 'Rin')];
     final first = TranslationChecks.run(doc, glossary: glossary);
     final flag = first.singleWhere((i) => i.code == 'glossary');
