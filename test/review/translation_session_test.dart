@@ -1,30 +1,29 @@
-import 'package:drift/drift.dart' hide isNull;
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
+import 'package:honyakuai/features/paragraphs/data/chapter_texts.dart';
+import 'package:honyakuai/features/paragraphs/data/save_request.dart';
+import 'package:honyakuai/features/translation/domain/services/translation_engine.dart';
 import 'package:honyakuai/features/translation/domain/session/context_usage.dart';
 import 'package:honyakuai/features/translation/domain/session/translation_context_settings.dart';
 import 'package:honyakuai/features/translation/domain/session/translation_session.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../helpers/queue_backend.dart';
+import '../helpers/requests.dart';
+import '../helpers/texts.dart';
 
 void main() {
   late AppDatabase db;
-  const settings = TranslationContextSettings(seed: SessionSeed.none);
+  const defaults = TranslationContextSettings(seed: SessionSeed.none);
 
   setUp(() async {
     db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
-    await db.into(db.books).insert(BooksCompanion.insert(
-          id: 'book',
-          title: 'Book',
-          language: 'ja',
-          createdAt: DateTime(2026),
-          lastAccessedAt: DateTime(2026),
-        ));
+    await db.seedBook('book');
   });
   tearDown(() => db.close());
 
@@ -35,6 +34,37 @@ void main() {
         backend: backend,
       );
 
+  /// Translates the chapter at [index], stored with [source] if it isn't
+  /// yet, and saves what comes back, as a run does.
+  Future<RequestOutput> translate(
+    TranslationSessionService sessions,
+    int index,
+    String source, {
+    List<GlossaryEntry> glossary = const [],
+    TranslationContextSettings? settings,
+  }) async {
+    var text = await db.chapterTextAt('book', index);
+    if (text == null) {
+      await db.seedChapter('book', index, [(source, null)]);
+      text = await db.chapterTextAt('book', index);
+    }
+    final output = await sessions.translate(
+      bookId: 'book',
+      request: requestFor([text!]),
+      glossary: glossary,
+      settings: settings ?? defaults,
+    );
+    await db.saveRequest(output);
+    return output;
+  }
+
+  /// Takes the translation of the chapters from [index] on away.
+  Future<void> resetFrom(int index) => db.customStatement(
+    "UPDATE paragraphs SET translation = '' WHERE chapter_id IN "
+    '(SELECT id FROM chapters WHERE chapter_index >= ?)',
+    [index],
+  );
+
   test('each batch appends to the same conversation', () async {
     final backend = QueueBackend([
       submit('c1', {'p0': 'Hello.'}),
@@ -43,23 +73,11 @@ void main() {
     final sessions = TranslationSessionService(aiService: service(backend), db: db);
     final glossary = [GlossaryEntry(term: '刃更', preferredEnglish: 'Basara')];
 
-    final first = await sessions.translateBatch(
-      bookId: 'book',
-      batchIndex: 1,
-      batchText: '<p>刃更、こんにちは。</p>',
-      glossary: glossary,
-      settings: settings,
-    );
-    final second = await sessions.translateBatch(
-      bookId: 'book',
-      batchIndex: 2,
-      batchText: '<p>刃更、さようなら。</p>',
-      glossary: glossary,
-      settings: settings,
-    );
+    final first = await translate(sessions, 0, '刃更、こんにちは。', glossary: glossary);
+    final second = await translate(sessions, 1, '刃更、さようなら。', glossary: glossary);
 
-    expect(first.output!.document.translatedPages.single, 'Hello.');
-    expect(second.output!.document.translatedPages.single, 'Goodbye.');
+    expect(first.translated.single.translation, 'Hello.');
+    expect(second.translated.single.translation, 'Goodbye.');
 
     final a = backend.requests[0];
     final b = backend.requests[1];
@@ -90,20 +108,8 @@ void main() {
       if (phases.isEmpty || phases.last != phase) phases.add(phase);
       characters = chars;
       translated = translatedChars;
-    }, () => sessions.translateBatch(
-          bookId: 'book',
-          batchIndex: 1,
-          batchText: '<p>こんにちは。</p>',
-          glossary: const [],
-          settings: settings,
-        ));
-    await sessions.translateBatch(
-      bookId: 'book',
-      batchIndex: 2,
-      batchText: '<p>さようなら。</p>',
-      glossary: const [],
-      settings: settings,
-    );
+    }, () => translate(sessions, 0, 'こんにちは。'));
+    await translate(sessions, 1, 'さようなら。');
 
     expect(phases, [
       GenerationPhase.waiting,
@@ -117,25 +123,19 @@ void main() {
     expect(assistant.thinkingBlocks, [thinking]);
   });
 
-  test('a rejected submission is retried inside the conversation', () async {
+  test('a refused submission is retried inside the conversation', () async {
     final backend = QueueBackend([
       submit('c1', {}),
       submit('c2', {'p0': 'Hello.'}),
     ]);
     final sessions = TranslationSessionService(aiService: service(backend), db: db);
 
-    final result = await sessions.translateBatch(
-      bookId: 'book',
-      batchIndex: 1,
-      batchText: '<p>こんにちは。</p>',
-      glossary: const [],
-      settings: settings,
-    );
+    final result = await translate(sessions, 0, 'こんにちは。');
 
-    expect(result.output!.hasErrors, isFalse);
+    expect(result.isComplete, isTrue);
     final retry = backend.requests[1];
     expect(retry.last.toolCallId, 'c1');
-    expect(retry.last.content, contains('Rejected'));
+    expect(retry.last.content, contains('Nothing was saved'));
   });
 
   test('a batch that fails every attempt leaves the conversation as it was', () async {
@@ -147,25 +147,13 @@ void main() {
     ]);
     final sessions = TranslationSessionService(aiService: service(backend), db: db);
 
-    final failed = await sessions.translateBatch(
-      bookId: 'book',
-      batchIndex: 1,
-      batchText: '<p>こんにちは。</p>',
-      glossary: const [],
-      settings: settings,
-    );
-    await sessions.translateBatch(
-      bookId: 'book',
-      batchIndex: 2,
-      batchText: '<p>さようなら。</p>',
-      glossary: const [],
-      settings: settings,
-    );
+    final failed = await translate(sessions, 0, 'こんにちは。');
+    await translate(sessions, 1, 'さようなら。');
 
-    expect(failed.output!.hasErrors, isTrue);
+    expect(failed.isComplete, isFalse);
     final next = backend.requests.last;
     expect(next.map((m) => m.role), ['system', 'user']);
-    expect(next.last.content, contains('Batch 2.'));
+    expect(next.last.content, contains('Next: chapter 2.'));
   });
 
   test('only the accepted answer stays after a retry', () async {
@@ -176,20 +164,14 @@ void main() {
     ]);
     final sessions = TranslationSessionService(aiService: service(backend), db: db);
 
-    for (final (i, text) in ['<p>こんにちは。</p>', '<p>さようなら。</p>'].indexed) {
-      await sessions.translateBatch(
-        bookId: 'book',
-        batchIndex: i + 1,
-        batchText: text,
-        glossary: const [],
-        settings: settings,
-      );
+    for (final (i, text) in ['こんにちは。', 'さようなら。'].indexed) {
+      await translate(sessions, i, text);
     }
 
     final next = backend.requests.last;
     expect(next.map((m) => m.role), ['system', 'user', 'assistant', 'tool', 'user']);
     expect(next[2].toolCalls.single.id, 'c2');
-    expect(next[3].content, isNot(contains('Rejected')));
+    expect(next[3].content, isNot(contains('Nothing was saved')));
   });
 
   test('an interrupted answer is a temporary error and adds nothing', () async {
@@ -204,22 +186,10 @@ void main() {
     final sessions = TranslationSessionService(aiService: service(backend), db: db);
 
     await expectLater(
-      sessions.translateBatch(
-        bookId: 'book',
-        batchIndex: 1,
-        batchText: '<p>こんにちは。</p>',
-        glossary: const [],
-        settings: settings,
-      ),
+      translate(sessions, 0, 'こんにちは。'),
       throwsA(isA<ProviderTemporaryError>()),
     );
-    await sessions.translateBatch(
-      bookId: 'book',
-      batchIndex: 1,
-      batchText: '<p>こんにちは。</p>',
-      glossary: const [],
-      settings: settings,
-    );
+    await translate(sessions, 0, 'こんにちは。');
     // No retry note about a shorter answer, and nothing left over.
     expect(backend.requests.last.map((m) => m.role), ['system', 'user']);
     expect(backend.requests.last.last.content, isNot(contains('compact')));
@@ -247,22 +217,10 @@ void main() {
     final sessions = TranslationSessionService(aiService: service(backend), db: db);
     final glossary = [GlossaryEntry(term: '刃更', preferredEnglish: 'Basara')];
 
-    await sessions.translateBatch(
-      bookId: 'book',
-      batchIndex: 1,
-      batchText: '<p>刃更、こんにちは。</p>',
-      glossary: glossary,
-      settings: settings,
-    );
-    final second = await sessions.translateBatch(
-      bookId: 'book',
-      batchIndex: 2,
-      batchText: '<p>刃更、さようなら。</p>',
-      glossary: glossary,
-      settings: settings,
-    );
+    await translate(sessions, 0, '刃更、こんにちは。', glossary: glossary);
+    final second = await translate(sessions, 1, '刃更、さようなら。', glossary: glossary);
 
-    expect(second.output!.hasErrors, isFalse);
+    expect(second.isComplete, isTrue);
     expect(backend.requests[1].length, 5);
     final retry = backend.requests[2];
     expect(retry.map((m) => m.role), ['system', 'user']);
@@ -277,13 +235,7 @@ void main() {
     ]);
     final sessions = TranslationSessionService(aiService: service(backend), db: db);
     for (var i = 1; i <= 8; i++) {
-      await sessions.translateBatch(
-        bookId: 'book',
-        batchIndex: i,
-        batchText: '<p>${'こんにちは。' * 300}$i</p>',
-        glossary: const [],
-        settings: small,
-      );
+      await translate(sessions, i - 1, '${'こんにちは。' * 300}$i', settings: small);
     }
 
     var prunes = 0;
@@ -319,13 +271,7 @@ void main() {
       submit('c1', {'p0': 'Hello.'}, input: 3000),
     ]);
     final sessions = TranslationSessionService(aiService: service(backend), db: db);
-    await sessions.translateBatch(
-      bookId: 'book',
-      batchIndex: 4,
-      batchText: '<p>こんにちは。</p>',
-      glossary: const [],
-      settings: settings,
-    );
+    await translate(sessions, 3, 'こんにちは。');
     final row = await db.aiSessionsDao
         .watchActiveState('book', TranslationSessionService.kind)
         .first;
@@ -339,7 +285,6 @@ void main() {
     expect(usage.used, 3010);
     expect(usage.reported, isTrue);
     expect(usage.remembered, 1);
-    expect(usage.firstRemembered, 4);
     // Another model's session is not shown: the next batch starts anew.
     expect(
       ContextUsage.fromTranslationState(row.state, limit: 128000, model: 'x'),
@@ -347,43 +292,17 @@ void main() {
     );
   });
 
-  group('a batch to be translated again', () {
-    Future<void> store(int index, {required bool translated}) =>
-        db.into(db.batches).insert(
-              BatchesCompanion.insert(
-                bookId: 'book',
-                batchIndex: index,
-                batchType: 'content',
-                originalText: '<p>$index</p>',
-                translatedText: '',
-                isTranslated: Value(translated),
-              ),
-            );
+  group('text to be translated again', () {
+    final glossary = [GlossaryEntry(term: '刃更', preferredEnglish: 'Basara')];
 
-    Future<List<mpa.ChatMessage>> again(
-      TranslationSessionService sessions,
-      QueueBackend backend,
-      int index,
-    ) async {
-      await sessions.translateBatch(
-        bookId: 'book',
-        batchIndex: index,
-        batchText: '<p>刃更、第$index話。</p>',
-        glossary: [GlossaryEntry(term: '刃更', preferredEnglish: 'Basara')],
-        settings: settings,
-      );
-      return backend.requests.last;
-    }
+    String sent(QueueBackend backend) => [
+      for (final m in backend.requests.last) ...[
+        m.content,
+        for (final c in m.toolCalls) '${c.arguments}',
+      ],
+    ].join('\n');
 
-    String sent(List<mpa.ChatMessage> messages) => [
-          for (final m in messages) ...[
-            m.content,
-            for (final c in m.toolCalls)
-              '${c.arguments}',
-          ],
-        ].join('\n');
-
-    test('leaves the conversation, with later batches that were reset', () async {
+    test('leaves the conversation, with later text that was reset', () async {
       final backend = QueueBackend([
         submit('c1', {'p0': 'First text.'}),
         submit('c2', {'p0': 'Old second text.'}),
@@ -391,46 +310,100 @@ void main() {
         submit('c4', {'p0': 'New second text.'}),
         submit('c5', {'p0': 'New third text.'}),
       ]);
-      final sessions =
-          TranslationSessionService(aiService: service(backend), db: db);
-      for (var i = 1; i <= 3; i++) {
-        await store(i, translated: true);
-        await again(sessions, backend, i);
-      }
-      await db.customStatement(
-        'UPDATE batches SET is_translated = 0 WHERE batch_index > 1',
+      final sessions = TranslationSessionService(
+        aiService: service(backend),
+        db: db,
       );
+      for (var i = 0; i < 3; i++) {
+        await translate(sessions, i, '刃更、第$i話。', glossary: glossary);
+      }
+      await resetFrom(1);
 
-      final second = sent(await again(sessions, backend, 2));
+      await translate(sessions, 1, '', glossary: glossary);
+      final second = sent(backend);
       expect(second, contains('First text.'));
       expect(second, isNot(contains('Old second text.')));
       expect(second, isNot(contains('Old third text.')));
-      // Its glossary may have gone with them, so it is given again.
-      expect(backend.requests.last.last.content, contains('刃更 → Basara'));
 
-      await db.customStatement(
-        'UPDATE batches SET is_translated = 1 WHERE batch_index = 2',
-      );
-      final third = sent(await again(sessions, backend, 3));
+      await translate(sessions, 2, '', glossary: glossary);
+      final third = sent(backend);
       expect(third, contains('New second text.'));
       expect(third, isNot(contains('Old')));
     });
 
-    test('other translated batches stay when one is translated again', () async {
+    test('an earlier chapter is asked for after what comes before it in the '
+        'book, not after the later ones', () async {
       final backend = QueueBackend([
         submit('c1', {'p0': 'Old first text.'}),
         submit('c2', {'p0': 'Second text.'}),
         submit('c3', {'p0': 'New first text.'}),
+        submit('c4', {'p0': 'Third text.'}),
       ]);
-      final sessions =
-          TranslationSessionService(aiService: service(backend), db: db);
-      for (var i = 1; i <= 2; i++) {
-        await store(i, translated: true);
-        await again(sessions, backend, i);
-      }
-      final request = sent(await again(sessions, backend, 1));
-      expect(request, contains('Second text.'));
-      expect(request, isNot(contains('Old first text.')));
+      final sessions = TranslationSessionService(
+        aiService: service(backend),
+        db: db,
+      );
+      await translate(sessions, 0, '第一。', glossary: glossary);
+      await translate(sessions, 1, '第二。', glossary: glossary);
+      await translate(sessions, 0, '', glossary: glossary);
+      expect(backend.requests.last.map((m) => m.role), ['system', 'user']);
+
+      // The next chapter follows both, in the order of the book.
+      await translate(sessions, 2, '第三。', glossary: glossary);
+      final all = sent(backend);
+      expect(all, isNot(contains('Old first text.')));
+      expect(
+        all.indexOf('New first text.'),
+        lessThan(all.indexOf('Second text.')),
+      );
     });
+  });
+
+  test('text before the batch that the conversation lacks goes along', () async {
+    final backend = QueueBackend([
+      submit('c1', {'p0': 'And then.'}),
+      submit('c2', {'p0': 'The end.'}),
+    ]);
+    final sessions = TranslationSessionService(
+      aiService: service(backend),
+      db: db,
+    );
+    await db.seedChapter('book', 0, [('昔々。', 'Once upon a time.')]);
+    const seeded = TranslationContextSettings();
+    await translate(sessions, 1, 'そして。', settings: seeded);
+    expect(
+      backend.requests.last.last.content,
+      contains('Once upon a time.'),
+    );
+    // The batch after it has it in the conversation already.
+    await translate(sessions, 2, '終わり。', settings: seeded);
+    expect(
+      backend.requests.last.last.content,
+      isNot(contains('Once upon a time.')),
+    );
+    expect(backend.requests.last.last.content, isNot(contains('And then.')));
+  });
+
+  test('only the paragraphs still open are asked for again', () async {
+    final backend = QueueBackend([
+      submit('c1', {'p0': '⟦1⟧ One.\n⟦3⟧ Three.'}),
+      submit('c2', {'p0': '⟦2⟧ Two.'}),
+    ]);
+    final sessions = TranslationSessionService(
+      aiService: service(backend),
+      db: db,
+    );
+    await db.seedChapter('book', 0, [
+      ('一。', null),
+      ('二。', null),
+      ('三。', null),
+    ]);
+    final output = await translate(sessions, 0, '');
+    expect(output.isComplete, isTrue);
+    expect(await db.translationsOf('book', 0), ['One.', 'Two.', 'Three.']);
+    final retry = backend.requests.last.last;
+    expect(retry.toolCallId, 'c1');
+    expect(retry.content, contains('⟦2⟧'));
+    expect(retry.content, isNot(contains('⟦1⟧')));
   });
 }

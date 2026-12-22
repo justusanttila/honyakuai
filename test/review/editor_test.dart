@@ -1,10 +1,9 @@
-import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/review/domain/added_paragraphs.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
 import 'package:honyakuai/features/review/domain/review_position.dart';
@@ -14,6 +13,7 @@ import 'package:honyakuai/services/background_work.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../helpers/queue_backend.dart';
+import '../helpers/texts.dart';
 
 mpa.ToolTurn call(String id, String name, Map<String, dynamic> args) =>
     mpa.ToolTurn(toolCalls: [mpa.ToolCall(id: id, name: name, arguments: args)]);
@@ -28,63 +28,41 @@ void main() {
   setUp(() async {
     db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
     repo = ReviewRepository(database: db);
-    await db.into(db.books).insert(BooksCompanion.insert(
-          id: 'book',
-          title: 'Book',
-          language: 'ja',
-          createdAt: DateTime(2026),
-          lastAccessedAt: DateTime(2026),
-        ));
-    final id = await db.batchesDao.insertBatch(BatchesCompanion.insert(
-      bookId: 'book',
-      batchIndex: 1,
-      batchType: 'content',
-      originalText: '<p>一。</p><p>二です。</p>',
-      translatedText: '',
-    ));
-    await db.batchesDao.saveReviewedTranslation(
-      id,
-      translatedText: '<p>One.</p><p>二です。</p>',
-      sourceMarkdown: BatchDocument.encodePages(['一。\n二です。']),
-      translatedMarkdown: BatchDocument.encodePages(['One.\n二です。']),
-      reviewStatus: ReviewStatus.needsReview,
-      issues: '[]',
-      isTranslated: true,
-    );
+    await db.seedBook('book');
+    await db.seedChapter('book', 0, [('一。', 'One.'), ('二です。', '二です。')]);
   });
   tearDown(() => db.close());
 
   group('ReviewRepository', () {
-    test('an edit re-renders the batch, re-runs the checks and can be undone', () async {
-      final before = await repo.recheck('book', 1, glossary);
+    test('an edit re-runs the checks and can be undone', () async {
+      final before = await repo.recheck('book', 0, glossary);
       expect(before.map((i) => i.code), contains('leftover_japanese'));
 
       final edit = await repo.replaceParagraphs(
         bookId: 'book',
-        batchIndex: 1,
+        chapterIndex: 0,
         from: 2,
         to: 2,
         lines: ['It is two.'],
         glossary: glossary,
       );
-      var batch = await repo.batch('book', 1);
-      expect(batch.document.translatedPages.single, 'One.\nIt is two.');
-      expect(batch.row.translatedText, contains('It is two.'));
-      expect(batch.issues, isEmpty);
-      expect(batch.status, ReviewStatus.clean);
+      var chapter = await repo.chapter('book', 0);
+      expect(await db.translationsOf('book', 0), ['One.', 'It is two.']);
+      expect(chapter.issues, isEmpty);
+      expect(chapter.status, ReviewStatus.clean);
 
       await repo.undo('book', edit, glossary);
-      batch = await repo.batch('book', 1);
-      expect(batch.document.translatedPages.single, 'One.\n二です。');
+      chapter = await repo.chapter('book', 0);
+      expect(await db.translationsOf('book', 0), ['One.', '二です。']);
     });
 
     test('an edit written against older text of its paragraph is refused', () async {
       await repo.replaceParagraphs(
-          bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
+          bookId: 'book', chapterIndex: 0, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
       expect(
         () => repo.replaceParagraphs(
           bookId: 'book',
-          batchIndex: 1,
+          chapterIndex: 0,
           from: 1,
           to: 1,
           lines: ['Ichi.'],
@@ -97,46 +75,43 @@ void main() {
 
     test('edits to other paragraphs since do not block an edit', () async {
       await repo.replaceParagraphs(
-          bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
+          bookId: 'book', chapterIndex: 0, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
       await repo.replaceParagraphs(
         bookId: 'book',
-        batchIndex: 1,
+        chapterIndex: 0,
         from: 2,
         to: 2,
         lines: ['Dos.'],
         glossary: glossary,
         expectedBefore: {2: '二です。'},
       );
-      final batch = await repo.batch('book', 1);
-      expect(batch.document.translatedPages.single, 'Uno.\nDos.');
+            expect(await db.translationsOf('book', 0), ['Uno.', 'Dos.']);
     });
 
     test('edits saved at the same time all land', () async {
       await Future.wait([
         repo.replaceParagraphs(
-            bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Uno.'], glossary: glossary),
+            bookId: 'book', chapterIndex: 0, from: 1, to: 1, lines: ['Uno.'], glossary: glossary),
         repo.replaceParagraphs(
-            bookId: 'book', batchIndex: 1, from: 2, to: 2, lines: ['Dos.'], glossary: glossary),
+            bookId: 'book', chapterIndex: 0, from: 2, to: 2, lines: ['Dos.'], glossary: glossary),
       ]);
-      final batch = await repo.batch('book', 1);
-      expect(batch.document.translatedPages.single, 'Uno.\nDos.');
+            expect(await db.translationsOf('book', 0), ['Uno.', 'Dos.']);
     });
 
     test('undo keeps later edits to other paragraphs', () async {
       final first = await repo.replaceParagraphs(
-          bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
+          bookId: 'book', chapterIndex: 0, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
       await repo.replaceParagraphs(
-          bookId: 'book', batchIndex: 1, from: 2, to: 2, lines: ['Dos.'], glossary: glossary);
+          bookId: 'book', chapterIndex: 0, from: 2, to: 2, lines: ['Dos.'], glossary: glossary);
       await repo.undo('book', first, glossary);
-      final batch = await repo.batch('book', 1);
-      expect(batch.document.translatedPages.single, 'One.\nDos.');
+            expect(await db.translationsOf('book', 0), ['One.', 'Dos.']);
     });
 
     test('undo refuses when its paragraph changed again', () async {
       final first = await repo.replaceParagraphs(
-          bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
+          bookId: 'book', chapterIndex: 0, from: 1, to: 1, lines: ['Uno.'], glossary: glossary);
       await repo.replaceParagraphs(
-          bookId: 'book', batchIndex: 1, from: 1, to: 1, lines: ['Ichi.'], glossary: glossary);
+          bookId: 'book', chapterIndex: 0, from: 1, to: 1, lines: ['Ichi.'], glossary: glossary);
       expect(() => repo.undo('book', first, glossary), throwsA(isA<StaleEditException>()));
     });
   });
@@ -152,7 +127,7 @@ void main() {
             repository: repo,
             loadGlossary: () async => glossary,
             saveGlossary: (_) async {},
-            retranslate: (_, _) async => 'done',
+            retranslate: (_, _, _, {onlyMissing = false}) async => 'done',
             onEdit: edits.add,
           ),
           backend: backend,
@@ -162,13 +137,13 @@ void main() {
 
     test('an edit waits for approval, then applies and can be undone per turn', () async {
       final backend = QueueBackend([
-        call('c1', 'read_batch', {'batch': 1}),
+        call('c1', 'read_chapter', {'chapter': 1}),
         call('c2', 'edit_translation', {
-          'from': 'b1.2',
+          'from': 'c1.2',
           'lines': ['It is two.'],
           'reason': 'leftover Japanese',
         }),
-        say('Fixed b1.2.'),
+        say('Fixed c1.2.'),
       ]);
       final edits = <TranslationEdit>[];
       final chat = chatWith(backend, edits);
@@ -178,36 +153,27 @@ void main() {
       final proposal = chat.pendingProposals.single;
       expect(proposal.preview.rows.single.before, '二です。');
       expect(proposal.preview.rows.single.after, 'It is two.');
-      // The read ran without asking; the batch is unchanged so far.
-      expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
+      // The read ran without asking; the chapter is unchanged so far.
+      expect(await db.translationsOf('book', 0), ['One.', '二です。']);
 
       await chat.approve(proposal.call.id);
       expect(chat.awaitingApproval, isFalse);
-      expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\nIt is two.');
+      expect(await db.translationsOf('book', 0), ['One.', 'It is two.']);
       expect(edits, hasLength(1));
-      expect(chat.entries.whereType<AssistantEntry>().last.text, 'Fixed b1.2.');
+      expect(chat.entries.whereType<AssistantEntry>().last.text, 'Fixed c1.2.');
 
       final turn = chat.entries.whereType<TurnEditsEntry>().single;
       await chat.undoTurn(turn);
       expect(turn.undone, isTrue);
-      expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
+      expect(await db.translationsOf('book', 0), ['One.', '二です。']);
     });
 
     test('an edit that leaves the quotes off a line of dialogue keeps them, on '
         'the card and in the text', () async {
-      await db.batchesDao.insertBatch(BatchesCompanion.insert(
-        bookId: 'book',
-        batchIndex: 2,
-        batchType: 'content',
-        originalText: '<p>「早く来い」</p>',
-        translatedText: '<p>"Come here."</p>',
-        sourceMarkdown: Value(BatchDocument.encodePages(['「早く来い」'])),
-        translatedMarkdown: Value(BatchDocument.encodePages(['"Come here."'])),
-        isTranslated: const Value(true),
-      ));
+      await db.seedChapter('book', 1, [('「早く来い」', '"Come here."')]);
       final backend = QueueBackend([
         call('c1', 'edit_translation', {
-          'from': 'b2.1',
+          'from': 'c2.1',
           'lines': ['<p>Come quickly.</p>'],
         }),
         say('Done.'),
@@ -218,8 +184,8 @@ void main() {
       expect(proposal.preview.rows.single.after, '"Come quickly."');
       await chat.approve(proposal.call.id);
       expect(
-        (await repo.batch('book', 2)).document.translatedPages.single,
-        '"Come quickly."',
+        await db.translationsOf('book', 1),
+        ['"Come quickly."'],
       );
     });
 
@@ -230,11 +196,11 @@ void main() {
     test('every round, also the one after an approval, holds background work', () async {
       final backend = QueueBackend([
         call('c1', 'edit_translation', {
-          'from': 'b1.2',
+          'from': 'c1.2',
           'lines': ['It is two.'],
           'reason': 'leftover Japanese',
         }),
-        say('Fixed b1.2.'),
+        say('Fixed c1.2.'),
       ]);
       final chat = chatWith(backend, []);
       final work = BackgroundWork.instance;
@@ -257,15 +223,15 @@ void main() {
       expect(work.isHeld(chat.backgroundWorkKey), isFalse);
     });
 
-    test('several proposals for one batch, approved one by one, all apply', () async {
+    test('several proposals for one chapter, approved one by one, all apply', () async {
       final backend = QueueBackend([
         mpa.ToolTurn(toolCalls: [
           mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
-            'from': 'b1.1',
+            'from': 'c1.1',
             'lines': ['Uno.'],
           }),
           mpa.ToolCall(id: 'c2', name: 'edit_translation', arguments: {
-            'from': 'b1.2',
+            'from': 'c1.2',
             'lines': ['Dos.'],
           }),
         ]),
@@ -278,7 +244,7 @@ void main() {
       await chat.approve('c2');
 
       expect(chat.entries.whereType<ErrorEntry>(), isEmpty);
-      expect((await repo.batch('book', 1)).document.translatedPages.single, 'Uno.\nDos.');
+      expect(await db.translationsOf('book', 0), ['Uno.', 'Dos.']);
       final results = backend.requests.last.where((m) => m.toolCallId != null);
       expect(results.map((m) => m.content), everyElement(startsWith('Applied')));
     });
@@ -287,7 +253,7 @@ void main() {
       final backend = QueueBackend(streamText: true, [
         mpa.ToolTurn(
           text: 'Let me read it first.',
-          toolCalls: [mpa.ToolCall(id: 'c1', name: 'read_batch', arguments: {'batch': 1})],
+          toolCalls: [mpa.ToolCall(id: 'c1', name: 'read_chapter', arguments: {'chapter': 1})],
         ),
         mpa.ToolTurn(
           text: 'Now the issues.',
@@ -296,7 +262,7 @@ void main() {
         say('All good.'),
       ]);
       final chat = chatWith(backend, []);
-      await chat.send('Check batch 1.');
+      await chat.send('Check chapter 1.');
 
       expect(
         chat.entries.whereType<AssistantEntry>().map((e) => e.text),
@@ -315,13 +281,13 @@ void main() {
     test('a range edit with the wrong number of lines goes back to the model', () async {
       final backend = QueueBackend([
         call('c1', 'edit_translation', {
-          'from': 'b1.1',
-          'to': 'b1.2',
+          'from': 'c1.1',
+          'to': 'c1.2',
           'lines': ['It is two.'],
         }),
         call('c2', 'edit_translation', {
-          'from': 'b1.1',
-          'to': 'b1.2',
+          'from': 'c1.1',
+          'to': 'c1.2',
           'lines': ['One.', 'It is two.'],
         }),
         say('Fixed.'),
@@ -342,7 +308,7 @@ void main() {
 
     test('a rejection reaches the model and nothing changes', () async {
       final backend = QueueBackend([
-        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
+        call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),
         say('Understood, leaving it.'),
       ]);
       final chat = chatWith(backend, []);
@@ -352,12 +318,12 @@ void main() {
       final lastRequest = backend.requests.last;
       expect(lastRequest.last.toolCallId, 'c1');
       expect(lastRequest.last.content, contains('Keep English'));
-      expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
+      expect(await db.translationsOf('book', 0), ['One.', '二です。']);
     });
 
     test('a new message while an edit waits gets one answer, after it', () async {
       final backend = QueueBackend([
-        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
+        call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),
         say('It means one.'),
       ]);
       final chat = chatWith(backend, []);
@@ -383,12 +349,12 @@ void main() {
       final kinds = chat.entries.map((e) => e.runtimeType).toList();
       expect(kinds, [UserEntry, ProposalEntry, UserEntry, AssistantEntry]);
       expect(chat.entries.whereType<AssistantEntry>().single.text, 'It means one.');
-      expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
+      expect(await db.translationsOf('book', 0), ['One.', '二です。']);
     });
 
     test('an edit asked about can still be applied, and undone', () async {
       final backend = QueueBackend([
-        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
+        call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),
         say('It means one.'),
         say('Done.'),
       ]);
@@ -401,7 +367,7 @@ void main() {
       await chat.applySkipped('c1');
       expect(proposal.approved, isTrue);
       expect(proposal.applyError, isNull);
-      expect((await repo.batch('book', 1)).document.translatedPages.single, 'Uno.\n二です。');
+      expect(await db.translationsOf('book', 0), ['Uno.', '二です。']);
       // Applying asks the model nothing, but its next request says so.
       expect(backend.requests, hasLength(2));
       await chat.send('Thanks.');
@@ -411,12 +377,12 @@ void main() {
       );
 
       await chat.undoTurn(chat.entries.whereType<TurnEditsEntry>().single);
-      expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
+      expect(await db.translationsOf('book', 0), ['One.', '二です。']);
     });
 
     test('an edit asked about is not applied over newer text', () async {
       final chat = chatWith(QueueBackend([
-        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
+        call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),
         say('It means one.'),
       ]), []);
       await chat.send('Make it Spanish.');
@@ -424,7 +390,7 @@ void main() {
       await chat.send('What does it mean?');
       await repo.replaceParagraphs(
         bookId: 'book',
-        batchIndex: 1,
+        chapterIndex: 0,
         from: 1,
         to: 1,
         lines: ['Single.'],
@@ -436,13 +402,13 @@ void main() {
         expect(proposal.approved, isFalse);
         expect(proposal.applyError, isNotNull);
       }
-      expect((await repo.batch('book', 1)).document.translatedPages.single, 'Single.\n二です。');
+      expect(await db.translationsOf('book', 0), ['Single.', '二です。']);
     });
 
     test('an old edit applied while another waits reaches the model later', () async {
       final backend = QueueBackend([
-        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
-        call('c2', 'edit_translation', {'from': 'b1.2', 'lines': ['Dos.']}),
+        call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),
+        call('c2', 'edit_translation', {'from': 'c1.2', 'lines': ['Dos.']}),
         say('Applied.'),
         say('Fine.'),
       ]);
@@ -452,7 +418,7 @@ void main() {
       expect(chat.awaitingApproval, isTrue);
       await chat.applySkipped('c1');
       await chat.approve('c2');
-      expect((await repo.batch('book', 1)).document.translatedPages.single, 'Uno.\nDos.');
+      expect(await db.translationsOf('book', 0), ['Uno.', 'Dos.']);
       // A call is still followed by its result.
       expect(backend.requests[2].last.toolCallId, 'c2');
       await chat.send('Thanks.');
@@ -464,7 +430,7 @@ void main() {
 
     test('a stored conversation with an unanswered edit can go on', () async {
       final chat = chatWith(QueueBackend([
-        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
+        call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),
       ]), []);
       await chat.send('Make it Spanish.');
       final backend = QueueBackend([say('Sure.')]);
@@ -478,9 +444,9 @@ void main() {
 
     test('Discuss mode cannot edit, but can flag issues', () async {
       final backend = QueueBackend([
-        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
+        call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),
         call('c2', 'flag_issue', {
-          'paragraph': 'b1.2',
+          'paragraph': 'c1.2',
           'severity': 'warning',
           'message': 'Untranslated',
           'suggestion': 'It is two.',
@@ -492,9 +458,9 @@ void main() {
 
       expect(chat.awaitingApproval, isFalse);
       expect(backend.requests[1].last.content, contains('disabled'));
-      final batch = await repo.batch('book', 1);
-      expect(batch.document.translatedPages.single, 'One.\n二です。');
-      final flagged = batch.issues.single;
+      final chapter = await repo.chapter('book', 0);
+      expect(await db.translationsOf('book', 0), ['One.', '二です。']);
+      final flagged = chapter.issues.single;
       expect(flagged.origin, IssueOrigin.review);
       expect(flagged.suggestion, 'It is two.');
     });
@@ -503,12 +469,12 @@ void main() {
       final backend = QueueBackend([
         mpa.ToolTurn(toolCalls: [
           mpa.ToolCall(id: 'c1', name: 'flag_issue', arguments: {
-            'paragraph': 'b1.2',
+            'paragraph': 'c1.2',
             'severity': 'warning',
             'message': 'Untranslated',
           }),
           mpa.ToolCall(id: 'c2', name: 'edit_translation', arguments: {
-            'from': 'b1.2',
+            'from': 'c1.2',
             'lines': ['It is two, really.'],
           }),
         ]),
@@ -516,19 +482,19 @@ void main() {
       ]);
       final chat = chatWith(backend, []);
       await chat.send('Check it.');
-      expect((await repo.batch('book', 1)).issues.map((i) => i.origin),
+      expect((await repo.chapter('book', 0)).issues.map((i) => i.origin),
           contains(IssueOrigin.review));
       await chat.approve('c2');
-      final batch = await repo.batch('book', 1);
-      expect(batch.document.translatedPages.single, 'One.\nIt is two, really.');
-      expect(batch.issues, isEmpty);
+      final chapter = await repo.chapter('book', 0);
+      expect(await db.translationsOf('book', 0), ['One.', 'It is two, really.']);
+      expect(chapter.issues, isEmpty);
     });
 
     test('flagging a paragraph already edited this turn records nothing', () async {
       final backend = QueueBackend([
-        call('c1', 'edit_translation', {'from': 'b1.2', 'lines': ['It is two.']}),
+        call('c1', 'edit_translation', {'from': 'c1.2', 'lines': ['It is two.']}),
         call('c2', 'flag_issue', {
-          'paragraph': 'b1.2',
+          'paragraph': 'c1.2',
           'severity': 'warning',
           'message': 'Was untranslated',
         }),
@@ -536,14 +502,14 @@ void main() {
       ]);
       final chat = chatWith(backend, [])..autoApprove = true;
       await chat.send('Fix it.');
-      expect((await repo.batch('book', 1)).issues, isEmpty);
+      expect((await repo.chapter('book', 0)).issues, isEmpty);
       final result = backend.requests.last.lastWhere((m) => m.toolCallId == 'c2');
       expect(result.content, contains('No note recorded'));
 
       // A later turn can flag it again.
       final next = chatWith(QueueBackend([
         call('c3', 'flag_issue', {
-          'paragraph': 'b1.2',
+          'paragraph': 'c1.2',
           'severity': 'info',
           'message': 'Tone',
         }),
@@ -551,7 +517,7 @@ void main() {
       ]), []);
       await next.load();
       await next.send('Anything else?');
-      expect((await repo.batch('book', 1)).issues.single.message, 'Tone');
+      expect((await repo.chapter('book', 0)).issues.single.message, 'Tone');
     });
 
     test('the conversation is stored and loaded again', () async {
@@ -565,12 +531,12 @@ void main() {
 
     test('each message says what is open in Review, outside the system message', () async {
       ReviewPosition? where = const ReviewPosition(
-        batchIndex: 1,
-        label: 'Batch 1 · Chapter 3',
+        chapterIndex: 0,
+        label: 'Chapter 1 · Prologue',
         paragraphCount: 2,
-        firstVisible: 'b1.1',
-        lastVisible: 'b1.2',
-        selected: 'b1.2',
+        firstVisible: 'c1.1',
+        lastVisible: 'c1.2',
+        selected: 'c1.2',
       );
       final backend = QueueBackend([say('Yes.'), say('Ok.')]);
       final chat = chatWith(backend, [], position: () => where)
@@ -581,8 +547,8 @@ void main() {
       expect(sent.first.content, editorSystemPrompt);
       expect(
         sent.last.content,
-        '[Open in Review: Batch 1 · Chapter 3; on screen b1.1–b1.2 of 2 '
-        'paragraphs; selected b1.2.]\n'
+        '[Open in Review: Chapter 1 · Prologue; on screen c1.1–c1.2 of 2 '
+        'paragraphs; selected c1.2.]\n'
         '[Discuss mode: do not edit.]\n'
         'Is this chapter fine?',
       );
@@ -605,30 +571,30 @@ void main() {
       final backend = QueueBackend([say('Looks fine.')]);
       final chat = chatWith(backend, [])..setMode(EditorMode.discuss);
       await chat.send('Is this right?', added: const [
-        AddedParagraph(batchIndex: 1, number: 2, preview: '二です。'),
-        AddedParagraph(batchIndex: 1, number: 9),
+        AddedParagraph(chapterIndex: 0, number: 2, preview: '二です。'),
+        AddedParagraph(chapterIndex: 0, number: 9),
       ]);
 
       expect(
         backend.requests.first.last.content,
-        '[Paragraphs the user added: b1.2, b1.9]\n'
-        'b1.2\n'
+        '[Paragraphs the user added: c1.2, c1.9]\n'
+        'c1.2\n'
         'Japanese: 二です。\n'
         'English: 二です。\n'
-        'b1.9\n'
+        'c1.9\n'
         '(This paragraph no longer exists.)\n'
         '[End of added paragraphs]\n'
         '[Discuss mode: do not edit.]\n'
         'Is this right?',
       );
-      expect(chat.entries.whereType<UserEntry>().single.added, ['b1.2', 'b1.9']);
+      expect(chat.entries.whereType<UserEntry>().single.added, ['c1.2', 'c1.9']);
 
       final again = chatWith(QueueBackend([]), []);
       await again.load();
       final shown = again.entries.whereType<UserEntry>().single;
       expect(shown.text, 'Is this right?');
       expect(shown.mode, EditorMode.discuss);
-      expect(shown.added, ['b1.2', 'b1.9']);
+      expect(shown.added, ['c1.2', 'c1.9']);
     });
 
     test('old turns leave the model\'s context whole, the system message stays', () async {
