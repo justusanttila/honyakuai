@@ -54,15 +54,13 @@ class ExplainContext {
   static const maxGlossary = 15;
 
   /// The context for [selection] in the paragraphs [first] to [last] (by
-  /// number) of [document]. [englishOverride] replaces the English of a
-  /// single target paragraph (text being edited in Review). Null when the
+  /// number) of [document]. Null when the
   /// paragraphs are not in the chapter.
   static ExplainContext? fromDocument(
     ChapterText document, {
     required int first,
     int? last,
     required String selection,
-    String? englishOverride,
     List<GlossaryEntry> glossary = const [],
     bool inSource = false,
     bool untranslated = false,
@@ -73,11 +71,7 @@ class ExplainContext {
     final from = document.indexOf(first);
     final to = document.indexOf(end);
     if (from < 0 || to < from) return null;
-    var target = paragraphs.sublist(from, to + 1);
-    if (englishOverride != null && target.length == 1) {
-      final p = target.single;
-      target = [p.withTranslation(englishOverride)];
-    }
+    final target = paragraphs.sublist(from, to + 1);
     final cleanSelection = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
     return ExplainContext(
       selection: cleanSelection,
@@ -226,6 +220,24 @@ class ExplainContext {
       .trim();
 }
 
+/// The words of the original that [answer] says the selection stands for:
+/// the first bold ones that really are in the paragraphs [target]. Null when
+/// the model named none, or got them wrong.
+String? sourceWordsNamed(String answer, List<ChapterParagraph> target) {
+  String bare(String text) => text.replaceAll(RegExp(r'\s+'), '');
+  final source = target.map((p) => bare(p.source)).toList();
+  for (final match in RegExp(r'\*\*(.+?)\*\*').allMatches(answer)) {
+    final words = match
+        .group(1)!
+        // A reading comes along as it was sent: {漢字|かな}.
+        .replaceAllMapped(RegExp(r'\{([^|}]*)\|[^}]*\}'), (m) => m.group(1)!)
+        .replaceAll(RegExp('^[\\s「『“"]+|[\\s」』”"]+\$'), '');
+    if (words.isEmpty) continue;
+    if (source.any((text) => text.contains(bare(words)))) return words;
+  }
+  return null;
+}
+
 /// One question and the model's answer to it.
 class ExplainTurn {
   ExplainTurn(this.question);
@@ -297,7 +309,10 @@ class PassageExplainer {
       'reader may have changed lines by hand since).\n\n'
       'Answer briefly and concretely. Point to the Japanese words they '
       'translate (with reading and a literal meaning), or for selected '
-      'Japanese, to the English that renders it; explain the meaning '
+      'Japanese, to the English that renders it. The first time you name '
+      'those Japanese words, write them in bold, copied exactly as they '
+      'stand in the source and with nothing else in the bold. Explain the '
+      'meaning '
       'and nuance in context, and say why the English fits or what it '
       'changes or loses. Mention honorifics, set phrases, wordplay, slang '
       'or cultural references when they matter. If the translation looks '

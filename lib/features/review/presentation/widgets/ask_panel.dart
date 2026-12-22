@@ -26,6 +26,7 @@ import '../review_providers.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 import 'editor_entry_view.dart';
 import 'paragraph_fields.dart';
+import 'searchable_source.dart';
 
 /// Opens the Ask panel on [selection], which lies in paragraphs [first] to
 /// [last] of the chapter at [chapterIndex]. It explains the words at once;
@@ -33,9 +34,7 @@ import 'paragraph_fields.dart';
 ///
 /// With [canEdit] the panel can also show the paragraphs ready to type in,
 /// and with [startEditing] it opens that way, without asking the model
-/// anything. [englishOverride] is the paragraph's English as it is being
-/// edited in Review, when it differs from the saved one.
-/// [openAssistant] brings the Assistant tab into view, for a conversation
+/// anything. [openAssistant] brings the Assistant tab into view, for a conversation
 /// taken along to it.
 Future<void> askAboutSelection(
   BuildContext context,
@@ -46,7 +45,6 @@ Future<void> askAboutSelection(
   int? last,
   required String selection,
   required VoidCallback openAssistant,
-  String? englishOverride,
   bool inSource = false,
   bool original = false,
   bool canEdit = false,
@@ -83,7 +81,6 @@ Future<void> askAboutSelection(
       first: first,
       last: last,
       selection: selection,
-      englishOverride: englishOverride,
       glossary: glossary,
       inSource: inSource,
     );
@@ -97,11 +94,8 @@ Future<void> askAboutSelection(
   }
 
   final workspace = container.read(editorWorkspaceProvider(bookId));
-  // The tools work on the saved text, so while a draft of the paragraph is
-  // open in Review the follow-ups only talk about it. A book read as is has
-  // no translation to change.
-  final canChange =
-      ai != null && workspace != null && !original && englishOverride == null;
+  // A book read as is has no translation to change.
+  final canChange = ai != null && workspace != null && !original;
   // Holds the assistant's chat between taking the conversation along and
   // the Assistant tab showing it.
   ProviderSubscription<EditorChat?>? assistant;
@@ -362,6 +356,10 @@ class _AskPanelState extends State<AskPanel> {
     final text = _question.text.trim();
     if (text.isEmpty || _busy) return;
     _question.clear();
+    _say(text);
+  }
+
+  void _say(String text) {
     FocusScope.of(context).unfocus();
     final chat = _conversation();
     if (chat == null) {
@@ -451,6 +449,14 @@ class _AskPanelState extends State<AskPanel> {
     _ => 'Asking the model…',
   };
 
+  /// The words of the original the explanation says were selected, once it
+  /// is there.
+  String? get _namedWords => widget.passage.inSource || _turns.isEmpty
+      ? null
+      : _subscription != null && _turns.length == 1
+      ? null
+      : sourceWordsNamed(_turns.first.answer, widget.passage.target);
+
   String get _source =>
       widget.passage.target.map((p) => p.source.trim()).join('\n');
 
@@ -510,6 +516,7 @@ class _AskPanelState extends State<AskPanel> {
                   const Divider(height: 1),
                   if ((_chat?.pendingProposals.length ?? 0) > 1)
                     ApproveAllRow(chat: _chat!),
+                  _suggestions(),
                   _composer(),
                 ],
               ],
@@ -520,9 +527,52 @@ class _AskPanelState extends State<AskPanel> {
     );
   }
 
+  /// What an explanation often leads to, a tap away under it: having the
+  /// passage fixed, and looking the original words up.
+  Widget _suggestions() {
+    final explained =
+        _turns.length == 1 &&
+        _chat == null &&
+        !_busy &&
+        _error == null &&
+        _turns.single.answer.isNotEmpty;
+    final words = _namedWords;
+    // A selection without a translation has nothing to fix.
+    final canFix = widget.startChat != null && !widget.passage.inSource;
+    if (!explained || (!canFix && words == null)) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          if (canFix)
+            ActionChip(
+              key: const ValueKey('ask-fix'),
+              visualDensity: VisualDensity.compact,
+              label: const Text('Fix this'),
+              onPressed: () => _say('Fix this'),
+            ),
+          if (words != null)
+            ActionChip(
+              key: const ValueKey('ask-search-source'),
+              visualDensity: VisualDensity.compact,
+              avatar: const Icon(Icons.search, size: 18),
+              label: Text(words, maxLines: 1, overflow: TextOverflow.ellipsis),
+              tooltip: 'Search the web for “$words”',
+              onPressed: () => searchTheWeb(context, words),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _header(BuildContext context) {
     final theme = Theme.of(context);
     final passage = widget.passage;
+    final words = _namedWords;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 4, 4),
       child: Row(
@@ -553,12 +603,10 @@ class _AskPanelState extends State<AskPanel> {
                 value: () => searchTheWeb(context, passage.selection),
                 child: const Text('Search the web'),
               ),
-              if (!passage.inSource)
+              if (words != null)
                 PopupMenuItem(
-                  value: () => searchTheWeb(context, _source),
-                  child: Text(
-                    'Search the web for the ${passage.languages.source.name}',
-                  ),
+                  value: () => searchTheWeb(context, words),
+                  child: Text('Search the web for “$words”'),
                 ),
               if (widget.continueInAssistant != null && _turns.isNotEmpty)
                 PopupMenuItem(
@@ -583,18 +631,20 @@ class _AskPanelState extends State<AskPanel> {
 
     final before = <Widget>[
       inset(
-        InkWell(
-          key: const ValueKey('ask-source'),
-          onTap: () => setState(() => _showSource = !_showSource),
-          borderRadius: BorderRadius.circular(4),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Text(
-              _source,
-              maxLines: _showSource ? null : 2,
-              overflow: _showSource ? null : TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+        SearchableSource(
+          child: InkWell(
+            key: const ValueKey('ask-source'),
+            onTap: () => setState(() => _showSource = !_showSource),
+            borderRadius: BorderRadius.circular(4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Text(
+                _source,
+                maxLines: _showSource ? null : 2,
+                overflow: _showSource ? null : TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           ),

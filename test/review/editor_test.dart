@@ -620,7 +620,7 @@ void main() {
       final backend = QueueBackend([say('Looks fine.')]);
       final chat = chatWith(backend, [])..setMode(EditorMode.discuss);
       await chat.send('Is this right?', added: const [
-        AddedParagraph(chapterIndex: 0, number: 2, preview: '二です。'),
+        AddedParagraph(chapterIndex: 0, number: 2, preview: '二です。', words: '二'),
         AddedParagraph(chapterIndex: 0, number: 9),
       ]);
 
@@ -630,6 +630,7 @@ void main() {
         'c1.2\n'
         'Japanese: 二です。\n'
         'English: 二です。\n'
+        'Selected in it: "二"\n'
         'c1.9\n'
         '(This paragraph no longer exists.)\n'
         '[End of added paragraphs]\n'

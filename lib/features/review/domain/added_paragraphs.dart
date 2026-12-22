@@ -8,6 +8,7 @@ class AddedParagraph {
     required this.chapterIndex,
     required this.number,
     this.preview = '',
+    this.words = '',
   });
 
   final int chapterIndex;
@@ -16,6 +17,9 @@ class AddedParagraph {
   /// The start of its English (or Japanese) text when it was added, for
   /// the chip in the composer.
   final String preview;
+
+  /// The words of the original selected in it, when only they are meant.
+  final String words;
 
   String get alias => ChapterText.aliasFor(chapterIndex, number);
 
@@ -68,6 +72,9 @@ class AddedParagraphsBlock {
             '${languages.target.name}: '
             '${_oneLine(paragraph.translation ?? '(not translated)')}',
           );
+        if (p.words.isNotEmpty) {
+          out.writeln('Selected in it: "${_oneLine(p.words)}"');
+        }
       }
     }
     out.writeln(end);

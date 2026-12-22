@@ -191,7 +191,6 @@ void main() {
       WidgetTester tester,
       QueueBackend? backend, {
       bool startEditing = false,
-      String? draft,
     }) async {
       assistantOpened = 0;
       final db = (await tester.runAsync(() async {
@@ -234,7 +233,6 @@ void main() {
                     chapterIndex: 0,
                     first: 1,
                     selection: 'Demon King',
-                    englishOverride: draft,
                     canEdit: true,
                     startEditing: startEditing,
                     openAssistant: () => assistantOpened++,
@@ -327,17 +325,27 @@ void main() {
       await unmount(tester, db);
     });
 
-    testWidgets('a draft open in Review gets plain follow-ups', (tester) async {
-      final backend = QueueBackend([], texts: ['First.', 'Second.']);
-      final db = await pump(tester, backend, draft: 'The Demon Lord came.');
+    testWidgets('Fix this asks for the change in one tap, and the original '
+        'words can be searched', (tester) async {
+      final backend = QueueBackend(
+        [change, mpa.ToolTurn(text: 'Done.')],
+        texts: ['**魔王** means demon king; Maou may read better.'],
+      );
+      final db = await pump(tester, backend);
       await settle(tester);
       expect(
-        backend.textRequests.single.last.content,
-        contains('EN: The Demon Lord came.'),
+        find.descendant(
+          of: find.byKey(const ValueKey('ask-search-source')),
+          matching: find.text('魔王'),
+        ),
+        findsOneWidget,
       );
-      await ask(tester, 'And now?');
-      expect(find.text('Second.'), findsOneWidget);
-      expect(backend.requests, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('ask-fix')));
+      await settle(tester);
+      expect(backend.requests.single.last.content, 'Fix this');
+      expect(find.text('Approve'), findsOneWidget);
+      // The conversation is under way: the shortcuts have done their part.
+      expect(find.byKey(const ValueKey('ask-fix')), findsNothing);
       await unmount(tester, db);
     });
 

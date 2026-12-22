@@ -19,7 +19,6 @@ import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
 import '../../domain/added_paragraphs.dart';
-import '../../domain/editor_tools.dart';
 import '../../domain/note_navigation.dart';
 import '../../domain/passage_retranslator.dart';
 import '../../domain/review_position.dart';
@@ -27,7 +26,6 @@ import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
 import '../../domain/translation_shift.dart';
 import '../review_providers.dart';
-import 'ask_panel.dart';
 import 'editor_chat_panel.dart';
 import 'passage_fix_dialog.dart';
 import 'review_status.dart';
@@ -346,64 +344,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
   Future<void> _undo(TranslationEdit edit) =>
       _run(() async => _repo.undo(widget.bookId, edit, await _glossary()));
 
-  /// Opens Ask on the words selected in [p]'s editor, or on the whole
-  /// paragraph when nothing is selected.
-  void _ask(ChapterParagraph p) {
-    final value = _editController.value;
-    final text = value.text.trim();
-    final selection = value.selection;
-    final selected = selection.isValid && !selection.isCollapsed
-        ? selection.textInside(value.text).trim()
-        : '';
-    if (text.isEmpty) {
-      _askSource(p, p.source.trim());
-    } else {
-      _openAsk(p, selected.isEmpty ? text : selected);
-    }
-  }
-
-  /// Opens Ask on [words] selected in [p]'s Japanese.
-  void _askSource(ChapterParagraph p, String words) =>
-      _openAsk(p, words, inSource: true);
-
-  /// An open editor's unsaved text is what the model sees. When it held
-  /// the saved text and Ask changed that, it takes the new text: saving the
-  /// old one would undo the change.
-  Future<void> _openAsk(
-    ChapterParagraph p,
-    String words, {
-    bool inSource = false,
-  }) async {
-    final editing = _editing == p.number;
-    final saved = p.translation ?? '';
-    final typed = editing ? _editController.text.trim() : '';
-    final draft = typed.isNotEmpty && typed != saved.trim();
-    await askAboutSelection(
-      context,
-      ref,
-      bookId: widget.bookId,
-      chapterIndex: widget.chapter.chapterIndex,
-      first: p.number,
-      selection: words,
-      inSource: inSource,
-      englishOverride: draft ? typed : null,
-      openAssistant: () => showAssistant(context, ref),
-    );
-    if (!mounted || !editing || draft) return;
-    final OpenChapter now;
-    try {
-      now = await _repo.chapter(widget.bookId, p.chapterIndex);
-    } catch (_) {
-      // The chapter is gone; so is its editor.
-      return;
-    }
-    final text = now.document.paragraph(p.number)?.translation;
-    if (!mounted || _editing != p.number || text == null || text == saved) {
-      return;
-    }
-    if (_editController.text.trim() == typed) _editController.text = text;
-  }
-
   /// Adds a note to paragraph [p] (a flag, as when flagging while
   /// reading), or edits or removes the one it has.
   Future<void> _note(ChapterParagraph p) async {
@@ -434,19 +374,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
       _editing = null;
       _marked = [p.alias];
     });
-  }
-
-  void _askAssistant(String message, EditorMode mode) {
-    final chat = ref.read(editorChatProvider(widget.bookId));
-    if (chat == null) {
-      Snacks.of(
-        context,
-      ).warning('Choose a model that supports tool calls in Settings first.');
-      return;
-    }
-    showAssistant(context, ref);
-    chat.setMode(mode);
-    chat.send(message);
   }
 
   /// Asks what to translate: what is missing, flagged passages here or in
@@ -644,14 +571,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                   await _glossary(),
                 );
               });
-            case 'review':
-              _askAssistant(
-                'Review chapter ${chapter.number} against the original: '
-                'look for mistranslations, omissions, wrong names or terms, '
-                'and breaks in tone. Flag each real problem with a suggested '
-                'fix. Do not edit.',
-                EditorMode.discuss,
-              );
             case 'translate':
               await _chooseTranslation(hasFlagged: hasFlagged);
           }
@@ -659,11 +578,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
         itemBuilder: (context) => [
           const PopupMenuItem(value: 'translate', child: Text('Translate…')),
           const PopupMenuItem(value: 'checks', child: Text('Run checks')),
-          if (chapter.hasText)
-            const PopupMenuItem(
-              value: 'review',
-              child: Text('Ask the assistant to review'),
-            ),
         ],
       ),
     ];
@@ -811,8 +725,7 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                               ? null
                               : () => _shift(p),
                           onNote: () => _note(p),
-                          onAsk: () => _ask(p),
-                          onAskSource: (words) => _askSource(p, words),
+                          onAddWords: (words) => _addWords(p, words),
                           onRetranslate: () => _retranslateParagraph(p),
                           onToggleAdded: () => _toggleAdded(p),
                         );
@@ -834,28 +747,47 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
 
   /// Adds [p] to the assistant's next message, or takes it out again.
   void _toggleAdded(ChapterParagraph p) {
+    final added = ref.read(addedParagraphsProvider(widget.bookId));
+    final paragraph = _added(p);
+    _setAdded(p, toggleAdded(added, paragraph), !added.contains(paragraph));
+  }
+
+  /// Adds [p] to the assistant's next message for the [words] selected in
+  /// it, also when it was added before.
+  void _addWords(ChapterParagraph p, String words) {
+    final paragraph = _added(p, words: words);
+    final others = ref
+        .read(addedParagraphsProvider(widget.bookId))
+        .where((a) => a != paragraph);
+    _setAdded(p, [...others, paragraph], true);
+  }
+
+  AddedParagraph _added(ChapterParagraph p, {String words = ''}) =>
+      AddedParagraph(
+        chapterIndex: widget.chapter.chapterIndex,
+        number: p.number,
+        preview: words.isEmpty
+            ? previewOf(p.translation, p.source)
+            : previewOf(words, ''),
+        words: words,
+      );
+
+  void _setAdded(ChapterParagraph p, List<AddedParagraph> added, bool isIn) {
     HapticFeedback.selectionClick();
-    final notifier = ref.read(addedParagraphsProvider(widget.bookId).notifier);
-    final paragraph = AddedParagraph(
-      chapterIndex: widget.chapter.chapterIndex,
-      number: p.number,
-      preview: previewOf(p.translation, p.source),
-    );
-    final wasAdded = notifier.state.contains(paragraph);
-    notifier.state = toggleAdded(notifier.state, paragraph);
-    final count = notifier.state.length;
+    ref.read(addedParagraphsProvider(widget.bookId).notifier).state = added;
     // The chip shows up beside the list; no need to say so.
     if (assistantInSidePane(context, ref)) return;
     Snacks.of(context).info(
-      wasAdded
+      !isIn
           ? 'Took ${p.alias} out of the assistant message.'
-          : count == 1
+          : added.length == 1
           ? 'Added ${p.alias} to the assistant message.'
-          : 'Added ${p.alias}. $count paragraphs go with the next message.',
+          : 'Added ${p.alias}. ${added.length} paragraphs go with the next '
+                'message.',
       // Goes by itself, even with its Open button.
       duration: const Duration(seconds: 2),
-      actionLabel: wasAdded ? null : 'Open',
-      onAction: wasAdded ? null : () => showAssistant(context, ref),
+      actionLabel: isIn ? 'Open' : null,
+      onAction: isIn ? () => showAssistant(context, ref) : null,
     );
   }
 

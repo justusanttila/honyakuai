@@ -177,8 +177,7 @@ class _ParagraphRow extends StatelessWidget {
     required this.onIgnore,
     required this.onRetranslate,
     required this.onNote,
-    required this.onAsk,
-    required this.onAskSource,
+    required this.onAddWords,
     required this.onToggleAdded,
     this.onJoin,
     this.onSplit,
@@ -210,12 +209,9 @@ class _ParagraphRow extends StatelessWidget {
   /// Adds or edits the paragraph's note.
   final VoidCallback onNote;
 
-  /// Asks the model to explain the selected words of the paragraph being
-  /// edited (or all of it).
-  final VoidCallback onAsk;
-
-  /// Asks the model to explain the given words selected in the Japanese.
-  final ValueChanged<String> onAskSource;
+  /// Adds the paragraph to the assistant's next message, pointing at the
+  /// given words selected in the original.
+  final ValueChanged<String> onAddWords;
 
   /// Joins the paragraph to the one before it; null for a chapter's
   /// first.
@@ -240,20 +236,13 @@ class _ParagraphRow extends StatelessWidget {
     );
     final actions = <String, VoidCallback>{
       'Edit': onEdit,
-      if (paragraph.source.trim().isNotEmpty)
-        'Ask about the Japanese': () => onAskSource(paragraph.source.trim()),
-      'Translate again': onRetranslate,
       hasNote ? 'Edit note…' : 'Add note…': onNote,
-      added
-              ? 'Take out of the assistant message'
-              : 'Add to the assistant '
-                    'message':
-          onToggleAdded,
       if (fixes.isNotEmpty)
         'Fix lines…': () async {
           final fix = await showMenuAt<VoidCallback>(context, at, fixes);
           fix?.call();
         },
+      added ? 'Take out of the chat' : 'Add to chat': onToggleAdded,
     };
     final labels = actions.keys.toList();
     final chosen = await showMenuAt<int>(context, at, [
@@ -278,7 +267,7 @@ class _ParagraphRow extends StatelessWidget {
       style: theme.textTheme.bodyMedium?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,
       ),
-      onAsk: onAskSource,
+      onAdd: onAddWords,
     );
     final Widget target = editing
         ? _Editor(
@@ -289,9 +278,6 @@ class _ParagraphRow extends StatelessWidget {
             onSplit: onSplit,
             onShift: onShift,
             onNote: onNote,
-            onRetranslate: onRetranslate,
-            onAsk: onAsk,
-            savedText: paragraph.translation ?? '',
             hasNote: issues.any((i) => i.code == readerFlagCode),
           )
         : InkWell(
@@ -422,7 +408,8 @@ class _ParagraphRow extends StatelessWidget {
   }
 }
 
-/// The Japanese of a paragraph, selectable to copy or explain.
+/// The original of a paragraph, selectable to copy or to ask the assistant
+/// about.
 ///
 /// With a mouse it is a [SelectionArea] at all times: drag to select. On a
 /// touch screen a selection area would take the finger's sideways swipe
@@ -435,14 +422,14 @@ class _SelectableSource extends StatefulWidget {
     super.key,
     required this.text,
     required this.style,
-    required this.onAsk,
+    required this.onAdd,
   });
 
   final String text;
   final TextStyle? style;
 
-  /// Opens Ask on the selected words.
-  final ValueChanged<String> onAsk;
+  /// Adds the selected words to the assistant's next message.
+  final ValueChanged<String> onAdd;
 
   @override
   State<_SelectableSource> createState() => _SelectableSourceState();
@@ -506,10 +493,10 @@ class _SelectableSourceState extends State<_SelectableSource> {
           buttonItems: [
             if (selected.isNotEmpty)
               ContextMenuButtonItem(
-                label: 'Ask',
+                label: 'Add to chat',
                 onPressed: () {
                   state.hideToolbar();
-                  widget.onAsk(selected);
+                  widget.onAdd(selected);
                 },
               ),
             ...state.contextMenuButtonItems,
@@ -548,15 +535,14 @@ List<PopupMenuEntry<VoidCallback>> _lineFixes({
     ),
 ];
 
+/// A paragraph being typed in. Only what the user does by hand is here: the
+/// assistant explains and translates again, from its chat.
 class _Editor extends StatelessWidget {
   const _Editor({
     required this.controller,
     required this.onSave,
     required this.onCancel,
     required this.onNote,
-    required this.onAsk,
-    required this.onRetranslate,
-    required this.savedText,
     required this.hasNote,
     this.onJoin,
     this.onSplit,
@@ -570,15 +556,6 @@ class _Editor extends StatelessWidget {
   /// Adds a note to the paragraph, or edits the one it has.
   final VoidCallback onNote;
   final bool hasNote;
-
-  /// Opens Ask on the selected words, or the whole paragraph.
-  final VoidCallback onAsk;
-
-  /// Translates the paragraph again.
-  final VoidCallback onRetranslate;
-
-  /// The translation as it is stored.
-  final String savedText;
 
   /// Joins the paragraph to the one before it.
   final VoidCallback? onJoin;
@@ -613,23 +590,6 @@ class _Editor extends StatelessWidget {
             controller: controller,
             autofocus: true,
             maxLines: null,
-            contextMenuBuilder: (context, state) {
-              final selection = state.textEditingValue.selection;
-              return AdaptiveTextSelectionToolbar.buttonItems(
-                anchors: state.contextMenuAnchors,
-                buttonItems: [
-                  if (selection.isValid && !selection.isCollapsed)
-                    ContextMenuButtonItem(
-                      label: 'Ask',
-                      onPressed: () {
-                        state.hideToolbar();
-                        onAsk();
-                      },
-                    ),
-                  ...state.contextMenuButtonItems,
-                ],
-              );
-            },
             decoration: const InputDecoration(
               isDense: true,
               border: OutlineInputBorder(),
@@ -640,24 +600,6 @@ class _Editor extends StatelessWidget {
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              TextButton.icon(
-                key: const ValueKey('review-ask'),
-                onPressed: onAsk,
-                icon: const Icon(Icons.lightbulb_outline, size: 18),
-                label: const Text('Ask'),
-              ),
-              // It would replace typing that isn't saved.
-              ValueListenableBuilder(
-                valueListenable: controller,
-                builder: (context, value, _) => TextButton.icon(
-                  key: const ValueKey('review-retranslate'),
-                  onPressed: value.text.trim() == savedText.trim()
-                      ? onRetranslate
-                      : null,
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('Translate again'),
-                ),
-              ),
               TextButton.icon(
                 key: const ValueKey('review-note'),
                 onPressed: onNote,

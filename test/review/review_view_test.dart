@@ -12,6 +12,7 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
+import 'package:honyakuai/features/review/domain/review_position.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
@@ -223,7 +224,9 @@ void main() {
     expect(find.text('Edit'), findsOneWidget);
     expect(find.text('Add note…'), findsOneWidget);
     expect(find.text('Join with previous'), findsNothing);
-    await tester.tap(find.text('Add to the assistant message'));
+    // What the AI does goes through the chat.
+    expect(find.text('Translate again'), findsNothing);
+    await tester.tap(find.text('Add to chat'));
     await tester.pumpAndSettle();
     expect(find.text('Added c1.1 to the assistant message.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
@@ -411,25 +414,12 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('Translate again waits while the paragraph has unsaved typing', (tester) async {
-    final db = await tester.runAsync(seededDatabase);
-    await pump(tester, const Size(390, 800), db!);
-    await tester.tap(find.text('One.'));
-    await tester.pumpAndSettle();
-    TextButton button() => tester.widget(find.byKey(const ValueKey('review-retranslate')));
-    expect(button().enabled, isTrue);
-    await tester.enterText(find.widgetWithText(TextField, 'One.'), 'Just one.');
-    await tester.pump();
-    expect(button().enabled, isFalse);
-    await unmount(tester, db);
-  });
-
   testWidgets('the chapter menu has one Translate, which asks what', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
     await tester.tap(find.byTooltip('Chapter actions'));
     await tester.pumpAndSettle();
-    expect(find.byType(PopupMenuItem<String>), findsNWidgets(3));
+    expect(find.byType(PopupMenuItem<String>), findsNWidgets(2));
     await tester.tap(find.text('Translate…'));
     await tester.pumpAndSettle();
     // Everything is translated, and c1.2 is flagged.
@@ -662,56 +652,53 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('the Japanese can be selected and explained on a phone', (tester) async {
+  testWidgets('words selected in the Japanese go to the chat', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
 
     final source = find.byKey(const ValueKey(('review-source', 'c1.1')));
-    expect(source, findsOneWidget);
     await tester.longPressAt(tester.getTopLeft(source) + const Offset(6, 10));
     await tester.pumpAndSettle();
-    // Long-press selects the paragraph and offers Ask next to Copy.
     expect(find.text('Copy'), findsOneWidget);
-    expect(find.text('Ask'), findsOneWidget);
     // The English editor did not open.
     expect(find.byKey(const ValueKey('review-note')), findsNothing);
 
-    await tester.tap(find.text('Ask'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.tap(find.text('Add to chat'));
     await tester.pumpAndSettle();
-    // The Ask panel opens on the selected Japanese.
-    expect(find.byKey(const ValueKey('ask-source')), findsOneWidget);
-    expect(find.text('“一。”'), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    final container = ProviderScope.containerOf(tester.element(find.byType(ReviewView)));
+    final added = container.read(addedParagraphsProvider('book')).single;
+    expect((added.alias, added.words), ('c1.1', '一。'));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
     await unmount(tester, db);
   });
 
-  testWidgets('a change made in Ask shows in the open editor', (tester) async {
+  testWidgets('the edit mode has only what is done by hand', (tester) async {
     final db = await tester.runAsync(seededDatabase);
-    final backend = QueueBackend([
-      mpa.ToolTurn(toolCalls: [
-        mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
-          'from': 'c1.1',
-          'lines': ['Number one.'],
-        }),
-      ]),
-      mpa.ToolTurn(text: 'Done.'),
-    ], texts: ['It means one.']);
-    await pump(tester, const Size(390, 800), db!, backend: backend);
+    await pump(tester, const Size(390, 800), db!);
     await tester.tap(find.text('One.'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('review-ask')));
-    await settleSave(tester);
-    await tester.enterText(find.byKey(const ValueKey('ask-question')), 'Say number one');
-    await tester.tap(find.byKey(const ValueKey('ask-send')));
-    await settleSave(tester);
-    await tester.tap(find.text('Approve'));
-    await settleSave(tester);
-    await tester.tapAt(const Offset(10, 10));
-    await settleSave(tester);
+    final buttons = tester
+        .widgetList<Text>(find.descendant(of: find.bySubtype<ButtonStyleButton>(), matching: find.byType(Text)))
+        .map((t) => t.data);
+    expect(buttons, ['Add note', 'Fix lines…', 'Cancel', 'Save']);
+    await unmount(tester, db);
+  });
 
-    // Saving the editor now keeps the change rather than the old text.
-    expect(find.widgetWithText(TextField, 'Number one.'), findsOneWidget);
+  testWidgets('the chat offers to review the chapter that is open', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend([mpa.ToolTurn(text: 'All fine.')]);
+    await pump(tester, const Size(390, 800), db!, backend: backend, view: const EditorChatPanel(bookId: 'book'));
+    final chip = find.byKey(const ValueKey('assistant-suggestion'));
+    expect(chip, findsNothing);
+    ProviderScope.containerOf(tester.element(find.byType(EditorChatPanel)))
+        .read(reviewPositionProvider('book').notifier)
+        .state = const ReviewPosition(chapterIndex: 0, label: 'Chapter 1', paragraphCount: 2);
+    await tester.pumpAndSettle();
+    await tester.tap(chip);
+    await settleSave(tester);
+    expect(backend.requests.first.last.content, contains('Review chapter 1 against the original'));
+    expect(find.text('All fine.'), findsOneWidget);
     await unmount(tester, db);
   });
 

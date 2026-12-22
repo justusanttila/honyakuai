@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../domain/review_repository.dart';
+import 'searchable_source.dart';
 
 /// Reads and saves the paragraphs [ParagraphFields] edits.
 class ParagraphEditor {
@@ -173,10 +174,12 @@ class _ParagraphFieldsState extends State<ParagraphFields> {
               children: [
                 for (final (i, p) in _paragraphs.indexed) ...[
                   if (i > 0) const SizedBox(height: 16),
-                  Text(
-                    p.source.trim(),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                  SearchableSource(
+                    child: Text(
+                      p.source.trim(),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
