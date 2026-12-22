@@ -57,6 +57,9 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
   if (cloud == null) return null;
   final db = ref.watch(databaseProvider);
   final storage = ref.watch(accountStorageProvider);
+  // Built again once the library's account is known, which can be after its
+  // database opened.
+  ref.watch(openLibraryProvider);
   // Which account the open library is (read now: the provider is built
   // again for the next one).
   final bound = storage?.boundAccount;
