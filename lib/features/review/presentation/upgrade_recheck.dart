@@ -7,11 +7,12 @@ import '../../glossary/data/repositories/glossary_repository.dart';
 import '../../paragraphs/data/batch_upgrade.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../domain/review_repository.dart';
+import '../domain/translation_checks.dart';
 import 'review_providers.dart';
 
-/// Checks the books translated before the text became paragraphs again,
-/// once each: their warnings came from older rules, which found names where
-/// there were none, and from the glossary as it was then. What the user
+/// Checks books again, once each, when their warnings came from older rules:
+/// those translated before the text became paragraphs, and every book when
+/// [TranslationChecks.rulesVersion] was raised. What the user
 /// chose to ignore stays ignored.
 ///
 /// Watched while the app runs, so the lists in Review are right without
@@ -32,14 +33,15 @@ final upgradeRecheckProvider = FutureProvider<void>((ref) async {
   }
 });
 
-/// Checks the books the upgrade noted ([noteForRecheck]), chapter by
-/// chapter, until [stopped].
+/// Checks the books last checked by older rules, chapter by chapter, until
+/// [stopped].
 Future<void> recheckUpgradedBooks(
   AppDatabase db,
   ReviewRepository repository, {
   bool Function()? stopped,
 }) async {
   bool stop() => stopped?.call() ?? false;
+  await noteOutdatedChecks(db, TranslationChecks.rulesVersion);
   for (final bookId in await booksToRecheck(db)) {
     if (stop()) return;
     final book = await db.booksDao.getBook(bookId);

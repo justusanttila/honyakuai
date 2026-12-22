@@ -110,6 +110,44 @@ void main() {
     });
   });
 
+  group('another form of the word', () {
+    test('counts for an ordinary term', () {
+      final glossary = [_entry('討伐', 'subjugation')];
+      for (final text in [
+        'They subjugated the goblins.',
+        'Subjugating goblins is hard.',
+        'A subjugator came.',
+      ]) {
+        expect(flagged('討伐した。', text, glossary), isEmpty, reason: text);
+      }
+      expect(flagged('討伐した。', 'They defeated them.', glossary), ['討伐']);
+      expect(flagged('討伐した。', 'The subject left.', glossary), ['討伐']);
+      expect(
+        flagged('討伐した。', 'They subjugated them.', [
+          _entry('討伐', 'Subjugation'),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('does not count for a name', () {
+      expect(
+        flagged('グレースが来た。', 'She came, gracing us.', [
+          GlossaryEntry(
+            term: 'グレース',
+            preferredEnglish: 'Grace',
+            gender: 'female',
+          ),
+        ]),
+        ['グレース'],
+      );
+      // Not known to be a person, but written as a name in both.
+      expect(flagged('マリナが来た。', 'Marine came.', [_entry('マリナ', 'Mariner')]), [
+        'マリナ',
+      ]);
+    });
+  });
+
   group('new entries from the AI', () {
     test('a family name is kept when no full name translates it', () {
       expect(GlossaryNames.isCovered('一ノ瀬', givenOnly), isFalse);

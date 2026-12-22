@@ -136,7 +136,8 @@ Rules worth knowing:
   turns them into paragraphs, keeps a copy of the database from before it,
   and notes the books whose warnings came from older rules
   (`unchecked_books`); `upgradeRecheckProvider` checks those again in the
-  background, once.
+  background, once. Raising `TranslationChecks.rulesVersion` has every
+  translated book checked again the same way.
 - Raw SQL that writes to a table must name it (`updates:` or
   `notifyUpdates`), or the lists on screen don't hear of it.
 - A book id names the book, not its file, so the same book has the same

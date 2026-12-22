@@ -14,6 +14,10 @@ import 'translation_issue.dart';
 /// glossary terms not used, translations one paragraph off, and characters the provider broke in half while
 /// streaming.
 abstract final class TranslationChecks {
+  /// Raised when a rule changes what is flagged in text already translated:
+  /// every book is then checked again once (`UpgradeRecheck`).
+  static const rulesVersion = 1;
+
   static final RegExp _imagePlaceholder = RegExp(r'\{\{IMG:(\d+)\}\}');
 
   /// Stop reasons that mean the reply hit the output token limit.
@@ -138,7 +142,7 @@ abstract final class TranslationChecks {
       );
     }
 
-    issues.addAll(_glossaryIssues(paragraphs, glossary, languages.source));
+    issues.addAll(_glossaryIssues(paragraphs, glossary, languages));
     return issues;
   }
 
@@ -248,8 +252,9 @@ abstract final class TranslationChecks {
   static List<TranslationIssue> _glossaryIssues(
     List<ChapterParagraph> checked,
     List<GlossaryEntry> glossary,
-    LanguageProfile language,
+    LanguagePair languages,
   ) {
+    final language = languages.source;
     bool containsTerm(String text, String term) =>
         LanguageText.containsTerm(language, text, term);
     final issues = <TranslationIssue>[];
@@ -259,7 +264,7 @@ abstract final class TranslationChecks {
         if (!entry.isSystem) entry.term.trim(),
     };
     final familyEntries = <GlossaryEntry>[];
-    final names = GlossaryNames(glossary, language);
+    final names = GlossaryNames(glossary, language, target: languages.target);
     for (final entry in [...glossary, ...names.sharedNames]) {
       final term = entry.term.trim();
       final english = entry.preferredEnglish.trim();
