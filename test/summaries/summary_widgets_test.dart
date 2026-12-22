@@ -129,7 +129,9 @@ void main() {
               id: 'c1',
               name: 'submit_summaries',
               arguments: const {
-                'summaries': {'2': '- 1 Mio waits.'},
+                'summaries': [
+                  {'chapter': 2, 'paragraph': 1, 'line': 'Mio waits.'},
+                ],
               },
             ),
           ],

@@ -9,6 +9,7 @@ import '../../../core/language/language_profile.dart';
 import '../../../core/language/language_text.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../paragraphs/domain/chapter_text.dart';
+import '../../summaries/domain/summary_text.dart';
 import '../../translation/domain/services/html_debris.dart';
 import 'dialogue_quotes.dart';
 import 'passage_retranslator.dart';
@@ -207,7 +208,7 @@ List<mpa.RegisteredTool> buildEditorTools(
         ),
       );
   return [
-    capped(_readChapter(ws)),
+    capped(_readChapter(ws, languages)),
     capped(_readSummaries(ws)),
     capped(_search(ws)),
     capped(_listIssues(ws)),
@@ -292,7 +293,10 @@ String _issueLine(int chapterIndex, TranslationIssue issue) =>
     '- [${issue.severity.name}] ${issue.alias ?? 'c${chapterIndex + 1}'}: '
     '${issue.describe()}';
 
-mpa.RegisteredTool _readChapter(EditorWorkspace ws) => mpa.RegisteredTool(
+mpa.RegisteredTool _readChapter(
+  EditorWorkspace ws,
+  LanguagePair languages,
+) => mpa.RegisteredTool(
   definition: mpa.ToolDefinition(
     name: 'read_chapter',
     description:
@@ -341,7 +345,11 @@ mpa.RegisteredTool _readChapter(EditorWorkspace ws) => mpa.RegisteredTool(
         for (final c in titles)
           if (c.chapterIndex == chapter.chapterIndex) _chapterLine(c),
         'Review status: ${chapter.status}',
-        if (summary.isNotEmpty) 'Summary:\n${summary.join('\n')}',
+        if (summary.isNotEmpty ||
+            (ws.summariesBefore == null && chapter.document.isTranslated))
+          'Summary (${SummaryText.lengthOf(chapter.document.paragraphs, languages)} '
+              'for the whole chapter)'
+              '${summary.isEmpty ? ': none here' : ':\n${summary.join('\n')}'}',
         text,
       ].join('\n'),
     );
@@ -477,7 +485,7 @@ Map<int, String> _summaryArgument(_Args args, int chapterIndex) {
     if (at.chapterIndex != chapterIndex) {
       throw ArgumentError('summary must be about the chapter edited.');
     }
-    lines[at.number] = '${value ?? ''}'.trim();
+    lines[at.number] = SummaryText.single(value);
   }
   return lines;
 }
@@ -489,8 +497,11 @@ mpa.RegisteredTool _editSummary(EditorWorkspace ws) => mpa.RegisteredTool(
     description:
         'Correct the summary line of a paragraph, or add one, when the '
         'translation is right and the summary is not. Giving a line marked '
-        '(may be outdated) as it is says it is still right. The user '
-        'approves it first.',
+        '(may be outdated) as it is says it is still right. A chapter has '
+        'about one line for each 1,000 tokens of its translation, and '
+        'read_chapter says how many that is: only what later chapters may '
+        'refer back to, each line on the paragraph where it happens. The '
+        'user approves it first.',
     inputSchema: {
       'type': 'object',
       'properties': {
@@ -498,8 +509,8 @@ mpa.RegisteredTool _editSummary(EditorWorkspace ws) => mpa.RegisteredTool(
         'line': {
           'type': 'string',
           'description':
-              'What happens there, in one English sentence with names: who '
-              'did what to whom. Empty to remove the line.',
+              'What happens there, in one short English sentence with names: '
+              'who did what to whom. Empty to remove the line.',
         },
         'reason': {'type': 'string', 'description': 'Why, in a few words.'},
       },
@@ -512,7 +523,7 @@ mpa.RegisteredTool _editSummary(EditorWorkspace ws) => mpa.RegisteredTool(
       bookId: ws.bookId,
       chapterIndex: at.chapterIndex,
       number: at.number,
-      text: '${call.arguments['line'] ?? ''}',
+      text: SummaryText.single(call.arguments['line']),
       turnId: ws.turnId,
     );
     if (edit.summaries.isNotEmpty) ws.onEdit(edit);
@@ -1402,7 +1413,7 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
         return EditPreview(
           title: 'Correct the summary',
           rows: await _summaryRows(ws, chapter.document, {
-            at.number: '${args['line'] ?? ''}'.trim(),
+            at.number: SummaryText.single(args['line']),
           }),
           reason: args['reason'] as String?,
         );
