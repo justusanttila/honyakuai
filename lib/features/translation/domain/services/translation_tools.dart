@@ -100,6 +100,14 @@ TranslationToolSpec submitTranslationToolFor(LanguagePair languages) =>
             'additionalProperties': {'type': 'string'},
           },
           'glossary_entries': glossaryEntriesSchemaFor(languages),
+          'better_titles': {
+            'type': 'object',
+            'description':
+                'Only when the message names chapters that end in this text: '
+                'a better title for one whose title misses the point, by the '
+                "chapter's number. Leave it out otherwise.",
+            'additionalProperties': {'type': 'string'},
+          },
         },
         'required': ['pages', 'glossary_entries'],
         'additionalProperties': false,
@@ -170,10 +178,7 @@ const TranslationToolSpec submitMetadataTool = TranslationToolSpec(
     'type': 'object',
     'properties': {
       'title': {'type': 'string', 'description': 'Translated book title.'},
-      'author': {
-        'type': 'string',
-        'description': 'Author name in English.',
-      },
+      'author': {'type': 'string', 'description': 'Author name in English.'},
       'chapters': {
         'type': 'array',
         'description':

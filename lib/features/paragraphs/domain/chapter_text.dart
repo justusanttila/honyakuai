@@ -90,6 +90,7 @@ class ChapterText {
     required this.chapterIndex,
     required this.title,
     required this.translatedTitle,
+    this.suggestedTitle,
     required List<ChapterParagraph> paragraphs,
   }) : paragraphs = List.unmodifiable(paragraphs);
 
@@ -97,6 +98,9 @@ class ChapterText {
   final int chapterIndex;
   final String title;
   final String translatedTitle;
+
+  /// A better title the model has for it, not used until the user says so.
+  final String? suggestedTitle;
   final List<ChapterParagraph> paragraphs;
 
   /// The title to show: translated where there is one.
@@ -160,6 +164,7 @@ class ChapterText {
   ];
 
   ChapterText withParagraphs(List<ChapterParagraph> paragraphs) => ChapterText(
+    suggestedTitle: suggestedTitle,
     chapterId: chapterId,
     chapterIndex: chapterIndex,
     title: title,

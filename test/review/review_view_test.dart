@@ -23,6 +23,7 @@ import 'package:honyakuai/features/review/presentation/widgets/editor_chat_panel
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../helpers/queue_backend.dart';
+import '../helpers/scene.dart';
 import '../helpers/texts.dart';
 
 /// A book of two translated chapters; the second paragraph kept its
@@ -430,6 +431,79 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Translate chapter 1 again?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await unmount(tester, db);
+  });
+
+  testWidgets('a suggested title is taken with a tap', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await tester.runAsync(() async {
+      final chapter = await db!.chaptersDao.getChapterByBookAndIndex(
+        'book',
+        0,
+      );
+      await db.chaptersDao.updateTranslatedTitle(chapter!.id, 'Alarm Clock');
+      await db.chaptersDao.suggestTitle(chapter.id, 'Awakening');
+    });
+    await pump(tester, const Size(390, 800), db!);
+
+    expect(find.byKey(const Key('title-suggestion')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('title-suggestion-use')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('title-suggestion')), findsNothing);
+    final chapter = await tester.runAsync(
+      () => db.chaptersDao.getChapterByBookAndIndex('book', 0),
+    );
+    expect(chapter!.translatedTitle, 'Awakening');
+    expect(chapter.suggestedTitle, isNull);
+    await unmount(tester, db);
+  });
+
+  testWidgets('misaligned translations are moved from their note', (
+    tester,
+  ) async {
+    // Paragraph 5 was skipped.
+    final lines = [
+      for (final (i, line) in sceneLines.indexed)
+        (
+          line.$1,
+          i < 4 || i == sceneLines.length - 1 ? line.$2 : sceneLines[i + 1].$2,
+        ),
+    ];
+    final db = await tester.runAsync(() async {
+      final db = AppDatabase.connect(
+        DatabaseConnection(NativeDatabase.memory()),
+      );
+      await db.seedBook('book');
+      await db.seedChapter(
+        'book',
+        0,
+        lines,
+        issues: TranslationChecks.run(textOf(lines).paragraphs),
+      );
+      return db;
+    });
+    await pump(tester, const Size(1000, 2400), db!);
+
+    await tester.tap(find.text('Move…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Move translations from c1.5'), findsOneWidget);
+    await tester.tap(find.text('Move'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    final moved = await tester.runAsync(() => db.translationsOf('book', 0));
+    expect(moved![4], '');
+    expect(moved[5], sceneLines[5].$2);
+    expect(moved[28], sceneLines[28].$2);
+    expect(find.text('Move…'), findsNothing);
+    await tester.pump(const Duration(seconds: 11));
     await tester.pumpAndSettle();
     await unmount(tester, db);
   });

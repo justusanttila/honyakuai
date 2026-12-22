@@ -21,8 +21,9 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
 
   /// Get chapter by ID
   Future<Chapter?> getChapter(int chapterId) async {
-    return (select(chapters)..where((c) => c.id.equals(chapterId)))
-        .getSingleOrNull();
+    return (select(
+      chapters,
+    )..where((c) => c.id.equals(chapterId))).getSingleOrNull();
   }
 
   /// Get all chapters for a book
@@ -60,23 +61,24 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
 
   /// Get specific chapter by book and index
   Future<Chapter?> getChapterByBookAndIndex(
-      String bookId, int chapterIndex) async {
-    return (select(chapters)
-          ..where((c) =>
-              c.bookId.equals(bookId) & c.chapterIndex.equals(chapterIndex)))
+    String bookId,
+    int chapterIndex,
+  ) async {
+    return (select(chapters)..where(
+          (c) => c.bookId.equals(bookId) & c.chapterIndex.equals(chapterIndex),
+        ))
         .getSingleOrNull();
   }
 
   /// Get specific chapter by book and title
-  Future<Chapter?> getChapterByBookAndTitle(
-      String bookId, String title) async {
-      // Titles are not guaranteed to be unique within a book (e.g., multiple "Chapter" pages),
-      // so fetch the first match in chapter order instead of expecting a single row.
-      return (select(chapters)
-        ..where((c) => c.bookId.equals(bookId) & c.title.equals(title))
-        ..orderBy([(c) => OrderingTerm.asc(c.chapterIndex)])
-        ..limit(1))
-      .getSingleOrNull();
+  Future<Chapter?> getChapterByBookAndTitle(String bookId, String title) async {
+    // Titles are not guaranteed to be unique within a book (e.g., multiple "Chapter" pages),
+    // so fetch the first match in chapter order instead of expecting a single row.
+    return (select(chapters)
+          ..where((c) => c.bookId.equals(bookId) & c.title.equals(title))
+          ..orderBy([(c) => OrderingTerm.asc(c.chapterIndex)])
+          ..limit(1))
+        .getSingleOrNull();
   }
 
   /// Delete chapter
@@ -89,12 +91,26 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
     await (delete(chapters)..where((c) => c.bookId.equals(bookId))).go();
   }
 
-  /// Update chapter translated title
+  /// Sets the chapter's translated title. A title suggested for the one
+  /// before goes with it.
   Future<void> updateTranslatedTitle(
-      int chapterId, String translatedTitle) async {
-    await (update(chapters)..where((c) => c.id.equals(chapterId)))
-        .write(ChaptersCompanion(translatedTitle: Value(translatedTitle)));
+    int chapterId,
+    String translatedTitle,
+  ) async {
+    await (update(chapters)..where((c) => c.id.equals(chapterId))).write(
+      ChaptersCompanion(
+        translatedTitle: Value(translatedTitle),
+        suggestedTitle: const Value(null),
+      ),
+    );
   }
+
+  /// Keeps [title] as a suggestion for the chapter; null takes the one
+  /// there is away.
+  Future<void> suggestTitle(int chapterId, String? title) =>
+      (update(chapters)..where((c) => c.id.equals(chapterId))).write(
+        ChaptersCompanion(suggestedTitle: Value(title)),
+      );
 
   /// Sets the chapter's English title by hand. An empty title clears it,
   /// so the original title shows again and translating the book's titles

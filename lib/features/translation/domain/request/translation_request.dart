@@ -74,6 +74,45 @@ class TranslationRequest {
   Iterable<ChapterParagraph> get paragraphs =>
       asked.values.map((a) => a.paragraph);
 
+  /// The chapters whose last line is asked for here with nothing before it
+  /// left to translate, so the model knows how they end, and which have a
+  /// title to judge by that. Doing a few passages of a translated chapter
+  /// over finishes nothing.
+  List<ChapterText> get finishedChapters => [
+    for (final part in parts)
+      if (_finishes(part)) part.chapter,
+  ];
+
+  static bool _finishes(RequestPart part) {
+    final chapter = part.chapter;
+    if (chapter.title.trim().isEmpty ||
+        chapter.translatedTitle.trim().isEmpty) {
+      return false;
+    }
+    final asked = {for (final p in part.paragraphs) p.id};
+    final text = chapter.paragraphs.where((p) => !p.isPicture).toList();
+    return text.isNotEmpty &&
+        asked.contains(text.last.id) &&
+        text.every((p) => p.isTranslated || asked.contains(p.id)) &&
+        (!text.every((p) => p.isTranslated) ||
+            text.every((p) => asked.contains(p.id)));
+  }
+
+  /// Asks for a better title for the [finishedChapters], or null when none
+  /// ends here.
+  String? get titleQuestion {
+    final chapters = finishedChapters;
+    if (chapters.isEmpty) return null;
+    final titles = [
+      for (final c in chapters)
+        '"${c.number}": ${c.translatedTitle.trim()} (${c.title.trim()})',
+    ].join(' | ');
+    return 'Chapters that end in this text, with their titles: $titles. '
+        'If a title turns out to miss the point now that you know the whole '
+        'chapter, give a better one in better_titles under the chapter\'s '
+        'number. Most titles are fine: leave those out.';
+  }
+
   /// Where in the book it starts.
   ({int chapterIndex, int number}) get place {
     final part = parts.first;

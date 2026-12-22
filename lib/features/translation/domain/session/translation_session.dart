@@ -355,8 +355,7 @@ class TranslationSessionService {
         },
         glossary: session.fingerprints(newGlossary),
         tokens:
-            reportedTokens ??
-            contextTokens + ContextPruner.estimate(messages),
+            reportedTokens ?? contextTokens + ContextPruner.estimate(messages),
         reported: reportedTokens != null,
       );
       session.insert(at, turn);
@@ -378,7 +377,10 @@ class TranslationSessionService {
   /// Takes out of [session] every turn with a paragraph [request] asks for
   /// or that has no translation now. The provider's cache still serves what
   /// comes before the first one taken out.
-  Future<void> _forgetReset(_Session session, TranslationRequest request) async {
+  Future<void> _forgetReset(
+    _Session session,
+    TranslationRequest request,
+  ) async {
     if (session.turns.isEmpty) return;
     final asked = {for (final p in request.paragraphs) p.id};
     final translated = await db.paragraphsDao.withTranslation({
@@ -491,6 +493,11 @@ class TranslationSessionService {
         ..writeln()
         ..writeln(surroundingsHeader)
         ..writeln(surroundings);
+    }
+    if (request.titleQuestion case final question?) {
+      buffer
+        ..writeln()
+        ..writeln(question);
     }
     buffer
       ..writeln()
@@ -646,8 +653,8 @@ class _Session {
       model: state['model'] as String? ?? '',
       provider: state['provider'] as String? ?? '',
       format: number(state['format']),
-      system: messages.firstOrNull ??
-          mpa.ChatMessage(role: 'system', content: ''),
+      system:
+          messages.firstOrNull ?? mpa.ChatMessage(role: 'system', content: ''),
       turns: turns,
       contextTokens: number(state['contextTokens']),
       contextReported: state['contextReported'] == true,

@@ -162,7 +162,19 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet>
                 : missing != null
                 ? Text('Not translated', style: TextStyle(color: color))
                 : null,
-            trailing: flags > 0
+            trailing: missing == null && chapter.suggestedTitle != null
+                ? IconButton(
+                    key: ValueKey('reader-suggested-title-$i'),
+                    tooltip: 'Suggested title: ${chapter.suggestedTitle}',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.lightbulb_outline, size: 18),
+                    onPressed: () => editChapterTitle(
+                      context,
+                      bookId: widget.bookId,
+                      chapterIndex: chapter.number! - 1,
+                    ),
+                  )
+                : flags > 0
                 ? Tooltip(
                     message: '$flags flagged',
                     child: Row(

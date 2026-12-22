@@ -15,6 +15,7 @@ import '../../../glossary/data/models/glossary.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../reader/domain/reader_document.dart' show ParagraphRef;
 import '../../../reader/domain/reader_flags.dart';
+import '../../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
@@ -24,6 +25,7 @@ import '../../domain/passage_retranslator.dart';
 import '../../domain/review_position.dart';
 import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
+import '../../domain/misalignment.dart';
 import '../../domain/translation_shift.dart';
 import '../review_providers.dart';
 import 'editor_chat_panel.dart';
@@ -301,11 +303,25 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
 
   /// Asks how to move the translations from [p] on, for a chapter where
   /// they are one paragraph off, and moves them.
-  Future<void> _shift(ChapterParagraph p) async {
+  /// Opens the move the checks suggest from [p] on, ready to look over.
+  Future<void> _fixMisaligned(ChapterParagraph p) async {
+    final suggested = await _repo.misalignmentFrom(
+      widget.bookId,
+      widget.chapter.document,
+      p.number,
+      await _glossary(),
+    );
+    if (mounted) await _shift(p, suggested: suggested);
+  }
+
+  Future<void> _shift(ChapterParagraph p, {Misalignment? suggested}) async {
     final choice = await showDialog<ShiftChoice>(
       context: context,
-      builder: (_) =>
-          ShiftTranslationsDialog(text: widget.chapter.document, from: p),
+      builder: (_) => ShiftTranslationsDialog(
+        text: widget.chapter.document,
+        from: p,
+        suggested: suggested,
+      ),
     );
     if (choice == null || !mounted) return;
     await _run(() async {
@@ -680,6 +696,12 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                   ],
                 ),
               ),
+            if (chapter.document.suggestedTitle case final suggested?)
+              _TitleSuggestion(
+                suggested: suggested,
+                onUse: () => _settleTitle(suggested),
+                onKeep: () => _settleTitle(chapter.document.translatedTitle),
+              ),
             const Divider(height: 1),
             Expanded(
               child: !chapter.hasText
@@ -724,6 +746,7 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                           onShift: p.isPicture || paragraphs.length < 2
                               ? null
                               : () => _shift(p),
+                          onFixMisaligned: () => _fixMisaligned(p),
                           onNote: () => _note(p),
                           onAddWords: (words) => _addWords(p, words),
                           onRetranslate: () => _retranslateParagraph(p),
@@ -744,6 +767,16 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
       ),
     );
   }
+
+  /// Takes the suggested title, or keeps the one there is; either way the
+  /// suggestion goes.
+  Future<void> _settleTitle(String title) => _run(
+    () => saveChapterTitle(
+      ProviderScope.containerOf(context, listen: false),
+      widget.chapter.chapterId,
+      title,
+    ),
+  );
 
   /// Adds [p] to the assistant's next message, or takes it out again.
   void _toggleAdded(ChapterParagraph p) {
@@ -909,6 +942,62 @@ class _EmptyChapter extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A better title the model has for the chapter now that it is translated,
+/// to take or turn down.
+class _TitleSuggestion extends StatelessWidget {
+  const _TitleSuggestion({
+    required this.suggested,
+    required this.onUse,
+    required this.onKeep,
+  });
+
+  final String suggested;
+  final VoidCallback onUse;
+  final VoidCallback onKeep;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const Key('title-suggestion'),
+      color: theme.colorScheme.surfaceContainerHigh,
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+      child: Wrap(
+        spacing: 4,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: 'Suggested title: ',
+                  style: theme.textTheme.bodySmall,
+                ),
+                TextSpan(text: suggested),
+              ],
+            ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: onKeep,
+                child: const Text('Keep the old one'),
+              ),
+              TextButton(
+                key: const Key('title-suggestion-use'),
+                onPressed: onUse,
+                child: const Text('Use it'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

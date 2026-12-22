@@ -15,6 +15,7 @@ class ReaderSourceChapter {
     this.imageRefs = const [],
     this.sourceUrl,
     this.number,
+    this.suggestedTitle,
   });
 
   /// The chapter's page on a web novel site.
@@ -22,6 +23,9 @@ class ReaderSourceChapter {
 
   /// The chapter's number in the book, from 1.
   final int? number;
+
+  /// A better title the model suggests.
+  final String? suggestedTitle;
 
   /// The text, with what to show as each paragraph's translation.
   final List<ChapterParagraph> paragraphs;
@@ -100,6 +104,7 @@ ReaderBook buildReaderBook({
         ],
         sourceUrl: chapter.sourceUrl,
         number: chapter.number,
+        suggestedTitle: chapter.suggestedTitle,
       ),
     );
   }

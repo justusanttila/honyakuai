@@ -84,6 +84,7 @@ ChapterText chapterTextOf(Chapter chapter, List<ParagraphRow> rows) {
     chapterIndex: chapter.chapterIndex,
     title: chapter.title,
     translatedTitle: chapter.translatedTitle,
+    suggestedTitle: chapter.suggestedTitle,
     paragraphs: paragraphs,
   );
 }

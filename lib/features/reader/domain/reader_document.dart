@@ -262,6 +262,7 @@ class ReaderChapter {
     required List<ReaderBlock> blocks,
     this.sourceUrl,
     this.number,
+    this.suggestedTitle,
   }) : blocks = List.unmodifiable(blocks),
        missing = const [];
 
@@ -274,11 +275,15 @@ class ReaderChapter {
       title = '',
       blocks = const [],
       sourceUrl = null,
+      suggestedTitle = null,
       number = missing.first.number;
 
   /// Stable name for saving the reading position (`c<chapter id>`).
   final String key;
   final String title;
+
+  /// A better title the model suggests, for Contents to offer.
+  final String? suggestedTitle;
   final List<ReaderBlock> blocks;
 
   /// The chapter's page on a web novel site, for opening the original.

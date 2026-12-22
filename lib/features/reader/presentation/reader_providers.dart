@@ -60,6 +60,7 @@ final readerBookProvider = FutureProvider.autoDispose
                 imageRefs: _imageRefs(c.imageRefs),
                 sourceUrl: c.sourceUrl,
                 number: c.chapterIndex + 1,
+                suggestedTitle: original ? null : c.suggestedTitle,
                 paragraphs: (original ? originalText(text) : text).paragraphs,
                 flagged: flags,
               ),

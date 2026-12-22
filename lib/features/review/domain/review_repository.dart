@@ -18,6 +18,7 @@ import '../../translation/domain/services/translation_engine.dart';
 import '../../translation/domain/session/translation_context_settings.dart';
 import 'paragraph_join.dart';
 import 'review_chapter.dart';
+import 'misalignment.dart';
 import 'translation_checks.dart';
 import 'translation_edit.dart';
 import 'translation_issue.dart';
@@ -402,6 +403,19 @@ class ReviewRepository {
     }
     return null;
   }
+
+  /// The move that would put right translations of [text] that stand one
+  /// paragraph off from paragraph [from] on, or null when they don't.
+  Future<Misalignment?> misalignmentFrom(
+    String bookId,
+    ChapterText text,
+    int from,
+    List<GlossaryEntry> glossary,
+  ) async => Misalignment.find(
+    text.paragraphs,
+    glossary: glossary,
+    languages: await languages(bookId),
+  ).where((m) => m.from == from).firstOrNull;
 
   /// Moves the translations of paragraphs [from] to [to] (the chapter's
   /// last when null) one paragraph down or up, with their notes: for a

@@ -7,6 +7,9 @@ const readerFlagCode = 'reader_flag';
 /// to ignore from coming back when the checks run again.
 const ignoredCheckCode = 'ignored_check';
 
+/// Issue code of translations that stand one paragraph off from here on.
+const misalignedCode = 'misaligned';
+
 /// How bad a problem is. An error means the text cannot be used as it is;
 /// a warning is something a person should look at.
 enum IssueSeverity { error, warning, info }

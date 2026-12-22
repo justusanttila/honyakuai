@@ -7,6 +7,7 @@ import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/paragraphs/data/chapter_texts.dart';
 import 'package:honyakuai/features/paragraphs/data/save_request.dart';
+import 'package:honyakuai/features/translation/domain/request/translation_request.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_engine.dart';
 import 'package:honyakuai/features/translation/domain/session/context_usage.dart';
 import 'package:honyakuai/features/translation/domain/session/translation_context_settings.dart';
@@ -121,6 +122,107 @@ void main() {
     expect(translated, 'Hello.'.length);
     final assistant = backend.requests[1].firstWhere((m) => m.role == 'assistant');
     expect(assistant.thinkingBlocks, [thinking]);
+  });
+
+  mpa.ToolTurn withTitles(
+    String id,
+    Map<String, String> pages,
+    Map<String, String> titles,
+  ) => mpa.ToolTurn(
+    toolCalls: [
+      mpa.ToolCall(
+        id: id,
+        name: 'submit_translation',
+        arguments: {
+          'pages': pages,
+          'glossary_entries': [],
+          'better_titles': titles,
+        },
+      ),
+    ],
+  );
+
+  test('a better title is kept as a suggestion once the chapter ends', () async {
+    await db.seedChapter('book', 0, [
+      ('一。', null),
+      ('二。', null),
+    ], title: '目覚め', translatedTitle: 'Alarm Clock');
+    final backend = QueueBackend([
+      withTitles('c1', {'p0': 'One.'}, {'1': 'Too Early'}),
+      withTitles('c2', {'p0': 'Two.'}, {'1': 'Awakening', '7': 'Other'}),
+    ]);
+    final sessions = TranslationSessionService(
+      aiService: service(backend),
+      db: db,
+    );
+    Future<void> translateLine(int i) async {
+      final text = (await db.chapterTextAt('book', 0))!;
+      await db.saveRequest(
+        await sessions.translate(
+          bookId: 'book',
+          request: TranslationRequest([
+            RequestPart(chapter: text, paragraphs: [text.paragraphs[i]]),
+          ]),
+          glossary: const [],
+          settings: defaults,
+        ),
+      );
+    }
+
+    // Asked for only with the text the chapter ends with.
+    await translateLine(0);
+    expect(
+      backend.requests[0].last.content,
+      isNot(contains('better_titles')),
+    );
+    expect((await db.chapterTextAt('book', 0))!.suggestedTitle, isNull);
+
+    await translateLine(1);
+    expect(
+      backend.requests[1].last.content,
+      contains('"1": Alarm Clock (目覚め)'),
+    );
+    final chapter = (await db.chapterTextAt('book', 0))!;
+    expect(chapter.suggestedTitle, 'Awakening');
+    expect(chapter.translatedTitle, 'Alarm Clock');
+
+    // Choosing a title settles it.
+    await db.chaptersDao.setTranslatedTitleByHand(
+      chapter.chapterId,
+      'Awakening',
+    );
+    final settled = (await db.chapterTextAt('book', 0))!;
+    expect(settled.translatedTitle, 'Awakening');
+    expect(settled.suggestedTitle, isNull);
+  });
+
+  test('the same title in other marks is no suggestion', () {
+    final text = textOf([
+      ('一。', null),
+    ], title: '目覚め', translatedTitle: 'The Awakening');
+    final output = answered(requestFor([text]), [
+      {
+        'pages': {'p0': '⟦1⟧ One.'},
+        'better_titles': {'1': '“The awakening”'},
+      },
+    ]);
+    expect(output.isComplete, isTrue);
+    expect(output.betterTitles, isEmpty);
+  });
+
+  test('passages of a translated chapter ask for no title', () {
+    final text = textOf([
+      ('一。', 'One.'),
+      ('二。', 'Two.'),
+    ], title: '目覚め', translatedTitle: 'Awakening');
+    TranslationRequest of(List<int> lines) => TranslationRequest([
+      RequestPart(
+        chapter: text,
+        paragraphs: [for (final i in lines) text.paragraphs[i]],
+      ),
+    ]);
+    expect(of([1]).titleQuestion, isNull);
+    expect(of([0, 1]).titleQuestion, isNotNull);
   });
 
   test('a refused submission is retried inside the conversation', () async {
@@ -387,7 +489,7 @@ void main() {
   test('only the paragraphs still open are asked for again', () async {
     final backend = QueueBackend([
       submit('c1', {'p0': '⟦1⟧ One.\n⟦3⟧ Three.'}),
-      submit('c2', {'p0': '⟦2⟧ Two.'}),
+      submit('c2', {'p0': 'Two.'}),
     ]);
     final sessions = TranslationSessionService(
       aiService: service(backend),

@@ -20,6 +20,7 @@ import '../../review/presentation/widgets/editor_chat_panel.dart'
     show assistantTabIndex;
 import '../../review/presentation/widgets/passage_fix_dialog.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
+import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/utils/open_link.dart';

@@ -181,6 +181,7 @@ class _ParagraphRow extends StatelessWidget {
     required this.onToggleAdded,
     this.onJoin,
     this.onSplit,
+    this.onFixMisaligned,
     this.onShift,
   });
 
@@ -224,6 +225,9 @@ class _ParagraphRow extends StatelessWidget {
   /// Moves the translations from here on along the paragraphs; null where
   /// there is nothing to move.
   final VoidCallback? onShift;
+
+  /// Opens the move the checks suggest for misaligned translations.
+  final VoidCallback? onFixMisaligned;
 
   /// What a right click on the translation offers: the row's actions that
   /// otherwise sit behind a tap, a swipe or the editor's buttons.
@@ -392,6 +396,9 @@ class _ParagraphRow extends StatelessWidget {
                 onRetranslate:
                     enabled && PassageFlagKind.all.contains(issue.code)
                     ? onRetranslate
+                    : null,
+                onMove: enabled && issue.code == misalignedCode
+                    ? onFixMisaligned
                     : null,
                 onDismiss: () => onDismiss(issue),
                 onIgnore:
@@ -641,10 +648,14 @@ class _IssueTile extends StatelessWidget {
     this.onDismiss,
     this.onIgnore,
     this.onRetranslate,
+    this.onMove,
   });
 
   final TranslationIssue issue;
   final VoidCallback? onApply;
+
+  /// Opens the move that puts misaligned translations right.
+  final VoidCallback? onMove;
   final VoidCallback? onDismiss;
 
   /// Hides a check issue for good (for false alarms).
@@ -707,6 +718,8 @@ class _IssueTile extends StatelessWidget {
           ),
           if (onApply != null)
             TextButton(onPressed: onApply, child: const Text('Apply')),
+          if (onMove != null)
+            TextButton(onPressed: onMove, child: const Text('Move…')),
           if (onRetranslate != null)
             IconButton(
               tooltip: 'Translate this paragraph again',
