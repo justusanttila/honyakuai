@@ -1123,6 +1123,60 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('a bookmark goes on the page shown and leads back to it', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db);
+    final button = find.byKey(const Key('reader-bookmark'));
+    final ribbon = find.byKey(const Key('reader-page-bookmark'));
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('page 2 of'), findsOneWidget);
+    expect(ribbon, findsNothing);
+    await tester.tap(button);
+    await settle(tester);
+    expect(ribbon, findsOneWidget);
+    expect(find.byTooltip('Remove bookmark'), findsOneWidget);
+
+    // It holds on to its paragraph, not to the words: a new translation
+    // keeps it.
+    final marked = (await tester.runAsync(
+      () => db.bookmarksDao.watchBookmarks('book').first,
+    ))!.single;
+    expect(marked.position, greaterThan(0));
+    await tester.runAsync(
+      () => db.customUpdate(
+        "UPDATE paragraphs SET translation = 'Said another way.' "
+        'WHERE position = ? AND chapter_id = 1',
+        variables: [Variable.withInt(marked.position)],
+        updates: {db.paragraphs},
+      ),
+    );
+    await settle(tester);
+
+    // Its place in the list leads back from another chapter.
+    await tester.tap(find.byTooltip('Next chapter'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chapter 2 of 2'), findsOneWidget);
+    expect(ribbon, findsNothing);
+    await tester.tap(find.byTooltip('Contents'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reader-bookmarks-tab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Said another way.'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chapter 1 of 2'), findsOneWidget);
+    expect(find.text('Said another way.'), findsOneWidget);
+    expect(ribbon, findsOneWidget);
+
+    await tester.tap(button);
+    await settle(tester);
+    expect(ribbon, findsNothing);
+    await unmount(tester);
+  });
+
   testWidgets('a page says which chapters are missing and queues them', (
     tester,
   ) async {

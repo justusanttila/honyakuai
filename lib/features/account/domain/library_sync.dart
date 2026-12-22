@@ -746,6 +746,7 @@ class LibrarySync extends ChangeNotifier {
       const TableUpdate('chapters'),
       const TableUpdate('paragraphs'),
       const TableUpdate('paragraph_notes'),
+      const TableUpdate('bookmarks'),
     });
     await pictures.removeUnused();
     try {

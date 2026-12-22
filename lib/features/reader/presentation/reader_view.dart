@@ -26,6 +26,7 @@ import '../../../core/utils/open_link.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../data/reader_images.dart';
 import '../data/reading_places.dart';
+import '../domain/reader_bookmarks.dart';
 import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
 import 'reader_paginator.dart';
@@ -829,6 +830,69 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     ], selected);
   }
 
+  /// The paragraphs a bookmark on [page] can go to, by their first block:
+  /// those that start on it, or else the one it is in the middle of.
+  static List<int> _markable(ReaderChapter chapter, ReaderPageLayout page) {
+    final here = <int>[];
+    final starting = <int>[];
+    for (final item in page.items) {
+      if (item is! TextSlice) continue;
+      final ref = (chapter.blocks[item.block] as ReaderTextBlock).ref;
+      if (ref == null) continue;
+      var first = item.block;
+      while (first > 0) {
+        final before = chapter.blocks[first - 1];
+        if (before is! ReaderTextBlock || before.ref != ref) break;
+        first--;
+      }
+      if (here.contains(first)) continue;
+      here.add(first);
+      if (first == item.block && item.start == 0) starting.add(first);
+    }
+    return starting.isEmpty ? here : starting;
+  }
+
+  /// The bookmarks on [page] of [chapter].
+  static List<ReaderBookmark> _bookmarksOn(
+    List<ReaderBookmark> all,
+    ReaderBook book,
+    ReaderChapter chapter,
+    ReaderPageLayout page,
+  ) {
+    if (all.isEmpty) return const [];
+    final index = book.chapters.indexOf(chapter);
+    final blocks = _markable(chapter, page);
+    return [
+      for (final b in all)
+        if (b.chapter == index && blocks.contains(b.block)) b,
+    ];
+  }
+
+  /// Puts a bookmark on the page shown, or takes off those it has.
+  Future<void> _toggleBookmark() async {
+    final onScreen = _pagesOnScreen;
+    final book = _book;
+    if (onScreen == null || book == null) return;
+    final (chapter, pages) = onScreen;
+    final all = ref.read(readerBookmarksProvider(widget.bookId));
+    final dao = ref.read(databaseProvider).bookmarksDao;
+    final here = [
+      for (final page in pages) ..._bookmarksOn(all, book, chapter, page),
+    ];
+    if (here.isNotEmpty) {
+      await dao.removeBookmarks(here.map((b) => b.id));
+      return;
+    }
+    final block = pages.expand((p) => _markable(chapter, p)).firstOrNull;
+    if (block == null) return;
+    final paragraph = (chapter.blocks[block] as ReaderTextBlock).ref!;
+    await dao.addBookmark(
+      widget.bookId,
+      paragraph.chapterIndex,
+      paragraph.number - 1,
+    );
+  }
+
   Set<ParagraphRef> get _flaggedOnChapter => {
     for (final block in _book!.chapters[_chapter].blocks)
       if (block is ReaderTextBlock && block.flagged && block.ref != null)
@@ -1011,9 +1075,12 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           bookId: widget.bookId,
           book: book,
           current: _chapter,
-          onOpen: (index) {
+          onOpen: (index, {block}) {
             Navigator.pop(context);
-            _openChapter(index, const _FirstPage());
+            _openChapter(
+              index,
+              block == null ? const _FirstPage() : _Anchor(block, 0),
+            );
           },
         ),
       ),
@@ -1255,6 +1322,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       },
     );
 
+    final bookmarks = ref.watch(readerBookmarksProvider(widget.bookId));
+    final onScreen = _pagesOnScreen;
     final page = _shownPage;
     final pages = _pages[_chapter];
     final status = pages == null
@@ -1319,6 +1388,16 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           onSearch: _openSearch,
           onSettings: _showSettings,
           onClose: () => Navigator.of(context).maybePop(),
+          bookmarked:
+              onScreen != null &&
+              onScreen.$2.any(
+                (p) => _bookmarksOn(bookmarks, book, onScreen.$1, p).isNotEmpty,
+              ),
+          onBookmark:
+              onScreen != null &&
+                  onScreen.$2.any((p) => _markable(onScreen.$1, p).isNotEmpty)
+              ? _toggleBookmark
+              : null,
         ),
         pageArea: Listener(
           onPointerSignal: (event) {
@@ -1573,9 +1652,35 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       images: _images,
       search: _searching ? _search : null,
     );
-    final page = Padding(
-      padding: padding,
-      child: ClipRect(child: content),
+    final marked =
+        _book != null &&
+        _bookmarksOn(
+          ref.watch(readerBookmarksProvider(widget.bookId)),
+          _book!,
+          chapter,
+          layout,
+        ).isNotEmpty;
+    final page = Stack(
+      children: [
+        Positioned.fill(
+          child: Padding(
+            padding: padding,
+            child: ClipRect(child: content),
+          ),
+        ),
+        // A ribbon in the margin, clear of the text.
+        if (marked)
+          Positioned(
+            top: 0,
+            right: 8,
+            child: Icon(
+              Icons.bookmark,
+              key: const Key('reader-page-bookmark'),
+              size: math.min(20, padding.top),
+              color: colors.muted,
+            ),
+          ),
+      ],
     );
     return SelectionArea(
       key: ValueKey(('selection', _selectionGeneration)),

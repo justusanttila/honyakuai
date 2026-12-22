@@ -11,13 +11,17 @@ class _ContentsSheet extends ConsumerStatefulWidget {
   final String bookId;
   final ReaderBook book;
   final int current;
-  final ValueChanged<int> onOpen;
+
+  /// Opens a chapter by its index, at [block] of it when given.
+  final void Function(int index, {int? block}) onOpen;
 
   @override
   ConsumerState<_ContentsSheet> createState() => _ContentsSheetState();
 }
 
-class _ContentsSheetState extends ConsumerState<_ContentsSheet> {
+class _ContentsSheetState extends ConsumerState<_ContentsSheet>
+    with SingleTickerProviderStateMixin {
+  late final _tabs = TabController(length: 2, vsync: this);
   final _scroll = ScrollController();
   final _list = ListController();
 
@@ -48,6 +52,7 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet> {
 
   @override
   void dispose() {
+    _tabs.dispose();
     _scroll.dispose();
     _list.dispose();
     super.dispose();
@@ -55,6 +60,37 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    // Follows the book, so an edited chapter title shows here at once.
+    final book =
+        ref.watch(readerBookProvider(widget.bookId)).value ?? widget.book;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TabBar(
+          controller: _tabs,
+          tabs: const [
+            Tab(text: 'Contents'),
+            Tab(key: Key('reader-bookmarks-tab'), text: 'Bookmarks'),
+          ],
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              _contents(context),
+              _Bookmarks(
+                bookId: widget.bookId,
+                book: book,
+                onOpen: widget.onOpen,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _contents(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     // Follows the book, so an edited chapter title shows here at once.
@@ -65,97 +101,151 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet> {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final rows = _rows(book);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-          child: Text('Contents', style: theme.textTheme.titleMedium),
-        ),
-        Expanded(
-          child: SuperListView.builder(
-            controller: _scroll,
-            listController: _list,
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-            itemCount: rows.length,
-            itemBuilder: (context, row) {
-              final (i, missing) = rows[row];
-              final chapter = book.chapters[i];
-              final number =
-                  (missing?.number ?? chapter.number ?? i + 1) + offset;
-              final title = missing?.title ?? chapter.title;
-              final current = i == widget.current && missing == null;
-              final flags = chapter.blocks
-                  .whereType<ReaderTextBlock>()
-                  .where((b) => b.flagged)
-                  .map((b) => b.ref)
-                  .toSet()
-                  .length;
-              final color = current
-                  ? scheme.onPrimaryContainer
-                  : missing != null
-                  ? theme.disabledColor
-                  : null;
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 1),
-                child: ListTile(
-                  key: ValueKey(
-                    missing == null
-                        ? 'reader-contents-$i'
-                        : 'reader-missing-$number',
-                  ),
-                  selected: current,
-                  selectedTileColor: scheme.primaryContainer,
-                  selectedColor: scheme.onPrimaryContainer,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  dense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                  horizontalTitleGap: 12,
-                  minLeadingWidth: 32,
-                  leading: SizedBox(
-                    width: 32,
-                    child: Text(
-                      '$number',
-                      textAlign: TextAlign.end,
-                      style: numberStyle?.copyWith(
-                        color: color ?? scheme.onSurfaceVariant,
-                        fontWeight: current ? FontWeight.w700 : null,
-                      ),
-                    ),
-                  ),
-                  title: Text(
-                    title.isEmpty ? 'Chapter $number' : title,
-                    style: TextStyle(
-                      color: missing == null ? null : color,
-                      fontWeight: current ? FontWeight.w700 : null,
-                    ),
-                  ),
-                  subtitle: current
-                      ? Text('Reading now', style: TextStyle(color: color))
-                      : missing != null
-                      ? Text('Not translated', style: TextStyle(color: color))
-                      : null,
-                  trailing: flags > 0
-                      ? Tooltip(
-                          message: '$flags flagged',
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.flag_outlined, size: 16),
-                              Text(' $flags'),
-                            ],
-                          ),
-                        )
-                      : null,
-                  onTap: () => widget.onOpen(i),
+    return SuperListView.builder(
+      controller: _scroll,
+      listController: _list,
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      itemCount: rows.length,
+      itemBuilder: (context, row) {
+        final (i, missing) = rows[row];
+        final chapter = book.chapters[i];
+        final number = (missing?.number ?? chapter.number ?? i + 1) + offset;
+        final title = missing?.title ?? chapter.title;
+        final current = i == widget.current && missing == null;
+        final flags = chapter.blocks
+            .whereType<ReaderTextBlock>()
+            .where((b) => b.flagged)
+            .map((b) => b.ref)
+            .toSet()
+            .length;
+        final color = current
+            ? scheme.onPrimaryContainer
+            : missing != null
+            ? theme.disabledColor
+            : null;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 1),
+          child: ListTile(
+            key: ValueKey(
+              missing == null ? 'reader-contents-$i' : 'reader-missing-$number',
+            ),
+            selected: current,
+            selectedTileColor: scheme.primaryContainer,
+            selectedColor: scheme.onPrimaryContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            dense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            horizontalTitleGap: 12,
+            minLeadingWidth: 32,
+            leading: SizedBox(
+              width: 32,
+              child: Text(
+                '$number',
+                textAlign: TextAlign.end,
+                style: numberStyle?.copyWith(
+                  color: color ?? scheme.onSurfaceVariant,
+                  fontWeight: current ? FontWeight.w700 : null,
                 ),
-              );
-            },
+              ),
+            ),
+            title: Text(
+              title.isEmpty ? 'Chapter $number' : title,
+              style: TextStyle(
+                color: missing == null ? null : color,
+                fontWeight: current ? FontWeight.w700 : null,
+              ),
+            ),
+            subtitle: current
+                ? Text('Reading now', style: TextStyle(color: color))
+                : missing != null
+                ? Text('Not translated', style: TextStyle(color: color))
+                : null,
+            trailing: flags > 0
+                ? Tooltip(
+                    message: '$flags flagged',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.flag_outlined, size: 16),
+                        Text(' $flags'),
+                      ],
+                    ),
+                  )
+                : null,
+            onTap: () => widget.onOpen(i),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The places marked in the book, each with its first words.
+class _Bookmarks extends ConsumerWidget {
+  const _Bookmarks({
+    required this.bookId,
+    required this.book,
+    required this.onOpen,
+  });
+
+  final String bookId;
+  final ReaderBook book;
+  final void Function(int index, {int? block}) onOpen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final bookmarks = ref.watch(readerBookmarksProvider(bookId));
+    final offset = ref.watch(chapterNumberOffsetProvider(bookId));
+    if (bookmarks.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'No bookmarks yet. The bookmark button at the top of the page '
+            'marks where you are.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
-      ],
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+      itemCount: bookmarks.length,
+      itemBuilder: (context, i) {
+        final bookmark = bookmarks[i];
+        final chapter = book.chapters.elementAtOrNull(bookmark.chapter);
+        final number = bookmark.number + offset;
+        final title = chapter?.title ?? '';
+        return ListTile(
+          key: ValueKey('reader-bookmark-${bookmark.id}'),
+          contentPadding: const EdgeInsets.only(left: 12, right: 4),
+          title: Text(
+            bookmark.block == null ? 'Not translated' : bookmark.excerpt,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            title.isEmpty ? 'Chapter $number' : 'Chapter $number: $title',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: IconButton(
+            tooltip: 'Remove bookmark',
+            icon: const Icon(Icons.close, size: 20),
+            onPressed: () => ref
+                .read(databaseProvider)
+                .bookmarksDao
+                .removeBookmarks([bookmark.id]),
+          ),
+          onTap: () => onOpen(bookmark.chapter, block: bookmark.block),
+        );
+      },
     );
   }
 }

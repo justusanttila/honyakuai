@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/core/database/daos/bookmarks_dao.dart';
 import 'package:honyakuai/features/reader/domain/reader_book_builder.dart';
+import 'package:honyakuai/features/reader/domain/reader_bookmarks.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 
 import '../helpers/texts.dart';
@@ -16,6 +18,7 @@ ReaderSourceChapter chapter(
 }) => ReaderSourceChapter(
   id: id,
   title: '第$id話',
+  number: id,
   translatedTitle: title,
   sourceHref: 'Text/ch1.xhtml',
   imageRefs: images,
@@ -180,5 +183,30 @@ void main() {
     ]) {
       expect(isSceneBreak(line), isFalse, reason: line);
     }
+  });
+
+  test('a bookmark on a line since joined to the one above is there', () {
+    final book = buildReaderBook(
+      title: 'Book',
+      chapters: [
+        chapter(
+          1,
+          'One',
+          [('あ', 'A.'), ('い', 'B and C.'), ('う', null)],
+          joined: {3},
+        ),
+        chapter(2, 'Two', [('え', null)]),
+      ],
+    );
+    PlacedBookmark at(int chapter, int position) => PlacedBookmark(
+      id: position,
+      chapterIndex: chapter,
+      position: position,
+      createdAt: DateTime(2026),
+    );
+    final placed = placeBookmarks(book, [at(0, 2), at(1, 0)]);
+    expect(placed.first.excerpt, 'B and C.');
+    expect(placed.last.block, isNull, reason: 'its chapter is missing');
+    expect(placed.last.number, 2);
   });
 }

@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/database/daos/bookmarks_dao.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../services/app_logger.dart';
@@ -19,6 +20,7 @@ import '../data/reader_images.dart';
 import '../data/reading_places.dart';
 import '../domain/original_text.dart';
 import '../domain/reader_book_builder.dart';
+import '../domain/reader_bookmarks.dart';
 import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
 
@@ -64,6 +66,21 @@ final readerBookProvider = FutureProvider.autoDispose
         ],
         original: original,
       );
+    });
+
+final _storedBookmarksProvider = StreamProvider.autoDispose
+    .family<List<PlacedBookmark>, String>(
+      (ref, bookId) =>
+          ref.watch(databaseProvider).bookmarksDao.watchBookmarks(bookId),
+    );
+
+/// The open book's bookmarks, in its order.
+final readerBookmarksProvider = Provider.autoDispose
+    .family<List<ReaderBookmark>, String>((ref, bookId) {
+      final book = ref.watch(readerBookProvider(bookId)).value;
+      final stored = ref.watch(_storedBookmarksProvider(bookId)).value;
+      if (book == null || stored == null) return const [];
+      return placeBookmarks(book, stored);
     });
 
 /// Whether a book is read as is (in its own language, untranslated).

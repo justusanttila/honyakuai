@@ -10,6 +10,7 @@ import 'package:sqlite3/common.dart' show CommonDatabase;
 import '../../features/paragraphs/data/batch_upgrade.dart';
 import '../../services/app_logger.dart';
 import 'daos/ai_sessions_dao.dart';
+import 'daos/bookmarks_dao.dart';
 import 'daos/books_dao.dart';
 import 'daos/chapters_dao.dart';
 import 'daos/glossary_dao.dart';
@@ -37,6 +38,7 @@ part 'app_database_maintenance.dart';
     Chapters,
     Paragraphs,
     ParagraphNotes,
+    Bookmarks,
     TranslationEdits,
     AiSessions,
     Projects,
@@ -52,6 +54,7 @@ part 'app_database_maintenance.dart';
     AiSessionsDao,
     ProjectsDao,
     ShelvesDao,
+    BookmarksDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -67,7 +70,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   @override
-  int get schemaVersion => 27;
+  int get schemaVersion => 28;
 
   @override
   MigrationStrategy get migration => buildAppDatabaseMigration(this);

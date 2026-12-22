@@ -269,6 +269,29 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           await convertAllBatches(db);
         });
       }
+
+      if (from < 28 && to >= 28) {
+        // Bookmarks, honorifics by series, and suggested chapter titles.
+        final bookmarks = await db
+            .customSelect(
+              "SELECT name FROM sqlite_master WHERE type='table' "
+              "AND name = 'bookmarks'",
+            )
+            .get();
+        if (bookmarks.isEmpty) await m.createTable(db.bookmarks);
+        await db.customStatement(
+          'CREATE INDEX IF NOT EXISTS bookmarks_paragraph '
+          'ON bookmarks (paragraph_id)',
+        );
+        for (final (table, column) in <(TableInfo, GeneratedColumn)>[
+          (db.projects, db.projects.honorifics),
+          (db.chapters, db.chapters.suggestedTitle),
+        ]) {
+          if (await _lacksColumn(db, table.actualTableName, column.name)) {
+            await m.addColumn(table, column);
+          }
+        }
+      }
     },
   );
 }

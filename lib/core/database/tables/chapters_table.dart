@@ -20,6 +20,10 @@ class Chapters extends Table {
   /// Translated chapter title
   TextColumn get translatedTitle => text()();
 
+  /// A title the model found better once it had translated the chapter to
+  /// its end, until the user takes it or turns it down. Null for none.
+  TextColumn get suggestedTitle => text().nullable()();
+
   /// HTML content before body
   TextColumn get htmlPrefix => text()();
 

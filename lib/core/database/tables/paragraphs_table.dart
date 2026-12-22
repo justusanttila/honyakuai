@@ -65,6 +65,23 @@ class ParagraphNotes extends Table {
   TextColumn get uid => text().nullable()();
 }
 
+/// A place in a book the user marked while reading. It holds on to its
+/// line rather than to words or a page, so it stays through a new
+/// translation and through any text size.
+@DataClassName('BookmarkRow')
+@TableIndex(name: 'bookmarks_paragraph', columns: {#paragraphId})
+class Bookmarks extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  IntColumn get paragraphId =>
+      integer().references(Paragraphs, #id, onDelete: KeyAction.cascade)();
+
+  DateTimeColumn get createdAt => dateTime()();
+
+  /// The row's id on every device, for sync. Filled when sync is installed.
+  TextColumn get uid => text().nullable()();
+}
+
 /// The latest changes to a book's translation with the text from before
 /// them, so an edit can be undone also after the app was closed. Stays on
 /// the device.

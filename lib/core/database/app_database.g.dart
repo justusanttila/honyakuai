@@ -1534,7 +1534,7 @@ class Book extends DataClass implements Insertable<Book> {
   /// `ReaderPosition` as JSON with `at`, its time in milliseconds.
   final String? readingPlace;
 
-  /// Whether this device holds the book's chapters and batches: null when
+  /// Whether this device holds the book's chapters and text: null when
   /// it does; `cloud` when they are only in the cloud (the book came from
   /// another device, or its download was removed here); `downloading`
   /// while they come. Never synced.
@@ -2487,6 +2487,17 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _suggestedTitleMeta = const VerificationMeta(
+    'suggestedTitle',
+  );
+  @override
+  late final GeneratedColumn<String> suggestedTitle = GeneratedColumn<String>(
+    'suggested_title',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _htmlPrefixMeta = const VerificationMeta(
     'htmlPrefix',
   );
@@ -2580,6 +2591,7 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     chapterIndex,
     title,
     translatedTitle,
+    suggestedTitle,
     htmlPrefix,
     htmlSuffix,
     sourceHref,
@@ -2641,6 +2653,15 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
       );
     } else if (isInserting) {
       context.missing(_translatedTitleMeta);
+    }
+    if (data.containsKey('suggested_title')) {
+      context.handle(
+        _suggestedTitleMeta,
+        suggestedTitle.isAcceptableOrUnknown(
+          data['suggested_title']!,
+          _suggestedTitleMeta,
+        ),
+      );
     }
     if (data.containsKey('html_prefix')) {
       context.handle(
@@ -2737,6 +2758,10 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
         DriftSqlType.string,
         data['${effectivePrefix}translated_title'],
       )!,
+      suggestedTitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}suggested_title'],
+      ),
       htmlPrefix: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}html_prefix'],
@@ -2794,6 +2819,10 @@ class Chapter extends DataClass implements Insertable<Chapter> {
   /// Translated chapter title
   final String translatedTitle;
 
+  /// A title the model found better once it had translated the chapter to
+  /// its end, until the user takes it or turns it down. Null for none.
+  final String? suggestedTitle;
+
   /// HTML content before body
   final String htmlPrefix;
 
@@ -2828,6 +2857,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     required this.chapterIndex,
     required this.title,
     required this.translatedTitle,
+    this.suggestedTitle,
     required this.htmlPrefix,
     required this.htmlSuffix,
     required this.sourceHref,
@@ -2845,6 +2875,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     map['chapter_index'] = Variable<int>(chapterIndex);
     map['title'] = Variable<String>(title);
     map['translated_title'] = Variable<String>(translatedTitle);
+    if (!nullToAbsent || suggestedTitle != null) {
+      map['suggested_title'] = Variable<String>(suggestedTitle);
+    }
     map['html_prefix'] = Variable<String>(htmlPrefix);
     map['html_suffix'] = Variable<String>(htmlSuffix);
     map['source_href'] = Variable<String>(sourceHref);
@@ -2871,6 +2904,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       chapterIndex: Value(chapterIndex),
       title: Value(title),
       translatedTitle: Value(translatedTitle),
+      suggestedTitle: suggestedTitle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(suggestedTitle),
       htmlPrefix: Value(htmlPrefix),
       htmlSuffix: Value(htmlSuffix),
       sourceHref: Value(sourceHref),
@@ -2899,6 +2935,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       chapterIndex: serializer.fromJson<int>(json['chapterIndex']),
       title: serializer.fromJson<String>(json['title']),
       translatedTitle: serializer.fromJson<String>(json['translatedTitle']),
+      suggestedTitle: serializer.fromJson<String?>(json['suggestedTitle']),
       htmlPrefix: serializer.fromJson<String>(json['htmlPrefix']),
       htmlSuffix: serializer.fromJson<String>(json['htmlSuffix']),
       sourceHref: serializer.fromJson<String>(json['sourceHref']),
@@ -2918,6 +2955,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       'chapterIndex': serializer.toJson<int>(chapterIndex),
       'title': serializer.toJson<String>(title),
       'translatedTitle': serializer.toJson<String>(translatedTitle),
+      'suggestedTitle': serializer.toJson<String?>(suggestedTitle),
       'htmlPrefix': serializer.toJson<String>(htmlPrefix),
       'htmlSuffix': serializer.toJson<String>(htmlSuffix),
       'sourceHref': serializer.toJson<String>(sourceHref),
@@ -2935,6 +2973,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     int? chapterIndex,
     String? title,
     String? translatedTitle,
+    Value<String?> suggestedTitle = const Value.absent(),
     String? htmlPrefix,
     String? htmlSuffix,
     String? sourceHref,
@@ -2949,6 +2988,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     chapterIndex: chapterIndex ?? this.chapterIndex,
     title: title ?? this.title,
     translatedTitle: translatedTitle ?? this.translatedTitle,
+    suggestedTitle: suggestedTitle.present
+        ? suggestedTitle.value
+        : this.suggestedTitle,
     htmlPrefix: htmlPrefix ?? this.htmlPrefix,
     htmlSuffix: htmlSuffix ?? this.htmlSuffix,
     sourceHref: sourceHref ?? this.sourceHref,
@@ -2973,6 +3015,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       translatedTitle: data.translatedTitle.present
           ? data.translatedTitle.value
           : this.translatedTitle,
+      suggestedTitle: data.suggestedTitle.present
+          ? data.suggestedTitle.value
+          : this.suggestedTitle,
       htmlPrefix: data.htmlPrefix.present
           ? data.htmlPrefix.value
           : this.htmlPrefix,
@@ -3002,6 +3047,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           ..write('chapterIndex: $chapterIndex, ')
           ..write('title: $title, ')
           ..write('translatedTitle: $translatedTitle, ')
+          ..write('suggestedTitle: $suggestedTitle, ')
           ..write('htmlPrefix: $htmlPrefix, ')
           ..write('htmlSuffix: $htmlSuffix, ')
           ..write('sourceHref: $sourceHref, ')
@@ -3021,6 +3067,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     chapterIndex,
     title,
     translatedTitle,
+    suggestedTitle,
     htmlPrefix,
     htmlSuffix,
     sourceHref,
@@ -3039,6 +3086,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           other.chapterIndex == this.chapterIndex &&
           other.title == this.title &&
           other.translatedTitle == this.translatedTitle &&
+          other.suggestedTitle == this.suggestedTitle &&
           other.htmlPrefix == this.htmlPrefix &&
           other.htmlSuffix == this.htmlSuffix &&
           other.sourceHref == this.sourceHref &&
@@ -3055,6 +3103,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
   final Value<int> chapterIndex;
   final Value<String> title;
   final Value<String> translatedTitle;
+  final Value<String?> suggestedTitle;
   final Value<String> htmlPrefix;
   final Value<String> htmlSuffix;
   final Value<String> sourceHref;
@@ -3069,6 +3118,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.chapterIndex = const Value.absent(),
     this.title = const Value.absent(),
     this.translatedTitle = const Value.absent(),
+    this.suggestedTitle = const Value.absent(),
     this.htmlPrefix = const Value.absent(),
     this.htmlSuffix = const Value.absent(),
     this.sourceHref = const Value.absent(),
@@ -3084,6 +3134,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     required int chapterIndex,
     required String title,
     required String translatedTitle,
+    this.suggestedTitle = const Value.absent(),
     required String htmlPrefix,
     required String htmlSuffix,
     required String sourceHref,
@@ -3106,6 +3157,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Expression<int>? chapterIndex,
     Expression<String>? title,
     Expression<String>? translatedTitle,
+    Expression<String>? suggestedTitle,
     Expression<String>? htmlPrefix,
     Expression<String>? htmlSuffix,
     Expression<String>? sourceHref,
@@ -3121,6 +3173,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       if (chapterIndex != null) 'chapter_index': chapterIndex,
       if (title != null) 'title': title,
       if (translatedTitle != null) 'translated_title': translatedTitle,
+      if (suggestedTitle != null) 'suggested_title': suggestedTitle,
       if (htmlPrefix != null) 'html_prefix': htmlPrefix,
       if (htmlSuffix != null) 'html_suffix': htmlSuffix,
       if (sourceHref != null) 'source_href': sourceHref,
@@ -3138,6 +3191,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Value<int>? chapterIndex,
     Value<String>? title,
     Value<String>? translatedTitle,
+    Value<String?>? suggestedTitle,
     Value<String>? htmlPrefix,
     Value<String>? htmlSuffix,
     Value<String>? sourceHref,
@@ -3153,6 +3207,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       chapterIndex: chapterIndex ?? this.chapterIndex,
       title: title ?? this.title,
       translatedTitle: translatedTitle ?? this.translatedTitle,
+      suggestedTitle: suggestedTitle ?? this.suggestedTitle,
       htmlPrefix: htmlPrefix ?? this.htmlPrefix,
       htmlSuffix: htmlSuffix ?? this.htmlSuffix,
       sourceHref: sourceHref ?? this.sourceHref,
@@ -3181,6 +3236,9 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     }
     if (translatedTitle.present) {
       map['translated_title'] = Variable<String>(translatedTitle.value);
+    }
+    if (suggestedTitle.present) {
+      map['suggested_title'] = Variable<String>(suggestedTitle.value);
     }
     if (htmlPrefix.present) {
       map['html_prefix'] = Variable<String>(htmlPrefix.value);
@@ -3217,6 +3275,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
           ..write('chapterIndex: $chapterIndex, ')
           ..write('title: $title, ')
           ..write('translatedTitle: $translatedTitle, ')
+          ..write('suggestedTitle: $suggestedTitle, ')
           ..write('htmlPrefix: $htmlPrefix, ')
           ..write('htmlSuffix: $htmlSuffix, ')
           ..write('sourceHref: $sourceHref, ')
@@ -4310,6 +4369,313 @@ class ParagraphNotesCompanion extends UpdateCompanion<ParagraphNoteRow> {
   }
 }
 
+class $BookmarksTable extends Bookmarks
+    with TableInfo<$BookmarksTable, BookmarkRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BookmarksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _paragraphIdMeta = const VerificationMeta(
+    'paragraphId',
+  );
+  @override
+  late final GeneratedColumn<int> paragraphId = GeneratedColumn<int>(
+    'paragraph_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES paragraphs (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, paragraphId, createdAt, uid];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'bookmarks';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BookmarkRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('paragraph_id')) {
+      context.handle(
+        _paragraphIdMeta,
+        paragraphId.isAcceptableOrUnknown(
+          data['paragraph_id']!,
+          _paragraphIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_paragraphIdMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  BookmarkRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BookmarkRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      paragraphId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}paragraph_id'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
+    );
+  }
+
+  @override
+  $BookmarksTable createAlias(String alias) {
+    return $BookmarksTable(attachedDatabase, alias);
+  }
+}
+
+class BookmarkRow extends DataClass implements Insertable<BookmarkRow> {
+  final int id;
+  final int paragraphId;
+  final DateTime createdAt;
+
+  /// The row's id on every device, for sync. Filled when sync is installed.
+  final String? uid;
+  const BookmarkRow({
+    required this.id,
+    required this.paragraphId,
+    required this.createdAt,
+    this.uid,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['paragraph_id'] = Variable<int>(paragraphId);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
+    return map;
+  }
+
+  BookmarksCompanion toCompanion(bool nullToAbsent) {
+    return BookmarksCompanion(
+      id: Value(id),
+      paragraphId: Value(paragraphId),
+      createdAt: Value(createdAt),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
+    );
+  }
+
+  factory BookmarkRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BookmarkRow(
+      id: serializer.fromJson<int>(json['id']),
+      paragraphId: serializer.fromJson<int>(json['paragraphId']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      uid: serializer.fromJson<String?>(json['uid']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'paragraphId': serializer.toJson<int>(paragraphId),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'uid': serializer.toJson<String?>(uid),
+    };
+  }
+
+  BookmarkRow copyWith({
+    int? id,
+    int? paragraphId,
+    DateTime? createdAt,
+    Value<String?> uid = const Value.absent(),
+  }) => BookmarkRow(
+    id: id ?? this.id,
+    paragraphId: paragraphId ?? this.paragraphId,
+    createdAt: createdAt ?? this.createdAt,
+    uid: uid.present ? uid.value : this.uid,
+  );
+  BookmarkRow copyWithCompanion(BookmarksCompanion data) {
+    return BookmarkRow(
+      id: data.id.present ? data.id.value : this.id,
+      paragraphId: data.paragraphId.present
+          ? data.paragraphId.value
+          : this.paragraphId,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      uid: data.uid.present ? data.uid.value : this.uid,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookmarkRow(')
+          ..write('id: $id, ')
+          ..write('paragraphId: $paragraphId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, paragraphId, createdAt, uid);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BookmarkRow &&
+          other.id == this.id &&
+          other.paragraphId == this.paragraphId &&
+          other.createdAt == this.createdAt &&
+          other.uid == this.uid);
+}
+
+class BookmarksCompanion extends UpdateCompanion<BookmarkRow> {
+  final Value<int> id;
+  final Value<int> paragraphId;
+  final Value<DateTime> createdAt;
+  final Value<String?> uid;
+  const BookmarksCompanion({
+    this.id = const Value.absent(),
+    this.paragraphId = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.uid = const Value.absent(),
+  });
+  BookmarksCompanion.insert({
+    this.id = const Value.absent(),
+    required int paragraphId,
+    required DateTime createdAt,
+    this.uid = const Value.absent(),
+  }) : paragraphId = Value(paragraphId),
+       createdAt = Value(createdAt);
+  static Insertable<BookmarkRow> custom({
+    Expression<int>? id,
+    Expression<int>? paragraphId,
+    Expression<DateTime>? createdAt,
+    Expression<String>? uid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (paragraphId != null) 'paragraph_id': paragraphId,
+      if (createdAt != null) 'created_at': createdAt,
+      if (uid != null) 'uid': uid,
+    });
+  }
+
+  BookmarksCompanion copyWith({
+    Value<int>? id,
+    Value<int>? paragraphId,
+    Value<DateTime>? createdAt,
+    Value<String?>? uid,
+  }) {
+    return BookmarksCompanion(
+      id: id ?? this.id,
+      paragraphId: paragraphId ?? this.paragraphId,
+      createdAt: createdAt ?? this.createdAt,
+      uid: uid ?? this.uid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (paragraphId.present) {
+      map['paragraph_id'] = Variable<int>(paragraphId.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookmarksCompanion(')
+          ..write('id: $id, ')
+          ..write('paragraphId: $paragraphId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $TranslationEditsTable extends TranslationEdits
     with TableInfo<$TranslationEditsTable, TranslationEditRow> {
   @override
@@ -5203,6 +5569,17 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _honorificsMeta = const VerificationMeta(
+    'honorifics',
+  );
+  @override
+  late final GeneratedColumn<String> honorifics = GeneratedColumn<String>(
+    'honorifics',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _uidMeta = const VerificationMeta('uid');
   @override
   late final GeneratedColumn<String> uid = GeneratedColumn<String>(
@@ -5213,7 +5590,7 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     requiredDuringInsert: false,
   );
   @override
-  List<GeneratedColumn> get $columns => [id, name, createdAt, uid];
+  List<GeneratedColumn> get $columns => [id, name, createdAt, honorifics, uid];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -5245,6 +5622,12 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('honorifics')) {
+      context.handle(
+        _honorificsMeta,
+        honorifics.isAcceptableOrUnknown(data['honorifics']!, _honorificsMeta),
+      );
+    }
     if (data.containsKey('uid')) {
       context.handle(
         _uidMeta,
@@ -5272,6 +5655,10 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      honorifics: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}honorifics'],
+      ),
       uid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}uid'],
@@ -5290,6 +5677,10 @@ class Project extends DataClass implements Insertable<Project> {
   final String name;
   final DateTime createdAt;
 
+  /// What its translations do with -san, -nim and the like: `keep` or
+  /// `drop` (see `Honorifics`). Null goes by the choice in Settings.
+  final String? honorifics;
+
   /// The row's id on every device, for sync (`drift_row_sync`). Filled
   /// when sync is installed; null until then.
   final String? uid;
@@ -5297,6 +5688,7 @@ class Project extends DataClass implements Insertable<Project> {
     required this.id,
     required this.name,
     required this.createdAt,
+    this.honorifics,
     this.uid,
   });
   @override
@@ -5305,6 +5697,9 @@ class Project extends DataClass implements Insertable<Project> {
     map['id'] = Variable<int>(id);
     map['name'] = Variable<String>(name);
     map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || honorifics != null) {
+      map['honorifics'] = Variable<String>(honorifics);
+    }
     if (!nullToAbsent || uid != null) {
       map['uid'] = Variable<String>(uid);
     }
@@ -5316,6 +5711,9 @@ class Project extends DataClass implements Insertable<Project> {
       id: Value(id),
       name: Value(name),
       createdAt: Value(createdAt),
+      honorifics: honorifics == null && nullToAbsent
+          ? const Value.absent()
+          : Value(honorifics),
       uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
     );
   }
@@ -5329,6 +5727,7 @@ class Project extends DataClass implements Insertable<Project> {
       id: serializer.fromJson<int>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      honorifics: serializer.fromJson<String?>(json['honorifics']),
       uid: serializer.fromJson<String?>(json['uid']),
     );
   }
@@ -5339,6 +5738,7 @@ class Project extends DataClass implements Insertable<Project> {
       'id': serializer.toJson<int>(id),
       'name': serializer.toJson<String>(name),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'honorifics': serializer.toJson<String?>(honorifics),
       'uid': serializer.toJson<String?>(uid),
     };
   }
@@ -5347,11 +5747,13 @@ class Project extends DataClass implements Insertable<Project> {
     int? id,
     String? name,
     DateTime? createdAt,
+    Value<String?> honorifics = const Value.absent(),
     Value<String?> uid = const Value.absent(),
   }) => Project(
     id: id ?? this.id,
     name: name ?? this.name,
     createdAt: createdAt ?? this.createdAt,
+    honorifics: honorifics.present ? honorifics.value : this.honorifics,
     uid: uid.present ? uid.value : this.uid,
   );
   Project copyWithCompanion(ProjectsCompanion data) {
@@ -5359,6 +5761,9 @@ class Project extends DataClass implements Insertable<Project> {
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      honorifics: data.honorifics.present
+          ? data.honorifics.value
+          : this.honorifics,
       uid: data.uid.present ? data.uid.value : this.uid,
     );
   }
@@ -5369,13 +5774,14 @@ class Project extends DataClass implements Insertable<Project> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('createdAt: $createdAt, ')
+          ..write('honorifics: $honorifics, ')
           ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, createdAt, uid);
+  int get hashCode => Object.hash(id, name, createdAt, honorifics, uid);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -5383,6 +5789,7 @@ class Project extends DataClass implements Insertable<Project> {
           other.id == this.id &&
           other.name == this.name &&
           other.createdAt == this.createdAt &&
+          other.honorifics == this.honorifics &&
           other.uid == this.uid);
 }
 
@@ -5390,17 +5797,20 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
   final Value<int> id;
   final Value<String> name;
   final Value<DateTime> createdAt;
+  final Value<String?> honorifics;
   final Value<String?> uid;
   const ProjectsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.honorifics = const Value.absent(),
     this.uid = const Value.absent(),
   });
   ProjectsCompanion.insert({
     this.id = const Value.absent(),
     required String name,
     required DateTime createdAt,
+    this.honorifics = const Value.absent(),
     this.uid = const Value.absent(),
   }) : name = Value(name),
        createdAt = Value(createdAt);
@@ -5408,12 +5818,14 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Expression<int>? id,
     Expression<String>? name,
     Expression<DateTime>? createdAt,
+    Expression<String>? honorifics,
     Expression<String>? uid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (createdAt != null) 'created_at': createdAt,
+      if (honorifics != null) 'honorifics': honorifics,
       if (uid != null) 'uid': uid,
     });
   }
@@ -5422,12 +5834,14 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Value<int>? id,
     Value<String>? name,
     Value<DateTime>? createdAt,
+    Value<String?>? honorifics,
     Value<String?>? uid,
   }) {
     return ProjectsCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       createdAt: createdAt ?? this.createdAt,
+      honorifics: honorifics ?? this.honorifics,
       uid: uid ?? this.uid,
     );
   }
@@ -5444,6 +5858,9 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (honorifics.present) {
+      map['honorifics'] = Variable<String>(honorifics.value);
+    }
     if (uid.present) {
       map['uid'] = Variable<String>(uid.value);
     }
@@ -5456,6 +5873,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('createdAt: $createdAt, ')
+          ..write('honorifics: $honorifics, ')
           ..write('uid: $uid')
           ..write(')'))
         .toString();
@@ -6622,6 +7040,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ChaptersTable chapters = $ChaptersTable(this);
   late final $ParagraphsTable paragraphs = $ParagraphsTable(this);
   late final $ParagraphNotesTable paragraphNotes = $ParagraphNotesTable(this);
+  late final $BookmarksTable bookmarks = $BookmarksTable(this);
   late final $TranslationEditsTable translationEdits = $TranslationEditsTable(
     this,
   );
@@ -6638,6 +7057,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'paragraph_notes_paragraph',
     'CREATE INDEX paragraph_notes_paragraph ON paragraph_notes (paragraph_id)',
   );
+  late final Index bookmarksParagraph = Index(
+    'bookmarks_paragraph',
+    'CREATE INDEX bookmarks_paragraph ON bookmarks (paragraph_id)',
+  );
   late final GlossaryDao glossaryDao = GlossaryDao(this as AppDatabase);
   late final BooksDao booksDao = BooksDao(this as AppDatabase);
   late final ChaptersDao chaptersDao = ChaptersDao(this as AppDatabase);
@@ -6645,6 +7068,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final AiSessionsDao aiSessionsDao = AiSessionsDao(this as AppDatabase);
   late final ProjectsDao projectsDao = ProjectsDao(this as AppDatabase);
   late final ShelvesDao shelvesDao = ShelvesDao(this as AppDatabase);
+  late final BookmarksDao bookmarksDao = BookmarksDao(this as AppDatabase);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6655,6 +7079,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     chapters,
     paragraphs,
     paragraphNotes,
+    bookmarks,
     translationEdits,
     aiSessions,
     projects,
@@ -6663,6 +7088,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     shelfSeries,
     paragraphsUntranslated,
     paragraphNotesParagraph,
+    bookmarksParagraph,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -6686,6 +7112,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('paragraph_notes', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'paragraphs',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('bookmarks', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
@@ -8143,6 +8576,7 @@ typedef $$ChaptersTableCreateCompanionBuilder =
       required int chapterIndex,
       required String title,
       required String translatedTitle,
+      Value<String?> suggestedTitle,
       required String htmlPrefix,
       required String htmlSuffix,
       required String sourceHref,
@@ -8159,6 +8593,7 @@ typedef $$ChaptersTableUpdateCompanionBuilder =
       Value<int> chapterIndex,
       Value<String> title,
       Value<String> translatedTitle,
+      Value<String?> suggestedTitle,
       Value<String> htmlPrefix,
       Value<String> htmlSuffix,
       Value<String> sourceHref,
@@ -8235,6 +8670,11 @@ class $$ChaptersTableFilterComposer
 
   ColumnFilters<String> get translatedTitle => $composableBuilder(
     column: $table.translatedTitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get suggestedTitle => $composableBuilder(
+    column: $table.suggestedTitle,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8356,6 +8796,11 @@ class $$ChaptersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get suggestedTitle => $composableBuilder(
+    column: $table.suggestedTitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get htmlPrefix => $composableBuilder(
     column: $table.htmlPrefix,
     builder: (column) => ColumnOrderings(column),
@@ -8442,6 +8887,11 @@ class $$ChaptersTableAnnotationComposer
 
   GeneratedColumn<String> get translatedTitle => $composableBuilder(
     column: $table.translatedTitle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get suggestedTitle => $composableBuilder(
+    column: $table.suggestedTitle,
     builder: (column) => column,
   );
 
@@ -8561,6 +9011,7 @@ class $$ChaptersTableTableManager
                 Value<int> chapterIndex = const Value.absent(),
                 Value<String> title = const Value.absent(),
                 Value<String> translatedTitle = const Value.absent(),
+                Value<String?> suggestedTitle = const Value.absent(),
                 Value<String> htmlPrefix = const Value.absent(),
                 Value<String> htmlSuffix = const Value.absent(),
                 Value<String> sourceHref = const Value.absent(),
@@ -8575,6 +9026,7 @@ class $$ChaptersTableTableManager
                 chapterIndex: chapterIndex,
                 title: title,
                 translatedTitle: translatedTitle,
+                suggestedTitle: suggestedTitle,
                 htmlPrefix: htmlPrefix,
                 htmlSuffix: htmlSuffix,
                 sourceHref: sourceHref,
@@ -8591,6 +9043,7 @@ class $$ChaptersTableTableManager
                 required int chapterIndex,
                 required String title,
                 required String translatedTitle,
+                Value<String?> suggestedTitle = const Value.absent(),
                 required String htmlPrefix,
                 required String htmlSuffix,
                 required String sourceHref,
@@ -8605,6 +9058,7 @@ class $$ChaptersTableTableManager
                 chapterIndex: chapterIndex,
                 title: title,
                 translatedTitle: translatedTitle,
+                suggestedTitle: suggestedTitle,
                 htmlPrefix: htmlPrefix,
                 htmlSuffix: htmlSuffix,
                 sourceHref: sourceHref,
@@ -8762,6 +9216,24 @@ final class $$ParagraphsTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$BookmarksTable, List<BookmarkRow>>
+  _bookmarksRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.bookmarks,
+    aliasName: 'paragraphs__id__bookmarks__paragraph_id',
+  );
+
+  $$BookmarksTableProcessedTableManager get bookmarksRefs {
+    final manager = $$BookmarksTableTableManager(
+      $_db,
+      $_db.bookmarks,
+    ).filter((f) => f.paragraphId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_bookmarksRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$ParagraphsTableFilterComposer
@@ -8847,6 +9319,31 @@ class $$ParagraphsTableFilterComposer
           }) => $$ParagraphNotesTableFilterComposer(
             $db: $db,
             $table: $db.paragraphNotes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> bookmarksRefs(
+    Expression<bool> Function($$BookmarksTableFilterComposer f) f,
+  ) {
+    final $$BookmarksTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.bookmarks,
+      getReferencedColumn: (t) => t.paragraphId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BookmarksTableFilterComposer(
+            $db: $db,
+            $table: $db.bookmarks,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -9004,6 +9501,31 @@ class $$ParagraphsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> bookmarksRefs<T extends Object>(
+    Expression<T> Function($$BookmarksTableAnnotationComposer a) f,
+  ) {
+    final $$BookmarksTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.bookmarks,
+      getReferencedColumn: (t) => t.paragraphId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BookmarksTableAnnotationComposer(
+            $db: $db,
+            $table: $db.bookmarks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$ParagraphsTableTableManager
@@ -9019,7 +9541,11 @@ class $$ParagraphsTableTableManager
           $$ParagraphsTableUpdateCompanionBuilder,
           (ParagraphRow, $$ParagraphsTableReferences),
           ParagraphRow,
-          PrefetchHooks Function({bool chapterId, bool paragraphNotesRefs})
+          PrefetchHooks Function({
+            bool chapterId,
+            bool paragraphNotesRefs,
+            bool bookmarksRefs,
+          })
         > {
   $$ParagraphsTableTableManager(_$AppDatabase db, $ParagraphsTable table)
     : super(
@@ -9081,11 +9607,16 @@ class $$ParagraphsTableTableManager
               )
               .toList(),
           prefetchHooksCallback:
-              ({chapterId = false, paragraphNotesRefs = false}) {
+              ({
+                chapterId = false,
+                paragraphNotesRefs = false,
+                bookmarksRefs = false,
+              }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
                     if (paragraphNotesRefs) db.paragraphNotes,
+                    if (bookmarksRefs) db.bookmarks,
                   ],
                   addJoins:
                       <
@@ -9142,6 +9673,26 @@ class $$ParagraphsTableTableManager
                           referencedColumn: 'paragraph_id',
                           typedResults: items,
                         ),
+                      if (bookmarksRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ParagraphRow,
+                          $ParagraphsTable,
+                          BookmarkRow,
+                          $BookmarksTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ParagraphsTableReferences
+                              ._bookmarksRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ParagraphsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).bookmarksRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'paragraph_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -9162,7 +9713,11 @@ typedef $$ParagraphsTableProcessedTableManager =
       $$ParagraphsTableUpdateCompanionBuilder,
       (ParagraphRow, $$ParagraphsTableReferences),
       ParagraphRow,
-      PrefetchHooks Function({bool chapterId, bool paragraphNotesRefs})
+      PrefetchHooks Function({
+        bool chapterId,
+        bool paragraphNotesRefs,
+        bool bookmarksRefs,
+      })
     >;
 typedef $$ParagraphNotesTableCreateCompanionBuilder =
     ParagraphNotesCompanion Function({
@@ -9559,6 +10114,298 @@ typedef $$ParagraphNotesTableProcessedTableManager =
       $$ParagraphNotesTableUpdateCompanionBuilder,
       (ParagraphNoteRow, $$ParagraphNotesTableReferences),
       ParagraphNoteRow,
+      PrefetchHooks Function({bool paragraphId})
+    >;
+typedef $$BookmarksTableCreateCompanionBuilder =
+    BookmarksCompanion Function({
+      Value<int> id,
+      required int paragraphId,
+      required DateTime createdAt,
+      Value<String?> uid,
+    });
+typedef $$BookmarksTableUpdateCompanionBuilder =
+    BookmarksCompanion Function({
+      Value<int> id,
+      Value<int> paragraphId,
+      Value<DateTime> createdAt,
+      Value<String?> uid,
+    });
+
+final class $$BookmarksTableReferences
+    extends BaseReferences<_$AppDatabase, $BookmarksTable, BookmarkRow> {
+  $$BookmarksTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ParagraphsTable _paragraphIdTable(_$AppDatabase db) =>
+      db.paragraphs.createAlias('bookmarks__paragraph_id__paragraphs__id');
+
+  $$ParagraphsTableProcessedTableManager get paragraphId {
+    final $_column = $_itemColumn<int>('paragraph_id')!;
+
+    final manager = $$ParagraphsTableTableManager(
+      $_db,
+      $_db.paragraphs,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_paragraphIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$BookmarksTableFilterComposer
+    extends Composer<_$AppDatabase, $BookmarksTable> {
+  $$BookmarksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$ParagraphsTableFilterComposer get paragraphId {
+    final $$ParagraphsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paragraphId,
+      referencedTable: $db.paragraphs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ParagraphsTableFilterComposer(
+            $db: $db,
+            $table: $db.paragraphs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BookmarksTableOrderingComposer
+    extends Composer<_$AppDatabase, $BookmarksTable> {
+  $$BookmarksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ParagraphsTableOrderingComposer get paragraphId {
+    final $$ParagraphsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paragraphId,
+      referencedTable: $db.paragraphs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ParagraphsTableOrderingComposer(
+            $db: $db,
+            $table: $db.paragraphs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BookmarksTableAnnotationComposer
+    extends Composer<_$AppDatabase, $BookmarksTable> {
+  $$BookmarksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
+
+  $$ParagraphsTableAnnotationComposer get paragraphId {
+    final $$ParagraphsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paragraphId,
+      referencedTable: $db.paragraphs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ParagraphsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.paragraphs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BookmarksTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $BookmarksTable,
+          BookmarkRow,
+          $$BookmarksTableFilterComposer,
+          $$BookmarksTableOrderingComposer,
+          $$BookmarksTableAnnotationComposer,
+          $$BookmarksTableCreateCompanionBuilder,
+          $$BookmarksTableUpdateCompanionBuilder,
+          (BookmarkRow, $$BookmarksTableReferences),
+          BookmarkRow,
+          PrefetchHooks Function({bool paragraphId})
+        > {
+  $$BookmarksTableTableManager(_$AppDatabase db, $BookmarksTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BookmarksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BookmarksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BookmarksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> paragraphId = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
+              }) => BookmarksCompanion(
+                id: id,
+                paragraphId: paragraphId,
+                createdAt: createdAt,
+                uid: uid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required int paragraphId,
+                required DateTime createdAt,
+                Value<String?> uid = const Value.absent(),
+              }) => BookmarksCompanion.insert(
+                id: id,
+                paragraphId: paragraphId,
+                createdAt: createdAt,
+                uid: uid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$BookmarksTable, BookmarkRow>(table),
+                  $$BookmarksTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({paragraphId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (paragraphId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.paragraphId,
+                                referencedTable: $$BookmarksTableReferences
+                                    ._paragraphIdTable(db),
+                                referencedColumn: $$BookmarksTableReferences
+                                    ._paragraphIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$BookmarksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $BookmarksTable,
+      BookmarkRow,
+      $$BookmarksTableFilterComposer,
+      $$BookmarksTableOrderingComposer,
+      $$BookmarksTableAnnotationComposer,
+      $$BookmarksTableCreateCompanionBuilder,
+      $$BookmarksTableUpdateCompanionBuilder,
+      (BookmarkRow, $$BookmarksTableReferences),
+      BookmarkRow,
       PrefetchHooks Function({bool paragraphId})
     >;
 typedef $$TranslationEditsTableCreateCompanionBuilder =
@@ -10262,6 +11109,7 @@ typedef $$ProjectsTableCreateCompanionBuilder =
       Value<int> id,
       required String name,
       required DateTime createdAt,
+      Value<String?> honorifics,
       Value<String?> uid,
     });
 typedef $$ProjectsTableUpdateCompanionBuilder =
@@ -10269,6 +11117,7 @@ typedef $$ProjectsTableUpdateCompanionBuilder =
       Value<int> id,
       Value<String> name,
       Value<DateTime> createdAt,
+      Value<String?> honorifics,
       Value<String?> uid,
     });
 
@@ -10293,6 +11142,11 @@ class $$ProjectsTableFilterComposer
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get honorifics => $composableBuilder(
+    column: $table.honorifics,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10326,6 +11180,11 @@ class $$ProjectsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get honorifics => $composableBuilder(
+    column: $table.honorifics,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get uid => $composableBuilder(
     column: $table.uid,
     builder: (column) => ColumnOrderings(column),
@@ -10349,6 +11208,11 @@ class $$ProjectsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get honorifics => $composableBuilder(
+    column: $table.honorifics,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get uid =>
       $composableBuilder(column: $table.uid, builder: (column) => column);
@@ -10385,11 +11249,13 @@ class $$ProjectsTableTableManager
                 Value<int> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<String?> honorifics = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
               }) => ProjectsCompanion(
                 id: id,
                 name: name,
                 createdAt: createdAt,
+                honorifics: honorifics,
                 uid: uid,
               ),
           createCompanionCallback:
@@ -10397,11 +11263,13 @@ class $$ProjectsTableTableManager
                 Value<int> id = const Value.absent(),
                 required String name,
                 required DateTime createdAt,
+                Value<String?> honorifics = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
               }) => ProjectsCompanion.insert(
                 id: id,
                 name: name,
                 createdAt: createdAt,
+                honorifics: honorifics,
                 uid: uid,
               ),
           withReferenceMapper: (p0) => p0
@@ -11198,6 +12066,8 @@ class $AppDatabaseManager {
       $$ParagraphsTableTableManager(_db, _db.paragraphs);
   $$ParagraphNotesTableTableManager get paragraphNotes =>
       $$ParagraphNotesTableTableManager(_db, _db.paragraphNotes);
+  $$BookmarksTableTableManager get bookmarks =>
+      $$BookmarksTableTableManager(_db, _db.bookmarks);
   $$TranslationEditsTableTableManager get translationEdits =>
       $$TranslationEditsTableTableManager(_db, _db.translationEdits);
   $$AiSessionsTableTableManager get aiSessions =>

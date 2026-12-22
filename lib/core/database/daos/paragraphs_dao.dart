@@ -368,7 +368,7 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
         }
       });
 
-  /// Deletes the book's text and notes.
+  /// Deletes the book's text, notes and bookmarks.
   Future<void> deleteByBook(String bookId) => transaction(() async {
     const ofBook = 'SELECT id FROM chapters WHERE book_id = ?';
     await customUpdate(
@@ -376,6 +376,13 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
       '(SELECT id FROM paragraphs WHERE chapter_id IN ($ofBook))',
       variables: [Variable.withString(bookId)],
       updates: {paragraphNotes},
+      updateKind: UpdateKind.delete,
+    );
+    await customUpdate(
+      'DELETE FROM bookmarks WHERE paragraph_id IN '
+      '(SELECT id FROM paragraphs WHERE chapter_id IN ($ofBook))',
+      variables: [Variable.withString(bookId)],
+      updates: {attachedDatabase.bookmarks},
       updateKind: UpdateKind.delete,
     );
     await customUpdate(
@@ -402,6 +409,12 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
       'DELETE FROM paragraph_notes WHERE paragraph_id NOT IN '
       '(SELECT id FROM paragraphs)',
       updates: {paragraphNotes},
+      updateKind: UpdateKind.delete,
+    );
+    await customUpdate(
+      'DELETE FROM bookmarks WHERE paragraph_id NOT IN '
+      '(SELECT id FROM paragraphs)',
+      updates: {attachedDatabase.bookmarks},
       updateKind: UpdateKind.delete,
     );
   });

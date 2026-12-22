@@ -27,8 +27,8 @@ const _added = LocalWhen('0');
 /// reading place), so every device lists the whole library and knows where
 /// it was in each book. Each book's content is a log of its own, named by
 /// its id (which names the book on every device: `syosetu-n9669bk`,
-/// `file-<hash>`): its chapters, its paragraphs with their translation and
-/// notes, and its pictures, one row each, so editing one paragraph sends
+/// `file-<hash>`): its chapters, its paragraphs with their translation,
+/// notes and bookmarks, and its pictures, one row each, so editing one paragraph sends
 /// that paragraph and nothing else. A device only pulls the logs of the
 /// books it keeps (`books.download_state` is null); the others show a cloud
 /// mark and download when opened, and a log nobody writes to goes to the
@@ -68,8 +68,9 @@ const _added = LocalWhen('0');
 List<SyncedTable> honyakuSyncTables() => [
   const SyncedTable(
     'projects',
-    columns: ['name', 'created_at'],
+    columns: ['name', 'created_at', 'honorifics'],
     scope: RowScope.fixed(libraryScope),
+    localWhen: {'honorifics': _added},
   ),
   const SyncedTable(
     'glossary_entries',
@@ -161,6 +162,7 @@ List<SyncedTable> honyakuSyncTables() => [
       'chapter_index',
       'title',
       'translated_title',
+      'suggested_title',
       'html_prefix',
       'html_suffix',
       'source_href',
@@ -175,6 +177,7 @@ List<SyncedTable> honyakuSyncTables() => [
     ],
     scope: RowScope.under('book_id'),
     references: {'book_id': 'books'},
+    localWhen: {'suggested_title': _added},
     uidFrom: "{row}.book_id || '/chapter/' || {row}.chapter_index",
     blanks: {},
   ),
@@ -217,6 +220,20 @@ List<SyncedTable> honyakuSyncTables() => [
         '(SELECT uid FROM paragraphs WHERE id = {row}.paragraph_id) '
         "|| '/' || {row}.code || '/' "
         '|| substr(COALESCE({row}.quote, {row}.message), 1, 24)',
+    heldWhen:
+        'EXISTS (SELECT 1 FROM paragraphs p WHERE p.id = {row}.paragraph_id '
+        'AND ${_untranslatedNovel.replaceAll('{p}', 'p')})',
+  ),
+  SyncedTable(
+    'bookmarks',
+    columns: ['paragraph_id', 'created_at'],
+    scope: const RowScope.via('paragraph_id'),
+    references: {'paragraph_id': 'paragraphs'},
+    // The same line marked on two devices is one bookmark.
+    uidFrom:
+        '(SELECT uid FROM paragraphs WHERE id = {row}.paragraph_id) '
+        "|| '/bookmark'",
+    // Like the notes, a bookmark waits until its line can go.
     heldWhen:
         'EXISTS (SELECT 1 FROM paragraphs p WHERE p.id = {row}.paragraph_id '
         'AND ${_untranslatedNovel.replaceAll('{p}', 'p')})',

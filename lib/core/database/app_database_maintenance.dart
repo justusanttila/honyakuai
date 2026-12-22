@@ -10,6 +10,7 @@ Future<void> clearAllDataImpl(AppDatabase db) async {
       batch.deleteAll(db.chapters);
       batch.deleteAll(db.paragraphs);
       batch.deleteAll(db.paragraphNotes);
+      batch.deleteAll(db.bookmarks);
       batch.deleteAll(db.translationEdits);
       batch.deleteAll(db.aiSessions);
       batch.deleteAll(db.projects);
