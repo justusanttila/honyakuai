@@ -52,7 +52,8 @@ String linkFirstHeadingToTocImpl(
     dotAll: true,
   );
   final match = heading.firstMatch(html);
-  final replacement = '<h1><a href="$tocHref">${escapeImpl(chapterTitle)}</a></h1>';
+  final replacement =
+      '<h1><a href="$tocHref">${escapeImpl(chapterTitle)}</a></h1>';
 
   if (match != null) {
     return html.replaceRange(match.start, match.end, replacement);
@@ -283,6 +284,14 @@ img {
 
 .untranslated {
   color: #777;
+}
+
+/* The original under its translation, when it is exported with it. */
+.original {
+  color: #666;
+  font-size: 0.9em;
+  text-indent: 0;
+  margin-bottom: 1em;
 }
 ''';
   }

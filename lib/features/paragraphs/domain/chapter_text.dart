@@ -174,10 +174,19 @@ class ChapterText {
 
   /// The translation as exports show it, as XHTML. A paragraph with none
   /// shows its original, in the class `untranslated`, which is gray.
-  String renderTranslation() {
+  ///
+  /// With [originalLanguage] every translated paragraph is followed by its
+  /// original in that language, in the class `original`, with the readings
+  /// over its words.
+  String renderTranslation({String? originalLanguage}) {
+    String originalPage(ChapterParagraph p) => originalLanguage == null
+        ? TranslationEngine.renderPage(p.source)
+        : Furigana.toRuby(TranslationEngine.renderPage(p.annotatedSource));
     final out = <String>[];
     for (final p in paragraphs) {
-      final page = TranslationEngine.renderPage(p.translation ?? p.source);
+      final page = p.isTranslated
+          ? TranslationEngine.renderPage(p.translation!)
+          : originalPage(p);
       if (page.isEmpty) continue;
       if (p.gapBefore && out.isNotEmpty) out.add('<br/>\n<br/>');
       out.add(
@@ -188,11 +197,48 @@ class ChapterText {
                 (m) => '<${m.group(1)} class="untranslated">',
               ),
       );
+      if (originalLanguage == null || !p.isTranslated || p.isPicture) continue;
+      out.add(
+        originalPage(p).replaceAllMapped(
+          // A heading's original is not a heading of the book.
+          _blockTag,
+          (m) => m.group(1) == null
+              ? '<p class="original" lang="$originalLanguage" '
+                    'xml:lang="$originalLanguage">'
+              : '</p>',
+        ),
+      );
     }
     return out.join('\n');
   }
 
+  static final _blockTag = RegExp(
+    r'^<(?:p|h[1-6])>|<(/)(?:p|h[1-6])>',
+    multiLine: true,
+  );
+
   static final _blockStart = RegExp(r'^<(p|h[1-6])>', multiLine: true);
+
+  /// The translation as Markdown, a blank line between paragraphs and a
+  /// line of asterisks where a scene ends. A paragraph with none is in the
+  /// original, and pictures are left out.
+  String renderMarkdown() {
+    final out = <String>[];
+    for (final p in paragraphs) {
+      final text = (p.translation ?? p.source)
+          .replaceAll(_picture, '')
+          .split('\n')
+          .map((line) => line.trimRight())
+          .where((line) => line.isNotEmpty)
+          .join('\n\n');
+      if (text.isEmpty) continue;
+      if (p.gapBefore && out.isNotEmpty) out.add('* * *');
+      out.add(text);
+    }
+    return out.join('\n\n');
+  }
+
+  static final _picture = RegExp(r'\{\{IMG:\d+\}\}');
 
   /// The chapter as a model reads it: one block of name, original and
   /// translation per paragraph. [from] and [to] limit it to some numbers.

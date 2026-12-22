@@ -1,13 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-import '../../../../core/providers/database_provider.dart';
-import '../../../../core/utils/book_id.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import '../../../../core/utils/file_names.dart';
-import '../../../../core/utils/platform_files.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../providers/translation_queue_provider.dart';
 import '../providers/translation_state.dart';
-import '../providers/chapter_status_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
@@ -16,8 +11,7 @@ import '../../../../core/presentation/app_snack_bar.dart';
 class ActionButtonsWidget extends HookConsumerWidget {
   final ValueNotifier<Set<int>> selectedChapters;
 
-  /// On a phone the buttons sit in a bar pinned under the chapter list:
-  /// Start takes the width and Export EPUB shrinks to an icon.
+  /// On a phone the button sits in a bar pinned under the chapter list.
   final bool compact;
 
   const ActionButtonsWidget({
@@ -41,16 +35,6 @@ class ActionButtonsWidget extends HookConsumerWidget {
     final run = ref.watch(activeRunProvider);
     final runningElsewhere = run != null && run.bookId != bookId;
 
-    // Check if any translated chapters exist
-    final hasTranslatedChapters = bookId != null
-        ? ref
-              .watch(hasTranslatedChaptersProvider(bookId))
-              .maybeWhen(
-                data: (hasChapters) => hasChapters,
-                orElse: () => false,
-              )
-        : false;
-
     final requiresApiKey = aiProvider.requiresApiKey;
     final hasModels = availableModels.maybeWhen(
       data: (models) => models.isNotEmpty,
@@ -73,9 +57,6 @@ class ActionButtonsWidget extends HookConsumerWidget {
       translating: (_, _, _, _, _) => true,
       orElse: () => false,
     );
-    final canExportEpub =
-        epubPath != null && epubPathValid && hasTranslatedChapters;
-
     final validation =
         !canStart &&
             translationState.maybeWhen(idle: () => true, orElse: () => false)
@@ -94,28 +75,14 @@ class ActionButtonsWidget extends HookConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (validation != null) ...[validation, const SizedBox(height: 6)],
-          Row(
-            children: [
-              Expanded(
-                child: _primaryButton(
-                  context,
-                  ref,
-                  padding: 14,
-                  isTranslatingNow: isTranslatingNow,
-                  runningElsewhere: runningElsewhere,
-                  canStart: canStart,
-                  isBusy: isBusy,
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filledTonal(
-                icon: const Icon(Icons.file_download),
-                tooltip: 'Export EPUB',
-                onPressed: canExportEpub
-                    ? () => _exportEpub(context, ref)
-                    : null,
-              ),
-            ],
+          _primaryButton(
+            context,
+            ref,
+            padding: 14,
+            isTranslatingNow: isTranslatingNow,
+            runningElsewhere: runningElsewhere,
+            canStart: canStart,
+            isBusy: isBusy,
           ),
         ],
       );
@@ -127,50 +94,14 @@ class ActionButtonsWidget extends HookConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final startButton = _primaryButton(
-                  context,
-                  ref,
-                  padding: 16,
-                  isTranslatingNow: isTranslatingNow,
-                  runningElsewhere: runningElsewhere,
-                  canStart: canStart,
-                  isBusy: isBusy,
-                );
-
-                final exportEpubButton = FilledButton.tonalIcon(
-                  icon: const Icon(Icons.file_download),
-                  label: const Text('Export EPUB'),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.all(16),
-                  ),
-                  onPressed: canExportEpub
-                      ? () => _exportEpub(context, ref)
-                      : null,
-                );
-
-                // Wide: one row, with Start emphasized.
-                if (constraints.maxWidth >= 640) {
-                  return Row(
-                    children: [
-                      Expanded(flex: 2, child: startButton),
-                      const SizedBox(width: 8),
-                      Expanded(child: exportEpubButton),
-                    ],
-                  );
-                }
-
-                // Otherwise Export EPUB sits under Start.
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    startButton,
-                    const SizedBox(height: 8),
-                    exportEpubButton,
-                  ],
-                );
-              },
+            _primaryButton(
+              context,
+              ref,
+              padding: 16,
+              isTranslatingNow: isTranslatingNow,
+              runningElsewhere: runningElsewhere,
+              canStart: canStart,
+              isBusy: isBusy,
             ),
             if (validation != null) ...[const SizedBox(height: 8), validation],
           ],
@@ -286,71 +217,6 @@ class ActionButtonsWidget extends HookConsumerWidget {
         );
   }
 
-  void _exportEpub(BuildContext context, WidgetRef ref) async {
-    try {
-      // Use the translated book title as the suggested file name, falling back
-      // to 'translated_book' if the title hasn't been translated yet.
-      final bookTitle = await ref.read(translatedBookTitleProvider.future);
-
-      // Get chapter numbers for the filename
-      String chapterSuffix = '';
-      final epubPath = ref.read(epubPathProvider);
-      if (epubPath != null) {
-        final bookId = bookIdForPath(epubPath);
-
-        try {
-          final chapters = [
-            for (final chapter
-                in await ref
-                    .read(databaseProvider)
-                    .paragraphsDao
-                    .countsOf(bookId))
-              if (chapter.isTranslated) chapter,
-          ];
-
-          if (chapters.isNotEmpty) {
-            // Extract chapter numbers from titles
-            final chapterNumbers = chapters
-                .map((ch) => _extractFirstChapterNumberFromTitle(ch.title))
-                .whereType<int>()
-                .toList();
-
-            if (chapterNumbers.isNotEmpty) {
-              chapterNumbers.sort();
-              final firstNum = chapterNumbers.first;
-              final lastNum = chapterNumbers.last;
-              chapterSuffix = ' [$firstNum-$lastNum]';
-            }
-          }
-        } catch (_) {
-          // If we can't fetch chapters, just proceed without the suffix
-        }
-      }
-
-      final saved = await saveFileWith(
-        dialogTitle: 'Save Translated EPUB',
-        fileName: safeFileName(
-          bookTitle,
-          suffix: bookTitle.trim().isEmpty ? '' : chapterSuffix,
-          extension: 'epub',
-          fallback: 'translated_book',
-        ),
-        extension: 'epub',
-        write: (path) => ref
-            .read(translationStateProvider.notifier)
-            .exportTranslation(outputPath: path),
-      );
-
-      if (saved != null && context.mounted) {
-        Snacks.of(context).success('EPUB exported successfully to: $saved');
-      }
-    } catch (e) {
-      if (context.mounted) {
-        Snacks.of(context).error('Failed to export EPUB: $e');
-      }
-    }
-  }
-
   String _getValidationMessage(WidgetRef ref) {
     final epubPath = ref.watch(epubPathProvider);
     final epubPathValid = ref.watch(epubPathValidProvider);
@@ -364,11 +230,5 @@ class ActionButtonsWidget extends HookConsumerWidget {
       return 'Please select at least one chapter';
     }
     return 'Please enter your API key';
-  }
-
-  int? _extractFirstChapterNumberFromTitle(String title) {
-    final match = RegExp(r'(\d+)').firstMatch(title);
-    if (match == null) return null;
-    return int.tryParse(match.group(1) ?? '');
   }
 }

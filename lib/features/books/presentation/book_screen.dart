@@ -34,6 +34,7 @@ import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
 import 'book_cover.dart';
 import 'details_and_titles_sheet.dart';
+import 'export_dialog.dart';
 import 'book_navigation.dart';
 import 'book_queue_card.dart';
 import 'book_settings_screen.dart';
@@ -434,6 +435,9 @@ class _BookScreenState extends ConsumerState<BookScreen> {
             book: book,
             webNovel: novel != null,
             novel: novel,
+            canExport:
+                ref.watch(hasTranslatedChaptersProvider(book.id)).value ??
+                false,
             onRefresh: _refresh,
             inPane: widget.inPane,
           ),
@@ -812,10 +816,14 @@ class _BookMenu extends StatelessWidget {
     required this.webNovel,
     required this.onRefresh,
     required this.inPane,
+    required this.canExport,
     this.novel,
   });
 
   final Book book;
+
+  /// Whether any of its text is translated.
+  final bool canExport;
   final bool inPane;
   final bool webNovel;
   final SyosetuNovelRef? novel;
@@ -839,6 +847,12 @@ class _BookMenu extends StatelessWidget {
             key: const Key('book-open-original'),
             value: () => openInBrowser(context, original),
             child: const Text('Open original page'),
+          ),
+        if (canExport)
+          PopupMenuItem(
+            key: const Key('book-export'),
+            value: () => showExportDialog(context, book.id),
+            child: const Text('Export…'),
           ),
         PopupMenuItem(
           key: const Key('book-settings'),
