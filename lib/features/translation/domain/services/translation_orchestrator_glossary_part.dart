@@ -36,8 +36,9 @@ Future<void> _takeGlossaryEntries(
         continue;
       }
       final reading = _readingOf(entry.term, readings);
-      if (reading != null)
+      if (reading != null) {
         await update(i, entry.copyWith(reading: () => reading));
+      }
     }
 
     for (var entry in incoming.values) {
