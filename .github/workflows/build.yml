@@ -14,7 +14,9 @@ run-name: ${{ inputs.channel == 'beta' && 'Beta · Build' || 'Build' }}
 # it builds, so each build installs over the last on every platform, and a
 # build made on a computer from pubspec.yaml after a git pull counts on
 # from the same number. Each file is named after both, as
-# HonyakuAI-1.0.0-42-android-arm64.apk, and so is the artifact holding it.
+# HonyakuAI-1.0.0-42-android-arm64.apk.
+# It is uploaded as it is (archive: false), so it downloads without a zip
+# around it, and its artifact has the file's own name.
 #
 # The repository's secrets it reads:
 #   PACKAGES_TOKEN             reads multi_provider_ai, conversation_ui,
@@ -271,10 +273,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: inputs.android
         with:
-          name: ${{ env.APK }}
           path: honyakuai/${{ env.APK }}.apk
           if-no-files-found: error
           retention-days: 14
+          archive: false
 
       # Every processor in one bundle, from which Play hands each phone its
       # own. Play only takes a bundle signed with the upload key it knows,
@@ -299,10 +301,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: inputs.play || inputs.play_upload
         with:
-          name: ${{ needs.version.outputs.file }}-play
           path: honyakuai/${{ needs.version.outputs.file }}-play.aab
           if-no-files-found: error
           retention-days: 14
+          archive: false
 
       # Play shows at most 500 characters under "What's new": the headings
       # of the version's changelog section fit, the full entries don't.
@@ -410,10 +412,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: inputs.windows
         with:
-          name: ${{ env.SETUP }}
           path: honyakuai/build/windows/installer/${{ env.SETUP }}.exe
           if-no-files-found: error
           retention-days: 14
+          archive: false
 
       # The Microsoft Store's package: the app built again with
       # APP_STORE=msstore, so the Store updates it, with the Visual C++
@@ -459,10 +461,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: inputs.ms_store || inputs.ms_store_upload
         with:
-          name: ${{ env.STORE }}
           path: honyakuai/build/windows/msix/${{ env.STORE }}.msix
           if-no-files-found: error
           retention-days: 14
+          archive: false
 
   linux:
     needs: version
@@ -505,10 +507,10 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.FILE }}-linux-x64
           path: honyakuai/${{ env.FILE }}-linux-x64.tar.gz
           if-no-files-found: error
           retention-days: 14
+          archive: false
 
   # macOS and iOS, for anttila.dev and for the App Store, share one runner,
   # so their setup is paid for once.
@@ -563,18 +565,18 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: inputs.macos
         with:
-          name: ${{ env.FILE }}-macos
           path: honyakuai/${{ env.FILE }}-macos.pkg
           if-no-files-found: error
           retention-days: 14
+          archive: false
 
       - uses: actions/upload-artifact@v7
         if: inputs.ios
         with:
-          name: ${{ env.FILE }}-ios-unsigned
           path: honyakuai/${{ env.FILE }}-ios-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+          archive: false
 
       # Apple asks of every build whether it uses encryption that needs
       # export documents. The APPLE_EXPORT_COMPLIANCE variable answers for
@@ -656,18 +658,18 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: inputs.app_store_ios
         with:
-          name: ${{ env.FILE }}-app-store-ios
           path: honyakuai/${{ env.FILE }}-app-store-ios.ipa
           if-no-files-found: error
           retention-days: 14
+          archive: false
 
       - uses: actions/upload-artifact@v7
         if: inputs.app_store_macos
         with:
-          name: ${{ env.FILE }}-app-store-macos
           path: honyakuai/${{ env.FILE }}-app-store-macos.pkg
           if-no-files-found: error
           retention-days: 14
+          archive: false
 
       # Sends the builds to App Store Connect, where they appear in
       # TestFlight once Apple has processed them; nothing is submitted for
@@ -712,7 +714,7 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: ${{ needs.version.outputs.file }}-ms-store-*
           merge-multiple: true
