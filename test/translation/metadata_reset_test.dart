@@ -2,8 +2,6 @@ import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
-import 'package:honyakuai/features/translation/data/models/translation_batch.dart'
-    as model;
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/chapter_selection/chapter_row_tile.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/chapter_selection/chapter_selection_display_utils.dart';
@@ -71,26 +69,14 @@ void main() {
 
   testWidgets('the metadata row offers its reset once a part is translated, '
       'and can still be chosen for the rest', (tester) async {
-    const batch = model.TranslationBatch(
-      id: 0,
-      label: 'Metadata',
-      pageIds: [],
-      chapters: [],
-      pageCount: 0,
-      approxContentLength: 0,
-      batchType: 'metadata',
-      batchIndex: 0,
-    );
     final chosen = ValueNotifier(false);
     var resets = 0;
     Future<void> show({required bool started}) => tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: ChapterRowTile(
-            item: groupItemsForDisplay(const [batch]).single,
-            translatedChapters: const {},
-            translatedBatches: const {},
-            failedBatches: const {},
+            item: const ChapterListItem.bookDetails(),
+            failedChapters: const {},
             selectedChapters: ValueNotifier({}),
             selectedMetadata: chosen,
             metadataStarted: started,

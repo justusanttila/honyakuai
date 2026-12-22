@@ -12,10 +12,10 @@ import 'package:honyakuai/features/translation/domain/services/translation_promp
 import 'package:honyakuai/features/translation/domain/services/translation_tools.dart';
 import 'package:honyakuai/features/translation/domain/session/translation_session.dart';
 
-/// Japanese into English must read word for word as before other languages
-/// existed: the stored translation sessions are served from the provider's
-/// prompt cache, and the results were tuned on these prompts. The fixtures
-/// were written from main before the change.
+/// The Japanese into English prompts, word for word: other languages and
+/// refactorings must not change them by accident, since the results were
+/// tuned on them. Change a fixture together with its prompt when a change is
+/// meant.
 void main() {
   const ja = LanguagePair.japaneseToEnglish;
   String fixture(String name) =>
@@ -31,42 +31,19 @@ void main() {
   test('session prompt and tool', () {
     expect(sessionSystemPromptFor(ja), fixture('session_system'));
     expect(
-      jsonEncode(sessionSubmitToolFor(ja).toJson()),
+      jsonEncode(submitTranslationToolFor(ja).definition.toJson()),
       fixture('session_tool'),
     );
   });
 
-  test('batch prompts and tools', () {
+  test('the prompt of a request sent on its own', () {
     expect(
-      TranslationEngine.buildMarkdownSystemPrompt(
+      TranslationEngine.buildSystemPrompt(
         glossary: glossary,
-        overallSummary: 'S',
-        priorChapterSummaries: const ['a'],
-        isMultiPage: false,
         chapterTitles: const ['T'],
         languages: ja,
       ),
-      fixture('markdown_single'),
-    );
-    expect(
-      TranslationEngine.buildMarkdownSystemPrompt(
-        glossary: glossary,
-        overallSummary: '',
-        priorChapterSummaries: const [],
-        isMultiPage: true,
-        languages: ja,
-      ),
-      fixture('markdown_multi'),
-    );
-    expect(
-      jsonEncode(
-        buildSubmitTranslationTool(
-          isMultiPage: true,
-          pageKeys: ['p0'],
-          languages: ja,
-        ).definition.toJson(),
-      ),
-      fixture('tool_translation'),
+      fixture('request_system'),
     );
   });
 

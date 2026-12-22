@@ -1,117 +1,100 @@
 import 'dart:io';
 
-import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:honyakuai/core/providers/translation_providers.dart';
-import 'package:honyakuai/core/providers/database_provider.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
-import 'package:honyakuai/features/epub/domain/services/epub_pipeline_refactored.dart';
-import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
+import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/core/utils/book_id.dart';
+import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
+import 'package:honyakuai/features/paragraphs/data/chapter_texts.dart';
+import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// Generates a deterministic hash from a string path
-String _generateBookId(String path) {
-  // Normalize path to lowercase for case-insensitive file systems (Windows)
-  final normalizedPath = path.toLowerCase();
-  var hash = 5381;
-  for (var i = 0; i < normalizedPath.length; i++) {
-    hash = ((hash << 5) + hash) + normalizedPath.codeUnitAt(i); // hash * 33 + c
-  }
-  return hash.abs().toString();
-}
+import 'helpers/queue_backend.dart';
+import 'helpers/tiny_epub.dart';
 
-/// A real novel the test runs on. It is not in the repository, so the test
-/// runs only where a copy sits at the project root.
-const _testEpub = '新妹魔王の契約者 III.epub';
-
+/// Runs from an EPUB file no one opened before to stored translations, with
+/// only the model scripted.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group(
-      'TranslationStateNotifier startTranslation flow (select batches + start)',
-      () {
-    test(
-        'select batches then start translation persists summaries & chapters without UNIQUE errors',
-        () async {
-      const epubPath = _testEpub;
+  test('a file is read, translated and stored; a paragraph the model left '
+      'out is asked for again, and only that one', () async {
+    final folder = await Directory.systemTemp.createTemp('start_translation');
+    final path = '${folder.path}/tiny.epub';
+    await writeTinyEpub(path);
+    // The book's pictures are kept in the app's folder.
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          ..setMockMethodCallHandler(paths, (_) async => folder.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+    SharedPreferences.setMockInitialValues({});
+    final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
+    // Paragraphs are numbered through the request, and the picture of the
+    // first chapter isn't sent.
+    final walked = List.filled(40, 'He walked.').join(' ');
+    final night = List.filled(40, 'Night came.').join(' ');
+    final backend = QueueBackend([
+      submit('1', {
+        'p0': '⟦1⟧ # Chapter One\n⟦2⟧ Morning came.\n⟦3⟧ $walked',
+        'p1': '⟦4⟧ # Chapter Two',
+      }),
+      submit('2', {'p1': '⟦5⟧ $night'}),
+    ]);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        sharedPreferencesProvider.overrideWithValue(
+          await SharedPreferences.getInstance(),
+        ),
+        aiServiceProvider.overrideWithValue(
+          AIService(
+            apiKey: 'k',
+            provider: AIProvider.venice,
+            model: 'm',
+            backend: backend,
+          ),
+        ),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+      await folder.delete(recursive: true);
+    });
 
-      // In-memory DB for isolation
-      final inMemoryDb =
-          AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
+    await container
+        .read(translationStateProvider.notifier)
+        .startTranslation(
+          epubPath: path,
+          yamlPath: null,
+          selectedChapterIndices: const [0, 1],
+          translateMetadata: false,
+        );
 
-      final fakeAiService = AIService(
-          apiKey: '', provider: AIProvider.fakeai, model: 'fakeai-fast');
-
-      // Mock SharedPreferences
-      SharedPreferences.setMockInitialValues({});
-
-      final container = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(inMemoryDb),
-        aiServiceProvider.overrideWithValue(fakeAiService),
-        sharedPreferencesProvider
-            .overrideWithValue(await SharedPreferences.getInstance()),
-      ]);
-
-      addTearDown(() async {
-        container.dispose();
-        await inMemoryDb.close();
-      });
-
-      // Get orchestrator and build batches to simulate user selecting them
-      final orchestrator = container.read(translationOrchestratorProvider);
-      assert(orchestrator != null, 'Orchestrator should not be null in test');
-      final epubBook = await orchestrator!.loadEpubBook(epubPath);
-      final pipeline = EpubPipelineRefactored(book: epubBook);
-      final batches = await pipeline.buildTranslationBatches();
-
-      expect(batches, isNotEmpty);
-
-      // Simulate selecting first batch (as the user would in UI)
-      final selectedBatchIds = batches.take(1).map((b) => b.id).toList();
-      // Convert batch IDs to chapter indices for the new API
-      final selectedChapterIndices = <int>[];
-      for (final batchId in selectedBatchIds) {
-        final batch = batches.firstWhere((b) => b.id == batchId);
-        selectedChapterIndices.addAll(batch.getChapterIndices());
-      }
-
-      // Now start translation via the TranslationStateNotifier (simulates pressing Start)
-      final notifier = container.read(translationStateProvider.notifier);
-
-      // Call startTranslation (this performs full workflow including saving summaries)
-      await notifier.startTranslation(
-        epubPath: epubPath,
-        yamlPath: null,
-        selectedChapterIndices: selectedChapterIndices,
-        translateMetadata: false,
-      );
-
-      // After completion, ensure database has translated batches
-      final repo = container.read(translationRepositoryProvider);
-      final bookId = _generateBookId(epubPath);
-
-      final dbBatches = await repo.getBatchesForBook(bookId);
-      final translatedBatches = dbBatches.where((b) => b.isTranslated).toList();
-
-      expect(translatedBatches.length, greaterThan(0),
-          reason: 'At least one batch should be marked as translated');
-
-      // Optionally verify junctions exist for translated content batches (skip metadata batch)
-      for (final batch in translatedBatches) {
-        if (batch.batchType == 'metadata') continue; // Metadata batch doesn't have real chapter junctions
-        final junctions = await repo.getJunctionsForBatch(batch.id);
-        expect(junctions.length, greaterThan(0),
-            reason:
-                'Translated content batch ${batch.id} should have chapter junctions');
-      }
-    },
-        timeout: Timeout(Duration(minutes: 3)),
-        skip: File(_testEpub).existsSync()
-            ? false
-            : 'needs $_testEpub at the project root');
+    final stats = container.read(lastTranslationRunStatsProvider)!;
+    expect(stats.failures.map((f) => f.message), isEmpty);
+    expect(backend.requests, hasLength(2));
+    expect(backend.turns, isEmpty);
+    final chapters = await db.chapterTexts(bookIdForPath(path));
+    expect(
+      [
+        for (final chapter in chapters)
+          [for (final p in chapter.paragraphs) p.translation],
+      ],
+      [
+        ['# Chapter One', 'Morning came.', '{{IMG:0}}', walked],
+        ['# Chapter Two', night],
+      ],
+    );
+    final asked = backend.requests.last.last.content;
+    expect(asked, contains('⟦5⟧'));
+    expect(asked, isNot(contains('⟦1⟧')));
   });
 }

@@ -1,31 +1,26 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
-import 'package:epubx/epubx.dart' show EpubBook;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/core/database/app_database.dart'
-    hide TranslationBatch;
+import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
-import 'package:honyakuai/features/epub/domain/services/epub_batch_builder.dart';
-import 'package:honyakuai/features/epub/domain/services/epub_pipeline_refactored.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
-import 'package:honyakuai/features/review/domain/translation_issue.dart';
-import 'package:honyakuai/features/translation/data/models/translatable_chapter.dart';
 import 'package:honyakuai/features/translation/data/models/translation_batch.dart';
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_orchestrator.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_progress_tracker.dart';
-import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_state.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/texts.dart';
 
 /// What the scripted model does with one attempt at a batch: null
 /// translates it, anything else is thrown.
@@ -42,12 +37,10 @@ class _ScriptedOrchestrator extends TranslationOrchestrator {
           model: 'fakeai-fast',
         ),
         translationRepository: TranslationRepository(db: db),
-        epubPipelineFactory: (EpubBook book) =>
-            EpubPipelineRefactored(book: book),
       );
 
   Attempt attempt;
-  final attempts = <int>[];
+  final attempts = <String>[];
 
   /// Runs before each attempt, to stop the run from inside it.
   void Function(TranslationBatch batch)? before;
@@ -57,17 +50,15 @@ class _ScriptedOrchestrator extends TranslationOrchestrator {
 
   @override
   Future<BatchTranslationResult> translateBatch(
-    Map<String, String> bookMetadata,
-    TranslationBatch batch,
-    List<GlossaryEntry> glossary,
-    String bookId,
-    String filePath,
+    TranslationBatch batch, {
+    required String bookId,
+    required List<GlossaryEntry> glossary,
+    required Ref ref,
     CancelToken? cancelToken,
-    Ref ref, {
     double temperature = 0.3,
     int? projectId,
   }) async {
-    attempts.add(batch.batchIndex!);
+    attempts.add(batch.label);
     before?.call(batch);
     await during?.call(batch);
     if (cancelToken?.isCancelled ?? false) {
@@ -76,32 +67,27 @@ class _ScriptedOrchestrator extends TranslationOrchestrator {
         type: DioExceptionType.cancel,
       );
     }
-    final tries = attempts.where((i) => i == batch.batchIndex).length;
+    final tries = attempts.where((label) => label == batch.label).length;
     final error = attempt(batch, tries);
     if (error != null) throw error;
-    await translationRepository.db.customStatement(
-      "UPDATE batches SET is_translated = 1, translated_text = '<p>x</p>' "
-      'WHERE book_id = ? AND batch_index = ?',
-      [bookId, batch.batchIndex],
-    );
-    return BatchTranslationResult(
-      batchId: batch.id,
-      chapterResults: const [],
-      sentTokens: 100,
-      receivedTokens: 10,
-    );
+    final db = translationRepository.db;
+    if (batch.isBookDetails) {
+      await translationRepository.updateTranslatedMetadata(
+        bookId,
+        'Book',
+        'Author',
+      );
+      for (final c in await translationRepository.getChaptersByBook(bookId)) {
+        await translationRepository.updateChapterTranslatedTitle(c.id, 'Title');
+      }
+    }
+    await db.paragraphsDao.saveTranslations({
+      for (final part in batch.parts)
+        for (final row in part.rows) row: 'New.',
+    });
+    return const BatchTranslationResult(sentTokens: 100, receivedTokens: 10);
   }
 }
-
-TranslatableChapter _chapter(int i) => TranslatableChapter(
-  id: 'ch_${i.toString().padLeft(3, '0')}',
-  title: '第$i話',
-  htmlContent: [
-    for (var j = 0; j < 30; j++) '<p>第$i話の$j行目。彼は静かに尋ねた。</p>',
-  ].join('\n\n'),
-  pageType: 'chapter',
-  sourceHref: 'ch_$i.xhtml',
-);
 
 class _Run {
   _Run(this.db, this.container, this.orchestrator, this.bookId);
@@ -117,48 +103,48 @@ class _Run {
   TranslationRunStats get stats =>
       container.read(lastTranslationRunStatsProvider)!;
 
-  Set<int> get failed => container.read(failedBatchIndicesProvider(bookId));
+  Set<int> get failed => container.read(failedChaptersProvider(bookId));
 
-  Future<Map<int, bool>> translated() async {
-    final rows = await db
-        .customSelect(
-          'SELECT batch_index, is_translated FROM batches WHERE book_id = ? '
-          'ORDER BY batch_index',
-          variables: [Variable.withString(bookId)],
-        )
-        .get();
-    return {
-      for (final r in rows)
-        r.read<int>('batch_index'): r.read<bool>('is_translated'),
-    };
+  /// The translations of the book's three chapters.
+  Future<List<List<String>>> texts() async => [
+    for (var i = 0; i < 3; i++) await db.translationsOf(bookId, i),
+  ];
+
+  /// The chapters that are translated whole.
+  Future<Set<int>> translated() async => {
+    for (final (i, chapter) in (await texts()).indexed)
+      if (chapter.every((text) => text.isNotEmpty)) i,
+  };
+
+  Future<void> markTranslated(int chapter) async {
+    final counts = await db.paragraphsDao.countsOf(bookId);
+    await db.paragraphsDao.saveTranslations({
+      for (final row in await db.paragraphsDao.rowsOf(
+        counts[chapter].chapterId,
+      ))
+        row.id: 'Old.',
+    });
   }
-
-  Future<void> markTranslated(int batchIndex) => db.customStatement(
-    "UPDATE batches SET is_translated = 1, translated_text = '<p>old</p>' "
-    'WHERE book_id = ? AND batch_index = ?',
-    [bookId, batchIndex],
-  );
 
   Future<void> start({
     List<int> chapters = const [0, 1, 2],
     bool metadata = false,
-    Set<int>? onlyBatchIds,
+    List<TranslationBatch>? retry,
     bool skipTranslated = false,
   }) => notifier.startTranslation(
     epubPath: _path,
     yamlPath: null,
     selectedChapterIndices: chapters,
     translateMetadata: metadata,
-    onlyBatchIds: onlyBatchIds,
+    retry: retry,
     skipTranslated: skipTranslated,
   );
 }
 
 const _path = '/books/run-test.html';
 
-/// A stored book of three chapters, one content batch each (batch indices
-/// 1, 2 and 3 after the metadata batch, 0), and a run on it whose model
-/// does what [attempt] says.
+/// A stored web novel of three chapters of two paragraphs, each a batch of
+/// its own, and a run on it whose model does what [attempt] says.
 Future<_Run> _book(Attempt attempt) async {
   final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
   SharedPreferences.setMockInitialValues({});
@@ -184,31 +170,19 @@ Future<_Run> _book(Attempt attempt) async {
     await db.close();
   });
   final bookId = bookIdForPath(_path);
-  final repo = TranslationRepository(db: db);
-  final chapters = [_chapter(0), _chapter(1), _chapter(2)];
-  final ids = await repo.saveChaptersBulk(
-    bookId: bookId,
-    chapters: chapters,
-    bookMetadata: {'title': '本', 'author': '作者'},
-  );
-  final batches = await EpubBatchBuilder().buildTranslationBatches(
-    allPages: chapters,
-    bookTitle: '本',
-    bookAuthor: '作者',
-    oneChapterPerContentBatch: true,
-    measure: BatchMeasure(maxAnswerTokens: 100000),
-  );
-  await repo.saveBatchesBulk(
-    bookId: bookId,
-    batches: batches,
-    chapterIdMap: ids,
-  );
+  await db.seedBook(bookId, title: '本');
+  for (var i = 0; i < 3; i++) {
+    await db.seedChapter(bookId, i, [
+      ('第$i話の一行目。${'彼は静かに尋ねた。' * 30}', null),
+      ('第$i話の二行目。${'雨が降った。' * 30}', null),
+    ]);
+  }
   await db.customStatement(
     "UPDATE books SET input_style = 'syosetu_html' WHERE id = ?",
     [bookId],
   );
   final run = _Run(db, container, orchestrator, bookId);
-  expect(await run.translated(), {0: false, 1: false, 2: false, 3: false});
+  expect(await run.translated(), isEmpty);
   return run;
 }
 
@@ -219,8 +193,8 @@ void main() {
     final run = await _book((_, _) => null);
     await run.start(chapters: [0, 2]);
 
-    expect(run.orchestrator.attempts, [1, 3]);
-    expect(await run.translated(), {0: false, 1: true, 2: false, 3: true});
+    expect(run.orchestrator.attempts, ['Chapter 1', 'Chapter 3']);
+    expect(await run.translated(), {0, 2});
     expect(run.stats.completedBatches, 2);
     expect(run.stats.totalBatches, 2);
     expect(run.stats.sentTokens, 200);
@@ -235,16 +209,15 @@ void main() {
     final run = await _book((_, _) => null);
     final shown = <double>[];
     run.orchestrator.during = (batch) async {
-      if (batch.batchIndex != 1) return;
+      if (batch.chapterIndices.single != 0) return;
       final report =
           Zone.current[generationProgressZoneKey] as GenerationProgress;
-      double percent() =>
-          run.container
-              .read(translationStateProvider)
-              .maybeWhen(
-                translating: (_, _, _, percent, _) => percent,
-                orElse: () => -1,
-              );
+      double percent() => run.container
+          .read(translationStateProvider)
+          .maybeWhen(
+            translating: (_, _, _, percent, _) => percent,
+            orElse: () => -1,
+          );
       report(GenerationPhase.thinking, 0, 0);
       await Future<void>.delayed(const Duration(milliseconds: 2500));
       shown.add(percent());
@@ -269,24 +242,24 @@ void main() {
       'untranslated', () async {
     final run = await _book((_, _) => null);
     await run.start(chapters: [1], metadata: true);
-    expect(run.orchestrator.attempts, [0, 2]);
+    expect(run.orchestrator.attempts, ['Book details', 'Chapter 2']);
 
     run.orchestrator.attempts.clear();
     await run.start(chapters: [0], metadata: true);
-    expect(run.orchestrator.attempts, [1]);
+    expect(run.orchestrator.attempts, ['Chapter 1']);
   });
 
   test('a chosen translated batch is translated again, unless the run skips '
       'translated ones', () async {
     final run = await _book((_, _) => null);
-    await run.markTranslated(2);
+    await run.markTranslated(1);
 
     await run.start(skipTranslated: true);
-    expect(run.orchestrator.attempts, [1, 3]);
+    expect(run.orchestrator.attempts, ['Chapter 1', 'Chapter 3']);
 
     run.orchestrator.attempts.clear();
     await run.start(chapters: [1]);
-    expect(run.orchestrator.attempts, [2]);
+    expect(run.orchestrator.attempts, ['Chapter 2']);
     expect(run.stats.completedBatches, 1);
   });
 
@@ -304,68 +277,99 @@ void main() {
       selectedChapterIndices: const [0],
       translateMetadata: false,
     );
-    expect(run.orchestrator.attempts, [1]);
-    expect((await run.translated())[1], isTrue);
+    expect(run.orchestrator.attempts, ['Chapter 1']);
+    expect(await run.translated(), {0});
   });
 
-  test('a retry translates only the batches it names', () async {
-    final run = await _book((_, _) => null);
-    // A run's batches are known by their batch index.
-    await run.start(onlyBatchIds: {2});
-    expect(run.orchestrator.attempts, [2]);
+  test(
+    'of a chapter translated in part, only the rest is translated',
+    () async {
+      final run = await _book((_, _) => null);
+      final chapter = (await run.db.paragraphsDao.countsOf(run.bookId)).first;
+      final rows = await run.db.paragraphsDao.rowsOf(chapter.chapterId);
+      await run.db.paragraphsDao.saveTranslations({rows.first.id: 'Old.'});
+
+      await run.start(chapters: [0]);
+      expect((await run.texts()).first, ['Old.', 'New.']);
+    },
+  );
+
+  test('a retry translates only what the run left', () async {
+    var fail = true;
+    final run = await _book(
+      (batch, _) => fail && batch.chapterIndices.single == 1
+          ? IncompleteTranslationException(
+              batch: batch.only({batch.parts.single.rows.last}),
+              missing: const {1: 1},
+            )
+          : null,
+    );
+    await run.start();
+    expect(run.failed, {1});
+
+    fail = false;
+    run.orchestrator.attempts.clear();
+    await run.notifier.retryFailedBatches();
+    expect(run.orchestrator.attempts, ['Chapter 2']);
+    // Only the paragraph the batch was left with.
+    expect((await run.texts())[1], ['', 'New.']);
+    expect(run.failed, isEmpty);
   });
 
   test('a failing batch is tried three times, marked failed, and the run '
       'goes on', () async {
     final run = await _book(
-      (batch, _) => batch.batchIndex! == 2 ? Exception('bad answer') : null,
+      (batch, _) =>
+          batch.chapterIndices.single == 1 ? Exception('bad answer') : null,
     );
     await run.start();
 
-    expect(run.orchestrator.attempts, [1, 2, 2, 2, 3]);
-    expect(await run.translated(), {0: false, 1: true, 2: false, 3: true});
-    expect(run.failed, {2});
+    expect(run.orchestrator.attempts, [
+      'Chapter 1',
+      'Chapter 2',
+      'Chapter 2',
+      'Chapter 2',
+      'Chapter 3',
+    ]);
+    expect(await run.translated(), {0, 2});
+    expect(run.failed, {1});
     expect(run.stats.completedBatches, 2);
     expect(run.stats.failures.single.message, 'bad answer');
-    expect(run.stats.failures.single.chapterIndices, [1]);
+    expect(run.stats.failures.single.batch.chapterIndices, {1});
     expect(run.stats.wasStopped, isFalse);
   });
 
   test('a batch that succeeds on a later attempt counts as done', () async {
     final run = await _book(
-      (batch, attempt) =>
-          batch.batchIndex! == 1 && attempt < 3 ? Exception('flaky') : null,
+      (batch, attempt) => batch.chapterIndices.single == 0 && attempt < 3
+          ? Exception('flaky')
+          : null,
     );
     await run.start(chapters: [0]);
-    expect(run.orchestrator.attempts, [1, 1, 1]);
+    expect(run.orchestrator.attempts, ['Chapter 1', 'Chapter 1', 'Chapter 1']);
     expect(run.failed, isEmpty);
     expect(run.stats.completedBatches, 1);
   });
 
   test(
-    'a translated batch that fails again loses its old translation',
+    'a translated chapter that fails again keeps its old translation',
     () async {
       final run = await _book((_, _) => Exception('down'));
-      await run.markTranslated(1);
+      await run.markTranslated(0);
       await run.start(chapters: [0]);
-      expect((await run.translated())[1], isFalse);
-      expect(run.failed, {1});
+      expect((await run.texts()).first, ['Old.', 'Old.']);
+      expect(run.failed, {0});
     },
   );
 
-  test('a batch that failed its checks is not tried again, and its tokens '
+  test('a batch that came back incomplete is not tried again, and its tokens '
       'count', () async {
     final run = await _book(
-      (batch, _) => batch.batchIndex! == 1
-          ? BatchChecksFailedException(
-              batchLabel: 'Batch 2',
-              issues: [
-                const TranslationIssue(
-                  code: 'truncated',
-                  severity: IssueSeverity.error,
-                  message: 'Cut off.',
-                ),
-              ],
+      (batch, _) => batch.chapterIndices.single == 0
+          ? IncompleteTranslationException(
+              batch: batch,
+              missing: const {0: 2},
+              reason: 'Cut off.',
               sentTokens: 40,
               receivedTokens: 4,
             )
@@ -373,8 +377,8 @@ void main() {
     );
     await run.start(chapters: [0, 1]);
 
-    expect(run.orchestrator.attempts, [1, 2]);
-    expect(run.failed, {1});
+    expect(run.orchestrator.attempts, ['Chapter 1', 'Chapter 2']);
+    expect(run.failed, {0});
     expect(run.stats.sentTokens, 140);
     expect(run.stats.receivedTokens, 14);
     expect(run.stats.failures.single.message, contains('Cut off'));
@@ -384,18 +388,19 @@ void main() {
     'a refused key stops the run; the rest is listed as not started',
     () async {
       final run = await _book(
-        (batch, _) =>
-            batch.batchIndex! == 2 ? ProviderFatalError('Key refused.') : null,
+        (batch, _) => batch.chapterIndices.single == 1
+            ? ProviderFatalError('Key refused.')
+            : null,
       );
       await run.start();
 
-      expect(run.orchestrator.attempts, [1, 2]);
+      expect(run.orchestrator.attempts, ['Chapter 1', 'Chapter 2']);
       expect(run.stats.wasStopped, isTrue);
       expect(run.stats.haltReason, 'Key refused.');
-      expect(run.stats.failures.single.batchId, 2);
+      expect(run.stats.failures.single.label, 'Chapter 2');
       expect(
-        [for (final f in run.stats.unfinished) (f.batchId, f.message)],
-        [(3, 'Not started.')],
+        [for (final f in run.stats.unfinished) (f.label, f.message)],
+        [('Chapter 3', 'Not started.')],
       );
       expect(run.stats.completedBatches, 1);
     },
@@ -404,20 +409,20 @@ void main() {
   test('stopping the run in a batch ends it as stopped', () async {
     final run = await _book((_, _) => null);
     run.orchestrator.before = (batch) {
-      if (batch.batchIndex! == 2) run.notifier.cancelTranslation();
+      if (batch.chapterIndices.single == 1) run.notifier.cancelTranslation();
     };
     await run.start();
 
-    expect(run.orchestrator.attempts, [1, 2]);
+    expect(run.orchestrator.attempts, ['Chapter 1', 'Chapter 2']);
     expect(run.stats.wasStopped, isTrue);
     expect(run.stats.completedBatches, 1);
-    expect(await run.translated(), {0: false, 1: true, 2: false, 3: false});
+    expect(await run.translated(), {0});
     expect(run.container.read(isTranslatingProvider), isFalse);
   });
 
   test('nothing to translate completes at once', () async {
     final run = await _book((_, _) => null);
-    await run.markTranslated(1);
+    await run.markTranslated(0);
     await run.start(chapters: [0], skipTranslated: true);
     expect(run.orchestrator.attempts, isEmpty);
     expect(run.stats.totalBatches, 0);

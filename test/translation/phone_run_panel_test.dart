@@ -99,7 +99,7 @@ void main() {
           }),
           activeRunProvider.overrideWith(
             (ref) =>
-                ActiveRun(bookId: bookId, epubPath: path, pendingBatches: {1}),
+                ActiveRun(bookId: bookId, epubPath: path, pendingChapters: {1}),
           ),
         ],
         child: MaterialApp(

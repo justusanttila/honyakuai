@@ -266,10 +266,10 @@ class ChapterSelectionWidget extends HookConsumerWidget {
                       hasText: chapter.hasText,
                     ),
                 },
-                onEditTitle: (item) => editChapterTitles(
+                onEditTitle: (item) => editChapterTitle(
                   context,
                   bookId: bookId,
-                  chapterIndices: [item.chapterIndex!],
+                  chapterIndex: item.chapterIndex!,
                 ),
               ),
               if (pages.length > 1) SliverToBoxAdapter(child: pageBar()),

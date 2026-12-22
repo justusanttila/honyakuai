@@ -22,7 +22,7 @@ void main() {
     addTearDown(db.close);
     await tester.runAsync(
       () => flagPassages(ReviewRepository(database: db), 'book', const [
-        SelectedPassage(ParagraphRef(1, 3), 'Paragraph 3'),
+        SelectedPassage(ParagraphRef(0, 3), 'Paragraph 3'),
       ], note: 'odd wording'),
     );
     SharedPreferences.setMockInitialValues({});
@@ -62,10 +62,10 @@ void main() {
     expect(find.text('name is wrong'), findsNWidgets(2));
     expect(find.text('odd wording'), findsNothing);
 
-    // Opening it selects its batch.
+    // Opening it selects its chapter.
     await tester.tap(find.text('“Paragraph 3”'));
     await tester.pumpAndSettle();
-    expect(find.text('b1.3'), findsWidgets);
+    expect(find.text('c1.3'), findsWidgets);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);

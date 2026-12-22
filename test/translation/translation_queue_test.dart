@@ -10,6 +10,7 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/projects/domain/project_library.dart';
+import 'package:honyakuai/features/translation/data/models/translation_batch.dart';
 import 'package:honyakuai/features/translation/domain/queue/translation_queue.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_progress_tracker.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_queue_provider.dart';
@@ -41,7 +42,7 @@ class _FakeRuns extends TranslationStateNotifier {
     required String? yamlPath,
     required List<int> selectedChapterIndices,
     required bool translateMetadata,
-    Set<int>? onlyBatchIds,
+    List<TranslationBatch>? retry,
     bool allChapters = false,
     bool skipTranslated = false,
   }) async {
@@ -88,7 +89,10 @@ TranslationRunStats _stats({bool stopped = false, int failed = 0}) =>
       wasStopped: stopped,
       failures: [
         for (var i = 0; i < failed; i++)
-          BatchFailure(label: 'Batch $i', message: 'The model gave up.'),
+          BatchFailure(
+            batch: TranslationBatch.bookDetails(number: i),
+            message: 'The model gave up.',
+          ),
       ],
     );
 
@@ -233,19 +237,22 @@ void main() {
     expect(runs().runs.last.path, knight);
   });
 
-  test('removing the running book stops it and goes on with the next', () async {
-    await queue().add(bookId: bookIdForPath(knight));
-    await queue().add(bookId: bookIdForPath(slime));
-    await _settle();
+  test(
+    'removing the running book stops it and goes on with the next',
+    () async {
+      await queue().add(bookId: bookIdForPath(knight));
+      await queue().add(bookId: bookIdForPath(slime));
+      await _settle();
 
-    queue().remove(container.read(translationQueueProvider).items.first.id);
-    await _settle();
+      queue().remove(container.read(translationQueueProvider).items.first.id);
+      await _settle();
 
-    expect(container.read(translationQueueProvider).paused, isFalse);
-    expect(runs().runs, hasLength(2));
-    expect(runs().runs.last.path, slime);
-    expect(statuses(), [QueueItemStatus.running]);
-  });
+      expect(container.read(translationQueueProvider).paused, isFalse);
+      expect(runs().runs, hasLength(2));
+      expect(runs().runs.last.path, slime);
+      expect(statuses(), [QueueItemStatus.running]);
+    },
+  );
 
   test('books queued during a run started by hand wait for it', () async {
     unawaited(

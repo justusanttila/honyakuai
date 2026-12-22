@@ -2,9 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
-import 'package:honyakuai/features/translation/data/models/translatable_chapter.dart';
-import 'package:honyakuai/features/translation/data/models/translation_batch.dart'
-    as model;
 import 'package:honyakuai/features/translation/domain/queue/translation_queue.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/chapter_selection/chapter_row_tile.dart';
@@ -12,29 +9,7 @@ import 'package:honyakuai/features/translation/presentation/widgets/chapter_sele
 import 'package:honyakuai/features/translation/presentation/widgets/chapter_selection/chapter_selection_display_utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-model.TranslationBatch _batch(
-  int index,
-  List<int> chapters, {
-  String type = 'chapter',
-}) => model.TranslationBatch(
-  id: index,
-  label: 'Batch $index',
-  pageIds: [for (final c in chapters) 'chapter_$c'],
-  chapters: [
-    for (final c in chapters)
-      TranslatableChapter(
-        id: 'chapter_$c',
-        title: 'Chapter $c',
-        htmlContent: '',
-        pageType: 'chapter',
-        sourceHref: '',
-      ),
-  ],
-  pageCount: chapters.length,
-  approxContentLength: 0,
-  batchType: type,
-  batchIndex: index,
-);
+import '../helpers/texts.dart';
 
 Future<ProviderContainer> _container(List<QueueItem> queue) async {
   SharedPreferences.setMockInitialValues({
@@ -57,42 +32,17 @@ void main() {
         c.read(activeRunProvider.notifier).state = ActiveRun(
           bookId: 'book',
           epubPath: '/b',
-          pendingBatches: {3, 4, 5},
-          currentBatch: 3,
+          pendingChapters: {3, 4, 5},
+          currentChapters: {3},
         );
         final marks = c.read(chapterRunMarksProvider('book'));
-        expect(marks.currentBatch, 3);
-        expect(marks.runBatches, {4, 5});
-        expect(
-          marks.of(
-            batches: [
-              _batch(3, [3]),
-            ],
-            chapters: [3],
-            translated: {},
-          ),
-          ChapterRunMark.translating,
-        );
-        expect(
-          marks.of(
-            batches: [
-              _batch(4, [4]),
-            ],
-            chapters: [4],
-            translated: {},
-          ),
-          ChapterRunMark.queued,
-        );
-        expect(
-          marks.of(
-            batches: [
-              _batch(6, [6]),
-            ],
-            chapters: [6],
-            translated: {},
-          ),
-          isNull,
-        );
+        expect(marks.current, {3});
+        expect(marks.waiting, {4, 5});
+        expect(marks.of(3, translated: false), ChapterRunMark.translating);
+        expect(marks.of(4, translated: false), ChapterRunMark.queued);
+        // Chosen to be translated again.
+        expect(marks.of(5, translated: true), ChapterRunMark.queued);
+        expect(marks.of(6, translated: false), isNull);
 
         // Another book's run marks nothing here.
         expect(c.read(chapterRunMarksProvider('other')).isEmpty, isTrue);
@@ -104,21 +54,12 @@ void main() {
       c.read(activeRunProvider.notifier).state = ActiveRun(
         bookId: 'book',
         epubPath: '/b',
-        pendingBatches: {4},
-        currentBatch: 3,
+        pendingChapters: {4},
+        currentChapters: {3},
       );
       final marks = c.read(chapterRunMarksProvider('book'));
-      expect(marks.currentBatch, isNull);
-      expect(
-        marks.of(
-          batches: [
-            _batch(3, [3]),
-          ],
-          chapters: [3],
-          translated: {3},
-        ),
-        isNull,
-      );
+      expect(marks.current, isEmpty);
+      expect(marks.of(3, translated: true), isNull);
     });
 
     test('waiting queue items mark their untranslated chapters', () async {
@@ -141,47 +82,11 @@ void main() {
       final marks = c.read(chapterRunMarksProvider('book'));
       expect(marks.queuedChapters, {7, 8});
       expect(marks.metadataQueued, isFalse);
-      expect(
-        marks.of(
-          batches: [
-            _batch(7, [7]),
-          ],
-          chapters: [7],
-          translated: {},
-        ),
-        ChapterRunMark.queued,
-      );
+      expect(marks.of(7, translated: false), ChapterRunMark.queued);
       // Translated chapters and failed queue items are not queued.
-      expect(
-        marks.of(
-          batches: [
-            _batch(8, [8]),
-          ],
-          chapters: [8],
-          translated: {8},
-        ),
-        isNull,
-      );
-      expect(
-        marks.of(
-          batches: [
-            _batch(9, [9]),
-          ],
-          chapters: [9],
-          translated: {},
-        ),
-        isNull,
-      );
-      expect(
-        marks.busyChapters(
-          [
-            _batch(7, [7, 8]),
-            _batch(9, [9]),
-          ],
-          {8},
-        ),
-        {7},
-      );
+      expect(marks.of(8, translated: true), isNull);
+      expect(marks.of(9, translated: false), isNull);
+      expect(marks.busyChapters([7, 8, 9], {8}), {7});
     });
 
     test('a whole-book queue item marks every untranslated chapter', () async {
@@ -190,21 +95,9 @@ void main() {
       ]);
       final marks = c.read(chapterRunMarksProvider('book'));
       expect(marks.allUntranslatedQueued, isTrue);
-      expect(
-        marks.busyChapters(
-          [
-            _batch(1, [1, 2, 3]),
-          ],
-          {2},
-        ),
-        {1, 3},
-      );
-      final metadata = _batch(0, const [], type: 'metadata');
-      expect(
-        marks.ofMetadata(metadata, translated: false),
-        ChapterRunMark.queued,
-      );
-      expect(marks.ofMetadata(metadata, translated: true), isNull);
+      expect(marks.busyChapters([1, 2, 3], {2}), {1, 3});
+      expect(marks.ofMetadata(translated: false), ChapterRunMark.queued);
+      expect(marks.ofMetadata(translated: true), isNull);
     });
   });
 
@@ -218,18 +111,11 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: ChapterRowTile(
-              item: ChapterSelectionDisplayItem(
-                isBatchLevel: false,
-                label: 'The ruined castle',
-                batches: [
-                  _batch(5, [5]),
-                ],
-                chapterIndices: const [5],
+              item: ChapterListItem(
+                listedChapter(5, title: 'The ruined castle'),
               ),
               number: '5',
-              translatedChapters: const {},
-              translatedBatches: const {},
-              failedBatches: const {},
+              failedChapters: const {},
               selectedChapters: selection,
               selectedMetadata: ValueNotifier(false),
               runMarks: marks,
@@ -255,7 +141,7 @@ void main() {
     testWidgets('the chapter being translated says so', (tester) async {
       final selection = await pumpRow(
         tester,
-        const ChapterRunMarks(currentBatch: 5),
+        const ChapterRunMarks(current: {5}),
       );
       expect(find.byKey(const Key('chapter-translating')), findsOneWidget);
       expect(find.text('Translating'), findsNothing);

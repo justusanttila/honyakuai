@@ -9,6 +9,8 @@ import 'package:honyakuai/features/translation/domain/services/translation_engin
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
+import 'helpers/requests.dart';
+
 /// A package backend that answers from a script and records each request.
 class ScriptedBackend
     implements
@@ -29,11 +31,9 @@ class ScriptedBackend
 
   final List<List<mpa.ChatMessage>> textRequests = [];
   final List<
-      ({
-        List<mpa.ToolDefinition> tools,
-        mpa.ToolChoice choice,
-        bool streamed
-      })> toolRequests = [];
+    ({List<mpa.ToolDefinition> tools, mpa.ToolChoice choice, bool streamed})
+  >
+  toolRequests = [];
 
   @override
   mpa.ToolCapabilities get toolCapabilities => capabilities;
@@ -42,7 +42,9 @@ class ScriptedBackend
   bool get supportsTools => capabilities.nonStreamingToolCalls;
 
   List<mpa.ChatMessage> _messages(mpa.AIContextResult context) =>
-      switch (context) { mpa.MessagesContext(:final messages) => messages };
+      switch (context) {
+        mpa.MessagesContext(:final messages) => messages,
+      };
 
   @override
   Stream<mpa.StreamingChunk> generateTextStream(
@@ -70,8 +72,7 @@ class ScriptedBackend
     required String model,
     CancelToken? cancelToken,
     String type = 'unknown',
-  }) async =>
-      textReply;
+  }) async => textReply;
 
   @override
   Future<List<String>> fetchModels() async => const [];
@@ -93,8 +94,7 @@ class ScriptedBackend
     required List<mpa.ToolDefinition> tools,
     CancelToken? cancelToken,
     String type = 'unknown',
-  }) =>
-      _tool(tools, const mpa.ToolChoice.auto(), false);
+  }) => _tool(tools, const mpa.ToolChoice.auto(), false);
 
   @override
   Future<mpa.ToolTurn> generateToolTurnWithOptions(
@@ -105,8 +105,7 @@ class ScriptedBackend
     mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
     double temperature = 0.6,
     int maxTokens = 4096,
-  }) =>
-      _tool(tools, toolChoice, false);
+  }) => _tool(tools, toolChoice, false);
 
   @override
   Future<mpa.ToolTurn> generateToolTurnStreamWithOptions(
@@ -122,36 +121,35 @@ class ScriptedBackend
     mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
     double temperature = 0.6,
     int maxTokens = 4096,
-  }) =>
-      _tool(tools, toolChoice, true);
+  }) => _tool(tools, toolChoice, true);
 }
 
-AIService serviceWith(ScriptedBackend backend,
-        {AIProvider provider = AIProvider.openai}) =>
-    AIService(
-      apiKey: 'test-key',
-      provider: provider,
-      model: 'test-model',
-      backend: backend,
-    );
+AIService serviceWith(
+  ScriptedBackend backend, {
+  AIProvider provider = AIProvider.openai,
+}) => AIService(
+  apiKey: 'test-key',
+  provider: provider,
+  model: 'test-model',
+  backend: backend,
+);
 
 mpa.ToolTurn callTurn(String name, Map<String, dynamic> args) => mpa.ToolTurn(
-      toolCalls: [mpa.ToolCall(id: 'call-1', name: name, arguments: args)],
-    );
+  toolCalls: [mpa.ToolCall(id: 'call-1', name: name, arguments: args)],
+);
 
 void main() {
   group('handleApiError', () {
-    DioException failure({int? status, DioExceptionType? type}) =>
-        DioException(
-          requestOptions: RequestOptions(path: '/chat'),
-          type: type ?? DioExceptionType.badResponse,
-          response: status == null
-              ? null
-              : Response(
-                  requestOptions: RequestOptions(path: '/chat'),
-                  statusCode: status,
-                ),
-        );
+    DioException failure({int? status, DioExceptionType? type}) => DioException(
+      requestOptions: RequestOptions(path: '/chat'),
+      type: type ?? DioExceptionType.badResponse,
+      response: status == null
+          ? null
+          : Response(
+              requestOptions: RequestOptions(path: '/chat'),
+              statusCode: status,
+            ),
+    );
 
     test('dropped connections, timeouts and busy providers can wait', () async {
       for (final e in [
@@ -263,24 +261,28 @@ void main() {
           ],
           maxTokens: 100,
         ),
-        throwsA(isA<Exception>().having(
-          (e) => e.toString(),
-          'message',
-          contains('Rate limit exceeded'),
-        )),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('Rate limit exceeded'),
+          ),
+        ),
       );
     });
 
     test('a rejected streamed request shows the provider\'s reason', () {
       // Streamed requests keep the error body as a stream; a 400 used to
       // read as an API key problem whatever the provider said.
-      final body = utf8.encode(jsonEncode({
-        'type': 'error',
-        'error': {
-          'type': 'invalid_request_error',
-          'message': 'max_tokens: 64000 > 32000, the maximum for this model',
-        },
-      }));
+      final body = utf8.encode(
+        jsonEncode({
+          'type': 'error',
+          'error': {
+            'type': 'invalid_request_error',
+            'message': 'max_tokens: 64000 > 32000, the maximum for this model',
+          },
+        }),
+      );
       final backend = ScriptedBackend(
         error: DioException(
           requestOptions: RequestOptions(path: '/messages'),
@@ -298,15 +300,17 @@ void main() {
           ],
           maxTokens: 100,
         ),
-        throwsA(isA<Exception>().having(
-          (e) => e.toString(),
-          'message',
-          allOf(
-            contains('HTTP 400'),
-            contains('the maximum for this model'),
-            isNot(contains('API key')),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            allOf(
+              contains('HTTP 400'),
+              contains('the maximum for this model'),
+              isNot(contains('API key')),
+            ),
           ),
-        )),
+        ),
       );
     });
 
@@ -324,61 +328,67 @@ void main() {
           ],
           maxTokens: 100,
         ),
-        throwsA(isA<Exception>().having(
-          (e) => e.toString(),
-          'message',
-          contains('API key is required'),
-        )),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('API key is required'),
+          ),
+        ),
       );
     });
 
-    test('generateWithToolCall forces the named tool and streams the turn',
-        () async {
-      final backend = ScriptedBackend(
-        toolTurn: callTurn('submit_x', {'value': 'ok'}),
-      );
-      final args = await serviceWith(backend).generateWithToolCall(
-        messages: [
-          {'role': 'user', 'content': 'Go'},
-        ],
-        toolName: 'submit_x',
-        toolDescription: 'Submit x.',
-        inputSchema: {
-          'type': 'object',
-          'properties': {
-            'value': {'type': 'string'},
+    test(
+      'generateWithToolCall forces the named tool and streams the turn',
+      () async {
+        final backend = ScriptedBackend(
+          toolTurn: callTurn('submit_x', {'value': 'ok'}),
+        );
+        final args = await serviceWith(backend).generateWithToolCall(
+          messages: [
+            {'role': 'user', 'content': 'Go'},
+          ],
+          toolName: 'submit_x',
+          toolDescription: 'Submit x.',
+          inputSchema: {
+            'type': 'object',
+            'properties': {
+              'value': {'type': 'string'},
+            },
           },
-        },
-        maxTokens: 100,
-      );
+          maxTokens: 100,
+        );
 
-      expect(args, {'value': 'ok'});
-      final request = backend.toolRequests.single;
-      expect(request.streamed, isTrue);
-      expect(request.tools.single.name, 'submit_x');
-      expect(request.choice, isA<mpa.ToolChoiceNamed>());
-    });
+        expect(args, {'value': 'ok'});
+        final request = backend.toolRequests.single;
+        expect(request.streamed, isTrue);
+        expect(request.tools.single.name, 'submit_x');
+        expect(request.choice, isA<mpa.ToolChoiceNamed>());
+      },
+    );
 
-    test('generateWithToolCall offers the tool when it cannot be forced',
-        () async {
-      final backend = ScriptedBackend(
-        capabilities: const mpa.ToolCapabilities(nonStreamingToolCalls: true),
-        toolTurn: callTurn('submit_x', {'value': 'ok'}),
-      );
-      await serviceWith(backend).generateWithToolCall(
-        messages: [
-          {'role': 'user', 'content': 'Go'},
-        ],
-        toolName: 'submit_x',
-        toolDescription: 'Submit x.',
-        inputSchema: {'type': 'object'},
-        maxTokens: 100,
-      );
+    test(
+      'generateWithToolCall offers the tool when it cannot be forced',
+      () async {
+        final backend = ScriptedBackend(
+          capabilities: const mpa.ToolCapabilities(nonStreamingToolCalls: true),
+          toolTurn: callTurn('submit_x', {'value': 'ok'}),
+        );
+        await serviceWith(backend).generateWithToolCall(
+          messages: [
+            {'role': 'user', 'content': 'Go'},
+          ],
+          toolName: 'submit_x',
+          toolDescription: 'Submit x.',
+          inputSchema: {'type': 'object'},
+          maxTokens: 100,
+        );
 
-      final request = backend.toolRequests.single;
-      expect(request.streamed, isFalse);
-      expect(request.choice, isA<mpa.ToolChoiceAuto>());
-    });
+        final request = backend.toolRequests.single;
+        expect(request.streamed, isFalse);
+        expect(request.choice, isA<mpa.ToolChoiceAuto>());
+      },
+    );
 
     test('generateWithToolCall reports a text answer as ToolNotCalled', () {
       final backend = ScriptedBackend(toolTurn: mpa.ToolTurn(text: 'Sorry'));
@@ -399,28 +409,35 @@ void main() {
     test('supportsToolCalls follows the backend capabilities', () {
       expect(serviceWith(ScriptedBackend()).supportsToolCalls, isTrue);
       expect(
-        serviceWith(ScriptedBackend(capabilities: mpa.ToolCapabilities.none))
-            .supportsToolCalls,
+        serviceWith(
+          ScriptedBackend(capabilities: mpa.ToolCapabilities.none),
+        ).supportsToolCalls,
         isFalse,
       );
     });
 
     test('providers map to package backends', () {
       expect(
-          AIService.backendFor(AIProvider.anthropic), mpa.ApiBackend.anthropic);
-      expect(AIService.backendFor(AIProvider.kobolcpp),
-          mpa.ApiBackend.openaicompatible);
+        AIService.backendFor(AIProvider.anthropic),
+        mpa.ApiBackend.anthropic,
+      );
+      expect(
+        AIService.backendFor(AIProvider.kobolcpp),
+        mpa.ApiBackend.openaicompatible,
+      );
       expect(AIService.backendFor(AIProvider.fakeai), isNull);
     });
 
     test('fetchModels throws for empty API key for OpenAI', () {
       expect(
         () => AIService.fetchModels(AIProvider.openai, ''),
-        throwsA(isA<Exception>().having(
-          (e) => e.toString(),
-          'message',
-          contains('API key is required'),
-        )),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('API key is required'),
+          ),
+        ),
       );
     });
 
@@ -459,26 +476,24 @@ void main() {
         }),
       );
 
-      final result = await TranslationEngine.translateChaptersMarkdown(
+      final result = await TranslationEngine.translateRequest(
         aiService: serviceWith(backend),
-        chapterHtmlList: ['<p>こんにちは。</p>', '<p>「さようなら。」</p>'],
+        request: requestOf([
+          ['こんにちは。'],
+          ['「さようなら。」'],
+        ]),
         glossary: const [],
-        overallSummary: '',
-        priorChapterSummaries: const [],
       );
 
       final request = backend.toolRequests.single;
-      final schema = request.tools.single.inputSchema;
       expect(request.tools.single.name, 'submit_translation');
-      expect(
-        (schema['properties'] as Map)['pages']['required'],
-        ['p0', 'p1'],
-      );
       expect(backend.textRequests, isEmpty);
-      expect(result.translatedHtml, contains('Hello.'));
-      expect(result.translatedHtml, contains('Goodbye.'));
+      expect(
+        [for (final p in result.translated) p.translation],
+        ['Hello.', '"Goodbye."'],
+      );
       expect(result.glossaryEntries.single.preferredEnglish, 'Toujou Basara');
-      expect(result.untranslatedSpans, isEmpty);
+      expect(result.untranslated, isEmpty);
       expect(result.outputTokens, greaterThan(0));
     });
 
@@ -488,18 +503,20 @@ void main() {
         textReply: jsonEncode({'content': 'Hello.', 'glossary_entries': []}),
       );
 
-      final result = await TranslationEngine.translateChaptersMarkdown(
+      final result = await TranslationEngine.translateRequest(
         aiService: serviceWith(backend),
-        chapterHtmlList: ['<p>こんにちは。</p>'],
+        request: requestOf([
+          ['こんにちは。'],
+        ]),
         glossary: const <GlossaryEntry>[],
-        overallSummary: '',
-        priorChapterSummaries: const [],
       );
 
       expect(backend.toolRequests, hasLength(1));
-      expect(backend.textRequests.single.last.content,
-          contains('Return ONLY valid JSON'));
-      expect(result.translatedHtml, contains('Hello.'));
+      expect(
+        backend.textRequests.single.last.content,
+        contains('Return ONLY valid JSON'),
+      );
+      expect([for (final p in result.translated) p.translation], ['Hello.']);
     });
 
     test('a cancelled tool call is not retried as text', () {
@@ -510,12 +527,12 @@ void main() {
         ),
       );
       expect(
-        () => TranslationEngine.translateChaptersMarkdown(
+        () => TranslationEngine.translateRequest(
           aiService: serviceWith(backend),
-          chapterHtmlList: ['<p>こんにちは。</p>'],
+          request: requestOf([
+            ['こんにちは。'],
+          ]),
           glossary: const [],
-          overallSummary: '',
-          priorChapterSummaries: const [],
         ),
         throwsA(isA<DioException>()),
       );
@@ -543,39 +560,45 @@ void main() {
       expect(result.missingChapterTitles, 0);
     });
 
-    test('metadata left out or left in Japanese counts as not translated',
-        () async {
-      // A cut-off answer: fewer titles than asked for.
-      final short = await TranslationEngine.translateMetadata(
-        aiService: serviceWith(ScriptedBackend(
-          toolTurn: callTurn('submit_metadata', {
-            'title': 'The Testament',
-            'author': 'Uesu Tetsuto',
-            'chapters': ['Prologue'],
-          }),
-        )),
-        originalTitle: '新妹魔王の契約者',
-        originalAuthor: '上栖綴人',
-        chapterTitles: ['プロローグ', '第一章'],
-      );
-      expect(short.chapterTitles, [null, null]);
+    test(
+      'metadata left out or left in Japanese counts as not translated',
+      () async {
+        // A cut-off answer: fewer titles than asked for.
+        final short = await TranslationEngine.translateMetadata(
+          aiService: serviceWith(
+            ScriptedBackend(
+              toolTurn: callTurn('submit_metadata', {
+                'title': 'The Testament',
+                'author': 'Uesu Tetsuto',
+                'chapters': ['Prologue'],
+              }),
+            ),
+          ),
+          originalTitle: '新妹魔王の契約者',
+          originalAuthor: '上栖綴人',
+          chapterTitles: ['プロローグ', '第一章'],
+        );
+        expect(short.chapterTitles, [null, null]);
 
-      // Empty arguments, or the Japanese handed back.
-      final echoed = await TranslationEngine.translateMetadata(
-        aiService: serviceWith(ScriptedBackend(
-          toolTurn: callTurn('submit_metadata', {
-            'title': '新妹魔王の契約者',
-            'chapters': ['Prologue', '第一章'],
-          }),
-        )),
-        originalTitle: '新妹魔王の契約者',
-        originalAuthor: '上栖綴人',
-        chapterTitles: ['プロローグ', '第一章'],
-      );
-      expect(echoed.title, isNull);
-      expect(echoed.author, isNull);
-      expect(echoed.chapterTitles, ['Prologue', null]);
-    });
+        // Empty arguments, or the Japanese handed back.
+        final echoed = await TranslationEngine.translateMetadata(
+          aiService: serviceWith(
+            ScriptedBackend(
+              toolTurn: callTurn('submit_metadata', {
+                'title': '新妹魔王の契約者',
+                'chapters': ['Prologue', '第一章'],
+              }),
+            ),
+          ),
+          originalTitle: '新妹魔王の契約者',
+          originalAuthor: '上栖綴人',
+          chapterTitles: ['プロローグ', '第一章'],
+        );
+        expect(echoed.title, isNull);
+        expect(echoed.author, isNull);
+        expect(echoed.chapterTitles, ['Prologue', null]);
+      },
+    );
 
     test('an unusable text answer for metadata is an error', () {
       final backend = ScriptedBackend(
