@@ -237,6 +237,58 @@ void main() {
     await unmount(tester, db);
   });
 
+  testWidgets('a chat is found again among the recent ones by its title', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend(
+      [mpa.ToolTurn(text: 'Because.')],
+      texts: ['Haruka\'s pronoun'],
+    );
+    await pump(
+      tester,
+      const Size(360, 740),
+      db!,
+      backend: backend,
+      view: const EditorChatPanel(bookId: 'book'),
+    );
+    Future<void> settle() async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'why is this he?');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+    await settle();
+    expect(find.text('Because.'), findsOneWidget);
+    // The meter is there now too, and all of it still fits.
+    expect(find.byKey(const Key('context-meter')), findsOneWidget);
+
+    await tester.tap(find.byTooltip('New conversation'));
+    await settle();
+    expect(find.text('Because.'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('recent-chats')));
+    await settle();
+    await tester.tap(find.text('Haruka\'s pronoun'));
+    await settle();
+    expect(find.text('Recent chats'), findsNothing);
+    expect(find.text('Because.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('recent-chats')));
+    await settle();
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await settle();
+    expect(find.text('No chats about this book yet.'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await settle();
+    expect(find.text('Because.'), findsNothing);
+    await unmount(tester, db);
+  });
+
   testWidgets('the assistant controls fit one row on a phone', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(

@@ -96,7 +96,7 @@ Future<void> askAboutSelection(
   final workspace = container.read(editorWorkspaceProvider(bookId));
   // A book read as is has no translation to change.
   final canChange = ai != null && workspace != null && !original;
-  // Holds the assistant's chat between taking the conversation along and
+  // Holds the assistant's chat between opening the conversation in it and
   // the Assistant tab showing it.
   ProviderSubscription<EditorChat?>? assistant;
 

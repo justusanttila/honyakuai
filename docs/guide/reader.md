@@ -41,7 +41,7 @@ order: 14
   <li><strong>Fix this</strong>, over the message box after an explanation, asks for the fix without typing.</li>
   <li>The pencil switches to typing in the paragraph yourself.</li>
   <li>To look up the original words, select them in the panel and search the web, or tap the words it offers when the explanation names them. The ⋮ menu searches for the words you selected in the reader.</li>
-  <li><strong>Continue in Assistant</strong>, in the same menu, takes the conversation along to the <a href="#assistant" data-doc-go="assistant">Assistant</a> tab. Otherwise it is gone when you close the panel.</li>
+  <li><strong>Continue in Assistant</strong>, in the same menu, opens the conversation as a new chat in the <a href="#assistant" data-doc-go="assistant">Assistant</a> tab, and the chat you had there stays among its recent ones. Otherwise it is gone when you close the panel.</li>
   <li>Changes need a model with tool calling. Other models explain and answer, and you can still edit by hand.</li>
 </ul>
 

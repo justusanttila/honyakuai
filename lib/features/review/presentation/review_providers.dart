@@ -15,6 +15,7 @@ import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
 import '../domain/added_paragraphs.dart';
+import '../domain/chat_title.dart';
 import '../domain/editor_chat.dart';
 import '../domain/editor_tools.dart';
 import '../domain/passage_retranslator.dart';
@@ -170,10 +171,40 @@ final editorChatProvider = ChangeNotifierProvider.autoDispose
         contextLength: () =>
             ref.read(translationContextSettingsProvider).contextLength,
         position: () => ref.read(reviewPositionProvider(bookId)),
+        writeTitle: (entries) => writeChatTitle(ai, entries),
       );
       chat.load();
       return chat;
     });
+
+/// One of a book's stored chats with the assistant, as the list of recent
+/// ones shows it: by the title the model gave it, or else its first
+/// question. It [waits] when changes in it are still to be approved.
+typedef RecentChat = ({int id, String title, DateTime updatedAt, bool waits});
+
+/// The book's recent chats with the assistant, the one used last first.
+final recentChatsProvider = StreamProvider.autoDispose
+    .family<List<RecentChat>, String>(
+      (ref, bookId) => ref
+          .watch(databaseProvider)
+          .aiSessionsDao
+          .watchSessions(bookId, EditorChat.kind, limit: EditorChat.keptChats)
+          .map(
+            (rows) => [
+              for (final row in rows)
+                (
+                  id: row.id,
+                  title:
+                      row.title ??
+                      row.question ??
+                      EditorChat.questionInMessages(row.messages ?? '[]') ??
+                      'Untitled chat',
+                  updatedAt: row.updatedAt,
+                  waits: row.waits,
+                ),
+            ],
+          ),
+    );
 
 /// The paragraphs (`c12.3`) the review screen should mark, scrolling to the
 /// first, set when the reader opens a passage in Review & edit. Empty once

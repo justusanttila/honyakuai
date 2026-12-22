@@ -19,8 +19,9 @@ class AiSessions extends Table {
   /// Extra state the owner keeps beside the messages (JSON object).
   TextColumn get state => text().withDefault(const Constant('{}'))();
 
-  /// Only one session of a kind is active per book. The assistant's older
-  /// chats are kept, closed; the translator's are deleted.
+  /// Only one session of a kind is active per book. The assistant's newest
+  /// chats are kept, closed, and can be opened again; the translator's are
+  /// deleted.
   BoolColumn get active => boolean().withDefault(const Constant(true))();
 
   DateTimeColumn get updatedAt => dateTime()();

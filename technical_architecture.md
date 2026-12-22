@@ -627,7 +627,10 @@ because they reject forced tool choice.
   conversation. The conversation is stored in
   `ai_sessions`, with the chat as shown (its cards, what waits for the
   user, undo) in the `state` column (`StoredChat`), and pruned whole turns at a time to fit the context
-  length. The chat UI comes from `conversation_ui`. Each user message
+  length. A book keeps its 20 chats used last (`EditorChat.keptChats`), one
+  of them active; `recentChatsProvider` lists them by the `title` in their
+  state, written by the model after the first answer (`writeChatTitle`,
+  review/domain/chat_title.dart), or by their first question. The chat UI comes from `conversation_ui`. Each user message
   starts with an `[Open in Review: …]` line (`ReviewPosition`,
   review/domain/review_position.dart) naming the open chapter,
   the paragraphs on screen and the selected one. Review's
@@ -729,8 +732,8 @@ When the reader writes back, the panel starts an `EditorChat.aside`: the
 assistant's chat, going on from the explanation (`PassageExplainer.opening`),
 with a prompt of its own (`followUpPromptFor`), only `followUpTools`, and
 nothing stored. Its changes are the assistant's proposal cards
-(`EditorEntryView`). **Continue in Assistant** appends it to the book's
-stored chat (`EditorChat.continueFrom`). Without tool calling, or in a book read as is, follow-ups
+(`EditorEntryView`). **Continue in Assistant** stores it as a new
+chat of the book's and opens that, waiting cards included (`EditorChat.continueFrom`). Without tool calling, or in a book read as is, follow-ups
 stay plain text and resend the turns so far. A follow-up moves to the top of
 the panel and its answer grows below it.
 

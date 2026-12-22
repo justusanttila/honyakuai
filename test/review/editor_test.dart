@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/database/daos/ai_sessions_dao.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/review/domain/added_paragraphs.dart';
+import 'package:honyakuai/features/review/domain/chat_title.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
@@ -121,10 +124,16 @@ void main() {
   });
 
   group('EditorChat', () {
+    Future<List<StoredSession>> recent() => db.aiSessionsDao
+        .watchSessions('book', EditorChat.kind, limit: 100)
+        .first;
+
     EditorChat chatWith(QueueBackend backend, List<TranslationEdit> edits,
             {int contextLength = 128000, ReviewPosition? Function()? position,
-            void Function()? onRetranslate}) =>
+            void Function()? onRetranslate,
+            Future<String?> Function(List<EditorEntry>)? writeTitle}) =>
         EditorChat(
+          writeTitle: writeTitle,
           contextLength: () => contextLength,
           position: position,
           workspace: EditorWorkspace(
@@ -143,7 +152,7 @@ void main() {
           database: db,
         );
 
-    test('a conversation taken along from Ask follows the one here and is '
+    test('a conversation taken along from Ask is a chat of its own and is '
         'read back short', () async {
       final chat = chatWith(QueueBackend([say('Hello.')]), []);
       await chat.send('Hi');
@@ -172,8 +181,6 @@ void main() {
       expect(await chat.continueFrom(aside), isTrue);
       aside.dispose();
       const texts = [
-        'Hi',
-        'Hello.',
         'Explain “One”.',
         'It is the number.',
         'Why?',
@@ -184,10 +191,206 @@ void main() {
           if (e is UserEntry) e.text else if (e is AssistantEntry) e.text,
       ];
       expect(shown(chat), texts);
-      expect({for (final e in chat.entries) e.id}, hasLength(6));
+      expect({for (final e in chat.entries) e.id}, hasLength(4));
       stored = chatWith(QueueBackend([]), []);
       await stored.load();
       expect(shown(stored), texts);
+
+      // The one that was open is still there to go back to.
+      final hi = (await recent()).last;
+      expect(hi.question, 'Hi');
+      await chat.open(hi.id);
+      expect(shown(chat), ['Hi', 'Hello.']);
+    });
+
+    group('recent chats:', () {
+      List<String> texts(EditorChat chat) => [
+        for (final e in chat.entries)
+          if (e is UserEntry) e.text else if (e is AssistantEntry) e.text,
+      ];
+
+      test('a new one keeps the old, and only the open one is sent', () async {
+        final backend = QueueBackend([say('A.'), say('B.'), say('C.')]);
+        final chat = chatWith(backend, []);
+        await chat.send('First');
+        final first = chat.sessionId!;
+        await chat.startNew();
+        expect(chat.entries, isEmpty);
+        expect((await recent()).single.active, isFalse);
+        await chat.send('Second');
+
+        await chat.open(first);
+        await chat.send('More');
+        expect(texts(chat), ['First', 'A.', 'More', 'C.']);
+        final sent = backend.requests.last.map((m) => m.content).join('\n');
+        expect(sent, contains('First'));
+        expect(sent, isNot(contains('Second')));
+        // What is open now is what the app comes back to.
+        final again = chatWith(QueueBackend([]), []);
+        await again.load();
+        expect(texts(again), texts(chat));
+      });
+
+      test('a card that waited can be approved after another chat', () async {
+        final chat = chatWith(
+          QueueBackend([
+            call('c1', 'edit_translation', {
+              'from': 'c1.1',
+              'lines': ['Uno.'],
+            }),
+            say('Hello.'),
+            say('Done.'),
+          ]),
+          [],
+        );
+        await chat.send('Make it Spanish.');
+        final first = chat.sessionId!;
+        expect((await recent()).single.waits, isTrue);
+        await chat.startNew();
+        chat.setMode(EditorMode.discuss);
+        await chat.send('Hi');
+        expect(chat.pendingProposals, isEmpty);
+        expect(await db.translationsOf('book', 0), ['One.', '二です。']);
+
+        await chat.open(first);
+        await chat.approve(chat.pendingProposals.single.call.id);
+        expect(await db.translationsOf('book', 0), ['Uno.', '二です。']);
+        expect(texts(chat).last, 'Done.');
+        expect((await recent()).any((c) => c.waits), isFalse);
+      });
+
+      test('the ones used last are kept', () async {
+        const extra = 3;
+        final chat = chatWith(
+          QueueBackend([
+            for (var i = 0; i < EditorChat.keptChats + extra; i++) say('Ok.'),
+          ]),
+          [],
+        );
+        // Another book's chat is not counted.
+        await db.seedBook('other');
+        await db.aiSessionsDao.startSession('other', EditorChat.kind);
+        for (var i = 0; i < EditorChat.keptChats + extra; i++) {
+          await chat.startNew();
+          await chat.send('Question $i');
+        }
+        final kept = await recent();
+        expect(kept, hasLength(EditorChat.keptChats));
+        expect(kept.last.question, 'Question $extra');
+        expect(kept.first.active, isTrue);
+        expect(await db.select(db.aiSessions).get(), hasLength(kept.length + 1));
+      });
+
+      test('deleting the open one leaves an empty chat', () async {
+        final chat = chatWith(QueueBackend([say('A.'), say('B.')]), []);
+        await chat.send('First');
+        final first = chat.sessionId!;
+        await chat.startNew();
+        await chat.send('Second');
+        await chat.delete(first);
+        expect(texts(chat), ['Second', 'B.']);
+        await chat.delete(chat.sessionId!);
+        expect(chat.entries, isEmpty);
+        expect(await recent(), isEmpty);
+      });
+
+      test('the open one stays while the assistant works in it', () async {
+        final backend = QueueBackend([say('A.'), say('B.')]);
+        final chat = chatWith(backend, []);
+        await chat.send('First');
+        final first = chat.sessionId!;
+        await chat.startNew();
+        final hold = backend.hold = Completer<void>();
+        final sending = chat.send('Second');
+        await chat.open(first);
+        await chat.startNew();
+        expect(texts(chat), ['Second']);
+        hold.complete();
+        await sending;
+        expect(texts(chat), ['Second', 'B.']);
+      });
+
+      test('one whose answer failed is kept too', () async {
+        final chat = chatWith(
+          QueueBackend([], failures: {0: Exception('No network')}),
+          [],
+        );
+        await chat.send('First');
+        await chat.startNew();
+        expect((await recent()).single.question, 'First');
+      });
+
+      test('the model names one after the first answer, also when it was left '
+          'meanwhile', () async {
+        final title = Completer<String?>();
+        var asked = 0;
+        final chat = chatWith(
+          QueueBackend([say('A.'), say('B.'), say('C.')]),
+          [],
+          writeTitle: (entries) {
+            asked++;
+            return asked == 1 ? title.future : Future.value('Second title');
+          },
+        );
+        await chat.send('why is this he?');
+        final first = chat.sessionId!;
+        expect((await recent()).single.title, isNull);
+        await chat.startNew();
+        await chat.send('Second');
+        title.complete('Haruka\'s pronoun');
+        await pumpEventQueue();
+        final byId = {for (final c in await recent()) c.id: c};
+        expect(byId[first]!.title, 'Haruka\'s pronoun');
+        expect(byId[chat.sessionId]!.title, 'Second title');
+
+        // It stays, and isn't asked for again.
+        await chat.open(first);
+        await chat.send('And here?');
+        expect((await recent()).first.title, 'Haruka\'s pronoun');
+        expect(asked, 2);
+      });
+
+      test('a title that fails is tried once more', () async {
+        var asked = 0;
+        final chat = chatWith(
+          QueueBackend([say('A.'), say('B.'), say('C.')]),
+          [],
+          writeTitle: (_) async {
+            asked++;
+            throw Exception('No network');
+          },
+        );
+        for (final text in ['1', '2', '3']) {
+          await chat.send(text);
+          await pumpEventQueue();
+        }
+        expect(asked, 2);
+        expect(chat.entries.whereType<ErrorEntry>(), isEmpty);
+        expect((await recent()).single.question, '1');
+      });
+
+      test('one stored by an older version goes by its first question', () async {
+        await db.aiSessionsDao.startSession(
+          'book',
+          EditorChat.kind,
+          messages: jsonEncode([
+            mpa.ChatMessage(role: 'system', content: 'Rules').toJson(),
+            mpa.ChatMessage(role: 'user', content: 'Is this right?').toJson(),
+          ]),
+          state: 'broken',
+        );
+        final old = (await recent()).single;
+        expect(old.title ?? old.question, isNull);
+        expect(EditorChat.questionInMessages(old.messages!), 'Is this right?');
+      });
+    });
+
+    test('a title is read from what models put around it', () {
+      expect(chatTitleIn('Haruka\'s pronoun'), 'Haruka\'s pronoun');
+      expect(chatTitleIn('\n**Title: "The Holy Capital"**\n'), 'The Holy Capital');
+      expect(chatTitleIn('「春香の代名詞」'), '春香の代名詞');
+      expect(chatTitleIn('  '), isNull);
+      expect(chatTitleIn('word ' * 40).toString().length, lessThan(82));
     });
 
     test('an edit waits for approval, then applies and can be undone per turn', () async {
@@ -610,7 +813,7 @@ void main() {
         final last = await reopen(QueueBackend([]));
         expect(cards(last).last.approved, isTrue);
 
-        await last.clear();
+        await last.startNew();
         expect((await reopen(QueueBackend([]))).entries, isEmpty);
       });
 

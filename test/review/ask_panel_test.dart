@@ -354,7 +354,10 @@ void main() {
     testWidgets('the conversation goes on in the Assistant tab', (
       tester,
     ) async {
-      final backend = QueueBackend([change], texts: ['It means demon king.']);
+      final backend = QueueBackend(
+        [change, mpa.ToolTurn(text: 'Done.')],
+        texts: ['It means demon king.', 'Maou or Demon King'],
+      );
       final db = await pump(tester, backend);
       await settle(tester);
       await ask(tester, 'Use Maou here');
@@ -373,10 +376,9 @@ void main() {
       expect(chat.entries.first, isA<UserEntry>());
       expect((chat.entries.first as UserEntry).text, 'Explain “Demon King”.');
       expect((chat.entries.first as UserEntry).added, ['c1.1']);
-      // The change that was waiting can still be applied there.
-      final card = chat.entries.whereType<ProposalEntry>().single;
-      expect(card.proposal.skipped, isTrue);
-      await tester.runAsync(() => chat.applySkipped('c1'));
+      // The change that was waiting still waits there.
+      expect(chat.pendingProposals.single.call.id, 'c1');
+      await tester.runAsync(() => chat.approve('c1'));
       expect((await translations(tester, db)).first, 'The Maou came.');
       sub.close();
       await unmount(tester, db);

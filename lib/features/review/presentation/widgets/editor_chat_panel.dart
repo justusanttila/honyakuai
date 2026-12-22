@@ -13,6 +13,7 @@ import '../../../translation/presentation/widgets/work_panes.dart';
 import '../review_providers.dart';
 import 'editor_entry_view.dart';
 import 'paragraph_peek.dart';
+import 'recent_chats_sheet.dart';
 
 /// The book screen's tab that holds the assistant.
 const assistantTabIndex = 2;
@@ -55,6 +56,9 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
 
   /// Folded tool groups the user opened, by their entry id.
   final _openToolGroups = <String>{};
+
+  /// The chat on screen ([EditorChat.conversation]).
+  int? _conversationShown;
 
   @override
   ConversationController get pinController => _conversation;
@@ -101,6 +105,10 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
       );
     }
 
+    if (_conversationShown != chat.conversation) {
+      if (_conversationShown != null) unpinSentMessage();
+      _conversationShown = chat.conversation;
+    }
     final shown = foldToolRuns(chat.entries, busy: chat.busy);
     final items = [
       for (final e in shown)
@@ -129,60 +137,90 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                 final roomy = constraints.maxWidth >= 420;
                 return Row(
                   children: [
-                    SegmentedButton<EditorMode>(
-                      showSelectedIcon: false,
-                      style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact,
+                    // Shrinks a little where large text leaves no room
+                    // for the buttons beside it.
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            children: [
+                              SegmentedButton<EditorMode>(
+                                showSelectedIcon: false,
+                                style: const ButtonStyle(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                segments: [
+                                  ButtonSegment(
+                                    value: EditorMode.discuss,
+                                    label: const Text('Discuss'),
+                                    icon: roomy
+                                        ? const Icon(
+                                            Icons.forum_outlined,
+                                            size: 16,
+                                          )
+                                        : null,
+                                  ),
+                                  ButtonSegment(
+                                    value: EditorMode.edit,
+                                    label: const Text('Edit'),
+                                    icon: roomy
+                                        ? const Icon(
+                                            Icons.edit_outlined,
+                                            size: 16,
+                                          )
+                                        : null,
+                                  ),
+                                ],
+                                selected: {chat.mode},
+                                onSelectionChanged: (s) =>
+                                    chat.setMode(s.first),
+                              ),
+                              const SizedBox(width: 4),
+                              // A toggle icon rather than a labelled switch, so the bar
+                              // fits a phone; filled while edits are applied without asking.
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                key: const Key('editor-auto-approve'),
+                                tooltip: chat.autoApprove
+                                    ? 'Auto-approve is on: edits are applied without asking'
+                                    : 'Auto-approve edits (apply without asking)',
+                                isSelected: chat.autoApprove,
+                                icon: const Icon(Icons.done_all),
+                                style: chat.autoApprove
+                                    ? IconButton.styleFrom(
+                                        backgroundColor: theme
+                                            .colorScheme
+                                            .secondaryContainer,
+                                        foregroundColor: theme
+                                            .colorScheme
+                                            .onSecondaryContainer,
+                                      )
+                                    : null,
+                                onPressed: chat.mode == EditorMode.edit
+                                    ? () =>
+                                          chat.setAutoApprove(!chat.autoApprove)
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                      segments: [
-                        ButtonSegment(
-                          value: EditorMode.discuss,
-                          label: const Text('Discuss'),
-                          icon: roomy
-                              ? const Icon(Icons.forum_outlined, size: 16)
-                              : null,
-                        ),
-                        ButtonSegment(
-                          value: EditorMode.edit,
-                          label: const Text('Edit'),
-                          icon: roomy
-                              ? const Icon(Icons.edit_outlined, size: 16)
-                              : null,
-                        ),
-                      ],
-                      selected: {chat.mode},
-                      onSelectionChanged: (s) => chat.setMode(s.first),
                     ),
-                    const SizedBox(width: 4),
-                    // A toggle icon rather than a labelled switch, so the bar
-                    // fits a phone; filled while edits are applied without asking.
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      key: const Key('editor-auto-approve'),
-                      tooltip: chat.autoApprove
-                          ? 'Auto-approve is on: edits are applied without asking'
-                          : 'Auto-approve edits (apply without asking)',
-                      isSelected: chat.autoApprove,
-                      icon: const Icon(Icons.done_all),
-                      style: chat.autoApprove
-                          ? IconButton.styleFrom(
-                              backgroundColor:
-                                  theme.colorScheme.secondaryContainer,
-                              foregroundColor:
-                                  theme.colorScheme.onSecondaryContainer,
-                            )
-                          : null,
-                      onPressed: chat.mode == EditorMode.edit
-                          ? () => chat.setAutoApprove(!chat.autoApprove)
-                          : null,
-                    ),
-                    const Spacer(),
                     AssistantContextMeterButton(bookId: widget.bookId),
+                    IconButton(
+                      key: const Key('recent-chats'),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Recent chats',
+                      icon: const Icon(Icons.history),
+                      onPressed: () => showRecentChats(context, widget.bookId),
+                    ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       tooltip: 'New conversation',
                       icon: const Icon(Icons.add_comment_outlined),
-                      onPressed: chat.busy ? null : chat.clear,
+                      onPressed: chat.busy ? null : chat.startNew,
                     ),
                     if (widget.onClose != null)
                       IconButton(
@@ -199,6 +237,8 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
           const Divider(height: 1),
           Expanded(
             child: ChatConversationView(
+              // Another chat opens at its own end, not where this one was.
+              key: ValueKey(chat.conversation),
               items: items,
               controller: _conversation,
               isLoading: false,
