@@ -13,7 +13,7 @@ final glossaryEntriesProvider = StreamProvider<List<GlossaryEntry>>((ref) {
   final dao = ref.watch(glossaryDaoProvider);
   return dao
       .watchProjectEntries(ref.watch(currentProjectIdProvider))
-      .map((entries) => entries.map(_fromDataModel).toList());
+      .map((entries) => entries.map(GlossaryRepository.entryOf).toList());
 });
 
 /// The open project's own entries, without the built-in honorifics.
@@ -21,7 +21,7 @@ final userGlossaryEntriesProvider = StreamProvider<List<GlossaryEntry>>((ref) {
   final dao = ref.watch(glossaryDaoProvider);
   return dao
       .watchProjectUserEntries(ref.watch(currentProjectIdProvider))
-      .map((entries) => entries.map(_fromDataModel).toList());
+      .map((entries) => entries.map(GlossaryRepository.entryOf).toList());
 });
 
 /// Provider for the glossary repository
@@ -33,8 +33,8 @@ final glossaryRepositoryProvider = Provider<GlossaryRepository>((ref) {
 /// State notifier for managing glossary operations
 final glossaryManagerProvider =
     StateNotifierProvider<GlossaryManager, AsyncValue<void>>((ref) {
-  return GlossaryManager(ref: ref);
-});
+      return GlossaryManager(ref: ref);
+    });
 
 /// Changes the open project's glossary. A run that must keep writing to
 /// the project it started in passes that project's id.
@@ -46,8 +46,9 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
   GlossaryManager({required this.ref}) : super(const AsyncValue.data(null));
 
   /// Adds an entry to the project's glossary. A project holds a term only
-  /// once: adding one it already has changes that entry.
-  Future<void> addEntry(GlossaryEntry entry, {int? projectId}) async {
+  /// once: adding one it already has changes that entry. Returns the
+  /// entry's id.
+  Future<int> addEntry(GlossaryEntry entry, {int? projectId}) async {
     state = const AsyncValue.loading();
 
     try {
@@ -59,7 +60,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
               project,
             )).where((e) => e.term == entry.term).firstOrNull;
 
-      await dao.upsertEntry(
+      final id = await dao.upsertEntry(
         GlossaryEntriesCompanion.insert(
           id: existing == null
               ? const drift.Value.absent()
@@ -69,7 +70,8 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
           notes: drift.Value(entry.notes),
           priority: drift.Value(entry.priority),
           aliases: entry.aliases,
-          lastSeenChapter: drift.Value(entry.lastSeenChapter),
+          reading: drift.Value(entry.reading),
+          gender: drift.Value(entry.gender),
           isSystem: drift.Value(entry.isSystem),
           updatedAt: entry.updatedAt,
           projectId: entry.isSystem
@@ -79,6 +81,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
       );
 
       state = const AsyncValue.data(null);
+      return existing?.id ?? id;
     } catch (e, stack) {
       state = AsyncValue.error(e, stack);
       rethrow;
@@ -100,7 +103,8 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
           notes: drift.Value(entry.notes),
           priority: drift.Value(entry.priority),
           aliases: entry.aliases,
-          lastSeenChapter: drift.Value(entry.lastSeenChapter),
+          reading: drift.Value(entry.reading),
+          gender: drift.Value(entry.gender),
           isSystem: drift.Value(entry.isSystem),
           updatedAt: entry.updatedAt,
         ),
@@ -168,19 +172,4 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
       state = AsyncValue.error(e, stack);
     }
   }
-}
-
-/// Convert Drift data model to domain model
-GlossaryEntry _fromDataModel(GlossaryEntryData data) {
-  return GlossaryEntry(
-    id: data.id,
-    term: data.term,
-    preferredEnglish: data.preferredEn,
-    notes: data.notes,
-    priority: data.priority,
-    aliases: data.aliases,
-    lastSeenChapter: data.lastSeenChapter,
-    isSystem: data.isSystem,
-    updatedAt: data.updatedAt,
-  );
 }

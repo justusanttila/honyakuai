@@ -5,15 +5,15 @@ import '../../reader/domain/reader_flags.dart';
 import '../domain/editor_tools.dart';
 import '../domain/review_repository.dart';
 import 'review_providers.dart';
-import 'widgets/batch_list_panel.dart';
-import 'widgets/batch_review_view.dart';
+import 'widgets/chapter_list_panel.dart';
+import 'widgets/chapter_review_view.dart';
 import 'widgets/editor_chat_panel.dart';
 import 'widgets/passage_fix_dialog.dart';
 import 'widgets/review_status.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 
-/// Review and edit the open book: batches on the left, the chosen batch
-/// beside them. On narrow windows the batch list becomes a dropdown. The
+/// Review and edit the open book: chapters on the left, the chosen chapter
+/// beside them. On narrow windows the chapter list becomes a dropdown. The
 /// editing assistant has a tab of its own.
 class ReviewView extends ConsumerWidget {
   const ReviewView({super.key, required this.bookId});
@@ -22,14 +22,14 @@ class ReviewView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final batchesAsync = ref.watch(reviewBatchesProvider(bookId));
-    final selected = ref.watch(selectedReviewBatchProvider(bookId));
+    final chaptersAsync = ref.watch(reviewChaptersProvider(bookId));
+    final selected = ref.watch(selectedReviewChapterProvider(bookId));
 
-    return batchesAsync.when(
+    return chaptersAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('Could not load the batches: $e')),
-      data: (batches) {
-        if (batches.isEmpty) {
+      error: (e, _) => Center(child: Text('Could not load the chapters: $e')),
+      data: (chapters) {
+        if (chapters.isEmpty) {
           return const Center(
             child: Padding(
               padding: EdgeInsets.all(24),
@@ -41,29 +41,40 @@ class ReviewView extends ConsumerWidget {
           );
         }
         final current =
-            batches.where((b) => b.batchIndex == selected).firstOrNull ??
-            batches.where(needsAttention).firstOrNull ??
-            batches.first;
+            chapters.where((c) => c.chapterIndex == selected).firstOrNull ??
+            chapters.where(needsAttention).firstOrNull ??
+            chapters.first;
 
-        final flags = readingFlags(batches);
+        final flags = readingFlags(chapters);
         final body = LayoutBuilder(
           builder: (context, constraints) {
             final medium = constraints.maxWidth >= 760;
             void select(int? v) =>
-                ref.read(selectedReviewBatchProvider(bookId).notifier).state =
+                ref.read(selectedReviewChapterProvider(bookId).notifier).state =
                     v;
-            final review = BatchReviewView(
-              key: ValueKey(current.batchIndex),
-              bookId: bookId,
-              batch: current,
-              picker: medium
-                  ? null
-                  : _BatchPicker(
-                      batches: batches,
-                      current: current,
-                      onChanged: select,
-                    ),
-            );
+            final open = ref
+                .watch(
+                  openChapterProvider((
+                    bookId: bookId,
+                    chapterIndex: current.chapterIndex,
+                  )),
+                )
+                .value;
+            // Its text comes a moment after the list.
+            final Widget review = open == null
+                ? const SizedBox()
+                : ChapterReviewView(
+                    key: ValueKey(current.chapterIndex),
+                    bookId: bookId,
+                    chapter: open,
+                    picker: medium
+                        ? null
+                        : _ChapterPicker(
+                            chapters: chapters,
+                            current: current,
+                            onChanged: select,
+                          ),
+                  );
 
             if (!medium) return review;
 
@@ -72,7 +83,7 @@ class ReviewView extends ConsumerWidget {
               children: [
                 SizedBox(
                   width: 280,
-                  child: BatchListPanel(bookId: bookId, batches: batches),
+                  child: ChapterListPanel(bookId: bookId, chapters: chapters),
                 ),
                 const VerticalDivider(width: 1),
                 Expanded(child: review),
@@ -114,11 +125,9 @@ class ReviewView extends ConsumerWidget {
           bookId: bookId,
           onOpen: (flag) {
             Navigator.pop(sheetContext);
-            ref.read(selectedReviewBatchProvider(bookId).notifier).state =
-                flag.batchIndex;
-            ref.read(reviewFocusProvider(bookId).notifier).state = [
-              flag.alias,
-            ];
+            ref.read(selectedReviewChapterProvider(bookId).notifier).state =
+                flag.chapterIndex;
+            ref.read(reviewFocusProvider(bookId).notifier).state = [flag.alias];
           },
         ),
       ),
@@ -225,17 +234,17 @@ class _FlagsBanner extends StatelessWidget {
   }
 }
 
-/// The batch dropdown of narrow windows, in the review header bar. The
-/// chosen batch shows its status as a coloured icon.
-class _BatchPicker extends StatelessWidget {
-  const _BatchPicker({
-    required this.batches,
+/// The chapter dropdown of narrow windows, in the review header bar. The
+/// chosen chapter shows its status as a coloured icon.
+class _ChapterPicker extends StatelessWidget {
+  const _ChapterPicker({
+    required this.chapters,
     required this.current,
     required this.onChanged,
   });
 
-  final List<ReviewBatch> batches;
-  final ReviewBatch current;
+  final List<ReviewChapter> chapters;
+  final ReviewChapter current;
   final ValueChanged<int?> onChanged;
 
   @override
@@ -244,13 +253,13 @@ class _BatchPicker extends StatelessWidget {
     return DropdownButtonHideUnderline(
       child: DropdownButton<int>(
         isExpanded: true,
-        value: current.batchIndex,
+        value: current.chapterIndex,
         style: theme.textTheme.titleSmall,
         selectedItemBuilder: (context) => [
-          for (final b in batches)
+          for (final c in chapters)
             Builder(
               builder: (context) {
-                final status = reviewStatusStyle(context, b);
+                final status = reviewStatusStyle(context, c);
                 return Row(
                   children: [
                     Tooltip(
@@ -260,7 +269,7 @@ class _BatchPicker extends StatelessWidget {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        b.label,
+                        c.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -271,11 +280,11 @@ class _BatchPicker extends StatelessWidget {
             ),
         ],
         items: [
-          for (final b in batches)
+          for (final c in chapters)
             DropdownMenuItem(
-              value: b.batchIndex,
+              value: c.chapterIndex,
               child: Text(
-                '${needsAttention(b) ? '● ' : ''}${b.label}',
+                '${needsAttention(c) ? '● ' : ''}${c.label}',
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -309,9 +318,9 @@ class _FlagsSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final batches =
-        ref.watch(reviewBatchesProvider(bookId)).value ?? const [];
-    final flags = readingFlags(batches);
+    final chapters =
+        ref.watch(reviewChaptersProvider(bookId)).value ?? const [];
+    final flags = readingFlags(chapters);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -359,7 +368,7 @@ class _FlagsSheet extends ConsumerWidget {
                                 .read(reviewRepositoryProvider)
                                 .dismissIssues(
                                   bookId,
-                                  flag.batchIndex,
+                                  flag.chapterIndex,
                                   (issue) =>
                                       issue.code == readerFlagCode &&
                                       issue.alias == flag.issue.alias &&

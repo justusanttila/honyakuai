@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/translation/domain/services/json_debris.dart';
-import 'package:honyakuai/features/translation/domain/services/translation_engine.dart';
+
+import '../helpers/requests.dart';
 
 void main() {
   leakTests();
@@ -35,60 +35,54 @@ void main() {
     });
   });
 
-  test('a finished batch drops a leaked glossary and keeps its entries', () {
-    final prepared = PreparedBatch.fromPages(const ['<p>綾香。</p>']);
-    final output = TranslationEngine.finishBatch(
-      prepared,
-      batchIndex: 1,
-      answer: {
-        'pages': {
-          'p0':
-              '⟦1⟧ Ayaka.", "glossary_entries": [{"term": "綾香", '
-              '"preferred_en": "Ayaka", "notes": "girl"}]}',
+  test('an answer drops a leaked glossary and keeps its entries', () {
+    final output = answered(
+      requestOf([
+        ['綾香。'],
+      ]),
+      [
+        {
+          'pages': {
+            'p0':
+                '⟦1⟧ Ayaka.", "glossary_entries": [{"term": "綾香", '
+                '"preferred_en": "Ayaka", "notes": "girl"}]}',
+          },
         },
-      },
-      relevantGlossary: const [],
+      ],
     );
-    expect(output.document.paragraphs.single.translation, 'Ayaka.');
+    expect(output.translated.single.translation, 'Ayaka.');
     expect(output.glossaryEntries.single.preferredEnglish, 'Ayaka');
   });
 
   test('a paragraph the model wrote twice is kept once', () {
-    final prepared = PreparedBatch.fromPages(const ['<p>一。</p><p>二。</p>']);
-    final output = TranslationEngine.finishBatch(
-      prepared,
-      batchIndex: 1,
-      answer: {
-        'pages': {'p0': '⟦1⟧ One.\n⟦2⟧ Two.\n⟦1⟧ One.\n⟦2⟧ Two.'},
-      },
-      relevantGlossary: const [],
+    final output = answered(
+      requestOf([
+        ['一。', '二。'],
+      ]),
+      [
+        {
+          'pages': {'p0': '⟦1⟧ One.\n⟦2⟧ Two.\n⟦1⟧ One.\n⟦2⟧ Two.'},
+        },
+      ],
     );
-    expect(output.document.paragraphs.map((p) => p.translation), [
-      'One.',
-      'Two.',
-    ]);
+    expect(output.translated.map((p) => p.translation), ['One.', 'Two.']);
   });
 
-  test('a finished batch has no brace at the end of its last paragraph', () {
-    final prepared = PreparedBatch.fromPages(const [
-      '<p>一。</p><p>二。</p>',
-      '<p>「三。」</p>',
-    ]);
-    final output = TranslationEngine.finishBatch(
-      prepared,
-      batchIndex: 1,
-      answer: {
-        'pages': {'p0': '⟦1⟧ One.\n⟦2⟧ Two.}', 'p1': '⟦3⟧ "Three."\n}'},
-        'glossary_entries': [],
-      },
-      relevantGlossary: const [],
+  test('no page ends in the brace of the JSON around it', () {
+    final output = answered(
+      requestOf([
+        ['一。', '二。'],
+        ['「三。」'],
+      ]),
+      [
+        {
+          'pages': {'p0': '⟦1⟧ One.\n⟦2⟧ Two.}', 'p1': '⟦3⟧ "Three."\n}'},
+          'glossary_entries': [],
+        },
+      ],
     );
-    expect(output.hasErrors, isFalse);
-    expect(BatchDocument.contentLines(output.document.translatedPages[0]!), [
-      'One.',
-      'Two.',
-    ]);
-    expect(output.document.paragraphs.map((p) => p.translation), [
+    expect(output.issues, isEmpty);
+    expect(output.translated.map((p) => p.translation), [
       'One.',
       'Two.',
       '"Three."',

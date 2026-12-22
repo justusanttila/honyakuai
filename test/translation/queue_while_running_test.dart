@@ -97,7 +97,7 @@ void main() {
   ) async {
     await pump(
       tester,
-      run: ActiveRun(bookId: bookId, epubPath: path, pendingBatches: {1}),
+      run: ActiveRun(bookId: bookId, epubPath: path, pendingChapters: {1}),
     );
     // Nothing chosen: just Stop.
     expect(find.text('Stop translation'), findsOneWidget);

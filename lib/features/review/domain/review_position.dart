@@ -1,9 +1,9 @@
-/// Where the user is in the Review tab: the open batch, the paragraphs on
+/// Where the user is in the Review tab: the open chapter, the paragraphs on
 /// screen and the one they picked. Sent with each assistant message so
 /// "this chapter" or "here" means something to the model.
 class ReviewPosition {
   const ReviewPosition({
-    required this.batchIndex,
+    required this.chapterIndex,
     required this.label,
     this.paragraphCount = 0,
     this.firstVisible,
@@ -11,9 +11,9 @@ class ReviewPosition {
     this.selected,
   });
 
-  final int batchIndex;
+  final int chapterIndex;
 
-  /// The batch as the Review tab names it, with its chapter titles.
+  /// The chapter as the Review tab names it.
   final String label;
   final int paragraphCount;
 
@@ -55,7 +55,7 @@ class ReviewPosition {
   @override
   bool operator ==(Object other) =>
       other is ReviewPosition &&
-      other.batchIndex == batchIndex &&
+      other.chapterIndex == chapterIndex &&
       other.label == label &&
       other.paragraphCount == paragraphCount &&
       other.firstVisible == firstVisible &&
@@ -64,7 +64,7 @@ class ReviewPosition {
 
   @override
   int get hashCode => Object.hash(
-    batchIndex,
+    chapterIndex,
     label,
     paragraphCount,
     firstVisible,

@@ -11,12 +11,13 @@ import '../../../../core/presentation/app_snack_bar.dart';
 
 /// Translates flagged paragraphs again: asks which kinds of flags to use
 /// (unless [aliases] names the paragraphs), runs with a progress dialog
-/// and reports the result. [onlyBatch] limits it to one batch.
+/// and reports the result. [onlyChapter] limits it
+/// to the chapter at that index.
 Future<void> translatePassagesAgain(
   BuildContext context,
   WidgetRef ref,
   String bookId, {
-  int? onlyBatch,
+  int? onlyChapter,
   Set<String>? aliases,
   Set<String>? kinds,
 }) async {
@@ -27,12 +28,12 @@ Future<void> translatePassagesAgain(
     return;
   }
   final repository = ref.read(reviewRepositoryProvider);
-  final batches = await repository.batches(bookId);
+  final chapters = await repository.openChapters(bookId);
   if (!context.mounted) return;
 
   var chosen = kinds ?? PassageFlagKind.all;
   if (aliases == null && kinds == null) {
-    final counts = flaggedCounts(batches, onlyBatch: onlyBatch);
+    final counts = flaggedCounts(chapters, onlyChapter: onlyChapter);
     if (counts.isEmpty) {
       snacks.info('No flagged passages to translate again.');
       return;
@@ -41,9 +42,9 @@ Future<void> translatePassagesAgain(
       context: context,
       builder: (_) => _KindsDialog(
         counts: counts,
-        title: onlyBatch == null
+        title: onlyChapter == null
             ? 'Translate flagged passages again'
-            : 'Translate flagged passages of batch $onlyBatch again',
+            : 'Translate flagged passages of chapter ${onlyChapter + 1} again',
       ),
     );
     if (picked == null || picked.isEmpty || !context.mounted) return;
@@ -51,9 +52,9 @@ Future<void> translatePassagesAgain(
   }
 
   final targets = flaggedPassages(
-    batches,
+    chapters,
     kinds: chosen,
-    onlyBatch: onlyBatch,
+    onlyChapter: onlyChapter,
     aliases: aliases,
   );
   if (targets.isEmpty) {
@@ -82,10 +83,6 @@ Future<void> translatePassagesAgain(
     ),
   );
   if (result == null) return;
-  if (result.edits.isNotEmpty) {
-    final edits = ref.read(manualEditsProvider(bookId).notifier);
-    edits.state = [...edits.state, ...result.edits];
-  }
   snacks.info(result.summary(), duration: const Duration(seconds: 8));
 }
 

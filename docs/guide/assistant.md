@@ -10,7 +10,7 @@ order: 13
 <h3>Discuss and Edit</h3>
 <ul>
   <li><strong>Discuss</strong>: ask questions. "Who is speaking in this scene?" "Is this joke a pun in the original?"</li>
-  <li><strong>Edit</strong>: ask for changes. "Fix the leftover Japanese in chapter 3." "Call her Yuki everywhere, not Yukki." "Check chapter 12 against the original."</li>
+  <li><strong>Edit</strong>: ask for changes. "Fix the leftover Japanese in chapter 3." "Call her Yuki everywhere, not Yukki." "Check chapter 12 against the original." "From c12.8 on, every translation is one paragraph too early."</li>
 </ul>
 
 <h3>You Approve Every Change</h3>

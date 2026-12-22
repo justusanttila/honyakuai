@@ -5,11 +5,11 @@ icon: spellcheck
 order: 9
 ---
 
-<p>Each series has a <strong>glossary</strong>: names, places, skills and other terms, each with the translation to use and optional notes. Every book in the series follows it, which is what keeps a character's name the same in chapter 1 and chapter 300.</p>
+<p>Each series has a <strong>glossary</strong>: names, places, skills and other terms, each with the translation to use and, when known, its reading, a character's gender and notes. Every book in the series follows it, which is what keeps a character's name the same in chapter 1 and chapter 300.</p>
 
 <h3>How Entries Get There</h3>
 <ul>
-  <li>While translating, the model adds new names and terms it meets to the series' glossary.</li>
+  <li>While translating, the model adds new names and terms it meets to the series' glossary. A family name gets an entry of its own when the characters' entries don't give its translation. Readings the author printed over a name, and a character's gender once the text shows it, are filled in where the entry has none; the translation you chose is never changed.</li>
   <li>You can add an entry yourself with <strong>Add Entry</strong>, and edit or delete any entry.</li>
   <li><strong>Import glossary</strong> reads a YAML file, such as one exported from another series; terms the series already has are skipped.</li>
 </ul>

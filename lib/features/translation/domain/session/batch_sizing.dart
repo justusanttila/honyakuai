@@ -1,7 +1,4 @@
-import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
-
 import '../../../../core/language/language_profile.dart';
-import '../services/markdown_converter.dart';
 
 /// Batch size and output limits.
 ///
@@ -56,62 +53,37 @@ class BatchSizing {
 /// How long the translation of a piece of a book is expected to be, in
 /// tokens, and how much one batch may hold.
 ///
-/// The source is measured as the model receives it: the page turned into
-/// Markdown, without the tags, classes and ruby readings of the stored
-/// HTML, and counted with tiktoken's cl100k encoding. That count times the
-/// expected answer tokens per source token for the book's languages gives
-/// the answer. Providers count with tokenizers of their own, so the number
-/// is an estimate; what matters is that it is steady from book to book.
+/// The length comes from the characters of the original and what the
+/// book's languages take: Japanese comes out in English at about 0.6
+/// tokens a character. Providers count with tokenizers of their own, so
+/// the number is an estimate; what matters is that it is steady from book
+/// to book, and known at once for a novel of a thousand chapters.
 class BatchMeasure {
-  BatchMeasure({
+  const BatchMeasure({
     required this.maxAnswerTokens,
     this.languages = LanguagePair.japaneseToEnglish,
-  }) : answerPerSourceToken = _answerPerSourceToken(languages);
+  });
 
   /// The most answer tokens one batch may need.
   final int maxAnswerTokens;
 
   final LanguagePair languages;
 
-  /// The same measure, made again from plain values in another isolate:
-  /// [languages] is rebuilt from its codes there.
-  BatchMeasure Function() get remake {
-    final tokens = maxAnswerTokens;
-    final source = languages.source.code;
-    final target = languages.target.code;
-    return () => BatchMeasure(
-      maxAnswerTokens: tokens,
-      languages: LanguagePair.of(source, target),
-    );
-  }
+  /// Answer tokens per character of the original.
+  double get tokensPerSourceCharacter =>
+      languages.lengthRatio * tokensPerCharacter(languages.target.script);
 
-  /// Answer tokens per cl100k token of source Markdown. Japanese into
-  /// English comes out near one half.
-  final double answerPerSourceToken;
+  /// What the paragraph marker before each paragraph costs in the answer.
+  static const markerTokens = 6;
 
-  /// What the paragraph marker before each line costs in the answer.
-  static const markerTokens = 4;
+  /// The answer tokens [paragraphs] paragraphs of [characters] characters
+  /// in all are expected to take.
+  int answerTokens({required int characters, required int paragraphs}) =>
+      (characters * tokensPerSourceCharacter + paragraphs * markerTokens)
+          .round();
 
-  /// The answer tokens [html] is expected to take.
-  int answerTokens(String html) {
-    if (html.isEmpty) return 0;
-    final markdown = MarkdownConverter.htmlToMarkdown(html);
-    if (markdown.trim().isEmpty) return 0;
-    final lines = markdown
-        .split('\n')
-        .where((line) => line.trim().isNotEmpty)
-        .length;
-    final tokens = mpa.TokenService.countTokens(markdown).tokens;
-    return (tokens * answerPerSourceToken + lines * markerTokens).round();
-  }
-
-  static double _answerPerSourceToken(LanguagePair languages) =>
-      languages.lengthRatio *
-      tokensPerCharacter(languages.target.script) /
-      tokensPerCharacter(languages.source.script);
-
-  /// cl100k tokens per character of running text in [script]: about 1.2
-  /// for Japanese and Chinese, under a quarter for English.
+  /// Tokens per character of running text in [script] as common tokenizers
+  /// count: about 1.2 for Japanese and Chinese, under a quarter for English.
   static double tokensPerCharacter(WritingScript script) => switch (script) {
     WritingScript.japanese || WritingScript.han || WritingScript.hangul => 1.2,
     WritingScript.latin => 0.23,

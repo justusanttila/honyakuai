@@ -280,6 +280,10 @@ img {
 .fit {
   max-width: 100%;
 }
+
+.untranslated {
+  color: #777;
+}
 ''';
   }
 }

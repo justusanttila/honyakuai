@@ -80,12 +80,20 @@ abstract final class LanguageText {
   /// honorifics, plurals, family and title suffixes.
   static const _nameSuffixKanji = '様殿君氏達家嬢姫卿王妃兄姉公隊組';
 
+  /// Hiragana that make the kanji before them a verb or an adjective (歩く,
+  /// 光る), and not what follows a name (歩くん, 光って, 光みたい).
+  static final _okurigana = RegExp(
+    'く(?!ん|ら)|[きけこ](?!と|ど|そ|れ|の)|[るれろりむめうえぶべびつ]|'
+    'み(?!たい|んな)|い(?!る|な|ま|わ)|っ(?!て|ぽ|ち)|か(?=な[いかけく]|れ|せ)',
+  );
+
   /// Whether [term] appears in [text] as a word of its own in
   /// [language], not as part of a longer word.
   ///
   /// - Japanese: a katakana term must not have katakana right before or
   ///   after it (リン is not in リンゴ), and a kanji term must not have
-  ///   kanji around it, except for suffixes such as 様 or 達. Hiragana and
+  ///   kanji around it, except for suffixes such as 様 or 達. A single kanji
+  ///   is not found where hiragana make it a verb (歩 in 歩く). Hiragana and
   ///   other edges are not checked, since hiragana particles follow names.
   ///   This misses a name written right after another kanji word (山田太郎
   ///   for a term 太郎), which is the price of not flagging every compound.
@@ -139,7 +147,11 @@ abstract final class LanguageText {
           _japaneseScriptOf(after) == last &&
           !(last == _JaScript.kanji &&
               _nameSuffixKanji.contains(String.fromCharCode(after)));
-      if (!joinedBefore && !joinedAfter) return true;
+      final conjugated =
+          last == _JaScript.kanji &&
+          term.runes.length == 1 &&
+          _okurigana.matchAsPrefix(text, end) != null;
+      if (!joinedBefore && !joinedAfter && !conjugated) return true;
     }
   }
 

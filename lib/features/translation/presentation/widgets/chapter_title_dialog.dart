@@ -5,21 +5,29 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../providers/chapter_status_provider.dart';
 
-/// Lets the person set a chapter's English title by hand, like "Edit
-/// title…" does for books. Leaving it empty shows the original title again,
-/// and translating the book's titles fills it in. Returns whether a title
-/// was saved.
-Future<bool> editChapterTitle(BuildContext context, Chapter chapter) async {
+/// Lets the person set the English title of chapter [chapterIndex] of
+/// [bookId] by hand, like "Edit title…" does for books. Leaving it empty
+/// shows the original title again, and translating the book's titles fills
+/// it in.
+Future<void> editChapterTitle(
+  BuildContext context, {
+  required String bookId,
+  required int chapterIndex,
+}) async {
   final container = ProviderScope.containerOf(context, listen: false);
+  final chapter = await container
+      .read(databaseProvider)
+      .chaptersDao
+      .getChapterByBookAndIndex(bookId, chapterIndex);
+  if (chapter == null || !context.mounted) return;
   final result = await showDialog<String>(
     context: context,
     builder: (context) => _ChapterTitleEditor(chapter: chapter),
   );
   if (result == null || result.trim() == chapter.translatedTitle.trim()) {
-    return false;
+    return;
   }
   await saveChapterTitle(container, chapter.id, result);
-  return true;
 }
 
 /// Stores a hand-written chapter title and has the chapter list and the
@@ -34,117 +42,6 @@ Future<void> saveChapterTitle(
       .chaptersDao
       .setTranslatedTitleByHand(chapterId, title);
   container.read(bookStructureRevisionProvider.notifier).state++;
-}
-
-/// Edits the title of chapter [chapterIndex] of [bookId], as the chapter
-/// list numbers them. When [chapterIndices] names several chapters (a
-/// batch holding more than one), lists them first so one can be picked.
-Future<void> editChapterTitles(
-  BuildContext context, {
-  required String bookId,
-  required List<int> chapterIndices,
-}) async {
-  final db = ProviderScope.containerOf(
-    context,
-    listen: false,
-  ).read(databaseProvider);
-  if (chapterIndices.length == 1) {
-    final chapter = await db.chaptersDao.getChapterByBookAndIndex(
-      bookId,
-      chapterIndices.first,
-    );
-    if (chapter == null || !context.mounted) return;
-    await editChapterTitle(context, chapter);
-    return;
-  }
-  await showDialog<void>(
-    context: context,
-    builder: (context) => _ChapterTitlesDialog(
-      bookId: bookId,
-      chapterIndices: chapterIndices.toSet(),
-    ),
-  );
-}
-
-/// The chapters of one batch, each opening the title editor.
-class _ChapterTitlesDialog extends ConsumerStatefulWidget {
-  const _ChapterTitlesDialog({
-    required this.bookId,
-    required this.chapterIndices,
-  });
-
-  final String bookId;
-  final Set<int> chapterIndices;
-
-  @override
-  ConsumerState<_ChapterTitlesDialog> createState() =>
-      _ChapterTitlesDialogState();
-}
-
-class _ChapterTitlesDialogState extends ConsumerState<_ChapterTitlesDialog> {
-  late Future<List<Chapter>> _chapters = _load();
-
-  Future<List<Chapter>> _load() async {
-    final rows = await ref
-        .read(databaseProvider)
-        .chaptersDao
-        .getChaptersByBook(widget.bookId);
-    return [
-      for (final c in rows)
-        if (widget.chapterIndices.contains(c.chapterIndex)) c,
-    ];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Chapter titles'),
-      contentPadding: const EdgeInsets.symmetric(vertical: 12),
-      content: SizedBox(
-        width: 480,
-        child: FutureBuilder<List<Chapter>>(
-          future: _chapters,
-          builder: (context, snapshot) {
-            final chapters = snapshot.data;
-            if (chapters == null) {
-              return const SizedBox(
-                height: 80,
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-            return ListView(
-              shrinkWrap: true,
-              children: [
-                for (final chapter in chapters)
-                  ListTile(
-                    title: Text(
-                      chapter.translatedTitle.trim().isNotEmpty
-                          ? chapter.translatedTitle
-                          : chapter.title,
-                    ),
-                    trailing: const Icon(Icons.edit_outlined, size: 18),
-                    onTap: () async {
-                      final saved = await editChapterTitle(context, chapter);
-                      if (saved && mounted) {
-                        setState(() {
-                          _chapters = _load();
-                        });
-                      }
-                    },
-                  ),
-              ],
-            );
-          },
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
-        ),
-      ],
-    );
-  }
 }
 
 /// The title editor. It owns its text controller, so the controller lives

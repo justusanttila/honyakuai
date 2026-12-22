@@ -3,20 +3,29 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
 
-/// Colour and wording for a batch's review status.
+/// Colour and wording for a chapter's review status.
 ({Color color, String label, IconData icon}) reviewStatusStyle(
   BuildContext context,
-  ReviewBatch batch,
+  ReviewChapter chapter,
 ) {
   final scheme = Theme.of(context).colorScheme;
-  if (!batch.row.isTranslated && !batch.hasText) {
+  if (!chapter.hasText && chapter.issues.isEmpty) {
     return (
       color: scheme.outline,
       label: 'Not translated',
       icon: Icons.radio_button_unchecked,
     );
   }
-  return switch (batch.status) {
+  if (!chapter.isTranslated && chapter.status != ReviewStatus.failed) {
+    return (
+      color: Colors.blueGrey,
+      label:
+          '${chapter.translatedCount} of ${chapter.paragraphCount} paragraphs '
+          'translated',
+      icon: Icons.incomplete_circle,
+    );
+  }
+  return switch (chapter.status) {
     ReviewStatus.clean => (
       color: Colors.green.shade600,
       label: 'Clean',
@@ -32,11 +41,6 @@ import '../../domain/translation_issue.dart';
       label: 'Failed checks',
       icon: Icons.cancel,
     ),
-    ReviewStatus.legacy => (
-      color: Colors.blueGrey,
-      label: 'Old format',
-      icon: Icons.history,
-    ),
     _ => (color: scheme.outline, label: 'Pending', icon: Icons.schedule),
   };
 }
@@ -49,12 +53,12 @@ Color issueColor(BuildContext context, IssueSeverity severity) =>
     };
 
 class StatusPill extends StatelessWidget {
-  const StatusPill({super.key, required this.batch});
-  final ReviewBatch batch;
+  const StatusPill({super.key, required this.chapter});
+  final ReviewChapter chapter;
 
   @override
   Widget build(BuildContext context) {
-    final style = reviewStatusStyle(context, batch);
+    final style = reviewStatusStyle(context, chapter);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
@@ -66,10 +70,7 @@ class StatusPill extends StatelessWidget {
         children: [
           Icon(style.icon, size: 14, color: style.color),
           const SizedBox(width: 4),
-          Text(
-            style.label,
-            style: TextStyle(fontSize: 12, color: style.color),
-          ),
+          Text(style.label, style: TextStyle(fontSize: 12, color: style.color)),
         ],
       ),
     );

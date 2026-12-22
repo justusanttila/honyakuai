@@ -6,7 +6,10 @@ order: 19
 ---
 
 <h3>A batch keeps failing</h3>
-<p>The report says why. A provider error (such as a wrong key, no credit left, or a model that no longer exists) is fixed in Settings. If the model often cuts its answer off or leaves paragraphs out, lower the <a href="#translation-settings" data-doc-go="translation-settings">Max batch size</a> so the untranslated chapters get smaller batches, or try another model. Then tap <strong>Retry</strong>.</p>
+<p>The report says why. A provider error (such as a wrong key, no credit left, or a model that no longer exists) is fixed in Settings. If the model often cuts its answer off or leaves paragraphs out, lower the <a href="#translation-settings" data-doc-go="translation-settings">Max batch size</a> so the next run uses smaller batches, or try another model. Then tap <strong>Retry</strong>.</p>
+
+<h3>Every translation is one paragraph off</h3>
+<p>The model skipped or split a paragraph. Open the paragraph where it starts in the <a href="#review" data-doc-go="review">Review tab</a> and use <strong>Move translations</strong>, or ask the assistant to. Then translate the paragraph left empty.</p>
 
 <h3>Names change between chapters</h3>
 <p>Add the name to the series' <a href="#glossary" data-doc-go="glossary">glossary</a> with the spelling you want, and keep <strong>Translate in one long conversation</strong> on. To fix chapters already translated, ask the <a href="#assistant" data-doc-go="assistant">assistant</a>.</p>

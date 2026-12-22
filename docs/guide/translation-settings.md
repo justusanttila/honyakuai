@@ -9,7 +9,7 @@ order: 11
 
 <h3>One Long Conversation</h3>
 <p>With <strong>Translate in one long conversation</strong> on (the default), all of a book's batches share one growing conversation: earlier chapters and their translations stay in view, so names, tone and voice stay consistent. The instructions and earlier batches come first in every request, so providers with a prompt cache charge much less for that repeated part.</p>
-<p>Turn it off to send each batch on its own, with only the rules, the glossary and the <strong>Recent batches to include</strong> as context.</p>
+<p>Turn it off to send each batch on its own, with only the rules, the glossary and the text before it (<strong>Recent batches to include</strong>) as context.</p>
 
 <h3>Context Length</h3>
 <p>Set <strong>Context length</strong> to your model's context window, or lower to spend less. It is the most HonyakuAI sends and receives in one request. When the conversation reaches it, the oldest batches are dropped in one go, so the requests in between still hit the cache, and the glossary entries they used are sent again.</p>
@@ -17,7 +17,7 @@ order: 11
 
 <h3>Max Batch Size</h3>
 <p><strong>Max batch size</strong> is about how much translation one batch asks for, from 1k to 6k tokens (3k by default). It is counted from the text the model is sent, not the book's formatting, so batches hold about the same amount of story in every book. Smaller batches are safer: long answers are where models start leaving paragraphs out. Larger ones cost a little less and break chapters less often. A longer context length doesn't make batches bigger; it keeps more of the earlier batches in view instead.</p>
-<p>A chapter longer than one batch is split into parts, each translated in a batch of its own; a web novel's chapters each get their own batches. When you change the setting, the chapters still to be translated are split again the next time you open the book or start translating it, and so is a chapter you translate again. Translated batches keep theirs. Between two translated batches, the untranslated ones are split again only when the new size needs no more batches than they already have.</p>
+<p>Batches are made when a translation starts, so a new size counts from the next run. Short chapters of a book file share a batch, and a web novel's chapters each get their own. A chapter longer than one batch is cut into about equal parts, between two scenes when there is a break near the middle.</p>
 
 <h3>Sampling</h3>
 <p><strong>Sampling</strong> in Translation Options opens the temperature and the other sampling settings: Top P, Top K, Min P and the repetition, frequency and presence penalties. Only what the chosen provider takes is shown; Anthropic and OpenAI choose their own. Each setting is off until you turn it on, and one that is off is not sent, so the provider uses its own default. Lower temperatures give steadier, more literal translations; higher ones more varied wording.</p>

@@ -127,21 +127,19 @@ void main() {
 
     test('restores mixed garbled and valid placeholders', () {
       const content = '{{:0}} then {{IMG:1}}';
-      final result = EpubParser.restoreImages(
-        content,
-        ['../image/a.jpg', '../image/b.jpg'],
-      );
+      final result = EpubParser.restoreImages(content, [
+        '../image/a.jpg',
+        '../image/b.jpg',
+      ]);
       expect(result, contains('<img src="../image/a.jpg"'));
       expect(result, contains('<img src="../image/b.jpg"'));
     });
 
     test('restores images with rebaseRelative', () {
       const content = '{{IMG:0}}';
-      final result = EpubParser.restoreImages(
-        content,
-        ['image/cover.jpg'],
-        rebaseRelative: true,
-      );
+      final result = EpubParser.restoreImages(content, [
+        'image/cover.jpg',
+      ], rebaseRelative: true);
       expect(result, contains('src="../image/cover.jpg"'));
     });
 
@@ -167,7 +165,10 @@ void main() {
 
       final result = EpubParser.removeTitleFromContent(html, title);
 
-      expect(result, isNot(contains('<h2>Chapter (1) [Prologue]? + End.</h2>')));
+      expect(
+        result,
+        isNot(contains('<h2>Chapter (1) [Prologue]? + End.</h2>')),
+      );
       expect(result, contains('<p>Actual body text</p>'));
     });
   });
@@ -225,13 +226,13 @@ void main() {
       expect(md, equals('text1\ntext2'));
     });
 
-      test('tilde is treated as literal text', () {
-        const input = '~not-subscript~';
-        final xhtml = MarkdownConverter.markdownToXhtml(input);
+    test('tilde is treated as literal text', () {
+      const input = '~not-subscript~';
+      final xhtml = MarkdownConverter.markdownToXhtml(input);
 
-        expect(xhtml, contains('<p>~not-subscript~</p>'));
-        expect(xhtml, isNot(contains('<sub>')));
-      });
+      expect(xhtml, contains('<p>~not-subscript~</p>'));
+      expect(xhtml, isNot(contains('<sub>')));
+    });
 
     test('spacer paragraph maps to double newline in markdown', () {
       const input = '<p>text1</p><p><br/></p><p>text2</p>';
@@ -241,13 +242,10 @@ void main() {
     });
   });
 
-  group('TranslationEngine.buildMarkdownSystemPrompt with chapter titles', () {
+  group('TranslationEngine.buildSystemPrompt with chapter titles', () {
     test('includes chapter titles section when titles provided', () {
-      final prompt = TranslationEngine.buildMarkdownSystemPrompt(
+      final prompt = TranslationEngine.buildSystemPrompt(
         glossary: [],
-        overallSummary: 'A novel.',
-        priorChapterSummaries: [],
-        isMultiPage: false,
         chapterTitles: ['Chapter One: The Beginning', 'Chapter Two: The Rise'],
       );
       expect(prompt, contains('CHAPTER TITLES'));
@@ -256,23 +254,15 @@ void main() {
     });
 
     test('omits chapter titles section when list is empty', () {
-      final prompt = TranslationEngine.buildMarkdownSystemPrompt(
+      final prompt = TranslationEngine.buildSystemPrompt(
         glossary: [],
-        overallSummary: 'A novel.',
-        priorChapterSummaries: [],
-        isMultiPage: false,
         chapterTitles: [],
       );
       expect(prompt, isNot(contains('CHAPTER TITLES')));
     });
 
     test('system prompt emphasizes markdown format', () {
-      final prompt = TranslationEngine.buildMarkdownSystemPrompt(
-        glossary: [],
-        overallSummary: '',
-        priorChapterSummaries: [],
-        isMultiPage: false,
-      );
+      final prompt = TranslationEngine.buildSystemPrompt(glossary: []);
       expect(prompt, contains('MARKDOWN CONVENTIONS'));
       expect(prompt, contains('{{IMG:'));
     });
@@ -283,12 +273,7 @@ void main() {
         preferredEnglish: 'demon',
         priority: 50,
       );
-      final prompt = TranslationEngine.buildMarkdownSystemPrompt(
-        glossary: [entry],
-        overallSummary: '',
-        priorChapterSummaries: [],
-        isMultiPage: false,
-      );
+      final prompt = TranslationEngine.buildSystemPrompt(glossary: [entry]);
       expect(prompt, contains('悪魔 → demon'));
     });
   });

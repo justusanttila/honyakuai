@@ -23,5 +23,5 @@ order: 5
 <p>When the author posts new chapters, the book's chapter list shows <strong>Load N new</strong>. <strong>Check for new chapters</strong> in the book page's ⋮ menu looks right away, and <strong>Load more chapters</strong> in the chapter list's ⋮ menu brings in chapters you skipped at import, reading only the part of the contents they are on. New chapters can be loaded even while the book is being translated.</p>
 
 <div class="tip-box">
-  <strong>💡 Tip:</strong> Scene breaks the author marked with blank lines are kept, and show as a wider gap in the reader and in exports.
+  <strong>💡 Tip:</strong> Scene breaks the author marked with blank lines are kept, and show as a wider gap in the reader and in exports. Readings printed over words (furigana) are kept too, and the model uses them for names. The reader shows the text without them.
 </div>

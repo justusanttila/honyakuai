@@ -24,24 +24,14 @@ import 'package:honyakuai/features/reader/presentation/reader_view.dart';
 import 'package:honyakuai/features/reader/domain/reader_flags.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/review/presentation/review_providers.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
-import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/texts.dart';
 
 /// A book of two chapters, the first long enough for several pages.
 Future<AppDatabase> readerDatabase({bool picture = false}) async {
   final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
-  await db
-      .into(db.books)
-      .insert(
-        BooksCompanion.insert(
-          id: 'book',
-          title: '本',
-          language: 'ja',
-          createdAt: DateTime(2026),
-          lastAccessedAt: DateTime(2026),
-        ),
-      );
+  await db.seedBook('book', title: '本');
   final chapters = [
     (
       'Opening',
@@ -59,46 +49,15 @@ Future<AppDatabase> readerDatabase({bool picture = false}) async {
       if (picture && c == 0) '{{IMG:0}}',
       ...plain.skip(2),
     ];
-    final chapterId = await db.chaptersDao.insertChapter(
-      ChaptersCompanion.insert(
-        bookId: 'book',
-        chapterIndex: c,
-        title: '第${c + 1}章',
-        translatedTitle: title,
-        htmlPrefix: '',
-        htmlSuffix: '',
-        sourceHref: 'ch$c.xhtml',
-        imageRefs: jsonEncode([
-          if (picture && c == 0) 'https://pictures.example/never/',
-        ]),
-      ),
-    );
-    final source = [for (var i = 0; i < lines.length; i++) '文$i。'].join('\n');
-    final batchId = await db.batchesDao.insertBatch(
-      BatchesCompanion.insert(
-        bookId: 'book',
-        batchIndex: c + 1,
-        batchType: 'content',
-        originalText: '<p>$source</p>',
-        translatedText: '',
-      ),
-    );
-    await db.chapterBatchJunctionDao.insertJunction(
-      ChapterBatchJunctionCompanion.insert(
-        chapterId: chapterId,
-        batchId: batchId,
-        sequenceOrder: 0,
-      ),
-    );
-    await db.batchesDao.saveReviewedTranslation(
-      batchId,
-      translatedText: lines.join('\n'),
-      sourceMarkdown: BatchDocument.encodePages([source]),
-      translatedMarkdown: BatchDocument.encodePages([lines.join('\n')]),
-      reviewStatus: ReviewStatus.clean,
-      issues: '[]',
-      isTranslated: true,
-      chapterTitles: jsonEncode([title]),
+    await db.seedChapter(
+      'book',
+      c,
+      [for (final (i, line) in lines.indexed) ('文$i。', line)],
+      title: '第${c + 1}章',
+      translatedTitle: title,
+      imageRefs: jsonEncode([
+        if (picture && c == 0) 'https://pictures.example/never/',
+      ]),
     );
   }
   return db;
@@ -552,7 +511,7 @@ void main() {
     WidgetTester tester,
     AppDatabase db,
     SharedPreferences prefs, {
-    bool touchBatches = false,
+    bool touchText = false,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -567,8 +526,8 @@ void main() {
     );
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(() async {
-        if (touchBatches) {
-          db.notifyUpdates({TableUpdate.onTable(db.batches)});
+        if (touchText) {
+          db.notifyUpdates({TableUpdate.onTable(db.paragraphs)});
         }
         await Future<void>.delayed(const Duration(milliseconds: 30));
       });
@@ -593,7 +552,7 @@ void main() {
 
     // As after a restart: a new scope with the same saved preferences,
     // and the book's batches change while the reader opens.
-    await mountWith(tester, db, prefs, touchBatches: true);
+    await mountWith(tester, db, prefs, touchText: true);
     expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
     await unmount(tester);
   });
@@ -654,24 +613,11 @@ void main() {
     expect(find.textContaining('Chapter 1 of 2 · page 4 of'), findsOneWidget);
 
     await tester.runAsync(() async {
-      final batch = (await db.batchesDao.getBatchByBookAndIndex('book', 1))!;
-      final lines = [
-        for (var i = 1; i <= 24; i++)
-          i == 24
-              ? 'Paragraph 24 was edited.'
-              : 'Paragraph $i of the opening, which goes on for a while to fill the page.',
-      ];
-      final source = [for (var i = 0; i < 24; i++) '文$i。'].join('\n');
-      await db.batchesDao.saveReviewedTranslation(
-        batch.id,
-        translatedText: lines.join('\n'),
-        sourceMarkdown: BatchDocument.encodePages([source]),
-        translatedMarkdown: BatchDocument.encodePages([lines.join('\n')]),
-        reviewStatus: ReviewStatus.clean,
-        issues: '[]',
-        isTranslated: true,
-        chapterTitles: jsonEncode(['Opening']),
-      );
+      final [first, _] = await db.paragraphsDao.countsOf('book');
+      final rows = await db.paragraphsDao.rowsOf(first.chapterId);
+      await db.paragraphsDao.saveTranslations({
+        rows.last.id: 'Paragraph 24 was edited.',
+      });
     });
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(
@@ -1065,7 +1011,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final added = container.read(addedParagraphsProvider('book'));
-    expect([for (final p in added) '${p.batchIndex}.${p.number}'], ['1.3']);
+    expect([for (final p in added) p.alias], ['c1.3']);
     await unmount(tester);
   });
 

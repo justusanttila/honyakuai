@@ -80,6 +80,7 @@ class GlossaryEditorDialog extends HookConsumerWidget {
                     : entries.where((e) {
                         return e.term.toLowerCase().contains(q) ||
                             e.preferredEnglish.toLowerCase().contains(q) ||
+                            (e.reading?.contains(q) ?? false) ||
                             (e.notes?.toLowerCase().contains(q) ?? false);
                       }).toList();
 
@@ -101,7 +102,9 @@ class GlossaryEditorDialog extends HookConsumerWidget {
                     final entry = filtered[index];
                     return ListTile(
                       title: Text(
-                        '${entry.term} → ${entry.preferredEnglish}',
+                        '${entry.term}'
+                        '${entry.reading?.isNotEmpty ?? false ? ' (${entry.reading})' : ''}'
+                        ' → ${entry.preferredEnglish}',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       subtitle: Column(
@@ -109,6 +112,8 @@ class GlossaryEditorDialog extends HookConsumerWidget {
                         children: [
                           if (entry.notes != null)
                             Text('Notes: ${entry.notes}'),
+                          if (entry.gender != null)
+                            Text(entry.gender == 'male' ? 'Male' : 'Female'),
                         ],
                       ),
                       trailing: Row(
@@ -237,6 +242,10 @@ class _GlossaryEntryForm extends HookWidget {
     final notesController = useTextEditingController(
       text: existingEntry?.notes ?? '',
     );
+    final readingController = useTextEditingController(
+      text: existingEntry?.reading ?? '',
+    );
+    final gender = useState(existingEntry?.gender);
     final priorityController = useTextEditingController(
       text: existingEntry?.priority.toString() ?? '0',
     );
@@ -260,6 +269,25 @@ class _GlossaryEntryForm extends HookWidget {
                 labelText: 'Translation*',
               ),
               enabled: !isLoading.value,
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: readingController,
+              decoration: const InputDecoration(
+                labelText: 'Reading (kana or pronunciation)',
+              ),
+              enabled: !isLoading.value,
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String?>(
+              initialValue: gender.value,
+              decoration: const InputDecoration(labelText: 'Gender'),
+              items: const [
+                DropdownMenuItem(value: null, child: Text('Not a person, or unknown')),
+                DropdownMenuItem(value: 'female', child: Text('Female')),
+                DropdownMenuItem(value: 'male', child: Text('Male')),
+              ],
+              onChanged: isLoading.value ? null : (v) => gender.value = v,
             ),
             const SizedBox(height: 8),
             TextField(
@@ -295,15 +323,20 @@ class _GlossaryEntryForm extends HookWidget {
 
                   isLoading.value = true;
                   try {
-                    final entry = GlossaryEntry(
-                      term: termController.text,
-                      preferredEnglish: preferredEnController.text,
-                      notes: notesController.text.isEmpty
-                          ? null
-                          : notesController.text,
-                      priority: int.tryParse(priorityController.text) ?? 0,
-                      updatedAt: DateTime.now(),
-                    );
+                    String? orNull(String text) =>
+                        text.trim().isEmpty ? null : text;
+                    final entry =
+                        (existingEntry ??
+                                GlossaryEntry(term: '', preferredEnglish: ''))
+                            .copyWith(
+                              term: termController.text,
+                              preferredEnglish: preferredEnController.text,
+                              reading: () => orNull(readingController.text),
+                              gender: () => gender.value,
+                              notes: () => orNull(notesController.text),
+                              priority:
+                                  int.tryParse(priorityController.text) ?? 0,
+                            );
 
                     await onSave(entry);
                     if (context.mounted) {

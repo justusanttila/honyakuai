@@ -6,9 +6,15 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 /// Answers tool turns from a queue and records every request's messages.
 class QueueBackend
-    implements mpa.AiService, mpa.ToolCapabilitiesProvider, mpa.StreamingToolTurns {
-  QueueBackend(this.turns, {Map<int, Object>? failures, this.streamText = false})
-    : failures = failures ?? {};
+    implements
+        mpa.AiService,
+        mpa.ToolCapabilitiesProvider,
+        mpa.StreamingToolTurns {
+  QueueBackend(
+    this.turns, {
+    Map<int, Object>? failures,
+    this.streamText = false,
+  }) : failures = failures ?? {};
 
   /// Streams each turn's text in pieces before returning the turn, as a
   /// streaming provider does.
@@ -25,13 +31,15 @@ class QueueBackend
   Completer<void>? hold;
 
   @override
-  mpa.ToolCapabilities get toolCapabilities => mpa.ToolCapabilities.openAiCompatibleStreaming;
+  mpa.ToolCapabilities get toolCapabilities =>
+      mpa.ToolCapabilities.openAiCompatibleStreaming;
 
   @override
   bool get supportsTools => true;
 
-  List<mpa.ChatMessage> _messages(mpa.AIContextResult c) =>
-      switch (c) { mpa.MessagesContext(:final messages) => messages };
+  List<mpa.ChatMessage> _messages(mpa.AIContextResult c) => switch (c) {
+    mpa.MessagesContext(:final messages) => messages,
+  };
 
   Future<mpa.ToolTurn> _next(mpa.AIContextResult c) async {
     requests.add(List.of(_messages(c)));
@@ -42,54 +50,62 @@ class QueueBackend
   }
 
   @override
-  Stream<mpa.StreamingChunk> generateTextStream(mpa.AIContextResult context,
-          {required String model,
-          double temperature = 0.6,
-          int maxTokens = 4096,
-          int maxContext = 32768,
-          CancelToken? cancelToken,
-          String type = 'unknown'}) =>
-      const Stream.empty();
+  Stream<mpa.StreamingChunk> generateTextStream(
+    mpa.AIContextResult context, {
+    required String model,
+    double temperature = 0.6,
+    int maxTokens = 4096,
+    int maxContext = 32768,
+    CancelToken? cancelToken,
+    String type = 'unknown',
+  }) => const Stream.empty();
 
   @override
-  Future<String> generateText(mpa.AIContextResult context,
-          {required String model, CancelToken? cancelToken, String type = 'unknown'}) async =>
-      '';
+  Future<String> generateText(
+    mpa.AIContextResult context, {
+    required String model,
+    CancelToken? cancelToken,
+    String type = 'unknown',
+  }) async => '';
 
   @override
   Future<List<String>> fetchModels() async => const [];
 
   @override
-  Future<mpa.ToolTurn> generateToolTurn(mpa.AIContextResult context,
-          {required String model,
-          required List<mpa.ToolDefinition> tools,
-          CancelToken? cancelToken,
-          String type = 'unknown'}) =>
-      _next(context);
+  Future<mpa.ToolTurn> generateToolTurn(
+    mpa.AIContextResult context, {
+    required String model,
+    required List<mpa.ToolDefinition> tools,
+    CancelToken? cancelToken,
+    String type = 'unknown',
+  }) => _next(context);
 
   @override
-  Future<mpa.ToolTurn> generateToolTurnWithOptions(mpa.AIContextResult context,
-          {required String model,
-          required List<mpa.ToolDefinition> tools,
-          CancelToken? cancelToken,
-          mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
-          double temperature = 0.6,
-          int maxTokens = 4096}) =>
-      _next(context);
+  Future<mpa.ToolTurn> generateToolTurnWithOptions(
+    mpa.AIContextResult context, {
+    required String model,
+    required List<mpa.ToolDefinition> tools,
+    CancelToken? cancelToken,
+    mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
+    double temperature = 0.6,
+    int maxTokens = 4096,
+  }) => _next(context);
 
   @override
-  Future<mpa.ToolTurn> generateToolTurnStreamWithOptions(mpa.AIContextResult context,
-          {required String model,
-          required List<mpa.ToolDefinition> tools,
-          required FutureOr<void> Function(String text) onText,
-          FutureOr<void> Function(String text)? onThinking,
-          FutureOr<void> Function()? onToolCallStarted,
-          FutureOr<void> Function(int characters)? onToolArguments,
+  Future<mpa.ToolTurn> generateToolTurnStreamWithOptions(
+    mpa.AIContextResult context, {
+    required String model,
+    required List<mpa.ToolDefinition> tools,
+    required FutureOr<void> Function(String text) onText,
+    FutureOr<void> Function(String text)? onThinking,
+    FutureOr<void> Function()? onToolCallStarted,
+    FutureOr<void> Function(int characters)? onToolArguments,
     FutureOr<void> Function(mpa.ToolArgumentsDelta delta)? onToolArgumentsDelta,
-          CancelToken? cancelToken,
-          mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
-          double temperature = 0.6,
-          int maxTokens = 4096}) async {
+    CancelToken? cancelToken,
+    mpa.ToolChoice toolChoice = const mpa.ToolChoice.auto(),
+    double temperature = 0.6,
+    int maxTokens = 4096,
+  }) async {
     // Like a thinking model: reasoning first, then the call's arguments.
     await onThinking?.call('');
     await onToolCallStarted?.call();
@@ -106,11 +122,13 @@ class QueueBackend
       final json = jsonEncode(call.arguments);
       final half = json.length ~/ 2;
       for (final piece in [json.substring(0, half), json.substring(half)]) {
-        await onToolArgumentsDelta?.call(mpa.ToolArgumentsDelta(
-          callIndex: 0,
-          toolName: call.name,
-          text: piece,
-        ));
+        await onToolArgumentsDelta?.call(
+          mpa.ToolArgumentsDelta(
+            callIndex: 0,
+            toolName: call.name,
+            text: piece,
+          ),
+        );
       }
       await onToolArguments?.call(json.length);
     }
@@ -124,15 +142,14 @@ mpa.ToolTurn submit(
   int? input,
   List<Map<String, dynamic>> thinkingBlocks = const [],
 }) => mpa.ToolTurn(
-      thinkingBlocks: thinkingBlocks,
-      toolCalls: [
-        mpa.ToolCall(
-          id: id,
-          name: 'submit_translation',
-          arguments: {'pages': pages, 'glossary_entries': []},
-        ),
-      ],
-      inputTokens: input,
-      outputTokens: input == null ? null : 10,
-    );
-
+  thinkingBlocks: thinkingBlocks,
+  toolCalls: [
+    mpa.ToolCall(
+      id: id,
+      name: 'submit_translation',
+      arguments: {'pages': pages, 'glossary_entries': []},
+    ),
+  ],
+  inputTokens: input,
+  outputTokens: input == null ? null : 10,
+);

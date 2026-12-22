@@ -248,12 +248,7 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                             _AddedChips(bookId: widget.bookId, added: added),
                           if (pending.length > 1)
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                12,
-                                0,
-                                12,
-                                6,
-                              ),
+                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
                               child: Row(
                                 children: [
                                   Expanded(
@@ -340,10 +335,10 @@ class _AddedChips extends ConsumerWidget {
                         onPressed: () {
                           ref
                               .read(
-                                selectedReviewBatchProvider(bookId).notifier,
+                                selectedReviewChapterProvider(bookId).notifier,
                               )
                               .state = p
-                              .batchIndex;
+                              .chapterIndex;
                           ref.read(reviewFocusProvider(bookId).notifier).state =
                               [p.alias];
                           ref.read(mainTabRequestProvider.notifier).state = 1;

@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/features/translation/domain/services/batch_estimates.dart';
 import 'package:honyakuai/features/translation/domain/services/streaming_progress.dart';
 
 int count(String json, {int pieceSize = 1}) {
@@ -144,8 +143,7 @@ void main() {
 
   group('RunProgress', () {
     test('weighs each batch by the tokens it is expected to take', () {
-      final progress = RunProgress([3, 4, 5])
-        ..estimates = const BatchEstimates({3: 1000, 4: 3000, 5: 1000});
+      final progress = RunProgress({3: 1000, 4: 3000, 5: 1000});
       expect(progress.percent(0), 0);
 
       progress.running = 3;
@@ -166,29 +164,22 @@ void main() {
       expect(progress.percent(0), 100);
     });
 
-    test('counts batches until they are measured, and never goes back', () {
-      final progress = RunProgress([0, 1, 2, 3])..running = 0;
-      expect(progress.expected, 0);
-      progress.done.addAll([0, 1]);
-      progress.running = 2;
+    test('never goes back', () {
+      final progress = RunProgress({0: 100, 1: 100})..running = 0;
+      expect(progress.percent(0.8), closeTo(40, 1e-9));
+      expect(progress.percent(0.1), closeTo(40, 1e-9));
+      progress.done.add(0);
+      progress.running = 1;
       expect(progress.percent(0), 50);
-
-      // Measured: the two done batches were short, but the bar stays.
-      progress.estimates = const BatchEstimates({
-        0: 100,
-        1: 100,
-        2: 1000,
-        3: 1000,
-      });
-      expect(progress.percent(0), 50);
-      expect(progress.percent(0.95), closeTo(1150 / 2200 * 100, 1e-9));
     });
 
-    test('a batch without text here counts as the average', () {
-      const estimates = BatchEstimates({0: 1000, 2: 3000});
-      expect(estimates.of(1), 2000);
-      expect(estimates.total([0, 1, 2]), 6000);
-      expect(BatchEstimates.empty.of(1), 0);
+    test('the book details count as an average batch', () {
+      final progress = RunProgress({0: 0, 1: 1000, 2: 3000})..running = 0;
+      expect(progress.expected, 2000);
+      progress.done.addAll([0, 1]);
+      expect(progress.percent(0), 50);
+      // A run of only the details.
+      expect(RunProgress({0: 0}).percent(0), 0);
     });
   });
 }

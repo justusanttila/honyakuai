@@ -6,40 +6,47 @@ import 'lost_series.dart';
 /// glossaries.
 const libraryScope = 'library';
 
-/// Which book ids are web novels, whose Japanese any device can download
-/// from Narou or Kakuyomu again, as SQL over `{row}.book_id`.
-const _webNovel =
-    "({row}.book_id LIKE 'syosetu-%' OR {row}.book_id LIKE 'kakuyomu-%')";
+/// Which lines of a web novel wait for their translation, as SQL over the
+/// paragraph named {p}: Narou and Kakuyomu have them for any device. Lines
+/// joined by hand, which get no translation of their own, sync at once.
+const _untranslatedNovel =
+    "{p}.translation = '' AND {p}.joined = 0 "
+    'AND EXISTS '
+    '(SELECT 1 FROM chapters c WHERE c.id = {p}.chapter_id '
+    "AND (c.book_id LIKE 'syosetu-%' OR c.book_id LIKE 'kakuyomu-%'))";
+
+/// A column added after the library's log began: rows written before come
+/// without it, and go in with it empty.
+const _added = LocalWhen('0');
 
 /// HonyakuAI's synced tables for `drift_row_sync`, owners before what they
 /// own.
 ///
 /// The library's log holds the series, their glossaries, the shelves and
-/// the series on them, and every book's own row (titles, synopsis, cover, reading place), so every device lists
-/// the whole library and knows where it was in each book. Each book's
-/// content is a log of its own, named by its id (which names the book on
-/// every device: `syosetu-n9669bk`, `file-<hash>`): its chapters, batches,
-/// the chapters' places in batches and its pictures, one row each, so
-/// editing one passage sends that batch's changed fields and nothing else.
-/// A device only pulls the logs of the books it keeps (`books.download_state`
-/// is null); the others show a cloud mark and download when opened, and a
-/// log nobody writes to goes to the cloud's archive.
+/// the series on them, and every book's own row (titles, synopsis, cover,
+/// reading place), so every device lists the whole library and knows where
+/// it was in each book. Each book's content is a log of its own, named by
+/// its id (which names the book on every device: `syosetu-n9669bk`,
+/// `file-<hash>`): its chapters, its paragraphs with their translation and
+/// notes, and its pictures, one row each, so editing one paragraph sends
+/// that paragraph and nothing else. A device only pulls the logs of the
+/// books it keeps (`books.download_state` is null); the others show a cloud
+/// mark and download when opened, and a log nobody writes to goes to the
+/// cloud's archive.
 ///
-/// A web novel's Japanese (`batches.original_text`) stays on the device:
-/// each device downloads it from the site again (`WebNovelSourceRefill`),
-/// which keeps what the cloud holds of a novel to its translation. A batch
-/// sends it where the site's chapter can't stand in for it: text joined by
-/// hand (`honyakuai-join` markers), part of a chapter too long for one
-/// batch (the site has the whole chapter), and a batch split again after
-/// the Max batch size changed (`BatchResplit.marker`), whose number held
-/// other chapters before, so the other devices' text for it is stale.
+/// A web novel's paragraphs stay on the device until they are translated
+/// ([_untranslatedNovel]): each device downloads the original from the site
+/// again (`WebNovelSourceRefill`), which keeps what the cloud holds of a
+/// novel to its translation. A translated paragraph goes with its original,
+/// so a translation is never without what it translates, also when the
+/// author changes or removes the chapter.
 ///
 /// Left on the device:
 /// - where a book's file is (`epub_path`, `yaml_path`), and whether its
 ///   pictures' bytes are here (`images_stored_at`): the bytes travel
 ///   apart from the rows, by their hash;
 /// - whether the book is downloaded here (`download_state`);
-/// - `batches.is_exported`, about this device's export;
+/// - what can be undone in Review (`translation_edits`);
 /// - the model conversations (`ai_sessions`): the translator's can be as
 ///   long as the book and only matters to a run in progress.
 ///
@@ -58,13 +65,13 @@ const _webNovel =
 ///
 /// `LibrarySync` (features/account) runs the rounds; the tests sync two
 /// databases through an in-memory log to keep the registry honest.
-List<SyncedTable> honyakuSyncTables() => const [
-  SyncedTable(
+List<SyncedTable> honyakuSyncTables() => [
+  const SyncedTable(
     'projects',
     columns: ['name', 'created_at'],
     scope: RowScope.fixed(libraryScope),
   ),
-  SyncedTable(
+  const SyncedTable(
     'glossary_entries',
     columns: [
       'term',
@@ -72,13 +79,15 @@ List<SyncedTable> honyakuSyncTables() => const [
       'notes',
       'priority',
       'aliases',
-      'last_seen_chapter',
+      'reading',
+      'gender',
       'is_system',
       'updated_at',
       'project_id',
     ],
     scope: RowScope.fixed(libraryScope),
     references: {'project_id': 'projects'},
+    localWhen: {'reading': _added, 'gender': _added},
     uidFrom:
         "CASE WHEN {row}.is_system = 1 THEN 'honorific-' || {row}.term "
         'ELSE (SELECT uid FROM projects WHERE id = {row}.project_id) '
@@ -87,13 +96,13 @@ List<SyncedTable> honyakuSyncTables() => const [
   // Shelves and what is on them belong to the library, like the series:
   // every device sees every shelf, whichever books it holds, so a shelf
   // can be the unit a device chooses to keep ("sync this shelf").
-  SyncedTable(
+  const SyncedTable(
     'shelves',
     columns: ['name', 'position', 'created_at'],
     scope: RowScope.fixed(libraryScope),
     uidFrom: "'shelf/' || lower({row}.name)",
   ),
-  SyncedTable(
+  const SyncedTable(
     'shelf_series',
     columns: ['shelf_id', 'project_id', 'added_at'],
     scope: RowScope.fixed(libraryScope),
@@ -102,7 +111,7 @@ List<SyncedTable> honyakuSyncTables() => const [
         '(SELECT uid FROM shelves WHERE id = {row}.shelf_id) '
         "|| '/series/' || (SELECT uid FROM projects WHERE id = {row}.project_id)",
   ),
-  SyncedTable(
+  const SyncedTable(
     'books',
     uid: 'id',
     columns: [
@@ -145,7 +154,7 @@ List<SyncedTable> honyakuSyncTables() => const [
     blanks: {'language': 'und'},
     onConflict: foldLostSeries,
   ),
-  SyncedTable(
+  const SyncedTable(
     'chapters',
     columns: [
       'book_id',
@@ -157,7 +166,9 @@ List<SyncedTable> honyakuSyncTables() => const [
       'source_href',
       'original_filename',
       'image_refs',
-      'translated_html',
+      // How many lines it has: a device that has fewer lacks the ones that
+      // stayed on another.
+      'paragraph_count',
       // The chapter's page on the site, which the Japanese is fetched
       // from again on another device.
       'source_url',
@@ -168,67 +179,49 @@ List<SyncedTable> honyakuSyncTables() => const [
     blanks: {},
   ),
   SyncedTable(
-    'batches',
+    'paragraphs',
     columns: [
-      'book_id',
-      'batch_index',
-      'batch_type',
-      'original_text',
-      'translated_text',
-      'is_translated',
-      'translated_at',
-      'summary',
-      'chapter_titles',
-      'source_markdown',
-      'translated_markdown',
-      'review_status',
-      'issues',
-      'revision',
+      'chapter_id',
+      'position',
+      'gap_before',
+      'joined',
+      'source',
+      'translation',
     ],
-    scope: RowScope.under('book_id'),
-    references: {'book_id': 'books'},
-    uidFrom: "{row}.book_id || '/batch/' || {row}.batch_index",
-    blanks: {
-      'is_translated': 0,
-      'source_markdown': '[]',
-      'translated_markdown': '[]',
-      'review_status': 'pending',
-      'issues': '[]',
-      'revision': 0,
-    },
-    blankTogether: {
-      'translated_text',
-      'is_translated',
-      'translated_at',
-      'summary',
-      'source_markdown',
-      'translated_markdown',
-      'review_status',
-      'issues',
-      'revision',
-    },
-    localWhen: {
-      'original_text': LocalWhen(
-        "$_webNovel AND {row}.batch_type <> 'metadata' "
-        "AND instr({row}.original_text, 'honyakuai-join') = 0 "
-        "AND instr({row}.original_text, 'honyakuai-resplit') = 0 "
-        'AND NOT EXISTS (SELECT 1 FROM chapter_batch_junction j '
-        'WHERE j.batch_id = {row}.id AND j.part_number IS NOT NULL)',
-        fill: '',
-      ),
-    },
-  ),
-  SyncedTable(
-    'chapter_batch_junction',
-    columns: ['chapter_id', 'batch_id', 'sequence_order', 'part_number'],
-    scope: RowScope.via('batch_id'),
-    references: {'chapter_id': 'chapters', 'batch_id': 'batches'},
+    scope: const RowScope.via('chapter_id'),
+    references: {'chapter_id': 'chapters'},
     uidFrom:
-        '(SELECT uid FROM chapters WHERE id = {row}.chapter_id) '
-        "|| '/in/' || (SELECT uid FROM batches WHERE id = {row}.batch_id) "
-        "|| '/' || COALESCE({row}.part_number, 0)",
+        "(SELECT c.book_id || '/' || c.chapter_index FROM chapters c "
+        "WHERE c.id = {row}.chapter_id) || '/' || {row}.position",
+    blanks: {'gap_before': 0, 'joined': 0},
+    // A line that goes on with the one above has no translation of its own.
+    blankTogether: {'joined', 'translation'},
+    heldWhen: _untranslatedNovel.replaceAll('{p}', '{row}'),
   ),
   SyncedTable(
+    'paragraph_notes',
+    columns: [
+      'paragraph_id',
+      'code',
+      'severity',
+      'origin',
+      'message',
+      'quote',
+      'suggestion',
+    ],
+    scope: const RowScope.via('paragraph_id'),
+    references: {'paragraph_id': 'paragraphs'},
+    // What the checks find is the same on every device: one note, not one
+    // from each.
+    uidFrom:
+        '(SELECT uid FROM paragraphs WHERE id = {row}.paragraph_id) '
+        "|| '/' || {row}.code || '/' "
+        '|| substr(COALESCE({row}.quote, {row}.message), 1, 24)',
+    heldWhen:
+        'EXISTS (SELECT 1 FROM paragraphs p WHERE p.id = {row}.paragraph_id '
+        'AND ${_untranslatedNovel.replaceAll('{p}', 'p')})',
+  ),
+  const SyncedTable(
     'book_images',
     columns: ['book_id', 'path', 'sha256', 'media_type', 'byte_size'],
     scope: RowScope.under('book_id'),

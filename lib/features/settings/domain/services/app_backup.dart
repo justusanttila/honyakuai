@@ -79,6 +79,7 @@ class AppBackup {
           final parts = p.split(rel);
           if (_skippedSupportDirs.contains(parts.first)) continue;
           if (parts.length == 1 && _isDatabaseFile(parts.first)) continue;
+          if (parts.last == beforeParagraphsFileName) continue;
           await encoder.addFile(file, 'support/${p.posix.joinAll(parts)}');
         }
 

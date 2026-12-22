@@ -1,61 +1,28 @@
-import 'package:drift/drift.dart' hide isNull;
+import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
-import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+
+import '../helpers/texts.dart';
 
 void main() {
   late AppDatabase db;
   late EditorWorkspace ws;
-  late int chapterId;
   var titlesChanged = 0;
 
   setUp(() async {
     db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
-    await db.into(db.books).insert(BooksCompanion.insert(
-          id: 'book',
-          title: '転生した件',
-          language: 'ja',
-          createdAt: DateTime(2026),
-          lastAccessedAt: DateTime(2026),
-        ));
-    final batchId = await db.batchesDao.insertBatch(BatchesCompanion.insert(
-      bookId: 'book',
-      batchIndex: 1,
-      batchType: 'content',
-      originalText: '<p>一。</p>',
-      translatedText: '',
-    ));
-    await db.batchesDao.saveReviewedTranslation(
-      batchId,
-      translatedText: '<p>One.</p>',
-      sourceMarkdown: BatchDocument.encodePages(['一。']),
-      translatedMarkdown: BatchDocument.encodePages(['One.']),
-      reviewStatus: ReviewStatus.clean,
-      issues: '[]',
-      isTranslated: true,
-    );
-    chapterId = await db.into(db.chapters).insert(ChaptersCompanion.insert(
-          bookId: 'book',
-          chapterIndex: 0,
-          title: '第一話　始まり',
-          translatedTitle: 'Episode 1: Beginnings',
-          htmlPrefix: '',
-          htmlSuffix: '',
-          sourceHref: 'ep1',
-          imageRefs: '[]',
-        ));
-    await db.chapterBatchJunctionDao.insertJunction(
-      ChapterBatchJunctionCompanion.insert(
-        chapterId: chapterId,
-        batchId: batchId,
-        sequenceOrder: 0,
-      ),
+    await db.seedBook('book', title: '転生した件');
+    await db.seedChapter(
+      'book',
+      0,
+      [('一。', 'One.')],
+      title: '第一話　始まり',
+      translatedTitle: 'Episode 1: Beginnings',
     );
     titlesChanged = 0;
     ws = EditorWorkspace(
@@ -66,7 +33,7 @@ void main() {
         GlossaryEntry(term: '勇者', preferredEnglish: 'Hero', aliases: ['ゆうしゃ']),
       ],
       saveGlossary: (_) async {},
-      retranslate: (_, _) async => '',
+      retranslate: (_, _, _, {onlyMissing = false}) async => '',
       onEdit: (_) {},
       onTitlesChanged: () => titlesChanged++,
     );
@@ -87,13 +54,13 @@ void main() {
     expect(text, contains('Book title: 「転生した件」 → (no English title yet)'));
     expect(
       text,
-      contains('Chapter 1 (batch 1): 「第一話　始まり」 → "Episode 1: Beginnings"'),
+      contains('Chapter 1: 「第一話　始まり」 → "Episode 1: Beginnings"'),
     );
   });
 
-  test('read_batch starts with its chapters\' titles', () async {
-    final text = await run('read_batch', {'batch': 1});
-    expect(text, contains('Chapters in this batch:\nChapter 1 (batch 1): 「第一話　始まり」'));
+  test('read_chapter starts with its titles', () async {
+    final text = await run('read_chapter', {'chapter': 1});
+    expect(text, startsWith('Chapter 1: 「第一話　始まり」'));
   });
 
   test('edit_title waits for approval and changes chapter and book titles', () async {

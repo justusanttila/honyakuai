@@ -16,7 +16,7 @@ The current app supports:
 - Series: each with its own glossary and any number of books. Every imported web novel or book file gets a series of its own, named after it, unless you add it to an existing one; a series holding several stories can be split into one per book
 - A paged chapter list (50 at a time) that opens where translating left off, with "From chapter…", Load more chapters and Queue untranslated
 - Browsing other books and series during a run, and a queue that translates books one after another
-- Review tab: issues per batch, arrows to step through the paragraphs with notes, hand edits with undo, and "Translate flagged passages again"
+- Review tab: notes per chapter, arrows to step through the paragraphs with notes, hand edits with undo, and "Translate flagged passages again"
 - Assistant tab: an editing assistant (Discuss/Edit) whose changes you approve
 - A full screen paged reader with themes, page slider, reader flags and (on Android) volume button page turns
 - Side by side views on wide windows
@@ -33,7 +33,7 @@ For an implementation-level walkthrough, see [`technical_architecture.md`](techn
 
 1. Configure AI provider, API key (if required), and model.
 2. Import a web novel or an EPUB from the library, open its book page, and optionally import a glossary YAML file for its series.
-3. Choose metadata and/or content batches to translate (or queue several books).
+3. Choose the chapters to translate (or queue several books).
 4. Start translation and monitor progress.
 5. Review and fix the translation, read it from the book page, and export it to EPUB.
 

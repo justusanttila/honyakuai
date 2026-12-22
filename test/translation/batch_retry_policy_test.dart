@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
+import 'package:honyakuai/features/translation/data/models/translation_batch.dart';
 import 'package:honyakuai/features/translation/domain/run/batch_retry_policy.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_orchestrator.dart';
 
@@ -20,10 +21,13 @@ void main() {
     );
   });
 
-  test('a batch that failed its checks is given up at once', () {
+  test('a batch that came back incomplete is given up at once', () {
     expect(
       policy.after(
-        BatchChecksFailedException(batchLabel: 'Batch 1', issues: const []),
+        IncompleteTranslationException(
+          batch: const TranslationBatch.bookDetails(number: 0),
+          missing: const {0: 2},
+        ),
         attempt: 1,
         waitsUsed: 0,
       ),

@@ -5,18 +5,16 @@ import 'package:drift/native.dart';
 import 'package:drift_row_sync/drift_row_sync.dart';
 import 'package:drift_row_sync/testing/memory_row_log.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/sync/sync_tables.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
 import 'package:honyakuai/features/books/domain/book_structure.dart';
 import 'package:honyakuai/features/projects/domain/project_library.dart';
-import 'package:honyakuai/features/epub/domain/services/epub_batch_builder.dart';
-import 'package:honyakuai/features/translation/data/models/translatable_chapter.dart';
+import 'package:honyakuai/features/paragraphs/data/chapter_texts.dart';
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
-import 'package:honyakuai/features/translation/domain/services/batch_resplit.dart';
 
+import '../helpers/texts.dart';
 import '../helpers/tiny_epub.dart';
 
 /// One device: its own database, syncing through the shared [log].
@@ -64,7 +62,7 @@ void main() {
   }
 
   /// Imports the tiny EPUB on [d] into a series named "Saga", with a
-  /// glossary term, and translates its first content batch. Every import
+  /// glossary term, and translates a line of it. Every import
   /// in a test is the same file, so the same book.
   Future<Book> importBook(_Device d) async {
     final existing = File('${tmp.path}/tiny.epub');
@@ -81,7 +79,7 @@ void main() {
         d.db,
         directory: () async => Directory('${tmp.path}/images_a'),
       ),
-    ).storeFromFile(bookId: book.id, path: file.path, measure: BatchMeasure(maxAnswerTokens: 6000));
+    ).storeFromFile(bookId: book.id, path: file.path);
     await d.db.glossaryDao.batchInsertEntries([
       GlossaryEntriesCompanion.insert(
         term: '勇者',
@@ -92,9 +90,8 @@ void main() {
       ),
     ]);
     await d.db.customStatement(
-      "UPDATE batches SET translated_text = 'Morning came.', "
-      "is_translated = 1 WHERE book_id = ? AND batch_type = 'content'",
-      [book.id],
+      "UPDATE paragraphs SET translation = 'Morning came.' "
+      "WHERE source = '朝が来た。'",
     );
     return book;
   }
@@ -110,17 +107,14 @@ void main() {
       'SELECT chapter_index, title FROM chapters '
       "WHERE book_id = '$bookId' ORDER BY chapter_index",
     ),
-    'batches': await d.rows(
-      'SELECT batch_index, original_text, translated_text, is_translated '
-      "FROM batches WHERE book_id = '$bookId' ORDER BY batch_index",
+    'paragraphs': await d.rows(
+      'SELECT c.chapter_index, p.position, p.source, p.translation '
+      'FROM paragraphs p JOIN chapters c ON c.id = p.chapter_id '
+      "WHERE c.book_id = '$bookId' ORDER BY c.chapter_index, p.position",
     ),
-    'junction': await d.rows(
-      'SELECT c.chapter_index, b.batch_index, j.sequence_order '
-      'FROM chapter_batch_junction j '
-      'JOIN chapters c ON c.id = j.chapter_id '
-      'JOIN batches b ON b.id = j.batch_id '
-      "WHERE b.book_id = '$bookId' "
-      'ORDER BY b.batch_index, j.sequence_order',
+    'notes': await d.rows(
+      'SELECT p.uid, n.code, n.message FROM paragraph_notes n '
+      'JOIN paragraphs p ON p.id = n.paragraph_id ORDER BY p.uid, n.code',
     ),
     'images': await d.rows(
       "SELECT path, sha256 FROM book_images WHERE book_id = '$bookId'",
@@ -147,10 +141,9 @@ void main() {
       final onA = await contentOf(a, book.id);
       expect(await contentOf(b, book.id), onA);
       expect(onA['chapters'], isNotEmpty);
-      expect(onA['junction'], isNotEmpty);
       expect(onA['images'], hasLength(1));
       expect(
-        (onA['batches']! as List).map((r) => (r as Map)['translated_text']),
+        (onA['paragraphs']! as List).map((r) => (r as Map)['translation']),
         contains('Morning came.'),
       );
 
@@ -175,9 +168,13 @@ void main() {
       await b.sync.sync([libraryScope, book.id]);
 
       await b.db.customStatement(
-        "UPDATE batches SET translated_text = 'Dawn broke.', revision = 1 "
-        "WHERE book_id = ? AND translated_text = 'Morning came.'",
-        [book.id],
+        "UPDATE paragraphs SET translation = 'Dawn broke.' "
+        "WHERE translation = 'Morning came.'",
+      );
+      await b.db.customStatement(
+        'INSERT INTO paragraph_notes (paragraph_id, code, severity, origin, '
+        "message) SELECT id, 'review', 'warning', 'review', 'Flat' "
+        "FROM paragraphs WHERE translation = 'Dawn broke.'",
       );
       await b.db.customStatement(
         "UPDATE glossary_entries SET preferred_en = 'the Brave' "
@@ -188,18 +185,19 @@ void main() {
       expect(await contentOf(a, book.id), await contentOf(b, book.id));
       expect(
         await a.rows(
-          "SELECT 1 FROM batches WHERE translated_text = 'Dawn broke.'",
+          "SELECT 1 FROM paragraphs WHERE translation = 'Dawn broke.'",
         ),
         hasLength(1),
       );
+      expect(await a.rows('SELECT 1 FROM paragraph_notes'), hasLength(1));
 
       await ProjectLibrary(a.db).deleteBook(book.id);
       await a.sync.sync([libraryScope, book.id]);
       await b.sync.sync([libraryScope, book.id]);
       expect(await b.db.booksDao.getBook(book.id), isNull);
       expect(await b.rows('SELECT 1 FROM chapters'), isEmpty);
-      expect(await b.rows('SELECT 1 FROM batches'), isEmpty);
-      expect(await b.rows('SELECT 1 FROM chapter_batch_junction'), isEmpty);
+      expect(await b.rows('SELECT 1 FROM paragraphs'), isEmpty);
+      expect(await b.rows('SELECT 1 FROM paragraph_notes'), isEmpty);
       expect(await b.rows('SELECT 1 FROM book_images'), isEmpty);
     },
   );
@@ -211,11 +209,10 @@ void main() {
     final book = await importBook(a);
     final again = await importBook(b);
     expect(again.id, book.id, reason: 'a book id names the book');
-    // b translated the same batch its own way.
+    // b translated the same line its own way.
     await b.db.customStatement(
-      "UPDATE batches SET translated_text = 'Dawn came.' "
-      "WHERE book_id = ? AND translated_text = 'Morning came.'",
-      [book.id],
+      "UPDATE paragraphs SET translation = 'Dawn came.' "
+      "WHERE translation = 'Morning came.'",
     );
 
     await a.sync.sync([libraryScope, book.id]);
@@ -232,7 +229,7 @@ void main() {
     for (final d in [a, b]) {
       expect(
         await d.rows(
-          "SELECT 1 FROM batches WHERE translated_text = 'Dawn came.'",
+          "SELECT 1 FROM paragraphs WHERE translation = 'Dawn came.'",
         ),
         hasLength(1),
         reason: 'the later translation wins on both',
@@ -261,86 +258,84 @@ void main() {
       expect(await b.db.booksDao.getBook(book.id), isNotNull);
       final after = await contentOf(b, book.id);
       expect(after['chapters'], before['chapters']);
-      expect(after['batches'], before['batches']);
-      expect(after['junction'], before['junction']);
+      expect(after['paragraphs'], before['paragraphs']);
       expect(after['images'], before['images']);
     },
   );
 
-  test('a web novel split again sends the Japanese of what changed, so the '
-      'other device has no stale text under a batch number', () async {
+  test('a web novel sends its lines once they are translated, with the '
+      'original, and its joined lines', () async {
     const novel = 'syosetu-n0001aa';
     final a = await device('a');
     final b = await device('b');
-    TranslatableChapter chapter(int i, int lines) => TranslatableChapter(
-      id: 'ch_${i.toString().padLeft(3, '0')}',
-      title: '第$i話',
-      htmlContent: [
-        for (var j = 0; j < lines; j++)
-          '<p id="L$j">第$i話の$j行目。彼は静かに尋ねた。窓の外では雨が降っていた。</p>',
-      ].join('\n\n'),
-      pageType: 'chapter',
-      sourceHref: 'ch_$i.xhtml',
+    await a.db.seedBook(novel);
+    await a.db.seedChapter(
+      novel,
+      0,
+      [('一。', 'One.'), ('二、', 'Two and three.'), ('三。', null), ('四。', null)],
+      joined: {3},
     );
-    final chapters = [chapter(0, 5), chapter(1, 60), chapter(2, 5)];
-    final repo = TranslationRepository(db: a.db);
-    final ids = await repo.saveChaptersBulk(
-      bookId: novel,
-      chapters: chapters,
-      bookMetadata: {'title': '小説', 'author': '作者'},
-    );
-    await a.db.customStatement(
-      "UPDATE books SET input_style = 'syosetu_html' WHERE id = ?",
-      [novel],
-    );
-    await repo.saveBatchesBulk(
-      bookId: novel,
-      batches: await EpubBatchBuilder().buildTranslationBatches(
-        allPages: chapters,
-        bookTitle: '小説',
-        bookAuthor: '作者',
-        measure: BatchMeasure(maxAnswerTokens: 6000),
-        oneChapterPerContentBatch: true,
-      ),
-      chapterIdMap: ids,
-    );
-
-    Future<List<Map<String, Object?>>> batches(_Device d) => d.rows(
-      'SELECT b.batch_index, b.original_text, c.chapter_index, '
-      'j.part_number FROM batches b '
-      'JOIN chapter_batch_junction j ON j.batch_id = b.id '
-      'JOIN chapters c ON c.id = j.chapter_id '
-      "WHERE b.book_id = '$novel' AND b.batch_type = 'content' "
-      'ORDER BY b.batch_index, j.sequence_order',
-    );
-
     await a.sync.sync([libraryScope, novel]);
     await b.sync.sync([libraryScope, novel]);
-    // Whole chapters: the site has them, so their Japanese stays on a.
+
+    final text = (await b.db.chapterTexts(novel)).single;
     expect(
-      [for (final r in await batches(b)) r['original_text']],
-      ['', '', ''],
+      [for (final p in text.paragraphs) (p.alias, p.source, p.translation)],
+      [('c1.1', '一。', 'One.'), ('c1.2', '二、三。', 'Two and three.')],
     );
-    // As if b had downloaded them from the site.
-    for (final row in await batches(a)) {
-      await b.db.customStatement(
-        'UPDATE batches SET original_text = ? '
-        'WHERE book_id = ? AND batch_index = ?',
-        [row['original_text'], novel, row['batch_index']],
+    final counts = (await b.db.paragraphsDao.countsOf(novel)).single;
+    expect(counts.lacksSource, isTrue, reason: 'the site has the rest');
+    expect(counts.isTranslated, isFalse);
+  });
+
+  test('what the checks find on two devices is one note', () async {
+    final a = await device('a');
+    final b = await device('b');
+    final book = await importBook(a);
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    for (final d in [a, b]) {
+      await d.db.customStatement(
+        'INSERT INTO paragraph_notes (paragraph_id, code, severity, origin, '
+        "message, quote) SELECT id, 'glossary', 'warning', 'check', "
+        "'Not as in the glossary', '勇者' FROM paragraphs "
+        "WHERE translation = 'Morning came.'",
       );
     }
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    await a.sync.sync([libraryScope, book.id]);
+    for (final d in [a, b]) {
+      expect(await d.rows('SELECT 1 FROM paragraph_notes'), hasLength(1));
+    }
+  });
 
-    final result = await BatchResplit(
-      a.db,
-    ).run(novel, BatchMeasure(maxAnswerTokens: 1000));
-    expect(result.changed, isTrue);
-    await a.sync.sync([libraryScope, novel]);
-    await b.sync.sync([libraryScope, novel]);
-
-    final onA = await batches(a);
-    expect(onA.length, greaterThan(3));
-    expect(onA.where((r) => r['part_number'] != null), isNotEmpty);
-    expect(await batches(b), onA);
+  test('lines that moved for one the author added move on the other device '
+      'too, and the new one is a row of its own', () async {
+    final a = await device('a');
+    final b = await device('b');
+    await a.db.seedBook('file-1');
+    final chapter = await a.db.seedChapter('file-1', 0, [
+      ('一。', 'One.'),
+      ('三。', 'Three.'),
+      ('四。', 'Four.'),
+    ]);
+    await a.sync.sync([libraryScope, 'file-1']);
+    await b.sync.sync([libraryScope, 'file-1']);
+    final rows = await a.db.paragraphsDao.rowsOf(chapter);
+    await a.db.paragraphsDao.renumber({rows[1].id: 2, rows[2].id: 3});
+    await a.db.paragraphsDao.insertLines(chapter, [
+      for (final line in ['一。', '二。', '三。', '四。'])
+        (text: line, gapBefore: false),
+    ]);
+    await a.sync.sync([libraryScope, 'file-1']);
+    await b.sync.sync([libraryScope, 'file-1']);
+    expect(await b.db.translationsOf('file-1', 0), [
+      'One.',
+      '',
+      'Three.',
+      'Four.',
+    ]);
   });
 
   test('moving a book to another series is a change to the book', () async {
@@ -396,14 +391,7 @@ void main() {
     await first.projectsDao.createProject('Saga');
     await first.close();
 
-    const tables = [
-      'projects',
-      'glossary_entries',
-      'chapters',
-      'batches',
-      'chapter_batch_junction',
-      'book_images',
-    ];
+    const tables = ['projects', 'glossary_entries', 'chapters', 'book_images'];
     final db = AppDatabase.connect(
       DatabaseConnection(
         NativeDatabase(

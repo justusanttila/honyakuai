@@ -15,6 +15,6 @@ order: 15
 </ul>
 
 <h3>Partial Exports</h3>
-<p>You don't have to wait for the whole book: the EPUB holds the chapters translated so far. Export again later for a fuller one.</p>
+<p>You don't have to wait for the whole book: the EPUB holds the chapters translated so far. A paragraph without a translation in one of them shows the original in gray. Export again later for a fuller one.</p>
 
 <p>The file is named after the book's translated title. On a phone, choose where to save it in the system's save dialog.</p>

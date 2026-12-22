@@ -1,20 +1,23 @@
 part of 'translation_engine.dart';
 
-String _buildMarkdownSystemPromptImpl({
+/// How the glossary entry [entry] is given to a model: its rendering, then
+/// what is known about the person or word.
+String glossaryLine(GlossaryEntry entry) {
+  final about = [
+    if (entry.gender != null) entry.gender!,
+    if (entry.notes?.trim().isNotEmpty ?? false) entry.notes!.trim(),
+  ].join('; ');
+  return '${entry.term} → ${entry.preferredEnglish}'
+      '${about.isEmpty ? '' : ' ($about)'}';
+}
+
+String _buildSystemPromptImpl({
   required List<GlossaryEntry> glossary,
-  required String overallSummary,
-  required List<String> priorChapterSummaries,
-  required bool isMultiPage,
   List<String> chapterTitles = const [],
   LanguagePair languages = LanguagePair.japaneseToEnglish,
 }) {
   final regularEntries = glossary.where((g) => g.term.isNotEmpty).toList();
   final englishOnlySuggestions = glossary.where((g) => g.term.isEmpty).toList();
-
-  final glossaryLines = regularEntries
-      .map((g) =>
-        '${g.term} → ${g.preferredEnglish}${g.notes != null ? ' (${g.notes})' : ''}')
-      .join('\n');
 
   final englishSuggestions = englishOnlySuggestions.isNotEmpty
       ? TranslationPrompts.englishSuggestions(languages).replaceFirst(
@@ -30,83 +33,62 @@ String _buildMarkdownSystemPromptImpl({
         )
       : '';
 
-  final priorSummariesText = priorChapterSummaries.isEmpty
-      ? ''
-      : priorSummariesTemplate.replaceFirst(
-          r'$summaries',
-          priorChapterSummaries.asMap().entries
-              .map((e) => '${e.key + 1}. ${e.value}')
-              .join('\n'),
-        );
-
-  final pageModeInstructions =
-      isMultiPage ? markdownMultiPageInstructions : markdownSinglePageInstructions;
-
   return TranslationPrompts.systemTemplate(languages)
-      .replaceFirst(r'$glossaryLines', glossaryLines)
+      .replaceFirst(
+        r'$glossaryLines',
+        regularEntries.map(glossaryLine).join('\n'),
+      )
       .replaceFirst(r'$englishSuggestions', englishSuggestions)
       .replaceFirst(r'$chapterTitlesSection', chapterTitlesSection)
-      .replaceFirst(r'$overallSummary', overallSummary)
-      .replaceFirst(r'$priorSummariesText', priorSummariesText)
-      .replaceFirst(r'$pageModeInstructions', pageModeInstructions);
+      .replaceFirst(r'$pageModeInstructions', requestFormatInstructions);
 }
 
-Future<TranslationResult> _translateChaptersMarkdownImpl({
+Future<RequestOutput> _translateRequestImpl({
   required AIService aiService,
-  required List<String> chapterHtmlList,
+  required TranslationRequest request,
   required List<GlossaryEntry> glossary,
-  required String overallSummary,
-  required List<String> priorChapterSummaries,
-  List<String> chapterTitles = const [],
-  CancelToken? cancelToken,
-  double temperature = translationTemperature,
-  int batchIndex = 0,
-  int maxRetries = translationMaxRetries,
-  int? contextLength,
-  LanguagePair languages = LanguagePair.japaneseToEnglish,
+  required List<String> chapterTitles,
+  required List<ChapterParagraph> earlier,
+  required CancelToken? cancelToken,
+  required double temperature,
+  required int maxRetries,
+  required int? contextLength,
+  required LanguagePair languages,
 }) async {
   _throwIfCancelled(cancelToken);
+  if (request.nothingToTranslate) return RequestProgress(request).finish();
 
-  final prepared = PreparedBatch.fromPages(chapterHtmlList);
-  if (prepared.nothingToTranslate) {
-    return TranslationResult.fromOutput(
-      _finishBatch(
-        prepared,
-        languages: languages,
-        batchIndex: batchIndex,
-        aiPages: const [],
-        glossaryEntries: const [],
-        relevantGlossary: const [],
-      ),
-    );
-  }
-
-  // Match the glossary against the Markdown, where ruby readings are
-  // already flattened.
   final relevantGlossary = TranslationEngine.filterRelevantGlossary(
-    japaneseText: prepared.sourceText,
+    japaneseText: request.sourceText,
     fullGlossary: glossary,
   );
-
-  final systemPrompt = _buildMarkdownSystemPromptImpl(
+  final systemPrompt = _buildSystemPromptImpl(
     glossary: relevantGlossary,
-    overallSummary: overallSummary,
-    priorChapterSummaries: priorChapterSummaries,
-    isMultiPage: prepared.isMultiPage,
     chapterTitles: chapterTitles,
     languages: languages,
   );
+  final progress = RequestProgress(
+    request,
+    glossary: relevantGlossary,
+    languages: languages,
+    earlier: earlier,
+  );
 
-  BatchOutput? best;
   var inputTokens = 0;
   var outputTokens = 0;
   var cacheReadTokens = 0;
   String? retryNote;
   for (var attempt = 0; attempt <= maxRetries; attempt++) {
     _throwIfCancelled(cancelToken);
-    final reply = await _requestBatchTranslation(
+    final asked = progress.open;
+    final reply = await _requestTranslation(
       aiService: aiService,
-      prepared: prepared,
+      input: request.pagesJson(asked),
+      surroundings: request.surroundings(
+        only: asked,
+        translationOf: progress.textOf,
+        holesOnly: false,
+      ),
       systemPrompt: systemPrompt,
       retryNote: retryNote,
       cancelToken: cancelToken,
@@ -117,36 +99,23 @@ Future<TranslationResult> _translateChaptersMarkdownImpl({
     inputTokens += reply.inputTokens;
     outputTokens += reply.outputTokens;
     cacheReadTokens += reply.cacheReadTokens;
-    final output = reply.object == null
-        ? _failedBatch(
-            prepared,
-            batchIndex,
-            reply.failure!,
-            languages: languages,
-          )
-        : _finishBatch(
-            prepared,
-            languages: languages,
-            batchIndex: batchIndex,
-            aiPages: _markdownPagesFromObject(
-              reply.object!,
-              pageCount: prepared.sourcePages.length,
-            ),
-            glossaryEntries: _glossaryEntriesFromObject(reply.object!),
-            relevantGlossary: relevantGlossary,
-            stopReason: reply.stopReason,
-          );
-    if (best == null || output.errorCount < best.errorCount) best = output;
-    if (!output.hasErrors) break;
+    final List<String> problems;
+    if (reply.object == null) {
+      progress.fail(reply.failure!);
+      problems = [reply.failure!];
+    } else {
+      problems = progress
+          .add(reply.object!, asked: asked, stopReason: reply.stopReason)
+          .problems;
+    }
+    if (progress.open.isEmpty) break;
     AppLogger().w(
-      'Batch $batchIndex attempt ${attempt + 1} failed checks: '
-      '${output.issues.where((i) => i.severity == IssueSeverity.error).map((i) => i.describe()).join('; ')}',
+      'Request attempt ${attempt + 1} left ${progress.open.length} '
+      'paragraphs: ${problems.join(' ')}',
     );
-    retryNote = _retryNote(output.issues);
+    retryNote = _retryNote(problems, partly: progress.hasAny);
   }
-
-  return TranslationResult.fromOutput(
-    best!,
+  return progress.finish(
     inputTokens: inputTokens,
     outputTokens: outputTokens,
     cacheReadTokens: cacheReadTokens,
@@ -164,7 +133,7 @@ void _throwIfCancelled(CancelToken? cancelToken) {
 
 /// What the model said for one attempt: the decoded answer, or why there
 /// is none.
-class _BatchReply {
+class _Reply {
   final Map<String, dynamic>? object;
   final String? failure;
   final String? stopReason;
@@ -172,7 +141,7 @@ class _BatchReply {
   final int outputTokens;
   final int cacheReadTokens;
 
-  const _BatchReply({
+  const _Reply({
     this.object,
     this.failure,
     this.stopReason,
@@ -182,9 +151,10 @@ class _BatchReply {
   });
 }
 
-Future<_BatchReply> _requestBatchTranslation({
+Future<_Reply> _requestTranslation({
   required AIService aiService,
-  required PreparedBatch prepared,
+  required String input,
+  required String? surroundings,
   required String systemPrompt,
   required String? retryNote,
   required CancelToken? cancelToken,
@@ -192,11 +162,13 @@ Future<_BatchReply> _requestBatchTranslation({
   int? contextLength,
   LanguagePair languages = LanguagePair.japaneseToEnglish,
 }) async {
-  final note = retryNote == null ? '' : '\n\n$retryNote';
+  final note =
+      '${retryNote == null ? '' : '\n\n$retryNote'}'
+      '${surroundings == null ? '' : '\n\n$surroundingsHeader\n$surroundings'}';
   final model = aiService.model;
   // The answer gets what the context length leaves after the prompt.
   final budget = BatchSizing.outputBudget(
-    sourceChars: prepared.modelInput.length,
+    sourceChars: input.length,
     contextLength: contextLength ?? defaultContextLength,
   );
   final maxTokens = contextLength == null
@@ -205,24 +177,20 @@ Future<_BatchReply> _requestBatchTranslation({
           limit: contextLength,
           promptTokens:
               ContextPruner.estimateText(systemPrompt) +
-              ContextPruner.estimateText(prepared.modelInput) +
+              ContextPruner.estimateText(input) +
               ContextPruner.estimateText(note) +
               600,
           wanted: budget,
         );
 
   if (aiService.supportsToolCalls) {
-    final tool = buildSubmitTranslationTool(
-      isMultiPage: prepared.isMultiPage,
-      pageKeys: prepared.pagesToSend.keys,
-      languages: languages,
-    );
+    final tool = submitTranslationToolFor(languages);
     final ask = TranslationPrompts.named(
       'Translate the following content from Japanese to English and submit '
       'the result by calling the ${tool.name} tool.',
       languages,
     );
-    final userPrompt = '$ask$note\n\n${prepared.modelInput}';
+    final userPrompt = '$ask$note\n\n$input';
     final estimatedInput =
         TranslationEngine._countTokens(systemPrompt, model: model) +
         TranslationEngine._countTokens(userPrompt, model: model);
@@ -250,7 +218,7 @@ Future<_BatchReply> _requestBatchTranslation({
           );
       if (call != null) {
         AppLogger().d('AI TRANSLATION TOOL CALL: ${jsonEncode(call.arguments)}');
-        return _BatchReply(
+        return _Reply(
           object: call.arguments,
           stopReason: turn.stopReason,
           inputTokens: input,
@@ -261,7 +229,7 @@ Future<_BatchReply> _requestBatchTranslation({
       // The model answered in text; it may still hold the JSON.
       final fromText = _extractBestMarkdownResponseObject(turn.text);
       if (fromText != null) {
-        return _BatchReply(
+        return _Reply(
           object: fromText,
           stopReason: turn.stopReason,
           inputTokens: input,
@@ -276,7 +244,7 @@ Future<_BatchReply> _requestBatchTranslation({
     } on mpa.ToolFailure catch (e) {
       // Usually a reply cut off while writing the arguments.
       AppLogger().w('Translation tool call failed: $e');
-      return _BatchReply(
+      return _Reply(
         failure: e.message,
         inputTokens: estimatedInput,
         outputTokens: int.tryParse(e.context['outputTokens'] ?? '') ?? 0,
@@ -289,7 +257,7 @@ Future<_BatchReply> _requestBatchTranslation({
     'Translate the following content from Japanese to English. Return ONLY valid JSON.',
     languages,
   );
-  final userPrompt = '$ask$note\n\n${prepared.modelInput}';
+  final userPrompt = '$ask$note\n\n$input';
   final buffer = StringBuffer();
   await for (final chunk in aiService.generateCompletionStream(
     messages: [
@@ -312,7 +280,7 @@ Future<_BatchReply> _requestBatchTranslation({
   final object = _extractBestMarkdownResponseObject(
     response.replaceAll(RegExp(thinkTagPattern, multiLine: true), ''),
   );
-  return _BatchReply(
+  return _Reply(
     object: object,
     failure: object == null ? 'No JSON answer found in the reply.' : null,
     inputTokens: inputTokens,
@@ -320,90 +288,11 @@ Future<_BatchReply> _requestBatchTranslation({
   );
 }
 
-BatchOutput _failedBatch(
-  PreparedBatch prepared,
-  int batchIndex,
-  String why, {
-  LanguagePair languages = LanguagePair.japaneseToEnglish,
-}) {
-  final empty = _finishBatch(
-    prepared,
-    languages: languages,
-    batchIndex: batchIndex,
-    aiPages: const [],
-    glossaryEntries: const [],
-    relevantGlossary: const [],
-  );
-  return BatchOutput(
-    document: empty.document,
-    translatedHtml: empty.translatedHtml,
-    glossaryEntries: const [],
-    issues: [
-      TranslationIssue(
-        code: 'no_answer',
-        severity: IssueSeverity.error,
-        message: 'No usable translation: $why',
-      ),
-      ...empty.issues,
-    ],
-  );
-}
-
-String _retryNote(List<TranslationIssue> issues) {
-  final errors = issues
-      .where((i) => i.severity == IssueSeverity.error)
-      .map((i) => '- ${i.describe()}')
-      .join('\n');
-  return 'A previous attempt at this batch was rejected:\n$errors\n'
-      'Translate every page completely, keep every ⟦n⟧ paragraph marker and '
-      'every {{IMG:N}} placeholder, '
-      'and keep the answer short enough to finish.';
-}
-
-TranslationResult _parseMarkdownResponseImpl(
-  String response, {
-  List<GlossaryEntry> glossary = const [],
-  bool isMultiPage = false,
-  int pageCount = 1,
-  List<String> originalMarkdownPages = const [],
-}) {
-  response = response.replaceAll(RegExp(thinkTagPattern, multiLine: true), '');
-  try {
-    final parsed = _extractBestMarkdownResponseObject(response);
-    if (parsed == null) {
-      throw const FormatException('No valid JSON object found in markdown response');
-    }
-    final prepared = PreparedBatch._(
-      [
-        for (var i = 0; i < pageCount; i++)
-          i < originalMarkdownPages.length ? originalMarkdownPages[i] : '',
-      ],
-      [
-        for (var i = 0; i < pageCount; i++)
-          i < originalMarkdownPages.length ? originalMarkdownPages[i] : '',
-      ],
-      List.filled(pageCount, false),
-    );
-    return TranslationResult.fromOutput(
-      _finishBatch(
-        prepared,
-        batchIndex: 0,
-        aiPages: _markdownPagesFromObject(parsed, pageCount: pageCount),
-        glossaryEntries: _glossaryEntriesFromObject(parsed),
-        relevantGlossary: glossary,
-      ),
-    );
-  } catch (e) {
-    AppLogger().e('Failed to parse markdown response', error: e);
-    return const TranslationResult(
-      translatedHtml: '',
-      footnotes: {},
-      summary: '',
-      glossaryEntries: [],
-      untranslatedSpans: [],
-    );
-  }
-}
+String _retryNote(List<String> problems, {required bool partly}) =>
+    'The previous answer had problems:\n'
+    '${problems.map((p) => '- $p').join('\n')}\n'
+    '${partly ? 'The paragraphs that were right are saved. Translate only those below, with the same markers.' : 'Translate every paragraph below completely.'} '
+    'Keep every ⟦n⟧ paragraph marker and every {{IMG:N}} placeholder.';
 
 Map<String, dynamic>? _extractBestMarkdownResponseObject(String response) {
   response = response.replaceAllMapped(

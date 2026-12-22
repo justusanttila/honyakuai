@@ -47,14 +47,16 @@ lib/
     utils/             book ids, safe file names, phone file handling
   features/
     ai/                AIService over multi_provider_ai, FakeAI
-    epub/              EPUB parsing, batching, XHTML and EPUB building
+    epub/              EPUB parsing, XHTML and EPUB building
     input/             input formats (EPUB, web novel HTML) and web novel
                        importers + the novel search agent (input/domain/syosetu)
     books/             the library (home), book pages, web novel details
                        (synopsis, tags, chapter total) and book navigation
+    paragraphs/        the book's text by paragraph: reading it, saving a
+                       request's answer, moving older books to it
     translation/       orchestration, long-context session, checks, queue,
                        the book's Translate/Review screen and Translate tab
-    review/            batch documents, checks, review repository, editing
+    review/            checks, review repository, editing
                        assistant, passage retranslation, the Review tab
     reader/            reader book model, paginator, the full screen reader
     glossary/          glossary model, YAML import/export, editor
@@ -72,10 +74,11 @@ lib/
 | --- | --- |
 | `projects` | One per series (the UI says "series"; code says project). Its books share a glossary no other series sees. |
 | `books` | Title, author, translated title/author, source path, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. |
-| `chapters` | Original and translated title, the HTML around the body, image refs. |
-| `batches` | The unit of translation: source text, translated text, per-page source and translated Markdown, `reviewStatus`, `issues` (JSON), `revision`. Batch 0 of a book is the metadata batch. |
-| `chapter_batch_junction` | Which chapters each batch covers; chapter progress is derived from it. |
-| `glossary_entries` | Term, preferred English, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
+| `chapters` | Original and translated title, the file in the EPUB, picture refs, the page on the site, `paragraph_count` (how many lines the original has, also when this device holds only some). |
+| `paragraphs` | The text: one row per line of the original (`position`, `source` as Markdown, `gap_before` for a break between scenes) with its `translation` beside it. `joined` says the line goes on with the paragraph above. |
+| `paragraph_notes` | What was noted about a paragraph: what the checks found, the assistant's and the reader's notes, ignored warnings. |
+| `translation_edits` | The latest changes with the text from before them, so undo survives a restart. Never synced. |
+| `glossary_entries` | Term, preferred English, reading, gender, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
 | `book_images` | The pictures a book carries (an EPUB's images, keyed by their path in the book, and a web novel's illustrations, keyed by their https address): book, path, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 
@@ -83,7 +86,7 @@ Rules worth knowing:
 
 - A book needs its file only once. Adding it (`ProjectController.addFileTo`,
   used by the Import screen and web novel imports) stores its chapters,
-  batches and an EPUB's pictures right away (`BookStructure`,
+  paragraphs and an EPUB's pictures right away (`BookStructure`,
   books/domain/book_structure.dart). Reading, translating, reviewing and
   exporting then work from the database: a book whose file is gone is
   still "usable" (`ProjectLibrary.isUsable`), the reader takes pictures
@@ -92,10 +95,38 @@ Rules worth knowing:
   file builds the EPUB from the stored chapters and pictures. Only
   loading more chapters of a web novel reads its download cache again.
 
-- Progress is stored per batch. A book that gains chapters (a web novel
-  loaded in parts) gets new chapters and batches appended after the old
-  ones by `appendNewChapters` (translation/domain/services/book_chapter_appender.dart);
-  stored batches are never rebuilt from the file.
+- **Paragraphs are the unit of everything stored.** Batches exist only
+  while a run is on, as what one request asks for. A row is always one
+  line of the original, so a paragraph's number is its line's and never
+  changes: two lines joined into one paragraph stay two rows (the second
+  `joined`, its translation empty), and a line that needs two paragraphs
+  in the translation has a line break in it. People and tools name a
+  paragraph `c12.3`: chapter 12, line 3 (`ChapterText.aliasFor`).
+- `ChapterText` (paragraphs/domain/chapter_text.dart) is a chapter as
+  everything reads it: paragraphs with the lines joined to them. Read it
+  with `AppDatabase.chapterText` / `chapterTexts` (paragraphs/data).
+- Pictures are paragraphs too (`{{IMG:n}}`, a place in the chapter's
+  `image_refs`), and a page that is only a picture is a chapter of one
+  paragraph. They are never sent to the model: a picture gets itself as
+  its translation when the request around it is saved (`saveRequest`).
+- Readings printed over words are kept in the source as `{野中|のなか}`
+  (`Furigana`, core/text/furigana.dart). Search, the glossary and the
+  checks read the text without them; the model gets them (a plain reading
+  once per chapter, `Furigana.forModel`). The reader leaves them out.
+- A chapter is translated when every paragraph is; the book details
+  (title, author, chapter titles, synopsis, tags) are when
+  `TranslationRepository.bookDetailsTranslated` finds nothing left.
+- A book that gains chapters (a web novel loaded in parts) gets the new
+  ones after the old by `appendNewChapters`
+  (translation/domain/services/book_chapter_appender.dart).
+- **Books from before schema 27** kept their text in batches with HTML.
+  The upgrade (paragraphs/data/batch_upgrade.dart, `BatchConversion`)
+  turns them into paragraphs, keeps a copy of the database from before it,
+  and notes the books whose warnings came from older rules
+  (`unchecked_books`); `upgradeRecheckProvider` checks those again in the
+  background, once.
+- Raw SQL that writes to a table must name it (`updates:` or
+  `notifyUpdates`), or the lists on screen don't hear of it.
 - A book id names the book, not its file, so the same book has the same
   id on every device (core/utils/book_id.dart): a web novel is its site
   and code (`syosetu-n9669bk`, `kakuyomu-<work id>`), a book file a hash
@@ -105,7 +136,7 @@ Rules worth knowing:
   `BookPaths` (filled from the books table at start). Books stored before
   this had a hash of their path (digits only); `upgradeBookIds`
   (core/database/book_id_upgrade.dart) moves them, with their chapters,
-  batches, chats, reader place and queue items, on the first start.
+  chats, reader place and queue items, on the first start.
 - Every new book gets a series of its own unless the import names one
   (`ProjectLibrary.addInNewSeries`; the Import screen's "Add to" picker,
   `SeriesPicker`). A web novel's series is named after the novel, a book
@@ -134,10 +165,8 @@ Rules worth knowing:
   translation language (`ProjectController.addFileTo`).
 - Glossary reads and writes always take a project id. A project holds a
   term once.
-- `batches.revision` is bumped on every change to a translation, so an
-  edit made against an older text is refused (`StaleEditException`).
-- Edits to the translation change `translatedMarkdown`; `translatedText`
-  is rendered from it.
+- An edit gives the text it was made against (`expectedBefore`); when a
+  paragraph has changed since, it is refused (`StaleEditException`).
 
 Files outside the database: kept pictures (`book_images`, by hash, in
 the support folder), imported books, the web novel cache
@@ -167,7 +196,7 @@ closed first. Opening any of them makes the book the open book
   Delete). A series of one
   book shows as that book, with the series menu on its row; there
   "Edit title…" renames the book and its series together. Counts come
-  from one grouped query (`ChapterBatchJunctionDao.watchChapterCounts`).
+  from one grouped query (`ParagraphsDao`).
 - **Book page** (`BookScreen`): cover (Kakuyomu gives one), title,
   original title, author, site and status, the chapter counts (on the
   site, loaded, translated), Start/Continue reading with the chapter the
@@ -182,14 +211,13 @@ closed first. Opening any of them makes the book the open book
 - **Translate / Review / Assistant** (`TranslationScreen`): the book's
   title in the app bar (tap for the full title and Edit title), buttons
   for the glossary and Settings, and three text-only tabs:
-  1. **Translate**: chapter and batch selection, the token estimate,
+  1. **Translate**: chapter selection, the token estimate,
      progress,
      the queue line (`TranslationQueueLine`: waiting count, Resume, Show
      queue) and the run report.
-  2. **Review**: `ReviewView`, batch list plus batch review with issues
-     and arrows to step through the paragraphs with notes. Batch names use
-     the chapters' translated titles (`ChapterBatchJunctionDao.
-     watchChapterTitlesByBatch`), the original where none.
+  2. **Review**: `ReviewView`, the list of chapters plus the open chapter
+     with its notes and arrows to step through the paragraphs that have
+     some. Chapters go by their translated titles, the original where none.
   3. **Assistant**: the editing assistant (`EditorChatPanel`). Asking the
      assistant from Review (`showAssistant`) switches to this tab, or
      opens its pane beside the others on a wide window.
@@ -257,14 +285,14 @@ switching tabs keeps scroll positions and does not rebuild or reload a
 tab.
 
 The Translate tab's chapter list is a lazy sliver
-(`BatchSelectionWidget` returns a sliver inside a `CustomScrollView`), so
-only rows on screen are built. It loads through one light query,
-`ChapterBatchJunctionDao.getBatchOutline` (titles and sizes, no text),
-and the translated-status providers watch index-only queries, so a
+(`ChapterSelectionWidget` returns a sliver inside a `CustomScrollView`), so
+only rows on screen are built. It comes from one query
+(`ParagraphsDao.watchCounts`: titles, sizes and how much is translated,
+no text), so a
 book with a thousand chapters stays quick. Rows come in pages of 50
 (`chapterListPages`, with a `_PageBar` above and below); the list opens
 on the page of the first untranslated chapter, and "Select from
-chapter…" (`untranslatedChaptersFrom`) selects the untranslated
+chapter…" (`untranslatedChaptersBetween`) selects the untranslated
 chapters from a chapter on, for skipping ones read elsewhere. Pages are
 named by the titles they run from and to (`pageTitleRange`), not by
 counting, since titles carry numbers of their own (side stories, a
@@ -292,17 +320,18 @@ own themes, including Black.
   moves the state through idle → loading → translating → completed /
   error. It is not autoDispose, and it reads the orchestrator once per
   run, so changing the model mid-run does not rebuild the run. Its
-  decisions are plain Dart in translation/domain/run: `RunBatchSelection`
-  picks the batches, `BatchRetryPolicy` decides retries and stops, and
-  `RunBatchLoader` reads the stored chapters and batches. The run itself
+  decisions are plain Dart in translation/domain/run: `BatchPlanner`
+  cuts what is to be translated into batches and `BatchRetryPolicy`
+  decides retries and stops. The run itself
   is tested with a scripted orchestrator (test/translation/translation_run_test.dart).
-- `TranslationOrchestrator` (translation/domain/services) loads a book
-  through its input parser, builds and stores chapters and batches,
-  translates the metadata batch and translates one content batch at a time,
-  then stores the result and merges new glossary terms.
+- `TranslationOrchestrator` (translation/domain/services) translates one
+  batch: `RequestTranslator` reads its paragraphs as they are now, asks the
+  model, and what comes back is saved (`saveRequest`) with new glossary
+  terms. Paragraphs that got no translation are left for a retry
+  (`IncompleteTranslationException`); the rest are kept.
 - `TranslationSessionService` (translation/domain/session) handles a batch
   when long-context mode is on and the model can call tools.
-  Otherwise `TranslationEngine.translateChaptersMarkdown` sends the batch
+  Otherwise `TranslationEngine.translateRequest` sends it
   as a request of its own.
 
 ### Browsing during a run
@@ -323,10 +352,9 @@ or the side-by-side views) and while the keyboard is up. The reader shows the sa
 bar in its bottom bar overlay, so it appears only with the reader's bars
 and never changes the page size. In the library, `PausedQueueBar` offers
 Resume for a paused queue. The running book's own run and the queue show
-in its Translate tab. Only the running book's unfinished batches
+in its Translate tab. Only the chapters the run still has to translate
 are locked; changing them throws `BookBusyException`, and
-`ReviewRepository` refuses edits to a batch the run still has to
-translate.
+`ReviewRepository` refuses edits to them (`ChapterBusyException`).
 
 ### Queue
 
@@ -339,75 +367,50 @@ line. The queue is saved, and comes back paused after a restart.
 
 ### Batches and sizing
 
-`EpubPipelineRefactored` and `EpubBatchBuilder` split a book into
-batches when it is first loaded. A batch holds up to the Max batch size
-setting (`TranslationContextSettings.maxBatchTokens`, 1k to 6k), in
-answer tokens as `BatchMeasure` (session/batch_sizing.dart) estimates
-them: each page's Markdown (what the model is sent, without the HTML's
-tags and ruby) counted with tiktoken's cl100k, times the expected answer
-tokens per source token for the book's languages (about 0.5 for
-Japanese into English), plus each paragraph's marker. A context too
-small for the setting caps it at 10% of the context length
-(`BatchSizing.maxAnswerTokens`). The splitter takes the size as a
-function (`PageSize`) and adds it up line by line, so the Markdown of
-each line is measured once; measuring a long novel still takes seconds,
-so with a measure it runs in another isolate. Title batches are still sized in
-characters. Web novels (`oneChapterPerContentBatch`) never put two
-chapters in a batch; a chapter too long for one is split into parts,
-each its own batch. Such a chapter is one line of HTML, so
-`forceSplitLongTextImpl` cuts it after a paragraph, a `<br>` or a sentence,
-never in a tag; `CutTags` mends what versions before that cut in a tag.
-The thinking room is an eighth of the context
-length (4k to 16k), and the answer limit is 1.6 times the batch's
-source characters (4k to 32k).
+A run cuts what it translates into batches when it starts
+(`BatchPlanner`), from the paragraphs' lengths alone. A batch holds up to
+the Max batch size setting (`TranslationContextSettings.maxBatchTokens`,
+1k to 6k), in answer tokens as `BatchMeasure` (session/batch_sizing.dart)
+estimates them: the characters of the original times what the book's
+languages take (about half a token per Japanese character into English),
+plus each paragraph's marker. A context too small for the setting caps it
+at 10% of the context length (`BatchSizing.maxAnswerTokens`).
 
-`BatchResplit` (services/batch_resplit.dart) splits the untranslated
-batches again with the current setting: in the background when the
-chapter list loads (the list loads again if anything changed), when a
-run starts (not a retry of failed batches, which names them by
-number), and after a chapter is reset. Batches with anything on them
-(a translation, issues, notes) and web novel batches still waiting for
-their Japanese are left alone; between them, each stretch of untranslated
-batches is split again from its chapters, joining a chapter's parts
-back together when all of them are in the stretch. Batches keep their
-numbers: a stretch reuses its own in order and deletes the rest, and
-only the stretch at the end of the book may add batches after the last
-one. A stretch between translated batches that would need more batches
-than it has keeps its split, since moving a batch number would clash
-with the other devices' rows on the way (sync applies writes before
-deletes). Rewritten web novel batches carry `BatchResplit.marker`, and
-batches holding part of a chapter send their Japanese too (see
-`honyakuSyncTables`): the other devices' Japanese under that batch
-number, or the site's whole chapter, no longer fits them. A book whose
-untranslated batches and setting are as they were when nothing was left
-to change is not measured again in the same session.
+A batch ends where a chapter does when it can. Short chapters of a book
+file share one; a web novel's chapters each get their own. A chapter too
+long for one is cut into about equal parts, between scenes when a break is
+near the cut. Of a chapter translated in part only the rest is taken, and
+a chapter chosen though translated is taken whole. Nothing about batches
+is stored, so a new setting counts from the next run.
 
-### What a batch request looks like
+The thinking room is an eighth of the context length (4k to 16k), and the
+answer limit is 1.6 times the batch's source characters (4k to 32k).
 
-- Chapter HTML is turned into Markdown (`MarkdownConverter`), keeping
-  `{{IMG:N}}` image placeholders. Pages are keyed `p0`, `p1`, ….
-- Each line of a page is a paragraph, so a sentence the web novel broke
-  over two lines would be translated in halves. The model may answer such
-  a pair under one joined marker, `⟦12+13⟧` (up to 4 paragraphs that
-  follow each other); `ParagraphMarkers.align` then joins the source
-  lines too and `_finishBatch` renumbers later issues. Joins made by hand
-  in Review are remembered as a `<!-- honyakuai-join:… -->` comment in the
-  page HTML and applied by `ParagraphJoins`
-  (translation/domain/services/paragraph_joins.dart) in
-  `PreparedBatch.fromPages`, so translating again keeps them.
+### What a request looks like
+
+- `TranslationRequest` (translation/domain/request) is the paragraphs asked
+  for, chapter by chapter. Each chapter is a page (`p0`, `p1`, …) with a
+  paragraph per line, numbered through the request: `⟦12⟧ …`. Pictures are
+  left out.
+- `ParagraphMarkers.align` pairs the answer with what was asked by those
+  numbers. The model may answer a sentence the web novel broke over two
+  lines under one joined marker, `⟦12+13⟧` (up to 4 that follow each
+  other), which joins the rows.
+- What comes back right is kept at once (`RequestProgress`), and only the
+  rest is asked for again, under the same numbers.
 - The model answers with a `submit_translation` tool call (pages plus new
   or changed glossary entries). Models without tool calling (for example
-  KoboldCpp) get the old JSON-in-text prompt, parsed with repair
-  heuristics.
-- The metadata batch uses `submit_metadata` (`translateBookMetadata`).
+  KoboldCpp) get the JSON-in-text prompt, parsed with repair heuristics.
+- The book details use `submit_metadata` (`translateBookMetadata`).
   Chapter titles go in requests of 100; the synopsis and tags go with the
   first, with the tool's `synopsis` and `tags` fields. Anything left
-  untranslated fails the batch, and a retry asks for only that.
+  untranslated fails them, and a retry asks for only that.
 
 ### Long-context session
 
 With long-context mode on (the default), each book is translated inside
-one growing conversation, stored in `ai_sessions`:
+one growing conversation, stored in `ai_sessions` until the next one
+takes its place:
 
 - The system message and the tool schema never change between batches,
   so each request is the previous one byte for byte plus the new batch
@@ -420,15 +423,14 @@ one growing conversation, stored in `ai_sessions`:
   context length, so requests between prunes stay append-only. Japanese
   is counted at one token per character. Glossary entries are given again
   after a prune.
-- A new session can be seeded with the last few batches (English only, or
-  source and English), cut from the front to at most a quarter of the
+- A new session can be seeded with the text before the request in the book
+  (English only, or source and English; `earlierText`), cut from the front to at most a quarter of the
   context.
 - Claude thinking blocks are kept on the messages and replayed unchanged.
 - A batch that fails every attempt leaves no turns behind in the session.
-- Before a batch is translated, its own earlier turns and those of every
-  batch without a translation now are taken out of the session
-  (`_forgetReset`), so a reset batch is not copied from its old
-  translation. The cached prefix ends at the first turn taken out.
+- Before a request, the earlier turns with any of its paragraphs, and with
+  paragraphs that have no translation now, are taken out of the session,
+  so a reset chapter is not copied from its old translation. The cached prefix ends at the first turn taken out.
 - Context meter: the session state stores `contextTokens` (the last
   accepted request's prompt plus answer, from `turnContextTokens`, which
   counts cache the same way for every provider and, when the provider
@@ -454,10 +456,11 @@ glossary terms not used (of the built-in honorifics only the words for
 brothers and sisters, in any spelling), and paragraphs copied from the batch
 before. `HtmlDebris` first takes out HTML tags the model wrote, and
 `ParagraphMarkers.align` keeps text that belongs to no paragraph, or an
-earlier pass through the markers, out of the page. Errors send the batch back to the model inside
-the same request loop; warnings are stored as issues on the batch for
-review. A batch that still fails its checks is saved with its issues and
-marked failed.
+earlier pass through the markers, out of the page. A paragraph with an error is asked for again inside
+the same request loop; warnings are stored as notes on their paragraph
+(`paragraph_notes`). A batch some of whose paragraphs never came back is
+marked failed, and its retry asks for only those. A translated paragraph
+that fails when done again keeps the translation it had.
 
 Around that, the run retries a batch up to three times (`BatchRetryPolicy`). Provider
 errors are told apart in `ai_service_model_fetch.dart`:
@@ -497,8 +500,9 @@ The issue code `leftover_japanese` is kept for any language.
 
 New terms from an answer are added to the book's project. An existing
 term keeps its English, which may have been typed by hand; the model may
-only add notes, and a different English it suggests is logged. Glossary
-entries from a batch that was rejected are not saved.
+only add notes, a reading and a gender where there is none, and a different
+English it suggests is logged. A reading the author printed over the name
+beats the model's. The entries come only from answers with something saved.
 
 ### Progress
 
@@ -508,18 +512,14 @@ characters) and hears what each finished request wrote as its answer
 (`countWrittenTokens`, session/context_usage.dart: text and tool calls
 counted with tiktoken, never more than the provider's output count).
 
-`batchEstimatesProvider` (chapter_status_provider.dart) measures every
-stored batch's `original_text` with `BatchMeasure.answerTokens` in an
-isolate (`BatchEstimates`, services/batch_estimates.dart); a batch with no
-text on the device (a web novel imported elsewhere) counts as the average.
-The card above the Translate button adds them up for the selection; until a
-long book is measured it measures the selected batches alone
-(`selectedBatchEstimatesProvider`). A run measures only its own batches.
+The card above the Translate button plans the selection with the same
+`BatchPlanner` (`cost_estimate_widget.dart`), so it says how many requests
+and tokens a run will take without measuring any text.
 
 The run's percentage (`RunProgress`, services/streaming_progress.dart) is
-the expected tokens of the batches it is done with (translated, failed or
-found translated) plus a share of the running batch, against the expected
-tokens of all its batches; by batch count until the estimates arrive, and
+the expected tokens of the batches it is done with (translated or failed)
+plus a share of the running batch, against the expected
+tokens of all its batches; the book details count as an average batch, and
 it never goes back. The share compares the page text streamed so far
 (`TranslatedTextCounter`, turned into tokens with the target language's
 tokens per character) with the batch's estimate, corrected by what this
@@ -547,28 +547,27 @@ because they reject forced tool choice.
 
 ## 7. Review and editing
 
-- `ReviewRepository` (review/domain) reads batches as `ReviewBatch`
-  (paragraphs with aliases such as `b12.4`, issues), applies range and
-  single paragraph edits with per-edit undo, and reruns checks.
-  `ReviewBatch.allIssues` keeps hidden "ignored" markers; `issues` leaves
-  them out, so a warning can be ignored per paragraph.
-- **Join with previous** (paragraph editor):
-  `ReviewRepository.joinParagraphs` / `joinWithNext`
-  (review/domain/paragraph_join.dart) makes two paragraphs one in source,
-  English and the stored HTML, and moves later notes up by one. A
-  snackbar offers to translate the joined paragraph again.
-- **Split joined lines** (same editor and the row menu, on paragraphs
-  `joinedParagraphs` finds to be several lines of the page):
-  `ReviewRepository.splitParagraph` / `splitJoined` puts the page's own
-  lines back, drops the remembered join and moves later notes down. Right
-  after a join the exact halves come back (`JoinedHalves`); otherwise
-  `divideTranslation` guesses where the translation is cut.
+- `ReviewRepository` (review/domain) reads chapters as `OpenChapter`
+  (a `ChapterText` with its issues), applies edits and reruns checks.
+  `allIssues` keeps hidden "ignored" markers; `issues` leaves them out, so
+  a warning can be ignored per paragraph. Every change is stored as a
+  `TranslationEdit` with the rows' text before and after, so it can be
+  undone later, also after a restart, unless a paragraph of it was changed
+  again.
+- **Join with previous** and **Split joined lines** (paragraph editor and
+  row menu): `joinParagraphs` / `splitParagraph` set and clear `joined` on
+  the rows. No other number moves. A snackbar offers to translate the
+  joined paragraph again.
+- **Move translations down / up** (same menus): when the model skipped or
+  split a paragraph, everything after it is one off. `shift`
+  (translation_shift.dart) moves the translations along the paragraphs
+  with their notes, as one edit with one undo.
 - **Editing assistant**: `EditorChat` (review/domain/editor_chat.dart)
   runs a tool loop with Discuss and Edit modes. Its tools
-  (`editor_tools.dart`) are `list_batches`, `read_batch`, `search`,
+  (`editor_tools.dart`) are `list_chapters`, `read_chapter`, `search`,
   `list_issues`, `run_checks`, `find_leftover_japanese`, `flag_issue`,
-  `edit_translation`, `update_glossary`, `retranslate_batches` and
-  `retranslate_passages`. Edits arrive as proposals to approve or reject,
+  `edit_translation`, `update_glossary`, `shift_translations`,
+  `edit_title`, `retranslate_chapters` and `retranslate_passages`. Edits arrive as proposals to approve or reject,
   and each turn can be undone. A proposal passed over with a new message
   can still be applied (`EditorChat.applySkipped`): the tool runs without
   the model, checked against the text shown, and the model is told in the
@@ -576,26 +575,28 @@ because they reject forced tool choice.
   `ai_sessions` and pruned whole turns at a time to fit the context
   length. The chat UI comes from `conversation_ui`. Each user message
   starts with an `[Open in Review: …]` line (`ReviewPosition`,
-  review/domain/review_position.dart) naming the open batch and its
-  chapters, the paragraphs on screen and the selected one. Review's
-  `BatchReviewView` keeps `reviewPositionProvider` current; the line goes
+  review/domain/review_position.dart) naming the open chapter,
+  the paragraphs on screen and the selected one. Review's
+  `ChapterReviewView` keeps `reviewPositionProvider` current; the line goes
   in the user turn so the cached system prompt never changes, and is
   stripped when the stored chat is shown.
 - **Translate flagged passages again**: `PassageRetranslator`
   (review/domain/passage_retranslator.dart) sends only the paragraphs
   that carry chosen kinds of flags, with the reason for each, and puts
-  the new English back by alias. It is reachable from the batch and book
+  the new English back by alias. It is reachable from the chapter and book
   menus, per issue, from the reader flags banner, and as the assistant's
   `retranslate_passages` tool.
 
 ## 8. Reader
 
-`readerBookProvider` builds a `ReaderBook` from the book's translated
-batches (reader/domain/reader_book_builder.dart); chapters with nothing
-translated are skipped. A book read as is (`readAsIsProvider`) is built
-from each batch's original text instead (`originalDocument`,
-reader/domain/original_text.dart: the page Markdown a batch is translated
-from, standing in as its translation), with the chapters' own titles;
+`readerBookProvider` builds a `ReaderBook` from the book's
+chapters (reader/domain/reader_book_builder.dart); chapters with nothing
+translated are skipped, and in the others a paragraph without a translation
+shows its original in the muted colour (`ReaderTextBlock.untranslated`; the
+EPUB export does the same with the class `untranslated`). A book read as is (`readAsIsProvider`) is built
+from each chapter's original instead (`originalText`,
+reader/domain/original_text.dart: the source standing in as its
+translation, without its readings), with the chapters' own titles;
 `ReaderBook.original` hides Flag, Assistant and Review in the selection
 menu, and Explain sends the original paragraphs only with a prompt for
 reading the original (`ExplainContext.untranslated`,
@@ -641,6 +642,15 @@ them through the `honyakuai/volume_keys` channel
 (core/platform/volume_keys.dart), and the reader holds them only while it
 is the current route.
 
+The reader's search looks through every text block of the open
+`ReaderBook` with conversation_ui's `TextSearchController`; a text's id is
+its chapter's key and block index. A match opens its page as a kept anchor,
+so looking something up saves no place. Each page marks its own part of a
+match (`_MatchMarks` in reader_search.dart), painted behind the laid-out
+text so the spans, and with them the line breaks, stay as measured. The
+page's size never changes for the search bar or the keyboard: the page
+moves up when the match would lie under them (`_liftSoon`).
+
 Readers can flag a paragraph with a note (`reader_flags.dart`, issue code
 `reader_flag`); flags show up in Review, and editing a flagged paragraph
 clears its flag.
@@ -650,7 +660,7 @@ selection menu) asks the model what selected words mean or why they were
 translated so. It is one plain streamed text request, no tools and no
 saved session: `ExplainContext` (review/domain/passage_explainer.dart)
 sends the selection's paragraphs with one paragraph either side (same
-batch), each with its Japanese, plus glossary entries whose term is in the
+chapter), each with its Japanese, plus glossary entries whose term is in the
 source or whose English is in the selection. `ExplainSheet`
 (review/presentation/widgets/explain_sheet.dart) streams the answer and
 takes follow-up questions, which resend the turns so far. A follow-up
@@ -683,17 +693,16 @@ moves to the top of the sheet and its answer grows below it.
   total through `WebNovelDetailsFetcher`: the Narou API by ncode
   (`NarouSearchApi.lookup`, also for Nocturne) or Kakuyomu's work page
   data (`parseKakuyomuWorkDetails`, which also gives a cover). The book
-  page's Translate book details runs the metadata batch's request
+  page's Translate book details runs a run's book details request
   (`translateBookMetadata`) for the title, synopsis, tags and the first
-  ten untranslated chapter titles (`maxTitles`), and marks that batch
-  translated only when no titles are left; a run's batch does the rest.
+  ten untranslated chapter titles (`maxTitles`); a run does the rest.
   These requests are jobs of `bookDetailsJobsProvider`
   (books/presentation/book_details_jobs.dart), one at a time and apart
   from the page, so the book page, the library row and
   `DetailsStatusBar` (above the run bar) show the same job; a failure
   stays with its reason until it is tried again.
 - **Resetting the metadata** is offered once any of it is translated
-  (`hasTranslatedMetadataProvider`), whether or not its batch is done,
+  (`hasTranslatedMetadataProvider`), whether or not all of it is,
   and clears the title, author, synopsis, tags and chapter titles.
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
@@ -732,10 +741,10 @@ moves to the top of the sheet and its answer grows below it.
 ## 10. Export
 
 `ExportTranslationUsecase` loads translated chapters and metadata,
-rebuilds each chapter's XHTML from its batches (`BatchReconstructor`),
-and writes an EPUB (`EpubExporterRefactored`, `EpubZipBuilder`) with
+builds each chapter's XHTML from its paragraphs (`XhtmlBuilder`),
+and writes an EPUB (`EpubZipBuilder`) with
 cover, nav, NCX, CSS and images. Partial exports work when only some
-batches are translated. A web novel's kept pictures go in under
+of the text is translated. A web novel's kept pictures go in under
 `Images/web/<hash>.<ext>`; any still missing are left out. File names go through
 `safeFileName` (core/utils/file_names.dart). On phones, export goes
 through the system save dialog.
@@ -745,7 +754,7 @@ through the system save dialog.
 Entries live in `glossary_entries`, per project, with the built-in
 honorifics shared (`app_database_seed.dart`; schema 26 added aniki, aneki
 and more spellings of onii-chan and onee-chan). A series' own entry for a
-term goes before the built-in one. `GlossaryMatcher` picks the entries a batch needs
+term goes before the built-in one. `GlossaryMatcher` picks the entries a request needs
 (aliases and name parts). Import and export of YAML happen only on the
 glossary page (`pickAndImportGlossary`,
 glossary/presentation/glossary_import.dart). The glossary check skips a
@@ -779,14 +788,17 @@ term found only inside a longer katakana or kanji word
   `--dart-define-from-file=cloud.json`.
   - Rows: the registry in core/sync/sync_tables.dart (`honyakuSyncTables`).
     Each book is a log of its own, named by its id (see the book id rule
-    in section 3), holding its chapters, batches, the chapters' places in
-    batches and its pictures' rows; the series, the glossary, the shelves
+    in section 3), holding its chapters, paragraphs, their notes
+    and its pictures' rows, one row each, so one edited paragraph sends
+    only itself; the series, the glossary, the shelves
     and the series on them share the `library` log (a shelf's uid is
     `shelf/<lower-case name>`, so a shelf made on two devices is one).
     `books.read_as_is` syncs. Left on the device: file paths, `images_stored_at`,
-    `batches.is_exported` and the model conversations. Rows with a natural
+    `translation_edits` and the model conversations. A web novel's lines
+    stay on the device until they are translated (`heldWhen`): the site has
+    them, and `WebNovelSourceRefill` brings them on another device. Rows with a natural
     key get their uid from it (`uidFrom`: `<book>/chapter/<index>`,
-    `<book>/batch/<index>`, `<series uid>/term/<term>`, honorifics
+    `<book>/<chapter>/<line>`, `<series uid>/term/<term>`, honorifics
     `honorific-<term>`), so the same book imported on two devices before
     they synced comes together as one, and a deleted book imported again
     comes back everywhere. On such a first meeting an untranslated field

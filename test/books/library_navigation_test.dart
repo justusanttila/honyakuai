@@ -79,7 +79,10 @@ void main() {
     expect(find.text('Rename series…'), findsNothing);
     await tester.tap(find.text('Edit title…'));
     await settle();
-    await tester.enterText(find.byKey(const Key('book-title-field')), 'New Name');
+    await tester.enterText(
+      find.byKey(const Key('book-title-field')),
+      'New Name',
+    );
     await tester.tap(find.text('Save'));
     await settle();
     expect(find.text('New Name'), findsWidgets);

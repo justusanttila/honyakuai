@@ -14,7 +14,6 @@ import '../widgets/web_novel_import_bar.dart';
 import '../widgets/work_panes.dart';
 import '../widgets/translation_queue_panel.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
-import '../../data/models/translation_batch.dart' as models;
 import '../../../settings/presentation/screens/settings_screen.dart';
 import '../../../review/presentation/review_providers.dart';
 import '../../../review/presentation/review_view.dart';
@@ -33,7 +32,6 @@ class TranslationScreen extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedChapters = useState<Set<int>>({});
     final selectedMetadata = useState<bool>(false);
-    final batches = useState<List<models.TranslationBatch>>([]);
 
     // Watch epubPath and reset selection when book changes
     final epubPath = ref.watch(epubPathProvider);
@@ -41,18 +39,8 @@ class TranslationScreen extends HookConsumerWidget {
     useEffect(() {
       selectedChapters.value = {};
       selectedMetadata.value = false;
-      batches.value = [];
       return null;
     }, [epubPath]);
-
-    // Group selected chapters back into batches for cost estimation
-    final selectedBatchesList = useMemoized(() {
-      return _groupChaptersByBatch(
-        selectedChapters.value,
-        batches.value,
-        selectedMetadata.value,
-      );
-    }, [batches.value, selectedChapters.value, selectedMetadata.value]);
 
     final book = ref.watch(currentBookProvider).value;
     final translatedTitle = book?.translatedTitle;
@@ -63,12 +51,11 @@ class TranslationScreen extends HookConsumerWidget {
         : book?.title ?? p.basenameWithoutExtension(epubPath);
 
     final selection = epubPath != null && bookId != null
-        ? BatchSelectionWidget(
+        ? ChapterSelectionWidget(
             epubPath: epubPath,
             selectedChapters: selectedChapters,
             selectedMetadata: selectedMetadata,
             bookId: bookId,
-            onBatchesLoaded: (loadedBatches) => batches.value = loadedBatches,
           )
         : null;
 
@@ -80,7 +67,8 @@ class TranslationScreen extends HookConsumerWidget {
       if (hasSelection && bookId != null) ...[
         CostEstimateWidget(
           bookId: bookId,
-          selectedBatches: selectedBatchesList,
+          selectedChapters: selectedChapters.value,
+          bookDetails: selectedMetadata.value,
         ),
         const SizedBox(height: 12),
       ],
@@ -174,7 +162,8 @@ class TranslationScreen extends HookConsumerWidget {
                   if (hasSelection && bookId != null)
                     CostEstimateWidget(
                       bookId: bookId,
-                      selectedBatches: selectedBatchesList,
+                      selectedChapters: selectedChapters.value,
+                      bookDetails: selectedMetadata.value,
                     ),
                   const ProgressIndicatorWidget(compact: true),
                   const SizedBox(height: 4),
@@ -337,80 +326,6 @@ class TranslationScreen extends HookConsumerWidget {
         ),
       ),
     );
-  }
-
-  List<models.TranslationBatch> _groupChaptersByBatch(
-    Set<int> chapterIndices,
-    List<models.TranslationBatch> allBatches,
-    bool translateMetadata,
-  ) {
-    final result = <models.TranslationBatch>[];
-
-    // First, add metadata batch if requested
-    if (translateMetadata) {
-      final metadataBatch = allBatches
-          .where((batch) => batch.batchType == 'metadata')
-          .firstOrNull;
-      if (metadataBatch != null) {
-        result.add(metadataBatch);
-      }
-    }
-
-    // Then add content batches with selected chapters
-    if (chapterIndices.isNotEmpty) {
-      for (final batch in allBatches) {
-        if (batch.batchType == 'metadata') {
-          continue; // Skip metadata, already handled
-        }
-        final selectedChaptersInBatch = batch.chapters.where((ch) {
-          final chapterIndex = _parseChapterIndex(ch.id);
-          return chapterIndex != null && chapterIndices.contains(chapterIndex);
-        }).toList();
-
-        if (selectedChaptersInBatch.isNotEmpty) {
-          // Create a new batch with only selected chapters
-          result.add(
-            models.TranslationBatch(
-              id: batch.id,
-              label: batch.label,
-              pageIds: selectedChaptersInBatch.map((ch) => ch.id).toList(),
-              chapters: selectedChaptersInBatch,
-              pageCount: selectedChaptersInBatch.length,
-              approxContentLength: selectedChaptersInBatch.fold<int>(
-                0,
-                (sum, ch) => sum + ch.htmlContent.length,
-              ),
-              batchType: batch.batchType,
-            ),
-          );
-        }
-      }
-    }
-
-    return result;
-  }
-
-  /// Parse chapter index from chapter ID
-  /// Handles formats: ch_000, front_000, ch_000_part_1, chapter_X, page_X
-  int? _parseChapterIndex(String chapterId) {
-    try {
-      // Remove _part_X suffix if present
-      final cleanId = chapterId.split('_part_').first;
-
-      // Extract numeric portion using regex
-      // Matches: ch_123, front_456, chapter_789, page_012, or just numbers
-      final match = RegExp(
-        r'(?:ch_|front_|chapter_|page_)?(\d+)',
-      ).firstMatch(cleanId);
-      if (match != null && match.group(1) != null) {
-        return int.parse(match.group(1)!);
-      }
-
-      // Try direct integer parse as fallback
-      return int.tryParse(cleanId);
-    } catch (e) {
-      return null;
-    }
   }
 }
 

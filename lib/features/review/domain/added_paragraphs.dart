@@ -1,31 +1,32 @@
+import '../../paragraphs/domain/chapter_text.dart';
 import 'review_repository.dart';
 
 /// A paragraph the user added to the assistant's next message, by swiping
 /// it in Review or from a selection in the reader.
 class AddedParagraph {
   const AddedParagraph({
-    required this.batchIndex,
+    required this.chapterIndex,
     required this.number,
     this.preview = '',
   });
 
-  final int batchIndex;
+  final int chapterIndex;
   final int number;
 
   /// The start of its English (or Japanese) text when it was added, for
   /// the chip in the composer.
   final String preview;
 
-  String get alias => 'b$batchIndex.$number';
+  String get alias => ChapterText.aliasFor(chapterIndex, number);
 
   @override
   bool operator ==(Object other) =>
       other is AddedParagraph &&
-      other.batchIndex == batchIndex &&
+      other.chapterIndex == chapterIndex &&
       other.number == number;
 
   @override
-  int get hashCode => Object.hash(batchIndex, number);
+  int get hashCode => Object.hash(chapterIndex, number);
 }
 
 /// The block of added paragraphs that goes in the user turn, and reading
@@ -45,20 +46,18 @@ class AddedParagraphsBlock {
   ) async {
     if (added.isEmpty) return '';
     final languages = await repository.languages(bookId);
-    final byBatch = <int, ReviewBatch?>{};
+    final read = <int, OpenChapter?>{};
     final out = StringBuffer()
       ..writeln('$tag ${added.map((p) => p.alias).join(', ')}]');
     for (final p in added) {
-      final batch = byBatch.containsKey(p.batchIndex)
-          ? byBatch[p.batchIndex]
-          : byBatch[p.batchIndex] = await _batch(
-              repository,
-              bookId,
-              p.batchIndex,
-            );
-      final paragraph = batch?.document.paragraphs
-          .where((x) => x.number == p.number)
-          .firstOrNull;
+      if (!read.containsKey(p.chapterIndex)) {
+        read[p.chapterIndex] = await _chapter(
+          repository,
+          bookId,
+          p.chapterIndex,
+        );
+      }
+      final paragraph = read[p.chapterIndex]?.document.paragraph(p.number);
       out.writeln(p.alias);
       if (paragraph == null) {
         out.writeln('(This paragraph no longer exists.)');
@@ -67,7 +66,7 @@ class AddedParagraphsBlock {
           ..writeln('${languages.source.name}: ${_oneLine(paragraph.source)}')
           ..writeln(
             '${languages.target.name}: '
-            '${_oneLine(paragraph.translation ?? '(missing)')}',
+            '${_oneLine(paragraph.translation ?? '(not translated)')}',
           );
       }
     }
@@ -75,13 +74,13 @@ class AddedParagraphsBlock {
     return out.toString();
   }
 
-  static Future<ReviewBatch?> _batch(
+  static Future<OpenChapter?> _chapter(
     ReviewRepository repository,
     String bookId,
-    int batchIndex,
+    int chapterIndex,
   ) async {
     try {
-      return await repository.batch(bookId, batchIndex);
+      return await repository.chapter(bookId, chapterIndex);
     } catch (_) {
       return null;
     }

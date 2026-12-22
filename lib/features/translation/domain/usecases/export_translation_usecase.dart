@@ -5,19 +5,31 @@ import 'package:epubx/epubx.dart';
 import 'package:path/path.dart' as path;
 import '../../../books/data/book_image_store.dart';
 import '../../data/repositories/translation_repository.dart';
+import '../../../../core/database/app_database.dart' show Chapter;
+import '../../../paragraphs/data/chapter_texts.dart';
+import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../epub/domain/services/xhtml_builder.dart';
 import '../../../epub/domain/services/epub_zip_builder.dart';
 import '../../../epub/domain/services/epub_parser.dart';
-import '../services/batch_reconstructor.dart';
 import '../services/html_processor.dart';
 
 /// Use case for exporting translated books
 class ExportTranslationUsecase {
   final TranslationRepository repository;
-  late final BatchReconstructor reconstructor;
 
-  ExportTranslationUsecase({required this.repository}) {
-    reconstructor = BatchReconstructor(repository: repository);
+  ExportTranslationUsecase({required this.repository});
+
+  /// The chapters with any text translated, in order.
+  Future<List<_ExportChapter>> _translatedChapters(String bookId) async {
+    final texts = {
+      for (final text in await repository.db.chapterTexts(bookId))
+        text.chapterId: text,
+    };
+    return [
+      for (final chapter in await repository.getChaptersByBook(bookId))
+        if (texts[chapter.id] case final text? when text.hasTranslation)
+          _ExportChapter(chapter, text),
+    ];
   }
 
   /// Export translated book as EPUB.
@@ -49,11 +61,9 @@ class ExportTranslationUsecase {
         ? translatedAuthor
         : (book.author ?? 'Unknown');
 
-    // Load all chapters so partially translated chapters can still be exported
-    // with the translated parts that are currently available.
-    final chapters = await repository.getChaptersByBook(bookId);
-    if (chapters.isEmpty) {
-      throw Exception('No chapters found');
+    final exportDataList = await _translatedChapters(bookId);
+    if (exportDataList.isEmpty) {
+      throw Exception('No translated chapters found');
     }
 
     // Build EPUB structure
@@ -183,31 +193,6 @@ class ExportTranslationUsecase {
       }
     }
 
-    // Get all translated chapters using batch reconstructor
-    final exportDataList = <ChapterExportData>[];
-    final exportedBatchIds = <int>[];
-
-    for (final chapter in chapters) {
-      try {
-        final exportData = await reconstructor.getChapterForExport(
-          chapterId: chapter.id,
-          bookId: bookId,
-        );
-        exportDataList.add(exportData);
-
-        // Collect batch IDs for marking as exported
-        final junctions = await repository.getJunctionsForChapter(chapter.id);
-        exportedBatchIds.addAll(junctions.map((j) => j.batchId));
-      } catch (e) {
-        // Skip chapters with no translated content yet.
-        continue;
-      }
-    }
-
-    if (exportDataList.isEmpty) {
-      throw Exception('No translated chapters found');
-    }
-
     // Build navigation items
     final navItems = exportDataList.map((ch) {
       final chapterId = _getChapterId(ch);
@@ -277,8 +262,6 @@ class ExportTranslationUsecase {
           '${chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.xhtml';
       final href = path.posix.join('xhtml', baseName);
 
-      // The translatedBody from reconstructor contains plain body content (new format)
-      // or may contain full HTML structure (old format for backward compatibility)
       final displayTitle = exportData.translatedTitle.isNotEmpty
           ? exportData.translatedTitle
           : exportData.title;
@@ -286,13 +269,10 @@ class ExportTranslationUsecase {
       // Front matter chapters use negative chapterIndex (set in orchestrator).
       // They should NOT get a <h1> heading injected — they already contain their
       // own structure (copyright, TOC, dedication, etc.).
-      final isFrontMatter = exportData.chapterIndex < 0;
-
-      // Detect if translatedBody already has full HTML structure (old format)
-      final hasHtmlStructure = _hasFullHtmlStructure(exportData.translatedBody);
+      final isFrontMatter = exportData.chapter.chapterIndex < 0;
 
       // Restore image placeholders to actual img tags before merging
-      final storedRefs = (jsonDecode(exportData.imageRefs) as List<dynamic>)
+      final storedRefs = (jsonDecode(exportData.chapter.imageRefs) as List<dynamic>)
           .cast<String>();
       // Web pictures go into the book under a path of their own.
       final imageRefs = [
@@ -305,20 +285,16 @@ class ExportTranslationUsecase {
         rebaseRelative: true,
       );
 
-      // Merge translated body with original HTML structure if needed
-      final mergedHtml = hasHtmlStructure 
-          ? restoredTranslatedBody  // Old format - already merged, but restore images
-          : HtmlProcessor.mergeTranslatedHtml(  // New format - needs merging
-              htmlPrefix: exportData.htmlPrefix,
-              htmlSuffix: exportData.htmlSuffix,
-              translatedBody: restoredTranslatedBody,
-              bookTitle: bookTitle,
-              // Suppress the <h1> heading for front matter pages
-              translatedChapterTitle: isFrontMatter ? null : displayTitle,
-              pageType: isFrontMatter ? 'frontmatter' : 'chapter',
-            );
+      final mergedHtml = HtmlProcessor.mergeTranslatedHtml(
+        htmlPrefix: exportData.chapter.htmlPrefix,
+        htmlSuffix: exportData.chapter.htmlSuffix,
+        translatedBody: restoredTranslatedBody,
+        bookTitle: bookTitle,
+        // Suppress the <h1> heading for front matter pages
+        translatedChapterTitle: isFrontMatter ? null : displayTitle,
+        pageType: isFrontMatter ? 'frontmatter' : 'chapter',
+      );
 
-      // Normalize the XHTML structure (for old format) or wrap with XHTML (for new format)
       // For EPUB sources we have no generated toc.xhtml, so don't inject a TOC link.
       final hasTocPage = sourceBook == null;
       final chapterXhtml = XhtmlBuilder.wrapChapterXhtml(
@@ -407,10 +383,6 @@ class ExportTranslationUsecase {
     final file = File(outputPath);
     await file.writeAsBytes(epubBytes);
 
-    // Mark batches as exported (deduplicate batch IDs)
-    final uniqueBatchIds = exportedBatchIds.toSet().toList();
-    await repository.markBatchesAsExported(uniqueBatchIds);
-
     return file;
   }
 
@@ -433,23 +405,16 @@ class ExportTranslationUsecase {
     return result;
   }
 
-  /// Helper method to detect if content already has full HTML structure
-  /// Returns true if content contains opening and closing HTML tags
-  bool _hasFullHtmlStructure(String content) {
-    return RegExp(r'<html[\s>]', caseSensitive: false).hasMatch(content) &&
-        RegExp(r'</html>', caseSensitive: false).hasMatch(content);
-  }
-
   /// Helper method to get chapter ID from original filename or fallback to chapter index
-  String _getChapterId(ChapterExportData exportData) {
-    if (exportData.originalFilename != null && exportData.originalFilename!.isNotEmpty) {
+  String _getChapterId(_ExportChapter exportData) {
+    if (exportData.chapter.originalFilename != null && exportData.chapter.originalFilename!.isNotEmpty) {
       // Use the original filename without extension as the chapter ID
-      final filename = path.basenameWithoutExtension(exportData.originalFilename!);
+      final filename = path.basenameWithoutExtension(exportData.chapter.originalFilename!);
       // Sanitize the filename to make it safe for use as an ID
       return filename.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
     } else {
       // Fallback to chapter index
-      return 'chapter_${exportData.chapterIndex}';
+      return 'chapter_${exportData.chapter.chapterIndex}';
     }
   }
 
@@ -475,7 +440,7 @@ class ExportTranslationUsecase {
     return int.tryParse(match.group(1) ?? '');
   }
 
-  /// Export using old schema (for backward compatibility)
+  /// Exports the translated text on its own.
   Future<File> exportAsText({
     required String bookId,
     required String outputPath,
@@ -497,42 +462,11 @@ class ExportTranslationUsecase {
       ..writeln('by $bookAuthor')
       ..writeln('');
 
-    // Load all chapters so partially translated chapters can still be exported
-    // with available translated parts.
-    final chapters = await repository.getChaptersByBook(bookId);
-    if (chapters.isNotEmpty) {
-      // Use new schema
-      final exportedBatchIds = <int>[];
-
-      for (final chapter in chapters) {
-        try {
-          final exportData = await reconstructor.getChapterForExport(
-            chapterId: chapter.id,
-            bookId: bookId,
-          );
-
-          buffer
-            ..writeln('=== ${exportData.title} ===')
-            ..writeln(XhtmlBuilder.stripHtml(exportData.translatedBody))
-            ..writeln('');
-
-          // Collect batch IDs for marking as exported
-          final junctions = await repository.getJunctionsForChapter(chapter.id);
-          exportedBatchIds.addAll(junctions.map((j) => j.batchId));
-        } catch (e) {
-          // Skip chapters with no translated content yet.
-          continue;
-        }
-      }
-
-      final file = File(outputPath);
-      await file.writeAsString(buffer.toString());
-
-      // Mark batches as exported
-      final uniqueBatchIds = exportedBatchIds.toSet().toList();
-      await repository.markBatchesAsExported(uniqueBatchIds);
-
-      return file;
+    for (final chapter in await _translatedChapters(bookId)) {
+      buffer
+        ..writeln('=== ${chapter.title} ===')
+        ..writeln(XhtmlBuilder.stripHtml(chapter.translatedBody))
+        ..writeln('');
     }
 
     final file = File(outputPath);
@@ -540,4 +474,16 @@ class ExportTranslationUsecase {
 
     return file;
   }
+}
+
+/// A chapter with its text, on its way into a file.
+class _ExportChapter {
+  _ExportChapter(this.chapter, this.text);
+
+  final Chapter chapter;
+  final ChapterText text;
+
+  String get title => chapter.title;
+  String get translatedTitle => chapter.translatedTitle;
+  late final String translatedBody = text.renderTranslation();
 }

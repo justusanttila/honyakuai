@@ -4,9 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/reader/domain/reader_flags.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
+
+import '../helpers/texts.dart';
 
 void main() {
   group('passagesForSelection', () {
@@ -76,77 +77,49 @@ void main() {
     setUp(() async {
       db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
       repo = ReviewRepository(database: db);
-      await db
-          .into(db.books)
-          .insert(
-            BooksCompanion.insert(
-              id: 'book',
-              title: 'Book',
-              language: 'ja',
-              createdAt: DateTime(2026),
-              lastAccessedAt: DateTime(2026),
-            ),
-          );
-      final id = await db.batchesDao.insertBatch(
-        BatchesCompanion.insert(
-          bookId: 'book',
-          batchIndex: 1,
-          batchType: 'content',
-          originalText: '<p>一。</p><p>二。</p>',
-          translatedText: '',
-        ),
-      );
-      await db.batchesDao.saveReviewedTranslation(
-        id,
-        translatedText: '<p>One.</p><p>Two.</p>',
-        sourceMarkdown: BatchDocument.encodePages(['一。\n二。']),
-        translatedMarkdown: BatchDocument.encodePages(['One.\nTwo.']),
-        reviewStatus: ReviewStatus.clean,
-        issues: '[]',
-        isTranslated: true,
-        chapterTitles: '[]',
-      );
+      await db.seedBook('book', title: 'Book');
+      await db.seedChapter('book', 0, [('一。', 'One.'), ('二。', 'Two.')]);
     });
 
     tearDown(() => db.close());
 
     test('flagging stores a note issue the review screen lists', () async {
       await flagPassages(repo, 'book', const [
-        SelectedPassage(ParagraphRef(1, 2), 'Two.'),
+        SelectedPassage(ParagraphRef(0, 2), 'Two.'),
       ], note: 'name is wrong');
-      final batch = await repo.batch('book', 1);
-      final flags = readingFlags([batch]);
+      final chapter = await repo.chapter('book', 0);
+      final flags = readingFlags([chapter]);
       expect(flags, hasLength(1));
-      expect(flags.single.alias, 'b1.2');
+      expect(flags.single.alias, 'c1.2');
       expect(flags.single.note, 'name is wrong');
       expect(flags.single.issue.quote, 'Two.');
-      expect(batch.status, ReviewStatus.needsReview);
+      expect(chapter.issues, hasLength(1));
       expect(
         recheckRequest(flags),
-        contains('b1.2: "Two." (my note: name is wrong)'),
+        contains('c1.2: "Two." (my note: name is wrong)'),
       );
 
-      await clearFlags(repo, 'book', [const ParagraphRef(1, 2)]);
-      expect(readingFlags([await repo.batch('book', 1)]), isEmpty);
+      await clearFlags(repo, 'book', [const ParagraphRef(0, 2)]);
+      expect(readingFlags([await repo.chapter('book', 0)]), isEmpty);
     });
 
     test('flagging a flagged passage edits its flag', () async {
       await flagPassages(repo, 'book', const [
-        SelectedPassage(ParagraphRef(1, 2), 'Two.'),
+        SelectedPassage(ParagraphRef(0, 2), 'Two.'),
       ], note: 'name is wrong');
       expect(
-        await flagNoteOf(repo, 'book', const ParagraphRef(1, 2)),
+        await flagNoteOf(repo, 'book', const ParagraphRef(0, 2)),
         'name is wrong',
       );
       await flagPassages(repo, 'book', const [
-        SelectedPassage(ParagraphRef(1, 2), 'Two.'),
+        SelectedPassage(ParagraphRef(0, 2), 'Two.'),
       ], note: 'tense is off');
-      var flags = readingFlags([await repo.batch('book', 1)]);
+      var flags = readingFlags([await repo.chapter('book', 0)]);
       expect(flags, hasLength(1));
       expect(flags.single.note, 'tense is off');
 
       await editFlagNote(repo, 'book', flags.single, '');
-      flags = readingFlags([await repo.batch('book', 1)]);
+      flags = readingFlags([await repo.chapter('book', 0)]);
       expect(flags, hasLength(1));
       expect(flags.single.note, isEmpty);
       expect(flags.single.issue.quote, 'Two.');
@@ -154,19 +127,19 @@ void main() {
 
     test('editing a flagged paragraph answers its flag only', () async {
       await flagPassages(repo, 'book', const [
-        SelectedPassage(ParagraphRef(1, 1), 'One.'),
-        SelectedPassage(ParagraphRef(1, 2), 'Two.'),
+        SelectedPassage(ParagraphRef(0, 1), 'One.'),
+        SelectedPassage(ParagraphRef(0, 2), 'Two.'),
       ]);
       await repo.replaceParagraphs(
         bookId: 'book',
-        batchIndex: 1,
+        chapterIndex: 0,
         from: 2,
         to: 2,
         lines: ['Second.'],
         glossary: const [],
       );
-      final left = readingFlags([await repo.batch('book', 1)]);
-      expect(left.map((f) => f.alias), ['b1.1']);
+      final left = readingFlags([await repo.chapter('book', 0)]);
+      expect(left.map((f) => f.alias), ['c1.1']);
     });
 
     test('editing a paragraph closes the review notes on it', () async {
@@ -179,29 +152,29 @@ void main() {
             alias: alias,
             suggestion: suggestion,
           );
-      await repo.addIssue('book', 1, review('b1.1', 'First.'));
-      await repo.addIssue('book', 1, review('b1.2', 'Second.'));
+      await repo.addIssue('book', 0, review('c1.1', 'First.'));
+      await repo.addIssue('book', 0, review('c1.2', 'Second.'));
       await repo.replaceParagraphs(
         bookId: 'book',
-        batchIndex: 1,
+        chapterIndex: 0,
         from: 2,
         to: 2,
         lines: ['Second.'],
         glossary: const [],
       );
-      var issues = (await repo.batch('book', 1)).issues;
-      expect(issues.map((i) => i.alias), ['b1.1']);
+      var issues = (await repo.chapter('book', 0)).issues;
+      expect(issues.map((i) => i.alias), ['c1.1']);
 
       // A different wording than suggested is a fix too.
       await repo.replaceParagraphs(
         bookId: 'book',
-        batchIndex: 1,
+        chapterIndex: 0,
         from: 1,
         to: 1,
         lines: ['Uno.'],
         glossary: const [],
       );
-      issues = (await repo.batch('book', 1)).issues;
+      issues = (await repo.chapter('book', 0)).issues;
       expect(issues, isEmpty);
     });
   });

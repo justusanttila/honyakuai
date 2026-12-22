@@ -1,10 +1,11 @@
 import 'package:dio/dio.dart';
 
 import '../../../core/language/language_profile.dart';
+import '../../../core/text/furigana.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
+import '../../paragraphs/domain/chapter_text.dart';
 import '../../translation/domain/services/html_debris.dart';
-import 'batch_document.dart';
 import 'dialogue_quotes.dart';
 import 'review_repository.dart';
 import 'translation_issue.dart';
@@ -30,14 +31,14 @@ abstract final class PassageFlagKind {
 /// One paragraph to translate again, with why.
 class PassageTarget {
   const PassageTarget({
-    required this.batchIndex,
+    required this.chapterIndex,
     required this.number,
     required this.source,
     required this.translation,
     this.reasons = const [],
   });
 
-  final int batchIndex;
+  final int chapterIndex;
   final int number;
   final String source;
   final String? translation;
@@ -45,37 +46,36 @@ class PassageTarget {
   /// What is wrong with the current English, for the model.
   final List<String> reasons;
 
-  String get alias => BatchDocument.aliasFor(batchIndex, number);
+  String get alias => ChapterText.aliasFor(chapterIndex, number);
 }
 
-/// The paragraphs of [batches] that carry an issue whose code is in
-/// [kinds]. [onlyBatch] limits it to one batch; [aliases], when given,
+/// The paragraphs of [chapters] that carry an issue whose code is in
+/// [kinds]. [onlyChapter] limits it to the one at that index; [aliases], when given,
 /// picks paragraphs whatever their issues.
 List<PassageTarget> flaggedPassages(
-  Iterable<ReviewBatch> batches, {
+  Iterable<OpenChapter> chapters, {
   Set<String> kinds = PassageFlagKind.all,
-  int? onlyBatch,
+  int? onlyChapter,
   Set<String>? aliases,
 }) {
   final targets = <PassageTarget>[];
-  for (final batch in batches) {
-    if (onlyBatch != null && batch.batchIndex != onlyBatch) continue;
-    if (!batch.hasText) continue;
+  for (final chapter in chapters) {
+    if (onlyChapter != null && chapter.chapterIndex != onlyChapter) continue;
     final reasons = <String, List<String>>{};
-    for (final issue in batch.issues) {
+    for (final issue in chapter.issues) {
       final alias = issue.alias;
       if (alias == null) continue;
       if (aliases == null && !kinds.contains(issue.code)) continue;
       reasons.putIfAbsent(alias, () => []).add(_reason(issue));
     }
-    for (final p in batch.document.paragraphs) {
+    for (final p in chapter.document.paragraphs) {
       final picked = aliases == null
           ? reasons.containsKey(p.alias)
           : aliases.contains(p.alias);
       if (!picked || p.source.trim().isEmpty) continue;
       targets.add(
         PassageTarget(
-          batchIndex: batch.batchIndex,
+          chapterIndex: chapter.chapterIndex,
           number: p.number,
           source: p.source,
           translation: p.translation,
@@ -89,16 +89,15 @@ List<PassageTarget> flaggedPassages(
 
 /// How many paragraphs carry each kind of flag, for the choice dialog.
 Map<String, int> flaggedCounts(
-  Iterable<ReviewBatch> batches, {
-  int? onlyBatch,
+  Iterable<ReviewChapter> chapters, {
+  int? onlyChapter,
 }) {
   final counts = <String, int>{};
-  for (final batch in batches) {
-    if (onlyBatch != null && batch.batchIndex != onlyBatch) continue;
-    if (!batch.hasText) continue;
+  for (final chapter in chapters) {
+    if (onlyChapter != null && chapter.chapterIndex != onlyChapter) continue;
     for (final kind in PassageFlagKind.all) {
       final aliases = {
-        for (final issue in batch.issues)
+        for (final issue in chapter.issues)
           if (issue.code == kind && issue.alias != null) issue.alias,
       };
       if (aliases.isNotEmpty) {
@@ -144,7 +143,7 @@ class PassageFixResult {
   /// Paragraphs the model gave no usable line for.
   final List<String> skipped = [];
 
-  /// Batches that could not be changed, with why.
+  /// Chapters that could not be changed, with why.
   final List<String> failures = [];
 
   /// Paragraphs that still contain source text afterwards.
@@ -170,7 +169,7 @@ class PassageFixResult {
 /// Translates single paragraphs again, with the paragraphs around them as
 /// context, and saves them as edits that can be undone. Used for leftover
 /// Japanese, reading flags and glossary misses, where translating the whole
-/// batch again would throw away good text.
+/// chapter again would throw away good text.
 class PassageRetranslator {
   PassageRetranslator({
     required this.repository,
@@ -229,7 +228,7 @@ class PassageRetranslator {
       'and never guess names. Give one line per paragraph, with no line breaks, '
       'and never merge or split paragraphs.';
 
-  /// Translates [targets] again and saves each batch once. Batches a
+  /// Translates [targets] again and saves each chapter once. Chapters a
   /// running translation still holds are skipped and reported.
   Future<PassageFixResult> run(
     List<PassageTarget> targets, {
@@ -240,24 +239,25 @@ class PassageRetranslator {
   }) async {
     final languages = this.languages ?? await repository.languages(bookId);
     final result = PassageFixResult(sourceLanguage: languages.source.name);
-    final byBatch = <int, List<PassageTarget>>{};
+    final byChapter = <int, List<PassageTarget>>{};
     for (final t in targets) {
-      byBatch.putIfAbsent(t.batchIndex, () => []).add(t);
+      byChapter.putIfAbsent(t.chapterIndex, () => []).add(t);
     }
     final entries = await glossary();
     var done = 0;
     onProgress?.call(0, targets.length);
-    for (final MapEntry(key: batchIndex, value: wanted) in byBatch.entries) {
+    for (final MapEntry(key: chapterIndex, value: wanted)
+        in byChapter.entries) {
       if (cancelToken?.isCancelled ?? false) break;
       try {
-        final batch = await repository.batch(bookId, batchIndex);
+        final chapter = await repository.chapter(bookId, chapterIndex);
         final lines = <int, String>{};
         for (final chunk in _chunks(wanted)) {
           if (cancelToken?.isCancelled ?? false) break;
           final answer = await model(
             systemPromptFor(languages),
             buildPrompt(
-              batch.document,
+              chapter.document,
               chunk,
               entries,
               context: contextParagraphs,
@@ -280,41 +280,43 @@ class PassageRetranslator {
         if (lines.isEmpty) continue;
         final edit = await repository.replaceLines(
           bookId: bookId,
-          batchIndex: batchIndex,
+          chapterIndex: chapterIndex,
           lines: lines,
           glossary: entries,
           // Edits made to other paragraphs while the model was answering
           // are kept; a paragraph changed meanwhile is not overwritten.
           expectedBefore: {
-            for (final p in batch.document.paragraphs)
+            for (final p in chapter.document.paragraphs)
               if (lines.containsKey(p.number)) p.number: p.translation,
           },
           turnId: turnId,
           description: lines.length == 1
-              ? 'Translated ${BatchDocument.aliasFor(batchIndex, lines.keys.single)} again'
-              : 'Translated ${lines.length} passages of batch $batchIndex again',
+              ? 'Translated ${ChapterText.aliasFor(chapterIndex, lines.keys.single)} again'
+              : 'Translated ${lines.length} passages of chapter ${chapterIndex + 1} again',
         );
         result.edits.add(edit);
         result.changed += lines.length;
-        final after = await repository.batch(bookId, batchIndex);
+        final after = await repository.chapter(bookId, chapterIndex);
         for (final issue in after.issues) {
           if (issue.code == PassageFlagKind.leftoverJapanese &&
               issue.alias != null &&
               lines.keys.any(
-                (n) => BatchDocument.aliasFor(batchIndex, n) == issue.alias,
+                (n) => ChapterText.aliasFor(chapterIndex, n) == issue.alias,
               )) {
             result.stillJapanese.add(issue.alias!);
           }
         }
       } on DioException catch (e) {
         if (e.type == DioExceptionType.cancel) break;
-        result.failures.add('Batch $batchIndex failed: ${e.message ?? e}.');
-      } on BatchBusyException catch (e) {
+        result.failures.add(
+          'Chapter ${chapterIndex + 1} failed: ${e.message ?? e}.',
+        );
+      } on ChapterBusyException catch (e) {
         result.failures.add('$e');
       } on StaleEditException catch (e) {
         result.failures.add(e.message);
       } on ArgumentError catch (e) {
-        result.failures.add('Batch $batchIndex: ${e.message}');
+        result.failures.add('Chapter ${chapterIndex + 1}: ${e.message}');
       }
     }
     return result;
@@ -360,7 +362,7 @@ class PassageRetranslator {
   /// The request for [chunk]: glossary, then each target with the
   /// paragraphs around it.
   static String buildPrompt(
-    BatchDocument document,
+    ChapterText document,
     List<PassageTarget> chunk,
     List<GlossaryEntry> glossary, {
     int context = 3,
@@ -373,8 +375,9 @@ class PassageRetranslator {
     final wanted = {for (final t in chunk) t.number: t};
     final shown = <int>{};
     for (final t in chunk) {
-      for (var n = t.number - context; n <= t.number + context; n++) {
-        if (n >= 1 && n <= paragraphs.length) shown.add(n);
+      final at = document.indexOf(t.number);
+      for (var i = at - context; i <= at + context; i++) {
+        if (i >= 0 && i < paragraphs.length) shown.add(i);
       }
     }
     final sources = chunk.map((t) => t.source).join('\n');
@@ -405,20 +408,22 @@ class PassageRetranslator {
     buffer.writeln();
     final ordered = shown.toList()..sort();
     int? previous;
-    for (final n in ordered) {
-      if (previous != null && n != previous + 1) buffer.writeln('…');
-      previous = n;
-      final p = paragraphs[n - 1];
-      final target = wanted[n];
+    final seen = <String>{};
+    for (final i in ordered) {
+      if (previous != null && i != previous + 1) buffer.writeln('…');
+      previous = i;
+      final p = paragraphs[i];
+      final target = wanted[p.number];
+      final source = Furigana.forModel(p.annotatedSource, seen);
       if (target == null) {
         buffer.writeln('${p.alias} (context)');
-        buffer.writeln('  $src: ${p.source}');
-        buffer.writeln('  $tgt: ${p.translation ?? '(missing)'}');
+        buffer.writeln('  $src: $source');
+        buffer.writeln('  $tgt: ${p.translation ?? '(not translated)'}');
         continue;
       }
       buffer.writeln('${p.alias} FIX');
-      buffer.writeln('  $src: ${p.source}');
-      buffer.writeln('  Current $tgt: ${p.translation ?? '(missing)'}');
+      buffer.writeln('  $src: $source');
+      buffer.writeln('  Current $tgt: ${p.translation ?? '(not translated)'}');
       for (final reason in target.reasons) {
         buffer.writeln('  Problem: $reason');
       }
@@ -431,12 +436,12 @@ class PassageRetranslator {
     return buffer.toString();
   }
 
-  /// Reads `⟦b12.3⟧ text` or `b12.3: text` lines from a text answer, for
+  /// Reads `⟦c12.3⟧ text` or `c12.3: text` lines from a text answer, for
   /// models without tool calls.
   static Map<String, String> parseLines(String text) {
     final result = <String, String>{};
     final line = RegExp(
-      r'^\s*(?:[-*]\s*)?(?:⟦\s*)?(b\d+\.\d+)(?:\s*⟧)?\s*[:：\-–—]?\s*(.+)$',
+      r'^\s*(?:[-*]\s*)?(?:⟦\s*)?(c\d+\.\d+)(?:\s*⟧)?\s*[:：\-–—]?\s*(.+)$',
       multiLine: true,
     );
     for (final m in line.allMatches(text)) {
@@ -478,7 +483,7 @@ PassageModel passageModelFor(AIService ai) {
                   'properties': {
                     'paragraph': {
                       'type': 'string',
-                      'description': 'The alias, like b12.3.',
+                      'description': 'The alias, like c12.3.',
                     },
                     'english': {
                       'type': 'string',
@@ -508,7 +513,7 @@ PassageModel passageModelFor(AIService ai) {
           'role': 'user',
           'content':
               '$userPrompt\nAnswer with one line per FIX paragraph, in the '
-              'form "b12.3: English", and nothing else.',
+              'form "c12.3: English", and nothing else.',
         },
       ],
       maxTokens: maxTokens,

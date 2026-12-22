@@ -5,15 +5,19 @@ import 'package:flutter/services.dart';
 import 'package:honyakuai/core/presentation/app_theme.dart';
 import 'package:honyakuai/core/presentation/context_menu.dart';
 
+import '../../../data/models/translation_batch.dart';
 import 'batch_status_badge.dart';
 import 'chapter_run_marks.dart';
 import 'chapter_selection_display_utils.dart';
 
 class ChapterRowTile extends StatelessWidget {
-  final ChapterSelectionDisplayItem item;
-  final Set<int> translatedChapters;
-  final Set<int> translatedBatches;
-  final Set<int> failedBatches;
+  final ChapterListItem item;
+
+  /// For the metadata row: whether all of it is translated.
+  final bool metadataTranslated;
+
+  /// Chapters that failed in the latest run.
+  final Set<int> failedChapters;
   final ValueNotifier<Set<int>> selectedChapters;
   final ValueNotifier<bool> selectedMetadata;
   final VoidCallback? onReset;
@@ -21,8 +25,8 @@ class ChapterRowTile extends StatelessWidget {
   /// Opens the chapter title editor; null hides the button.
   final VoidCallback? onEditTitle;
 
-  /// The chapter's number in the book ("12", or "12–15" for a batch row),
-  /// shown before the title; null shows none.
+  /// The chapter's number in the book ("12"), shown before the
+  /// title; null shows none.
   final String? number;
 
   /// What the running translation and the queue will do with the row.
@@ -34,9 +38,8 @@ class ChapterRowTile extends StatelessWidget {
   const ChapterRowTile({
     super.key,
     required this.item,
-    required this.translatedChapters,
-    required this.translatedBatches,
-    required this.failedBatches,
+    this.metadataTranslated = false,
+    required this.failedChapters,
     required this.selectedChapters,
     required this.selectedMetadata,
     this.onReset,
@@ -47,163 +50,61 @@ class ChapterRowTile extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    if (item.isMetadata) {
-      return _buildMetadataTile(context);
-    }
-    if (item.isBatchLevel) {
-      return _buildBatchTile(context);
-    }
-    return _buildChapterTile(context);
-  }
+  Widget build(BuildContext context) =>
+      isMetadata ? _buildMetadataTile(context) : _buildChapterTile(context);
 
-  Widget _buildBatchTile(BuildContext context) {
-    final allTranslated = item.chapterIndices.every(
-      translatedChapters.contains,
-    );
-    final anyTranslated = item.chapterIndices.any(translatedChapters.contains);
-    final allSelected = item.chapterIndices.every(
-      selectedChapters.value.contains,
-    );
-    final isFailed =
-        item.batch != null && failedBatches.contains(item.batch!.id);
-    final mark = runMarks.of(
-      batches: item.batches.isNotEmpty
-          ? item.batches
-          : [if (item.batch != null) item.batch!],
-      chapters: item.chapterIndices,
-      translated: translatedChapters,
-    );
+  Widget _buildChapterTile(BuildContext context) {
+    final chapter = item.chapter!;
+    final index = chapter.chapterIndex;
+    final isTranslated = chapter.isTranslated;
+    final isPartly = chapter.isPartlyTranslated;
+    final isFailed = failedChapters.contains(index);
+    final mark = runMarks.of(index, translated: isTranslated);
     if (mark == ChapterRunMark.translating ||
-        (mark == ChapterRunMark.queued && !isFailed && !allTranslated)) {
-      return _buildBusyRow(
-        mark!,
-        number == null
-            ? '(${item.chapterIndices.length} chapters) ${item.label}'
-            : item.label,
-      );
+        (mark == ChapterRunMark.queued && !isFailed)) {
+      return _buildBusyRow(mark!, item.label);
     }
 
-    Color? chipColor;
-    Color? backgroundColor;
-    if (isFailed) {
-      chipColor = Colors.white;
-      backgroundColor = Colors.red;
-    } else if (allTranslated) {
-      chipColor = Colors.white;
-      backgroundColor = Colors.green;
-    } else if (anyTranslated) {
-      chipColor = Colors.white;
-      backgroundColor = Colors.orange;
-    }
-
+    final Color? color = isFailed
+        ? Colors.red
+        : isTranslated
+        ? Colors.green
+        : isPartly
+        ? Colors.orange
+        : null;
     return _buildFilterChipRow(
-      label: number == null
-          ? '(${item.chapterIndices.length} chapters) ${item.label}'
-          : item.label,
+      label: item.label,
       avatar: BatchStatusBadge(
         icon: isFailed
             ? Icons.error
-            : (allTranslated ? Icons.check_circle : Icons.folder),
-        color: chipColor,
-      ),
-      selected: allSelected,
-      selectedColor: allTranslated ? Colors.green : backgroundColor,
-      backgroundColor: anyTranslated
-          ? backgroundColor?.withAlpha((0.2 * 255).round())
-          : (isFailed ? Colors.red.withAlpha((0.2 * 255).round()) : null),
-      disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
-      enabled: !(allTranslated || isFailed),
-      onSelected: (selected) => _pick(item.chapterIndices, selected),
-      showReset: anyTranslated || isFailed,
-      resetTooltip: isFailed
-          ? 'Batch failed; reset and retry'
-          : 'Reset batch translations',
-    );
-  }
-
-  Widget _buildChapterTile(BuildContext context) {
-    final chapterIndex = item.chapterIndices.first;
-    final isTranslated = translatedChapters.contains(chapterIndex);
-    final isSelected = selectedChapters.value.contains(chapterIndex);
-
-    final chapterBatchIndices = item.batches.map((b) => b.id).toSet();
-    final translatedChapterBatches = chapterBatchIndices.intersection(
-      translatedBatches,
-    );
-    final anyBatchTranslated = translatedChapterBatches.isNotEmpty;
-    final anyBatchFailed = item.batches.any(
-      (b) => failedBatches.contains(b.id),
-    );
-    final mark = runMarks.of(
-      batches: item.batches,
-      chapters: item.chapterIndices,
-      translated: translatedChapters,
-    );
-    if (mark == ChapterRunMark.translating ||
-        (mark == ChapterRunMark.queued && !anyBatchFailed && !isTranslated)) {
-      return _buildBusyRow(
-        mark!,
-        item.batches.length > 1
-            ? '(${item.batches.length} parts) ${item.label}'
-            : item.label,
-      );
-    }
-
-    Color? chipColor;
-    Color? backgroundColor;
-    if (anyBatchFailed) {
-      chipColor = Colors.white;
-      backgroundColor = Colors.red;
-    } else if (isTranslated) {
-      chipColor = Colors.white;
-      backgroundColor = Colors.green;
-    } else if (anyBatchTranslated) {
-      chipColor = Colors.white;
-      backgroundColor = Colors.orange;
-    }
-
-    return _buildFilterChipRow(
-      label: item.batches.length > 1
-          ? '(${item.batches.length} parts) ${item.label}'
-          : item.label,
-      avatar: BatchStatusBadge(
-        icon: anyBatchFailed
-            ? Icons.error
             : (isTranslated ? Icons.check_circle : Icons.article),
-        color: chipColor,
+        color: color == null ? null : Colors.white,
       ),
-      selected: isSelected,
-      selectedColor: isTranslated ? Colors.green : backgroundColor,
-      backgroundColor: anyBatchTranslated
-          ? backgroundColor?.withAlpha((0.2 * 255).round())
-          : (anyBatchFailed ? Colors.red.withAlpha((0.2 * 255).round()) : null),
-      disabledColor: backgroundColor?.withAlpha((0.3 * 255).round()),
-      enabled: !(isTranslated || anyBatchFailed),
-      onSelected: (selected) => _pick([chapterIndex], selected),
-      showReset: anyBatchTranslated || anyBatchFailed,
-      resetTooltip: anyBatchFailed
-          ? 'Chapter failed; reset and retry'
-          : 'Reset translation',
+      selected: selectedChapters.value.contains(index),
+      selectedColor: color,
+      backgroundColor: color?.withAlpha((0.2 * 255).round()),
+      disabledColor: color?.withAlpha((0.3 * 255).round()),
+      // Of a chapter translated in part, also one that failed, a run
+      // translates what is missing.
+      enabled: !isTranslated,
+      onSelected: (selected) => _pick(index, selected),
+      showReset: chapter.hasText || isFailed,
+      resetTooltip: 'Reset translation',
     );
   }
 
   Widget _buildMetadataTile(BuildContext context) {
-    final batch = item.batch!;
-    final isTranslated = translatedBatches.contains(batch.id);
-    final isFailed = failedBatches.contains(batch.id);
+    final isTranslated = metadataTranslated;
+    final isFailed = failedChapters.contains(bookDetailsIndex);
     final isSelected = selectedMetadata.value;
-    final mark = runMarks.ofMetadata(batch, translated: isTranslated);
+    final mark = runMarks.ofMetadata(translated: isTranslated);
     if (mark == ChapterRunMark.translating ||
         (mark == ChapterRunMark.queued && !isFailed)) {
-      return _buildBusyRow(
-        mark!,
-        'Book Metadata (titles, synopsis, tags)',
-      );
+      return _buildBusyRow(mark!, item.label);
     }
 
     return _buildFilterChipRow(
-      label: 'Book Metadata (titles, synopsis, tags)',
+      label: item.label,
       avatar: BatchStatusBadge(
         icon: isFailed
             ? Icons.error
@@ -220,16 +121,14 @@ class ChapterRowTile extends StatelessWidget {
       disabledColor: (isFailed ? Colors.red : Colors.green).withAlpha(
         (0.3 * 255).round(),
       ),
-      enabled: !(isTranslated || isFailed),
+      enabled: !isTranslated,
       onSelected: (selected) {
         selectedMetadata.value = selected;
       },
       // Also with part of it translated (Translate book details does the
       // first titles), so that part can be deleted without the rest.
       showReset: isTranslated || isFailed || metadataStarted,
-      resetTooltip: isFailed
-          ? 'Metadata failed; reset and retry'
-          : 'Reset metadata translation',
+      resetTooltip: 'Reset metadata translation',
     );
   }
 
@@ -242,11 +141,7 @@ class ChapterRowTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: _WrappingChip(
         key: Key(translating ? 'chapter-translating' : 'chapter-queued'),
-        avatar: BatchStatusBadge(
-          icon: isMetadata
-              ? Icons.info
-              : (isBatch ? Icons.folder : Icons.article),
-        ),
+        avatar: BatchStatusBadge(icon: isMetadata ? Icons.info : Icons.article),
         number: isMetadata ? null : number,
         label: label,
         selected: false,
@@ -260,7 +155,7 @@ class ChapterRowTile extends StatelessWidget {
             _rowButton(
               key: const Key('edit-chapter-title'),
               icon: Icons.edit_outlined,
-              tooltip: isBatch ? 'Edit chapter titles' : 'Edit chapter title',
+              tooltip: 'Edit chapter title',
               onPressed: onEditTitle,
             ),
         ],
@@ -283,30 +178,26 @@ class ChapterRowTile extends StatelessWidget {
   /// Shift+click range starts.
   static final _anchors = Expando<int>('chapter range anchor');
 
-  /// Chooses (or clears) [chapters], or with Shift held, every chapter
-  /// from the last clicked row to these, as file lists do on desktop.
-  /// Translated chapters are never chosen.
-  void _pick(List<int> chapters, bool selected) {
-    if (chapters.isEmpty) return;
+  /// Chooses (or clears) chapter [index], or with Shift held, every chapter
+  /// from the last clicked row to it, as file lists do on desktop.
+  void _pick(int index, bool selected) {
     final anchor = _anchors[selectedChapters];
-    Iterable<int> picked = chapters;
+    var from = index;
+    var to = index;
     if (anchor != null && HardwareKeyboard.instance.isShiftPressed) {
-      final from = [anchor, ...chapters].reduce(math.min);
-      final to = [anchor, ...chapters].reduce(math.max);
-      picked = [for (var i = from; i <= to; i++) i];
+      from = math.min(anchor, index);
+      to = math.max(anchor, index);
     }
+    final picked = [for (var i = from; i <= to; i++) i];
     final next = Set<int>.from(selectedChapters.value);
-    if (selected) {
-      next.addAll(picked.where((i) => !translatedChapters.contains(i)));
-    } else {
-      next.removeAll(picked);
-    }
-    _anchors[selectedChapters] = chapters.first;
+    selected ? next.addAll(picked) : next.removeAll(picked);
+    _anchors[selectedChapters] = index;
+    // A translated chapter in the range leaves the selection again: the
+    // list that owns it drops those.
     selectedChapters.value = next;
   }
 
   bool get isMetadata => item.isMetadata;
-  bool get isBatch => item.isBatchLevel;
 
   Widget _rowButton({
     Key? key,
@@ -359,10 +250,7 @@ class ChapterRowTile extends StatelessWidget {
               () => onSelected(!selected),
             ),
           if (onEditTitle != null && !isMetadata)
-            _MenuEntry(
-              isBatch ? 'Edit chapter titles…' : 'Edit chapter title…',
-              onEditTitle!,
-            ),
+            _MenuEntry('Edit chapter title…', onEditTitle!),
           if (showReset && onReset != null) _MenuEntry(resetTooltip, onReset!),
         ],
         trailing: [
@@ -370,7 +258,7 @@ class ChapterRowTile extends StatelessWidget {
             _rowButton(
               key: const Key('edit-chapter-title'),
               icon: Icons.edit_outlined,
-              tooltip: isBatch ? 'Edit chapter titles' : 'Edit chapter title',
+              tooltip: 'Edit chapter title',
               onPressed: onEditTitle,
             ),
           if (showReset)

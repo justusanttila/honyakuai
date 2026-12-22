@@ -10,6 +10,8 @@ import 'package:honyakuai/features/account/domain/library_sync.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/texts.dart';
+
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
 
@@ -52,40 +54,13 @@ void main() {
             epubPath: Value(epub),
           ),
         );
-    final chapter = await db
-        .into(db.chapters)
-        .insert(
-          ChaptersCompanion.insert(
-            bookId: id,
-            chapterIndex: 0,
-            title: '第一章',
-            translatedTitle: 'Chapter One',
-            htmlPrefix: '',
-            htmlSuffix: '',
-            sourceHref: 'c0.xhtml',
-            imageRefs: '[]',
-          ),
-        );
-    final batch = await db
-        .into(db.batches)
-        .insert(
-          BatchesCompanion.insert(
-            bookId: id,
-            batchIndex: 0,
-            batchType: 'content',
-            originalText: '昔々',
-            translatedText: 'Once upon a time',
-          ),
-        );
-    await db
-        .into(db.chapterBatchJunction)
-        .insert(
-          ChapterBatchJunctionCompanion.insert(
-            chapterId: chapter,
-            batchId: batch,
-            sequenceOrder: 0,
-          ),
-        );
+    await db.seedChapter(
+      id,
+      0,
+      [('昔々', 'Once upon a time')],
+      title: '第一章',
+      translatedTitle: 'Chapter One',
+    );
   }
 
   /// A library from before accounts had their own, in the support folder.
@@ -146,17 +121,14 @@ void main() {
     expect(await books(), ['mine', 'theirs']);
     final row = await AppDatabase()
         .customSelect(
-          'SELECT b.epub_path, t.translated_text FROM books b '
-          'JOIN batches t ON t.book_id = b.id WHERE b.id = ?',
+          'SELECT b.epub_path, p.translation FROM books b '
+          'JOIN chapters c ON c.book_id = b.id '
+          'JOIN paragraphs p ON p.chapter_id = c.id WHERE b.id = ?',
           variables: [Variable.withString('mine')],
         )
         .getSingle();
     expect(row.read<String>('epub_path'), '/books/mine.epub');
-    expect(row.read<String>('translated_text'), 'Once upon a time');
-    final parts = await AppDatabase()
-        .customSelect('SELECT COUNT(*) AS n FROM chapter_batch_junction')
-        .getSingle();
-    expect(parts.read<int>('n'), 2);
+    expect(row.read<String>('translation'), 'Once upon a time');
 
     await storage.signedOut();
     expect(await books(), isEmpty);

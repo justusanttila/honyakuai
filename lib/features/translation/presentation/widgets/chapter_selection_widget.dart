@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../services/app_logger.dart';
-import '../../../translation/data/models/translation_batch.dart';
 import '../providers/chapter_status_provider.dart';
 import '../providers/translation_state_provider.dart';
 import 'chapter_selection/chapter_selection_display_utils.dart';
@@ -20,176 +19,96 @@ import 'chapter_title_dialog.dart';
 import 'syosetu_import_dialog.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 
-class BatchSelectionWidget extends HookConsumerWidget {
+class ChapterSelectionWidget extends HookConsumerWidget {
   final String epubPath;
   final ValueNotifier<Set<int>> selectedChapters;
   final ValueNotifier<bool> selectedMetadata;
-  final ValueChanged<List<TranslationBatch>>? onBatchesLoaded;
   final String bookId;
 
-  const BatchSelectionWidget({
+  const ChapterSelectionWidget({
     super.key,
     required this.epubPath,
     required this.selectedChapters,
     required this.selectedMetadata,
-    this.onBatchesLoaded,
     required this.bookId,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final batches = useState<List<TranslationBatch>>([]);
     final selectAll = useState<bool>(false);
     final isLoading = useState<bool>(true);
     final errorMessage = useState<String?>(null);
 
-    // Watch translated chapters from database
-    final translatedChaptersAsync = ref.watch(
-      translatedChaptersProvider(bookId),
+    final chapters = ref.watch(bookChaptersProvider(bookId));
+    final stored = chapters.value ?? const [];
+    final translated = useMemoized(
+      () => {
+        for (final c in stored)
+          if (c.isTranslated) c.chapterIndex,
+      },
+      [stored],
     );
+    final metadataTranslated = ref.watch(bookDetailsTranslatedProvider(bookId));
 
-    // Watch translated batches from database
-    final translatedBatchesAsync = ref.watch(translatedBatchesProvider(bookId));
-
-    // Watch batches that failed in the current run and should be shown in red.
-    final failedBatches = ref.watch(failedBatchIndicesProvider(bookId));
+    // Chapters that failed in the latest run and are shown in red.
+    final failedChapters = ref.watch(failedChaptersProvider(bookId));
 
     // Chapters the running translation or the queue will get to.
     final runMarks = ref.watch(chapterRunMarksProvider(bookId));
-
-    // Automatically deselect chapters that become translated
-    useEffect(() {
-      translatedChaptersAsync.whenData((translatedSet) {
-        // Remove any translated chapters from selection
-        final currentSelection = selectedChapters.value;
-        final updatedSelection = currentSelection.difference(translatedSet);
-        if (updatedSelection.length != currentSelection.length) {
-          // Defer the update to avoid calling setState during build
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            selectedChapters.value = updatedSelection;
-          });
-        }
-      });
-      return null; // No cleanup needed
-    }, [translatedChaptersAsync]);
-
-    // Automatically deselect metadata when it becomes translated
-    final previousMetadataTranslated = useRef<bool>(false);
-    // Whether the metadata batch's state has been seen since the batches
-    // loaded, so a load that already had the titles does not reload.
-    final metadataStateSeen = useRef<bool>(false);
-    final reloadRef = useRef<Future<void> Function({bool quiet})?>(null);
-    void reloadTitles() => reloadRef.value?.call(quiet: true);
-    useEffect(() {
-      translatedBatchesAsync.whenData((translatedBatchSet) {
-        // Check if metadata batch is translated
-        final metadataBatch = batches.value
-            .where((batch) => batch.batchType == 'metadata')
-            .firstOrNull;
-        final isMetadataTranslated =
-            metadataBatch != null &&
-            translatedBatchSet.contains(metadataBatch.id);
-
-        // Only deselect if metadata just became translated (not if it was already translated)
-        if (isMetadataTranslated &&
-            !previousMetadataTranslated.value &&
-            selectedMetadata.value) {
-          // Defer the update to avoid calling setState during build
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            selectedMetadata.value = false;
-          });
-        }
-
-        // The translated chapter titles come with the metadata batch, and
-        // the list shows titles read when it loaded: load it again so they
-        // show without leaving the screen.
-        if (metadataBatch != null &&
-            metadataStateSeen.value &&
-            isMetadataTranslated &&
-            !previousMetadataTranslated.value) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => reloadTitles());
-        }
-        if (metadataBatch != null) metadataStateSeen.value = true;
-
-        // Update previous state
-        previousMetadataTranslated.value = isMetadataTranslated;
-      });
-      return null; // No cleanup needed
-    }, [translatedBatchesAsync, batches.value]);
-
-    // Chapters that become queued or start translating can't stay chosen.
-    final translatedSoFar = translatedChaptersAsync.value;
     final busyChapters = useMemoized(
-      () => runMarks.busyChapters(batches.value, translatedSoFar ?? const {}),
-      [runMarks, batches.value, translatedSoFar],
+      () =>
+          runMarks.busyChapters(stored.map((c) => c.chapterIndex), translated),
+      [runMarks, stored],
     );
+    final metadataBusy = runMarks.ofMetadata(translated: false) != null;
+
+    // Chapters that are translated, queued or being translated can't stay
+    // chosen.
+    useValueListenable(selectedChapters);
+    final notToChoose = translated.union(busyChapters);
     useEffect(() {
-      final current = selectedChapters.value;
-      if (busyChapters.isNotEmpty && current.any(busyChapters.contains)) {
+      if (selectedChapters.value.any(notToChoose.contains)) {
+        // Deferred: the state can't be set during a build.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           selectedChapters.value = selectedChapters.value.difference(
-            busyChapters,
+            notToChoose,
           );
         });
       }
-      final metadataBatch = batches.value
-          .where((batch) => batch.batchType == 'metadata')
-          .firstOrNull;
-      if (metadataBatch != null &&
-          selectedMetadata.value &&
-          runMarks.ofMetadata(metadataBatch, translated: false) != null) {
+      return null;
+    }, [stored, busyChapters, selectedChapters.value]);
+    useEffect(() {
+      if (selectedMetadata.value && (metadataTranslated || metadataBusy)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           selectedMetadata.value = false;
         });
       }
       return null;
-    }, [busyChapters, runMarks]);
+    }, [metadataTranslated, metadataBusy]);
 
-    /// Loads the batches; [quiet] keeps the list on screen while it does.
-    Future<void> loadBatches({bool quiet = false}) async {
-      if (!quiet) isLoading.value = true;
+    Future<void> load() async {
+      isLoading.value = true;
       errorMessage.value = null;
       try {
-        final result = await loadChapterSelectionBatches(
-          ref: ref,
-          epubPath: epubPath,
-          bookId: bookId,
-        );
-
-        batches.value = result.batches;
-        errorMessage.value = result.errorMessage;
-        onBatchesLoaded?.call(result.batches);
+        await loadBookChapters(ref: ref, epubPath: epubPath, bookId: bookId);
       } catch (e, st) {
         AppLogger().e(
-          'Unhandled error while loading chapter selection batches',
+          'Could not load the chapters of $bookId',
           error: e,
           stackTrace: st,
         );
-        batches.value = [];
-        errorMessage.value = e.toString();
+        if (context.mounted) errorMessage.value = e.toString();
       } finally {
-        isLoading.value = false;
+        if (context.mounted) isLoading.value = false;
       }
     }
 
-    reloadRef.value = loadBatches;
-
-    // Chapters added to the book (a Syosetu novel loaded in parts) show
-    // without leaving the screen.
-    final structureRevision = ref.watch(bookStructureRevisionProvider);
-    final loadedRevision = useRef(structureRevision);
-
     useEffect(() {
-      final quiet = loadedRevision.value != structureRevision;
-      loadedRevision.value = structureRevision;
-      loadBatches(quiet: quiet);
+      load();
       return null;
-    }, [epubPath, structureRevision]);
+    }, [epubPath, bookId]);
 
-    final displayItems = useMemoized(
-      () => groupItemsForDisplay(batches.value),
-      [batches.value],
-    );
+    final displayItems = useMemoized(() => chapterListItems(stored), [stored]);
 
     // Long books show 50 rows at a time. The list opens on the page with
     // the first untranslated chapter, and stays where the user moved it.
@@ -197,17 +116,10 @@ class BatchSelectionWidget extends HookConsumerWidget {
       displayItems,
     ]);
     final chosenPage = useState<int?>(null);
-    final translatedNow = translatedChaptersAsync.value;
     final pageIndex = pages.isEmpty
         ? 0
         : (chosenPage.value ??
-                  (translatedNow == null
-                      ? 0
-                      : firstUntranslatedPage(
-                          pages,
-                          displayItems,
-                          translatedNow,
-                        )))
+                  firstUntranslatedPage(pages, displayItems, translated))
               .clamp(0, pages.length - 1);
     final pageItems = pages.length <= 1
         ? displayItems
@@ -215,48 +127,19 @@ class BatchSelectionWidget extends HookConsumerWidget {
     // Chapter numbers on the rows: places in the list, from the site's
     // number for a web novel imported from a later chapter.
     final numberOffset = ref.watch(chapterNumberOffsetProvider(bookId));
-    final rowNumbers = useMemoized(() => chapterNumbersOf(displayItems), [
-      displayItems,
-    ]);
-    final pageNumbers = [
-      for (final n
-          in pages.length <= 1
-              ? rowNumbers
-              : rowNumbers.sublist(
-                  pages[pageIndex].start,
-                  pages[pageIndex].end,
-                ))
-        chapterNumberLabel(n, numberOffset),
-    ];
+    final rowNumbers = useMemoized(
+      () => chapterNumbersOf(displayItems, numberOffset),
+      [displayItems, numberOffset],
+    );
+    final pageNumbers = pages.length <= 1
+        ? rowNumbers
+        : rowNumbers.sublist(pages[pageIndex].start, pages[pageIndex].end);
     Widget pageBar() => _PageBar(
       pages: pages,
       items: displayItems,
       index: pageIndex,
       onChanged: (i) => chosenPage.value = i,
     );
-
-    // Get all chapters across all batches
-    final allChapters = useMemoized(() {
-      return batches.value
-          .expand(
-            (batch) => batch.chapters.map((ch) => (batch: batch, chapter: ch)),
-          )
-          .toList();
-    }, [batches.value]);
-
-    // Count selected batches (a batch is considered selected if any of its chapters
-    // are present in `selectedChapters`, or if it's a metadata batch and selectedMetadata is true).
-    // This keeps the left-hand number in the UI consistent with the total batch count which is measured in
-    // batches rather than individual chapters.
-    final selectedBatchCount = batches.value.where((batch) {
-      if (batch.batchType == 'metadata') {
-        return selectedMetadata.value;
-      }
-      final batchChapterIndices = batch.getChapterIndices();
-      return batchChapterIndices.any(
-        (index) => selectedChapters.value.contains(index),
-      );
-    }).length;
 
     // Rows are built only as they scroll into view: a web novel can have
     // a thousand chapters, and building them all made the tab pause.
@@ -277,12 +160,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
                 menu: _ChapterMenu(
                   bookId: bookId,
                   epubPath: epubPath,
-                  translatedBatches:
-                      translatedBatchesAsync.value ?? const {},
+                  hasTranslation: stored.any((c) => c.hasText),
                 ),
                 actions: SelectionActionsBar(
                   extra: [_LoadNewChaptersButton(bookId, epubPath)],
-                  onSelectRange: translatedNow == null || displayItems.isEmpty
+                  onSelectRange: displayItems.isEmpty
                       ? null
                       : () async {
                           final range = await _askChapterRange(
@@ -294,7 +176,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                           final from = range.from;
                           selectedChapters.value = untranslatedChaptersBetween(
                             displayItems,
-                            translatedNow,
+                            translated,
                             from,
                             range.to,
                           ).difference(busyChapters);
@@ -306,53 +188,30 @@ class BatchSelectionWidget extends HookConsumerWidget {
                         },
                   selectAll: selectAll.value,
                   onToggleSelectAll: () {
-                    translatedChaptersAsync.whenData((translatedSet) {
-                      if (selectAll.value) {
-                        selectedChapters.value = {};
-                        selectedMetadata.value = false;
-                      } else {
-                        final untranslatedIndices = <int>{};
-                        for (final item in allChapters) {
-                          final chapterIndex = parseChapterIndex(
-                            item.chapter.id,
-                          );
-                          if (chapterIndex != null &&
-                              !translatedSet.contains(chapterIndex) &&
-                              !busyChapters.contains(chapterIndex)) {
-                            untranslatedIndices.add(chapterIndex);
-                          }
-                        }
-                        selectedChapters.value = untranslatedIndices;
-
-                        final metadataBatch = batches.value
-                            .where((batch) => batch.batchType == 'metadata')
-                            .firstOrNull;
-                        if (metadataBatch != null &&
-                            runMarks.ofMetadata(
-                                  metadataBatch,
-                                  translated: false,
-                                ) ==
-                                null &&
-                            !translatedBatchesAsync.maybeWhen(
-                              data: (translatedBatches) =>
-                                  translatedBatches.contains(metadataBatch.id),
-                              orElse: () => false,
-                            )) {
-                          selectedMetadata.value = true;
-                        }
+                    if (selectAll.value) {
+                      selectedChapters.value = {};
+                      selectedMetadata.value = false;
+                    } else {
+                      selectedChapters.value = {
+                        for (final c in stored)
+                          if (!notToChoose.contains(c.chapterIndex))
+                            c.chapterIndex,
+                      };
+                      if (!metadataTranslated && !metadataBusy) {
+                        selectedMetadata.value = true;
                       }
-                      selectAll.value = !selectAll.value;
-                    });
+                    }
+                    selectAll.value = !selectAll.value;
                   },
                 ),
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 12)),
-            if (isLoading.value)
+            if (stored.isEmpty && (isLoading.value || chapters.isLoading))
               const SliverToBoxAdapter(
                 child: Center(child: CircularProgressIndicator()),
               )
-            else if (errorMessage.value != null)
+            else if (stored.isEmpty && errorMessage.value != null)
               SliverToBoxAdapter(
                 child: Center(
                   child: Column(
@@ -371,88 +230,47 @@ class BatchSelectionWidget extends HookConsumerWidget {
                       ),
                       const SizedBox(height: 8),
                       ElevatedButton(
-                        onPressed: loadBatches,
+                        onPressed: load,
                         child: const Text('Retry'),
                       ),
                     ],
                   ),
                 ),
               )
-            else if (batches.value.isNotEmpty) ...[
+            else if (stored.isNotEmpty) ...[
               if (pages.length > 1) SliverToBoxAdapter(child: pageBar()),
-              translatedChaptersAsync.when(
-                data: (translatedChapters) => translatedBatchesAsync.when(
-                  data: (translatedBatches) => ChapterListView(
-                    items: pageItems,
-                    numbers: pageNumbers,
-                    translatedChapters: translatedChapters,
-                    translatedBatches: translatedBatches,
-                    failedBatches: failedBatches,
-                    runMarks: runMarks,
-                    metadataStarted:
-                        ref
-                            .watch(hasTranslatedMetadataProvider(bookId))
-                            .value ??
-                        false,
-                    selectedChapters: selectedChapters,
-                    selectedMetadata: selectedMetadata,
-                    onResetBatch: (item) {
-                      ChapterSelectionResetDialogs.showResetBatchDialog(
-                        context,
-                        ref,
-                        bookId,
-                        item.label,
-                        item.chapterIndices,
-                        translatedChapters,
-                        batchIds: _batchIdsOf(item),
-                      );
-                    },
-                    onResetChapter: (item, chapterIndex) {
-                      ChapterSelectionResetDialogs.showResetChapterDialog(
-                        context,
-                        ref,
-                        bookId,
-                        item.label,
-                        chapterIndex,
-                        batchIds: _batchIdsOf(item),
-                      );
-                    },
-                    onEditTitle: (item) => editChapterTitles(
+              ChapterListView(
+                items: pageItems,
+                numbers: pageNumbers,
+                metadataTranslated: metadataTranslated,
+                failedChapters: failedChapters,
+                runMarks: runMarks,
+                metadataStarted:
+                    ref.watch(hasTranslatedMetadataProvider(bookId)).value ??
+                    false,
+                selectedChapters: selectedChapters,
+                selectedMetadata: selectedMetadata,
+                onReset: (item) => switch (item.chapter) {
+                  null => ChapterSelectionResetDialogs.showResetMetadataDialog(
+                    context,
+                    ref,
+                    bookId,
+                  ),
+                  final chapter =>
+                    ChapterSelectionResetDialogs.showResetChapterDialog(
                       context,
-                      bookId: bookId,
-                      chapterIndices: item.chapterIndices,
+                      ref,
+                      bookId,
+                      item.label,
+                      chapter.chapterIndex,
+                      hasText: chapter.hasText,
                     ),
-                    onResetMetadata: () {
-                      ChapterSelectionResetDialogs.showResetMetadataDialog(
-                        context,
-                        ref,
-                        bookId,
-                      );
-                    },
-                  ),
-                  loading: () => const SliverToBoxAdapter(
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                  error: (err, stack) {
-                    AppLogger().e(
-                      'Error loading batch translation status: $err',
-                    );
-                    return SliverToBoxAdapter(
-                      child: Text(
-                        'Error loading batch translation status: $err',
-                      ),
-                    );
-                  },
-                ),
-                loading: () => const SliverToBoxAdapter(
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-                error: (err, stack) {
-                  AppLogger().e('Error loading translation status: $err');
-                  return SliverToBoxAdapter(
-                    child: Text('Error loading translation status: $err'),
-                  );
                 },
+                onEditTitle: (item) => editChapterTitle(
+                  context,
+                  bookId: bookId,
+                  chapterIndex: item.chapterIndex!,
+                ),
               ),
               if (pages.length > 1) SliverToBoxAdapter(child: pageBar()),
             ] else
@@ -477,7 +295,7 @@ class BatchSelectionWidget extends HookConsumerWidget {
                       ),
                       const SizedBox(height: 8),
                       ElevatedButton(
-                        onPressed: loadBatches,
+                        onPressed: load,
                         child: const Text('Retry'),
                       ),
                     ],
@@ -486,39 +304,13 @@ class BatchSelectionWidget extends HookConsumerWidget {
               ),
             const SliverToBoxAdapter(child: SizedBox(height: 8)),
             SliverToBoxAdapter(
-              child: translatedChaptersAsync.when(
-                data: (translatedChapters) => translatedBatchesAsync.when(
-                  data: (translatedBatches) => Text(
-                    allChapters.isNotEmpty
-                        ? '$selectedBatchCount of ${batches.value.length} batches selected (${translatedBatches.length} already translated)'
-                        : 'No chapters available',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  loading: () => Text(
-                    allChapters.isNotEmpty
-                        ? '$selectedBatchCount of ${batches.value.length} batches selected (loading...)'
-                        : 'No chapters available',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  error: (err, stack) => Text(
-                    allChapters.isNotEmpty
-                        ? '$selectedBatchCount of ${batches.value.length} batches selected (error loading status)'
-                        : 'No chapters available',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                loading: () => Text(
-                  allChapters.isNotEmpty
-                      ? '${selectedChapters.value.length} chapters selected'
-                      : 'No chapters available',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                error: (err, stack) => Text(
-                  allChapters.isNotEmpty
-                      ? '${selectedChapters.value.length} chapters selected'
-                      : 'No chapters available',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+              child: Text(
+                stored.isEmpty
+                    ? 'No chapters available'
+                    : '${selectedChapters.value.length} of ${stored.length} '
+                          'chapters selected (${translated.length} already '
+                          'translated)',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
           ],
@@ -726,7 +518,7 @@ class _PageBar extends StatelessWidget {
   });
 
   final List<ChapterListPage> pages;
-  final List<ChapterSelectionDisplayItem> items;
+  final List<ChapterListItem> items;
   final int index;
   final ValueChanged<int> onChanged;
 
@@ -878,12 +670,14 @@ class _ChapterMenu extends ConsumerWidget {
   const _ChapterMenu({
     required this.bookId,
     required this.epubPath,
-    required this.translatedBatches,
+    required this.hasTranslation,
   });
 
   final String bookId;
   final String epubPath;
-  final Set<int> translatedBatches;
+
+  /// Whether any of the text is translated.
+  final bool hasTranslation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -914,7 +708,6 @@ class _ChapterMenu extends ConsumerWidget {
               context,
               ref,
               bookId,
-              translatedBatches.length,
             );
         }
       },
@@ -943,7 +736,7 @@ class _ChapterMenu extends ConsumerWidget {
             title: Text('Queue untranslated chapters'),
           ),
         ),
-        if (translatedBatches.isNotEmpty) ...[
+        if (hasTranslation) ...[
           const PopupMenuDivider(),
           PopupMenuItem(
             value: 'reset',
@@ -961,9 +754,3 @@ class _ChapterMenu extends ConsumerWidget {
     );
   }
 }
-
-/// The batches a list row stands for.
-Set<int> _batchIdsOf(ChapterSelectionDisplayItem item) => {
-  if (item.batch != null) item.batch!.id,
-  for (final batch in item.batches) batch.id,
-};

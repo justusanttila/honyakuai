@@ -264,6 +264,10 @@ class AccountPanel extends StatelessWidget {
       LibrarySyncStatus.full =>
         'Cloud space full: changes wait on this device'
             '${when == null ? '' : ' (last synced at $when)'}',
+      // Each account has its library, so another one is only open until
+      // this account's has opened.
+      LibrarySyncStatus.otherAccount when storage != null =>
+        'Opening your library…',
       LibrarySyncStatus.otherAccount =>
         'This device\'s library syncs with another account. Sign in with '
             'that one to sync it.',

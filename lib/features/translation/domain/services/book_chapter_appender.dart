@@ -1,7 +1,5 @@
-import '../../../epub/domain/services/epub_batch_builder.dart';
 import '../../../input/domain/book_input_parser.dart';
 import '../../data/repositories/translation_repository.dart';
-import '../session/batch_sizing.dart';
 
 /// What [appendNewChapters] did to a book.
 sealed class AppendChaptersOutcome {
@@ -29,22 +27,17 @@ class ChaptersDoNotMatch extends AppendChaptersOutcome {
   const ChaptersDoNotMatch(this.firstDifference);
 }
 
-/// Adds the chapters of [parsed] that come after a book's stored chapters,
-/// with their batches after the book's last batch. Stored chapters,
-/// batches and translations are left as they are, so the book keeps its
-/// progress, review state and reader position.
+/// Adds the chapters of [parsed] that come after a book's stored chapters.
+/// Stored chapters and translations are left as they are, so the book keeps
+/// its progress, notes and reader position.
 ///
 /// The book's chapters must be the first chapters of [parsed], in order
-/// and with the same titles; otherwise nothing changes. When the book's
-/// title batch was already translated, it is set back to untranslated so
-/// the next run translates the new chapters' titles (see
-/// `translateMetadataBatchImpl`, which then keeps the titles it has).
+/// and with the same titles; otherwise nothing changes. The next run also
+/// translates the new chapters' titles.
 Future<AppendChaptersOutcome> appendNewChapters({
   required TranslationRepository repository,
   required String bookId,
   required BookParseResult parsed,
-  required BatchMeasure measure,
-  bool oneChapterPerContentBatch = true,
 }) async {
   final stored = await repository.getChaptersByBook(bookId);
   if (stored.isEmpty) return const BookNotLoadedYet();
@@ -63,28 +56,11 @@ Future<AppendChaptersOutcome> appendNewChapters({
   }
 
   final added = chapters.sublist(stored.length);
-  final chapterIdMap = await repository.saveChaptersBulk(
+  await repository.saveChaptersBulk(
     bookId: bookId,
     chapters: added,
     bookMetadata: {'title': parsed.title, 'author': parsed.author},
   );
-  final batches = await EpubBatchBuilder().buildTranslationBatches(
-    allPages: added,
-    oneChapterPerContentBatch: oneChapterPerContentBatch,
-    measure: measure,
-  );
-  await repository.appendBatches(
-    bookId: bookId,
-    batches: batches,
-    chapterIdMap: chapterIdMap,
-  );
-
-  final metadata = await repository.getBatchByBookAndIndex(bookId, 0);
-  if (metadata != null &&
-      metadata.batchType == 'metadata' &&
-      metadata.isTranslated) {
-    await repository.resetMetadataBatch(bookId);
-  }
 
   return ChaptersAppended(added: added.length, total: chapters.length);
 }

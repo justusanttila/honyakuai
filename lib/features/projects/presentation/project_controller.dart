@@ -8,11 +8,9 @@ import '../../../core/language/languages.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/project_provider.dart';
 import '../../../core/providers/settings_provider.dart';
-import '../../../core/providers/translation_providers.dart';
 import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
 import '../../books/domain/book_structure.dart';
-import '../../translation/domain/session/translation_context_settings.dart';
 import '../domain/project_library.dart';
 
 final projectLibraryProvider = Provider<ProjectLibrary>(
@@ -47,7 +45,8 @@ class ProjectController {
       await _library.loadPaths();
 
       final saved = settings.getCurrentProjectId();
-      var current = saved != null && await _db.projectsDao.getProject(saved) != null
+      var current =
+          saved != null && await _db.projectsDao.getProject(saved) != null
           ? saved
           : first;
 
@@ -76,7 +75,11 @@ class ProjectController {
       ref.read(currentProjectIdProvider.notifier).state = current;
       await settings.setCurrentProjectId(current);
     } catch (e, st) {
-      AppLogger().e('Failed to open the last project', error: e, stackTrace: st);
+      AppLogger().e(
+        'Failed to open the last project',
+        error: e,
+        stackTrace: st,
+      );
     }
   }
 
@@ -182,7 +185,7 @@ class ProjectController {
   /// is stays where it is. Throws [BookInOtherProjectException] when the
   /// file is a book of another series than [projectId].
   ///
-  /// A new book's chapters, batches and pictures are stored right away
+  /// A new book's chapters, text and pictures are stored right away
   /// (`BookStructure`), so it never needs its file again.
   ///
   /// With [readAsIs] the book is read in its own language, untranslated.
@@ -212,16 +215,7 @@ class ProjectController {
     try {
       await ref
           .read(bookStructureProvider)
-          .storeIfMissing(
-            bookId: book.id,
-            path: path,
-            measure: await batchMeasureForBook(
-              ref.read(translationRepositoryProvider).db,
-              book.id,
-              settings: ref.read(translationContextSettingsProvider),
-              targetLanguage: ref.read(targetLanguageProvider),
-            ),
-          );
+          .storeIfMissing(bookId: book.id, path: path);
     } catch (e, st) {
       // The book page tries again when it opens.
       AppLogger().w(

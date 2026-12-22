@@ -4,7 +4,6 @@ import 'package:archive/archive.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
@@ -74,11 +73,7 @@ void main() {
     final added = await ProjectLibrary(
       db,
     ).addOrOpenFile(projectId: project, path: file.path);
-    await structure.storeIfMissing(
-      bookId: added.id,
-      path: file.path,
-      measure: BatchMeasure(maxAnswerTokens: 6000),
-    );
+    await structure.storeIfMissing(bookId: added.id, path: file.path);
     return added.id;
   }
 
@@ -91,22 +86,17 @@ void main() {
       inputStyle: 'syosetu_html',
       bookId: 'syosetu-n1234',
     );
-    await structure.storeFromFile(
-      bookId: added.id,
-      path: file.path,
-      measure: BatchMeasure(maxAnswerTokens: 6000),
-    );
+    await structure.storeFromFile(bookId: added.id, path: file.path);
     await images.storeFromWeb(added.id);
     return added.id;
   }
 
-  Future<void> translateAll(String bookId) =>
-      (db.update(db.batches)..where((b) => b.bookId.equals(bookId))).write(
-        const BatchesCompanion(
-          translatedText: Value('<p>Morning.</p>'),
-          isTranslated: Value(true),
-        ),
-      );
+  Future<void> translateAll(String bookId) => db.customStatement(
+    "UPDATE paragraphs SET translation = 'Morning.' "
+    "WHERE source NOT LIKE '{{IMG%' AND chapter_id IN "
+    '(SELECT id FROM chapters WHERE book_id = ?)',
+    [bookId],
+  );
 
   Future<Archive> export(String bookId) async {
     final out = '${tmp.path}/out.epub';

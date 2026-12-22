@@ -79,7 +79,10 @@ class ToolGroupEntry extends EditorEntry {
 /// folded into a [ToolGroupEntry] once something else follows it or the
 /// turn has ended ([busy] false). The run still in progress stays open so
 /// its rows can be watched as they finish.
-List<EditorEntry> foldToolRuns(List<EditorEntry> entries, {required bool busy}) {
+List<EditorEntry> foldToolRuns(
+  List<EditorEntry> entries, {
+  required bool busy,
+}) {
   final out = <EditorEntry>[];
   var i = 0;
   while (i < entries.length) {
@@ -187,8 +190,7 @@ class EditorChat extends ChangeNotifier {
   final ChatContextMeter _meter = ChatContextMeter();
 
   /// Tokens the conversation takes, as the model is sent it.
-  int get contextTokens =>
-      _meter.used(() => ContextPruner.estimate(_messages));
+  int get contextTokens => _meter.used(() => ContextPruner.estimate(_messages));
 
   /// The context length set in Settings.
   int get contextLimit => _contextLength();
@@ -346,12 +348,14 @@ class EditorChat extends ChangeNotifier {
     _messages.add(mpa.ChatMessage(role: 'user', content: '$prefix$trimmed'));
     _turnId = _id('turn');
     _turnEdits.clear();
-    await _drive(() => _coordinatorFor().run(
-      mpa.MessagesContext(_messages),
-      model: model,
-      cancelToken: _cancel,
-      onEvent: _onEvent,
-    ));
+    await _drive(
+      () => _coordinatorFor().run(
+        mpa.MessagesContext(_messages),
+        model: model,
+        cancelToken: _cancel,
+        onEvent: _onEvent,
+      ),
+    );
   }
 
   /// The user wrote a new message instead of deciding on the waiting
@@ -429,7 +433,11 @@ class EditorChat extends ChangeNotifier {
 
   Future<void> approveAll() => _decideAll(approve: true);
 
-  Future<void> _decide(String callId, {required bool approve, String? reason}) async {
+  Future<void> _decide(
+    String callId, {
+    required bool approve,
+    String? reason,
+  }) async {
     final proposal = _proposals[callId];
     if (proposal == null || proposal.approved != null) return;
     proposal.approved = approve;
@@ -476,14 +484,16 @@ class EditorChat extends ChangeNotifier {
         );
       }
     }
-    await _drive(() => _coordinatorFor().resume(
-      paused,
-      model: model,
-      approvedCallIds: approved,
-      rejectedCallResults: rejected,
-      cancelToken: _cancel,
-      onEvent: _onEvent,
-    ));
+    await _drive(
+      () => _coordinatorFor().resume(
+        paused,
+        model: model,
+        approvedCallIds: approved,
+        rejectedCallResults: rejected,
+        cancelToken: _cancel,
+        onEvent: _onEvent,
+      ),
+    );
   }
 
   /// Drops the oldest turns, whole, when the conversation would not fit
@@ -527,7 +537,7 @@ class EditorChat extends ChangeNotifier {
         temperature: 0.4,
         maxInvalidArgumentRetries: 1,
         maxEmptyTurnRetries: 1,
-        // Approved edits often touch the same batch. Run them one after
+        // Approved edits often touch the same chapter. Run them one after
         // the other so each one saves on top of the last.
         parallelExecution: false,
       ),
@@ -543,25 +553,24 @@ class EditorChat extends ChangeNotifier {
   }) {
     final ws = workspace;
     return EditorWorkspace(
-      bookId: ws.bookId,
-      repository: ws.repository,
-      loadGlossary: ws.loadGlossary,
-      saveGlossary: ws.saveGlossary,
-      retranslate: ws.retranslate,
-      retranslatePassages: ws.retranslatePassages,
-      onTitlesChanged: ws.onTitlesChanged,
-      shownBefore: ws.shownBefore,
-      onEdit: (edit) {
-        (edits ?? _turnEdits).add(edit);
-        ws.onEdit(edit);
-      },
+        bookId: ws.bookId,
+        repository: ws.repository,
+        loadGlossary: ws.loadGlossary,
+        saveGlossary: ws.saveGlossary,
+        retranslate: ws.retranslate,
+        retranslatePassages: ws.retranslatePassages,
+        onTitlesChanged: ws.onTitlesChanged,
+        shownBefore: ws.shownBefore,
+        onEdit: (edit) {
+          (edits ?? _turnEdits).add(edit);
+          ws.onEdit(edit);
+        },
       )
       ..turnId = turnId ?? _turnId
       // A sixth of the context per result, so a few reads fit in one turn.
-      ..resultCharBudget =
-          (_contextLength() * ContextPruner.charsPerToken / 6)
-              .round()
-              .clamp(3000, 40000);
+      ..resultCharBudget = (_contextLength() * ContextPruner.charsPerToken / 6)
+          .round()
+          .clamp(3000, 40000);
   }
 
   /// Names this chat's model rounds to [BackgroundWork].
@@ -821,7 +830,9 @@ class EditorChat extends ChangeNotifier {
         final call = event.call;
         final entry = entries
             .whereType<ToolEntry>()
-            .where((e) => e.id == 'tool-${call?.id ?? event.result?.toolCallId}')
+            .where(
+              (e) => e.id == 'tool-${call?.id ?? event.result?.toolCallId}',
+            )
             .firstOrNull;
         if (entry != null) {
           entry
@@ -830,9 +841,7 @@ class EditorChat extends ChangeNotifier {
         }
         final proposal = _proposals[event.result?.toolCallId];
         if (proposal != null && (event.result?.isError ?? false)) {
-          entries.add(
-            ErrorEntry(_id('error'), event.result!.content),
-          );
+          entries.add(ErrorEntry(_id('error'), event.result!.content));
         }
       case mpa.ToolRunEventType.awaitingApproval:
         activity = 'Waiting for your approval';
@@ -908,29 +917,41 @@ class EditorChat extends ChangeNotifier {
 String toolLabel(mpa.ToolCall call) {
   final a = call.arguments;
   return switch (call.name) {
-    'list_batches' => 'Listed the batches',
     'list_chapters' => 'Listed the chapters',
-    'list_glossary' => (a['query'] ?? '').toString().isEmpty
-        ? 'Read the glossary'
-        : 'Looked up “${a['query']}” in the glossary',
-    'edit_title' => a['chapter'] == null
-        ? 'Book title → ${a['title']}'
-        : 'Chapter ${a['chapter']} title → ${a['title']}',
-    'read_batch' =>
-      'Read batch ${a['batch']}${a['from'] != null ? ' from ${a['from']}' : ''}',
+    'list_glossary' =>
+      (a['query'] ?? '').toString().isEmpty
+          ? 'Read the glossary'
+          : 'Looked up “${a['query']}” in the glossary',
+    'edit_title' =>
+      a['chapter'] == null
+          ? 'Book title → ${a['title']}'
+          : 'Chapter ${a['chapter']} title → ${a['title']}',
+    'read_chapter' =>
+      'Read chapter ${a['chapter']}${a['from'] != null ? ' from ${a['from']}' : ''}',
     'search' => 'Searched for “${a['query']}”',
     'list_issues' =>
-      a['batch'] == null ? 'Listed issues' : 'Listed issues in batch ${a['batch']}',
+      a['chapter'] == null
+          ? 'Listed issues'
+          : 'Listed issues in chapter ${a['chapter']}',
     'run_checks' =>
-      a['batch'] == null ? 'Ran the checks' : 'Ran the checks on batch ${a['batch']}',
+      a['chapter'] == null
+          ? 'Ran the checks'
+          : 'Ran the checks on chapter ${a['chapter']}',
     'find_leftover_japanese' => 'Looked for untranslated text',
     'flag_issue' => 'Flagged ${a['paragraph']}: ${a['message']}',
-    'edit_translation' => 'Edit ${a['from']}${a['to'] != null ? '–${a['to']}' : ''}',
+    'edit_translation' =>
+      'Edit ${a['from']}${a['to'] != null ? '–${a['to']}' : ''}',
     'update_glossary' => 'Glossary ${a['term']} → ${a['preferred_en']}',
-    'retranslate_passages' => (a['paragraphs'] as List?)?.isNotEmpty ?? false
-        ? 'Translate ${(a['paragraphs'] as List).take(6).join(', ')} again'
-        : 'Translate flagged passages again${a['batch'] != null ? ' in batch ${a['batch']}' : ''}',
-    'retranslate_batches' => 'Translate batch ${(a['batches'] as List?)?.join(', ')} again',
+    'retranslate_passages' =>
+      (a['paragraphs'] as List?)?.isNotEmpty ?? false
+          ? 'Translate ${(a['paragraphs'] as List).take(6).join(', ')} again'
+          : 'Translate flagged passages again${a['chapter'] != null ? ' in chapter ${a['chapter']}' : ''}',
+    'shift_translations' =>
+      'Move translations ${a['direction']} from ${a['from']}',
+    'retranslate_chapters' =>
+      a['only_missing'] == true
+          ? 'Translate what is missing in chapter ${(a['chapters'] as List?)?.join(', ')}'
+          : 'Translate chapter ${(a['chapters'] as List?)?.join(', ')} again',
     _ => call.name,
   };
 }

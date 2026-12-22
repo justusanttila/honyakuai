@@ -33,6 +33,18 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
         .get();
   }
 
+  /// The chapters of the book up to and including [chapterIndex], the last
+  /// one first.
+  Future<List<Chapter>> chaptersUpTo(String bookId, int chapterIndex) =>
+      (select(chapters)
+            ..where(
+              (c) =>
+                  c.bookId.equals(bookId) &
+                  c.chapterIndex.isSmallerOrEqualValue(chapterIndex),
+            )
+            ..orderBy([(c) => OrderingTerm.desc(c.chapterIndex)]))
+          .get();
+
   /// Whether the book's title, synopsis, tags or any chapter title is
   /// translated.
   Stream<bool> watchHasTranslatedMetadata(String bookId) => customSelect(
@@ -89,12 +101,6 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
   /// fills it in.
   Future<void> setTranslatedTitleByHand(int chapterId, String title) =>
       updateTranslatedTitle(chapterId, title.trim());
-
-  /// Update the translated HTML body for a chapter.
-  Future<void> updateTranslatedHtml(int chapterId, String html) async {
-    await (update(chapters)..where((c) => c.id.equals(chapterId)))
-        .write(ChaptersCompanion(translatedHtml: Value(html)));
-  }
 
   /// Watch all chapters for a book (reactive)
   Stream<List<Chapter>> watchChaptersByBook(String bookId) {

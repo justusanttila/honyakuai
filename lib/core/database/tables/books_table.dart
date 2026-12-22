@@ -96,7 +96,7 @@ class Books extends Table {
   /// `ReaderPosition` as JSON with `at`, its time in milliseconds.
   TextColumn get readingPlace => text().nullable()();
 
-  /// Whether this device holds the book's chapters and batches: null when
+  /// Whether this device holds the book's chapters and text: null when
   /// it does; `cloud` when they are only in the cloud (the book came from
   /// another device, or its download was removed here); `downloading`
   /// while they come. Never synced.

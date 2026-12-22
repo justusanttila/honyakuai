@@ -146,11 +146,11 @@ Future<void> flagPassages(
   List<SelectedPassage> passages, {
   String note = '',
 }) async {
-  final byBatch = <int, List<SelectedPassage>>{};
+  final byChapter = <int, List<SelectedPassage>>{};
   for (final passage in passages) {
-    byBatch.putIfAbsent(passage.ref.batchIndex, () => []).add(passage);
+    byChapter.putIfAbsent(passage.ref.chapterIndex, () => []).add(passage);
   }
-  for (final entry in byBatch.entries) {
+  for (final entry in byChapter.entries) {
     await repository.updateIssues(bookId, entry.key, (issues) {
       final result = [...issues];
       for (final passage in entry.value) {
@@ -195,7 +195,7 @@ Future<void> editFlagNote(
   final old = flag.issue;
   return repository.updateIssues(
     bookId,
-    flag.batchIndex,
+    flag.chapterIndex,
     (issues) => [
       for (final issue in issues)
         if (issue.code == readerFlagCode &&
@@ -223,8 +223,8 @@ Future<String?> flagNoteOf(
   String bookId,
   ParagraphRef ref,
 ) async {
-  final batch = await repository.batch(bookId, ref.batchIndex);
-  for (final flag in readingFlags([batch])) {
+  final chapter = await repository.chapter(bookId, ref.chapterIndex);
+  for (final flag in readingFlags([chapter])) {
     if (flag.alias == ref.alias) return flag.note;
   }
   return null;
@@ -236,11 +236,11 @@ Future<void> clearFlags(
   String bookId,
   Iterable<ParagraphRef> refs,
 ) async {
-  final byBatch = <int, Set<String>>{};
+  final byChapter = <int, Set<String>>{};
   for (final ref in refs) {
-    byBatch.putIfAbsent(ref.batchIndex, () => {}).add(ref.alias);
+    byChapter.putIfAbsent(ref.chapterIndex, () => {}).add(ref.alias);
   }
-  for (final entry in byBatch.entries) {
+  for (final entry in byChapter.entries) {
     await repository.dismissIssues(
       bookId,
       entry.key,
@@ -249,14 +249,14 @@ Future<void> clearFlags(
   }
 }
 
-/// A flag stored on a batch, for listing.
+/// A flag on a chapter's paragraph, for listing.
 class ReadingFlag {
-  const ReadingFlag(this.batchIndex, this.issue);
+  const ReadingFlag(this.chapterIndex, this.issue);
 
-  final int batchIndex;
+  final int chapterIndex;
   final TranslationIssue issue;
 
-  String get alias => issue.alias ?? 'b$batchIndex';
+  String get alias => issue.alias ?? 'c${chapterIndex + 1}';
   String get note {
     const prefix = 'Flagged while reading';
     final message = issue.message;
@@ -265,10 +265,11 @@ class ReadingFlag {
   }
 }
 
-List<ReadingFlag> readingFlags(Iterable<ReviewBatch> batches) => [
-  for (final batch in batches)
-    for (final issue in batch.issues)
-      if (issue.code == readerFlagCode) ReadingFlag(batch.batchIndex, issue),
+List<ReadingFlag> readingFlags(Iterable<ReviewChapter> chapters) => [
+  for (final chapter in chapters)
+    for (final issue in chapter.issues)
+      if (issue.code == readerFlagCode)
+        ReadingFlag(chapter.chapterIndex, issue),
 ];
 
 /// What the editing assistant is asked to do with [flags].

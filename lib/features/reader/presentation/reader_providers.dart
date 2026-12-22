@@ -12,7 +12,7 @@ import '../../../core/providers/settings_provider.dart';
 import '../../../services/app_logger.dart';
 import '../../books/data/book_image_store.dart';
 import '../../input/presentation/scene_gaps_provider.dart';
-import '../../review/domain/review_repository.dart';
+import '../../paragraphs/data/chapter_texts.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../data/reader_images.dart';
@@ -20,53 +20,48 @@ import '../data/reading_places.dart';
 import '../domain/original_text.dart';
 import '../domain/reader_book_builder.dart';
 import '../domain/reader_document.dart';
+import '../domain/reader_flags.dart';
 
-/// The open book as the reader shows it. Rebuilt when a batch changes,
-/// so edits and flags show at once, and when chapters or their titles
-/// change.
+/// The open book as the reader shows it. Rebuilt when its text, notes or
+/// chapters change, so edits and flags show at once.
 final readerBookProvider = FutureProvider.autoDispose
     .family<ReaderBook, String>((ref, bookId) async {
       ref.watch(bookStructureRevisionProvider);
       // An older web novel import gets its scene breaks first.
       await ref.watch(sceneGapsProvider(bookId).future);
-      final batches = await ref.watch(reviewBatchesProvider(bookId).future);
+      final flags = {
+        for (final flag in readingFlags(
+          await ref.watch(reviewChaptersProvider(bookId).future),
+        ))
+          flag.alias,
+      };
       final original = await ref.watch(readAsIsProvider(bookId).future);
       final db = ref.watch(databaseProvider);
       final book = await db.booksDao.getBook(bookId);
-      final chapterRows = await db.chaptersDao.getChaptersByBook(bookId);
-      final chapters = {
-        for (final c in chapterRows)
-          c.id: ReaderSourceChapter(
-            id: c.id,
-            title: c.title,
-            // A book read as is shows its chapters' own titles.
-            translatedTitle: original ? '' : c.translatedTitle,
-            sourceHref: c.sourceHref,
-            imageRefs: _imageRefs(c.imageRefs),
-            sourceUrl: c.sourceUrl,
-            number: c.chapterIndex + 1,
-          ),
+      final texts = {
+        for (final text in await db.chapterTexts(bookId)) text.chapterId: text,
       };
-      final sources = <ReaderSourceBatch>[];
-      for (final batch in batches) {
-        // The book's details (title, author) are not part of its text.
-        if (original && batch.row.batchType == 'metadata') continue;
-        final junctions = await db.chapterBatchJunctionDao.getJunctionsForBatch(
-          batch.row.id,
-        );
-        sources.add(
-          _source(batch, original: original, [
-            for (final j in junctions)
-              if (chapters[j.chapterId] != null) chapters[j.chapterId]!,
-          ]),
-        );
-      }
       final translatedTitle = original
           ? ''
           : book?.translatedTitle?.trim() ?? '';
       return buildReaderBook(
         title: translatedTitle.isNotEmpty ? translatedTitle : book?.title ?? '',
-        batches: sources,
+        chapters: [
+          for (final c in await db.chaptersDao.getChaptersByBook(bookId))
+            if (texts[c.id] case final text?)
+              ReaderSourceChapter(
+                id: c.id,
+                title: c.title,
+                // A book read as is shows its chapters' own titles.
+                translatedTitle: original ? '' : c.translatedTitle,
+                sourceHref: c.sourceHref,
+                imageRefs: _imageRefs(c.imageRefs),
+                sourceUrl: c.sourceUrl,
+                number: c.chapterIndex + 1,
+                paragraphs: (original ? originalText(text) : text).paragraphs,
+                flagged: flags,
+              ),
+        ],
         original: original,
       );
     });
@@ -82,31 +77,6 @@ final readAsIsProvider = StreamProvider.autoDispose.family<bool, String>(
       .map((book) => book?.readAsIs ?? false)
       .distinct(),
 );
-
-ReaderSourceBatch _source(
-  ReviewBatch batch,
-  List<ReaderSourceChapter> chapters, {
-  bool original = false,
-}) {
-  if (original) {
-    return ReaderSourceBatch(
-      batchIndex: batch.batchIndex,
-      originalPages: splitStoredPages(batch.row.originalText),
-      document: originalDocument(batch.batchIndex, batch.row.originalText),
-      chapters: chapters,
-    );
-  }
-  return ReaderSourceBatch(
-    batchIndex: batch.batchIndex,
-    originalPages: splitStoredPages(batch.row.originalText),
-    document: batch.document,
-    chapters: chapters,
-    issues: batch.issues,
-    legacyPages: batch.isLegacy
-        ? splitStoredPages(batch.row.translatedText)
-        : null,
-  );
-}
 
 /// A chapter whose stored image list can't be read opens without its
 /// pictures; the log says which list was unreadable.

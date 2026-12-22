@@ -20,9 +20,9 @@ import 'library_sync.dart';
 /// so drift tells them; the chapter list and the reader are built once per
 /// book structure, so they are told the structure moved on, and covers are
 /// looked up again when pictures came. A reading place from another device
-/// that is newer than this one's is taken. Web novels that came with
-/// batches whose Japanese stayed on the other device download it from the
-/// site ([WebNovelSourceRefill]).
+/// that is newer than this one's is taken. Web novels that came without the
+/// lines still to translate, which stayed on the other device, download them
+/// from the site ([WebNovelSourceRefill]).
 void showPulledChanges(Ref ref, Set<String> scopes) {
   final books = scopes.where(
     (scope) =>

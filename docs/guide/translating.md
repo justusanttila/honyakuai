@@ -18,7 +18,7 @@ order: 7
 <p>Then tap <strong>Start translation</strong>. Chapters are sent in batches, and each batch's chapter titles are translated with it. The progress bar creeps while the model thinks, then moves as the text streams in, by how much of the estimate has been written, and a run panel shows the batch being translated and how long the run has taken. When the run ends, its card shows the tokens sent and received, and how many of those received went to thinking and how many to writing.</p>
 
 <h3>Keep Browsing</h3>
-<p>A running translation doesn't hold you on its screen. Open other books, read, or import while it works; a small bar at the bottom of every page shows the run and opens it with a tap. Only the batches still being translated are locked.</p>
+<p>A running translation doesn't hold you on its screen. Open other books, read, or import while it works; a small bar at the bottom of every page shows the run and opens it with a tap. Only the chapters still to be translated are locked.</p>
 
 <h3>The Queue</h3>
 <p>To translate several books, one after another, choose chapters in another book and tap <strong>Add to queue</strong>, or use <strong>Queue untranslated</strong> in the chapter list's ⋮ menu. Chapters waiting in the queue are coloured in the list. <strong>Stop</strong> pauses the queue, and a paused queue is kept until you start it again, even after the app is closed. A book that fails is flagged and the queue moves on. A queued book's page says how many books go before it, whether the queue is paused, or why its run failed, with <strong>Resume</strong> or <strong>Retry</strong> beside it.</p>

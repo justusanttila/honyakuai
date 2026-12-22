@@ -97,7 +97,7 @@ class BookDetailsService {
 
   /// How many chapter titles Translate book details does, the first ones
   /// still untranslated: enough for the book page's list to read in the
-  /// translation, while the rest wait for a run's Book Metadata batch.
+  /// translation, while the rest wait for a run's book details.
   static const detailsChapterTitles = 10;
 
   /// Names the translation of [bookId]'s details to [BackgroundWork].
@@ -105,8 +105,7 @@ class BookDetailsService {
 
   /// Translates the book's title, author, synopsis, tags and first
   /// [detailsChapterTitles] chapter titles into [targetLanguage] (English
-  /// when not given) with [ai], with the request of a run's "Book metadata"
-  /// batch.
+  /// when not given) with [ai], with the request a run makes for them.
   ///
   /// Like a translation run, it keeps going with the app in the background
   /// under the background work notification, and says when it finished or

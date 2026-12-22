@@ -72,8 +72,6 @@ class ContextUsage {
     this.cacheRead = 0,
     this.remembered = 0,
     this.dropped = 0,
-    this.firstRemembered,
-    this.lastRemembered,
   });
 
   /// Tokens the conversation takes: the last request's prompt and answer.
@@ -95,10 +93,6 @@ class ContextUsage {
   /// Batches or turns already dropped to stay inside [limit].
   final int dropped;
 
-  /// The first and last batch the translation conversation still holds.
-  final int? firstRemembered;
-  final int? lastRemembered;
-
   /// [used] as a share of [limit], 0 to 1.
   double get share => limit <= 0 ? 0 : (used / limit).clamp(0.0, 1.0);
 
@@ -112,7 +106,7 @@ class ContextUsage {
   }
 
   /// Reads a translation session's stored state. Null when there is no
-  /// conversation yet, or it belongs to another model (the next batch
+  /// conversation yet, or it belongs to another model (the next request
   /// starts a new one).
   static ContextUsage? fromTranslationState(
     String? stateJson, {
@@ -126,19 +120,13 @@ class ContextUsage {
     if (provider != null && state['provider'] != provider) return null;
     final used = (state['contextTokens'] as num?)?.toInt() ?? 0;
     if (used <= 0) return null;
-    final batches = [
-      for (final b in state['batches'] as List? ?? const [])
-        if (b is num) b.toInt(),
-    ];
     return ContextUsage(
       used: used,
       limit: limit,
       reported: state['contextReported'] == true,
       cacheRead: (state['lastCacheRead'] as num?)?.toInt() ?? 0,
-      remembered: batches.length,
+      remembered: (state['turns'] as List?)?.length ?? 0,
       dropped: (state['droppedBatches'] as num?)?.toInt() ?? 0,
-      firstRemembered: batches.isEmpty ? null : batches.first,
-      lastRemembered: batches.isEmpty ? null : batches.last,
     );
   }
 

@@ -5,9 +5,7 @@ String _generateBookId(String path) => bookIdForPath(path);
 /// A short, readable reason for a batch's last failure.
 String describeBatchFailure(Object? error) {
   if (error == null) return 'Unknown error.';
-  if (error is BatchChecksFailedException) {
-    return error.issues.map((i) => i.describe()).join('\n');
-  }
+  if (error is IncompleteTranslationException) return error.message;
   if (error is mpa.ToolFailure) return error.message;
   if (error is DioException) {
     return error.message ?? error.type.name;

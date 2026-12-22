@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:conversation_ui/conversation_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart' show SelectionStatus;
+import 'package:flutter/rendering.dart'
+    show RenderParagraph, RenderProxyBox, SelectionStatus;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
@@ -35,6 +37,7 @@ part 'reader_page_content.dart';
 part 'reader_contents_sheet.dart';
 part 'reader_flag_dialog.dart';
 part 'reader_page_physics.dart';
+part 'reader_search.dart';
 
 /// Reads the translated book a page at a time, like an e-book reader, on a
 /// screen of its own with the bars hidden until the middle is tapped.
@@ -42,7 +45,7 @@ part 'reader_page_physics.dart';
 /// Pages are laid out per chapter for the window and text settings, and
 /// laid out again when either changes, keeping the place. Swiping or
 /// tapping the edges turns pages (arrow keys and the mouse wheel on
-/// desktop). Selected text can be explained by the model, flagged for
+/// desktop). A search finds words anywhere in the book. Selected text can be explained by the model, flagged for
 /// another translation look or opened in Review & edit.
 class ReaderView extends ConsumerStatefulWidget {
   const ReaderView({super.key, required this.bookId});
@@ -194,6 +197,21 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   /// reader does not chase every page in between.
   double? _scrub;
 
+  /// Finds words in the whole book; its bar takes the place of the others
+  /// while it is open.
+  late final _search = TextSearchController(
+    onShowText: _showMatch,
+    readersPlace: _searchPlace,
+  )..addListener(_searchChanged);
+  final _searchFocus = FocusNode(debugLabel: 'reader search');
+  bool _searching = false;
+
+  /// How far the page is moved up so that the match the search is at isn't
+  /// under the search bar or the keyboard.
+  double _lift = 0;
+  final _pageAreaKey = GlobalKey();
+  final _searchBarKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -235,6 +253,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _setImmersive(false);
     VolumeKeys.release(this);
     _controller?.dispose();
+    _search.dispose();
+    _searchFocus.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -277,7 +297,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         const Duration(milliseconds: 800);
     // Under another screen (Review opened from here) the phone's bars
     // show; the page keeps its insets so it comes back on the same page.
-    if (_pagePadding == null || (_onTop && !_chrome && settled)) {
+    // The keyboard of a search takes the bottom inset away; the page keeps
+    // that too.
+    if (_pagePadding == null ||
+        (_onTop && !_chrome && !_searching && settled)) {
       _pagePadding = padding;
     }
     return _pagePadding!;
@@ -643,6 +666,123 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     );
   }
 
+  // ── Search ──────────────────────────────────────────────────────────────
+
+  List<SearchableText> _searchableTexts(ReaderBook book) => [
+    for (final chapter in book.chapters)
+      for (final (index, block) in chapter.blocks.indexed)
+        if (block is ReaderTextBlock)
+          SearchableText((chapter.key, index), block.text.plain),
+  ];
+
+  /// Opens the search, or puts the cursor back in it.
+  void _openSearch() {
+    final book = _book;
+    if (book == null || book.isEmpty) return;
+    if (_searching) {
+      _searchFocus.requestFocus();
+      return;
+    }
+    _setChrome(false);
+    _clearSelection();
+    _search.open(_searchableTexts(book));
+  }
+
+  void _searchChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (_searching == _search.isOpen) return;
+      _searching = _search.isOpen;
+      if (_searching) return;
+      _lift = 0;
+      // The insets come back as the keyboard slides away.
+      _chromeChangedAt = DateTime.now();
+      _focus.requestFocus();
+    });
+  }
+
+  /// The pages on screen, with the chapter they are in.
+  (ReaderChapter, List<ReaderPageLayout>)? get _pagesOnScreen {
+    final shown = _shown;
+    final book = _book;
+    if (shown == null || book == null) return null;
+    final (span, page) = shown;
+    final pages = span.pages;
+    if (pages == null || span.chapter >= book.chapters.length) return null;
+    return (
+      book.chapters[span.chapter],
+      pages.sublist(page, math.min(page + _per, pages.length)),
+    );
+  }
+
+  bool _isOnScreen(TextMatch match) {
+    final (key, block) = match.id as _SearchId;
+    final onScreen = _pagesOnScreen;
+    return onScreen != null &&
+        onScreen.$1.key == key &&
+        onScreen.$2.any((page) => page.contains(block, match.start));
+  }
+
+  /// Where a search starts looking: at its match while that is on screen,
+  /// so typing on stays there, or else from the top of the page.
+  (Object, int)? _searchPlace() {
+    final match = _search.current;
+    if (match != null && _isOnScreen(match)) return (match.id, match.start);
+    final onScreen = _pagesOnScreen;
+    if (onScreen == null) return null;
+    final (block, offset) = onScreen.$2.first.anchor;
+    final book = _book!;
+    // A page can start with a picture: look from the text after it.
+    for (
+      var index = book.chapters.indexOf(onScreen.$1);
+      index < book.chapters.length;
+      index++
+    ) {
+      final chapter = book.chapters[index];
+      final first = identical(chapter, onScreen.$1) ? block : 0;
+      for (var i = first; i < chapter.blocks.length; i++) {
+        if (chapter.blocks[i] is ReaderTextBlock) {
+          return ((chapter.key, i), i == block && first == i ? offset : 0);
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Opens the page of the match the search is at. Looking something up is
+  /// not reading on, so the saved place stays until a page is turned.
+  Future<void> _showMatch(Object _) async {
+    final match = _search.current;
+    final book = _book;
+    if (!mounted || match == null || book == null) return;
+    if (_target == null && _isOnScreen(match)) return;
+    final (key, block) = match.id as _SearchId;
+    final chapter = book.indexOfKey(key);
+    if (chapter < 0) return;
+    _openChapter(chapter, _Anchor(block, match.start, keepSaved: true));
+  }
+
+  /// Moves the page up once it is laid out, when its match would lie under
+  /// the search bar.
+  void _liftSoon() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted || !_searching) return;
+    final area = _pageAreaKey.currentContext?.findRenderObject();
+    final bar = _searchBarKey.currentContext?.findRenderObject();
+    if (area is! RenderBox || bar is! RenderBox || !bar.hasSize) return;
+    Rect? match;
+    for (final page in _pagesOnScreen?.$2 ?? const <ReaderPageLayout>[]) {
+      match ??= _pageContents[page]?.currentMatchIn(area);
+    }
+    final reader = context.findRenderObject()! as RenderBox;
+    final barTop = bar.localToGlobal(Offset.zero, ancestor: reader).dy;
+    final bottom = (match?.bottom ?? 0) + (_pagePadding?.top ?? 0);
+    final lift = math.max(0.0, bottom + _matchClearance - barTop);
+    if ((lift - _lift).abs() > 0.5) setState(() => _lift = lift);
+  });
+
+  /// The room kept between a match and the search bar.
+  static const _matchClearance = 24.0;
+
   // ── Selection and flags ─────────────────────────────────────────────────
 
   void _clearSelection() {
@@ -771,7 +911,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     var fresh = 0;
     for (final passage in passages) {
       final paragraph = AddedParagraph(
-        batchIndex: passage.ref.batchIndex,
+        chapterIndex: passage.ref.chapterIndex,
         number: passage.ref.number,
         preview: previewOf(texts[passage.ref], passage.quote),
       );
@@ -812,21 +952,28 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       );
       return;
     }
-    // A selection over two batches is explained in the first.
-    final batchIndex = passages.first.ref.batchIndex;
-    final inBatch = [
+    // A selection over two chapters is explained in the first.
+    final chapterIndex = passages.first.ref.chapterIndex;
+    final inChapter = [
       for (final p in passages)
-        if (p.ref.batchIndex == batchIndex) p.ref.number,
+        if (p.ref.chapterIndex == chapterIndex) p.ref.number,
     ];
+    final untranslated = {
+      for (final block in _book!.chapters[_chapter].blocks)
+        if (block is ReaderTextBlock && block.untranslated) ?block.ref,
+    };
     setState(_clearSelection);
     explainSelection(
       context,
       ref,
       bookId: widget.bookId,
-      batchIndex: batchIndex,
-      first: inBatch.reduce(math.min),
-      last: inBatch.reduce(math.max),
+      chapterIndex: chapterIndex,
+      first: inChapter.reduce(math.min),
+      last: inChapter.reduce(math.max),
       selection: selected,
+      // The original shows where there is no translation.
+      inSource:
+          !original && passages.every((p) => untranslated.contains(p.ref)),
       original: original,
     );
   }
@@ -835,8 +982,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final passages = _selectedPassages();
     if (passages.isEmpty) return;
     final first = passages.first.ref;
-    ref.read(selectedReviewBatchProvider(widget.bookId).notifier).state =
-        first.batchIndex;
+    ref.read(selectedReviewChapterProvider(widget.bookId).notifier).state =
+        first.chapterIndex;
     ref.read(reviewFocusProvider(widget.bookId).notifier).state = [
       for (final passage in passages) passage.ref.alias,
     ];
@@ -891,6 +1038,12 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         : null;
     _book = book;
     _pages.clear();
+    if (_searching) {
+      // An edit or a new chapter: look through the book as it is now.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _search.setTexts(_searchableTexts(book));
+      });
+    }
     if (book.isEmpty) {
       _chapter = -1;
       return;
@@ -971,7 +1124,14 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
               ? Brightness.light
               : Brightness.dark,
         ),
-        child: ColoredBox(color: colors.background, child: body),
+        // Back shuts the search before it leaves the book.
+        child: PopScope(
+          canPop: !_searching,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _search.close();
+          },
+          child: ColoredBox(color: colors.background, child: body),
+        ),
       ),
     );
   }
@@ -1104,6 +1264,14 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           return KeyEventResult.ignored;
         }
         final key = event.logicalKey;
+        final keyboard = HardwareKeyboard.instance;
+        if (key == LogicalKeyboardKey.keyF &&
+            (keyboard.isControlPressed || keyboard.isMetaPressed)) {
+          _openSearch();
+          return KeyEventResult.handled;
+        }
+        // Typing in the search bar turns no pages.
+        if (_searchFocus.hasFocus) return KeyEventResult.ignored;
         if (key == LogicalKeyboardKey.arrowRight ||
             key == LogicalKeyboardKey.pageDown ||
             key == LogicalKeyboardKey.space ||
@@ -1132,6 +1300,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           hasSelection: _selected != null && !book.original,
           onFlag: _flagSelection,
           onContents: _showContents,
+          onSearch: _openSearch,
           onSettings: _showSettings,
           onClose: () => Navigator.of(context).maybePop(),
         ),
@@ -1194,6 +1363,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     required Widget pageArea,
     required Widget bottomBar,
   }) {
+    if (_searching) _liftSoon();
     final edge = BorderSide(color: colors.muted.withValues(alpha: 0.35));
     Widget bar(Widget child, {required bool top}) => Material(
       color: colors.bar,
@@ -1225,7 +1395,14 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
               removeTop: true,
               removeRight: true,
               removeBottom: true,
-              child: pageArea,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: _lift),
+                duration: const Duration(milliseconds: 150),
+                curve: Curves.easeOut,
+                builder: (context, lift, child) =>
+                    Transform.translate(offset: Offset(0, -lift), child: child),
+                child: KeyedSubtree(key: _pageAreaKey, child: pageArea),
+              ),
             ),
           ),
         ),
@@ -1259,6 +1436,29 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             ),
           ),
         ],
+        if (_searching)
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom:
+                12 +
+                math.max(
+                  MediaQuery.viewInsetsOf(context).bottom,
+                  MediaQuery.paddingOf(context).bottom,
+                ),
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                key: _searchBarKey,
+                constraints: const BoxConstraints(maxWidth: 700),
+                child: _ReaderSearchBar(
+                  controller: _search,
+                  focusNode: _searchFocus,
+                  colors: colors,
+                ),
+              ),
+            ),
+          ),
         if (_chrome) ...[
           Positioned(top: 0, left: 0, right: 0, child: bar(topBar, top: true)),
           Positioned(
@@ -1336,6 +1536,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       typography: typography,
       colors: colors,
       images: _images,
+      search: _searching ? _search : null,
     );
     final page = Padding(
       padding: padding,
@@ -1413,6 +1614,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             _turn(-1);
           } else if (touch && x > width * 0.7) {
             _turn(1);
+          } else if (_searching) {
+            // Puts the keyboard away to read around the match.
+            _focus.requestFocus();
           } else {
             _setChrome(!_chrome);
           }

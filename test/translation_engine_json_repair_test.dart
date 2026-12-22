@@ -1,204 +1,99 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_engine.dart';
 
+import 'helpers/requests.dart';
+
+/// What comes of a model's text answer [response] to [pages] pages of one
+/// paragraph.
+RequestOutput _parsed(String response, {int pages = 1}) => answered(
+  requestOf([
+    for (var i = 0; i < pages; i++) ['原文$i'],
+  ]),
+  [?TranslationEngine.decodeAnswer(response)],
+);
+
+String? _text(String response) =>
+    _parsed(response).translated.firstOrNull?.translation;
+
+List<String?> _texts(String response) => [
+  for (final p in _parsed(response, pages: 2).translated) p.translation,
+];
+
 void main() {
-  group('TranslationEngine.parseMarkdownResponse', () {
-    test('parseMarkdownResponse flags a missing page instead of keeping the Japanese', () {
-      const response = '{"pages":{"p1":"translated second"},"batch_summary":"ok","glossary_entries":[]}';
+  test('a missing page stays untranslated', () {
+    final parsed = _parsed(
+      '{"pages":{"p1":"translated second"},"glossary_entries":[]}',
+      pages: 2,
+    );
+    expect(parsed.translated.single.translation, 'translated second');
+    expect(parsed.untranslated.single.source, '原文0');
+    expect(parsed.issues.map((i) => i.code), contains('paragraph_missing'));
+  });
 
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: true,
-        pageCount: 2,
-        originalMarkdownPages: const ['original first', 'original second'],
-      );
+  test('an empty answer is none', () {
+    final parsed = _parsed('{"content":"","glossary_entries":[]}');
+    expect(parsed.translated, isEmpty);
+    expect(parsed.failure, isNotNull);
+    expect(parsed.issues.map((i) => i.code), contains('no_answer'));
+  });
 
-      final parts = parsed.translatedHtml.split(RegExp(r'\n*<!--\s*PAGE_SEPARATOR\s*-->\n*'));
-      expect(parts.length, 2);
-      expect(parts[0], isNot(contains('original first')));
-      expect(parts[1], contains('translated second'));
-      expect(parsed.output!.hasErrors, isTrue);
-      expect(parsed.output!.issues.map((i) => i.code), contains('missing_page'));
-    });
-
-    test('parseMarkdownResponse flags empty single-page content', () {
-      const response = '{"content":"","batch_summary":"ok","glossary_entries":[]}';
-
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: false,
-        pageCount: 1,
-        originalMarkdownPages: const ['fallback body'],
-      );
-
-      expect(parsed.translatedHtml, isNot(contains('fallback body')));
-      expect(parsed.output!.issues.map((i) => i.code), contains('missing_page'));
-    });
-
-    test('parseMarkdownResponse accepts missing glossary_entries', () {
-      const response = '{"content":"hello"}';
-
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: false,
-        pageCount: 1,
-      );
-
-      expect(parsed.translatedHtml, contains('hello'));
+  test('glossary entries may be missing or an empty string', () {
+    for (final response in [
+      '{"content":"hello"}',
+      '{"content":"hello","glossary_entries":""}',
+    ]) {
+      final parsed = _parsed(response);
+      expect(parsed.translated.single.translation, 'hello');
       expect(parsed.glossaryEntries, isEmpty);
-    });
+    }
+  });
 
-    test('parseMarkdownResponse accepts empty-string glossary_entries', () {
-      const response = '{"content":"hello","glossary_entries":""}';
+  test('broken keys are understood', () {
+    for (final response in [
+      '{"content:":"hello","glossary_entries":[]}',
+      '{"content:""hello","glossary_entries":[]}',
+      '{"":"hello","glossary_entries":[]}',
+      '{"weird_payload":"hello","glossary_entries":[]}',
+    ]) {
+      expect(_text(response), contains('hello'), reason: response);
+    }
+  });
 
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: false,
-        pageCount: 1,
-      );
+  test('Japanese quotation marks and brackets become English ones', () {
+    expect(_text('{"content":"「a」『b』（c）《d》"}'), '“a”‘b’(c)<d>');
+    expect(_texts('{"pages":{"p0":"「a」《x》","p1":"『b』（y）"}}'), [
+      '“a”<x>',
+      '‘b’(y)',
+    ]);
+  });
 
-      expect(parsed.translatedHtml, contains('hello'));
-      expect(parsed.glossaryEntries, isEmpty);
-    });
+  test('leaked backslashes before quotes are removed', () {
+    expect(
+      _text(r'{"":"He said \"hello\" to me","glossary_entries":[]}'),
+      'He said "hello" to me',
+    );
+  });
 
-    test('parseMarkdownResponse handles malformed key "content:"', () {
-      const response = '{"content:":"hello","glossary_entries":[]}';
+  test('pages wrapped under an empty key are found', () {
+    expect(_texts('{"":{"p0":"first page","p1":"second page"}}'), [
+      'first page',
+      'second page',
+    ]);
+  });
 
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: false,
-        pageCount: 1,
-      );
+  test('a stray backslash is no part of the text', () {
+    final text = _text(r'{"content":"Line one\Line two"}');
+    expect(text, contains('Line one'));
+    expect(text, contains('Line two'));
+    expect(text, isNot(contains(r'\')));
+  });
 
-      expect(parsed.translatedHtml, contains('hello'));
-    });
-
-    test('parseMarkdownResponse handles common "content:"" corruption', () {
-      const response = '{"content:""hello","batch_summary":"ok","glossary_entries":[]}';
-
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: false,
-        pageCount: 1,
-        originalMarkdownPages: const ['fallback'],
-      );
-
-      expect(parsed.translatedHtml, isNotEmpty);
-    });
-
-    test('parseMarkdownResponse accepts envelope with empty-string key', () {
-      const response = '{"":"hello from empty key","batch_summary":"ok","glossary_entries":[]}';
-
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: false,
-        pageCount: 1,
-      );
-
-      expect(parsed.translatedHtml, contains('hello from empty key'));
-    });
-
-    test('parseMarkdownResponse accepts unknown single string payload key', () {
-      const response = '{"weird_payload":"hello from weird key","batch_summary":"ok","glossary_entries":[]}';
-
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: false,
-        pageCount: 1,
-      );
-
-      expect(parsed.translatedHtml, contains('hello from weird key'));
-    });
-
-    test('parseMarkdownResponse normalizes Japanese quote variants', () {
-      const response =
-          '{"content":"「a」『b』（c）《d》","batch_summary":"ok","glossary_entries":[]}';
-
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: false,
-        pageCount: 1,
-      );
-
-      expect(parsed.translatedHtml, contains('<p>“a”‘b’(c)&lt;d&gt;</p>'));
-    });
-
-    test('parseMarkdownResponse normalizes Japanese quote variants in pages', () {
-      const response =
-          '{"pages":{"p0":"「a」《x》","p1":"『b』（y）"},"batch_summary":"ok","glossary_entries":[]}';
-
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: true,
-        pageCount: 2,
-      );
-
-      final parts = parsed.translatedHtml
-          .split(RegExp(r'\n*<!--\s*PAGE_SEPARATOR\s*-->\n*'));
-      expect(parts.length, 2);
-      expect(parts[0], contains('<p>“a”&lt;x&gt;</p>'));
-      expect(parts[1], contains('<p>‘b’(y)</p>'));
-    });
-
-    test('parseMarkdownResponse removes leaked backslash quote artifacts', () {
-      const response =
-          r'{"":"He said \"hello\" to me","glossary_entries":[]}';
-
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: false,
-        pageCount: 1,
-      );
-
-      expect(parsed.translatedHtml, contains('<p>He said "hello" to me</p>'));
-      expect(parsed.translatedHtml, isNot(contains(r'\"')));
-    });
-
-    test('parseMarkdownResponse accepts pages wrapped under empty key object', () {
-      const response =
-          '{"":{"p0":"first page","p1":"second page"},"glossary_entries":[]}';
-
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: true,
-        pageCount: 2,
-      );
-
-      final parts = parsed.translatedHtml
-          .split(RegExp(r'\n*<!--\s*PAGE_SEPARATOR\s*-->\n*'));
-      expect(parts.length, 2);
-      expect(parts[0], contains('first page'));
-      expect(parts[1], contains('second page'));
-    });
-
-    test('parseMarkdownResponse repairs stray backslash to newline', () {
-      const response =
-          r'{"content":"Line one\Line two","glossary_entries":[]}';
-
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: false,
-        pageCount: 1,
-      );
-
-      expect(parsed.translatedHtml, contains('Line one'));
-      expect(parsed.translatedHtml, contains('Line two'));
-      expect(parsed.translatedHtml, isNot(contains(r'\Line two')));
-    });
-
-    test('parseMarkdownResponse escapes raw angle-bracket pseudo-tags', () {
-      const response =
-          '{"content":"look <text> here","glossary_entries":[]}';
-
-      final parsed = TranslationEngine.parseMarkdownResponse(
-        response,
-        isMultiPage: false,
-        pageCount: 1,
-      );
-
-      expect(parsed.translatedHtml, contains('<p>look &lt;text&gt; here</p>'));
-      expect(parsed.translatedHtml, isNot(contains('<text>')));
-      expect(parsed.translatedHtml, isNot(contains('</text>')));
-    });
+  test('angle brackets in the text are shown, not read as tags', () {
+    final text = _text('{"content":"look <text> here"}')!;
+    expect(text, 'look <text> here');
+    expect(
+      TranslationEngine.renderPage(text),
+      contains('<p>look &lt;text&gt; here</p>'),
+    );
   });
 }

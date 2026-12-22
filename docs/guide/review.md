@@ -5,7 +5,7 @@ icon: rate_review
 order: 12
 ---
 
-<p>The <strong>Review</strong> tab shows a book batch by batch, each paragraph's original above its translation. Pick a batch from the list (or the menu at the top on a phone); <strong>Needs attention</strong> shows only the batches with something to look at.</p>
+<p>The <strong>Review</strong> tab shows a book chapter by chapter, each paragraph's original above its translation. Pick a chapter from the list (or the menu at the top on a phone); <strong>Needs attention</strong> shows only the chapters with something to look at.</p>
 
 <h3>Notes and Flags</h3>
 <p>Paragraphs the <a href="#checks" data-doc-go="checks">checks</a> found a problem in, passages you flagged in the reader, and notes the assistant left are marked beside the paragraph. The arrows at the top step from one noted paragraph to the next.</p>
@@ -15,14 +15,15 @@ order: 12
 <ul>
   <li><strong>Add note</strong> or <strong>Edit note</strong>, to remember something for later.</li>
   <li><strong>Join with previous</strong>, for a sentence the website broke over two lines.</li>
-  <li><strong>Split joined lines</strong>, on a paragraph that was joined, to take it apart again. Check where the translation is divided, unless you split it right after joining.</li>
+  <li><strong>Split joined lines</strong>, on a paragraph that was joined, to take it apart again. Check where the translation is divided.</li>
+  <li><strong>Move translations</strong>, when the model skipped or split a paragraph and every translation after it is one off: they move up or down along the paragraphs, with their notes, as far as you choose.</li>
   <li>Ignore a check's warning on that paragraph, when the translation is right after all.</li>
   <li><strong>Explain</strong> selected words of the original; see <a href="#reader" data-doc-go="reader">the reader</a>.</li>
 </ul>
-<p>Any edit closes the notes on that paragraph.</p>
+<p>Any edit closes the notes on that paragraph. Undo takes back the latest changes one by one, also after the app was closed. Moving translations is one change.</p>
 
 <h3>Translate Flagged Passages Again</h3>
-<p><strong>Translate flagged passages again</strong>, in a batch's or the book's menu, or on a single note, sends just those passages back to the model, with the reason they were flagged, and puts the new translation in their place.</p>
+<p><strong>Translate flagged passages again</strong>, in a chapter's or the book's menu, or on a single note, sends just those passages back to the model, with the reason they were flagged, and puts the new translation in their place.</p>
 
 <h3>Ask the Assistant About a Paragraph</h3>
 <p>Swipe a paragraph sideways to add it to your next message to the <a href="#assistant" data-doc-go="assistant">assistant</a>. The added paragraphs show as chips over the message box.</p>

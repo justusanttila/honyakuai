@@ -1,13 +1,15 @@
 import 'package:html/parser.dart' as html_parser;
 import 'package:html/dom.dart' as dom;
 
+import '../../../../core/text/furigana.dart';
 import 'cut_tags.dart';
 
 /// Bidirectional converter between HTML (XHTML EPUB content) and Markdown
 /// (for LLM translation input/output).
 ///
 /// ## HTML → Markdown conventions
-///  • `<ruby>BASE<rt>reading</rt></ruby>` → `BASE`  (furigana dropped)
+///  • `<ruby>BASE<rt>reading</rt></ruby>` → `{BASE|reading}` (see [Furigana]);
+///    emphasis dots written as a reading → `*BASE*`
 ///  • `<span class="em-sesame">text</span>` → `==text==`
 ///  • `<em>`, `<i>`  → `*text*`
 ///  • `<strong>`, `<b>` → `**text**`
@@ -42,6 +44,18 @@ class MarkdownConverter {
   /// become [sceneGap], a lone one is dropped.
   static const _blankMark = '\x03';
   static const _gapMark = '\x02';
+
+  /// Around a word and its reading while walking, so that readings given
+  /// one character at a time can be put together afterwards.
+  static const _rubyStart = '\x04';
+  static const _rubyMiddle = '\x05';
+  static const _rubyEnd = '\x06';
+  static final _rubyRun = RegExp(
+    '(?:$_rubyStart[^$_rubyEnd]*$_rubyEnd)+',
+  );
+  static final _rubyOne = RegExp(
+    '$_rubyStart([^$_rubyMiddle]*)$_rubyMiddle([^$_rubyEnd]*)$_rubyEnd',
+  );
   static final _blankRun = RegExp('$_blankMark(?:\\s*$_blankMark)+');
 
   /// Whether Markdown [lines] have a scene break right before line
@@ -80,8 +94,7 @@ class MarkdownConverter {
       _walkNode(node, buf);
     }
 
-    var result = buf
-        .toString()
+    var result = _writeRuby(buf.toString())
         .replaceAll(_blankRun, _gapMark)
         .replaceAll(_blankMark, '');
 
@@ -257,19 +270,12 @@ class MarkdownConverter {
 
       // ── Ruby (furigana) ────────────────────────────────────────────────
       case 'ruby':
-        // Keep base kanji/kana text; skip <rt> and <rp> content.
-        for (final child in node.nodes) {
-          if (child is dom.Element) {
-            final ct = (child.localName ?? '').toLowerCase();
-            if (ct == 'rt' || ct == 'rp') continue;
-          }
-          _walkNode(child, buf);
-        }
+        _walkRuby(node, buf);
         break;
 
       case 'rt':
       case 'rp':
-        // Furigana — skip entirely.
+        // Outside a ruby element there is no word to put it over.
         break;
 
       // ── Image (already replaced by {{IMG:N}} at an earlier stage) ──────
@@ -309,6 +315,111 @@ class MarkdownConverter {
         break;
     }
   }
+
+  /// Writes each word of a ruby element with the reading after it. One
+  /// element may hold several (`<ruby>野<rt>の</rt>中<rt>なか</rt></ruby>`),
+  /// or all the words first and then their readings (`<rb>`, `<rtc>`).
+  static void _walkRuby(dom.Element ruby, StringBuffer buf) {
+    final bases = <String>[];
+    final readings = <String>[];
+    final base = StringBuffer();
+
+    void flush() {
+      if (bases.isEmpty) return;
+      if (bases.length == readings.length) {
+        for (var i = 0; i < bases.length; i++) {
+          buf.write(
+            '$_rubyStart${bases[i]}$_rubyMiddle${readings[i]}$_rubyEnd',
+          );
+        }
+      } else {
+        buf.write(
+          '$_rubyStart${bases.join()}$_rubyMiddle${readings.join()}$_rubyEnd',
+        );
+      }
+      bases.clear();
+      readings.clear();
+    }
+
+    void closeBase() {
+      if (base.isEmpty) return;
+      // A new word after readings: the one before is complete.
+      if (readings.isNotEmpty) flush();
+      bases.add(base.toString());
+      base.clear();
+    }
+
+    void visit(dom.Element element) {
+      for (final child in element.nodes) {
+        final tag = child is dom.Element
+            ? (child.localName ?? '').toLowerCase()
+            : '';
+        switch (tag) {
+          case 'rt':
+            closeBase();
+            readings.add(_extractText(child).trim());
+          case 'rp':
+            break;
+          case 'rb':
+            closeBase();
+            _walkNode(child, base);
+            closeBase();
+          case 'rbc':
+          case 'rtc':
+            visit(child as dom.Element);
+          default:
+            _walkNode(child, base);
+        }
+      }
+    }
+
+    visit(ruby);
+    closeBase();
+    flush();
+  }
+
+  /// Turns the marked words of [_walkRuby] into `{word|reading}`: the
+  /// characters of one word that each had a reading become one word, and
+  /// emphasis dots become italics.
+  static String _writeRuby(String text) => text.contains(_rubyStart)
+      ? text.replaceAllMapped(_rubyRun, (run) {
+          final out = StringBuffer();
+          final base = StringBuffer();
+          final reading = StringBuffer();
+          String? kind;
+          void flush() {
+            if (base.isEmpty) return;
+            out.write(switch (kind) {
+              'dots' => '*$base*',
+              'none' => '$base',
+              _ => Furigana.write('$base', '$reading'),
+            });
+            base.clear();
+            reading.clear();
+          }
+
+          for (final m in _rubyOne.allMatches(run.group(0)!)) {
+            final word = m.group(1)!;
+            final over = m.group(2)!.replaceAll(RegExp(r'[{}|\n]'), '');
+            final next = word.isEmpty || word.contains(RegExp(r'[{}|\n]'))
+                ? 'none'
+                : over.isEmpty
+                ? 'none'
+                : Furigana.isEmphasis(over)
+                ? 'dots'
+                : Furigana.isPronunciation(word, over)
+                ? 'sound'
+                : 'word';
+            // Two words the author gave other words are two, not one.
+            if (next != kind || next == 'word') flush();
+            kind = next;
+            base.write(word);
+            reading.write(over);
+          }
+          flush();
+          return out.toString();
+        })
+      : text;
 
   /// Recursively extract plain text from [node].
   static String _extractText(dom.Node node) {

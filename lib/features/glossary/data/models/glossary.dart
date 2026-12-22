@@ -7,7 +7,9 @@ class GlossaryEntry {
   final String? notes;
   final int priority;
   final List<String> aliases;
-  final String? lastSeenChapter;
+
+  /// `male` or `female` for a person the book calls so.
+  final String? gender;
   final bool isSystem;
   final DateTime updatedAt;
 
@@ -20,10 +22,39 @@ class GlossaryEntry {
     this.notes,
     this.priority = 0,
     this.aliases = const [],
-    this.lastSeenChapter,
+    this.gender,
     this.isSystem = false,
     DateTime? updatedAt,
   }) : updatedAt = updatedAt ?? DateTime.now();
+
+  /// [value] as a gender the glossary keeps, or null.
+  static String? genderOf(Object? value) =>
+      switch ('${value ?? ''}'.trim().toLowerCase()) {
+        'male' || 'm' || 'man' || 'boy' => 'male',
+        'female' || 'f' || 'woman' || 'girl' => 'female',
+        _ => null,
+      };
+
+  GlossaryEntry copyWith({
+    int? id,
+    String? term,
+    String? preferredEnglish,
+    String? Function()? reading,
+    String? Function()? gender,
+    String? Function()? notes,
+    int? priority,
+  }) => GlossaryEntry(
+    id: id ?? this.id,
+    term: term ?? this.term,
+    preferredEnglish: preferredEnglish ?? this.preferredEnglish,
+    reading: reading == null ? this.reading : reading(),
+    gender: gender == null ? this.gender : gender(),
+    partOfSpeech: partOfSpeech,
+    notes: notes == null ? this.notes : notes(),
+    priority: priority ?? this.priority,
+    aliases: aliases,
+    isSystem: isSystem,
+  );
 
   Map<String, dynamic> toMap() {
     return {
@@ -34,7 +65,7 @@ class GlossaryEntry {
       if (notes != null) 'notes': notes,
       'priority': priority,
       if (aliases.isNotEmpty) 'aliases': aliases,
-      if (lastSeenChapter != null) 'last_seen_chapter': lastSeenChapter,
+      if (gender != null) 'gender': gender,
       'updated_at': updatedAt.toIso8601String(),
     };
   }
@@ -58,9 +89,10 @@ class GlossaryEntry {
       priority: map['priority'] is int
           ? map['priority'] as int
           : int.tryParse('${map['priority']}') ?? 0,
-      aliases: (map['aliases'] as List?)?.map((e) => e.toString()).toList() ??
+      aliases:
+          (map['aliases'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
-      lastSeenChapter: map['last_seen_chapter'] as String?,
+      gender: genderOf(map['gender']),
       isSystem: map['is_system'] as bool? ?? false,
       updatedAt: map['updated_at'] != null
           ? DateTime.parse(map['updated_at'] as String)
@@ -76,15 +108,16 @@ class BookSummary {
   const BookSummary({this.overall = '', this.chapters = const []});
 
   Map<String, dynamic> toMap() => {
-        'overall': overall,
-        'chapters': chapters.map((c) => c.toMap()).toList(),
-      };
+    'overall': overall,
+    'chapters': chapters.map((c) => c.toMap()).toList(),
+  };
 
   factory BookSummary.fromMap(Map<String, dynamic>? map) {
     if (map == null) return const BookSummary();
     return BookSummary(
       overall: map['overall'] as String? ?? '',
-      chapters: (map['chapters'] as List?)
+      chapters:
+          (map['chapters'] as List?)
               ?.map((c) => ChapterSummary.fromMap(_yamlToMap(c)))
               .toList() ??
           const [],
@@ -113,10 +146,10 @@ class ChapterSummary {
   });
 
   Map<String, dynamic> toMap() => {
-        'chapter_id': chapterId,
-        'title': title,
-        'summary': summary,
-      };
+    'chapter_id': chapterId,
+    'title': title,
+    'summary': summary,
+  };
 
   factory ChapterSummary.fromMap(Map<String, dynamic> map) {
     return ChapterSummary(
@@ -155,16 +188,16 @@ class BookHistory {
   });
 
   Map<String, dynamic> toMap() => {
-        'title': title,
-        'author': author,
-        'translated_at': translatedAt,
-        'chapters': chapterCount,
-      };
+    'title': title,
+    'author': author,
+    'translated_at': translatedAt,
+    'chapters': chapterCount,
+  };
 
   factory BookHistory.fromMap(Map<String, dynamic> map) => BookHistory(
-        title: map['title'] as String? ?? '',
-        author: map['author'] as String? ?? '',
-        translatedAt: map['translated_at'] as String? ?? '',
-        chapterCount: map['chapters'] as int? ?? 0,
-      );
+    title: map['title'] as String? ?? '',
+    author: map['author'] as String? ?? '',
+    translatedAt: map['translated_at'] as String? ?? '',
+    chapterCount: map['chapters'] as int? ?? 0,
+  );
 }

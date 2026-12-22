@@ -20,7 +20,7 @@ import '../review_providers.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 
 /// Asks the model to explain [selection], which lies in paragraphs [first]
-/// to [last] of batch [batchIndex], and shows the answer in a bottom sheet
+/// to [last] of the chapter at [chapterIndex], and shows the answer in a bottom sheet
 /// where follow-up questions can be asked. [englishOverride] is the
 /// paragraph's English as it is being edited, when it differs from the
 /// saved one.
@@ -28,7 +28,7 @@ Future<void> explainSelection(
   BuildContext context,
   WidgetRef ref, {
   required String bookId,
-  required int batchIndex,
+  required int chapterIndex,
   required int first,
   int? last,
   required String selection,
@@ -47,7 +47,7 @@ Future<void> explainSelection(
   final projectId = ref.read(currentProjectIdProvider);
   ExplainContext? explain;
   try {
-    final batch = await repository.batch(bookId, batchIndex);
+    final chapter = await repository.chapter(bookId, chapterIndex);
     final glossary = await loadGlossary(
       database,
       projectId,
@@ -60,9 +60,7 @@ Future<void> explainSelection(
     explain = ExplainContext.fromDocument(
       // A book read as is: the paragraphs as the reader shows them, with
       // no translation.
-      original
-          ? originalDocument(batch.batchIndex, batch.row.originalText)
-          : batch.document,
+      original ? originalText(chapter.document) : chapter.document,
       untranslated: original,
       languages: languages,
       first: first,

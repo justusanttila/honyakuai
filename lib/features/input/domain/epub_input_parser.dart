@@ -1,11 +1,11 @@
 import 'dart:io';
 import 'package:epubx/epubx.dart';
-import '../../epub/domain/services/epub_pipeline_refactored.dart';
+import '../../epub/domain/services/epub_parser.dart';
 import 'book_input_parser.dart';
 
 /// [BookInputParser] implementation for the standard EPUB format.
 ///
-/// Delegates all work to [EpubPipelineRefactored] and [EpubParser].
+/// Its chapters are read by [EpubParser].
 class EpubInputParser extends BookInputParser {
   @override
   String get id => 'epub';
@@ -21,8 +21,7 @@ class EpubInputParser extends BookInputParser {
     final bytes = await File(filePath).readAsBytes();
     final book = await EpubReader.readBook(bytes);
 
-    final pipeline = EpubPipelineRefactored(book: book);
-    final chapters = await pipeline.extractChapters();
+    final chapters = await EpubParser(book: book).extractChapters();
 
     return BookParseResult(
       title: book.Title ?? 'Unknown Title',

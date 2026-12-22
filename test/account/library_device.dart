@@ -9,7 +9,6 @@ import 'package:encrypted_sync/crypto/encrypted_cloud.dart';
 import 'package:encrypted_sync/crypto/keyring.dart';
 import 'package:encrypted_sync/testing/fake_cloud.dart';
 import 'package:encrypted_sync/testing/fake_keys.dart';
-import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/account/domain/library_sync.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
@@ -102,7 +101,7 @@ class LibraryDevice {
     await BookStructure(
       repository: TranslationRepository(db: db),
       images: pictures,
-    ).storeFromFile(bookId: book.id, path: file.path, measure: BatchMeasure(maxAnswerTokens: 6000));
+    ).storeFromFile(bookId: book.id, path: file.path);
     return book;
   }
 

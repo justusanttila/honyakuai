@@ -23,7 +23,7 @@ final sceneGapsProvider = FutureProvider.family<void, String>((
   try {
     final changed = await SceneGapBackfill.run(db, bookId, path);
     if (changed > 0) {
-      AppLogger().i('Scene breaks put back in $changed batches of $bookId');
+      AppLogger().i('Scene breaks put back in $changed chapters of $bookId');
     }
     await prefs.setBool(key, true);
   } catch (e) {

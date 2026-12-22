@@ -59,9 +59,9 @@ class BatchRetryPolicy {
     required int attempt,
     required int waitsUsed,
   }) {
-    // Saved with its issues for review; the engine already retried, so
-    // another round would only cost tokens.
-    if (error is BatchChecksFailedException) return const GiveUpBatch();
+    // What came back is saved; the engine already asked again for the
+    // rest, so another round would only cost tokens.
+    if (error is IncompleteTranslationException) return const GiveUpBatch();
     // A refused key or no credit: every batch would fail alike.
     if (error is ProviderFatalError) return HaltRun(error.message);
     if (error is ProviderTemporaryError) {

@@ -105,13 +105,7 @@ class EpubParser {
 
       // Replace images with placeholders
       final imageRefs = <String>[];
-      final imagePattern = RegExp(r'<img[^>]+src="([^"]+)"[^>]*>');
-      htmlContent = htmlContent.replaceAllMapped(imagePattern, (match) {
-        final src = match.group(1) ?? '';
-        final idx = imageRefs.length;
-        imageRefs.add(src);
-        return '{{IMG:$idx}}';
-      });
+      htmlContent = placeImages(htmlContent, imageRefs);
 
       // Extract title from TOC
       String? title = tocTitles[href] ??
@@ -145,6 +139,22 @@ class EpubParser {
     return chapters;
   }
 
+  static final _picture = RegExp(
+    r'<svg\b[^>]*>(?:(?!</svg>)[\s\S])*?<image\b[^>]*?'
+    r'''\b(?:xlink:)?href\s*=\s*["']([^"']+)["'][\s\S]*?</svg\s*>'''
+    r'''|<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["'][^>]*>''',
+    caseSensitive: false,
+  );
+
+  /// [html] with an `{{IMG:N}}` placeholder for each picture, whose
+  /// address goes to [refs]: an `img`, or a picture drawn in an `svg`, as
+  /// many books do for full-page illustrations.
+  static String placeImages(String html, List<String> refs) =>
+      html.replaceAllMapped(_picture, (match) {
+        refs.add(match.group(1) ?? match.group(2)!);
+        return '{{IMG:${refs.length - 1}}}';
+      });
+
   /// Extract front matter pages (TOC, copyright, etc.)
   Future<List<TranslatableChapter>> extractFrontMatter() async {
     final frontMatterPages = <TranslatableChapter>[];
@@ -174,13 +184,7 @@ class EpubParser {
 
       // Replace images with placeholders
       final imageRefs = <String>[];
-      final imagePattern = RegExp(r'<img[^>]+src="([^"]+)"[^>]*>');
-      htmlContent = htmlContent.replaceAllMapped(imagePattern, (match) {
-        final src = match.group(1) ?? '';
-        final idx = imageRefs.length;
-        imageRefs.add(src);
-        return '{{IMG:$idx}}';
-      });
+      htmlContent = placeImages(htmlContent, imageRefs);
 
       frontMatterPages.add(TranslatableChapter(
         id: 'front_${frontIndex.toString().padLeft(3, '0')}',

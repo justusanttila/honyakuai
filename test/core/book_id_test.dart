@@ -10,6 +10,8 @@ import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/projects/domain/project_library.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/texts.dart';
+
 void main() {
   late Directory tmp;
 
@@ -103,38 +105,7 @@ void main() {
           lastAccessedAt: now,
         ),
       );
-      final chapter = await db
-          .into(db.chapters)
-          .insert(
-            ChaptersCompanion.insert(
-              bookId: id,
-              chapterIndex: 1,
-              title: '一',
-              translatedTitle: 'One',
-              htmlPrefix: '',
-              htmlSuffix: '',
-              sourceHref: 'c1.xhtml',
-              imageRefs: '[]',
-            ),
-          );
-      final batch = await db.batchesDao.insertBatch(
-        BatchesCompanion.insert(
-          bookId: id,
-          batchIndex: 1,
-          batchType: 'content',
-          originalText: '<p>一。</p>',
-          translatedText: '<p>One.</p>',
-        ),
-      );
-      await db
-          .into(db.chapterBatchJunction)
-          .insert(
-            ChapterBatchJunctionCompanion.insert(
-              chapterId: chapter,
-              batchId: batch,
-              sequenceOrder: 0,
-            ),
-          );
+      await db.seedChapter(id, 1, [('一。', 'One.')]);
       await db
           .into(db.aiSessions)
           .insert(
@@ -181,14 +152,13 @@ void main() {
         'file-already',
       });
       for (final id in ids) {
-        expect(await db.batchesDao.getBatchesByBook(id), hasLength(1));
+        expect(await db.paragraphsDao.rowsOfBook(id), hasLength(1));
         expect(await db.chaptersDao.getChaptersByBook(id), hasLength(1));
         final sessions = await (db.select(
           db.aiSessions,
         )..where((s) => s.bookId.equals(id))).get();
         expect(sessions, hasLength(1));
       }
-      expect(await db.select(db.chapterBatchJunction).get(), hasLength(4));
 
       expect(prefs.getString('reader_position_syosetu-n1234ab'), '{"c":"c1"}');
       expect(prefs.getString('reader_position_$webOld'), isNull);
