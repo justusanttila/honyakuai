@@ -150,9 +150,9 @@ void main() {
 
     await tester.tap(find.byTooltip('Book options'));
     await settle();
-    await tester.tap(find.byKey(const Key('book-details')));
+    await tester.tap(find.byKey(const Key('book-settings')));
     await settle();
-    // The title is edited over the details, which then show the new one.
+    // The title is edited over the settings, which then show the new one.
     await tester.tap(find.byKey(const Key('book-title')));
     await settle();
     await tester.enterText(find.byKey(const Key('book-title-field')), 'Named');
@@ -180,8 +180,7 @@ void main() {
 
     final book = await tester.runAsync(() => db.booksDao.getBook('syosetu-n1'));
     expect(book!.coverPicture, _pic);
-    // The details stay open for the next change; close them.
-    await tester.tapAt(const Offset(10, 10));
+    await tester.pageBack();
     await settle();
     expect(find.byKey(const Key('book-cover')), findsOneWidget);
     // Tapping the cover offers to remove it.
@@ -194,11 +193,11 @@ void main() {
     );
     expect(cleared!.coverPicture, '');
 
-    // Deleting is behind Storage, and still asks. Nothing syncs, so there
-    // is no download to remove.
+    // Deleting is at the bottom of the settings, and still asks. Nothing
+    // syncs, so there is no download to remove.
     await tester.tap(find.byTooltip('Book options'));
     await settle();
-    await tester.tap(find.byKey(const Key('book-storage')));
+    await tester.tap(find.byKey(const Key('book-settings')));
     await settle();
     expect(find.byKey(const Key('book-locate')), findsOneWidget);
     expect(find.byKey(const Key('book-remove-download')), findsNothing);
@@ -207,6 +206,12 @@ void main() {
     expect(find.text('Delete "Named"?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await settle();
+
+    // Reading it as is is a switch there.
+    await tester.tap(find.byKey(const Key('book-read-as-is')));
+    await settle();
+    final asIs = await tester.runAsync(() => db.booksDao.getBook('syosetu-n1'));
+    expect(asIs!.readAsIs, isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
