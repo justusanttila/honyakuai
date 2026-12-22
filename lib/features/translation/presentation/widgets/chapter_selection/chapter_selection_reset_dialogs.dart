@@ -64,7 +64,9 @@ class ChapterSelectionResetDialogs {
       builder: (context) => AlertDialog(
         title: const Text('Reset Metadata Translation'),
         content: const Text(
-          'Are you sure you want to reset the translation for book metadata (title, author, chapter titles)? This action cannot be undone.',
+          'Delete the translated title, author, synopsis, tags and chapter '
+          'titles of this book? The chapters\' translated text stays. This '
+          'cannot be undone.',
         ),
         actions: [
           TextButton(

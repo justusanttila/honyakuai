@@ -368,8 +368,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: b5e8b0ce2931ab9c626e729f6f9b37f7b0c8cd8b
-      resolved-ref: b5e8b0ce2931ab9c626e729f6f9b37f7b0c8cd8b
+      ref: 3fc9dc4d7abb366546cfc0a75a022132d6e72f0f
+      resolved-ref: 3fc9dc4d7abb366546cfc0a75a022132d6e72f0f
       url: "https://github.com/justusanttila/drift_row_sync.git"
     source: git
     version: "0.1.5"

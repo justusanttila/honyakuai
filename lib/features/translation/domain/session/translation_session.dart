@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Variable;
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../../core/database/app_database.dart';
@@ -135,6 +136,11 @@ class TranslationSessionService {
   /// markers.
   static const format = 2;
 
+  /// What the seed of a new session starts with.
+  static const _seedHeader =
+      'Earlier in this book, as you translated it (context only; do not '
+      'translate it again):';
+
   /// Tokens left spare for what the estimate cannot see: the tool
   /// definition and the provider's own framing of messages.
   static const _margin = 600;
@@ -179,6 +185,11 @@ class TranslationSessionService {
       );
     }
 
+    // A batch that was reset, or is translated again, leaves the
+    // conversation: with its old translation still there the model would
+    // mostly copy it, and later batches would follow a text that is gone.
+    await _forgetReset(session, batchIndex);
+
     // Make room: when this batch would not fit, the oldest batches leave
     // the conversation in one go (see [ContextPruner]).
     final limit = settings.contextLength;
@@ -216,6 +227,7 @@ class TranslationSessionService {
     }
     session.contextTokens = fitted.tokens;
 
+    final previousBatch = await _previousBatch(bookId, batchIndex);
     var newGlossary = session.unsentGlossary(relevant);
     mpa.ChatMessage buildUserMessage() => mpa.ChatMessage(
       role: 'user',
@@ -391,6 +403,7 @@ class TranslationSessionService {
         relevantGlossary: relevant,
         stopReason: turn.stopReason,
         languages: languages,
+        previousBatch: previousBatch,
       );
       if (best == null || output.errorCount <= best.errorCount) best = output;
       final retry = output.hasErrors && attempt < maxRetries;
@@ -438,6 +451,81 @@ class TranslationSessionService {
     );
   }
 
+  /// Takes [batchIndex] and every batch without a translation now out of
+  /// [session]. The provider's cache still serves what comes before the
+  /// first one taken out.
+  Future<void> _forgetReset(_Session session, int batchIndex) async {
+    final starts = _batchStarts(session.messages);
+    if (starts.isEmpty) return;
+    final translated = {
+      for (final row
+          in await db
+              .customSelect(
+                'SELECT batch_index, is_translated FROM batches '
+                'WHERE book_id = ?',
+                variables: [Variable.withString(session.bookId)],
+              )
+              .get())
+        row.read<int>('batch_index'): row.read<bool>('is_translated'),
+    };
+    final kept = session.messages.sublist(0, starts.first);
+    final forgotten = <int>{};
+    for (var i = 0; i < starts.length; i++) {
+      final number = _batchNumber(session.messages[starts[i]]);
+      if (number != null &&
+          (number == batchIndex ||
+              (translated.isNotEmpty && translated[number] != true))) {
+        forgotten.add(number);
+        continue;
+      }
+      final end = i + 1 < starts.length
+          ? starts[i + 1]
+          : session.messages.length;
+      kept.addAll(session.messages.sublist(starts[i], end));
+    }
+    if (forgotten.isEmpty) return;
+    session.messages
+      ..clear()
+      ..addAll(kept);
+    session.batches.removeWhere(forgotten.contains);
+    // Glossary entries given with those batches are gone too.
+    session.sentGlossary.clear();
+    session.contextTokens = _estimate(session.messages);
+    session.contextReported = false;
+    AppLogger().i(
+      'Translation session for ${session.bookId} forgot batches '
+      '${forgotten.join(', ')}, which are to be translated again.',
+    );
+  }
+
+  static final _batchLine = RegExp(r'^Batch (\d+)\.$', multiLine: true);
+
+  /// The number of the batch the user message [message] gave.
+  static int? _batchNumber(mpa.ChatMessage message) {
+    final match = _batchLine.allMatches(message.content).lastOrNull;
+    return match == null ? null : int.parse(match.group(1)!);
+  }
+
+  /// The translation of the batch before [batchIndex], which the model has
+  /// in front of it.
+  Future<BatchDocument?> _previousBatch(String bookId, int batchIndex) async {
+    final row = await db.batchesDao.getBatchByBookAndIndex(
+      bookId,
+      batchIndex - 1,
+    );
+    if (row == null ||
+        !row.isTranslated ||
+        row.batchType == 'metadata' ||
+        row.translatedMarkdown == '[]') {
+      return null;
+    }
+    return BatchDocument.decode(
+      batchIndex: row.batchIndex,
+      sourceJson: row.sourceMarkdown,
+      translatedJson: row.translatedMarkdown,
+    );
+  }
+
   /// Drops every batch from [session], keeping the system message.
   /// False when there was nothing to drop.
   bool _dropEarlierBatches(_Session session) {
@@ -475,7 +563,7 @@ class TranslationSessionService {
     final maxChars = (limit * 0.25 * ContextPruner.charsPerToken).floor();
     if (seed.length <= maxChars) return seed;
     final cut = seed.indexOf('\n', seed.length - maxChars);
-    return 'Earlier in this book (context only; do not translate it again):\n'
+    return '$_seedHeader\n'
         '${seed.substring(cut < 0 ? seed.length - maxChars : cut + 1)}';
   }
 
@@ -603,9 +691,7 @@ class TranslationSessionService {
           ? earlier.length - settings.seedBatches
           : 0,
     );
-    final buffer = StringBuffer(
-      'Earlier in this book (context only; do not translate it again):\n',
-    );
+    final buffer = StringBuffer('$_seedHeader\n');
     for (final b in recent) {
       final doc = BatchDocument.decode(
         batchIndex: b.batchIndex,

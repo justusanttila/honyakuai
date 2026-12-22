@@ -112,4 +112,67 @@ void main() {
     expect(second.map((m) => m.role), ['system', 'user', 'assistant', 'user']);
     expect(second.last.content, 'Why not Maou?');
   });
+
+  testWidgets('a follow-up moves to the top, its answer below it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final long = [
+      for (var i = 0; i < 40; i++) 'Point $i about these words.',
+    ].join('\n\n');
+    final ai = AIService(
+      apiKey: 'x',
+      provider: AIProvider.anthropic,
+      model: 'test',
+      backend: _TextBackend([long, 'Short answer.', long]),
+    );
+    final explain = ExplainContext.fromDocument(
+      BatchDocument(
+        batchIndex: 1,
+        sourcePages: const ['魔王が来た。'],
+        translatedPages: const ['The Demon King came.'],
+      ),
+      first: 1,
+      selection: 'Demon King',
+    )!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ExplainSheet(
+            explainer: PassageExplainer(ai: ai, context: explain),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Reading the start of the answer, not its end.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
+    await tester.pumpAndSettle();
+
+    Future<void> ask(String question) async {
+      await tester.enterText(
+        find.byKey(const ValueKey('explain-question')),
+        question,
+      );
+      await tester.tap(find.byKey(const ValueKey('explain-send')));
+      await tester.pumpAndSettle();
+    }
+
+    await ask('Why not Maou?');
+    final top = tester.getTopLeft(find.byType(ExplainSheet)).dy;
+    expect(
+      tester.getTopLeft(find.text('Why not Maou?')).dy - top,
+      lessThan(60),
+    );
+    expect(
+      tester.getBottomLeft(find.textContaining('Short answer.')).dy - top,
+      lessThan(200),
+    );
+
+    // Also under a long answer, whose end is far below.
+    await ask('Tell me more');
+    expect(tester.getTopLeft(find.text('Tell me more')).dy - top, lessThan(60));
+  });
 }

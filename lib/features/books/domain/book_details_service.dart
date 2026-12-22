@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
+
 import '../../../core/database/app_database.dart';
 import '../../../core/language/book_languages.dart';
 import '../../../core/language/languages.dart';
@@ -113,13 +115,14 @@ class BookDetailsService {
     String bookId,
     AIService ai, {
     String targetLanguage = Languages.english,
+    CancelToken? cancelToken,
   }) async {
     final book = await _db.booksDao.getBook(bookId);
     if (book == null) return;
     final key = backgroundWorkKey(bookId);
     BackgroundWork.instance.hold(key, 'Translating the book details');
     try {
-      await _translate(book, ai, targetLanguage);
+      await _translate(book, ai, targetLanguage, cancelToken);
       unawaited(
         WorkNotices.instance.show(
           id: WorkNotices.bookDetails,
@@ -128,6 +131,8 @@ class BookDetailsService {
         ),
       );
     } catch (e) {
+      // Stopped as the account's library closes: nothing to tell.
+      if (cancelToken?.isCancelled ?? false) rethrow;
       unawaited(
         WorkNotices.instance.show(
           id: WorkNotices.bookDetails,
@@ -145,6 +150,7 @@ class BookDetailsService {
     Book book,
     AIService ai,
     String targetLanguage,
+    CancelToken? cancelToken,
   ) async {
     final glossary = await GlossaryRepository(
       database: _db,
@@ -158,6 +164,7 @@ class BookDetailsService {
       glossary: glossary,
       languages: languagesOf(book, targetLanguage),
       maxTitles: detailsChapterTitles,
+      cancelToken: cancelToken,
     );
   }
 }

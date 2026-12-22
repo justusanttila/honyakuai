@@ -198,9 +198,8 @@ class ReaderPositionNotifier extends StateNotifier<ReaderPosition?> {
   final SharedPreferences _prefs;
   final String _bookId;
 
-  /// Called after each saved move through the book, with the place and
-  /// whether the book had a place before (false the first time it opens).
-  final void Function(ReaderPosition position, {required bool moved})? onSaved;
+  /// Called with the place after each move that counts as reading.
+  final void Function(ReaderPosition position)? onSaved;
 
   static String keyFor(String bookId) => 'reader_position_$bookId';
 
@@ -214,12 +213,14 @@ class ReaderPositionNotifier extends StateNotifier<ReaderPosition?> {
     }
   }
 
-  void save(ReaderPosition position) {
+  /// Keeps [position]. Without [read] the book was only opened, or a place
+  /// in it jumped to; the first page a book opens on never counts as read.
+  void save(ReaderPosition position, {bool read = true}) {
     if (position == state) return;
     final moved = state != null;
     state = position;
     _prefs.setString(keyFor(_bookId), jsonEncode(position.toJson()));
-    onSaved?.call(position, moved: moved);
+    if (read && moved) onSaved?.call(position);
   }
 }
 
@@ -233,11 +234,10 @@ final readerPositionProvider =
       (ref, bookId) => ReaderPositionNotifier(
         ref.watch(sharedPreferencesProvider),
         bookId,
-        onSaved: (position, {required moved}) {
-          // Opening a book for the first time only looks at it; reading
-          // starts with the first move from the page it opened on.
-          if (moved) ref.read(lastReadProvider.notifier).markRead(bookId);
-          // The synced copy, for the account's other devices.
+        onSaved: (position) {
+          ref.read(lastReadProvider.notifier).markRead(bookId);
+          // The synced copy, for the account's other devices. They take it
+          // as the time the book was read, so a book only opened sends none.
           ReadingPlaces(
             ref.read(databaseProvider),
             ref.read(sharedPreferencesProvider),

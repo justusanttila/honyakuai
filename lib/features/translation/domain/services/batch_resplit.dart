@@ -8,6 +8,7 @@ import '../../../epub/domain/services/epub_batch_builder.dart';
 import '../../data/models/translatable_chapter.dart';
 import '../session/batch_sizing.dart';
 import 'constants.dart';
+import 'cut_tags.dart';
 
 /// What [BatchResplit.run] changed in a book.
 class ResplitResult {
@@ -118,7 +119,7 @@ class BatchResplit {
     if (_settled[bookId] == signature) return const ResplitResult();
 
     final pagesOfRuns = [
-      for (final run in runs) _pagesOf(run, placesOfChapter),
+      for (final run in runs) _pagesOf(run, placesOfChapter, webNovel),
     ];
     // Measuring takes seconds for a long novel: another isolate does it.
     final input = [
@@ -255,6 +256,7 @@ class BatchResplit {
   List<_RunPage> _pagesOf(
     List<_StoredBatch> run,
     Map<int, int> placesOfChapter,
+    bool webNovel,
   ) {
     final inRun = <int, int>{};
     for (final batch in run) {
@@ -278,7 +280,7 @@ class BatchResplit {
           whole[page.chapterId] = first;
           pages.add(first);
         } else {
-          joined.append(page.html);
+          joined.append(page.html, webNovel: webNovel);
         }
       }
     }
@@ -349,9 +351,7 @@ class _StoredBatch {
     final index = row.read<int>('batch_index');
     final type = row.read<String>('batch_type');
     final text = row.read<String>('original_text');
-    final htmls = text
-        .replaceAll(BatchResplit.marker, '')
-        .split(batchPageSeparatorRegex);
+    final htmls = _withoutMarker(text).split(batchPageSeparatorRegex);
     final pages = [
       if (htmls.length == links.length)
         for (var i = 0; i < links.length; i++)
@@ -377,6 +377,18 @@ class _StoredBatch {
       text,
     );
   }
+
+  /// [text] without the marker of a web novel batch split again. Such text
+  /// may have been joined with line breaks in the middle of a tag or a
+  /// sentence, where the chapter had none: they go too.
+  static String _withoutMarker(String text) {
+    if (!text.contains(BatchResplit.marker)) return text;
+    return CutTags.join(
+      text.replaceFirst(BatchResplit.marker, '').trimLeft(),
+    ).replaceAll(_strayBreak, '');
+  }
+
+  static final _strayBreak = RegExp(r'(?<=[^>\s])\n(?=[^<\s])');
 
   final int id;
   final int index;
@@ -412,8 +424,11 @@ class _RunPage {
       _RunPage(chapterId, chapterIndex, null, row, html);
 
   /// The parts were cut from the chapter's text without losing anything
-  /// but the line breaks around a cut, which HTML doesn't need.
-  void append(String more) => html = '$html\n$more';
+  /// but the line breaks around a cut, which HTML doesn't need. A web
+  /// novel's chapter has none: older versions cut it anywhere, also in a
+  /// tag or a sentence, so its parts go together as they are.
+  void append(String more, {required bool webNovel}) =>
+      html = webNovel ? '$html$more' : '$html\n$more';
 
   TranslatableChapter get page => TranslatableChapter(
     id: part == null

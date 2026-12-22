@@ -28,7 +28,11 @@ class EditProposal {
   String? rejectReason;
 
   /// True when the user moved on with a new message instead of deciding.
+  /// The change can still be applied then ([EditorChat.applySkipped]).
   bool skipped = false;
+
+  /// Why applying a skipped change did not work.
+  String? applyError;
 
   /// True when the call could not apply as written (see the preview's
   /// error) and went straight back to the model, unseen by the user.
@@ -167,6 +171,10 @@ class EditorChat extends ChangeNotifier {
   final Map<String, EditProposal> _proposals = {};
   final List<TranslationEdit> _turnEdits = [];
   String? _turnId;
+
+  /// What the user did while proposals wait, told to the model with the
+  /// next message: nothing may come between a call and its result.
+  final List<String> _heldNotes = [];
   AssistantEntry? _streaming;
   int _ids = 0;
 
@@ -239,6 +247,7 @@ class EditorChat extends ChangeNotifier {
     _meter.reset();
     entries.clear();
     _proposals.clear();
+    _heldNotes.clear();
     _paused = null;
     await database.aiSessionsDao.closeSessions(workspace.bookId, kind);
     _sessionId = null;
@@ -330,6 +339,9 @@ class EditorChat extends ChangeNotifier {
         '$addedBlock'
         '${mode == EditorMode.discuss ? '[Discuss mode: do not edit.]\n' : ''}';
     _answerOpenCalls();
+    final held = List.of(_heldNotes);
+    _heldNotes.clear();
+    held.forEach(_tellModel);
     _makeRoom('$prefix$trimmed');
     _messages.add(mpa.ChatMessage(role: 'user', content: '$prefix$trimmed'));
     _turnId = _id('turn');
@@ -362,9 +374,10 @@ class EditorChat extends ChangeNotifier {
         isError: true,
         content: p != null && p.returned
             ? 'Not applied: ${p.preview.error}'
-            : 'Not applied: the user did not approve or reject this change '
-                  'and wrote a new message instead. Read it before proposing '
-                  'again.',
+            : 'Not applied yet: the user did not approve or reject this '
+                  'change and wrote a new message instead. They can still '
+                  'apply it themselves, so propose it again only if it should '
+                  'change.',
       );
     }
     final outcome = await _coordinatorFor().resume(
@@ -522,7 +535,12 @@ class EditorChat extends ChangeNotifier {
     );
   }
 
-  EditorWorkspace _workspaceForTurn() {
+  /// The workspace for the running turn, or for a change applied outside
+  /// it, whose edits go to [edits].
+  EditorWorkspace _workspaceForTurn({
+    List<TranslationEdit>? edits,
+    String? turnId,
+  }) {
     final ws = workspace;
     return EditorWorkspace(
       bookId: ws.bookId,
@@ -534,11 +552,11 @@ class EditorChat extends ChangeNotifier {
       onTitlesChanged: ws.onTitlesChanged,
       shownBefore: ws.shownBefore,
       onEdit: (edit) {
-        _turnEdits.add(edit);
+        (edits ?? _turnEdits).add(edit);
         ws.onEdit(edit);
       },
       )
-      ..turnId = _turnId
+      ..turnId = turnId ?? _turnId
       // A sixth of the context per result, so a few reads fit in one turn.
       ..resultCharBudget =
           (_contextLength() * ContextPruner.charsPerToken / 6)
@@ -686,22 +704,81 @@ class EditorChat extends ChangeNotifier {
       }
       entry.undone = true;
       entry.undoError = null;
-      _messages.add(
-        mpa.ChatMessage(
-          role: 'user',
-          content:
-              '[The user undid your edits from that turn: '
-              '${entry.edits.map((e) => e.description).join('; ')}.]',
-        ),
-      );
-      _messages.add(
-        mpa.ChatMessage(role: 'assistant', content: 'Understood.'),
+      _tellModel(
+        '[The user undid your edits from that turn: '
+        '${entry.edits.map((e) => e.description).join('; ')}.]',
       );
       await _persist();
     } on StaleEditException catch (e) {
       entry.undoError = e.message;
     }
     notifyListeners();
+  }
+
+  /// Puts [note], something the user did in the app, in the conversation.
+  void _tellModel(String note) {
+    if (_paused != null) {
+      _heldNotes.add(note);
+      return;
+    }
+    _messages
+      ..add(mpa.ChatMessage(role: 'user', content: note))
+      ..add(mpa.ChatMessage(role: 'assistant', content: 'Understood.'));
+  }
+
+  /// Applies a proposal the user had passed over with a new message, say
+  /// to ask about it first. The change is checked against the text as it
+  /// is now, like any other, and can be undone.
+  Future<void> applySkipped(String callId) async {
+    final proposal = _proposals[callId];
+    if (proposal == null ||
+        !proposal.skipped ||
+        proposal.approved == true ||
+        busy) {
+      return;
+    }
+    busy = true;
+    activity = toolLabel(proposal.call);
+    proposal.applyError = null;
+    _cancel = CancelToken();
+    _holdWork();
+    notifyListeners();
+    final edits = <TranslationEdit>[];
+    // The tool uses this up; a second try must be checked against it too.
+    final shown = workspace.shownBefore[callId];
+    try {
+      final tool = buildEditorTools(
+        _workspaceForTurn(edits: edits, turnId: _id('turn')),
+        EditorMode.edit,
+        _languages,
+      ).firstWhere((t) => t.definition.name == proposal.call.name);
+      final result = await tool.handler(proposal.call, cancelToken: _cancel);
+      if (result.isError) {
+        proposal.applyError = result.content;
+      } else {
+        proposal.approved = true;
+        _tellModel(
+          '[The user applied the change you proposed before: '
+          '${proposal.preview.title}.]',
+        );
+      }
+    } on DioException catch (e) {
+      proposal.applyError = e.type == DioExceptionType.cancel
+          ? 'Stopped.'
+          : (e.message ?? '$e');
+    } catch (e) {
+      proposal.applyError = '$e';
+    }
+    if (proposal.approved != true && shown != null) {
+      workspace.shownBefore[callId] = shown;
+    }
+    if (edits.isNotEmpty) entries.add(TurnEditsEntry(_id('edits'), edits));
+    busy = false;
+    activity = null;
+    BackgroundWork.instance.release(_workKey);
+    notifyListeners();
+    // While other proposals wait, the conversation is stored as it was.
+    if (_paused == null) await _persist();
   }
 
   Future<void> _onEvent(mpa.ToolRunEvent event) async {
@@ -796,7 +873,10 @@ class EditorChat extends ChangeNotifier {
     for (final m in messages) {
       switch (m.role) {
         case 'user':
-          if (m.content.startsWith('[The user undid')) continue;
+          if (m.content.startsWith('[The user undid') ||
+              m.content.startsWith('[The user applied')) {
+            continue;
+          }
           final (text, added) = AddedParagraphsBlock.strip(
             ReviewPosition.strip(m.content),
           );

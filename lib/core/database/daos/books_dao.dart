@@ -122,6 +122,24 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
     );
   }
 
+  /// Drops the English title, author, synopsis and tags, so the book shows
+  /// in its own language again. A series named after the book follows.
+  Future<void> clearTranslatedDetails(String bookId) async {
+    final book = await getBook(bookId);
+    if (book == null) return;
+    if ((book.translatedTitle ?? '').isNotEmpty) {
+      await _renameSeriesAfter(bookId, book.title);
+    }
+    await (update(books)..where((b) => b.id.equals(bookId))).write(
+      const BooksCompanion(
+        translatedTitle: Value(null),
+        translatedAuthor: Value(null),
+        translatedSynopsis: Value(null),
+        translatedTags: Value(null),
+      ),
+    );
+  }
+
   /// A series made for one book is named after it: when that book gets a
   /// new English title, so does the series, unless it was renamed by hand
   /// or holds other books too.

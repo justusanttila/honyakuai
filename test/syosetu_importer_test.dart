@@ -8,6 +8,7 @@ import 'package:honyakuai/features/input/domain/syosetu_html_parser.dart';
 String indexPage({
   required List<(int, String)> episodes,
   int? next,
+  int? last,
   String? part,
 }) {
   final links = episodes
@@ -25,7 +26,10 @@ String indexPage({
   final pager = next == null
       ? ''
       : '<div class="c-pager"><a href="/n1234ab/?p=$next" '
-            'class="c-pager__item c-pager__item--next">次へ</a></div>';
+            'class="c-pager__item c-pager__item--next">次へ</a>'
+            '${last == null ? '' : '<a href="/n1234ab/?p=$last" '
+                      'class="c-pager__item c-pager__item--last">最後へ</a>'}'
+            '</div>';
   return '''
 <html><head><title>テスト小説</title>
 <link rel="canonical" href="https://ncode.syosetu.com/n1234ab/"></head>
@@ -375,6 +379,96 @@ void main() {
         '$base/5/',
         '$base/6/',
       ]);
+    });
+
+    group('a novel of 3300 chapters', () {
+      // 33 pages of contents, as Narou splits them.
+      Map<String, List<SyosetuResponse>> routes() => {
+        for (var page = 1; page <= 33; page++)
+          page == 1 ? '$base/' : '$base/?p=$page': [
+            SyosetuResponse(
+              200,
+              indexPage(
+                episodes: [
+                  for (var i = page * 100 - 99; i <= page * 100; i++)
+                    (i, '$i話'),
+                ],
+                next: page == 33 ? null : page + 1,
+                last: page == 33 ? null : 33,
+              ),
+            ),
+          ],
+        for (var i = 1; i <= 3300; i++)
+          '$base/$i/': [SyosetuResponse(200, episodePage(i, '$i話', '本文$i'))],
+      };
+      List<String> contents() => [
+        for (final uri in requests)
+          if (uri.path == '/n1234ab/') '$uri',
+      ];
+
+      test('importing a few reads only the pages they are on, and still '
+          'knows how many there are', () async {
+        final first = await importer(
+          routes(),
+        ).importFromInput('n1234ab', maxNewEpisodes: 10);
+        expect(first.episodeCount, 10);
+        expect(first.listedEpisodes, 3300);
+        expect(first.remainingEpisodes, 3290);
+        expect(contents(), ['$base/', '$base/?p=33']);
+      });
+
+      test('the next ten are read from their own page on', () async {
+        await importer(
+          routes(),
+        ).importFromInput('n1234ab', maxNewEpisodes: 5, firstEpisode: 1191);
+        expect(contents(), ['$base/?p=12', '$base/?p=33']);
+
+        requests.clear();
+        // Chapters 1196 to 1205 are on two pages.
+        final more = await importer(
+          routes(),
+        ).importFromInput('n1234ab', maxNewEpisodes: 10);
+        expect(contents(), ['$base/?p=12', '$base/?p=13', '$base/?p=33']);
+        expect(more.addedEpisodes, 10);
+        expect(more.title, 'テスト小説');
+        expect(more.author, '山田太郎');
+        expect(more.skippedEpisodes, 1190);
+        expect(more.remainingEpisodes, 3300 - 1205);
+        expect(await webNovelChapterRange(more.outputPath), (
+          first: 1191,
+          last: 1205,
+        ));
+      });
+
+      test('after the last chapter there is nothing more to load', () async {
+        await importer(
+          routes(),
+        ).importFromInput('n1234ab', maxNewEpisodes: 5, firstEpisode: 3296);
+        requests.clear();
+        final more = await importer(
+          routes(),
+        ).importFromInput('n1234ab', maxNewEpisodes: 10);
+        expect(more.addedEpisodes, 0);
+        expect(more.remainingEpisodes, 0);
+        expect(requests.map((u) => '$u'), ['$base/?p=33']);
+      });
+
+      test('starting past the end says how many there are without reading '
+          'every page', () async {
+        await expectLater(
+          importer(
+            routes(),
+          ).importFromInput('n1234ab', maxNewEpisodes: 10, firstEpisode: 5000),
+          throwsA(
+            isA<SyosetuImportException>().having(
+              (e) => e.message,
+              'message',
+              contains('has 3300 chapters'),
+            ),
+          ),
+        );
+        expect(contents(), ['$base/?p=50', '$base/', '$base/?p=33']);
+      });
     });
 
     test('starting past the last chapter is a readable error', () async {

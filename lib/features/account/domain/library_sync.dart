@@ -392,6 +392,7 @@ class LibrarySync extends ChangeNotifier {
       await _log!.claimLibrary();
       final scripts = await sealedDirectory.scripts();
       await sync.sync(await _scopes(account.id, scripts));
+      await db.projectsDao.adoptLeftBooks();
       await _finishDownloads();
       await _deleteGoneBooks(account.id, scripts);
       final arrived = await PictureSync(

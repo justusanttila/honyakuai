@@ -86,30 +86,81 @@ abstract final class ParagraphMarkers {
 
     final texts = <int, List<String>>{};
     final order = <int>[];
-    final matches = _marker.allMatches(answer).toList();
-    final before = answer.substring(0, matches.first.start).trim();
     final last = first + count - 1;
+    final all = _marker.allMatches(answer).toList();
+    // A model that writes the page twice, or copies the batch before it
+    // and then translates this one, starts counting again: only the last
+    // whole run through the paragraphs is the answer.
+    final matches = _lastWholeRun(all, first, last) ?? all;
+    var before = identical(matches, all)
+        ? answer.substring(0, matches.first.start).trim()
+        : '';
     // Paragraphs the model joined to the one before them.
     final joined = <int>{};
-    for (var i = 0; i < matches.length; i++) {
-      final m = matches[i];
+    // Paragraphs given again, with other text, after later ones.
+    final repeated = <int>{};
+    int? previous;
+    for (final m in matches) {
       final numbers = _numbers(m);
       final number = numbers.first;
       if (_validJoin(numbers, first, last)) joined.addAll(numbers.skip(1));
-      final end = i + 1 < matches.length ? matches[i + 1].start : answer.length;
-      final text = _oneLine(answer.substring(m.end, end));
+      final next = all.where((other) => other.start >= m.end).firstOrNull;
+      final text = _oneLine(answer.substring(m.end, next?.start));
       if (!texts.containsKey(number)) order.add(number);
-      // A number given twice is one paragraph the model split, unless the
-      // text is the same again: then the model repeated its answer.
+      // A number given twice in a row is one paragraph the model split,
+      // unless the text is the same again: then the model repeated its
+      // answer. Coming back to a number later is no split: that text
+      // belongs somewhere else.
       final parts = texts[number] ??= [];
-      if (!parts.contains(text)) parts.add(text);
+      if (!parts.contains(text)) {
+        if (parts.isNotEmpty && number != previous) {
+          repeated.add(number);
+          parts.clear();
+        }
+        parts.add(text);
+      }
+      previous = number;
     }
-    if (before.isNotEmpty) texts[order.first]!.insert(0, _oneLine(before));
+
+    final issues = <TranslationIssue>[];
+    if (before.isNotEmpty) {
+      before = _oneLine(before);
+      if ((texts[first] ?? const []).every((t) => t.isEmpty)) {
+        // The model left out the first marker.
+        texts[first] = [before];
+      } else {
+        // Text with no marker while every marker has its own: the end of
+        // the batch before, or a remark. It is no paragraph's translation.
+        issues.add(
+          TranslationIssue(
+            code: 'extra_text',
+            severity: IssueSeverity.warning,
+            alias: BatchDocument.aliasFor(batchIndex, first),
+            quote: before.length > 80 ? '${before.substring(0, 80)}…' : before,
+            message:
+                'The answer had text before this paragraph that belongs to '
+                'no paragraph, so it was left out.',
+          ),
+        );
+      }
+    }
+    if (repeated.isNotEmpty) {
+      issues.add(
+        TranslationIssue(
+          code: 'paragraph_alignment',
+          severity: IssueSeverity.error,
+          alias: BatchDocument.aliasFor(batchIndex, repeated.first),
+          message:
+              'Page ${page + 1} gives ${repeated.map(marker).join(', ')} more '
+              'than once with different text. Each paragraph must come once, '
+              'with only its own translation.',
+        ),
+      );
+    }
 
     // A joined paragraph also given text of its own was not really joined.
     joined.removeWhere(texts.containsKey);
 
-    final issues = <TranslationIssue>[];
     final unexpected = order.where((n) => n < first || n > last).toList();
     if (unexpected.isNotEmpty) {
       issues.add(
@@ -164,6 +215,30 @@ abstract final class ParagraphMarkers {
       source: newSource,
       joined: joined,
     );
+  }
+
+  /// The last stretch of [matches] that counts up through every paragraph
+  /// from [first] to [last], when the numbers start over at least once;
+  /// null when they don't, or that stretch does not have them all.
+  static List<RegExpMatch>? _lastWholeRun(
+    List<RegExpMatch> matches,
+    int first,
+    int last,
+  ) {
+    final runs = <List<RegExpMatch>>[];
+    var highest = 0;
+    for (final m in matches) {
+      final numbers = _numbers(m);
+      if (runs.isEmpty || numbers.first < highest) runs.add([]);
+      runs.last.add(m);
+      highest = numbers.last;
+    }
+    if (runs.length < 2) return null;
+    final given = {for (final m in runs.last) ..._numbers(m)};
+    for (var n = first; n <= last; n++) {
+      if (!given.contains(n)) return null;
+    }
+    return runs.last;
   }
 
   /// Whether [numbers] from one marker name paragraphs that follow each

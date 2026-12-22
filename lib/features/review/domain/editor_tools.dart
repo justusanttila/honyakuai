@@ -6,7 +6,9 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import '../../../core/language/language_profile.dart';
 import '../../../core/language/language_text.dart';
 import '../../glossary/data/models/glossary.dart';
+import '../../translation/domain/services/html_debris.dart';
 import 'batch_document.dart';
+import 'dialogue_quotes.dart';
 import 'passage_retranslator.dart';
 import 'review_repository.dart';
 import 'translation_issue.dart';
@@ -123,7 +125,7 @@ Object? _renamedSchema(Object? value, LanguagePair pair) => switch (value) {
 };
 
 const String editorSystemPrompt = '''
-You are the editing assistant in HonyakuAI, an app that translates Japanese light novels into English. The user is reviewing a finished or partial translation with you.
+You are the editing assistant in HonyakuAI, an app that translates Japanese light novels into English. You made this translation yourself, batch by batch, and the user is now reviewing it with you. Speak of its choices as your own, never as some translator's. The user may have changed lines by hand since, and you cannot see your thinking from back then: when asked why a line reads as it does, explain it from the source and the text, and say so when it is simply a mistake.
 
 The book is stored in batches. Each batch is a list of paragraphs, and each paragraph has an alias like b12.3 (batch 12, paragraph 3) with its Japanese source and English translation. Paragraph n of the translation always corresponds to paragraph n of the source.
 
@@ -132,7 +134,7 @@ How to work:
 - Read before you judge: use list_batches, read_batch, search and list_issues to find the text. Quote aliases when you talk about passages so the user can find them.
 - Book and chapter titles are kept apart from the paragraphs. list_chapters shows every chapter's original Japanese title and its English title, with the chapter numbers and batches; read_batch starts with the titles of the chapters in that batch. To change an English title, call edit_title (a proposal, like an edit).
 - Keep names and terms consistent with the glossary: list_glossary shows it, update_glossary adds a term or changes its English. Natural, fluent English that keeps the voice of the original is the goal; do not flatten the style. Render -tachi (たち/達) naturally ("Kazuto and his friends", "Kazuto's group", "they", or names when the scene makes clear who is meant), not as "X and others", and never guess names.
-- To change the translation, call edit_translation. It replaces every paragraph from `from` to `to`, so `lines` must hold exactly one line for each paragraph in that range, in order, including the ones you leave as they are (copy those unchanged). To fix one paragraph, give only `from` and one line; to fix paragraphs that are far apart, make one call for each. Each edit is shown to the user as a proposal; keep each proposal small and focused so it is easy to approve.
+- To change the translation, call edit_translation. It replaces every paragraph from `from` to `to`, so `lines` must hold exactly one line for each paragraph in that range, in order, including the ones you leave as they are (copy those unchanged). To fix one paragraph, give only `from` and one line; to fix paragraphs that are far apart, make one call for each. Each line is the whole paragraph as it will be printed: keep the quotation marks around dialogue, the *emphasis* and the punctuation. Each edit is shown to the user as a proposal; keep each proposal small and focused so it is easy to approve.
 - For leftover Japanese, passages flagged while reading or glossary misses, call retranslate_passages: it translates just those paragraphs again from the Japanese, with their context. Use edit_translation when you already know the fix.
 - When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste. flag_issue is for problems you leave for the user: when you fix a problem with edit_translation, do not flag it as well. An edit to a paragraph closes the notes on it.
 - If a tool says an edit was rejected, do not repeat it. Ask the user or propose something different.
@@ -715,7 +717,8 @@ mpa.RegisteredTool _editTranslation(EditorWorkspace ws) => mpa.RegisteredTool(
   ),
   handler: _safe((call, _) async {
     final edit = await previewTarget(call.arguments);
-    final lines = [for (final l in call.arguments['lines'] as List) '$l'];
+    final batch = await ws.repository.batch(ws.bookId, edit.batchIndex);
+    final lines = _cleanLines(batch.document, edit, call.arguments);
     final applied = await ws.repository.replaceParagraphs(
       bookId: ws.bookId,
       batchIndex: edit.batchIndex,
@@ -761,8 +764,10 @@ mpa.RegisteredTool _updateGlossary(EditorWorkspace ws) => mpa.RegisteredTool(
     if (term.isEmpty || english.isEmpty) {
       throw ArgumentError('term and preferred_en are required.');
     }
+    // A built-in entry is shared by every series, so it stays as it is and
+    // this series gets its own, which goes before it.
     final existing = (await ws.loadGlossary())
-        .where((g) => g.term == term)
+        .where((g) => g.term == term && !g.isSystem)
         .firstOrNull;
     await ws.saveGlossary(
       GlossaryEntry(
@@ -928,6 +933,28 @@ Future<EditTarget> previewTarget(Map<String, dynamic> args) async {
   return EditTarget(batchIndex, from, to);
 }
 
+/// The new lines of an `edit_translation` call as they are shown and saved:
+/// without HTML tags, and with the quotes the model left off its dialogue.
+List<String> _cleanLines(
+  BatchDocument document,
+  EditTarget target,
+  Map<String, dynamic> args,
+) {
+  final paragraphs = document.paragraphs;
+  final lines = [for (final l in args['lines'] as List) '$l'];
+  for (var i = 0; i < lines.length; i++) {
+    final index = target.from - 1 + i;
+    if (index < 0 || index >= paragraphs.length) continue;
+    final p = paragraphs[index];
+    lines[i] = DialogueQuotes.restore(
+      source: p.source,
+      before: p.translation ?? '',
+      after: HtmlDebris.stripLine(lines[i], source: p.source),
+    );
+  }
+  return lines;
+}
+
 /// What an edit proposal would change, for the approval card.
 class EditPreview {
   const EditPreview({
@@ -954,8 +981,8 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
     case 'edit_translation':
       try {
         final target = await previewTarget(args);
-        final lines = [for (final l in args['lines'] as List) '$l'];
         final batch = await ws.repository.batch(ws.bookId, target.batchIndex);
+        final lines = _cleanLines(batch.document, target, args);
         final ps = batch.document.paragraphs;
         ws.shownBefore[call.id] = {
           for (var n = target.from; n <= target.to; n++)

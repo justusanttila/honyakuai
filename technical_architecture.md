@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, iOS, Windows, macOS and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 25),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 26),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
@@ -354,7 +354,10 @@ each line is measured once; measuring a long novel still takes seconds,
 so with a measure it runs in another isolate. Title batches are still sized in
 characters. Web novels (`oneChapterPerContentBatch`) never put two
 chapters in a batch; a chapter too long for one is split into parts,
-each its own batch. The thinking room is an eighth of the context
+each its own batch. Such a chapter is one line of HTML, so
+`forceSplitLongTextImpl` cuts it after a paragraph, a `<br>` or a sentence,
+never in a tag; `CutTags` mends what versions before that cut in a tag.
+The thinking room is an eighth of the context
 length (4k to 16k), and the answer limit is 1.6 times the batch's
 source characters (4k to 32k).
 
@@ -422,6 +425,10 @@ one growing conversation, stored in `ai_sessions`:
   context.
 - Claude thinking blocks are kept on the messages and replayed unchanged.
 - A batch that fails every attempt leaves no turns behind in the session.
+- Before a batch is translated, its own earlier turns and those of every
+  batch without a translation now are taken out of the session
+  (`_forgetReset`), so a reset batch is not copied from its old
+  translation. The cached prefix ends at the first turn taken out.
 - Context meter: the session state stores `contextTokens` (the last
   accepted request's prompt plus answer, from `turnContextTokens`, which
   counts cache the same way for every provider and, when the provider
@@ -443,7 +450,11 @@ one growing conversation, stored in `ai_sessions`:
 answer with no model call: missing pages, answers cut off at the output
 limit, source-language text left in the translation, lost image placeholders, merged or
 split paragraphs, pages far shorter or longer than their source, and
-glossary terms not used. Errors send the batch back to the model inside
+glossary terms not used (of the built-in honorifics only the words for
+brothers and sisters, in any spelling), and paragraphs copied from the batch
+before. `HtmlDebris` first takes out HTML tags the model wrote, and
+`ParagraphMarkers.align` keeps text that belongs to no paragraph, or an
+earlier pass through the markers, out of the page. Errors send the batch back to the model inside
 the same request loop; warnings are stored as issues on the batch for
 review. A batch that still fails its checks is saved with its issues and
 marked failed.
@@ -501,7 +512,9 @@ counted with tiktoken, never more than the provider's output count).
 stored batch's `original_text` with `BatchMeasure.answerTokens` in an
 isolate (`BatchEstimates`, services/batch_estimates.dart); a batch with no
 text on the device (a web novel imported elsewhere) counts as the average.
-The card above the Translate button adds them up for the selection.
+The card above the Translate button adds them up for the selection; until a
+long book is measured it measures the selected batches alone
+(`selectedBatchEstimatesProvider`). A run measures only its own batches.
 
 The run's percentage (`RunProgress`, services/streaming_progress.dart) is
 the expected tokens of the batches it is done with (translated, failed or
@@ -511,8 +524,10 @@ it never goes back. The share compares the page text streamed so far
 (`TranslatedTextCounter`, turned into tokens with the target language's
 tokens per character) with the batch's estimate, corrected by what this
 run's finished batches wrote against theirs (`BatchProgressEstimator`,
-capped at 95%). For providers that send tool arguments only at the end
-(Venice), it moves by elapsed time instead.
+capped at 95%). While no text has arrived (the model thinks) the bar creeps
+by the clock, up to 30% of the batch, and the text then moves it over what
+is left. For providers that send tool arguments only at the end (Venice),
+it moves by elapsed time once a batch has shown how long one takes.
 
 The finished run's card splits the tokens received into writing (the
 answers' tiktoken count) and thinking (what the provider counted beyond
@@ -542,13 +557,22 @@ because they reject forced tool choice.
   (review/domain/paragraph_join.dart) makes two paragraphs one in source,
   English and the stored HTML, and moves later notes up by one. A
   snackbar offers to translate the joined paragraph again.
+- **Split joined lines** (same editor and the row menu, on paragraphs
+  `joinedParagraphs` finds to be several lines of the page):
+  `ReviewRepository.splitParagraph` / `splitJoined` puts the page's own
+  lines back, drops the remembered join and moves later notes down. Right
+  after a join the exact halves come back (`JoinedHalves`); otherwise
+  `divideTranslation` guesses where the translation is cut.
 - **Editing assistant**: `EditorChat` (review/domain/editor_chat.dart)
   runs a tool loop with Discuss and Edit modes. Its tools
   (`editor_tools.dart`) are `list_batches`, `read_batch`, `search`,
   `list_issues`, `run_checks`, `find_leftover_japanese`, `flag_issue`,
   `edit_translation`, `update_glossary`, `retranslate_batches` and
   `retranslate_passages`. Edits arrive as proposals to approve or reject,
-  and each turn can be undone. The conversation is stored in
+  and each turn can be undone. A proposal passed over with a new message
+  can still be applied (`EditorChat.applySkipped`): the tool runs without
+  the model, checked against the text shown, and the model is told in the
+  conversation. The conversation is stored in
   `ai_sessions` and pruned whole turns at a time to fit the context
   length. The chat UI comes from `conversation_ui`. Each user message
   starts with an `[Open in Review: …]` line (`ReviewPosition`,
@@ -598,9 +622,18 @@ imported before fill them from their file when their book page opens
 original page" and the reader's top bar an "Open original chapter"
 button (`openInBrowser`, core/utils/open_link.dart, url_launcher).
 
+The reader's page view holds a window of whole chapters around the open
+one (`_window` in reader_view.dart), so a chapter border is an ordinary
+page turn. The window is made anew around the current chapter only while
+the page is at rest with no finger on it (`_moveWindow`); replacing the
+page view under a finger would drop its swipe. `_PageTurnPhysics` ends a
+swipe in the time a tap's turn takes.
+
 The reader is always full screen (`BookRoutes.openReader`). The place
 is kept in `readerPositionProvider`; only moving through the book saves
-it, opening or laying out again never does. It opens without bars, shows
+it, opening or laying out again never does. Only a page turn also counts
+as reading (`lastReadProvider`, and the synced reading place), not
+opening the book, the contents or the slider. It opens without bars, shows
 them over the page on a center tap, and has a page slider for the
 current chapter plus chapter skip buttons. On Android the volume buttons
 turn its pages: `MainActivity` consumes volume keys only while Dart holds
@@ -620,7 +653,8 @@ sends the selection's paragraphs with one paragraph either side (same
 batch), each with its Japanese, plus glossary entries whose term is in the
 source or whose English is in the selection. `ExplainSheet`
 (review/presentation/widgets/explain_sheet.dart) streams the answer and
-takes follow-up questions, which resend the turns so far.
+takes follow-up questions, which resend the turns so far. A follow-up
+moves to the top of the sheet and its answer grows below it.
 
 ## 9. Input and imports
 
@@ -639,6 +673,10 @@ takes follow-up questions, which resend the turns so far.
   to the book. The UI says "chapters" throughout; the sites' word
   "episode" survives only in code names (`SyosetuEpisode`, the
   `episodes` import phase, the `data-episode` file attribute).
+  A Syosetu contents page lists 100 chapters, so an import starts at the
+  page of the last chapter held, stops at the page with the last one
+  asked for, and reads the final page only for the total. When the
+  chapters have moved it reads from the first page instead.
 - **Details**: after an import, `BookDetailsService`
   (books/domain/book_details_service.dart) stores the chapter total the
   table of contents listed, then looks up the synopsis, tags, status and
@@ -649,6 +687,14 @@ takes follow-up questions, which resend the turns so far.
   (`translateBookMetadata`) for the title, synopsis, tags and the first
   ten untranslated chapter titles (`maxTitles`), and marks that batch
   translated only when no titles are left; a run's batch does the rest.
+  These requests are jobs of `bookDetailsJobsProvider`
+  (books/presentation/book_details_jobs.dart), one at a time and apart
+  from the page, so the book page, the library row and
+  `DetailsStatusBar` (above the run bar) show the same job; a failure
+  stays with its reason until it is tried again.
+- **Resetting the metadata** is offered once any of it is translated
+  (`hasTranslatedMetadataProvider`), whether or not its batch is done,
+  and clears the title, author, synopsis, tags and chapter titles.
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
   any dialog. A novel that is being translated waits for its run, then
@@ -697,7 +743,9 @@ through the system save dialog.
 ## 11. Glossary
 
 Entries live in `glossary_entries`, per project, with the built-in
-honorifics shared. `GlossaryMatcher` picks the entries a batch needs
+honorifics shared (`app_database_seed.dart`; schema 26 added aniki, aneki
+and more spellings of onii-chan and onee-chan). A series' own entry for a
+term goes before the built-in one. `GlossaryMatcher` picks the entries a batch needs
 (aliases and name parts). Import and export of YAML happen only on the
 glossary page (`pickAndImportGlossary`,
 glossary/presentation/glossary_import.dart). The glossary check skips a
@@ -741,7 +789,13 @@ term found only inside a longer katakana or kanji word
     `<book>/batch/<index>`, `<series uid>/term/<term>`, honorifics
     `honorific-<term>`), so the same book imported on two devices before
     they synced comes together as one, and a deleted book imported again
-    comes back everywhere. A row from another device carries only synced
+    comes back everywhere. On such a first meeting an untranslated field
+    never replaces a translated one (`blanks`), whichever is newer. The
+    book can be in one series, so the other device's series for it is
+    folded into that one when it is left empty (core/sync/lost_series.dart,
+    also used by `mergeLibrary`). A book whose series was deleted
+    elsewhere gets a series of its own (`ProjectsDao.adoptLeftBooks`, after
+    each round and at start). A row from another device carries only synced
     columns, so every NOT NULL column without a default must be in the
     registry (test/core/sync_tables_test.dart checks this).
   - Server names (`LibraryNames`): the account's library project has the
@@ -809,8 +863,10 @@ constructors and are tested without Flutter where possible.
 
 ## 14. Builds and tests
 
-- `CI` (pull requests) runs `flutter analyze` and `flutter test`, with
-  one rerun when the run ended only in a `flutter_tester` segfault.
+- `CI` (pull requests) runs `flutter analyze` and a smoke set of test
+  files, one from each step of a translation; started by hand it runs the
+  full suite instead, which is otherwise run locally before a pull request.
+  A file that ended only in a `flutter_tester` segfault is run again.
 - `Build` (manual) makes an Android APK, a Windows installer and a Linux
   bundle. Both check out the two packages beside the app with the
   `PACKAGES_TOKEN` secret; signing secrets are listed in the README.

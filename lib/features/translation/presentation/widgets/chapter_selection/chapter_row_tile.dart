@@ -28,6 +28,9 @@ class ChapterRowTile extends StatelessWidget {
   /// What the running translation and the queue will do with the row.
   final ChapterRunMarks runMarks;
 
+  /// For the metadata row: whether some of it is translated already.
+  final bool metadataStarted;
+
   const ChapterRowTile({
     super.key,
     required this.item,
@@ -40,6 +43,7 @@ class ChapterRowTile extends StatelessWidget {
     this.onEditTitle,
     this.number,
     this.runMarks = ChapterRunMarks.none,
+    this.metadataStarted = false,
   });
 
   @override
@@ -220,7 +224,9 @@ class ChapterRowTile extends StatelessWidget {
       onSelected: (selected) {
         selectedMetadata.value = selected;
       },
-      showReset: isTranslated || isFailed,
+      // Also with part of it translated (Translate book details does the
+      // first titles), so that part can be deleted without the rest.
+      showReset: isTranslated || isFailed || metadataStarted,
       resetTooltip: isFailed
           ? 'Metadata failed; reset and retry'
           : 'Reset metadata translation',

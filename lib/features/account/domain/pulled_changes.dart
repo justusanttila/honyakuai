@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers/database_provider.dart';
@@ -5,6 +7,7 @@ import '../../../core/providers/settings_provider.dart';
 import '../../../services/app_logger.dart';
 import '../../books/presentation/book_cover.dart';
 import '../../input/domain/web_novel_source_refill.dart';
+import '../../projects/presentation/project_controller.dart';
 import '../../reader/data/reading_places.dart';
 import '../../reader/presentation/reader_providers.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
@@ -33,6 +36,9 @@ void showPulledChanges(Ref ref, Set<String> scopes) {
         scope.substring(LibrarySync.placeArrived.length),
   ];
   if (places.isNotEmpty) _takePlaces(ref, places);
+  if (scopes.contains('library')) {
+    unawaited(ref.read(projectControllerProvider).followOpenBook());
+  }
   if (books.isNotEmpty) {
     ref.read(bookStructureRevisionProvider.notifier).state++;
     refillWebNovelSources(ref, books.where(_isWebNovelId).toList());

@@ -23,7 +23,7 @@ order: 14
 <ul>
   <li><strong>Explain</strong>: what the original says there, what the translation changes or loses, and any wordplay, honorifics or slang. Ask follow-up questions in the same sheet.</li>
   <li><strong>Flag</strong>: mark a passage that reads wrong, with a note if you like, and fix it later in the Review tab.</li>
-  <li><strong>Review</strong>: open that paragraph in the Review tab.</li>
+  <li><strong>Review</strong>: open the selected paragraphs, marked, in the Review tab.</li>
   <li><strong>Assistant</strong>: add the paragraph to your next message to the assistant.</li>
 </ul>
 

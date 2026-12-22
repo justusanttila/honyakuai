@@ -36,19 +36,43 @@ class ProjectsDao extends DatabaseAccessor<AppDatabase>
 
   /// Makes sure there is a project to work in and that no book or glossary
   /// entry is left outside one. Returns the first project's id.
+  ///
+  /// The books from before projects existed go into the first one together;
+  /// later, a book left outside gets one of its own ([adoptLeftBooks]).
   Future<int> ensureProject() async {
     final existing = await getProjects();
     final id = existing.isEmpty
         ? await createProject(firstProjectName)
         : existing.first.id;
-    await (update(books)..where((b) => b.projectId.isNull())).write(
-      BooksCompanion(projectId: Value(id)),
-    );
+    if (existing.isEmpty) {
+      await (update(books)..where((b) => b.projectId.isNull())).write(
+        BooksCompanion(projectId: Value(id)),
+      );
+    } else {
+      await adoptLeftBooks();
+    }
     await (update(glossaryEntries)
           ..where((g) => g.projectId.isNull() & g.isSystem.equals(false)))
         .write(GlossaryEntriesCompanion(projectId: Value(id)));
     return id;
   }
+
+  /// Gives every book without a series one of its own, named after it. A
+  /// book is left without one when its series was deleted on another
+  /// device while this one kept the book; the library lists books by
+  /// series, so it would not show at all.
+  Future<void> adoptLeftBooks() => transaction(() async {
+    final left = await (select(
+      books,
+    )..where((b) => b.projectId.isNull())).get();
+    for (final book in left) {
+      final english = book.translatedTitle?.trim() ?? '';
+      final id = await createProject(english.isEmpty ? book.title : english);
+      await (update(books)..where((b) => b.id.equals(book.id))).write(
+        BooksCompanion(projectId: Value(id)),
+      );
+    }
+  });
 
   /// Removes the project row and its glossary. The caller deletes the
   /// project's books first.

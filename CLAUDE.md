@@ -23,7 +23,9 @@ lives and how a run works; read its section on an area before changing it.
   `dart run build_runner build`. A table change raises `schemaVersion` in
   `AppDatabase` with a new step in `app_database_migrations.dart`; never
   change an older step.
-- CI runs on pull requests only; the Build workflow only when started by
+- CI runs analyze and a smoke set of tests on pull requests (the full
+  suite only when started by hand), so the local full suite is the real
+  gate before a pull request. The Build workflow runs only when started by
   hand. Never add push triggers.
 
 ## Things that are easy to break

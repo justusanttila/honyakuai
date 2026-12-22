@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../../../../core/navigation/top_page.dart';
+import '../../../books/presentation/book_details_jobs.dart';
 import '../../../books/presentation/book_navigation.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../providers/translation_queue_provider.dart';
@@ -41,6 +42,18 @@ bool runBarShows({
   return true;
 }
 
+/// Whether the bar for book details being translated shows over a page
+/// named [topPage]: everywhere but in the reader and over the keyboard. The
+/// book's own page says it too, but further down.
+bool detailsBarShows({
+  required List<BookDetailsJob> jobs,
+  required String? topPage,
+  required bool keyboardUp,
+}) =>
+    !keyboardUp &&
+    jobs.any((job) => job.busy) &&
+    !(topPage != null && topPage.startsWith(BookRoutes.read('')));
+
 /// Puts the bottom run bar under every page of the app. Used as
 /// [MaterialApp.builder], so it sits outside the navigator and stays put
 /// while pages come and go.
@@ -61,6 +74,11 @@ class RunBarHost extends ConsumerWidget {
           translatePanelShown: ref.watch(translatePanelShownProvider),
           keyboardUp: media.viewInsets.bottom > 0,
         );
+        final showsDetails = detailsBarShows(
+          jobs: ref.watch(bookDetailsJobsProvider),
+          topPage: topPage,
+          keyboardUp: media.viewInsets.bottom > 0,
+        );
         // The tree keeps its shape either way, so the navigator is never
         // rebuilt from scratch.
         return Column(
@@ -69,17 +87,26 @@ class RunBarHost extends ConsumerWidget {
               // The bar takes the space of the system's navigation bar, so
               // pages above it have nothing to keep clear at the bottom.
               child: MediaQuery(
-                data: shows ? media.removePadding(removeBottom: true) : media,
+                data: shows || showsDetails
+                    ? media.removePadding(removeBottom: true)
+                    : media,
                 child: child,
               ),
             ),
-            if (shows)
+            if (shows || showsDetails)
               Material(
                 elevation: 8,
                 color: Theme.of(context).colorScheme.surfaceContainerHigh,
                 child: SafeArea(
                   top: false,
-                  child: RunStatusBar(onOpen: _openRun),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (showsDetails) const DetailsStatusBar(),
+                      if (shows) const RunStatusBar(onOpen: _openRun),
+                    ],
+                  ),
                 ),
               ),
           ],
@@ -92,6 +119,72 @@ class RunBarHost extends ConsumerWidget {
     final context = appNavigatorKey.currentContext;
     if (context == null) return;
     BookRoutes.openWork(context, bookId);
+  }
+}
+
+/// Which book's details are being translated and what the model is doing,
+/// over a thin progress line, with how many books' details wait behind it.
+/// Tapping it opens the book's page.
+class DetailsStatusBar extends ConsumerWidget {
+  const DetailsStatusBar({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final busy = [
+      for (final job in ref.watch(bookDetailsJobsProvider))
+        if (job.busy) job,
+    ];
+    if (busy.isEmpty) return const SizedBox.shrink();
+    final job = busy.first;
+    final theme = Theme.of(context);
+    final heading = 'Translating the details of ${job.title}';
+    final detail = [
+      job.activity,
+      if (busy.length > 1) '${busy.length - 1} queued',
+    ].join(' · ');
+    return Semantics(
+      button: true,
+      label: '$heading. $detail. Opens the book.',
+      excludeSemantics: true,
+      child: InkWell(
+        key: const Key('details-status-bar'),
+        onTap: () {
+          final context = appNavigatorKey.currentContext;
+          if (context != null) BookRoutes.openPage(context, job.bookId);
+        },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const LinearProgressIndicator(minHeight: 2),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    heading,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    detail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

@@ -21,6 +21,7 @@ import '../../domain/added_paragraphs.dart';
 import '../../domain/batch_document.dart';
 import '../../domain/editor_tools.dart';
 import '../../domain/note_navigation.dart';
+import '../../domain/paragraph_join.dart';
 import '../../domain/passage_retranslator.dart';
 import '../../domain/review_position.dart';
 import '../../domain/review_repository.dart';
@@ -63,8 +64,35 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   final _scroll = ScrollController();
   final _list = ListController();
 
-  /// The paragraph opened from the reader, marked until another is.
-  String? _highlight;
+  /// The paragraphs opened from the reader (all that were selected there),
+  /// or the one last worked on, marked until others are.
+  List<String> _marked = const [];
+
+  /// The first of them, where the note arrows go on from.
+  String? get _highlight => _marked.firstOrNull;
+
+  /// The paragraph joined last and what it was joined from.
+  (String, JoinedHalves)? _lastJoin;
+
+  /// The batch's joined paragraphs, worked out once for each version of it.
+  (int, int, Set<int>)? _joinedCache;
+
+  Set<int> get _joined {
+    final batch = widget.batch;
+    final cached = _joinedCache;
+    if (cached != null &&
+        cached.$1 == batch.row.id &&
+        cached.$2 == batch.revision) {
+      return cached.$3;
+    }
+    final joined = joinedParagraphs(
+      originalText: batch.row.originalText,
+      document: batch.document,
+    );
+    _joinedCache = (batch.row.id, batch.revision, joined);
+    return joined;
+  }
+
   bool _working = false;
   bool _showSource = true;
 
@@ -116,7 +144,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       paragraphCount: batch.hasText ? paragraphs.length : 0,
       firstVisible: first,
       lastVisible: last,
-      selected: editing ?? _highlight,
+      selected: editing ?? (_marked.isEmpty ? null : _marked.join(', ')),
     );
     final notifier = ref.read(reviewPositionProvider(widget.bookId).notifier);
     if (notifier.state != position) notifier.state = position;
@@ -143,14 +171,14 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     super.dispose();
   }
 
-  /// Scrolls to [alias] (asked for by the reader or a note arrow) and
-  /// marks it. The list knows where each row is, even rows it has not
+  /// Marks [aliases] (asked for by the reader or a note arrow) and scrolls
+  /// to the first, row [index]. The list knows where each row is, even rows it has not
   /// built yet, so this lands on the row itself.
-  void _focus(String alias, int index) {
+  void _focus(List<String> aliases, int index) {
     if (!mounted) return;
-    setState(() => _highlight = alias);
+    setState(() => _marked = aliases);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_list.isAttached || _highlight != alias) return;
+      if (!mounted || !_list.isAttached || _marked != aliases) return;
       if (index < 0 || index >= _list.numberOfItems) return;
       _list.jumpToItem(
         index: index,
@@ -185,12 +213,14 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       final index = widget.batch.document.paragraphs.indexWhere(
         (p) => p.alias == stop.alias,
       );
-      _focus(stop.alias, index);
+      _focus([stop.alias], index);
       return;
     }
     ref.read(selectedReviewBatchProvider(widget.bookId).notifier).state =
         stop.batchIndex;
-    ref.read(reviewFocusProvider(widget.bookId).notifier).state = stop.alias;
+    ref.read(reviewFocusProvider(widget.bookId).notifier).state = [
+      stop.alias,
+    ];
   }
 
   ReviewRepository get _repo => ref.read(reviewRepositoryProvider);
@@ -239,22 +269,20 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   /// previous), then offers to translate
   /// the joined paragraph again, since its English is still two halves.
   Future<void> _join(int number) => _run(() async {
+    final paragraphs = widget.batch.document.paragraphs;
+    final halves = JoinedHalves.of(paragraphs[number - 1], paragraphs[number]);
     final alias = await _repo.joinParagraphs(
       bookId: widget.bookId,
       batchIndex: widget.batch.batchIndex,
       number: number,
       glossary: await _glossary(),
     );
-    // Earlier edits of this batch name paragraphs by their old numbers.
-    final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
-    edits.state = [
-      for (final e in edits.state)
-        if (e.batchIndex != widget.batch.batchIndex) e,
-    ];
+    _forgetEdits();
     if (!mounted) return;
     setState(() {
       _editing = null;
-      _highlight = alias;
+      _marked = [alias];
+      _lastJoin = (alias, halves);
     });
     Snacks.of(context).success(
       'Joined into $alias. Translate it again so the translation reads '
@@ -264,6 +292,60 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       onAction: () {
         if (!mounted) return;
         translatePassagesAgain(context, ref, widget.bookId, aliases: {alias});
+      },
+    );
+  });
+
+  /// Earlier edits of this batch name paragraphs by their old numbers once
+  /// some were joined or split, so they can't be undone any more.
+  void _forgetEdits() {
+    final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
+    edits.state = [
+      for (final e in edits.state)
+        if (e.batchIndex != widget.batch.batchIndex) e,
+    ];
+  }
+
+  /// Splits joined paragraph [p] into the original's lines again. Right
+  /// after a join it is put back as it was; later its translation is
+  /// divided by a guess, which the message says.
+  Future<void> _split(BatchParagraph p) => _run(() async {
+    final last = _lastJoin;
+    final halves = last != null && last.$1 == p.alias && last.$2.match(p)
+        ? last.$2
+        : null;
+    final aliases = await _repo.splitParagraph(
+      bookId: widget.bookId,
+      batchIndex: widget.batch.batchIndex,
+      number: p.number,
+      glossary: await _glossary(),
+      halves: halves,
+    );
+    _forgetEdits();
+    if (!mounted) return;
+    setState(() {
+      _editing = null;
+      _marked = aliases;
+      _lastJoin = null;
+    });
+    final names = '${aliases.first} to ${aliases.last}';
+    if (halves != null) {
+      Snacks.of(context).success('Split into $names again.');
+      return;
+    }
+    Snacks.of(context).success(
+      'Split into $names. Check where the translation is divided, or '
+      'translate them again.',
+      duration: const Duration(seconds: 10),
+      actionLabel: 'Translate again',
+      onAction: () {
+        if (!mounted) return;
+        translatePassagesAgain(
+          context,
+          ref,
+          widget.bookId,
+          aliases: aliases.toSet(),
+        );
       },
     );
   });
@@ -343,7 +425,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     if (!mounted) return;
     setState(() {
       _editing = null;
-      _highlight = p.alias;
+      _marked = [p.alias];
     });
   }
 
@@ -435,13 +517,14 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
 
     final added = ref.watch(addedParagraphsProvider(widget.bookId));
     final focus = ref.watch(reviewFocusProvider(widget.bookId));
-    final focusIndex = focus == null
+    final focusIndex = focus.isEmpty
         ? -1
-        : paragraphs.indexWhere((p) => p.alias == focus);
-    if (focus != null && focusIndex >= 0) {
+        : paragraphs.indexWhere((p) => p.alias == focus.first);
+    if (focusIndex >= 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        ref.read(reviewFocusProvider(widget.bookId).notifier).state = null;
+        ref.read(reviewFocusProvider(widget.bookId).notifier).state =
+            const [];
         _focus(focus, focusIndex);
       });
     }
@@ -674,7 +757,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                             paragraphs[i - 1].page == p.page &&
                             p.source.trim().isNotEmpty;
                         final row = _ParagraphRow(
-                          highlighted: p.alias == _highlight,
+                          highlighted: _marked.contains(p.alias),
                           added: added.any((a) => a.alias == p.alias),
                           paragraph: p,
                           showSource: _showSource,
@@ -697,6 +780,9 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                           onDismiss: _dismiss,
                           onIgnore: _ignore,
                           onJoin: joinable ? () => _join(p.number - 1) : null,
+                          onSplit: _joined.contains(p.number)
+                              ? () => _split(p)
+                              : null,
                           onNote: () => _note(p),
                           onExplain: () => _explain(p),
                           onExplainSource: (words) => _explainSource(p, words),

@@ -582,6 +582,80 @@ void main() {
       await expectSame([laptop, phone]);
     });
 
+    test('a book translated on one device and imported again later on another '
+        'keeps its title and translation, in one series', () async {
+      final laptop = await first('laptop');
+      final book = await laptop.importInto('本 2', epubs[2]);
+      await laptop.translate(book, 0, 'The laptop\'s passage.');
+      await laptop.db.booksDao.updateTranslatedMetadata(
+        book,
+        'Book Two',
+        'Author',
+      );
+      await laptop.db.customStatement(
+        "UPDATE chapters SET translated_title = 'Chapter'",
+      );
+      await laptop.term('Book Two', '勇者', 'hero');
+      await laptop.db.shelvesDao.addToShelf(
+        await laptop.db.shelvesDao.createShelf('Fantasy'),
+        await laptop.series('Book Two'),
+      );
+      await round(laptop);
+
+      // The phone imported it on its own before it joined.
+      final phone = await device('phone');
+      await tick();
+      await phone.importInto('本 2', epubs[2]);
+      await phone.term('本 2', '剣', 'sword');
+      await phone.join(code);
+      await settle([laptop, phone]);
+
+      for (final d in [laptop, phone]) {
+        final stored = (await d.rows('books')).single;
+        expect(stored['translated_title'], 'Book Two', reason: d.name);
+        expect(await d.translation(book), ['The laptop\'s passage.']);
+        expect(
+          {
+            for (final chapter in await d.rows('chapters'))
+              chapter['translated_title'],
+          },
+          {'Chapter'},
+        );
+        // The series left without its book is gone; its glossary and its
+        // shelf went to the one the book is in.
+        final series = (await d.rows('projects')).single;
+        expect(series['id'], stored['project_id']);
+        expect(await d.glossary(), ['剣 = sword', '勇者 = hero']);
+        expect(await d.rows('shelf_series'), hasLength(1));
+      }
+      await expectSame([laptop, phone]);
+    });
+
+    test('a book kept after its series was deleted elsewhere gets a series '
+        'of its own, not a place in another', () async {
+      final laptop = await first('laptop');
+      final phone = await join('phone');
+      final other = await laptop.importInto('Other', epubs[0]);
+      final book = await laptop.importInto('Saga', epubs[1]);
+      await settle([laptop, phone]);
+
+      await ProjectLibrary(phone.db).deleteProject(await phone.series('Saga'));
+      await tick();
+      await laptop.db.booksDao.updateLastAccessed(book, DateTime.now());
+      await laptop.translate(book, 0, 'Read on.');
+      await settle([laptop, phone]);
+
+      for (final d in [laptop, phone]) {
+        final books = {
+          for (final row in await d.rows('books')) row['id']: row['project_id'],
+        };
+        expect(books.keys, containsAll([other, book]), reason: d.name);
+        expect(books[book], isNotNull);
+        expect(books[book], isNot(books[other]));
+      }
+      await expectSame([laptop, phone]);
+    });
+
     test('a shelf made on two devices under one name is one shelf', () async {
       final laptop = await first('laptop');
       final phone = await join('phone');

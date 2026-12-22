@@ -105,6 +105,43 @@ void main() {
     });
   });
 
+  group('while the model thinks', () {
+    test('the bar creeps in the first batch, and leaves room for the text', () {
+      final estimator = BatchProgressEstimator();
+      final early = estimator.waitingShare(1000, const Duration(seconds: 5));
+      final later = estimator.waitingShare(1000, const Duration(seconds: 60));
+      expect(early, greaterThan(0.01));
+      expect(later, greaterThan(early));
+      expect(
+        estimator.waitingShare(1000, const Duration(hours: 1)),
+        lessThanOrEqualTo(BatchProgressEstimator.waitingCap),
+      );
+    });
+
+    test('text moves it on from where it stood, from the first piece', () {
+      final estimator = BatchProgressEstimator();
+      expect(estimator.shareAfterWaiting(0.25, 0.01), greaterThan(0.25));
+      expect(
+        estimator.shareAfterWaiting(0.25, 0.5),
+        lessThan(estimator.shareAfterWaiting(0.25, 0.6)),
+      );
+      expect(
+        estimator.shareAfterWaiting(0.25, BatchProgressEstimator.cap),
+        closeTo(BatchProgressEstimator.cap, 1e-9),
+      );
+    });
+
+    test('a provider that does not stream goes by time alone', () {
+      final estimator = BatchProgressEstimator()
+        ..recordDuration(1000, const Duration(seconds: 60))
+        ..streams = false;
+      expect(
+        estimator.waitingShare(1000, const Duration(seconds: 45)),
+        closeTo(0.75, 1e-9),
+      );
+    });
+  });
+
   group('RunProgress', () {
     test('weighs each batch by the tokens it is expected to take', () {
       final progress = RunProgress([3, 4, 5])

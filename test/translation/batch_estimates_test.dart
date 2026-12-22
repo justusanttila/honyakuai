@@ -79,4 +79,43 @@ void main() {
     expect(estimates.answerTokens.containsKey(missing), isFalse);
     expect(estimates.of(missing), greaterThan(0));
   });
+
+  test('a chapter split into three batches counts all three, also when only '
+      'they are measured', () async {
+    final repo = TranslationRepository(db: db);
+    final chapters = [chapter(0, 240), chapter(1, 20)];
+    final ids = await repo.saveChaptersBulk(
+      bookId: bookId,
+      chapters: chapters,
+      bookMetadata: {'title': '本', 'author': '作者'},
+    );
+    final measure = BatchMeasure(maxAnswerTokens: 2500);
+    final batches = await EpubBatchBuilder().buildTranslationBatches(
+      allPages: chapters,
+      bookTitle: '本',
+      bookAuthor: '作者',
+      measure: measure,
+      oneChapterPerContentBatch: true,
+    );
+    await repo.saveBatchesBulk(
+      bookId: bookId,
+      batches: batches,
+      chapterIdMap: ids,
+    );
+    final all = await BatchEstimates.forBook(db, bookId, measure);
+    final parts = [1, 2, 3];
+    final some = await BatchEstimates.forBook(
+      db,
+      bookId,
+      measure,
+      only: parts.toSet(),
+    );
+    expect(all.of(4), greaterThan(0), reason: 'the short chapter is batch 4');
+    expect(some.total(parts), all.total(parts));
+    expect(
+      some.total(parts),
+      closeTo(measure.answerTokens(chapters.first.htmlContent), 200),
+    );
+    expect(some.total(parts), greaterThan(2 * some.of(1)));
+  });
 }

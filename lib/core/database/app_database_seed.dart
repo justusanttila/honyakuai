@@ -36,6 +36,57 @@ Future<void> addMissingSystemHonorificsImpl(
   }
 }
 
+/// Words for brothers and sisters added to the built-in glossary in schema
+/// 26: aniki and aneki were missing, and so were the kana spellings of
+/// onii-chan and onee-chan.
+const siblingHonorifics = {
+  '兄貴': 'aniki',
+  'アニキ': 'aniki',
+  '姉貴': 'aneki',
+  'アネキ': 'aneki',
+  'お兄様': 'onii-sama',
+  'お姉様': 'onee-sama',
+  'お兄ちゃん': 'onii-chan',
+  'お姉ちゃん': 'onee-chan',
+  'おにいちゃん': 'onii-chan',
+  'おねえちゃん': 'onee-chan',
+  'にいちゃん': 'nii-chan',
+  'ねえちゃん': 'nee-chan',
+};
+
+/// Gives a database from before schema 26 the [siblingHonorifics] it does
+/// not have. Reads the table by hand, so the step keeps working when the
+/// table later gets columns this version does not know.
+Future<void> addSiblingHonorificsImpl(AppDatabase db) async {
+  final table = await db
+      .customSelect(
+        "SELECT name FROM sqlite_master WHERE type='table' "
+        "AND name = 'glossary_entries'",
+      )
+      .get();
+  if (table.isEmpty) return;
+  final rows = await db
+      .customSelect('SELECT term FROM glossary_entries WHERE is_system = 1')
+      .get();
+  final existing = {for (final row in rows) row.read<String>('term')};
+  for (final MapEntry(key: term, value: english) in siblingHonorifics.entries) {
+    if (existing.contains(term)) continue;
+    await db
+        .into(db.glossaryEntries)
+        .insert(
+          GlossaryEntriesCompanion.insert(
+            term: term,
+            preferredEn: english,
+            priority: const Value(100),
+            aliases: [],
+            isSystem: const Value(true),
+            updatedAt: DateTime.now(),
+            uid: Value(honorificUid(term)),
+          ),
+        );
+  }
+}
+
 /// A built-in honorific's id across devices: the same everywhere, so
 /// every device's copy is one row once synced.
 String honorificUid(String term) => 'honorific-$term';
@@ -63,6 +114,7 @@ List<GlossaryEntriesCompanion> buildSystemHonorificEntries() {
     '殿': 'dono',
     'どの': 'dono',
     '氏': 'shi',
+    ...siblingHonorifics,
   };
 
   return honorifics.entries

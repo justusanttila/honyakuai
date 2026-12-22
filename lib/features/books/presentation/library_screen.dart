@@ -29,6 +29,7 @@ import '../domain/library_filter.dart';
 import '../domain/library_order.dart';
 import '../domain/shelves.dart';
 import 'book_cover.dart';
+import 'book_details_jobs.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
 import 'book_screen.dart';
@@ -442,6 +443,7 @@ class _LastRead extends ConsumerWidget {
     final theme = Theme.of(context);
     final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final position = ref.watch(readerPositionProvider(book.id));
+    final lastRead = ref.watch(lastReadProvider);
     final translated = counts?.translated ?? 0;
     final canRead = book.readAsIs ? (counts?.stored ?? 0) > 0 : translated > 0;
     return Card(
@@ -461,7 +463,7 @@ class _LastRead extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      position == null ? 'Opened last' : 'Reading',
+                      lastRead.containsKey(book.id) ? 'Reading' : 'Opened last',
                       style: theme.textTheme.labelMedium,
                     ),
                     const SizedBox(height: 2),
@@ -754,6 +756,8 @@ class _BookRow extends ConsumerWidget {
     final stored = counts?.stored;
     final total = book.totalChapters ?? stored;
     final inCloud = book.downloadState != null;
+    final details = ref.watch(bookDetailsJobProvider(book.id));
+    final detailsBusy = details?.busy ?? false;
     final asIs = book.readAsIs;
     final parts = <String>[
       if (inCloud)
@@ -761,6 +765,10 @@ class _BookRow extends ConsumerWidget {
             ? 'Downloading…'
             : 'In the cloud: opening it downloads it'
       else ...[
+        if (detailsBusy)
+          details!.stage == BookDetailsStage.waiting
+              ? 'Details wait to be translated'
+              : 'Translating the details',
         if (asIs) 'Read as is',
         if (asIs && total != null) '$total chapters',
         if (!asIs && total != null) '$translated of $total translated',
@@ -808,7 +816,7 @@ class _BookRow extends ConsumerWidget {
                           ),
                           const SizedBox(width: 6),
                         ],
-                        if (running) ...[
+                        if (running || detailsBusy) ...[
                           const SizedBox.square(
                             dimension: 12,
                             child: CircularProgressIndicator(strokeWidth: 2),

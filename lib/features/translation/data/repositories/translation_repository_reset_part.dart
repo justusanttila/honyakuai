@@ -75,6 +75,7 @@ class _TranslationRepositoryResetService {
   Future<void> resetMetadataTranslation(String bookId) async {
     await _repo.db.transaction(() async {
       await resetMetadataBatch(bookId);
+      await _repo.db.booksDao.clearTranslatedDetails(bookId);
 
       final chapters = await _repo.db.chaptersDao.getChaptersByBook(bookId);
       for (final chapter in chapters) {

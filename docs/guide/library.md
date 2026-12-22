@@ -5,7 +5,7 @@ icon: local_library
 order: 3
 ---
 
-<p>HonyakuAI opens on your <strong>Library</strong>. The book you opened last sits at the top, ready to <strong>Continue reading</strong>. Sort the rest by when you last read them or by title.</p>
+<p>HonyakuAI opens on your <strong>Library</strong>. The book you read last sits at the top, ready to <strong>Continue reading</strong>. Sort the rest by when you last read them or by title. Opening a book to look at it doesn't count as reading; turning a page does.</p>
 
 <h3>Series</h3>
 <p>Books belong to a <strong>series</strong>, and each series has its own <a href="#glossary" data-doc-go="glossary">glossary</a> that all its books share. Every imported novel or book file gets a series of its own, named after it, unless you choose an existing one under <strong>Add to</strong> on the Import screen. Put the volumes of one story in one series, so the names you settle on in the first book carry over to the next.</p>
@@ -16,7 +16,7 @@ order: 3
 </ul>
 
 <h3>The Book Page</h3>
-<p>Tap a book to open its page. It shows the cover, the synopsis and tags (with <strong>Translate book details</strong> for a web novel, which translates the title, author and first ten chapter titles along with the synopsis and tags; a run's Book Metadata batch does the remaining titles), and how many chapters are on the site, loaded and translated. From here you can:</p>
+<p>Tap a book to open its page. It shows the cover, the synopsis and tags (with <strong>Translate book details</strong> for a web novel, which translates the title, author and first ten chapter titles along with the synopsis and tags; a run's Book Metadata batch does the remaining titles; you can leave the page meanwhile, as the bar at the bottom and the book's row in the Library show how it is going, and a second book waits for the first), and how many chapters are on the site, loaded and translated. From here you can:</p>
 <ul>
   <li><strong>Start reading</strong> or <strong>Continue reading</strong> where you left off.</li>
   <li><strong>Translate</strong> to open the book's Translate, Review and Assistant tabs.</li>

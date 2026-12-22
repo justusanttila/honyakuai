@@ -24,6 +24,10 @@ class ChapterListView extends StatelessWidget {
   /// Rows being translated or waiting to be.
   final ChapterRunMarks runMarks;
 
+  /// Whether some of the metadata is translated, so it can be reset though
+  /// the rest still waits.
+  final bool metadataStarted;
+
   const ChapterListView({
     super.key,
     required this.items,
@@ -38,6 +42,7 @@ class ChapterListView extends StatelessWidget {
     this.onEditTitle,
     this.numbers,
     this.runMarks = ChapterRunMarks.none,
+    this.metadataStarted = false,
   });
 
   /// A lazy sliver: only the rows on screen are built, so books of a
@@ -52,6 +57,7 @@ class ChapterListView extends StatelessWidget {
           item: item,
           number: numbers?[index],
           runMarks: runMarks,
+          metadataStarted: metadataStarted,
           translatedChapters: translatedChapters,
           translatedBatches: translatedBatches,
           failedBatches: failedBatches,

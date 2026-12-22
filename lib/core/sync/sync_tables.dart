@@ -1,5 +1,7 @@
 import 'package:drift_row_sync/drift_row_sync.dart';
 
+import 'lost_series.dart';
+
 /// The log of what belongs to no one book: the series and their
 /// glossaries.
 const libraryScope = 'library';
@@ -47,6 +49,12 @@ const _webNovel =
 /// they synced then comes together as one book rather than clashing on
 /// `UNIQUE (book_id, chapter_index)`, and a book deleted and imported again
 /// comes back on every device.
+///
+/// Such a book also comes from the second device as it was imported, with
+/// no translation, and later than the first device's: the tables' `blanks`
+/// keep that from wiping the titles and text translated before. Each device
+/// had made a series for it too; [foldLostSeries] puts the one left without
+/// its book away.
 ///
 /// `LibrarySync` (features/account) runs the rounds; the tests sync two
 /// databases through an in-memory log to keep the registry honest.
@@ -134,6 +142,8 @@ List<SyncedTable> honyakuSyncTables() => const [
     // A book deleted on one device stays where another translated, edited
     // or read it after the deletion, and comes back on the others.
     keptByLaterEdits: true,
+    blanks: {'language': 'und'},
+    onConflict: foldLostSeries,
   ),
   SyncedTable(
     'chapters',
@@ -155,6 +165,7 @@ List<SyncedTable> honyakuSyncTables() => const [
     scope: RowScope.under('book_id'),
     references: {'book_id': 'books'},
     uidFrom: "{row}.book_id || '/chapter/' || {row}.chapter_index",
+    blanks: {},
   ),
   SyncedTable(
     'batches',
@@ -177,6 +188,25 @@ List<SyncedTable> honyakuSyncTables() => const [
     scope: RowScope.under('book_id'),
     references: {'book_id': 'books'},
     uidFrom: "{row}.book_id || '/batch/' || {row}.batch_index",
+    blanks: {
+      'is_translated': 0,
+      'source_markdown': '[]',
+      'translated_markdown': '[]',
+      'review_status': 'pending',
+      'issues': '[]',
+      'revision': 0,
+    },
+    blankTogether: {
+      'translated_text',
+      'is_translated',
+      'translated_at',
+      'summary',
+      'source_markdown',
+      'translated_markdown',
+      'review_status',
+      'issues',
+      'revision',
+    },
     localWhen: {
       'original_text': LocalWhen(
         "$_webNovel AND {row}.batch_type <> 'metadata' "

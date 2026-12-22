@@ -221,6 +221,11 @@ void main() {
     await a.sync.sync([libraryScope, book.id]);
     await b.sync.sync([libraryScope, book.id]);
     await a.sync.sync([libraryScope, book.id]);
+    // a lost its series to b's and folded it into that one, which b hears.
+    await b.sync.sync([libraryScope, book.id]);
+    for (final d in [a, b]) {
+      expect(await d.rows("SELECT 1 FROM projects"), hasLength(1));
+    }
     final onA = await contentOf(a, book.id);
     expect(await contentOf(b, book.id), onA);
     expect(onA['chapters'], isNotEmpty);

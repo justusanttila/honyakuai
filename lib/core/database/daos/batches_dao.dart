@@ -130,7 +130,7 @@ class BatchesDao extends DatabaseAccessor<AppDatabase> with _$BatchesDaoMixin {
     return changed == 1;
   }
 
-  /// Saves a batch whose paragraphs were joined: its source changes too.
+  /// Saves a batch whose paragraphs were joined or split: its source changes too.
   /// Returns false, changing nothing, when the batch's revision is no
   /// longer [expectedRevision].
   Future<bool> saveJoinedParagraphs(

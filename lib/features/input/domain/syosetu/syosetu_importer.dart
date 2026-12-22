@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
@@ -353,20 +354,52 @@ class SyosetuImporter {
 
     // ── Table of contents ────────────────────────────────────────────────
     report('index', 0, 0, 'Reading the table of contents…');
+    final previous = await previousImport(novel.fileKey);
+    var kept = previous?.episodes ?? const <(int, SyosetuEpisode)>[];
+    final after = previous?.lastEpisode ?? 0;
+    final from = previous == null ? firstEpisode : 1;
+    bool isNew(SyosetuEpisodeLink l) => l.number > after && l.number >= from;
+
+    // Only the pages with the chapters wanted are read: a novel of
+    // thousands has dozens of them, each a request with its delay.
     final pages = <SyosetuIndexPage>[];
-    var page =
-        firstIndexPage ?? await _fetchIndex(novel, 1, checkCancel, follow);
-    pages.add(page);
-    final visited = {1};
-    while (page.nextPage != null && visited.add(page.nextPage!)) {
-      report(
-        'index',
-        pages.length,
-        0,
-        'Reading table of contents page ${page.nextPage}…',
+    final startPage = novel.isKakuyomu
+        ? 1
+        : (math.max(after, from) - 1) ~/ SyosetuIndexPage.episodesPerPage + 1;
+    if (startPage > 1) {
+      Future<SyosetuIndexPage?> read() => _startPage(
+        novel,
+        startPage,
+        math.max(after, from),
+        checkCancel,
+        follow,
       );
-      page = await _fetchIndex(novel, page.nextPage!, checkCancel, follow);
-      pages.add(page);
+      final host = novel.host;
+      var start = await read();
+      // The site sent it on to another host, which may lose the page.
+      if (start == null && novel.host != host) start = await read();
+      if (start != null) pages.add(start);
+    }
+    final visited = {pages.isEmpty ? 1 : startPage};
+    if (pages.isEmpty) {
+      pages.add(
+        firstIndexPage ?? await _fetchIndex(novel, 1, checkCancel, follow),
+      );
+    }
+    bool enough() =>
+        maxNewEpisodes != null &&
+        pages.fold(0, (n, page) => n + page.episodes.where(isNew).length) >=
+            maxNewEpisodes;
+    // The page asked for is past the last one: nothing there is new.
+    final past = startPage > (pages.first.lastPage ?? startPage);
+    // Without a link to the last page, only reading on tells how many
+    // chapters there are.
+    while (!((enough() || past) && pages.last.lastPage != null) &&
+        pages.last.nextPage != null &&
+        visited.add(pages.last.nextPage!)) {
+      final next = pages.last.nextPage!;
+      report('index', pages.length, 0, 'Reading table of contents page $next…');
+      pages.add(await _fetchIndex(novel, next, checkCancel, follow));
     }
 
     final title = pages.first.title.isEmpty ? novel.ncode : pages.first.title;
@@ -374,18 +407,19 @@ class SyosetuImporter {
     final allLinks = <SyosetuEpisodeLink>[
       for (final pg in pages) ...pg.episodes,
     ];
-    final previous = allLinks.isEmpty
-        ? null
-        : await previousImport(novel.fileKey);
-    final kept = previous?.episodes ?? const <(int, SyosetuEpisode)>[];
-    final after = previous?.lastEpisode ?? 0;
-    final from = previous == null ? firstEpisode : 1;
-    var newLinks = allLinks
-        .where((l) => l.number > after && l.number >= from)
-        .toList();
+    // How many chapters the novel has. Narou numbers them without gaps, so
+    // where the reading stopped early, the last page's last number says it.
+    var listed = allLinks.fold(0, (n, link) => math.max(n, link.number));
+    final lastPage = pages.last.nextPage == null ? null : pages.last.lastPage;
+    if (lastPage != null) {
+      report('index', pages.length, 0, 'Counting the chapters…');
+      final last = await _fetchIndex(novel, lastPage, checkCancel, follow);
+      listed = last.episodes.fold(listed, (n, l) => math.max(n, l.number));
+    }
+    var newLinks = allLinks.where(isNew).toList();
     if (newLinks.isEmpty && allLinks.isNotEmpty && previous == null) {
       throw SyosetuImportException(
-        'This novel has ${allLinks.length} chapters, so there is no chapter '
+        'This novel has $listed chapters, so there is no chapter '
         '$firstEpisode to start at.',
       );
     }
@@ -401,6 +435,8 @@ class SyosetuImporter {
     var cached = 0;
 
     if (allLinks.isEmpty) {
+      kept = const [];
+      episodes.clear();
       final story = pages.first.shortStory;
       if (story == null) {
         throw SyosetuImportException(
@@ -418,7 +454,7 @@ class SyosetuImporter {
           'episodes',
           i,
           links.length,
-          'Chapter ${link.number} of ${allLinks.length}: '
+          'Chapter ${link.number} of $listed: '
               '${link.title}',
         );
 
@@ -470,7 +506,7 @@ class SyosetuImporter {
         title: title,
         author: author,
         episodes: episodes,
-        listedEpisodes: allLinks.isEmpty ? null : allLinks.length,
+        listedEpisodes: allLinks.isEmpty ? null : listed,
       ),
     );
 
@@ -485,14 +521,26 @@ class SyosetuImporter {
       keptEpisodes: kept.length,
       skippedEpisodes: episodes.isEmpty
           ? 0
-          : () {
-              final firstHeld = episodes
-                  .map((e) => e.$1)
-                  .reduce((a, b) => a < b ? a : b);
-              return allLinks.where((l) => l.number < firstHeld).length;
-            }(),
-      listedEpisodes: allLinks.isEmpty ? episodes.length : allLinks.length,
+          : episodes.map((e) => e.$1).reduce(math.min) - 1,
+      listedEpisodes: allLinks.isEmpty ? episodes.length : listed,
     );
+  }
+
+  /// Table of contents page [page], where episode [number] should be. Null
+  /// when it isn't there (chapters were deleted on the site, or it has fewer
+  /// than asked for), and the contents are then read from the start.
+  Future<SyosetuIndexPage?> _startPage(
+    SyosetuNovelRef novel,
+    int page,
+    int number,
+    void Function() checkCancel,
+    void Function(SyosetuResponse) follow,
+  ) async {
+    final res = await _get(novel.indexUri(page: page), checkCancel);
+    if (res == null) return null;
+    follow(res);
+    final parsed = parseIndexPageOf(novel, res.body);
+    return parsed.episodes.any((link) => link.number == number) ? parsed : null;
   }
 
   Future<SyosetuIndexPage> _fetchIndex(

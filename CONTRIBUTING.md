@@ -68,7 +68,8 @@ the version that is out.
 - A behaviour fix comes with a test that fails without it.
 - Keep a pull request to one topic. The commit subject says the visible
   change; the body says the cause.
-- Pull requests run CI (format, analyze, tests).
+- Run the full suite locally before a pull request: CI runs analyze and
+  only a smoke set of tests (the full suite when started by hand).
 
 ## License
 
