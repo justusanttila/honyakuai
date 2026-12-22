@@ -517,6 +517,55 @@ void main() {
     await unmount(tester, db);
   });
 
+  testWidgets('tapping elsewhere in the edit box keeps the keyboard up', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+
+    await tester.tap(find.text('One.'));
+    await tester.pumpAndSettle();
+    final box = find.widgetWithText(TextField, 'One.');
+    await tester.tap(box);
+    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    // Any hide, even one a show follows at once, is the keyboard flickering.
+    tester.testTextInput.log.clear();
+    for (final x in [14.0, 40.0]) {
+      await tester.tapAt(tester.getTopLeft(box) + Offset(x, 20));
+      await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    }
+    final calls = tester.testTextInput.log.map((call) => call.method);
+    expect(calls, isNot(contains('TextInput.hide')));
+    expect(calls, isNot(contains('TextInput.clearClient')));
+    expect(tester.testTextInput.isVisible, isTrue);
+    await unmount(tester, db);
+  });
+
+  testWidgets('J and K are letters while a paragraph is edited', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(1400, 900), db!);
+
+    await tester.tap(find.text('One.'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextField, 'One.'));
+    await tester.pumpAndSettle();
+    // Left unhandled, the key goes on to the text field as typing.
+    expect(await tester.sendKeyEvent(LogicalKeyboardKey.keyJ), isFalse);
+    await tester.pumpAndSettle();
+    expect(find.text('1 note'), findsOneWidget);
+
+    // Once the edit is closed they step through the notes again, also after
+    // a click on a label, whose text can be selected but not typed in.
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('c1.1'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+    await tester.pumpAndSettle();
+    expect(find.text('Note 1 of 1'), findsOneWidget);
+    await unmount(tester, db);
+  });
+
   testWidgets('Cancel leaves the paragraph as it was', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
