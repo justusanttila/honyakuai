@@ -54,8 +54,9 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
 
   /// The book whose file is at [path], if one was added from there.
   Future<Book?> getBookByPath(String path) async {
-    final rows = await (select(books)..where((b) => b.epubPath.equals(path)))
-        .get();
+    final rows = await (select(
+      books,
+    )..where((b) => b.epubPath.equals(path))).get();
     return rows.isEmpty ? null : rows.first;
   }
 
@@ -86,15 +87,17 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
         BooksCompanion(projectId: Value(projectId)),
       );
 
-  /// Delete book (cascade delete chapters, batches, junctions)
+  /// Deletes the book's row alone; its chapters and the rest are deleted
+  /// by `TranslationRepository.deleteBook`.
   Future<void> deleteBook(String bookId) async {
     await (delete(books)..where((b) => b.id.equals(bookId))).go();
   }
 
   /// Update last accessed timestamp
   Future<void> updateLastAccessed(String bookId, DateTime timestamp) async {
-    await (update(books)..where((b) => b.id.equals(bookId)))
-        .write(BooksCompanion(lastAccessedAt: Value(timestamp)));
+    await (update(books)..where((b) => b.id.equals(bookId))).write(
+      BooksCompanion(lastAccessedAt: Value(timestamp)),
+    );
   }
 
   /// Update translated metadata
@@ -175,9 +178,9 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
   }
 
   /// Every book, newest opened first.
-  Stream<List<Book>> watchAllBooks() =>
-      (select(books)..orderBy([(b) => OrderingTerm.desc(b.lastAccessedAt)]))
-          .watch();
+  Stream<List<Book>> watchAllBooks() => (select(
+    books,
+  )..orderBy([(b) => OrderingTerm.desc(b.lastAccessedAt)])).watch();
 
   /// Stores what the novel's site says about it. Null fields keep what is
   /// stored; changed Japanese drops a translation that no longer fits it.

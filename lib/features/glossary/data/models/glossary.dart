@@ -7,6 +7,7 @@ class GlossaryEntry {
   final String? notes;
   final int priority;
   final List<String> aliases;
+
   /// `male` or `female` for a person the book calls so.
   final String? gender;
   final bool isSystem;
@@ -35,6 +36,7 @@ class GlossaryEntry {
       };
 
   GlossaryEntry copyWith({
+    int? id,
     String? term,
     String? preferredEnglish,
     String? Function()? reading,
@@ -42,7 +44,7 @@ class GlossaryEntry {
     String? Function()? notes,
     int? priority,
   }) => GlossaryEntry(
-    id: id,
+    id: id ?? this.id,
     term: term ?? this.term,
     preferredEnglish: preferredEnglish ?? this.preferredEnglish,
     reading: reading == null ? this.reading : reading(),
@@ -87,7 +89,8 @@ class GlossaryEntry {
       priority: map['priority'] is int
           ? map['priority'] as int
           : int.tryParse('${map['priority']}') ?? 0,
-      aliases: (map['aliases'] as List?)?.map((e) => e.toString()).toList() ??
+      aliases:
+          (map['aliases'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
       gender: genderOf(map['gender']),
       isSystem: map['is_system'] as bool? ?? false,
@@ -105,15 +108,16 @@ class BookSummary {
   const BookSummary({this.overall = '', this.chapters = const []});
 
   Map<String, dynamic> toMap() => {
-        'overall': overall,
-        'chapters': chapters.map((c) => c.toMap()).toList(),
-      };
+    'overall': overall,
+    'chapters': chapters.map((c) => c.toMap()).toList(),
+  };
 
   factory BookSummary.fromMap(Map<String, dynamic>? map) {
     if (map == null) return const BookSummary();
     return BookSummary(
       overall: map['overall'] as String? ?? '',
-      chapters: (map['chapters'] as List?)
+      chapters:
+          (map['chapters'] as List?)
               ?.map((c) => ChapterSummary.fromMap(_yamlToMap(c)))
               .toList() ??
           const [],
@@ -142,10 +146,10 @@ class ChapterSummary {
   });
 
   Map<String, dynamic> toMap() => {
-        'chapter_id': chapterId,
-        'title': title,
-        'summary': summary,
-      };
+    'chapter_id': chapterId,
+    'title': title,
+    'summary': summary,
+  };
 
   factory ChapterSummary.fromMap(Map<String, dynamic> map) {
     return ChapterSummary(
@@ -184,16 +188,16 @@ class BookHistory {
   });
 
   Map<String, dynamic> toMap() => {
-        'title': title,
-        'author': author,
-        'translated_at': translatedAt,
-        'chapters': chapterCount,
-      };
+    'title': title,
+    'author': author,
+    'translated_at': translatedAt,
+    'chapters': chapterCount,
+  };
 
   factory BookHistory.fromMap(Map<String, dynamic> map) => BookHistory(
-        title: map['title'] as String? ?? '',
-        author: map['author'] as String? ?? '',
-        translatedAt: map['translated_at'] as String? ?? '',
-        chapterCount: map['chapters'] as int? ?? 0,
-      );
+    title: map['title'] as String? ?? '',
+    author: map['author'] as String? ?? '',
+    translatedAt: map['translated_at'] as String? ?? '',
+    chapterCount: map['chapters'] as int? ?? 0,
+  );
 }

@@ -36,7 +36,8 @@ Future<void> _takeGlossaryEntries(
         continue;
       }
       final reading = _readingOf(entry.term, readings);
-      if (reading != null) await update(i, entry.copyWith(reading: () => reading));
+      if (reading != null)
+        await update(i, entry.copyWith(reading: () => reading));
     }
 
     for (var entry in incoming.values) {
@@ -91,8 +92,9 @@ Future<void> _takeGlossaryEntries(
         continue;
       }
 
-      await manager.addEntry(entry, projectId: projectId);
-      glossary.add(entry);
+      final id = await manager.addEntry(entry, projectId: projectId);
+      // With its id, so a later batch can add what it learns to it.
+      glossary.add(entry.copyWith(id: id));
       saved++;
     }
     if (saved > 0) AppLogger().i('Added or filled $saved glossary entries');

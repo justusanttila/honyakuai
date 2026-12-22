@@ -76,14 +76,11 @@ class BatchPlanner {
         closeShared();
         final parts = _cut(todo);
         for (final (i, part) in parts.indexed) {
-          add([
-            part,
-          ], 'Chapter ${index + 1}, part ${i + 1} of ${parts.length}');
+          add([part], 'Chapter ${index + 1}, part ${i + 1} of ${parts.length}');
         }
         continue;
       }
-      if (oneChapterPerBatch ||
-          sharedSize + size > measure.maxAnswerTokens) {
+      if (oneChapterPerBatch || sharedSize + size > measure.maxAnswerTokens) {
         closeShared();
       }
       shared.add(todo);
@@ -121,9 +118,10 @@ class BatchPlanner {
       for (var i = from; i < units.length - 1; i++) {
         size += sizes[i];
         if (size > max && cut != null) break;
-        // A break between scenes counts as nearer than it is.
+        // A break between scenes a quarter of a part off still beats a cut
+        // within a scene at the very middle.
         final away =
-            (size - target).abs() * (units[i + 1].gapBefore ? 0.3 : 1);
+            (size - target).abs() + (units[i + 1].gapBefore ? 0 : target / 4);
         if (best == null || away < best) {
           best = away;
           cut = i + 1;

@@ -523,7 +523,7 @@ class LibrarySync extends ChangeNotifier {
   /// Drops the lines of web novel [bookId] that wait for their translation
   /// here where another device's has come for the same place: both devices
   /// took a line the author added, each as a row of its own.
-  Future<void> _dropDoubles(String bookId) => db.customStatement(
+  Future<void> _dropDoubles(String bookId) => db.customUpdate(
     '''
     DELETE FROM paragraphs WHERE translation = '' AND joined = 0
       AND chapter_id IN (SELECT id FROM chapters WHERE book_id = ?)
@@ -534,7 +534,9 @@ class LibrarySync extends ChangeNotifier {
         WHERE o.chapter_id = paragraphs.chapter_id
         AND o.position = paragraphs.position AND o.id <> paragraphs.id)
     ''',
-    [bookId],
+    variables: [Variable.withString(bookId)],
+    updates: {db.paragraphs},
+    updateKind: UpdateKind.delete,
   );
 
   /// Settles the books that synced in batches before their text became
@@ -574,11 +576,13 @@ class LibrarySync extends ChangeNotifier {
 
   /// Lines after the end of their chapter, as the device that moved book
   /// [bookId] counts them: this one had split the original otherwise.
-  Future<void> _dropBeyondEnd(String bookId) => db.customStatement(
+  Future<void> _dropBeyondEnd(String bookId) => db.customUpdate(
     'DELETE FROM paragraphs WHERE chapter_id IN '
     '(SELECT id FROM chapters WHERE book_id = ?) AND position >= '
     '(SELECT paragraph_count FROM chapters WHERE id = chapter_id)',
-    [bookId],
+    variables: [Variable.withString(bookId)],
+    updates: {db.paragraphs},
+    updateKind: UpdateKind.delete,
   );
 
   /// Deletes the old logs of the books this device moved, once their text

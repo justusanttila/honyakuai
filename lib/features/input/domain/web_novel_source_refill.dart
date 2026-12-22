@@ -157,6 +157,7 @@ class WebNovelSourceRefill {
     final places = placesIn(
       [for (final row in rows) row.source],
       [for (final line in lines) line.text],
+      at: [for (final row in rows) row.position],
     );
     if (places == null) return false;
     await db.paragraphsDao.renumber({
@@ -171,19 +172,41 @@ class WebNovelSourceRefill {
 
   /// Where each of [stored] is among [lines], in order, or null when one
   /// isn't there. Readings and spacing don't count.
-  static List<int>? placesIn(List<String> stored, List<String> lines) {
+  ///
+  /// A line the text has several times ("……") is taken where [at] says it
+  /// was, moved on as far as the line before it was, when it is there: the
+  /// other devices have it in that place too.
+  static List<int>? placesIn(
+    List<String> stored,
+    List<String> lines, {
+    required List<int> at,
+  }) {
     String bare(String text) =>
         Furigana.strip(text).replaceAll(RegExp(r'[\s　]'), '');
     final wanted = [for (final line in lines) bare(line)];
-    final result = <int>[];
-    var next = 0;
-    for (final line in stored) {
-      final at = wanted.indexOf(bare(line), next);
-      if (at < 0) return null;
-      result.add(at);
-      next = at + 1;
+    final texts = [for (final line in stored) bare(line)];
+    List<int>? find({required bool keepPlaces}) {
+      final result = <int>[];
+      var next = 0;
+      var moved = 0;
+      for (final (i, text) in texts.indexed) {
+        final expected = at[i] + moved;
+        final place =
+            keepPlaces &&
+                expected >= next &&
+                expected < wanted.length &&
+                wanted[expected] == text
+            ? expected
+            : wanted.indexOf(text, next);
+        if (place < 0) return null;
+        result.add(place);
+        moved = place - at[i];
+        next = place + 1;
+      }
+      return result;
     }
-    return result;
+
+    return find(keepPlaces: true) ?? find(keepPlaces: false);
   }
 
   /// The novel book [bookId] was imported from: its page on the site, or

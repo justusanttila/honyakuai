@@ -33,8 +33,8 @@ final glossaryRepositoryProvider = Provider<GlossaryRepository>((ref) {
 /// State notifier for managing glossary operations
 final glossaryManagerProvider =
     StateNotifierProvider<GlossaryManager, AsyncValue<void>>((ref) {
-  return GlossaryManager(ref: ref);
-});
+      return GlossaryManager(ref: ref);
+    });
 
 /// Changes the open project's glossary. A run that must keep writing to
 /// the project it started in passes that project's id.
@@ -46,8 +46,9 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
   GlossaryManager({required this.ref}) : super(const AsyncValue.data(null));
 
   /// Adds an entry to the project's glossary. A project holds a term only
-  /// once: adding one it already has changes that entry.
-  Future<void> addEntry(GlossaryEntry entry, {int? projectId}) async {
+  /// once: adding one it already has changes that entry. Returns the
+  /// entry's id.
+  Future<int> addEntry(GlossaryEntry entry, {int? projectId}) async {
     state = const AsyncValue.loading();
 
     try {
@@ -59,7 +60,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
               project,
             )).where((e) => e.term == entry.term).firstOrNull;
 
-      await dao.upsertEntry(
+      final id = await dao.upsertEntry(
         GlossaryEntriesCompanion.insert(
           id: existing == null
               ? const drift.Value.absent()
@@ -80,6 +81,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
       );
 
       state = const AsyncValue.data(null);
+      return existing?.id ?? id;
     } catch (e, stack) {
       state = AsyncValue.error(e, stack);
       rethrow;

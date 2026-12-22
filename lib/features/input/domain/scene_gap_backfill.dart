@@ -52,6 +52,7 @@ abstract final class SceneGapBackfill {
         final places = WebNovelSourceRefill.placesIn(
           [for (final row in rows) row.source],
           [for (final line in lines) line.text],
+          at: [for (final row in rows) row.position],
         );
         if (places == null) continue;
         final after = [

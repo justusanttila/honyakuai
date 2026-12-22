@@ -185,7 +185,7 @@ class ProjectController {
   /// is stays where it is. Throws [BookInOtherProjectException] when the
   /// file is a book of another series than [projectId].
   ///
-  /// A new book's chapters, batches and pictures are stored right away
+  /// A new book's chapters, text and pictures are stored right away
   /// (`BookStructure`), so it never needs its file again.
   ///
   /// With [readAsIs] the book is read in its own language, untranslated.
