@@ -22,9 +22,16 @@ class GlossaryEntries extends Table {
   TextColumn get term => text()();
   TextColumn get preferredEn => text()();
   TextColumn get notes => text().nullable()();
+
+  /// How the term is read, in kana (`のなか` for 野中). Filled from the
+  /// book's own furigana when a name is added.
+  TextColumn get reading => text().nullable()();
+
+  /// `male` or `female` for a person, so a translation that calls them the
+  /// other can be found.
+  TextColumn get gender => text().nullable()();
   IntColumn get priority => integer().withDefault(const Constant(0))();
   TextColumn get aliases => text().map(const StringListConverter())();
-  TextColumn get lastSeenChapter => text().nullable()();
   BoolColumn get isSystem => boolean().withDefault(const Constant(false))();
   DateTimeColumn get updatedAt => dateTime()();
 

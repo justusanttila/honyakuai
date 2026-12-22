@@ -8,6 +8,20 @@ class GlossaryRepository {
   final AppDatabase database;
   final GlossaryYaml yaml;
 
+  /// A stored entry as the app uses it.
+  static GlossaryEntry entryOf(GlossaryEntryData data) => GlossaryEntry(
+    id: data.id,
+    term: data.term,
+    preferredEnglish: data.preferredEn,
+    reading: data.reading,
+    gender: GlossaryEntry.genderOf(data.gender),
+    notes: data.notes,
+    priority: data.priority,
+    aliases: data.aliases,
+    isSystem: data.isSystem,
+    updatedAt: data.updatedAt,
+  );
+
   GlossaryRepository({
     required this.database,
     GlossaryYaml? yaml,
@@ -44,7 +58,8 @@ class GlossaryRepository {
             notes: drift.Value(entry.notes),
             priority: drift.Value(entry.priority),
             aliases: List<String>.from(entry.aliases),
-            lastSeenChapter: drift.Value(entry.lastSeenChapter),
+            reading: drift.Value(entry.reading),
+            gender: drift.Value(entry.gender),
             // A file can't add to the honorifics every project shares.
             isSystem: const drift.Value(false),
             updatedAt: entry.updatedAt,
@@ -64,19 +79,7 @@ class GlossaryRepository {
     );
 
     // Convert Drift entries to model entries
-    final entries = dbEntries
-        .map(
-          (dbEntry) => GlossaryEntry(
-            term: dbEntry.term,
-            preferredEnglish: dbEntry.preferredEn,
-            notes: dbEntry.notes,
-            priority: dbEntry.priority,
-            aliases: dbEntry.aliases,
-            lastSeenChapter: dbEntry.lastSeenChapter,
-            isSystem: dbEntry.isSystem,
-            updatedAt: dbEntry.updatedAt,
-          ),
-        )
+    final entries = dbEntries.map(entryOf)
         .toList();
 
     final yamlMap = yaml.toYamlMap(
@@ -95,20 +98,7 @@ class GlossaryRepository {
   Future<List<GlossaryEntry>> fetchGlossary({int? projectId}) async {
     final dbEntries = await database.glossaryDao.getProjectEntries(projectId);
 
-    return dbEntries
-        .map(
-          (dbEntry) => GlossaryEntry(
-            id: dbEntry.id,
-            term: dbEntry.term,
-            preferredEnglish: dbEntry.preferredEn,
-            notes: dbEntry.notes,
-            priority: dbEntry.priority,
-            aliases: dbEntry.aliases,
-            lastSeenChapter: dbEntry.lastSeenChapter,
-            isSystem: dbEntry.isSystem,
-            updatedAt: dbEntry.updatedAt,
-          ),
-        )
+    return dbEntries.map(entryOf)
         .toList();
   }
 
@@ -118,19 +108,7 @@ class GlossaryRepository {
       projectId,
     );
 
-    return dbEntries
-        .map(
-          (dbEntry) => GlossaryEntry(
-            term: dbEntry.term,
-            preferredEnglish: dbEntry.preferredEn,
-            notes: dbEntry.notes,
-            priority: dbEntry.priority,
-            aliases: dbEntry.aliases,
-            lastSeenChapter: dbEntry.lastSeenChapter,
-            isSystem: dbEntry.isSystem,
-            updatedAt: dbEntry.updatedAt,
-          ),
-        )
+    return dbEntries.map(entryOf)
         .toList();
   }
 }

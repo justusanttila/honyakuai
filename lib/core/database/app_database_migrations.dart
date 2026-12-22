@@ -16,8 +16,12 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
       }
 
       if (from < 8 && to >= 8) {
-        await m.addColumn(db.batches, db.batches.summary);
-        await m.addColumn(db.batches, db.batches.chapterTitles);
+        await _addOldColumn(db, 'batches', "summary TEXT NOT NULL DEFAULT ''");
+        await _addOldColumn(
+          db,
+          'batches',
+          "chapter_titles TEXT NOT NULL DEFAULT '[]'",
+        );
       }
 
       if (from < 9 && to >= 9) {
@@ -29,7 +33,7 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
       }
 
       if (from < 11 && to >= 11) {
-        await m.addColumn(db.chapters, db.chapters.translatedHtml);
+        await _addOldColumn(db, 'chapters', 'translated_html TEXT NULL');
       }
 
       if (from < 12 && to >= 12) {
@@ -71,11 +75,15 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
       }
 
       if (from < 16 && to >= 16) {
-        await m.addColumn(db.batches, db.batches.sourceMarkdown);
-        await m.addColumn(db.batches, db.batches.translatedMarkdown);
-        await m.addColumn(db.batches, db.batches.reviewStatus);
-        await m.addColumn(db.batches, db.batches.issues);
-        await m.addColumn(db.batches, db.batches.revision);
+        for (final column in [
+          "source_markdown TEXT NOT NULL DEFAULT '[]'",
+          "translated_markdown TEXT NOT NULL DEFAULT '[]'",
+          "review_status TEXT NOT NULL DEFAULT 'pending'",
+          "issues TEXT NOT NULL DEFAULT '[]'",
+          'revision INTEGER NOT NULL DEFAULT 0',
+        ]) {
+          await _addOldColumn(db, 'batches', column);
+        }
         await m.createTable(db.aiSessions);
         // Batches translated before review existed have no Markdown; they
         // show as translated but unreviewed.
@@ -131,8 +139,6 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           (db.projects, db.projects.uid),
           (db.glossaryEntries, db.glossaryEntries.uid),
           (db.chapters, db.chapters.uid),
-          (db.batches, db.batches.uid),
-          (db.chapterBatchJunction, db.chapterBatchJunction.uid),
           (db.bookImages, db.bookImages.uid),
         ]) {
           final columns = await db
@@ -144,6 +150,8 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
             await m.addColumn(table, column);
           }
         }
+        await _addOldColumn(db, 'batches', 'uid TEXT NULL');
+        await _addOldColumn(db, 'chapter_batch_junction', 'uid TEXT NULL');
         await db.customStatement(
           "UPDATE glossary_entries SET uid = 'honorific-' || term "
           'WHERE is_system = 1',
@@ -226,9 +234,73 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
       if (from < 26 && to >= 26) {
         await addSiblingHonorificsImpl(db);
       }
+
+      if (from < 27 && to >= 27) {
+        // The text as paragraphs, a row each, in place of batches.
+        await db.transaction(() async {
+          for (final table in <TableInfo>[
+            db.paragraphs,
+            db.paragraphNotes,
+            db.translationEdits,
+          ]) {
+            await m.createTable(table);
+          }
+          await m.createIndex(db.paragraphsUntranslated);
+          await m.createIndex(db.paragraphNotesParagraph);
+          for (final (table, column) in <(TableInfo, GeneratedColumn)>[
+            (db.chapters, db.chapters.paragraphCount),
+            (db.glossaryEntries, db.glossaryEntries.reading),
+            (db.glossaryEntries, db.glossaryEntries.gender),
+          ]) {
+            if (await _lacksColumn(db, table.actualTableName, column.name)) {
+              await m.addColumn(table, column);
+            }
+          }
+          await convertAllBatches(db);
+        });
+      }
     },
   );
 }
+
+/// Whether [table] is there but has no [column].
+Future<bool> _lacksColumn(AppDatabase db, String table, String column) async {
+  final columns = await db.customSelect('PRAGMA table_info($table)').get();
+  return columns.isNotEmpty &&
+      !columns.any((c) => c.read<String>('name') == column);
+}
+
+/// Adds [definition] to [table] as an older version had it, where it is
+/// missing: the tables and columns of batches are not in the app's schema
+/// any more. A table that isn't there is left out.
+Future<void> _addOldColumn(
+  AppDatabase db,
+  String table,
+  String definition,
+) async {
+  if (await _lacksColumn(db, table, definition.split(' ').first)) {
+    await db.customStatement('ALTER TABLE $table ADD COLUMN $definition');
+  }
+}
+
+/// The tables batches were kept in from version 6 to 26, as version 6 made
+/// them.
+const _oldBatchTables = [
+  'CREATE TABLE IF NOT EXISTS batches ('
+      'id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, '
+      'book_id TEXT NOT NULL REFERENCES books (id) ON DELETE CASCADE, '
+      'batch_index INTEGER NOT NULL, batch_type TEXT NOT NULL, '
+      'original_text TEXT NOT NULL, translated_text TEXT NOT NULL, '
+      'is_translated INTEGER NOT NULL DEFAULT 0, translated_at INTEGER NULL, '
+      'is_exported INTEGER NOT NULL DEFAULT 0, UNIQUE (book_id, batch_index))',
+  'CREATE TABLE IF NOT EXISTS chapter_batch_junction ('
+      'id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, '
+      'chapter_id INTEGER NOT NULL REFERENCES chapters (id) '
+      'ON DELETE CASCADE, '
+      'batch_id INTEGER NOT NULL REFERENCES batches (id) ON DELETE CASCADE, '
+      'sequence_order INTEGER NOT NULL, part_number INTEGER NULL, '
+      'UNIQUE (chapter_id, batch_id, part_number))',
+];
 
 Future<void> dropLegacyBookMetadataTableImpl(AppDatabase db) async {
   AppLogger().i('Checking for legacy book_metadata table');
@@ -377,8 +449,9 @@ Future<void> migrateToNormalizedSchemaImpl(AppDatabase db, Migrator m) async {
   try {
     await m.createTable(db.books);
     await m.createTable(db.chapters);
-    await m.createTable(db.batches);
-    await m.createTable(db.chapterBatchJunction);
+    for (final statement in _oldBatchTables) {
+      await db.customStatement(statement);
+    }
 
     AppLogger().i('New tables created successfully');
 
@@ -455,31 +528,28 @@ Future<void> migrateToNormalizedSchemaImpl(AppDatabase db, Migrator m) async {
                 ),
               );
 
-          final batchId = await db.into(db.batches).insert(
-                BatchesCompanion.insert(
-                  bookId: bookId,
-                  batchIndex: chapterIndex,
-                  batchType: 'content',
-                  originalText: row.data['original_content'] as String,
-                  translatedText: row.data['translated_content'] as String? ?? '',
-                  isTranslated: Value(row.data['is_translated'] as int == 1),
-                  translatedAt: Value(
-                    (row.data['translated_at'] as String?) != null
-                        ? DateTime.parse(row.data['translated_at'] as String)
-                        : null,
-                  ),
-                  isExported: Value((row.data['is_exported'] as int?) == 1),
-                ),
-              );
-
-          await db.into(db.chapterBatchJunction).insert(
-                ChapterBatchJunctionCompanion.insert(
-                  chapterId: chapterId,
-                  batchId: batchId,
-                  sequenceOrder: 0,
-                  partNumber: const Value(null),
-                ),
-              );
+          final translatedAt = DateTime.tryParse(
+            row.data['translated_at'] as String? ?? '',
+          );
+          final batchId = await db.customInsert(
+            'INSERT INTO batches (book_id, batch_index, batch_type, '
+            'original_text, translated_text, is_translated, translated_at, '
+            "is_exported) VALUES (?, ?, 'content', ?, ?, ?, ?, ?)",
+            variables: [
+              Variable(bookId),
+              Variable(chapterIndex),
+              Variable(row.data['original_content'] as String),
+              Variable(row.data['translated_content'] as String? ?? ''),
+              Variable(row.data['is_translated'] as int),
+              Variable(translatedAt),
+              Variable(row.data['is_exported'] as int? ?? 0),
+            ],
+          );
+          await db.customInsert(
+            'INSERT INTO chapter_batch_junction '
+            '(chapter_id, batch_id, sequence_order) VALUES (?, ?, 0)',
+            variables: [Variable(chapterId), Variable(batchId)],
+          );
         }
 
         if (duplicateCount > 0) {

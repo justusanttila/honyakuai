@@ -2,7 +2,7 @@ import 'package:drift/drift.dart';
 import 'books_table.dart';
 
 /// A model conversation kept for a book: the long translation session that
-/// batches are appended to, or the editor chat.
+/// requests are appended to, or the editor chat.
 @DataClassName('AiSessionRow')
 class AiSessions extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -19,8 +19,8 @@ class AiSessions extends Table {
   /// Extra state the owner keeps beside the messages (JSON object).
   TextColumn get state => text().withDefault(const Constant('{}'))();
 
-  /// Only one session of a kind is active per book; older ones are kept
-  /// closed for reference.
+  /// Only one session of a kind is active per book. The assistant's older
+  /// chats are kept, closed; the translator's are deleted.
   BoolColumn get active => boolean().withDefault(const Constant(true))();
 
   DateTimeColumn get updatedAt => dateTime()();

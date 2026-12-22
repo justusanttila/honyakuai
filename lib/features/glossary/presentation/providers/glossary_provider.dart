@@ -13,7 +13,7 @@ final glossaryEntriesProvider = StreamProvider<List<GlossaryEntry>>((ref) {
   final dao = ref.watch(glossaryDaoProvider);
   return dao
       .watchProjectEntries(ref.watch(currentProjectIdProvider))
-      .map((entries) => entries.map(_fromDataModel).toList());
+      .map((entries) => entries.map(GlossaryRepository.entryOf).toList());
 });
 
 /// The open project's own entries, without the built-in honorifics.
@@ -21,7 +21,7 @@ final userGlossaryEntriesProvider = StreamProvider<List<GlossaryEntry>>((ref) {
   final dao = ref.watch(glossaryDaoProvider);
   return dao
       .watchProjectUserEntries(ref.watch(currentProjectIdProvider))
-      .map((entries) => entries.map(_fromDataModel).toList());
+      .map((entries) => entries.map(GlossaryRepository.entryOf).toList());
 });
 
 /// Provider for the glossary repository
@@ -69,7 +69,8 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
           notes: drift.Value(entry.notes),
           priority: drift.Value(entry.priority),
           aliases: entry.aliases,
-          lastSeenChapter: drift.Value(entry.lastSeenChapter),
+          reading: drift.Value(entry.reading),
+          gender: drift.Value(entry.gender),
           isSystem: drift.Value(entry.isSystem),
           updatedAt: entry.updatedAt,
           projectId: entry.isSystem
@@ -100,7 +101,8 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
           notes: drift.Value(entry.notes),
           priority: drift.Value(entry.priority),
           aliases: entry.aliases,
-          lastSeenChapter: drift.Value(entry.lastSeenChapter),
+          reading: drift.Value(entry.reading),
+          gender: drift.Value(entry.gender),
           isSystem: drift.Value(entry.isSystem),
           updatedAt: entry.updatedAt,
         ),
@@ -168,19 +170,4 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
       state = AsyncValue.error(e, stack);
     }
   }
-}
-
-/// Convert Drift data model to domain model
-GlossaryEntry _fromDataModel(GlossaryEntryData data) {
-  return GlossaryEntry(
-    id: data.id,
-    term: data.term,
-    preferredEnglish: data.preferredEn,
-    notes: data.notes,
-    priority: data.priority,
-    aliases: data.aliases,
-    lastSeenChapter: data.lastSeenChapter,
-    isSystem: data.isSystem,
-    updatedAt: data.updatedAt,
-  );
 }

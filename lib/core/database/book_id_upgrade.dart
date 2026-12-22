@@ -13,7 +13,7 @@ import 'app_database.dart';
 /// of its file's bytes. A book whose file is gone, or whose file is already
 /// another book's, gets a random id instead.
 ///
-/// Its chapters, batches and assistant chats move with it, and so do the
+/// Its chapters and assistant chats move with it, and so do the
 /// places kept beside the database under the old id: the reader's place,
 /// the translation queue and the book open last. Runs on every start and
 /// does nothing once no old ids are left. Returns the ids it changed.
@@ -69,14 +69,19 @@ Future<void> renameBook(AppDatabase db, String from, String to) =>
       await db.into(db.books).insert(book.copyWith(id: to));
       for (final table in [
         'chapters',
-        'batches',
+        'translation_edits',
         'ai_sessions',
         'book_images',
       ]) {
         await db.customUpdate(
           'UPDATE $table SET book_id = ? WHERE book_id = ?',
           variables: [Variable.withString(to), Variable.withString(from)],
-          updates: {db.chapters, db.batches, db.aiSessions, db.bookImages},
+          updates: {
+            db.chapters,
+            db.translationEdits,
+            db.aiSessions,
+            db.bookImages,
+          },
         );
       }
       await (db.delete(db.books)..where((b) => b.id.equals(from))).go();

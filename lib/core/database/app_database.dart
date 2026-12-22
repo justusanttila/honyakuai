@@ -4,23 +4,23 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/common.dart' show CommonDatabase;
 
+import '../../features/paragraphs/data/batch_upgrade.dart';
 import '../../services/app_logger.dart';
 import 'daos/ai_sessions_dao.dart';
-import 'daos/batches_dao.dart';
 import 'daos/books_dao.dart';
-import 'daos/chapter_batch_junction_dao.dart';
 import 'daos/chapters_dao.dart';
 import 'daos/glossary_dao.dart';
+import 'daos/paragraphs_dao.dart';
 import 'daos/projects_dao.dart';
 import 'daos/shelves_dao.dart';
 import 'tables/ai_sessions_table.dart';
-import 'tables/batches_table.dart';
 import 'tables/book_images_table.dart';
 import 'tables/books_table.dart';
-import 'tables/chapter_batch_junction_table.dart';
 import 'tables/chapters_table.dart';
 import 'tables/glossary_table.dart';
+import 'tables/paragraphs_table.dart';
 import 'tables/projects_table.dart';
 import 'tables/shelves_table.dart';
 
@@ -34,8 +34,9 @@ part 'app_database_maintenance.dart';
     GlossaryEntries,
     Books,
     Chapters,
-    Batches,
-    ChapterBatchJunction,
+    Paragraphs,
+    ParagraphNotes,
+    TranslationEdits,
     AiSessions,
     Projects,
     BookImages,
@@ -46,8 +47,7 @@ part 'app_database_maintenance.dart';
     GlossaryDao,
     BooksDao,
     ChaptersDao,
-    BatchesDao,
-    ChapterBatchJunctionDao,
+    ParagraphsDao,
     AiSessionsDao,
     ProjectsDao,
     ShelvesDao,
@@ -66,7 +66,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   @override
-  int get schemaVersion => 26;
+  int get schemaVersion => 27;
 
   @override
   MigrationStrategy get migration => buildAppDatabaseMigration(this);
@@ -119,9 +119,26 @@ LazyDatabase _openConnection() {
     final dbFolder = await databaseFolder();
     final file = File(p.join(dbFolder.path, 'app_database.sqlite'));
 
+    final setup = _keepCopyBeforeParagraphs(file.path);
     if (const bool.fromEnvironment('dart.vm.product')) {
-      return NativeDatabase.createInBackground(file);
+      return NativeDatabase.createInBackground(file, setup: setup);
     }
-    return NativeDatabase(file);
+    return NativeDatabase(file, setup: setup);
   });
+}
+
+/// The copy of the database kept from before its batches became paragraphs
+/// (version 27), beside it: the upgrade deletes what it converts.
+const beforeParagraphsFileName = 'app_database.before-paragraphs.sqlite';
+
+/// Copies the database at [path] before the upgrade to version 27.
+void Function(CommonDatabase db) _keepCopyBeforeParagraphs(String path) {
+  final copy = p.join(p.dirname(path), beforeParagraphsFileName);
+  return (db) {
+    final version = db.userVersion;
+    if (version < 6 || version >= 27) return;
+    final file = File(copy);
+    if (file.existsSync()) file.deleteSync();
+    db.execute('VACUUM INTO ?', [copy]);
+  };
 }

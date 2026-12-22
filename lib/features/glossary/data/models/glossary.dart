@@ -7,7 +7,8 @@ class GlossaryEntry {
   final String? notes;
   final int priority;
   final List<String> aliases;
-  final String? lastSeenChapter;
+  /// `male` or `female` for a person the book calls so.
+  final String? gender;
   final bool isSystem;
   final DateTime updatedAt;
 
@@ -20,10 +21,38 @@ class GlossaryEntry {
     this.notes,
     this.priority = 0,
     this.aliases = const [],
-    this.lastSeenChapter,
+    this.gender,
     this.isSystem = false,
     DateTime? updatedAt,
   }) : updatedAt = updatedAt ?? DateTime.now();
+
+  /// [value] as a gender the glossary keeps, or null.
+  static String? genderOf(Object? value) =>
+      switch ('${value ?? ''}'.trim().toLowerCase()) {
+        'male' || 'm' || 'man' || 'boy' => 'male',
+        'female' || 'f' || 'woman' || 'girl' => 'female',
+        _ => null,
+      };
+
+  GlossaryEntry copyWith({
+    String? term,
+    String? preferredEnglish,
+    String? Function()? reading,
+    String? Function()? gender,
+    String? Function()? notes,
+    int? priority,
+  }) => GlossaryEntry(
+    id: id,
+    term: term ?? this.term,
+    preferredEnglish: preferredEnglish ?? this.preferredEnglish,
+    reading: reading == null ? this.reading : reading(),
+    gender: gender == null ? this.gender : gender(),
+    partOfSpeech: partOfSpeech,
+    notes: notes == null ? this.notes : notes(),
+    priority: priority ?? this.priority,
+    aliases: aliases,
+    isSystem: isSystem,
+  );
 
   Map<String, dynamic> toMap() {
     return {
@@ -34,7 +63,7 @@ class GlossaryEntry {
       if (notes != null) 'notes': notes,
       'priority': priority,
       if (aliases.isNotEmpty) 'aliases': aliases,
-      if (lastSeenChapter != null) 'last_seen_chapter': lastSeenChapter,
+      if (gender != null) 'gender': gender,
       'updated_at': updatedAt.toIso8601String(),
     };
   }
@@ -60,7 +89,7 @@ class GlossaryEntry {
           : int.tryParse('${map['priority']}') ?? 0,
       aliases: (map['aliases'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
-      lastSeenChapter: map['last_seen_chapter'] as String?,
+      gender: genderOf(map['gender']),
       isSystem: map['is_system'] as bool? ?? false,
       updatedAt: map['updated_at'] != null
           ? DateTime.parse(map['updated_at'] as String)

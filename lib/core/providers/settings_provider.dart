@@ -264,7 +264,7 @@ final filePathInitializerProvider = FutureProvider<void>((ref) async {
             ? epubPath.substring('missing-file:'.length)
             : (await db.booksDao.getBookByPath(epubPath))?.id;
         epubExists =
-            id != null && await db.chapterBatchJunctionDao.bookHasChapters(id);
+            id != null && await db.paragraphsDao.bookHasChapters(id);
       }
       scheduleMicrotask(() {
         try {

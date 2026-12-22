@@ -90,12 +90,6 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
   Future<void> setTranslatedTitleByHand(int chapterId, String title) =>
       updateTranslatedTitle(chapterId, title.trim());
 
-  /// Update the translated HTML body for a chapter.
-  Future<void> updateTranslatedHtml(int chapterId, String html) async {
-    await (update(chapters)..where((c) => c.id.equals(chapterId)))
-        .write(ChaptersCompanion(translatedHtml: Value(html)));
-  }
-
   /// Watch all chapters for a book (reactive)
   Stream<List<Chapter>> watchChaptersByBook(String bookId) {
     return (select(chapters)

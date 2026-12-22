@@ -51,6 +51,26 @@ class $GlossaryEntriesTable extends GlossaryEntries
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _readingMeta = const VerificationMeta(
+    'reading',
+  );
+  @override
+  late final GeneratedColumn<String> reading = GeneratedColumn<String>(
+    'reading',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _genderMeta = const VerificationMeta('gender');
+  @override
+  late final GeneratedColumn<String> gender = GeneratedColumn<String>(
+    'gender',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _priorityMeta = const VerificationMeta(
     'priority',
   );
@@ -72,17 +92,6 @@ class $GlossaryEntriesTable extends GlossaryEntries
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       ).withConverter<List<String>>($GlossaryEntriesTable.$converteraliases);
-  static const VerificationMeta _lastSeenChapterMeta = const VerificationMeta(
-    'lastSeenChapter',
-  );
-  @override
-  late final GeneratedColumn<String> lastSeenChapter = GeneratedColumn<String>(
-    'last_seen_chapter',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
   static const VerificationMeta _isSystemMeta = const VerificationMeta(
     'isSystem',
   );
@@ -135,9 +144,10 @@ class $GlossaryEntriesTable extends GlossaryEntries
     term,
     preferredEn,
     notes,
+    reading,
+    gender,
     priority,
     aliases,
-    lastSeenChapter,
     isSystem,
     updatedAt,
     projectId,
@@ -183,19 +193,22 @@ class $GlossaryEntriesTable extends GlossaryEntries
         notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
       );
     }
+    if (data.containsKey('reading')) {
+      context.handle(
+        _readingMeta,
+        reading.isAcceptableOrUnknown(data['reading']!, _readingMeta),
+      );
+    }
+    if (data.containsKey('gender')) {
+      context.handle(
+        _genderMeta,
+        gender.isAcceptableOrUnknown(data['gender']!, _genderMeta),
+      );
+    }
     if (data.containsKey('priority')) {
       context.handle(
         _priorityMeta,
         priority.isAcceptableOrUnknown(data['priority']!, _priorityMeta),
-      );
-    }
-    if (data.containsKey('last_seen_chapter')) {
-      context.handle(
-        _lastSeenChapterMeta,
-        lastSeenChapter.isAcceptableOrUnknown(
-          data['last_seen_chapter']!,
-          _lastSeenChapterMeta,
-        ),
       );
     }
     if (data.containsKey('is_system')) {
@@ -249,6 +262,14 @@ class $GlossaryEntriesTable extends GlossaryEntries
         DriftSqlType.string,
         data['${effectivePrefix}notes'],
       ),
+      reading: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reading'],
+      ),
+      gender: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}gender'],
+      ),
       priority: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}priority'],
@@ -258,10 +279,6 @@ class $GlossaryEntriesTable extends GlossaryEntries
           DriftSqlType.string,
           data['${effectivePrefix}aliases'],
         )!,
-      ),
-      lastSeenChapter: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}last_seen_chapter'],
       ),
       isSystem: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
@@ -297,9 +314,16 @@ class GlossaryEntryData extends DataClass
   final String term;
   final String preferredEn;
   final String? notes;
+
+  /// How the term is read, in kana (`のなか` for 野中). Filled from the
+  /// book's own furigana when a name is added.
+  final String? reading;
+
+  /// `male` or `female` for a person, so a translation that calls them the
+  /// other can be found.
+  final String? gender;
   final int priority;
   final List<String> aliases;
-  final String? lastSeenChapter;
   final bool isSystem;
   final DateTime updatedAt;
 
@@ -316,9 +340,10 @@ class GlossaryEntryData extends DataClass
     required this.term,
     required this.preferredEn,
     this.notes,
+    this.reading,
+    this.gender,
     required this.priority,
     required this.aliases,
-    this.lastSeenChapter,
     required this.isSystem,
     required this.updatedAt,
     this.projectId,
@@ -333,14 +358,17 @@ class GlossaryEntryData extends DataClass
     if (!nullToAbsent || notes != null) {
       map['notes'] = Variable<String>(notes);
     }
+    if (!nullToAbsent || reading != null) {
+      map['reading'] = Variable<String>(reading);
+    }
+    if (!nullToAbsent || gender != null) {
+      map['gender'] = Variable<String>(gender);
+    }
     map['priority'] = Variable<int>(priority);
     {
       map['aliases'] = Variable<String>(
         $GlossaryEntriesTable.$converteraliases.toSql(aliases),
       );
-    }
-    if (!nullToAbsent || lastSeenChapter != null) {
-      map['last_seen_chapter'] = Variable<String>(lastSeenChapter);
     }
     map['is_system'] = Variable<bool>(isSystem);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -361,11 +389,14 @@ class GlossaryEntryData extends DataClass
       notes: notes == null && nullToAbsent
           ? const Value.absent()
           : Value(notes),
+      reading: reading == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reading),
+      gender: gender == null && nullToAbsent
+          ? const Value.absent()
+          : Value(gender),
       priority: Value(priority),
       aliases: Value(aliases),
-      lastSeenChapter: lastSeenChapter == null && nullToAbsent
-          ? const Value.absent()
-          : Value(lastSeenChapter),
       isSystem: Value(isSystem),
       updatedAt: Value(updatedAt),
       projectId: projectId == null && nullToAbsent
@@ -385,9 +416,10 @@ class GlossaryEntryData extends DataClass
       term: serializer.fromJson<String>(json['term']),
       preferredEn: serializer.fromJson<String>(json['preferredEn']),
       notes: serializer.fromJson<String?>(json['notes']),
+      reading: serializer.fromJson<String?>(json['reading']),
+      gender: serializer.fromJson<String?>(json['gender']),
       priority: serializer.fromJson<int>(json['priority']),
       aliases: serializer.fromJson<List<String>>(json['aliases']),
-      lastSeenChapter: serializer.fromJson<String?>(json['lastSeenChapter']),
       isSystem: serializer.fromJson<bool>(json['isSystem']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       projectId: serializer.fromJson<int?>(json['projectId']),
@@ -402,9 +434,10 @@ class GlossaryEntryData extends DataClass
       'term': serializer.toJson<String>(term),
       'preferredEn': serializer.toJson<String>(preferredEn),
       'notes': serializer.toJson<String?>(notes),
+      'reading': serializer.toJson<String?>(reading),
+      'gender': serializer.toJson<String?>(gender),
       'priority': serializer.toJson<int>(priority),
       'aliases': serializer.toJson<List<String>>(aliases),
-      'lastSeenChapter': serializer.toJson<String?>(lastSeenChapter),
       'isSystem': serializer.toJson<bool>(isSystem),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'projectId': serializer.toJson<int?>(projectId),
@@ -417,9 +450,10 @@ class GlossaryEntryData extends DataClass
     String? term,
     String? preferredEn,
     Value<String?> notes = const Value.absent(),
+    Value<String?> reading = const Value.absent(),
+    Value<String?> gender = const Value.absent(),
     int? priority,
     List<String>? aliases,
-    Value<String?> lastSeenChapter = const Value.absent(),
     bool? isSystem,
     DateTime? updatedAt,
     Value<int?> projectId = const Value.absent(),
@@ -429,11 +463,10 @@ class GlossaryEntryData extends DataClass
     term: term ?? this.term,
     preferredEn: preferredEn ?? this.preferredEn,
     notes: notes.present ? notes.value : this.notes,
+    reading: reading.present ? reading.value : this.reading,
+    gender: gender.present ? gender.value : this.gender,
     priority: priority ?? this.priority,
     aliases: aliases ?? this.aliases,
-    lastSeenChapter: lastSeenChapter.present
-        ? lastSeenChapter.value
-        : this.lastSeenChapter,
     isSystem: isSystem ?? this.isSystem,
     updatedAt: updatedAt ?? this.updatedAt,
     projectId: projectId.present ? projectId.value : this.projectId,
@@ -447,11 +480,10 @@ class GlossaryEntryData extends DataClass
           ? data.preferredEn.value
           : this.preferredEn,
       notes: data.notes.present ? data.notes.value : this.notes,
+      reading: data.reading.present ? data.reading.value : this.reading,
+      gender: data.gender.present ? data.gender.value : this.gender,
       priority: data.priority.present ? data.priority.value : this.priority,
       aliases: data.aliases.present ? data.aliases.value : this.aliases,
-      lastSeenChapter: data.lastSeenChapter.present
-          ? data.lastSeenChapter.value
-          : this.lastSeenChapter,
       isSystem: data.isSystem.present ? data.isSystem.value : this.isSystem,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       projectId: data.projectId.present ? data.projectId.value : this.projectId,
@@ -466,9 +498,10 @@ class GlossaryEntryData extends DataClass
           ..write('term: $term, ')
           ..write('preferredEn: $preferredEn, ')
           ..write('notes: $notes, ')
+          ..write('reading: $reading, ')
+          ..write('gender: $gender, ')
           ..write('priority: $priority, ')
           ..write('aliases: $aliases, ')
-          ..write('lastSeenChapter: $lastSeenChapter, ')
           ..write('isSystem: $isSystem, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('projectId: $projectId, ')
@@ -483,9 +516,10 @@ class GlossaryEntryData extends DataClass
     term,
     preferredEn,
     notes,
+    reading,
+    gender,
     priority,
     aliases,
-    lastSeenChapter,
     isSystem,
     updatedAt,
     projectId,
@@ -499,9 +533,10 @@ class GlossaryEntryData extends DataClass
           other.term == this.term &&
           other.preferredEn == this.preferredEn &&
           other.notes == this.notes &&
+          other.reading == this.reading &&
+          other.gender == this.gender &&
           other.priority == this.priority &&
           other.aliases == this.aliases &&
-          other.lastSeenChapter == this.lastSeenChapter &&
           other.isSystem == this.isSystem &&
           other.updatedAt == this.updatedAt &&
           other.projectId == this.projectId &&
@@ -513,9 +548,10 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
   final Value<String> term;
   final Value<String> preferredEn;
   final Value<String?> notes;
+  final Value<String?> reading;
+  final Value<String?> gender;
   final Value<int> priority;
   final Value<List<String>> aliases;
-  final Value<String?> lastSeenChapter;
   final Value<bool> isSystem;
   final Value<DateTime> updatedAt;
   final Value<int?> projectId;
@@ -525,9 +561,10 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     this.term = const Value.absent(),
     this.preferredEn = const Value.absent(),
     this.notes = const Value.absent(),
+    this.reading = const Value.absent(),
+    this.gender = const Value.absent(),
     this.priority = const Value.absent(),
     this.aliases = const Value.absent(),
-    this.lastSeenChapter = const Value.absent(),
     this.isSystem = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.projectId = const Value.absent(),
@@ -538,9 +575,10 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     required String term,
     required String preferredEn,
     this.notes = const Value.absent(),
+    this.reading = const Value.absent(),
+    this.gender = const Value.absent(),
     this.priority = const Value.absent(),
     required List<String> aliases,
-    this.lastSeenChapter = const Value.absent(),
     this.isSystem = const Value.absent(),
     required DateTime updatedAt,
     this.projectId = const Value.absent(),
@@ -554,9 +592,10 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     Expression<String>? term,
     Expression<String>? preferredEn,
     Expression<String>? notes,
+    Expression<String>? reading,
+    Expression<String>? gender,
     Expression<int>? priority,
     Expression<String>? aliases,
-    Expression<String>? lastSeenChapter,
     Expression<bool>? isSystem,
     Expression<DateTime>? updatedAt,
     Expression<int>? projectId,
@@ -567,9 +606,10 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
       if (term != null) 'term': term,
       if (preferredEn != null) 'preferred_en': preferredEn,
       if (notes != null) 'notes': notes,
+      if (reading != null) 'reading': reading,
+      if (gender != null) 'gender': gender,
       if (priority != null) 'priority': priority,
       if (aliases != null) 'aliases': aliases,
-      if (lastSeenChapter != null) 'last_seen_chapter': lastSeenChapter,
       if (isSystem != null) 'is_system': isSystem,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (projectId != null) 'project_id': projectId,
@@ -582,9 +622,10 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     Value<String>? term,
     Value<String>? preferredEn,
     Value<String?>? notes,
+    Value<String?>? reading,
+    Value<String?>? gender,
     Value<int>? priority,
     Value<List<String>>? aliases,
-    Value<String?>? lastSeenChapter,
     Value<bool>? isSystem,
     Value<DateTime>? updatedAt,
     Value<int?>? projectId,
@@ -595,9 +636,10 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
       term: term ?? this.term,
       preferredEn: preferredEn ?? this.preferredEn,
       notes: notes ?? this.notes,
+      reading: reading ?? this.reading,
+      gender: gender ?? this.gender,
       priority: priority ?? this.priority,
       aliases: aliases ?? this.aliases,
-      lastSeenChapter: lastSeenChapter ?? this.lastSeenChapter,
       isSystem: isSystem ?? this.isSystem,
       updatedAt: updatedAt ?? this.updatedAt,
       projectId: projectId ?? this.projectId,
@@ -620,6 +662,12 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
     if (notes.present) {
       map['notes'] = Variable<String>(notes.value);
     }
+    if (reading.present) {
+      map['reading'] = Variable<String>(reading.value);
+    }
+    if (gender.present) {
+      map['gender'] = Variable<String>(gender.value);
+    }
     if (priority.present) {
       map['priority'] = Variable<int>(priority.value);
     }
@@ -627,9 +675,6 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
       map['aliases'] = Variable<String>(
         $GlossaryEntriesTable.$converteraliases.toSql(aliases.value),
       );
-    }
-    if (lastSeenChapter.present) {
-      map['last_seen_chapter'] = Variable<String>(lastSeenChapter.value);
     }
     if (isSystem.present) {
       map['is_system'] = Variable<bool>(isSystem.value);
@@ -653,9 +698,10 @@ class GlossaryEntriesCompanion extends UpdateCompanion<GlossaryEntryData> {
           ..write('term: $term, ')
           ..write('preferredEn: $preferredEn, ')
           ..write('notes: $notes, ')
+          ..write('reading: $reading, ')
+          ..write('gender: $gender, ')
           ..write('priority: $priority, ')
           ..write('aliases: $aliases, ')
-          ..write('lastSeenChapter: $lastSeenChapter, ')
           ..write('isSystem: $isSystem, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('projectId: $projectId, ')
@@ -2507,17 +2553,16 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _translatedHtmlMeta = const VerificationMeta(
-    'translatedHtml',
+  static const VerificationMeta _paragraphCountMeta = const VerificationMeta(
+    'paragraphCount',
   );
   @override
-  late final GeneratedColumn<String> translatedHtml = GeneratedColumn<String>(
-    'translated_html',
+  late final GeneratedColumn<int> paragraphCount = GeneratedColumn<int>(
+    'paragraph_count',
     aliasedName,
     true,
-    type: DriftSqlType.string,
+    type: DriftSqlType.int,
     requiredDuringInsert: false,
-    defaultValue: const Constant(null),
   );
   static const VerificationMeta _uidMeta = const VerificationMeta('uid');
   @override
@@ -2541,7 +2586,7 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     originalFilename,
     imageRefs,
     sourceUrl,
-    translatedHtml,
+    paragraphCount,
     uid,
   ];
   @override
@@ -2644,12 +2689,12 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
         sourceUrl.isAcceptableOrUnknown(data['source_url']!, _sourceUrlMeta),
       );
     }
-    if (data.containsKey('translated_html')) {
+    if (data.containsKey('paragraph_count')) {
       context.handle(
-        _translatedHtmlMeta,
-        translatedHtml.isAcceptableOrUnknown(
-          data['translated_html']!,
-          _translatedHtmlMeta,
+        _paragraphCountMeta,
+        paragraphCount.isAcceptableOrUnknown(
+          data['paragraph_count']!,
+          _paragraphCountMeta,
         ),
       );
     }
@@ -2716,9 +2761,9 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
         DriftSqlType.string,
         data['${effectivePrefix}source_url'],
       ),
-      translatedHtml: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}translated_html'],
+      paragraphCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}paragraph_count'],
       ),
       uid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -2768,13 +2813,11 @@ class Chapter extends DataClass implements Insertable<Chapter> {
   /// opened. Null for a chapter from a file.
   final String? sourceUrl;
 
-  /// Translated chapter body HTML.
-  ///
-  /// Optional chapter-scoped storage for translated body content.
-  ///
-  /// The current Markdown batch workflow primarily stores translated content
-  /// in [Batches.translatedText] and uses [ChapterBatchJunction] for mapping.
-  final String? translatedHtml;
+  /// How many lines the original has: the chapter's paragraph rows once
+  /// they are all here. A web novel's untranslated lines stay on the device
+  /// that has them, so another device sees from this that it lacks some.
+  /// Null while the original was never here.
+  final int? paragraphCount;
 
   /// The row's id on every device, for sync (`drift_row_sync`). Filled
   /// when sync is installed; null until then.
@@ -2791,7 +2834,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     this.originalFilename,
     required this.imageRefs,
     this.sourceUrl,
-    this.translatedHtml,
+    this.paragraphCount,
     this.uid,
   });
   @override
@@ -2812,8 +2855,8 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     if (!nullToAbsent || sourceUrl != null) {
       map['source_url'] = Variable<String>(sourceUrl);
     }
-    if (!nullToAbsent || translatedHtml != null) {
-      map['translated_html'] = Variable<String>(translatedHtml);
+    if (!nullToAbsent || paragraphCount != null) {
+      map['paragraph_count'] = Variable<int>(paragraphCount);
     }
     if (!nullToAbsent || uid != null) {
       map['uid'] = Variable<String>(uid);
@@ -2838,9 +2881,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       sourceUrl: sourceUrl == null && nullToAbsent
           ? const Value.absent()
           : Value(sourceUrl),
-      translatedHtml: translatedHtml == null && nullToAbsent
+      paragraphCount: paragraphCount == null && nullToAbsent
           ? const Value.absent()
-          : Value(translatedHtml),
+          : Value(paragraphCount),
       uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
     );
   }
@@ -2862,7 +2905,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       originalFilename: serializer.fromJson<String?>(json['originalFilename']),
       imageRefs: serializer.fromJson<String>(json['imageRefs']),
       sourceUrl: serializer.fromJson<String?>(json['sourceUrl']),
-      translatedHtml: serializer.fromJson<String?>(json['translatedHtml']),
+      paragraphCount: serializer.fromJson<int?>(json['paragraphCount']),
       uid: serializer.fromJson<String?>(json['uid']),
     );
   }
@@ -2881,7 +2924,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       'originalFilename': serializer.toJson<String?>(originalFilename),
       'imageRefs': serializer.toJson<String>(imageRefs),
       'sourceUrl': serializer.toJson<String?>(sourceUrl),
-      'translatedHtml': serializer.toJson<String?>(translatedHtml),
+      'paragraphCount': serializer.toJson<int?>(paragraphCount),
       'uid': serializer.toJson<String?>(uid),
     };
   }
@@ -2898,7 +2941,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     Value<String?> originalFilename = const Value.absent(),
     String? imageRefs,
     Value<String?> sourceUrl = const Value.absent(),
-    Value<String?> translatedHtml = const Value.absent(),
+    Value<int?> paragraphCount = const Value.absent(),
     Value<String?> uid = const Value.absent(),
   }) => Chapter(
     id: id ?? this.id,
@@ -2914,9 +2957,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
         : this.originalFilename,
     imageRefs: imageRefs ?? this.imageRefs,
     sourceUrl: sourceUrl.present ? sourceUrl.value : this.sourceUrl,
-    translatedHtml: translatedHtml.present
-        ? translatedHtml.value
-        : this.translatedHtml,
+    paragraphCount: paragraphCount.present
+        ? paragraphCount.value
+        : this.paragraphCount,
     uid: uid.present ? uid.value : this.uid,
   );
   Chapter copyWithCompanion(ChaptersCompanion data) {
@@ -2944,9 +2987,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           : this.originalFilename,
       imageRefs: data.imageRefs.present ? data.imageRefs.value : this.imageRefs,
       sourceUrl: data.sourceUrl.present ? data.sourceUrl.value : this.sourceUrl,
-      translatedHtml: data.translatedHtml.present
-          ? data.translatedHtml.value
-          : this.translatedHtml,
+      paragraphCount: data.paragraphCount.present
+          ? data.paragraphCount.value
+          : this.paragraphCount,
       uid: data.uid.present ? data.uid.value : this.uid,
     );
   }
@@ -2965,7 +3008,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           ..write('originalFilename: $originalFilename, ')
           ..write('imageRefs: $imageRefs, ')
           ..write('sourceUrl: $sourceUrl, ')
-          ..write('translatedHtml: $translatedHtml, ')
+          ..write('paragraphCount: $paragraphCount, ')
           ..write('uid: $uid')
           ..write(')'))
         .toString();
@@ -2984,7 +3027,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     originalFilename,
     imageRefs,
     sourceUrl,
-    translatedHtml,
+    paragraphCount,
     uid,
   );
   @override
@@ -3002,7 +3045,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           other.originalFilename == this.originalFilename &&
           other.imageRefs == this.imageRefs &&
           other.sourceUrl == this.sourceUrl &&
-          other.translatedHtml == this.translatedHtml &&
+          other.paragraphCount == this.paragraphCount &&
           other.uid == this.uid);
 }
 
@@ -3018,7 +3061,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
   final Value<String?> originalFilename;
   final Value<String> imageRefs;
   final Value<String?> sourceUrl;
-  final Value<String?> translatedHtml;
+  final Value<int?> paragraphCount;
   final Value<String?> uid;
   const ChaptersCompanion({
     this.id = const Value.absent(),
@@ -3032,7 +3075,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.originalFilename = const Value.absent(),
     this.imageRefs = const Value.absent(),
     this.sourceUrl = const Value.absent(),
-    this.translatedHtml = const Value.absent(),
+    this.paragraphCount = const Value.absent(),
     this.uid = const Value.absent(),
   });
   ChaptersCompanion.insert({
@@ -3047,7 +3090,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.originalFilename = const Value.absent(),
     required String imageRefs,
     this.sourceUrl = const Value.absent(),
-    this.translatedHtml = const Value.absent(),
+    this.paragraphCount = const Value.absent(),
     this.uid = const Value.absent(),
   }) : bookId = Value(bookId),
        chapterIndex = Value(chapterIndex),
@@ -3069,7 +3112,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Expression<String>? originalFilename,
     Expression<String>? imageRefs,
     Expression<String>? sourceUrl,
-    Expression<String>? translatedHtml,
+    Expression<int>? paragraphCount,
     Expression<String>? uid,
   }) {
     return RawValuesInsertable({
@@ -3084,7 +3127,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       if (originalFilename != null) 'original_filename': originalFilename,
       if (imageRefs != null) 'image_refs': imageRefs,
       if (sourceUrl != null) 'source_url': sourceUrl,
-      if (translatedHtml != null) 'translated_html': translatedHtml,
+      if (paragraphCount != null) 'paragraph_count': paragraphCount,
       if (uid != null) 'uid': uid,
     });
   }
@@ -3101,7 +3144,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Value<String?>? originalFilename,
     Value<String>? imageRefs,
     Value<String?>? sourceUrl,
-    Value<String?>? translatedHtml,
+    Value<int?>? paragraphCount,
     Value<String?>? uid,
   }) {
     return ChaptersCompanion(
@@ -3116,7 +3159,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       originalFilename: originalFilename ?? this.originalFilename,
       imageRefs: imageRefs ?? this.imageRefs,
       sourceUrl: sourceUrl ?? this.sourceUrl,
-      translatedHtml: translatedHtml ?? this.translatedHtml,
+      paragraphCount: paragraphCount ?? this.paragraphCount,
       uid: uid ?? this.uid,
     );
   }
@@ -3157,8 +3200,8 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     if (sourceUrl.present) {
       map['source_url'] = Variable<String>(sourceUrl.value);
     }
-    if (translatedHtml.present) {
-      map['translated_html'] = Variable<String>(translatedHtml.value);
+    if (paragraphCount.present) {
+      map['paragraph_count'] = Variable<int>(paragraphCount.value);
     }
     if (uid.present) {
       map['uid'] = Variable<String>(uid.value);
@@ -3180,1027 +3223,19 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
           ..write('originalFilename: $originalFilename, ')
           ..write('imageRefs: $imageRefs, ')
           ..write('sourceUrl: $sourceUrl, ')
-          ..write('translatedHtml: $translatedHtml, ')
+          ..write('paragraphCount: $paragraphCount, ')
           ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
 }
 
-class $BatchesTable extends Batches
-    with TableInfo<$BatchesTable, TranslationBatch> {
+class $ParagraphsTable extends Paragraphs
+    with TableInfo<$ParagraphsTable, ParagraphRow> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
-  $BatchesTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _idMeta = const VerificationMeta('id');
-  @override
-  late final GeneratedColumn<int> id = GeneratedColumn<int>(
-    'id',
-    aliasedName,
-    false,
-    hasAutoIncrement: true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'PRIMARY KEY AUTOINCREMENT',
-    ),
-  );
-  static const VerificationMeta _bookIdMeta = const VerificationMeta('bookId');
-  @override
-  late final GeneratedColumn<String> bookId = GeneratedColumn<String>(
-    'book_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES books (id) ON DELETE CASCADE',
-    ),
-  );
-  static const VerificationMeta _batchIndexMeta = const VerificationMeta(
-    'batchIndex',
-  );
-  @override
-  late final GeneratedColumn<int> batchIndex = GeneratedColumn<int>(
-    'batch_index',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _batchTypeMeta = const VerificationMeta(
-    'batchType',
-  );
-  @override
-  late final GeneratedColumn<String> batchType = GeneratedColumn<String>(
-    'batch_type',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _originalTextMeta = const VerificationMeta(
-    'originalText',
-  );
-  @override
-  late final GeneratedColumn<String> originalText = GeneratedColumn<String>(
-    'original_text',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _translatedTextMeta = const VerificationMeta(
-    'translatedText',
-  );
-  @override
-  late final GeneratedColumn<String> translatedText = GeneratedColumn<String>(
-    'translated_text',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _isTranslatedMeta = const VerificationMeta(
-    'isTranslated',
-  );
-  @override
-  late final GeneratedColumn<bool> isTranslated = GeneratedColumn<bool>(
-    'is_translated',
-    aliasedName,
-    false,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("is_translated" IN (0, 1))',
-    ),
-    defaultValue: const Constant(false),
-  );
-  static const VerificationMeta _translatedAtMeta = const VerificationMeta(
-    'translatedAt',
-  );
-  @override
-  late final GeneratedColumn<DateTime> translatedAt = GeneratedColumn<DateTime>(
-    'translated_at',
-    aliasedName,
-    true,
-    type: DriftSqlType.dateTime,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _isExportedMeta = const VerificationMeta(
-    'isExported',
-  );
-  @override
-  late final GeneratedColumn<bool> isExported = GeneratedColumn<bool>(
-    'is_exported',
-    aliasedName,
-    false,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("is_exported" IN (0, 1))',
-    ),
-    defaultValue: const Constant(false),
-  );
-  static const VerificationMeta _summaryMeta = const VerificationMeta(
-    'summary',
-  );
-  @override
-  late final GeneratedColumn<String> summary = GeneratedColumn<String>(
-    'summary',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(''),
-  );
-  static const VerificationMeta _chapterTitlesMeta = const VerificationMeta(
-    'chapterTitles',
-  );
-  @override
-  late final GeneratedColumn<String> chapterTitles = GeneratedColumn<String>(
-    'chapter_titles',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('[]'),
-  );
-  static const VerificationMeta _sourceMarkdownMeta = const VerificationMeta(
-    'sourceMarkdown',
-  );
-  @override
-  late final GeneratedColumn<String> sourceMarkdown = GeneratedColumn<String>(
-    'source_markdown',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('[]'),
-  );
-  static const VerificationMeta _translatedMarkdownMeta =
-      const VerificationMeta('translatedMarkdown');
-  @override
-  late final GeneratedColumn<String> translatedMarkdown =
-      GeneratedColumn<String>(
-        'translated_markdown',
-        aliasedName,
-        false,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-        defaultValue: const Constant('[]'),
-      );
-  static const VerificationMeta _reviewStatusMeta = const VerificationMeta(
-    'reviewStatus',
-  );
-  @override
-  late final GeneratedColumn<String> reviewStatus = GeneratedColumn<String>(
-    'review_status',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('pending'),
-  );
-  static const VerificationMeta _issuesMeta = const VerificationMeta('issues');
-  @override
-  late final GeneratedColumn<String> issues = GeneratedColumn<String>(
-    'issues',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('[]'),
-  );
-  static const VerificationMeta _revisionMeta = const VerificationMeta(
-    'revision',
-  );
-  @override
-  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
-    'revision',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
-  @override
-  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
-    'uid',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  @override
-  List<GeneratedColumn> get $columns => [
-    id,
-    bookId,
-    batchIndex,
-    batchType,
-    originalText,
-    translatedText,
-    isTranslated,
-    translatedAt,
-    isExported,
-    summary,
-    chapterTitles,
-    sourceMarkdown,
-    translatedMarkdown,
-    reviewStatus,
-    issues,
-    revision,
-    uid,
-  ];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'batches';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<TranslationBatch> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('id')) {
-      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    }
-    if (data.containsKey('book_id')) {
-      context.handle(
-        _bookIdMeta,
-        bookId.isAcceptableOrUnknown(data['book_id']!, _bookIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_bookIdMeta);
-    }
-    if (data.containsKey('batch_index')) {
-      context.handle(
-        _batchIndexMeta,
-        batchIndex.isAcceptableOrUnknown(data['batch_index']!, _batchIndexMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_batchIndexMeta);
-    }
-    if (data.containsKey('batch_type')) {
-      context.handle(
-        _batchTypeMeta,
-        batchType.isAcceptableOrUnknown(data['batch_type']!, _batchTypeMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_batchTypeMeta);
-    }
-    if (data.containsKey('original_text')) {
-      context.handle(
-        _originalTextMeta,
-        originalText.isAcceptableOrUnknown(
-          data['original_text']!,
-          _originalTextMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_originalTextMeta);
-    }
-    if (data.containsKey('translated_text')) {
-      context.handle(
-        _translatedTextMeta,
-        translatedText.isAcceptableOrUnknown(
-          data['translated_text']!,
-          _translatedTextMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_translatedTextMeta);
-    }
-    if (data.containsKey('is_translated')) {
-      context.handle(
-        _isTranslatedMeta,
-        isTranslated.isAcceptableOrUnknown(
-          data['is_translated']!,
-          _isTranslatedMeta,
-        ),
-      );
-    }
-    if (data.containsKey('translated_at')) {
-      context.handle(
-        _translatedAtMeta,
-        translatedAt.isAcceptableOrUnknown(
-          data['translated_at']!,
-          _translatedAtMeta,
-        ),
-      );
-    }
-    if (data.containsKey('is_exported')) {
-      context.handle(
-        _isExportedMeta,
-        isExported.isAcceptableOrUnknown(data['is_exported']!, _isExportedMeta),
-      );
-    }
-    if (data.containsKey('summary')) {
-      context.handle(
-        _summaryMeta,
-        summary.isAcceptableOrUnknown(data['summary']!, _summaryMeta),
-      );
-    }
-    if (data.containsKey('chapter_titles')) {
-      context.handle(
-        _chapterTitlesMeta,
-        chapterTitles.isAcceptableOrUnknown(
-          data['chapter_titles']!,
-          _chapterTitlesMeta,
-        ),
-      );
-    }
-    if (data.containsKey('source_markdown')) {
-      context.handle(
-        _sourceMarkdownMeta,
-        sourceMarkdown.isAcceptableOrUnknown(
-          data['source_markdown']!,
-          _sourceMarkdownMeta,
-        ),
-      );
-    }
-    if (data.containsKey('translated_markdown')) {
-      context.handle(
-        _translatedMarkdownMeta,
-        translatedMarkdown.isAcceptableOrUnknown(
-          data['translated_markdown']!,
-          _translatedMarkdownMeta,
-        ),
-      );
-    }
-    if (data.containsKey('review_status')) {
-      context.handle(
-        _reviewStatusMeta,
-        reviewStatus.isAcceptableOrUnknown(
-          data['review_status']!,
-          _reviewStatusMeta,
-        ),
-      );
-    }
-    if (data.containsKey('issues')) {
-      context.handle(
-        _issuesMeta,
-        issues.isAcceptableOrUnknown(data['issues']!, _issuesMeta),
-      );
-    }
-    if (data.containsKey('revision')) {
-      context.handle(
-        _revisionMeta,
-        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
-      );
-    }
-    if (data.containsKey('uid')) {
-      context.handle(
-        _uidMeta,
-        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
-      );
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {id};
-  @override
-  List<Set<GeneratedColumn>> get uniqueKeys => [
-    {bookId, batchIndex},
-  ];
-  @override
-  TranslationBatch map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return TranslationBatch(
-      id: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}id'],
-      )!,
-      bookId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}book_id'],
-      )!,
-      batchIndex: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}batch_index'],
-      )!,
-      batchType: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}batch_type'],
-      )!,
-      originalText: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}original_text'],
-      )!,
-      translatedText: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}translated_text'],
-      )!,
-      isTranslated: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}is_translated'],
-      )!,
-      translatedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.dateTime,
-        data['${effectivePrefix}translated_at'],
-      ),
-      isExported: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}is_exported'],
-      )!,
-      summary: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}summary'],
-      )!,
-      chapterTitles: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}chapter_titles'],
-      )!,
-      sourceMarkdown: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}source_markdown'],
-      )!,
-      translatedMarkdown: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}translated_markdown'],
-      )!,
-      reviewStatus: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}review_status'],
-      )!,
-      issues: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}issues'],
-      )!,
-      revision: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}revision'],
-      )!,
-      uid: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}uid'],
-      ),
-    );
-  }
-
-  @override
-  $BatchesTable createAlias(String alias) {
-    return $BatchesTable(attachedDatabase, alias);
-  }
-}
-
-class TranslationBatch extends DataClass
-    implements Insertable<TranslationBatch> {
-  /// Auto-increment primary key
-  final int id;
-
-  /// Foreign key to books table
-  final String bookId;
-
-  /// Sequential batch number within book
-  final int batchIndex;
-
-  /// Batch type: 'metadata' or 'content'
-  final String batchType;
-
-  /// Original content to translate
-  final String originalText;
-
-  /// Translated content
-  final String translatedText;
-
-  /// Translation completion status
-  final bool isTranslated;
-
-  /// Translation timestamp (nullable)
-  final DateTime? translatedAt;
-
-  /// Export status
-  final bool isExported;
-
-  /// Batch summary (2-3 sentence summary of the batch content)
-  final String summary;
-
-  /// Chapter titles included in this batch (JSON array)
-  final String chapterTitles;
-
-  /// Source Markdown sent to the model, one entry per page (JSON array).
-  /// Empty until the batch is translated.
-  final String sourceMarkdown;
-
-  /// Translated Markdown, one entry per page (JSON array). A null entry is a
-  /// page kept as the original (image-only or empty). [translatedText] is
-  /// rendered from this, so edits change this and re-render.
-  final String translatedMarkdown;
-
-  /// Review status: pending, clean, needs_review or failed.
-  final String reviewStatus;
-
-  /// Problems found by the checks, the AI review and notes (JSON array).
-  final String issues;
-
-  /// Bumped on every change to the translation, so a stale edit can be
-  /// detected.
-  final int revision;
-
-  /// The row's id on every device, for sync (`drift_row_sync`). Filled
-  /// when sync is installed; null until then.
-  final String? uid;
-  const TranslationBatch({
-    required this.id,
-    required this.bookId,
-    required this.batchIndex,
-    required this.batchType,
-    required this.originalText,
-    required this.translatedText,
-    required this.isTranslated,
-    this.translatedAt,
-    required this.isExported,
-    required this.summary,
-    required this.chapterTitles,
-    required this.sourceMarkdown,
-    required this.translatedMarkdown,
-    required this.reviewStatus,
-    required this.issues,
-    required this.revision,
-    this.uid,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['id'] = Variable<int>(id);
-    map['book_id'] = Variable<String>(bookId);
-    map['batch_index'] = Variable<int>(batchIndex);
-    map['batch_type'] = Variable<String>(batchType);
-    map['original_text'] = Variable<String>(originalText);
-    map['translated_text'] = Variable<String>(translatedText);
-    map['is_translated'] = Variable<bool>(isTranslated);
-    if (!nullToAbsent || translatedAt != null) {
-      map['translated_at'] = Variable<DateTime>(translatedAt);
-    }
-    map['is_exported'] = Variable<bool>(isExported);
-    map['summary'] = Variable<String>(summary);
-    map['chapter_titles'] = Variable<String>(chapterTitles);
-    map['source_markdown'] = Variable<String>(sourceMarkdown);
-    map['translated_markdown'] = Variable<String>(translatedMarkdown);
-    map['review_status'] = Variable<String>(reviewStatus);
-    map['issues'] = Variable<String>(issues);
-    map['revision'] = Variable<int>(revision);
-    if (!nullToAbsent || uid != null) {
-      map['uid'] = Variable<String>(uid);
-    }
-    return map;
-  }
-
-  BatchesCompanion toCompanion(bool nullToAbsent) {
-    return BatchesCompanion(
-      id: Value(id),
-      bookId: Value(bookId),
-      batchIndex: Value(batchIndex),
-      batchType: Value(batchType),
-      originalText: Value(originalText),
-      translatedText: Value(translatedText),
-      isTranslated: Value(isTranslated),
-      translatedAt: translatedAt == null && nullToAbsent
-          ? const Value.absent()
-          : Value(translatedAt),
-      isExported: Value(isExported),
-      summary: Value(summary),
-      chapterTitles: Value(chapterTitles),
-      sourceMarkdown: Value(sourceMarkdown),
-      translatedMarkdown: Value(translatedMarkdown),
-      reviewStatus: Value(reviewStatus),
-      issues: Value(issues),
-      revision: Value(revision),
-      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
-    );
-  }
-
-  factory TranslationBatch.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return TranslationBatch(
-      id: serializer.fromJson<int>(json['id']),
-      bookId: serializer.fromJson<String>(json['bookId']),
-      batchIndex: serializer.fromJson<int>(json['batchIndex']),
-      batchType: serializer.fromJson<String>(json['batchType']),
-      originalText: serializer.fromJson<String>(json['originalText']),
-      translatedText: serializer.fromJson<String>(json['translatedText']),
-      isTranslated: serializer.fromJson<bool>(json['isTranslated']),
-      translatedAt: serializer.fromJson<DateTime?>(json['translatedAt']),
-      isExported: serializer.fromJson<bool>(json['isExported']),
-      summary: serializer.fromJson<String>(json['summary']),
-      chapterTitles: serializer.fromJson<String>(json['chapterTitles']),
-      sourceMarkdown: serializer.fromJson<String>(json['sourceMarkdown']),
-      translatedMarkdown: serializer.fromJson<String>(
-        json['translatedMarkdown'],
-      ),
-      reviewStatus: serializer.fromJson<String>(json['reviewStatus']),
-      issues: serializer.fromJson<String>(json['issues']),
-      revision: serializer.fromJson<int>(json['revision']),
-      uid: serializer.fromJson<String?>(json['uid']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'id': serializer.toJson<int>(id),
-      'bookId': serializer.toJson<String>(bookId),
-      'batchIndex': serializer.toJson<int>(batchIndex),
-      'batchType': serializer.toJson<String>(batchType),
-      'originalText': serializer.toJson<String>(originalText),
-      'translatedText': serializer.toJson<String>(translatedText),
-      'isTranslated': serializer.toJson<bool>(isTranslated),
-      'translatedAt': serializer.toJson<DateTime?>(translatedAt),
-      'isExported': serializer.toJson<bool>(isExported),
-      'summary': serializer.toJson<String>(summary),
-      'chapterTitles': serializer.toJson<String>(chapterTitles),
-      'sourceMarkdown': serializer.toJson<String>(sourceMarkdown),
-      'translatedMarkdown': serializer.toJson<String>(translatedMarkdown),
-      'reviewStatus': serializer.toJson<String>(reviewStatus),
-      'issues': serializer.toJson<String>(issues),
-      'revision': serializer.toJson<int>(revision),
-      'uid': serializer.toJson<String?>(uid),
-    };
-  }
-
-  TranslationBatch copyWith({
-    int? id,
-    String? bookId,
-    int? batchIndex,
-    String? batchType,
-    String? originalText,
-    String? translatedText,
-    bool? isTranslated,
-    Value<DateTime?> translatedAt = const Value.absent(),
-    bool? isExported,
-    String? summary,
-    String? chapterTitles,
-    String? sourceMarkdown,
-    String? translatedMarkdown,
-    String? reviewStatus,
-    String? issues,
-    int? revision,
-    Value<String?> uid = const Value.absent(),
-  }) => TranslationBatch(
-    id: id ?? this.id,
-    bookId: bookId ?? this.bookId,
-    batchIndex: batchIndex ?? this.batchIndex,
-    batchType: batchType ?? this.batchType,
-    originalText: originalText ?? this.originalText,
-    translatedText: translatedText ?? this.translatedText,
-    isTranslated: isTranslated ?? this.isTranslated,
-    translatedAt: translatedAt.present ? translatedAt.value : this.translatedAt,
-    isExported: isExported ?? this.isExported,
-    summary: summary ?? this.summary,
-    chapterTitles: chapterTitles ?? this.chapterTitles,
-    sourceMarkdown: sourceMarkdown ?? this.sourceMarkdown,
-    translatedMarkdown: translatedMarkdown ?? this.translatedMarkdown,
-    reviewStatus: reviewStatus ?? this.reviewStatus,
-    issues: issues ?? this.issues,
-    revision: revision ?? this.revision,
-    uid: uid.present ? uid.value : this.uid,
-  );
-  TranslationBatch copyWithCompanion(BatchesCompanion data) {
-    return TranslationBatch(
-      id: data.id.present ? data.id.value : this.id,
-      bookId: data.bookId.present ? data.bookId.value : this.bookId,
-      batchIndex: data.batchIndex.present
-          ? data.batchIndex.value
-          : this.batchIndex,
-      batchType: data.batchType.present ? data.batchType.value : this.batchType,
-      originalText: data.originalText.present
-          ? data.originalText.value
-          : this.originalText,
-      translatedText: data.translatedText.present
-          ? data.translatedText.value
-          : this.translatedText,
-      isTranslated: data.isTranslated.present
-          ? data.isTranslated.value
-          : this.isTranslated,
-      translatedAt: data.translatedAt.present
-          ? data.translatedAt.value
-          : this.translatedAt,
-      isExported: data.isExported.present
-          ? data.isExported.value
-          : this.isExported,
-      summary: data.summary.present ? data.summary.value : this.summary,
-      chapterTitles: data.chapterTitles.present
-          ? data.chapterTitles.value
-          : this.chapterTitles,
-      sourceMarkdown: data.sourceMarkdown.present
-          ? data.sourceMarkdown.value
-          : this.sourceMarkdown,
-      translatedMarkdown: data.translatedMarkdown.present
-          ? data.translatedMarkdown.value
-          : this.translatedMarkdown,
-      reviewStatus: data.reviewStatus.present
-          ? data.reviewStatus.value
-          : this.reviewStatus,
-      issues: data.issues.present ? data.issues.value : this.issues,
-      revision: data.revision.present ? data.revision.value : this.revision,
-      uid: data.uid.present ? data.uid.value : this.uid,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('TranslationBatch(')
-          ..write('id: $id, ')
-          ..write('bookId: $bookId, ')
-          ..write('batchIndex: $batchIndex, ')
-          ..write('batchType: $batchType, ')
-          ..write('originalText: $originalText, ')
-          ..write('translatedText: $translatedText, ')
-          ..write('isTranslated: $isTranslated, ')
-          ..write('translatedAt: $translatedAt, ')
-          ..write('isExported: $isExported, ')
-          ..write('summary: $summary, ')
-          ..write('chapterTitles: $chapterTitles, ')
-          ..write('sourceMarkdown: $sourceMarkdown, ')
-          ..write('translatedMarkdown: $translatedMarkdown, ')
-          ..write('reviewStatus: $reviewStatus, ')
-          ..write('issues: $issues, ')
-          ..write('revision: $revision, ')
-          ..write('uid: $uid')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hash(
-    id,
-    bookId,
-    batchIndex,
-    batchType,
-    originalText,
-    translatedText,
-    isTranslated,
-    translatedAt,
-    isExported,
-    summary,
-    chapterTitles,
-    sourceMarkdown,
-    translatedMarkdown,
-    reviewStatus,
-    issues,
-    revision,
-    uid,
-  );
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is TranslationBatch &&
-          other.id == this.id &&
-          other.bookId == this.bookId &&
-          other.batchIndex == this.batchIndex &&
-          other.batchType == this.batchType &&
-          other.originalText == this.originalText &&
-          other.translatedText == this.translatedText &&
-          other.isTranslated == this.isTranslated &&
-          other.translatedAt == this.translatedAt &&
-          other.isExported == this.isExported &&
-          other.summary == this.summary &&
-          other.chapterTitles == this.chapterTitles &&
-          other.sourceMarkdown == this.sourceMarkdown &&
-          other.translatedMarkdown == this.translatedMarkdown &&
-          other.reviewStatus == this.reviewStatus &&
-          other.issues == this.issues &&
-          other.revision == this.revision &&
-          other.uid == this.uid);
-}
-
-class BatchesCompanion extends UpdateCompanion<TranslationBatch> {
-  final Value<int> id;
-  final Value<String> bookId;
-  final Value<int> batchIndex;
-  final Value<String> batchType;
-  final Value<String> originalText;
-  final Value<String> translatedText;
-  final Value<bool> isTranslated;
-  final Value<DateTime?> translatedAt;
-  final Value<bool> isExported;
-  final Value<String> summary;
-  final Value<String> chapterTitles;
-  final Value<String> sourceMarkdown;
-  final Value<String> translatedMarkdown;
-  final Value<String> reviewStatus;
-  final Value<String> issues;
-  final Value<int> revision;
-  final Value<String?> uid;
-  const BatchesCompanion({
-    this.id = const Value.absent(),
-    this.bookId = const Value.absent(),
-    this.batchIndex = const Value.absent(),
-    this.batchType = const Value.absent(),
-    this.originalText = const Value.absent(),
-    this.translatedText = const Value.absent(),
-    this.isTranslated = const Value.absent(),
-    this.translatedAt = const Value.absent(),
-    this.isExported = const Value.absent(),
-    this.summary = const Value.absent(),
-    this.chapterTitles = const Value.absent(),
-    this.sourceMarkdown = const Value.absent(),
-    this.translatedMarkdown = const Value.absent(),
-    this.reviewStatus = const Value.absent(),
-    this.issues = const Value.absent(),
-    this.revision = const Value.absent(),
-    this.uid = const Value.absent(),
-  });
-  BatchesCompanion.insert({
-    this.id = const Value.absent(),
-    required String bookId,
-    required int batchIndex,
-    required String batchType,
-    required String originalText,
-    required String translatedText,
-    this.isTranslated = const Value.absent(),
-    this.translatedAt = const Value.absent(),
-    this.isExported = const Value.absent(),
-    this.summary = const Value.absent(),
-    this.chapterTitles = const Value.absent(),
-    this.sourceMarkdown = const Value.absent(),
-    this.translatedMarkdown = const Value.absent(),
-    this.reviewStatus = const Value.absent(),
-    this.issues = const Value.absent(),
-    this.revision = const Value.absent(),
-    this.uid = const Value.absent(),
-  }) : bookId = Value(bookId),
-       batchIndex = Value(batchIndex),
-       batchType = Value(batchType),
-       originalText = Value(originalText),
-       translatedText = Value(translatedText);
-  static Insertable<TranslationBatch> custom({
-    Expression<int>? id,
-    Expression<String>? bookId,
-    Expression<int>? batchIndex,
-    Expression<String>? batchType,
-    Expression<String>? originalText,
-    Expression<String>? translatedText,
-    Expression<bool>? isTranslated,
-    Expression<DateTime>? translatedAt,
-    Expression<bool>? isExported,
-    Expression<String>? summary,
-    Expression<String>? chapterTitles,
-    Expression<String>? sourceMarkdown,
-    Expression<String>? translatedMarkdown,
-    Expression<String>? reviewStatus,
-    Expression<String>? issues,
-    Expression<int>? revision,
-    Expression<String>? uid,
-  }) {
-    return RawValuesInsertable({
-      if (id != null) 'id': id,
-      if (bookId != null) 'book_id': bookId,
-      if (batchIndex != null) 'batch_index': batchIndex,
-      if (batchType != null) 'batch_type': batchType,
-      if (originalText != null) 'original_text': originalText,
-      if (translatedText != null) 'translated_text': translatedText,
-      if (isTranslated != null) 'is_translated': isTranslated,
-      if (translatedAt != null) 'translated_at': translatedAt,
-      if (isExported != null) 'is_exported': isExported,
-      if (summary != null) 'summary': summary,
-      if (chapterTitles != null) 'chapter_titles': chapterTitles,
-      if (sourceMarkdown != null) 'source_markdown': sourceMarkdown,
-      if (translatedMarkdown != null) 'translated_markdown': translatedMarkdown,
-      if (reviewStatus != null) 'review_status': reviewStatus,
-      if (issues != null) 'issues': issues,
-      if (revision != null) 'revision': revision,
-      if (uid != null) 'uid': uid,
-    });
-  }
-
-  BatchesCompanion copyWith({
-    Value<int>? id,
-    Value<String>? bookId,
-    Value<int>? batchIndex,
-    Value<String>? batchType,
-    Value<String>? originalText,
-    Value<String>? translatedText,
-    Value<bool>? isTranslated,
-    Value<DateTime?>? translatedAt,
-    Value<bool>? isExported,
-    Value<String>? summary,
-    Value<String>? chapterTitles,
-    Value<String>? sourceMarkdown,
-    Value<String>? translatedMarkdown,
-    Value<String>? reviewStatus,
-    Value<String>? issues,
-    Value<int>? revision,
-    Value<String?>? uid,
-  }) {
-    return BatchesCompanion(
-      id: id ?? this.id,
-      bookId: bookId ?? this.bookId,
-      batchIndex: batchIndex ?? this.batchIndex,
-      batchType: batchType ?? this.batchType,
-      originalText: originalText ?? this.originalText,
-      translatedText: translatedText ?? this.translatedText,
-      isTranslated: isTranslated ?? this.isTranslated,
-      translatedAt: translatedAt ?? this.translatedAt,
-      isExported: isExported ?? this.isExported,
-      summary: summary ?? this.summary,
-      chapterTitles: chapterTitles ?? this.chapterTitles,
-      sourceMarkdown: sourceMarkdown ?? this.sourceMarkdown,
-      translatedMarkdown: translatedMarkdown ?? this.translatedMarkdown,
-      reviewStatus: reviewStatus ?? this.reviewStatus,
-      issues: issues ?? this.issues,
-      revision: revision ?? this.revision,
-      uid: uid ?? this.uid,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (id.present) {
-      map['id'] = Variable<int>(id.value);
-    }
-    if (bookId.present) {
-      map['book_id'] = Variable<String>(bookId.value);
-    }
-    if (batchIndex.present) {
-      map['batch_index'] = Variable<int>(batchIndex.value);
-    }
-    if (batchType.present) {
-      map['batch_type'] = Variable<String>(batchType.value);
-    }
-    if (originalText.present) {
-      map['original_text'] = Variable<String>(originalText.value);
-    }
-    if (translatedText.present) {
-      map['translated_text'] = Variable<String>(translatedText.value);
-    }
-    if (isTranslated.present) {
-      map['is_translated'] = Variable<bool>(isTranslated.value);
-    }
-    if (translatedAt.present) {
-      map['translated_at'] = Variable<DateTime>(translatedAt.value);
-    }
-    if (isExported.present) {
-      map['is_exported'] = Variable<bool>(isExported.value);
-    }
-    if (summary.present) {
-      map['summary'] = Variable<String>(summary.value);
-    }
-    if (chapterTitles.present) {
-      map['chapter_titles'] = Variable<String>(chapterTitles.value);
-    }
-    if (sourceMarkdown.present) {
-      map['source_markdown'] = Variable<String>(sourceMarkdown.value);
-    }
-    if (translatedMarkdown.present) {
-      map['translated_markdown'] = Variable<String>(translatedMarkdown.value);
-    }
-    if (reviewStatus.present) {
-      map['review_status'] = Variable<String>(reviewStatus.value);
-    }
-    if (issues.present) {
-      map['issues'] = Variable<String>(issues.value);
-    }
-    if (revision.present) {
-      map['revision'] = Variable<int>(revision.value);
-    }
-    if (uid.present) {
-      map['uid'] = Variable<String>(uid.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('BatchesCompanion(')
-          ..write('id: $id, ')
-          ..write('bookId: $bookId, ')
-          ..write('batchIndex: $batchIndex, ')
-          ..write('batchType: $batchType, ')
-          ..write('originalText: $originalText, ')
-          ..write('translatedText: $translatedText, ')
-          ..write('isTranslated: $isTranslated, ')
-          ..write('translatedAt: $translatedAt, ')
-          ..write('isExported: $isExported, ')
-          ..write('summary: $summary, ')
-          ..write('chapterTitles: $chapterTitles, ')
-          ..write('sourceMarkdown: $sourceMarkdown, ')
-          ..write('translatedMarkdown: $translatedMarkdown, ')
-          ..write('reviewStatus: $reviewStatus, ')
-          ..write('issues: $issues, ')
-          ..write('revision: $revision, ')
-          ..write('uid: $uid')
-          ..write(')'))
-        .toString();
-  }
-}
-
-class $ChapterBatchJunctionTable extends ChapterBatchJunction
-    with TableInfo<$ChapterBatchJunctionTable, ChapterBatchJunctionData> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $ChapterBatchJunctionTable(this.attachedDatabase, [this._alias]);
+  $ParagraphsTable(this.attachedDatabase, [this._alias]);
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<int> id = GeneratedColumn<int>(
@@ -4228,41 +3263,65 @@ class $ChapterBatchJunctionTable extends ChapterBatchJunction
       'REFERENCES chapters (id) ON DELETE CASCADE',
     ),
   );
-  static const VerificationMeta _batchIdMeta = const VerificationMeta(
-    'batchId',
+  static const VerificationMeta _positionMeta = const VerificationMeta(
+    'position',
   );
   @override
-  late final GeneratedColumn<int> batchId = GeneratedColumn<int>(
-    'batch_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES batches (id) ON DELETE CASCADE',
-    ),
-  );
-  static const VerificationMeta _sequenceOrderMeta = const VerificationMeta(
-    'sequenceOrder',
-  );
-  @override
-  late final GeneratedColumn<int> sequenceOrder = GeneratedColumn<int>(
-    'sequence_order',
+  late final GeneratedColumn<int> position = GeneratedColumn<int>(
+    'position',
     aliasedName,
     false,
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
-  static const VerificationMeta _partNumberMeta = const VerificationMeta(
-    'partNumber',
+  static const VerificationMeta _gapBeforeMeta = const VerificationMeta(
+    'gapBefore',
   );
   @override
-  late final GeneratedColumn<int> partNumber = GeneratedColumn<int>(
-    'part_number',
+  late final GeneratedColumn<bool> gapBefore = GeneratedColumn<bool>(
+    'gap_before',
     aliasedName,
-    true,
-    type: DriftSqlType.int,
+    false,
+    type: DriftSqlType.bool,
     requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("gap_before" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _joinedMeta = const VerificationMeta('joined');
+  @override
+  late final GeneratedColumn<bool> joined = GeneratedColumn<bool>(
+    'joined',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("joined" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _translationMeta = const VerificationMeta(
+    'translation',
+  );
+  @override
+  late final GeneratedColumn<String> translation = GeneratedColumn<String>(
+    'translation',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
   );
   static const VerificationMeta _uidMeta = const VerificationMeta('uid');
   @override
@@ -4277,19 +3336,21 @@ class $ChapterBatchJunctionTable extends ChapterBatchJunction
   List<GeneratedColumn> get $columns => [
     id,
     chapterId,
-    batchId,
-    sequenceOrder,
-    partNumber,
+    position,
+    gapBefore,
+    joined,
+    source,
+    translation,
     uid,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'chapter_batch_junction';
+  static const String $name = 'paragraphs';
   @override
   VerificationContext validateIntegrity(
-    Insertable<ChapterBatchJunctionData> instance, {
+    Insertable<ParagraphRow> instance, {
     bool isInserting = false,
   }) {
     final context = VerificationContext();
@@ -4305,29 +3366,41 @@ class $ChapterBatchJunctionTable extends ChapterBatchJunction
     } else if (isInserting) {
       context.missing(_chapterIdMeta);
     }
-    if (data.containsKey('batch_id')) {
+    if (data.containsKey('position')) {
       context.handle(
-        _batchIdMeta,
-        batchId.isAcceptableOrUnknown(data['batch_id']!, _batchIdMeta),
+        _positionMeta,
+        position.isAcceptableOrUnknown(data['position']!, _positionMeta),
       );
     } else if (isInserting) {
-      context.missing(_batchIdMeta);
+      context.missing(_positionMeta);
     }
-    if (data.containsKey('sequence_order')) {
+    if (data.containsKey('gap_before')) {
       context.handle(
-        _sequenceOrderMeta,
-        sequenceOrder.isAcceptableOrUnknown(
-          data['sequence_order']!,
-          _sequenceOrderMeta,
+        _gapBeforeMeta,
+        gapBefore.isAcceptableOrUnknown(data['gap_before']!, _gapBeforeMeta),
+      );
+    }
+    if (data.containsKey('joined')) {
+      context.handle(
+        _joinedMeta,
+        joined.isAcceptableOrUnknown(data['joined']!, _joinedMeta),
+      );
+    }
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceMeta);
+    }
+    if (data.containsKey('translation')) {
+      context.handle(
+        _translationMeta,
+        translation.isAcceptableOrUnknown(
+          data['translation']!,
+          _translationMeta,
         ),
-      );
-    } else if (isInserting) {
-      context.missing(_sequenceOrderMeta);
-    }
-    if (data.containsKey('part_number')) {
-      context.handle(
-        _partNumberMeta,
-        partNumber.isAcceptableOrUnknown(data['part_number']!, _partNumberMeta),
       );
     }
     if (data.containsKey('uid')) {
@@ -4343,15 +3416,12 @@ class $ChapterBatchJunctionTable extends ChapterBatchJunction
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   List<Set<GeneratedColumn>> get uniqueKeys => [
-    {chapterId, batchId, partNumber},
+    {chapterId, position},
   ];
   @override
-  ChapterBatchJunctionData map(
-    Map<String, dynamic> data, {
-    String? tablePrefix,
-  }) {
+  ParagraphRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return ChapterBatchJunctionData(
+    return ParagraphRow(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}id'],
@@ -4360,18 +3430,26 @@ class $ChapterBatchJunctionTable extends ChapterBatchJunction
         DriftSqlType.int,
         data['${effectivePrefix}chapter_id'],
       )!,
-      batchId: attachedDatabase.typeMapping.read(
+      position: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
-        data['${effectivePrefix}batch_id'],
+        data['${effectivePrefix}position'],
       )!,
-      sequenceOrder: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}sequence_order'],
+      gapBefore: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}gap_before'],
       )!,
-      partNumber: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}part_number'],
-      ),
+      joined: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}joined'],
+      )!,
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+      translation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}translation'],
+      )!,
       uid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}uid'],
@@ -4380,38 +3458,44 @@ class $ChapterBatchJunctionTable extends ChapterBatchJunction
   }
 
   @override
-  $ChapterBatchJunctionTable createAlias(String alias) {
-    return $ChapterBatchJunctionTable(attachedDatabase, alias);
+  $ParagraphsTable createAlias(String alias) {
+    return $ParagraphsTable(attachedDatabase, alias);
   }
 }
 
-class ChapterBatchJunctionData extends DataClass
-    implements Insertable<ChapterBatchJunctionData> {
-  /// Auto-increment primary key
+class ParagraphRow extends DataClass implements Insertable<ParagraphRow> {
   final int id;
-
-  /// Foreign key to chapters table
   final int chapterId;
 
-  /// Foreign key to batches table
-  final int batchId;
+  /// The line's place in the chapter, from 0.
+  final int position;
 
-  /// Order of this chapter within the batch (for multi-chapter batches)
-  final int sequenceOrder;
+  /// Whether the author left a break between scenes before the line.
+  final bool gapBefore;
 
-  /// Part number if chapter is split (nullable)
-  /// e.g., 1, 2, 3 for "Chapter 5 Part 1", "Chapter 5 Part 2", etc.
-  final int? partNumber;
+  /// Whether the line goes on with the paragraph above. That paragraph's
+  /// first row holds the translation of them all; this one's is empty.
+  final bool joined;
 
-  /// The row's id on every device, for sync (`drift_row_sync`). Filled
-  /// when sync is installed; null until then.
+  /// The original as Markdown, with readings as `{野中|のなか}`, headings
+  /// as `# …` and pictures as `{{IMG:n}}` (a place in the chapter's
+  /// `image_refs`).
+  final String source;
+
+  /// The translation as Markdown; empty until the line is translated.
+  final String translation;
+
+  /// The row's id on every device, for sync (`drift_row_sync`):
+  /// `<book>/<chapter>/<position>`. Filled when sync is installed.
   final String? uid;
-  const ChapterBatchJunctionData({
+  const ParagraphRow({
     required this.id,
     required this.chapterId,
-    required this.batchId,
-    required this.sequenceOrder,
-    this.partNumber,
+    required this.position,
+    required this.gapBefore,
+    required this.joined,
+    required this.source,
+    required this.translation,
     this.uid,
   });
   @override
@@ -4419,41 +3503,43 @@ class ChapterBatchJunctionData extends DataClass
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     map['chapter_id'] = Variable<int>(chapterId);
-    map['batch_id'] = Variable<int>(batchId);
-    map['sequence_order'] = Variable<int>(sequenceOrder);
-    if (!nullToAbsent || partNumber != null) {
-      map['part_number'] = Variable<int>(partNumber);
-    }
+    map['position'] = Variable<int>(position);
+    map['gap_before'] = Variable<bool>(gapBefore);
+    map['joined'] = Variable<bool>(joined);
+    map['source'] = Variable<String>(source);
+    map['translation'] = Variable<String>(translation);
     if (!nullToAbsent || uid != null) {
       map['uid'] = Variable<String>(uid);
     }
     return map;
   }
 
-  ChapterBatchJunctionCompanion toCompanion(bool nullToAbsent) {
-    return ChapterBatchJunctionCompanion(
+  ParagraphsCompanion toCompanion(bool nullToAbsent) {
+    return ParagraphsCompanion(
       id: Value(id),
       chapterId: Value(chapterId),
-      batchId: Value(batchId),
-      sequenceOrder: Value(sequenceOrder),
-      partNumber: partNumber == null && nullToAbsent
-          ? const Value.absent()
-          : Value(partNumber),
+      position: Value(position),
+      gapBefore: Value(gapBefore),
+      joined: Value(joined),
+      source: Value(source),
+      translation: Value(translation),
       uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
     );
   }
 
-  factory ChapterBatchJunctionData.fromJson(
+  factory ParagraphRow.fromJson(
     Map<String, dynamic> json, {
     ValueSerializer? serializer,
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
-    return ChapterBatchJunctionData(
+    return ParagraphRow(
       id: serializer.fromJson<int>(json['id']),
       chapterId: serializer.fromJson<int>(json['chapterId']),
-      batchId: serializer.fromJson<int>(json['batchId']),
-      sequenceOrder: serializer.fromJson<int>(json['sequenceOrder']),
-      partNumber: serializer.fromJson<int?>(json['partNumber']),
+      position: serializer.fromJson<int>(json['position']),
+      gapBefore: serializer.fromJson<bool>(json['gapBefore']),
+      joined: serializer.fromJson<bool>(json['joined']),
+      source: serializer.fromJson<String>(json['source']),
+      translation: serializer.fromJson<String>(json['translation']),
       uid: serializer.fromJson<String?>(json['uid']),
     );
   }
@@ -4463,131 +3549,160 @@ class ChapterBatchJunctionData extends DataClass
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'chapterId': serializer.toJson<int>(chapterId),
-      'batchId': serializer.toJson<int>(batchId),
-      'sequenceOrder': serializer.toJson<int>(sequenceOrder),
-      'partNumber': serializer.toJson<int?>(partNumber),
+      'position': serializer.toJson<int>(position),
+      'gapBefore': serializer.toJson<bool>(gapBefore),
+      'joined': serializer.toJson<bool>(joined),
+      'source': serializer.toJson<String>(source),
+      'translation': serializer.toJson<String>(translation),
       'uid': serializer.toJson<String?>(uid),
     };
   }
 
-  ChapterBatchJunctionData copyWith({
+  ParagraphRow copyWith({
     int? id,
     int? chapterId,
-    int? batchId,
-    int? sequenceOrder,
-    Value<int?> partNumber = const Value.absent(),
+    int? position,
+    bool? gapBefore,
+    bool? joined,
+    String? source,
+    String? translation,
     Value<String?> uid = const Value.absent(),
-  }) => ChapterBatchJunctionData(
+  }) => ParagraphRow(
     id: id ?? this.id,
     chapterId: chapterId ?? this.chapterId,
-    batchId: batchId ?? this.batchId,
-    sequenceOrder: sequenceOrder ?? this.sequenceOrder,
-    partNumber: partNumber.present ? partNumber.value : this.partNumber,
+    position: position ?? this.position,
+    gapBefore: gapBefore ?? this.gapBefore,
+    joined: joined ?? this.joined,
+    source: source ?? this.source,
+    translation: translation ?? this.translation,
     uid: uid.present ? uid.value : this.uid,
   );
-  ChapterBatchJunctionData copyWithCompanion(
-    ChapterBatchJunctionCompanion data,
-  ) {
-    return ChapterBatchJunctionData(
+  ParagraphRow copyWithCompanion(ParagraphsCompanion data) {
+    return ParagraphRow(
       id: data.id.present ? data.id.value : this.id,
       chapterId: data.chapterId.present ? data.chapterId.value : this.chapterId,
-      batchId: data.batchId.present ? data.batchId.value : this.batchId,
-      sequenceOrder: data.sequenceOrder.present
-          ? data.sequenceOrder.value
-          : this.sequenceOrder,
-      partNumber: data.partNumber.present
-          ? data.partNumber.value
-          : this.partNumber,
+      position: data.position.present ? data.position.value : this.position,
+      gapBefore: data.gapBefore.present ? data.gapBefore.value : this.gapBefore,
+      joined: data.joined.present ? data.joined.value : this.joined,
+      source: data.source.present ? data.source.value : this.source,
+      translation: data.translation.present
+          ? data.translation.value
+          : this.translation,
       uid: data.uid.present ? data.uid.value : this.uid,
     );
   }
 
   @override
   String toString() {
-    return (StringBuffer('ChapterBatchJunctionData(')
+    return (StringBuffer('ParagraphRow(')
           ..write('id: $id, ')
           ..write('chapterId: $chapterId, ')
-          ..write('batchId: $batchId, ')
-          ..write('sequenceOrder: $sequenceOrder, ')
-          ..write('partNumber: $partNumber, ')
+          ..write('position: $position, ')
+          ..write('gapBefore: $gapBefore, ')
+          ..write('joined: $joined, ')
+          ..write('source: $source, ')
+          ..write('translation: $translation, ')
           ..write('uid: $uid')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, chapterId, batchId, sequenceOrder, partNumber, uid);
+  int get hashCode => Object.hash(
+    id,
+    chapterId,
+    position,
+    gapBefore,
+    joined,
+    source,
+    translation,
+    uid,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      (other is ChapterBatchJunctionData &&
+      (other is ParagraphRow &&
           other.id == this.id &&
           other.chapterId == this.chapterId &&
-          other.batchId == this.batchId &&
-          other.sequenceOrder == this.sequenceOrder &&
-          other.partNumber == this.partNumber &&
+          other.position == this.position &&
+          other.gapBefore == this.gapBefore &&
+          other.joined == this.joined &&
+          other.source == this.source &&
+          other.translation == this.translation &&
           other.uid == this.uid);
 }
 
-class ChapterBatchJunctionCompanion
-    extends UpdateCompanion<ChapterBatchJunctionData> {
+class ParagraphsCompanion extends UpdateCompanion<ParagraphRow> {
   final Value<int> id;
   final Value<int> chapterId;
-  final Value<int> batchId;
-  final Value<int> sequenceOrder;
-  final Value<int?> partNumber;
+  final Value<int> position;
+  final Value<bool> gapBefore;
+  final Value<bool> joined;
+  final Value<String> source;
+  final Value<String> translation;
   final Value<String?> uid;
-  const ChapterBatchJunctionCompanion({
+  const ParagraphsCompanion({
     this.id = const Value.absent(),
     this.chapterId = const Value.absent(),
-    this.batchId = const Value.absent(),
-    this.sequenceOrder = const Value.absent(),
-    this.partNumber = const Value.absent(),
+    this.position = const Value.absent(),
+    this.gapBefore = const Value.absent(),
+    this.joined = const Value.absent(),
+    this.source = const Value.absent(),
+    this.translation = const Value.absent(),
     this.uid = const Value.absent(),
   });
-  ChapterBatchJunctionCompanion.insert({
+  ParagraphsCompanion.insert({
     this.id = const Value.absent(),
     required int chapterId,
-    required int batchId,
-    required int sequenceOrder,
-    this.partNumber = const Value.absent(),
+    required int position,
+    this.gapBefore = const Value.absent(),
+    this.joined = const Value.absent(),
+    required String source,
+    this.translation = const Value.absent(),
     this.uid = const Value.absent(),
   }) : chapterId = Value(chapterId),
-       batchId = Value(batchId),
-       sequenceOrder = Value(sequenceOrder);
-  static Insertable<ChapterBatchJunctionData> custom({
+       position = Value(position),
+       source = Value(source);
+  static Insertable<ParagraphRow> custom({
     Expression<int>? id,
     Expression<int>? chapterId,
-    Expression<int>? batchId,
-    Expression<int>? sequenceOrder,
-    Expression<int>? partNumber,
+    Expression<int>? position,
+    Expression<bool>? gapBefore,
+    Expression<bool>? joined,
+    Expression<String>? source,
+    Expression<String>? translation,
     Expression<String>? uid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (chapterId != null) 'chapter_id': chapterId,
-      if (batchId != null) 'batch_id': batchId,
-      if (sequenceOrder != null) 'sequence_order': sequenceOrder,
-      if (partNumber != null) 'part_number': partNumber,
+      if (position != null) 'position': position,
+      if (gapBefore != null) 'gap_before': gapBefore,
+      if (joined != null) 'joined': joined,
+      if (source != null) 'source': source,
+      if (translation != null) 'translation': translation,
       if (uid != null) 'uid': uid,
     });
   }
 
-  ChapterBatchJunctionCompanion copyWith({
+  ParagraphsCompanion copyWith({
     Value<int>? id,
     Value<int>? chapterId,
-    Value<int>? batchId,
-    Value<int>? sequenceOrder,
-    Value<int?>? partNumber,
+    Value<int>? position,
+    Value<bool>? gapBefore,
+    Value<bool>? joined,
+    Value<String>? source,
+    Value<String>? translation,
     Value<String?>? uid,
   }) {
-    return ChapterBatchJunctionCompanion(
+    return ParagraphsCompanion(
       id: id ?? this.id,
       chapterId: chapterId ?? this.chapterId,
-      batchId: batchId ?? this.batchId,
-      sequenceOrder: sequenceOrder ?? this.sequenceOrder,
-      partNumber: partNumber ?? this.partNumber,
+      position: position ?? this.position,
+      gapBefore: gapBefore ?? this.gapBefore,
+      joined: joined ?? this.joined,
+      source: source ?? this.source,
+      translation: translation ?? this.translation,
       uid: uid ?? this.uid,
     );
   }
@@ -4601,14 +3716,20 @@ class ChapterBatchJunctionCompanion
     if (chapterId.present) {
       map['chapter_id'] = Variable<int>(chapterId.value);
     }
-    if (batchId.present) {
-      map['batch_id'] = Variable<int>(batchId.value);
+    if (position.present) {
+      map['position'] = Variable<int>(position.value);
     }
-    if (sequenceOrder.present) {
-      map['sequence_order'] = Variable<int>(sequenceOrder.value);
+    if (gapBefore.present) {
+      map['gap_before'] = Variable<bool>(gapBefore.value);
     }
-    if (partNumber.present) {
-      map['part_number'] = Variable<int>(partNumber.value);
+    if (joined.present) {
+      map['joined'] = Variable<bool>(joined.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (translation.present) {
+      map['translation'] = Variable<String>(translation.value);
     }
     if (uid.present) {
       map['uid'] = Variable<String>(uid.value);
@@ -4618,13 +3739,981 @@ class ChapterBatchJunctionCompanion
 
   @override
   String toString() {
-    return (StringBuffer('ChapterBatchJunctionCompanion(')
+    return (StringBuffer('ParagraphsCompanion(')
           ..write('id: $id, ')
           ..write('chapterId: $chapterId, ')
-          ..write('batchId: $batchId, ')
-          ..write('sequenceOrder: $sequenceOrder, ')
-          ..write('partNumber: $partNumber, ')
+          ..write('position: $position, ')
+          ..write('gapBefore: $gapBefore, ')
+          ..write('joined: $joined, ')
+          ..write('source: $source, ')
+          ..write('translation: $translation, ')
           ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ParagraphNotesTable extends ParagraphNotes
+    with TableInfo<$ParagraphNotesTable, ParagraphNoteRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ParagraphNotesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _paragraphIdMeta = const VerificationMeta(
+    'paragraphId',
+  );
+  @override
+  late final GeneratedColumn<int> paragraphId = GeneratedColumn<int>(
+    'paragraph_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES paragraphs (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _codeMeta = const VerificationMeta('code');
+  @override
+  late final GeneratedColumn<String> code = GeneratedColumn<String>(
+    'code',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _severityMeta = const VerificationMeta(
+    'severity',
+  );
+  @override
+  late final GeneratedColumn<String> severity = GeneratedColumn<String>(
+    'severity',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _originMeta = const VerificationMeta('origin');
+  @override
+  late final GeneratedColumn<String> origin = GeneratedColumn<String>(
+    'origin',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _messageMeta = const VerificationMeta(
+    'message',
+  );
+  @override
+  late final GeneratedColumn<String> message = GeneratedColumn<String>(
+    'message',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _quoteMeta = const VerificationMeta('quote');
+  @override
+  late final GeneratedColumn<String> quote = GeneratedColumn<String>(
+    'quote',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _suggestionMeta = const VerificationMeta(
+    'suggestion',
+  );
+  @override
+  late final GeneratedColumn<String> suggestion = GeneratedColumn<String>(
+    'suggestion',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    paragraphId,
+    code,
+    severity,
+    origin,
+    message,
+    quote,
+    suggestion,
+    uid,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'paragraph_notes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ParagraphNoteRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('paragraph_id')) {
+      context.handle(
+        _paragraphIdMeta,
+        paragraphId.isAcceptableOrUnknown(
+          data['paragraph_id']!,
+          _paragraphIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_paragraphIdMeta);
+    }
+    if (data.containsKey('code')) {
+      context.handle(
+        _codeMeta,
+        code.isAcceptableOrUnknown(data['code']!, _codeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_codeMeta);
+    }
+    if (data.containsKey('severity')) {
+      context.handle(
+        _severityMeta,
+        severity.isAcceptableOrUnknown(data['severity']!, _severityMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_severityMeta);
+    }
+    if (data.containsKey('origin')) {
+      context.handle(
+        _originMeta,
+        origin.isAcceptableOrUnknown(data['origin']!, _originMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_originMeta);
+    }
+    if (data.containsKey('message')) {
+      context.handle(
+        _messageMeta,
+        message.isAcceptableOrUnknown(data['message']!, _messageMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_messageMeta);
+    }
+    if (data.containsKey('quote')) {
+      context.handle(
+        _quoteMeta,
+        quote.isAcceptableOrUnknown(data['quote']!, _quoteMeta),
+      );
+    }
+    if (data.containsKey('suggestion')) {
+      context.handle(
+        _suggestionMeta,
+        suggestion.isAcceptableOrUnknown(data['suggestion']!, _suggestionMeta),
+      );
+    }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ParagraphNoteRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ParagraphNoteRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      paragraphId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}paragraph_id'],
+      )!,
+      code: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}code'],
+      )!,
+      severity: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}severity'],
+      )!,
+      origin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}origin'],
+      )!,
+      message: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}message'],
+      )!,
+      quote: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quote'],
+      ),
+      suggestion: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}suggestion'],
+      ),
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
+    );
+  }
+
+  @override
+  $ParagraphNotesTable createAlias(String alias) {
+    return $ParagraphNotesTable(attachedDatabase, alias);
+  }
+}
+
+class ParagraphNoteRow extends DataClass
+    implements Insertable<ParagraphNoteRow> {
+  final int id;
+  final int paragraphId;
+  final String code;
+  final String severity;
+  final String origin;
+  final String message;
+
+  /// The words it is about, and what to put instead.
+  final String? quote;
+  final String? suggestion;
+
+  /// The row's id on every device, for sync. Filled when sync is installed.
+  final String? uid;
+  const ParagraphNoteRow({
+    required this.id,
+    required this.paragraphId,
+    required this.code,
+    required this.severity,
+    required this.origin,
+    required this.message,
+    this.quote,
+    this.suggestion,
+    this.uid,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['paragraph_id'] = Variable<int>(paragraphId);
+    map['code'] = Variable<String>(code);
+    map['severity'] = Variable<String>(severity);
+    map['origin'] = Variable<String>(origin);
+    map['message'] = Variable<String>(message);
+    if (!nullToAbsent || quote != null) {
+      map['quote'] = Variable<String>(quote);
+    }
+    if (!nullToAbsent || suggestion != null) {
+      map['suggestion'] = Variable<String>(suggestion);
+    }
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
+    return map;
+  }
+
+  ParagraphNotesCompanion toCompanion(bool nullToAbsent) {
+    return ParagraphNotesCompanion(
+      id: Value(id),
+      paragraphId: Value(paragraphId),
+      code: Value(code),
+      severity: Value(severity),
+      origin: Value(origin),
+      message: Value(message),
+      quote: quote == null && nullToAbsent
+          ? const Value.absent()
+          : Value(quote),
+      suggestion: suggestion == null && nullToAbsent
+          ? const Value.absent()
+          : Value(suggestion),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
+    );
+  }
+
+  factory ParagraphNoteRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ParagraphNoteRow(
+      id: serializer.fromJson<int>(json['id']),
+      paragraphId: serializer.fromJson<int>(json['paragraphId']),
+      code: serializer.fromJson<String>(json['code']),
+      severity: serializer.fromJson<String>(json['severity']),
+      origin: serializer.fromJson<String>(json['origin']),
+      message: serializer.fromJson<String>(json['message']),
+      quote: serializer.fromJson<String?>(json['quote']),
+      suggestion: serializer.fromJson<String?>(json['suggestion']),
+      uid: serializer.fromJson<String?>(json['uid']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'paragraphId': serializer.toJson<int>(paragraphId),
+      'code': serializer.toJson<String>(code),
+      'severity': serializer.toJson<String>(severity),
+      'origin': serializer.toJson<String>(origin),
+      'message': serializer.toJson<String>(message),
+      'quote': serializer.toJson<String?>(quote),
+      'suggestion': serializer.toJson<String?>(suggestion),
+      'uid': serializer.toJson<String?>(uid),
+    };
+  }
+
+  ParagraphNoteRow copyWith({
+    int? id,
+    int? paragraphId,
+    String? code,
+    String? severity,
+    String? origin,
+    String? message,
+    Value<String?> quote = const Value.absent(),
+    Value<String?> suggestion = const Value.absent(),
+    Value<String?> uid = const Value.absent(),
+  }) => ParagraphNoteRow(
+    id: id ?? this.id,
+    paragraphId: paragraphId ?? this.paragraphId,
+    code: code ?? this.code,
+    severity: severity ?? this.severity,
+    origin: origin ?? this.origin,
+    message: message ?? this.message,
+    quote: quote.present ? quote.value : this.quote,
+    suggestion: suggestion.present ? suggestion.value : this.suggestion,
+    uid: uid.present ? uid.value : this.uid,
+  );
+  ParagraphNoteRow copyWithCompanion(ParagraphNotesCompanion data) {
+    return ParagraphNoteRow(
+      id: data.id.present ? data.id.value : this.id,
+      paragraphId: data.paragraphId.present
+          ? data.paragraphId.value
+          : this.paragraphId,
+      code: data.code.present ? data.code.value : this.code,
+      severity: data.severity.present ? data.severity.value : this.severity,
+      origin: data.origin.present ? data.origin.value : this.origin,
+      message: data.message.present ? data.message.value : this.message,
+      quote: data.quote.present ? data.quote.value : this.quote,
+      suggestion: data.suggestion.present
+          ? data.suggestion.value
+          : this.suggestion,
+      uid: data.uid.present ? data.uid.value : this.uid,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ParagraphNoteRow(')
+          ..write('id: $id, ')
+          ..write('paragraphId: $paragraphId, ')
+          ..write('code: $code, ')
+          ..write('severity: $severity, ')
+          ..write('origin: $origin, ')
+          ..write('message: $message, ')
+          ..write('quote: $quote, ')
+          ..write('suggestion: $suggestion, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    paragraphId,
+    code,
+    severity,
+    origin,
+    message,
+    quote,
+    suggestion,
+    uid,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ParagraphNoteRow &&
+          other.id == this.id &&
+          other.paragraphId == this.paragraphId &&
+          other.code == this.code &&
+          other.severity == this.severity &&
+          other.origin == this.origin &&
+          other.message == this.message &&
+          other.quote == this.quote &&
+          other.suggestion == this.suggestion &&
+          other.uid == this.uid);
+}
+
+class ParagraphNotesCompanion extends UpdateCompanion<ParagraphNoteRow> {
+  final Value<int> id;
+  final Value<int> paragraphId;
+  final Value<String> code;
+  final Value<String> severity;
+  final Value<String> origin;
+  final Value<String> message;
+  final Value<String?> quote;
+  final Value<String?> suggestion;
+  final Value<String?> uid;
+  const ParagraphNotesCompanion({
+    this.id = const Value.absent(),
+    this.paragraphId = const Value.absent(),
+    this.code = const Value.absent(),
+    this.severity = const Value.absent(),
+    this.origin = const Value.absent(),
+    this.message = const Value.absent(),
+    this.quote = const Value.absent(),
+    this.suggestion = const Value.absent(),
+    this.uid = const Value.absent(),
+  });
+  ParagraphNotesCompanion.insert({
+    this.id = const Value.absent(),
+    required int paragraphId,
+    required String code,
+    required String severity,
+    required String origin,
+    required String message,
+    this.quote = const Value.absent(),
+    this.suggestion = const Value.absent(),
+    this.uid = const Value.absent(),
+  }) : paragraphId = Value(paragraphId),
+       code = Value(code),
+       severity = Value(severity),
+       origin = Value(origin),
+       message = Value(message);
+  static Insertable<ParagraphNoteRow> custom({
+    Expression<int>? id,
+    Expression<int>? paragraphId,
+    Expression<String>? code,
+    Expression<String>? severity,
+    Expression<String>? origin,
+    Expression<String>? message,
+    Expression<String>? quote,
+    Expression<String>? suggestion,
+    Expression<String>? uid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (paragraphId != null) 'paragraph_id': paragraphId,
+      if (code != null) 'code': code,
+      if (severity != null) 'severity': severity,
+      if (origin != null) 'origin': origin,
+      if (message != null) 'message': message,
+      if (quote != null) 'quote': quote,
+      if (suggestion != null) 'suggestion': suggestion,
+      if (uid != null) 'uid': uid,
+    });
+  }
+
+  ParagraphNotesCompanion copyWith({
+    Value<int>? id,
+    Value<int>? paragraphId,
+    Value<String>? code,
+    Value<String>? severity,
+    Value<String>? origin,
+    Value<String>? message,
+    Value<String?>? quote,
+    Value<String?>? suggestion,
+    Value<String?>? uid,
+  }) {
+    return ParagraphNotesCompanion(
+      id: id ?? this.id,
+      paragraphId: paragraphId ?? this.paragraphId,
+      code: code ?? this.code,
+      severity: severity ?? this.severity,
+      origin: origin ?? this.origin,
+      message: message ?? this.message,
+      quote: quote ?? this.quote,
+      suggestion: suggestion ?? this.suggestion,
+      uid: uid ?? this.uid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (paragraphId.present) {
+      map['paragraph_id'] = Variable<int>(paragraphId.value);
+    }
+    if (code.present) {
+      map['code'] = Variable<String>(code.value);
+    }
+    if (severity.present) {
+      map['severity'] = Variable<String>(severity.value);
+    }
+    if (origin.present) {
+      map['origin'] = Variable<String>(origin.value);
+    }
+    if (message.present) {
+      map['message'] = Variable<String>(message.value);
+    }
+    if (quote.present) {
+      map['quote'] = Variable<String>(quote.value);
+    }
+    if (suggestion.present) {
+      map['suggestion'] = Variable<String>(suggestion.value);
+    }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ParagraphNotesCompanion(')
+          ..write('id: $id, ')
+          ..write('paragraphId: $paragraphId, ')
+          ..write('code: $code, ')
+          ..write('severity: $severity, ')
+          ..write('origin: $origin, ')
+          ..write('message: $message, ')
+          ..write('quote: $quote, ')
+          ..write('suggestion: $suggestion, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $TranslationEditsTable extends TranslationEdits
+    with TableInfo<$TranslationEditsTable, TranslationEditRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TranslationEditsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _bookIdMeta = const VerificationMeta('bookId');
+  @override
+  late final GeneratedColumn<String> bookId = GeneratedColumn<String>(
+    'book_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES books (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _turnIdMeta = const VerificationMeta('turnId');
+  @override
+  late final GeneratedColumn<String> turnId = GeneratedColumn<String>(
+    'turn_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _changesMeta = const VerificationMeta(
+    'changes',
+  );
+  @override
+  late final GeneratedColumn<String> changes = GeneratedColumn<String>(
+    'changes',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _atMeta = const VerificationMeta('at');
+  @override
+  late final GeneratedColumn<DateTime> at = GeneratedColumn<DateTime>(
+    'at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    bookId,
+    description,
+    turnId,
+    changes,
+    at,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'translation_edits';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TranslationEditRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('book_id')) {
+      context.handle(
+        _bookIdMeta,
+        bookId.isAcceptableOrUnknown(data['book_id']!, _bookIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bookIdMeta);
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_descriptionMeta);
+    }
+    if (data.containsKey('turn_id')) {
+      context.handle(
+        _turnIdMeta,
+        turnId.isAcceptableOrUnknown(data['turn_id']!, _turnIdMeta),
+      );
+    }
+    if (data.containsKey('changes')) {
+      context.handle(
+        _changesMeta,
+        changes.isAcceptableOrUnknown(data['changes']!, _changesMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_changesMeta);
+    }
+    if (data.containsKey('at')) {
+      context.handle(_atMeta, at.isAcceptableOrUnknown(data['at']!, _atMeta));
+    } else if (isInserting) {
+      context.missing(_atMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  TranslationEditRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TranslationEditRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      bookId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}book_id'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      turnId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}turn_id'],
+      ),
+      changes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}changes'],
+      )!,
+      at: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}at'],
+      )!,
+    );
+  }
+
+  @override
+  $TranslationEditsTable createAlias(String alias) {
+    return $TranslationEditsTable(attachedDatabase, alias);
+  }
+}
+
+class TranslationEditRow extends DataClass
+    implements Insertable<TranslationEditRow> {
+  final int id;
+  final String bookId;
+
+  /// What was done, as the undo button says it.
+  final String description;
+
+  /// The assistant's answer that made the change, so all of it can be
+  /// undone together.
+  final String? turnId;
+
+  /// The rows changed: a JSON array of `{id, joined, before, after}` (see
+  /// `TranslationEdit`).
+  final String changes;
+  final DateTime at;
+  const TranslationEditRow({
+    required this.id,
+    required this.bookId,
+    required this.description,
+    this.turnId,
+    required this.changes,
+    required this.at,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['book_id'] = Variable<String>(bookId);
+    map['description'] = Variable<String>(description);
+    if (!nullToAbsent || turnId != null) {
+      map['turn_id'] = Variable<String>(turnId);
+    }
+    map['changes'] = Variable<String>(changes);
+    map['at'] = Variable<DateTime>(at);
+    return map;
+  }
+
+  TranslationEditsCompanion toCompanion(bool nullToAbsent) {
+    return TranslationEditsCompanion(
+      id: Value(id),
+      bookId: Value(bookId),
+      description: Value(description),
+      turnId: turnId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(turnId),
+      changes: Value(changes),
+      at: Value(at),
+    );
+  }
+
+  factory TranslationEditRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TranslationEditRow(
+      id: serializer.fromJson<int>(json['id']),
+      bookId: serializer.fromJson<String>(json['bookId']),
+      description: serializer.fromJson<String>(json['description']),
+      turnId: serializer.fromJson<String?>(json['turnId']),
+      changes: serializer.fromJson<String>(json['changes']),
+      at: serializer.fromJson<DateTime>(json['at']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'bookId': serializer.toJson<String>(bookId),
+      'description': serializer.toJson<String>(description),
+      'turnId': serializer.toJson<String?>(turnId),
+      'changes': serializer.toJson<String>(changes),
+      'at': serializer.toJson<DateTime>(at),
+    };
+  }
+
+  TranslationEditRow copyWith({
+    int? id,
+    String? bookId,
+    String? description,
+    Value<String?> turnId = const Value.absent(),
+    String? changes,
+    DateTime? at,
+  }) => TranslationEditRow(
+    id: id ?? this.id,
+    bookId: bookId ?? this.bookId,
+    description: description ?? this.description,
+    turnId: turnId.present ? turnId.value : this.turnId,
+    changes: changes ?? this.changes,
+    at: at ?? this.at,
+  );
+  TranslationEditRow copyWithCompanion(TranslationEditsCompanion data) {
+    return TranslationEditRow(
+      id: data.id.present ? data.id.value : this.id,
+      bookId: data.bookId.present ? data.bookId.value : this.bookId,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      turnId: data.turnId.present ? data.turnId.value : this.turnId,
+      changes: data.changes.present ? data.changes.value : this.changes,
+      at: data.at.present ? data.at.value : this.at,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TranslationEditRow(')
+          ..write('id: $id, ')
+          ..write('bookId: $bookId, ')
+          ..write('description: $description, ')
+          ..write('turnId: $turnId, ')
+          ..write('changes: $changes, ')
+          ..write('at: $at')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, bookId, description, turnId, changes, at);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TranslationEditRow &&
+          other.id == this.id &&
+          other.bookId == this.bookId &&
+          other.description == this.description &&
+          other.turnId == this.turnId &&
+          other.changes == this.changes &&
+          other.at == this.at);
+}
+
+class TranslationEditsCompanion extends UpdateCompanion<TranslationEditRow> {
+  final Value<int> id;
+  final Value<String> bookId;
+  final Value<String> description;
+  final Value<String?> turnId;
+  final Value<String> changes;
+  final Value<DateTime> at;
+  const TranslationEditsCompanion({
+    this.id = const Value.absent(),
+    this.bookId = const Value.absent(),
+    this.description = const Value.absent(),
+    this.turnId = const Value.absent(),
+    this.changes = const Value.absent(),
+    this.at = const Value.absent(),
+  });
+  TranslationEditsCompanion.insert({
+    this.id = const Value.absent(),
+    required String bookId,
+    required String description,
+    this.turnId = const Value.absent(),
+    required String changes,
+    required DateTime at,
+  }) : bookId = Value(bookId),
+       description = Value(description),
+       changes = Value(changes),
+       at = Value(at);
+  static Insertable<TranslationEditRow> custom({
+    Expression<int>? id,
+    Expression<String>? bookId,
+    Expression<String>? description,
+    Expression<String>? turnId,
+    Expression<String>? changes,
+    Expression<DateTime>? at,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (bookId != null) 'book_id': bookId,
+      if (description != null) 'description': description,
+      if (turnId != null) 'turn_id': turnId,
+      if (changes != null) 'changes': changes,
+      if (at != null) 'at': at,
+    });
+  }
+
+  TranslationEditsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? bookId,
+    Value<String>? description,
+    Value<String?>? turnId,
+    Value<String>? changes,
+    Value<DateTime>? at,
+  }) {
+    return TranslationEditsCompanion(
+      id: id ?? this.id,
+      bookId: bookId ?? this.bookId,
+      description: description ?? this.description,
+      turnId: turnId ?? this.turnId,
+      changes: changes ?? this.changes,
+      at: at ?? this.at,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (bookId.present) {
+      map['book_id'] = Variable<String>(bookId.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (turnId.present) {
+      map['turn_id'] = Variable<String>(turnId.value);
+    }
+    if (changes.present) {
+      map['changes'] = Variable<String>(changes.value);
+    }
+    if (at.present) {
+      map['at'] = Variable<DateTime>(at.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TranslationEditsCompanion(')
+          ..write('id: $id, ')
+          ..write('bookId: $bookId, ')
+          ..write('description: $description, ')
+          ..write('turnId: $turnId, ')
+          ..write('changes: $changes, ')
+          ..write('at: $at')
           ..write(')'))
         .toString();
   }
@@ -4842,8 +4931,8 @@ class AiSessionRow extends DataClass implements Insertable<AiSessionRow> {
   /// Extra state the owner keeps beside the messages (JSON object).
   final String state;
 
-  /// Only one session of a kind is active per book; older ones are kept
-  /// closed for reference.
+  /// Only one session of a kind is active per book. The assistant's older
+  /// chats are kept, closed; the translator's are deleted.
   final bool active;
   final DateTime updatedAt;
   const AiSessionRow({
@@ -6533,20 +6622,28 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $BooksTable books = $BooksTable(this);
   late final $ChaptersTable chapters = $ChaptersTable(this);
-  late final $BatchesTable batches = $BatchesTable(this);
-  late final $ChapterBatchJunctionTable chapterBatchJunction =
-      $ChapterBatchJunctionTable(this);
+  late final $ParagraphsTable paragraphs = $ParagraphsTable(this);
+  late final $ParagraphNotesTable paragraphNotes = $ParagraphNotesTable(this);
+  late final $TranslationEditsTable translationEdits = $TranslationEditsTable(
+    this,
+  );
   late final $AiSessionsTable aiSessions = $AiSessionsTable(this);
   late final $ProjectsTable projects = $ProjectsTable(this);
   late final $BookImagesTable bookImages = $BookImagesTable(this);
   late final $ShelvesTable shelves = $ShelvesTable(this);
   late final $ShelfSeriesTable shelfSeries = $ShelfSeriesTable(this);
+  late final Index paragraphsUntranslated = Index(
+    'paragraphs_untranslated',
+    'CREATE INDEX paragraphs_untranslated ON paragraphs (chapter_id, position)',
+  );
+  late final Index paragraphNotesParagraph = Index(
+    'paragraph_notes_paragraph',
+    'CREATE INDEX paragraph_notes_paragraph ON paragraph_notes (paragraph_id)',
+  );
   late final GlossaryDao glossaryDao = GlossaryDao(this as AppDatabase);
   late final BooksDao booksDao = BooksDao(this as AppDatabase);
   late final ChaptersDao chaptersDao = ChaptersDao(this as AppDatabase);
-  late final BatchesDao batchesDao = BatchesDao(this as AppDatabase);
-  late final ChapterBatchJunctionDao chapterBatchJunctionDao =
-      ChapterBatchJunctionDao(this as AppDatabase);
+  late final ParagraphsDao paragraphsDao = ParagraphsDao(this as AppDatabase);
   late final AiSessionsDao aiSessionsDao = AiSessionsDao(this as AppDatabase);
   late final ProjectsDao projectsDao = ProjectsDao(this as AppDatabase);
   late final ShelvesDao shelvesDao = ShelvesDao(this as AppDatabase);
@@ -6558,13 +6655,16 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     glossaryEntries,
     books,
     chapters,
-    batches,
-    chapterBatchJunction,
+    paragraphs,
+    paragraphNotes,
+    translationEdits,
     aiSessions,
     projects,
     bookImages,
     shelves,
     shelfSeries,
+    paragraphsUntranslated,
+    paragraphNotesParagraph,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -6577,24 +6677,24 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
-        'books',
-        limitUpdateKind: UpdateKind.delete,
-      ),
-      result: [TableUpdate('batches', kind: UpdateKind.delete)],
-    ),
-    WritePropagation(
-      on: TableUpdateQuery.onTableName(
         'chapters',
         limitUpdateKind: UpdateKind.delete,
       ),
-      result: [TableUpdate('chapter_batch_junction', kind: UpdateKind.delete)],
+      result: [TableUpdate('paragraphs', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
-        'batches',
+        'paragraphs',
         limitUpdateKind: UpdateKind.delete,
       ),
-      result: [TableUpdate('chapter_batch_junction', kind: UpdateKind.delete)],
+      result: [TableUpdate('paragraph_notes', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'books',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('translation_edits', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
@@ -6622,9 +6722,10 @@ typedef $$GlossaryEntriesTableCreateCompanionBuilder =
       required String term,
       required String preferredEn,
       Value<String?> notes,
+      Value<String?> reading,
+      Value<String?> gender,
       Value<int> priority,
       required List<String> aliases,
-      Value<String?> lastSeenChapter,
       Value<bool> isSystem,
       required DateTime updatedAt,
       Value<int?> projectId,
@@ -6636,9 +6737,10 @@ typedef $$GlossaryEntriesTableUpdateCompanionBuilder =
       Value<String> term,
       Value<String> preferredEn,
       Value<String?> notes,
+      Value<String?> reading,
+      Value<String?> gender,
       Value<int> priority,
       Value<List<String>> aliases,
-      Value<String?> lastSeenChapter,
       Value<bool> isSystem,
       Value<DateTime> updatedAt,
       Value<int?> projectId,
@@ -6674,6 +6776,16 @@ class $$GlossaryEntriesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get reading => $composableBuilder(
+    column: $table.reading,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get gender => $composableBuilder(
+    column: $table.gender,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get priority => $composableBuilder(
     column: $table.priority,
     builder: (column) => ColumnFilters(column),
@@ -6683,11 +6795,6 @@ class $$GlossaryEntriesTableFilterComposer
   get aliases => $composableBuilder(
     column: $table.aliases,
     builder: (column) => ColumnWithTypeConverterFilters(column),
-  );
-
-  ColumnFilters<String> get lastSeenChapter => $composableBuilder(
-    column: $table.lastSeenChapter,
-    builder: (column) => ColumnFilters(column),
   );
 
   ColumnFilters<bool> get isSystem => $composableBuilder(
@@ -6740,6 +6847,16 @@ class $$GlossaryEntriesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get reading => $composableBuilder(
+    column: $table.reading,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get gender => $composableBuilder(
+    column: $table.gender,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get priority => $composableBuilder(
     column: $table.priority,
     builder: (column) => ColumnOrderings(column),
@@ -6747,11 +6864,6 @@ class $$GlossaryEntriesTableOrderingComposer
 
   ColumnOrderings<String> get aliases => $composableBuilder(
     column: $table.aliases,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get lastSeenChapter => $composableBuilder(
-    column: $table.lastSeenChapter,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -6799,16 +6911,17 @@ class $$GlossaryEntriesTableAnnotationComposer
   GeneratedColumn<String> get notes =>
       $composableBuilder(column: $table.notes, builder: (column) => column);
 
+  GeneratedColumn<String> get reading =>
+      $composableBuilder(column: $table.reading, builder: (column) => column);
+
+  GeneratedColumn<String> get gender =>
+      $composableBuilder(column: $table.gender, builder: (column) => column);
+
   GeneratedColumn<int> get priority =>
       $composableBuilder(column: $table.priority, builder: (column) => column);
 
   GeneratedColumnWithTypeConverter<List<String>, String> get aliases =>
       $composableBuilder(column: $table.aliases, builder: (column) => column);
-
-  GeneratedColumn<String> get lastSeenChapter => $composableBuilder(
-    column: $table.lastSeenChapter,
-    builder: (column) => column,
-  );
 
   GeneratedColumn<bool> get isSystem =>
       $composableBuilder(column: $table.isSystem, builder: (column) => column);
@@ -6864,9 +6977,10 @@ class $$GlossaryEntriesTableTableManager
                 Value<String> term = const Value.absent(),
                 Value<String> preferredEn = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
+                Value<String?> reading = const Value.absent(),
+                Value<String?> gender = const Value.absent(),
                 Value<int> priority = const Value.absent(),
                 Value<List<String>> aliases = const Value.absent(),
-                Value<String?> lastSeenChapter = const Value.absent(),
                 Value<bool> isSystem = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int?> projectId = const Value.absent(),
@@ -6876,9 +6990,10 @@ class $$GlossaryEntriesTableTableManager
                 term: term,
                 preferredEn: preferredEn,
                 notes: notes,
+                reading: reading,
+                gender: gender,
                 priority: priority,
                 aliases: aliases,
-                lastSeenChapter: lastSeenChapter,
                 isSystem: isSystem,
                 updatedAt: updatedAt,
                 projectId: projectId,
@@ -6890,9 +7005,10 @@ class $$GlossaryEntriesTableTableManager
                 required String term,
                 required String preferredEn,
                 Value<String?> notes = const Value.absent(),
+                Value<String?> reading = const Value.absent(),
+                Value<String?> gender = const Value.absent(),
                 Value<int> priority = const Value.absent(),
                 required List<String> aliases,
-                Value<String?> lastSeenChapter = const Value.absent(),
                 Value<bool> isSystem = const Value.absent(),
                 required DateTime updatedAt,
                 Value<int?> projectId = const Value.absent(),
@@ -6902,9 +7018,10 @@ class $$GlossaryEntriesTableTableManager
                 term: term,
                 preferredEn: preferredEn,
                 notes: notes,
+                reading: reading,
+                gender: gender,
                 priority: priority,
                 aliases: aliases,
-                lastSeenChapter: lastSeenChapter,
                 isSystem: isSystem,
                 updatedAt: updatedAt,
                 projectId: projectId,
@@ -7034,19 +7151,21 @@ final class $$BooksTableReferences
     );
   }
 
-  static MultiTypedResultKey<$BatchesTable, List<TranslationBatch>>
-  _batchesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
-    db.batches,
-    aliasName: 'books__id__batches__book_id',
+  static MultiTypedResultKey<$TranslationEditsTable, List<TranslationEditRow>>
+  _translationEditsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.translationEdits,
+    aliasName: 'books__id__translation_edits__book_id',
   );
 
-  $$BatchesTableProcessedTableManager get batchesRefs {
-    final manager = $$BatchesTableTableManager(
+  $$TranslationEditsTableProcessedTableManager get translationEditsRefs {
+    final manager = $$TranslationEditsTableTableManager(
       $_db,
-      $_db.batches,
+      $_db.translationEdits,
     ).filter((f) => f.bookId.id.sqlEquals($_itemColumn<String>('id')!));
 
-    final cache = $_typedResult.readTableOrNull(_batchesRefsTable($_db));
+    final cache = $_typedResult.readTableOrNull(
+      _translationEditsRefsTable($_db),
+    );
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -7267,22 +7386,22 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
     return f(composer);
   }
 
-  Expression<bool> batchesRefs(
-    Expression<bool> Function($$BatchesTableFilterComposer f) f,
+  Expression<bool> translationEditsRefs(
+    Expression<bool> Function($$TranslationEditsTableFilterComposer f) f,
   ) {
-    final $$BatchesTableFilterComposer composer = $composerBuilder(
+    final $$TranslationEditsTableFilterComposer composer = $composerBuilder(
       composer: this,
       getCurrentColumn: (t) => t.id,
-      referencedTable: $db.batches,
+      referencedTable: $db.translationEdits,
       getReferencedColumn: (t) => t.bookId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$BatchesTableFilterComposer(
+          }) => $$TranslationEditsTableFilterComposer(
             $db: $db,
-            $table: $db.batches,
+            $table: $db.translationEdits,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -7651,22 +7770,22 @@ class $$BooksTableAnnotationComposer
     return f(composer);
   }
 
-  Expression<T> batchesRefs<T extends Object>(
-    Expression<T> Function($$BatchesTableAnnotationComposer a) f,
+  Expression<T> translationEditsRefs<T extends Object>(
+    Expression<T> Function($$TranslationEditsTableAnnotationComposer a) f,
   ) {
-    final $$BatchesTableAnnotationComposer composer = $composerBuilder(
+    final $$TranslationEditsTableAnnotationComposer composer = $composerBuilder(
       composer: this,
       getCurrentColumn: (t) => t.id,
-      referencedTable: $db.batches,
+      referencedTable: $db.translationEdits,
       getReferencedColumn: (t) => t.bookId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$BatchesTableAnnotationComposer(
+          }) => $$TranslationEditsTableAnnotationComposer(
             $db: $db,
-            $table: $db.batches,
+            $table: $db.translationEdits,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -7742,7 +7861,7 @@ class $$BooksTableTableManager
           Book,
           PrefetchHooks Function({
             bool chaptersRefs,
-            bool batchesRefs,
+            bool translationEditsRefs,
             bool aiSessionsRefs,
             bool bookImagesRefs,
           })
@@ -7897,7 +8016,7 @@ class $$BooksTableTableManager
           prefetchHooksCallback:
               ({
                 chaptersRefs = false,
-                batchesRefs = false,
+                translationEditsRefs = false,
                 aiSessionsRefs = false,
                 bookImagesRefs = false,
               }) {
@@ -7905,7 +8024,7 @@ class $$BooksTableTableManager
                   db: db,
                   explicitlyWatchedTables: [
                     if (chaptersRefs) db.chapters,
-                    if (batchesRefs) db.batches,
+                    if (translationEditsRefs) db.translationEdits,
                     if (aiSessionsRefs) db.aiSessions,
                     if (bookImagesRefs) db.bookImages,
                   ],
@@ -7932,18 +8051,22 @@ class $$BooksTableTableManager
                           referencedColumn: 'book_id',
                           typedResults: items,
                         ),
-                      if (batchesRefs)
+                      if (translationEditsRefs)
                         await $_getPrefetchedDataByColumns<
                           Book,
                           $BooksTable,
-                          TranslationBatch,
-                          $BatchesTable
+                          TranslationEditRow,
+                          $TranslationEditsTable
                         >(
                           currentTable: table,
                           referencedTable: $$BooksTableReferences
-                              ._batchesRefsTable(db),
+                              ._translationEditsRefsTable(db),
                           managerFromTypedResult: (p0) =>
-                              $$BooksTableReferences(db, table, p0).batchesRefs,
+                              $$BooksTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).translationEditsRefs,
                           currentColumn: 'id',
                           referencedColumn: 'book_id',
                           typedResults: items,
@@ -8010,7 +8133,7 @@ typedef $$BooksTableProcessedTableManager =
       Book,
       PrefetchHooks Function({
         bool chaptersRefs,
-        bool batchesRefs,
+        bool translationEditsRefs,
         bool aiSessionsRefs,
         bool bookImagesRefs,
       })
@@ -8028,7 +8151,7 @@ typedef $$ChaptersTableCreateCompanionBuilder =
       Value<String?> originalFilename,
       required String imageRefs,
       Value<String?> sourceUrl,
-      Value<String?> translatedHtml,
+      Value<int?> paragraphCount,
       Value<String?> uid,
     });
 typedef $$ChaptersTableUpdateCompanionBuilder =
@@ -8044,7 +8167,7 @@ typedef $$ChaptersTableUpdateCompanionBuilder =
       Value<String?> originalFilename,
       Value<String> imageRefs,
       Value<String?> sourceUrl,
-      Value<String?> translatedHtml,
+      Value<int?> paragraphCount,
       Value<String?> uid,
     });
 
@@ -8069,26 +8192,19 @@ final class $$ChaptersTableReferences
     );
   }
 
-  static MultiTypedResultKey<
-    $ChapterBatchJunctionTable,
-    List<ChapterBatchJunctionData>
-  >
-  _chapterBatchJunctionRefsTable(_$AppDatabase db) =>
-      MultiTypedResultKey.fromTable(
-        db.chapterBatchJunction,
-        aliasName: 'chapters__id__chapter_batch_junction__chapter_id',
-      );
+  static MultiTypedResultKey<$ParagraphsTable, List<ParagraphRow>>
+  _paragraphsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.paragraphs,
+    aliasName: 'chapters__id__paragraphs__chapter_id',
+  );
 
-  $$ChapterBatchJunctionTableProcessedTableManager
-  get chapterBatchJunctionRefs {
-    final manager = $$ChapterBatchJunctionTableTableManager(
+  $$ParagraphsTableProcessedTableManager get paragraphsRefs {
+    final manager = $$ParagraphsTableTableManager(
       $_db,
-      $_db.chapterBatchJunction,
+      $_db.paragraphs,
     ).filter((f) => f.chapterId.id.sqlEquals($_itemColumn<int>('id')!));
 
-    final cache = $_typedResult.readTableOrNull(
-      _chapterBatchJunctionRefsTable($_db),
-    );
+    final cache = $_typedResult.readTableOrNull(_paragraphsRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -8154,8 +8270,8 @@ class $$ChaptersTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get translatedHtml => $composableBuilder(
-    column: $table.translatedHtml,
+  ColumnFilters<int> get paragraphCount => $composableBuilder(
+    column: $table.paragraphCount,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8187,22 +8303,22 @@ class $$ChaptersTableFilterComposer
     return composer;
   }
 
-  Expression<bool> chapterBatchJunctionRefs(
-    Expression<bool> Function($$ChapterBatchJunctionTableFilterComposer f) f,
+  Expression<bool> paragraphsRefs(
+    Expression<bool> Function($$ParagraphsTableFilterComposer f) f,
   ) {
-    final $$ChapterBatchJunctionTableFilterComposer composer = $composerBuilder(
+    final $$ParagraphsTableFilterComposer composer = $composerBuilder(
       composer: this,
       getCurrentColumn: (t) => t.id,
-      referencedTable: $db.chapterBatchJunction,
+      referencedTable: $db.paragraphs,
       getReferencedColumn: (t) => t.chapterId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$ChapterBatchJunctionTableFilterComposer(
+          }) => $$ParagraphsTableFilterComposer(
             $db: $db,
-            $table: $db.chapterBatchJunction,
+            $table: $db.paragraphs,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -8272,8 +8388,8 @@ class $$ChaptersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get translatedHtml => $composableBuilder(
-    column: $table.translatedHtml,
+  ColumnOrderings<int> get paragraphCount => $composableBuilder(
+    column: $table.paragraphCount,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -8357,8 +8473,8 @@ class $$ChaptersTableAnnotationComposer
   GeneratedColumn<String> get sourceUrl =>
       $composableBuilder(column: $table.sourceUrl, builder: (column) => column);
 
-  GeneratedColumn<String> get translatedHtml => $composableBuilder(
-    column: $table.translatedHtml,
+  GeneratedColumn<int> get paragraphCount => $composableBuilder(
+    column: $table.paragraphCount,
     builder: (column) => column,
   );
 
@@ -8388,29 +8504,28 @@ class $$ChaptersTableAnnotationComposer
     return composer;
   }
 
-  Expression<T> chapterBatchJunctionRefs<T extends Object>(
-    Expression<T> Function($$ChapterBatchJunctionTableAnnotationComposer a) f,
+  Expression<T> paragraphsRefs<T extends Object>(
+    Expression<T> Function($$ParagraphsTableAnnotationComposer a) f,
   ) {
-    final $$ChapterBatchJunctionTableAnnotationComposer composer =
-        $composerBuilder(
-          composer: this,
-          getCurrentColumn: (t) => t.id,
-          referencedTable: $db.chapterBatchJunction,
-          getReferencedColumn: (t) => t.chapterId,
-          builder:
-              (
-                joinBuilder, {
-                $addJoinBuilderToRootComposer,
+    final $$ParagraphsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.paragraphs,
+      getReferencedColumn: (t) => t.chapterId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ParagraphsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.paragraphs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
                 $removeJoinBuilderFromRootComposer,
-              }) => $$ChapterBatchJunctionTableAnnotationComposer(
-                $db: $db,
-                $table: $db.chapterBatchJunction,
-                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-                joinBuilder: joinBuilder,
-                $removeJoinBuilderFromRootComposer:
-                    $removeJoinBuilderFromRootComposer,
-              ),
-        );
+          ),
+    );
     return f(composer);
   }
 }
@@ -8428,7 +8543,7 @@ class $$ChaptersTableTableManager
           $$ChaptersTableUpdateCompanionBuilder,
           (Chapter, $$ChaptersTableReferences),
           Chapter,
-          PrefetchHooks Function({bool bookId, bool chapterBatchJunctionRefs})
+          PrefetchHooks Function({bool bookId, bool paragraphsRefs})
         > {
   $$ChaptersTableTableManager(_$AppDatabase db, $ChaptersTable table)
     : super(
@@ -8454,7 +8569,7 @@ class $$ChaptersTableTableManager
                 Value<String?> originalFilename = const Value.absent(),
                 Value<String> imageRefs = const Value.absent(),
                 Value<String?> sourceUrl = const Value.absent(),
-                Value<String?> translatedHtml = const Value.absent(),
+                Value<int?> paragraphCount = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
               }) => ChaptersCompanion(
                 id: id,
@@ -8468,7 +8583,7 @@ class $$ChaptersTableTableManager
                 originalFilename: originalFilename,
                 imageRefs: imageRefs,
                 sourceUrl: sourceUrl,
-                translatedHtml: translatedHtml,
+                paragraphCount: paragraphCount,
                 uid: uid,
               ),
           createCompanionCallback:
@@ -8484,7 +8599,7 @@ class $$ChaptersTableTableManager
                 Value<String?> originalFilename = const Value.absent(),
                 required String imageRefs,
                 Value<String?> sourceUrl = const Value.absent(),
-                Value<String?> translatedHtml = const Value.absent(),
+                Value<int?> paragraphCount = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
               }) => ChaptersCompanion.insert(
                 id: id,
@@ -8498,7 +8613,7 @@ class $$ChaptersTableTableManager
                 originalFilename: originalFilename,
                 imageRefs: imageRefs,
                 sourceUrl: sourceUrl,
-                translatedHtml: translatedHtml,
+                paragraphCount: paragraphCount,
                 uid: uid,
               ),
           withReferenceMapper: (p0) => p0
@@ -8509,71 +8624,67 @@ class $$ChaptersTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback:
-              ({bookId = false, chapterBatchJunctionRefs = false}) {
-                return PrefetchHooks(
-                  db: db,
-                  explicitlyWatchedTables: [
-                    if (chapterBatchJunctionRefs) db.chapterBatchJunction,
-                  ],
-                  addJoins:
-                      <
-                        T extends TableManagerState<
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic
-                        >
-                      >(state) {
-                        if (bookId) {
-                          state =
-                              state.withJoin(
-                                    currentTable: table,
-                                    currentColumn: table.bookId,
-                                    referencedTable: $$ChaptersTableReferences
-                                        ._bookIdTable(db),
-                                    referencedColumn: $$ChaptersTableReferences
-                                        ._bookIdTable(db)
-                                        .id,
-                                  )
-                                  as T;
-                        }
+          prefetchHooksCallback: ({bookId = false, paragraphsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [if (paragraphsRefs) db.paragraphs],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (bookId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.bookId,
+                                referencedTable: $$ChaptersTableReferences
+                                    ._bookIdTable(db),
+                                referencedColumn: $$ChaptersTableReferences
+                                    ._bookIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
 
-                        return state;
-                      },
-                  getPrefetchedDataCallback: (items) async {
-                    return [
-                      if (chapterBatchJunctionRefs)
-                        await $_getPrefetchedDataByColumns<
-                          Chapter,
-                          $ChaptersTable,
-                          ChapterBatchJunctionData,
-                          $ChapterBatchJunctionTable
-                        >(
-                          currentTable: table,
-                          referencedTable: $$ChaptersTableReferences
-                              ._chapterBatchJunctionRefsTable(db),
-                          managerFromTypedResult: (p0) =>
-                              $$ChaptersTableReferences(
-                                db,
-                                table,
-                                p0,
-                              ).chapterBatchJunctionRefs,
-                          currentColumn: 'id',
-                          referencedColumn: 'chapter_id',
-                          typedResults: items,
-                        ),
-                    ];
+                    return state;
                   },
-                );
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (paragraphsRefs)
+                    await $_getPrefetchedDataByColumns<
+                      Chapter,
+                      $ChaptersTable,
+                      ParagraphRow,
+                      $ParagraphsTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$ChaptersTableReferences
+                          ._paragraphsRefsTable(db),
+                      managerFromTypedResult: (p0) => $$ChaptersTableReferences(
+                        db,
+                        table,
+                        p0,
+                      ).paragraphsRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'chapter_id',
+                      typedResults: items,
+                    ),
+                ];
               },
+            );
+          },
         ),
       );
 }
@@ -8590,701 +8701,37 @@ typedef $$ChaptersTableProcessedTableManager =
       $$ChaptersTableUpdateCompanionBuilder,
       (Chapter, $$ChaptersTableReferences),
       Chapter,
-      PrefetchHooks Function({bool bookId, bool chapterBatchJunctionRefs})
+      PrefetchHooks Function({bool bookId, bool paragraphsRefs})
     >;
-typedef $$BatchesTableCreateCompanionBuilder =
-    BatchesCompanion Function({
-      Value<int> id,
-      required String bookId,
-      required int batchIndex,
-      required String batchType,
-      required String originalText,
-      required String translatedText,
-      Value<bool> isTranslated,
-      Value<DateTime?> translatedAt,
-      Value<bool> isExported,
-      Value<String> summary,
-      Value<String> chapterTitles,
-      Value<String> sourceMarkdown,
-      Value<String> translatedMarkdown,
-      Value<String> reviewStatus,
-      Value<String> issues,
-      Value<int> revision,
-      Value<String?> uid,
-    });
-typedef $$BatchesTableUpdateCompanionBuilder =
-    BatchesCompanion Function({
-      Value<int> id,
-      Value<String> bookId,
-      Value<int> batchIndex,
-      Value<String> batchType,
-      Value<String> originalText,
-      Value<String> translatedText,
-      Value<bool> isTranslated,
-      Value<DateTime?> translatedAt,
-      Value<bool> isExported,
-      Value<String> summary,
-      Value<String> chapterTitles,
-      Value<String> sourceMarkdown,
-      Value<String> translatedMarkdown,
-      Value<String> reviewStatus,
-      Value<String> issues,
-      Value<int> revision,
-      Value<String?> uid,
-    });
-
-final class $$BatchesTableReferences
-    extends BaseReferences<_$AppDatabase, $BatchesTable, TranslationBatch> {
-  $$BatchesTableReferences(super.$_db, super.$_table, super.$_typedResult);
-
-  static $BooksTable _bookIdTable(_$AppDatabase db) =>
-      db.books.createAlias('batches__book_id__books__id');
-
-  $$BooksTableProcessedTableManager get bookId {
-    final $_column = $_itemColumn<String>('book_id')!;
-
-    final manager = $$BooksTableTableManager(
-      $_db,
-      $_db.books,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_bookIdTable($_db));
-    if (item == null) return manager;
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
-    );
-  }
-
-  static MultiTypedResultKey<
-    $ChapterBatchJunctionTable,
-    List<ChapterBatchJunctionData>
-  >
-  _chapterBatchJunctionRefsTable(_$AppDatabase db) =>
-      MultiTypedResultKey.fromTable(
-        db.chapterBatchJunction,
-        aliasName: 'batches__id__chapter_batch_junction__batch_id',
-      );
-
-  $$ChapterBatchJunctionTableProcessedTableManager
-  get chapterBatchJunctionRefs {
-    final manager = $$ChapterBatchJunctionTableTableManager(
-      $_db,
-      $_db.chapterBatchJunction,
-    ).filter((f) => f.batchId.id.sqlEquals($_itemColumn<int>('id')!));
-
-    final cache = $_typedResult.readTableOrNull(
-      _chapterBatchJunctionRefsTable($_db),
-    );
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: cache),
-    );
-  }
-}
-
-class $$BatchesTableFilterComposer
-    extends Composer<_$AppDatabase, $BatchesTable> {
-  $$BatchesTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<int> get id => $composableBuilder(
-    column: $table.id,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get batchIndex => $composableBuilder(
-    column: $table.batchIndex,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get batchType => $composableBuilder(
-    column: $table.batchType,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get originalText => $composableBuilder(
-    column: $table.originalText,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get translatedText => $composableBuilder(
-    column: $table.translatedText,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get isTranslated => $composableBuilder(
-    column: $table.isTranslated,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<DateTime> get translatedAt => $composableBuilder(
-    column: $table.translatedAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get isExported => $composableBuilder(
-    column: $table.isExported,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get summary => $composableBuilder(
-    column: $table.summary,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get chapterTitles => $composableBuilder(
-    column: $table.chapterTitles,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sourceMarkdown => $composableBuilder(
-    column: $table.sourceMarkdown,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get translatedMarkdown => $composableBuilder(
-    column: $table.translatedMarkdown,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get reviewStatus => $composableBuilder(
-    column: $table.reviewStatus,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get issues => $composableBuilder(
-    column: $table.issues,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get revision => $composableBuilder(
-    column: $table.revision,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get uid => $composableBuilder(
-    column: $table.uid,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  $$BooksTableFilterComposer get bookId {
-    final $$BooksTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.bookId,
-      referencedTable: $db.books,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$BooksTableFilterComposer(
-            $db: $db,
-            $table: $db.books,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  Expression<bool> chapterBatchJunctionRefs(
-    Expression<bool> Function($$ChapterBatchJunctionTableFilterComposer f) f,
-  ) {
-    final $$ChapterBatchJunctionTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.id,
-      referencedTable: $db.chapterBatchJunction,
-      getReferencedColumn: (t) => t.batchId,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ChapterBatchJunctionTableFilterComposer(
-            $db: $db,
-            $table: $db.chapterBatchJunction,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
-  }
-}
-
-class $$BatchesTableOrderingComposer
-    extends Composer<_$AppDatabase, $BatchesTable> {
-  $$BatchesTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<int> get id => $composableBuilder(
-    column: $table.id,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get batchIndex => $composableBuilder(
-    column: $table.batchIndex,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get batchType => $composableBuilder(
-    column: $table.batchType,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get originalText => $composableBuilder(
-    column: $table.originalText,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get translatedText => $composableBuilder(
-    column: $table.translatedText,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<bool> get isTranslated => $composableBuilder(
-    column: $table.isTranslated,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<DateTime> get translatedAt => $composableBuilder(
-    column: $table.translatedAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<bool> get isExported => $composableBuilder(
-    column: $table.isExported,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get summary => $composableBuilder(
-    column: $table.summary,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get chapterTitles => $composableBuilder(
-    column: $table.chapterTitles,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sourceMarkdown => $composableBuilder(
-    column: $table.sourceMarkdown,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get translatedMarkdown => $composableBuilder(
-    column: $table.translatedMarkdown,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get reviewStatus => $composableBuilder(
-    column: $table.reviewStatus,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get issues => $composableBuilder(
-    column: $table.issues,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get revision => $composableBuilder(
-    column: $table.revision,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get uid => $composableBuilder(
-    column: $table.uid,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  $$BooksTableOrderingComposer get bookId {
-    final $$BooksTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.bookId,
-      referencedTable: $db.books,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$BooksTableOrderingComposer(
-            $db: $db,
-            $table: $db.books,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$BatchesTableAnnotationComposer
-    extends Composer<_$AppDatabase, $BatchesTable> {
-  $$BatchesTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<int> get id =>
-      $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<int> get batchIndex => $composableBuilder(
-    column: $table.batchIndex,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get batchType =>
-      $composableBuilder(column: $table.batchType, builder: (column) => column);
-
-  GeneratedColumn<String> get originalText => $composableBuilder(
-    column: $table.originalText,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get translatedText => $composableBuilder(
-    column: $table.translatedText,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<bool> get isTranslated => $composableBuilder(
-    column: $table.isTranslated,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<DateTime> get translatedAt => $composableBuilder(
-    column: $table.translatedAt,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<bool> get isExported => $composableBuilder(
-    column: $table.isExported,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get summary =>
-      $composableBuilder(column: $table.summary, builder: (column) => column);
-
-  GeneratedColumn<String> get chapterTitles => $composableBuilder(
-    column: $table.chapterTitles,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get sourceMarkdown => $composableBuilder(
-    column: $table.sourceMarkdown,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get translatedMarkdown => $composableBuilder(
-    column: $table.translatedMarkdown,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get reviewStatus => $composableBuilder(
-    column: $table.reviewStatus,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get issues =>
-      $composableBuilder(column: $table.issues, builder: (column) => column);
-
-  GeneratedColumn<int> get revision =>
-      $composableBuilder(column: $table.revision, builder: (column) => column);
-
-  GeneratedColumn<String> get uid =>
-      $composableBuilder(column: $table.uid, builder: (column) => column);
-
-  $$BooksTableAnnotationComposer get bookId {
-    final $$BooksTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.bookId,
-      referencedTable: $db.books,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$BooksTableAnnotationComposer(
-            $db: $db,
-            $table: $db.books,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  Expression<T> chapterBatchJunctionRefs<T extends Object>(
-    Expression<T> Function($$ChapterBatchJunctionTableAnnotationComposer a) f,
-  ) {
-    final $$ChapterBatchJunctionTableAnnotationComposer composer =
-        $composerBuilder(
-          composer: this,
-          getCurrentColumn: (t) => t.id,
-          referencedTable: $db.chapterBatchJunction,
-          getReferencedColumn: (t) => t.batchId,
-          builder:
-              (
-                joinBuilder, {
-                $addJoinBuilderToRootComposer,
-                $removeJoinBuilderFromRootComposer,
-              }) => $$ChapterBatchJunctionTableAnnotationComposer(
-                $db: $db,
-                $table: $db.chapterBatchJunction,
-                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-                joinBuilder: joinBuilder,
-                $removeJoinBuilderFromRootComposer:
-                    $removeJoinBuilderFromRootComposer,
-              ),
-        );
-    return f(composer);
-  }
-}
-
-class $$BatchesTableTableManager
-    extends
-        RootTableManager<
-          _$AppDatabase,
-          $BatchesTable,
-          TranslationBatch,
-          $$BatchesTableFilterComposer,
-          $$BatchesTableOrderingComposer,
-          $$BatchesTableAnnotationComposer,
-          $$BatchesTableCreateCompanionBuilder,
-          $$BatchesTableUpdateCompanionBuilder,
-          (TranslationBatch, $$BatchesTableReferences),
-          TranslationBatch,
-          PrefetchHooks Function({bool bookId, bool chapterBatchJunctionRefs})
-        > {
-  $$BatchesTableTableManager(_$AppDatabase db, $BatchesTable table)
-    : super(
-        TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$BatchesTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$BatchesTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$BatchesTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<int> id = const Value.absent(),
-                Value<String> bookId = const Value.absent(),
-                Value<int> batchIndex = const Value.absent(),
-                Value<String> batchType = const Value.absent(),
-                Value<String> originalText = const Value.absent(),
-                Value<String> translatedText = const Value.absent(),
-                Value<bool> isTranslated = const Value.absent(),
-                Value<DateTime?> translatedAt = const Value.absent(),
-                Value<bool> isExported = const Value.absent(),
-                Value<String> summary = const Value.absent(),
-                Value<String> chapterTitles = const Value.absent(),
-                Value<String> sourceMarkdown = const Value.absent(),
-                Value<String> translatedMarkdown = const Value.absent(),
-                Value<String> reviewStatus = const Value.absent(),
-                Value<String> issues = const Value.absent(),
-                Value<int> revision = const Value.absent(),
-                Value<String?> uid = const Value.absent(),
-              }) => BatchesCompanion(
-                id: id,
-                bookId: bookId,
-                batchIndex: batchIndex,
-                batchType: batchType,
-                originalText: originalText,
-                translatedText: translatedText,
-                isTranslated: isTranslated,
-                translatedAt: translatedAt,
-                isExported: isExported,
-                summary: summary,
-                chapterTitles: chapterTitles,
-                sourceMarkdown: sourceMarkdown,
-                translatedMarkdown: translatedMarkdown,
-                reviewStatus: reviewStatus,
-                issues: issues,
-                revision: revision,
-                uid: uid,
-              ),
-          createCompanionCallback:
-              ({
-                Value<int> id = const Value.absent(),
-                required String bookId,
-                required int batchIndex,
-                required String batchType,
-                required String originalText,
-                required String translatedText,
-                Value<bool> isTranslated = const Value.absent(),
-                Value<DateTime?> translatedAt = const Value.absent(),
-                Value<bool> isExported = const Value.absent(),
-                Value<String> summary = const Value.absent(),
-                Value<String> chapterTitles = const Value.absent(),
-                Value<String> sourceMarkdown = const Value.absent(),
-                Value<String> translatedMarkdown = const Value.absent(),
-                Value<String> reviewStatus = const Value.absent(),
-                Value<String> issues = const Value.absent(),
-                Value<int> revision = const Value.absent(),
-                Value<String?> uid = const Value.absent(),
-              }) => BatchesCompanion.insert(
-                id: id,
-                bookId: bookId,
-                batchIndex: batchIndex,
-                batchType: batchType,
-                originalText: originalText,
-                translatedText: translatedText,
-                isTranslated: isTranslated,
-                translatedAt: translatedAt,
-                isExported: isExported,
-                summary: summary,
-                chapterTitles: chapterTitles,
-                sourceMarkdown: sourceMarkdown,
-                translatedMarkdown: translatedMarkdown,
-                reviewStatus: reviewStatus,
-                issues: issues,
-                revision: revision,
-                uid: uid,
-              ),
-          withReferenceMapper: (p0) => p0
-              .map(
-                (e) => (
-                  e.readTable<$BatchesTable, TranslationBatch>(table),
-                  $$BatchesTableReferences(db, table, e),
-                ),
-              )
-              .toList(),
-          prefetchHooksCallback:
-              ({bookId = false, chapterBatchJunctionRefs = false}) {
-                return PrefetchHooks(
-                  db: db,
-                  explicitlyWatchedTables: [
-                    if (chapterBatchJunctionRefs) db.chapterBatchJunction,
-                  ],
-                  addJoins:
-                      <
-                        T extends TableManagerState<
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic
-                        >
-                      >(state) {
-                        if (bookId) {
-                          state =
-                              state.withJoin(
-                                    currentTable: table,
-                                    currentColumn: table.bookId,
-                                    referencedTable: $$BatchesTableReferences
-                                        ._bookIdTable(db),
-                                    referencedColumn: $$BatchesTableReferences
-                                        ._bookIdTable(db)
-                                        .id,
-                                  )
-                                  as T;
-                        }
-
-                        return state;
-                      },
-                  getPrefetchedDataCallback: (items) async {
-                    return [
-                      if (chapterBatchJunctionRefs)
-                        await $_getPrefetchedDataByColumns<
-                          TranslationBatch,
-                          $BatchesTable,
-                          ChapterBatchJunctionData,
-                          $ChapterBatchJunctionTable
-                        >(
-                          currentTable: table,
-                          referencedTable: $$BatchesTableReferences
-                              ._chapterBatchJunctionRefsTable(db),
-                          managerFromTypedResult: (p0) =>
-                              $$BatchesTableReferences(
-                                db,
-                                table,
-                                p0,
-                              ).chapterBatchJunctionRefs,
-                          currentColumn: 'id',
-                          referencedColumn: 'batch_id',
-                          typedResults: items,
-                        ),
-                    ];
-                  },
-                );
-              },
-        ),
-      );
-}
-
-typedef $$BatchesTableProcessedTableManager =
-    ProcessedTableManager<
-      _$AppDatabase,
-      $BatchesTable,
-      TranslationBatch,
-      $$BatchesTableFilterComposer,
-      $$BatchesTableOrderingComposer,
-      $$BatchesTableAnnotationComposer,
-      $$BatchesTableCreateCompanionBuilder,
-      $$BatchesTableUpdateCompanionBuilder,
-      (TranslationBatch, $$BatchesTableReferences),
-      TranslationBatch,
-      PrefetchHooks Function({bool bookId, bool chapterBatchJunctionRefs})
-    >;
-typedef $$ChapterBatchJunctionTableCreateCompanionBuilder =
-    ChapterBatchJunctionCompanion Function({
+typedef $$ParagraphsTableCreateCompanionBuilder =
+    ParagraphsCompanion Function({
       Value<int> id,
       required int chapterId,
-      required int batchId,
-      required int sequenceOrder,
-      Value<int?> partNumber,
+      required int position,
+      Value<bool> gapBefore,
+      Value<bool> joined,
+      required String source,
+      Value<String> translation,
       Value<String?> uid,
     });
-typedef $$ChapterBatchJunctionTableUpdateCompanionBuilder =
-    ChapterBatchJunctionCompanion Function({
+typedef $$ParagraphsTableUpdateCompanionBuilder =
+    ParagraphsCompanion Function({
       Value<int> id,
       Value<int> chapterId,
-      Value<int> batchId,
-      Value<int> sequenceOrder,
-      Value<int?> partNumber,
+      Value<int> position,
+      Value<bool> gapBefore,
+      Value<bool> joined,
+      Value<String> source,
+      Value<String> translation,
       Value<String?> uid,
     });
 
-final class $$ChapterBatchJunctionTableReferences
-    extends
-        BaseReferences<
-          _$AppDatabase,
-          $ChapterBatchJunctionTable,
-          ChapterBatchJunctionData
-        > {
-  $$ChapterBatchJunctionTableReferences(
-    super.$_db,
-    super.$_table,
-    super.$_typedResult,
-  );
+final class $$ParagraphsTableReferences
+    extends BaseReferences<_$AppDatabase, $ParagraphsTable, ParagraphRow> {
+  $$ParagraphsTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $ChaptersTable _chapterIdTable(_$AppDatabase db) => db.chapters
-      .createAlias('chapter_batch_junction__chapter_id__chapters__id');
+  static $ChaptersTable _chapterIdTable(_$AppDatabase db) =>
+      db.chapters.createAlias('paragraphs__chapter_id__chapters__id');
 
   $$ChaptersTableProcessedTableManager get chapterId {
     final $_column = $_itemColumn<int>('chapter_id')!;
@@ -9300,27 +8747,28 @@ final class $$ChapterBatchJunctionTableReferences
     );
   }
 
-  static $BatchesTable _batchIdTable(_$AppDatabase db) =>
-      db.batches.createAlias('chapter_batch_junction__batch_id__batches__id');
+  static MultiTypedResultKey<$ParagraphNotesTable, List<ParagraphNoteRow>>
+  _paragraphNotesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.paragraphNotes,
+    aliasName: 'paragraphs__id__paragraph_notes__paragraph_id',
+  );
 
-  $$BatchesTableProcessedTableManager get batchId {
-    final $_column = $_itemColumn<int>('batch_id')!;
-
-    final manager = $$BatchesTableTableManager(
+  $$ParagraphNotesTableProcessedTableManager get paragraphNotesRefs {
+    final manager = $$ParagraphNotesTableTableManager(
       $_db,
-      $_db.batches,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_batchIdTable($_db));
-    if (item == null) return manager;
+      $_db.paragraphNotes,
+    ).filter((f) => f.paragraphId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_paragraphNotesRefsTable($_db));
     return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
+      manager.$state.copyWith(prefetchedData: cache),
     );
   }
 }
 
-class $$ChapterBatchJunctionTableFilterComposer
-    extends Composer<_$AppDatabase, $ChapterBatchJunctionTable> {
-  $$ChapterBatchJunctionTableFilterComposer({
+class $$ParagraphsTableFilterComposer
+    extends Composer<_$AppDatabase, $ParagraphsTable> {
+  $$ParagraphsTableFilterComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -9332,13 +8780,28 @@ class $$ChapterBatchJunctionTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<int> get sequenceOrder => $composableBuilder(
-    column: $table.sequenceOrder,
+  ColumnFilters<int> get position => $composableBuilder(
+    column: $table.position,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<int> get partNumber => $composableBuilder(
-    column: $table.partNumber,
+  ColumnFilters<bool> get gapBefore => $composableBuilder(
+    column: $table.gapBefore,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get joined => $composableBuilder(
+    column: $table.joined,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get translation => $composableBuilder(
+    column: $table.translation,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9370,33 +8833,35 @@ class $$ChapterBatchJunctionTableFilterComposer
     return composer;
   }
 
-  $$BatchesTableFilterComposer get batchId {
-    final $$BatchesTableFilterComposer composer = $composerBuilder(
+  Expression<bool> paragraphNotesRefs(
+    Expression<bool> Function($$ParagraphNotesTableFilterComposer f) f,
+  ) {
+    final $$ParagraphNotesTableFilterComposer composer = $composerBuilder(
       composer: this,
-      getCurrentColumn: (t) => t.batchId,
-      referencedTable: $db.batches,
-      getReferencedColumn: (t) => t.id,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.paragraphNotes,
+      getReferencedColumn: (t) => t.paragraphId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$BatchesTableFilterComposer(
+          }) => $$ParagraphNotesTableFilterComposer(
             $db: $db,
-            $table: $db.batches,
+            $table: $db.paragraphNotes,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
                 $removeJoinBuilderFromRootComposer,
           ),
     );
-    return composer;
+    return f(composer);
   }
 }
 
-class $$ChapterBatchJunctionTableOrderingComposer
-    extends Composer<_$AppDatabase, $ChapterBatchJunctionTable> {
-  $$ChapterBatchJunctionTableOrderingComposer({
+class $$ParagraphsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ParagraphsTable> {
+  $$ParagraphsTableOrderingComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -9408,13 +8873,28 @@ class $$ChapterBatchJunctionTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get sequenceOrder => $composableBuilder(
-    column: $table.sequenceOrder,
+  ColumnOrderings<int> get position => $composableBuilder(
+    column: $table.position,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get partNumber => $composableBuilder(
-    column: $table.partNumber,
+  ColumnOrderings<bool> get gapBefore => $composableBuilder(
+    column: $table.gapBefore,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get joined => $composableBuilder(
+    column: $table.joined,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get translation => $composableBuilder(
+    column: $table.translation,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -9445,34 +8925,11 @@ class $$ChapterBatchJunctionTableOrderingComposer
     );
     return composer;
   }
-
-  $$BatchesTableOrderingComposer get batchId {
-    final $$BatchesTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.batchId,
-      referencedTable: $db.batches,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$BatchesTableOrderingComposer(
-            $db: $db,
-            $table: $db.batches,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
 }
 
-class $$ChapterBatchJunctionTableAnnotationComposer
-    extends Composer<_$AppDatabase, $ChapterBatchJunctionTable> {
-  $$ChapterBatchJunctionTableAnnotationComposer({
+class $$ParagraphsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ParagraphsTable> {
+  $$ParagraphsTableAnnotationComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -9482,13 +8939,20 @@ class $$ChapterBatchJunctionTableAnnotationComposer
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
 
-  GeneratedColumn<int> get sequenceOrder => $composableBuilder(
-    column: $table.sequenceOrder,
-    builder: (column) => column,
-  );
+  GeneratedColumn<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => column);
 
-  GeneratedColumn<int> get partNumber => $composableBuilder(
-    column: $table.partNumber,
+  GeneratedColumn<bool> get gapBefore =>
+      $composableBuilder(column: $table.gapBefore, builder: (column) => column);
+
+  GeneratedColumn<bool> get joined =>
+      $composableBuilder(column: $table.joined, builder: (column) => column);
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<String> get translation => $composableBuilder(
+    column: $table.translation,
     builder: (column) => column,
   );
 
@@ -9518,20 +8982,305 @@ class $$ChapterBatchJunctionTableAnnotationComposer
     return composer;
   }
 
-  $$BatchesTableAnnotationComposer get batchId {
-    final $$BatchesTableAnnotationComposer composer = $composerBuilder(
+  Expression<T> paragraphNotesRefs<T extends Object>(
+    Expression<T> Function($$ParagraphNotesTableAnnotationComposer a) f,
+  ) {
+    final $$ParagraphNotesTableAnnotationComposer composer = $composerBuilder(
       composer: this,
-      getCurrentColumn: (t) => t.batchId,
-      referencedTable: $db.batches,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.paragraphNotes,
+      getReferencedColumn: (t) => t.paragraphId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ParagraphNotesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.paragraphNotes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$ParagraphsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ParagraphsTable,
+          ParagraphRow,
+          $$ParagraphsTableFilterComposer,
+          $$ParagraphsTableOrderingComposer,
+          $$ParagraphsTableAnnotationComposer,
+          $$ParagraphsTableCreateCompanionBuilder,
+          $$ParagraphsTableUpdateCompanionBuilder,
+          (ParagraphRow, $$ParagraphsTableReferences),
+          ParagraphRow,
+          PrefetchHooks Function({bool chapterId, bool paragraphNotesRefs})
+        > {
+  $$ParagraphsTableTableManager(_$AppDatabase db, $ParagraphsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ParagraphsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ParagraphsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ParagraphsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> chapterId = const Value.absent(),
+                Value<int> position = const Value.absent(),
+                Value<bool> gapBefore = const Value.absent(),
+                Value<bool> joined = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                Value<String> translation = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
+              }) => ParagraphsCompanion(
+                id: id,
+                chapterId: chapterId,
+                position: position,
+                gapBefore: gapBefore,
+                joined: joined,
+                source: source,
+                translation: translation,
+                uid: uid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required int chapterId,
+                required int position,
+                Value<bool> gapBefore = const Value.absent(),
+                Value<bool> joined = const Value.absent(),
+                required String source,
+                Value<String> translation = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
+              }) => ParagraphsCompanion.insert(
+                id: id,
+                chapterId: chapterId,
+                position: position,
+                gapBefore: gapBefore,
+                joined: joined,
+                source: source,
+                translation: translation,
+                uid: uid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ParagraphsTable, ParagraphRow>(table),
+                  $$ParagraphsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({chapterId = false, paragraphNotesRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (paragraphNotesRefs) db.paragraphNotes,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (chapterId) {
+                          state =
+                              state.withJoin(
+                                    currentTable: table,
+                                    currentColumn: table.chapterId,
+                                    referencedTable: $$ParagraphsTableReferences
+                                        ._chapterIdTable(db),
+                                    referencedColumn:
+                                        $$ParagraphsTableReferences
+                                            ._chapterIdTable(db)
+                                            .id,
+                                  )
+                                  as T;
+                        }
+
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (paragraphNotesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ParagraphRow,
+                          $ParagraphsTable,
+                          ParagraphNoteRow,
+                          $ParagraphNotesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ParagraphsTableReferences
+                              ._paragraphNotesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ParagraphsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).paragraphNotesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'paragraph_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $$ParagraphsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ParagraphsTable,
+      ParagraphRow,
+      $$ParagraphsTableFilterComposer,
+      $$ParagraphsTableOrderingComposer,
+      $$ParagraphsTableAnnotationComposer,
+      $$ParagraphsTableCreateCompanionBuilder,
+      $$ParagraphsTableUpdateCompanionBuilder,
+      (ParagraphRow, $$ParagraphsTableReferences),
+      ParagraphRow,
+      PrefetchHooks Function({bool chapterId, bool paragraphNotesRefs})
+    >;
+typedef $$ParagraphNotesTableCreateCompanionBuilder =
+    ParagraphNotesCompanion Function({
+      Value<int> id,
+      required int paragraphId,
+      required String code,
+      required String severity,
+      required String origin,
+      required String message,
+      Value<String?> quote,
+      Value<String?> suggestion,
+      Value<String?> uid,
+    });
+typedef $$ParagraphNotesTableUpdateCompanionBuilder =
+    ParagraphNotesCompanion Function({
+      Value<int> id,
+      Value<int> paragraphId,
+      Value<String> code,
+      Value<String> severity,
+      Value<String> origin,
+      Value<String> message,
+      Value<String?> quote,
+      Value<String?> suggestion,
+      Value<String?> uid,
+    });
+
+final class $$ParagraphNotesTableReferences
+    extends
+        BaseReferences<_$AppDatabase, $ParagraphNotesTable, ParagraphNoteRow> {
+  $$ParagraphNotesTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $ParagraphsTable _paragraphIdTable(_$AppDatabase db) => db.paragraphs
+      .createAlias('paragraph_notes__paragraph_id__paragraphs__id');
+
+  $$ParagraphsTableProcessedTableManager get paragraphId {
+    final $_column = $_itemColumn<int>('paragraph_id')!;
+
+    final manager = $$ParagraphsTableTableManager(
+      $_db,
+      $_db.paragraphs,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_paragraphIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ParagraphNotesTableFilterComposer
+    extends Composer<_$AppDatabase, $ParagraphNotesTable> {
+  $$ParagraphNotesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get code => $composableBuilder(
+    column: $table.code,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get severity => $composableBuilder(
+    column: $table.severity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get origin => $composableBuilder(
+    column: $table.origin,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get message => $composableBuilder(
+    column: $table.message,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get quote => $composableBuilder(
+    column: $table.quote,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get suggestion => $composableBuilder(
+    column: $table.suggestion,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$ParagraphsTableFilterComposer get paragraphId {
+    final $$ParagraphsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paragraphId,
+      referencedTable: $db.paragraphs,
       getReferencedColumn: (t) => t.id,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$BatchesTableAnnotationComposer(
+          }) => $$ParagraphsTableFilterComposer(
             $db: $db,
-            $table: $db.batches,
+            $table: $db.paragraphs,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -9542,84 +9291,219 @@ class $$ChapterBatchJunctionTableAnnotationComposer
   }
 }
 
-class $$ChapterBatchJunctionTableTableManager
+class $$ParagraphNotesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ParagraphNotesTable> {
+  $$ParagraphNotesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get code => $composableBuilder(
+    column: $table.code,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get severity => $composableBuilder(
+    column: $table.severity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get origin => $composableBuilder(
+    column: $table.origin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get message => $composableBuilder(
+    column: $table.message,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get quote => $composableBuilder(
+    column: $table.quote,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get suggestion => $composableBuilder(
+    column: $table.suggestion,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ParagraphsTableOrderingComposer get paragraphId {
+    final $$ParagraphsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paragraphId,
+      referencedTable: $db.paragraphs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ParagraphsTableOrderingComposer(
+            $db: $db,
+            $table: $db.paragraphs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ParagraphNotesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ParagraphNotesTable> {
+  $$ParagraphNotesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get code =>
+      $composableBuilder(column: $table.code, builder: (column) => column);
+
+  GeneratedColumn<String> get severity =>
+      $composableBuilder(column: $table.severity, builder: (column) => column);
+
+  GeneratedColumn<String> get origin =>
+      $composableBuilder(column: $table.origin, builder: (column) => column);
+
+  GeneratedColumn<String> get message =>
+      $composableBuilder(column: $table.message, builder: (column) => column);
+
+  GeneratedColumn<String> get quote =>
+      $composableBuilder(column: $table.quote, builder: (column) => column);
+
+  GeneratedColumn<String> get suggestion => $composableBuilder(
+    column: $table.suggestion,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
+
+  $$ParagraphsTableAnnotationComposer get paragraphId {
+    final $$ParagraphsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paragraphId,
+      referencedTable: $db.paragraphs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ParagraphsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.paragraphs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ParagraphNotesTableTableManager
     extends
         RootTableManager<
           _$AppDatabase,
-          $ChapterBatchJunctionTable,
-          ChapterBatchJunctionData,
-          $$ChapterBatchJunctionTableFilterComposer,
-          $$ChapterBatchJunctionTableOrderingComposer,
-          $$ChapterBatchJunctionTableAnnotationComposer,
-          $$ChapterBatchJunctionTableCreateCompanionBuilder,
-          $$ChapterBatchJunctionTableUpdateCompanionBuilder,
-          (ChapterBatchJunctionData, $$ChapterBatchJunctionTableReferences),
-          ChapterBatchJunctionData,
-          PrefetchHooks Function({bool chapterId, bool batchId})
+          $ParagraphNotesTable,
+          ParagraphNoteRow,
+          $$ParagraphNotesTableFilterComposer,
+          $$ParagraphNotesTableOrderingComposer,
+          $$ParagraphNotesTableAnnotationComposer,
+          $$ParagraphNotesTableCreateCompanionBuilder,
+          $$ParagraphNotesTableUpdateCompanionBuilder,
+          (ParagraphNoteRow, $$ParagraphNotesTableReferences),
+          ParagraphNoteRow,
+          PrefetchHooks Function({bool paragraphId})
         > {
-  $$ChapterBatchJunctionTableTableManager(
+  $$ParagraphNotesTableTableManager(
     _$AppDatabase db,
-    $ChapterBatchJunctionTable table,
+    $ParagraphNotesTable table,
   ) : super(
         TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
-              $$ChapterBatchJunctionTableFilterComposer($db: db, $table: table),
+              $$ParagraphNotesTableFilterComposer($db: db, $table: table),
           createOrderingComposer: () =>
-              $$ChapterBatchJunctionTableOrderingComposer(
-                $db: db,
-                $table: table,
-              ),
+              $$ParagraphNotesTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
-              $$ChapterBatchJunctionTableAnnotationComposer(
-                $db: db,
-                $table: table,
-              ),
+              $$ParagraphNotesTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
-                Value<int> chapterId = const Value.absent(),
-                Value<int> batchId = const Value.absent(),
-                Value<int> sequenceOrder = const Value.absent(),
-                Value<int?> partNumber = const Value.absent(),
+                Value<int> paragraphId = const Value.absent(),
+                Value<String> code = const Value.absent(),
+                Value<String> severity = const Value.absent(),
+                Value<String> origin = const Value.absent(),
+                Value<String> message = const Value.absent(),
+                Value<String?> quote = const Value.absent(),
+                Value<String?> suggestion = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
-              }) => ChapterBatchJunctionCompanion(
+              }) => ParagraphNotesCompanion(
                 id: id,
-                chapterId: chapterId,
-                batchId: batchId,
-                sequenceOrder: sequenceOrder,
-                partNumber: partNumber,
+                paragraphId: paragraphId,
+                code: code,
+                severity: severity,
+                origin: origin,
+                message: message,
+                quote: quote,
+                suggestion: suggestion,
                 uid: uid,
               ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
-                required int chapterId,
-                required int batchId,
-                required int sequenceOrder,
-                Value<int?> partNumber = const Value.absent(),
+                required int paragraphId,
+                required String code,
+                required String severity,
+                required String origin,
+                required String message,
+                Value<String?> quote = const Value.absent(),
+                Value<String?> suggestion = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
-              }) => ChapterBatchJunctionCompanion.insert(
+              }) => ParagraphNotesCompanion.insert(
                 id: id,
-                chapterId: chapterId,
-                batchId: batchId,
-                sequenceOrder: sequenceOrder,
-                partNumber: partNumber,
+                paragraphId: paragraphId,
+                code: code,
+                severity: severity,
+                origin: origin,
+                message: message,
+                quote: quote,
+                suggestion: suggestion,
                 uid: uid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable<
-                    $ChapterBatchJunctionTable,
-                    ChapterBatchJunctionData
-                  >(table),
-                  $$ChapterBatchJunctionTableReferences(db, table, e),
+                  e.readTable<$ParagraphNotesTable, ParagraphNoteRow>(table),
+                  $$ParagraphNotesTableReferences(db, table, e),
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({chapterId = false, batchId = false}) {
+          prefetchHooksCallback: ({paragraphId = false}) {
             return PrefetchHooks(
               db: db,
               explicitlyWatchedTables: [],
@@ -9639,32 +9523,16 @@ class $$ChapterBatchJunctionTableTableManager
                       dynamic
                     >
                   >(state) {
-                    if (chapterId) {
+                    if (paragraphId) {
                       state =
                           state.withJoin(
                                 currentTable: table,
-                                currentColumn: table.chapterId,
-                                referencedTable:
-                                    $$ChapterBatchJunctionTableReferences
-                                        ._chapterIdTable(db),
+                                currentColumn: table.paragraphId,
+                                referencedTable: $$ParagraphNotesTableReferences
+                                    ._paragraphIdTable(db),
                                 referencedColumn:
-                                    $$ChapterBatchJunctionTableReferences
-                                        ._chapterIdTable(db)
-                                        .id,
-                              )
-                              as T;
-                    }
-                    if (batchId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.batchId,
-                                referencedTable:
-                                    $$ChapterBatchJunctionTableReferences
-                                        ._batchIdTable(db),
-                                referencedColumn:
-                                    $$ChapterBatchJunctionTableReferences
-                                        ._batchIdTable(db)
+                                    $$ParagraphNotesTableReferences
+                                        ._paragraphIdTable(db)
                                         .id,
                               )
                               as T;
@@ -9681,19 +9549,366 @@ class $$ChapterBatchJunctionTableTableManager
       );
 }
 
-typedef $$ChapterBatchJunctionTableProcessedTableManager =
+typedef $$ParagraphNotesTableProcessedTableManager =
     ProcessedTableManager<
       _$AppDatabase,
-      $ChapterBatchJunctionTable,
-      ChapterBatchJunctionData,
-      $$ChapterBatchJunctionTableFilterComposer,
-      $$ChapterBatchJunctionTableOrderingComposer,
-      $$ChapterBatchJunctionTableAnnotationComposer,
-      $$ChapterBatchJunctionTableCreateCompanionBuilder,
-      $$ChapterBatchJunctionTableUpdateCompanionBuilder,
-      (ChapterBatchJunctionData, $$ChapterBatchJunctionTableReferences),
-      ChapterBatchJunctionData,
-      PrefetchHooks Function({bool chapterId, bool batchId})
+      $ParagraphNotesTable,
+      ParagraphNoteRow,
+      $$ParagraphNotesTableFilterComposer,
+      $$ParagraphNotesTableOrderingComposer,
+      $$ParagraphNotesTableAnnotationComposer,
+      $$ParagraphNotesTableCreateCompanionBuilder,
+      $$ParagraphNotesTableUpdateCompanionBuilder,
+      (ParagraphNoteRow, $$ParagraphNotesTableReferences),
+      ParagraphNoteRow,
+      PrefetchHooks Function({bool paragraphId})
+    >;
+typedef $$TranslationEditsTableCreateCompanionBuilder =
+    TranslationEditsCompanion Function({
+      Value<int> id,
+      required String bookId,
+      required String description,
+      Value<String?> turnId,
+      required String changes,
+      required DateTime at,
+    });
+typedef $$TranslationEditsTableUpdateCompanionBuilder =
+    TranslationEditsCompanion Function({
+      Value<int> id,
+      Value<String> bookId,
+      Value<String> description,
+      Value<String?> turnId,
+      Value<String> changes,
+      Value<DateTime> at,
+    });
+
+final class $$TranslationEditsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $TranslationEditsTable,
+          TranslationEditRow
+        > {
+  $$TranslationEditsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $BooksTable _bookIdTable(_$AppDatabase db) =>
+      db.books.createAlias('translation_edits__book_id__books__id');
+
+  $$BooksTableProcessedTableManager get bookId {
+    final $_column = $_itemColumn<String>('book_id')!;
+
+    final manager = $$BooksTableTableManager(
+      $_db,
+      $_db.books,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_bookIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$TranslationEditsTableFilterComposer
+    extends Composer<_$AppDatabase, $TranslationEditsTable> {
+  $$TranslationEditsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get turnId => $composableBuilder(
+    column: $table.turnId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get changes => $composableBuilder(
+    column: $table.changes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get at => $composableBuilder(
+    column: $table.at,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$BooksTableFilterComposer get bookId {
+    final $$BooksTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.bookId,
+      referencedTable: $db.books,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BooksTableFilterComposer(
+            $db: $db,
+            $table: $db.books,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TranslationEditsTableOrderingComposer
+    extends Composer<_$AppDatabase, $TranslationEditsTable> {
+  $$TranslationEditsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get turnId => $composableBuilder(
+    column: $table.turnId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get changes => $composableBuilder(
+    column: $table.changes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get at => $composableBuilder(
+    column: $table.at,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$BooksTableOrderingComposer get bookId {
+    final $$BooksTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.bookId,
+      referencedTable: $db.books,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BooksTableOrderingComposer(
+            $db: $db,
+            $table: $db.books,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TranslationEditsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TranslationEditsTable> {
+  $$TranslationEditsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get turnId =>
+      $composableBuilder(column: $table.turnId, builder: (column) => column);
+
+  GeneratedColumn<String> get changes =>
+      $composableBuilder(column: $table.changes, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get at =>
+      $composableBuilder(column: $table.at, builder: (column) => column);
+
+  $$BooksTableAnnotationComposer get bookId {
+    final $$BooksTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.bookId,
+      referencedTable: $db.books,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BooksTableAnnotationComposer(
+            $db: $db,
+            $table: $db.books,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TranslationEditsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TranslationEditsTable,
+          TranslationEditRow,
+          $$TranslationEditsTableFilterComposer,
+          $$TranslationEditsTableOrderingComposer,
+          $$TranslationEditsTableAnnotationComposer,
+          $$TranslationEditsTableCreateCompanionBuilder,
+          $$TranslationEditsTableUpdateCompanionBuilder,
+          (TranslationEditRow, $$TranslationEditsTableReferences),
+          TranslationEditRow,
+          PrefetchHooks Function({bool bookId})
+        > {
+  $$TranslationEditsTableTableManager(
+    _$AppDatabase db,
+    $TranslationEditsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TranslationEditsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TranslationEditsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TranslationEditsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> bookId = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<String?> turnId = const Value.absent(),
+                Value<String> changes = const Value.absent(),
+                Value<DateTime> at = const Value.absent(),
+              }) => TranslationEditsCompanion(
+                id: id,
+                bookId: bookId,
+                description: description,
+                turnId: turnId,
+                changes: changes,
+                at: at,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String bookId,
+                required String description,
+                Value<String?> turnId = const Value.absent(),
+                required String changes,
+                required DateTime at,
+              }) => TranslationEditsCompanion.insert(
+                id: id,
+                bookId: bookId,
+                description: description,
+                turnId: turnId,
+                changes: changes,
+                at: at,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TranslationEditsTable, TranslationEditRow>(
+                    table,
+                  ),
+                  $$TranslationEditsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({bookId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (bookId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.bookId,
+                                referencedTable:
+                                    $$TranslationEditsTableReferences
+                                        ._bookIdTable(db),
+                                referencedColumn:
+                                    $$TranslationEditsTableReferences
+                                        ._bookIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$TranslationEditsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TranslationEditsTable,
+      TranslationEditRow,
+      $$TranslationEditsTableFilterComposer,
+      $$TranslationEditsTableOrderingComposer,
+      $$TranslationEditsTableAnnotationComposer,
+      $$TranslationEditsTableCreateCompanionBuilder,
+      $$TranslationEditsTableUpdateCompanionBuilder,
+      (TranslationEditRow, $$TranslationEditsTableReferences),
+      TranslationEditRow,
+      PrefetchHooks Function({bool bookId})
     >;
 typedef $$AiSessionsTableCreateCompanionBuilder =
     AiSessionsCompanion Function({
@@ -10981,10 +11196,12 @@ class $AppDatabaseManager {
       $$BooksTableTableManager(_db, _db.books);
   $$ChaptersTableTableManager get chapters =>
       $$ChaptersTableTableManager(_db, _db.chapters);
-  $$BatchesTableTableManager get batches =>
-      $$BatchesTableTableManager(_db, _db.batches);
-  $$ChapterBatchJunctionTableTableManager get chapterBatchJunction =>
-      $$ChapterBatchJunctionTableTableManager(_db, _db.chapterBatchJunction);
+  $$ParagraphsTableTableManager get paragraphs =>
+      $$ParagraphsTableTableManager(_db, _db.paragraphs);
+  $$ParagraphNotesTableTableManager get paragraphNotes =>
+      $$ParagraphNotesTableTableManager(_db, _db.paragraphNotes);
+  $$TranslationEditsTableTableManager get translationEdits =>
+      $$TranslationEditsTableTableManager(_db, _db.translationEdits);
   $$AiSessionsTableTableManager get aiSessions =>
       $$AiSessionsTableTableManager(_db, _db.aiSessions);
   $$ProjectsTableTableManager get projects =>

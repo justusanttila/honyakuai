@@ -2,10 +2,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../services/app_logger.dart';
 import '../database/app_database.dart';
+import '../text/furigana.dart';
 import 'language_detector.dart';
 import 'languages.dart';
 
-/// Works out the language of a stored book from its first batches and
+/// Works out the language of a stored book from its first chapters and
 /// saves it on the book.
 ///
 /// Runs once per book: when the book is added, or for a book added before
@@ -30,7 +31,7 @@ abstract final class BookLanguageDetection {
     if (book == null) return null;
     final key = prefsKey(bookId);
     if (prefs.getBool(key) ?? false) return book.language;
-    final texts = await db.batchesDao.firstOriginalTexts(bookId);
+    final texts = await db.paragraphsDao.firstSources(bookId);
     if (texts.isEmpty) return book.language; // Not stored yet; try later.
     final detected = LanguageDetector.detect(sampleOf(texts));
     var language = book.language;
@@ -67,23 +68,17 @@ abstract final class BookLanguageDetection {
 
   /// The best guess for [bookId] without saving it, for the picker.
   static Future<DetectedLanguage?> guess(AppDatabase db, String bookId) async {
-    final texts = await db.batchesDao.firstOriginalTexts(bookId);
+    final texts = await db.paragraphsDao.firstSources(bookId);
     if (texts.isEmpty) return null;
     return LanguageDetector.detect(sampleOf(texts));
   }
 
-  /// Plain text from stored batch HTML: no tags, furigana or entities.
-  static String sampleOf(List<String> htmlTexts) {
+  /// Plain text from paragraphs of the original: no readings or pictures.
+  static String sampleOf(List<String> paragraphs) {
     final out = StringBuffer();
-    for (final html in htmlTexts) {
+    for (final text in paragraphs) {
       out.write(
-        html
-            .replaceAll(
-              RegExp(r'<(rt|rp)\b[^>]*>.*?</\1>', dotAll: true),
-              '',
-            )
-            .replaceAll(RegExp(r'<[^>]*>'), ' ')
-            .replaceAll(RegExp(r'&#?\w+;'), ' ')
+        Furigana.strip(text)
             .replaceAll(RegExp(r'\{\{IMG:\d+\}\}'), ' '),
       );
       out.write('\n');

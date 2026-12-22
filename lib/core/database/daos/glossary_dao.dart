@@ -50,14 +50,6 @@ class GlossaryDao extends DatabaseAccessor<AppDatabase>
   Stream<List<GlossaryEntryData>> watchUserEntries() =>
       (select(glossaryEntries)..where((t) => t.isSystem.equals(false))).watch();
 
-  /// Update last seen chapter for an entry
-  Future<void> updateLastSeenChapter(int id, String chapterTitle) =>
-      (update(glossaryEntries)..where((t) => t.id.equals(id)))
-          .write(GlossaryEntriesCompanion(
-        lastSeenChapter: Value(chapterTitle),
-        updatedAt: Value(DateTime.now()),
-      ));
-
   /// A project's glossary: its own entries and the built-in honorifics.
   Future<List<GlossaryEntryData>> getProjectEntries(int? projectId) =>
       (select(glossaryEntries)..where((t) => _inProject(t, projectId))).get();

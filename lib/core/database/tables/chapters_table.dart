@@ -39,14 +39,11 @@ class Chapters extends Table {
   /// opened. Null for a chapter from a file.
   TextColumn get sourceUrl => text().nullable()();
 
-  /// Translated chapter body HTML.
-  ///
-  /// Optional chapter-scoped storage for translated body content.
-  ///
-  /// The current Markdown batch workflow primarily stores translated content
-  /// in [Batches.translatedText] and uses [ChapterBatchJunction] for mapping.
-  TextColumn get translatedHtml =>
-      text().nullable().withDefault(const Constant(null))();
+  /// How many lines the original has: the chapter's paragraph rows once
+  /// they are all here. A web novel's untranslated lines stay on the device
+  /// that has them, so another device sees from this that it lacks some.
+  /// Null while the original was never here.
+  IntColumn get paragraphCount => integer().nullable()();
 
   /// The row's id on every device, for sync (`drift_row_sync`). Filled
   /// when sync is installed; null until then.
