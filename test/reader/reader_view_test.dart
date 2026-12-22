@@ -1068,4 +1068,205 @@ void main() {
     expect([for (final p in added) '${p.batchIndex}.${p.number}'], ['1.3']);
     await unmount(tester);
   });
+
+  /// The scroll position of the reader's pages.
+  ScrollPosition pages(WidgetTester tester) => tester
+      .state<ScrollableState>(
+        find.descendant(
+          of: find.byType(PageView),
+          matching: find.byType(Scrollable).first,
+        ),
+      )
+      .position;
+
+  /// Turns to the last page of the first chapter; the bars are showing.
+  Future<void> toChapterEnd(WidgetTester tester) async {
+    for (
+      var i = 0;
+      i < 20 &&
+          find.textContaining(RegExp(r'page (\d+) of \1$')).evaluate().isEmpty;
+      i++
+    ) {
+      await tester.tapAt(const Offset(380, 320));
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('Chapter 1 of 2'), findsOneWidget);
+  }
+
+  /// A phone's touch slop, smaller than the text selection's, so a swipe
+  /// turns the page as on a device.
+  void phoneSlop(WidgetTester tester) => tester.view.gestureSettings =
+      const ui.GestureSettings(physicalTouchSlop: 8);
+
+  Future<void> swipe(WidgetTester tester, double dx) async {
+    final finger = await tester.startGesture(Offset(200 - dx / 2, 320));
+    for (var i = 0; i < 20; i++) {
+      await finger.moveBy(
+        Offset(dx / 20, 0),
+        timeStamp: Duration(milliseconds: 4 * (i + 1)),
+      );
+      await tester.pump(const Duration(milliseconds: 4));
+    }
+    await finger.up(timeStamp: const Duration(milliseconds: 81));
+  }
+
+  testWidgets('swipes back and forth over a chapter border all count', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db);
+    phoneSlop(tester);
+    await tester.pumpAndSettle();
+    await toChapterEnd(tester);
+
+    for (var i = 0; i < 3; i++) {
+      await swipe(tester, -240);
+      // The next swipe starts while this one still moves the page.
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.textContaining('Chapter 2 of 2'), findsOneWidget);
+      await swipe(tester, 240);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.textContaining('Chapter 1 of 2'), findsOneWidget);
+    }
+    await tester.pumpAndSettle();
+    expect(find.textContaining(RegExp(r'page (\d+) of \1$')), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a page dragged all the way into the next chapter takes taps', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db);
+    phoneSlop(tester);
+    await tester.pumpAndSettle();
+    await toChapterEnd(tester);
+
+    // Held until the page is exactly in place, so letting go animates
+    // nothing.
+    final finger = await tester.startGesture(const Offset(395, 320));
+    for (var i = 0; i < 4; i++) {
+      await finger.moveBy(const Offset(-5, 0));
+      await tester.pump();
+    }
+    final position = pages(tester);
+    final target = (position.pixels / 400).ceil() * 400.0;
+    await finger.moveBy(Offset(-(target - position.pixels), 0));
+    await tester.pump(const Duration(seconds: 1));
+    expect(position.pixels, target);
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chapter 2 of 2'), findsOneWidget);
+
+    // A tap in the middle hides the bars; one at the side turns back.
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chapter 2 of 2'), findsNothing);
+    await tester.tapAt(const Offset(20, 320));
+    await tester.pumpAndSettle();
+    await showBars(tester);
+    expect(find.textContaining('Chapter 1 of 2'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a swipe settles as fast as a tap turns the page', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db);
+    phoneSlop(tester);
+    await tester.pumpAndSettle();
+
+    await swipe(tester, -160);
+    await tester.pump();
+    expect(pages(tester).isScrollingNotifier.value, isTrue);
+    await tester.pump(const Duration(milliseconds: 230));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(pages(tester).isScrollingNotifier.value, isFalse);
+    expect(find.textContaining('page 2 of'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('only turning pages counts as reading the book', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    final prefs = await pump(tester, db);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReaderView)),
+    );
+    expect(container.read(lastReadProvider), isEmpty);
+
+    // Looking a chapter up in the contents is not reading it.
+    await tester.tap(find.byTooltip('Contents'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Second').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chapter 2 of 2'), findsOneWidget);
+    expect(prefs.getString('reader_position_book'), isNotNull);
+    expect(container.read(lastReadProvider), isEmpty);
+
+    await tester.tapAt(const Offset(20, 320));
+    await tester.pumpAndSettle();
+    expect(container.read(lastReadProvider), contains('book'));
+    await unmount(tester);
+  });
+
+  double contrast(Color a, Color b) {
+    final x = a.computeLuminance() + 0.05;
+    final y = b.computeLuminance() + 0.05;
+    return math.max(x, y) / math.min(x, y);
+  }
+
+  test('selected text stands out and stays readable in every theme', () {
+    for (final colors in [
+      ReaderColors.light,
+      ReaderColors.sepia,
+      ReaderColors.dark,
+      ReaderColors.black,
+    ]) {
+      final selected = Color.alphaBlend(colors.selection, colors.background);
+      final reason = '${colors.background}';
+      expect(
+        contrast(selected, colors.background),
+        greaterThan(1.4),
+        reason: reason,
+      );
+      expect(contrast(selected, colors.text), greaterThan(4.5), reason: reason);
+      expect(
+        contrast(colors.background, colors.muted),
+        greaterThan(4),
+        reason: reason,
+      );
+    }
+    // Sepia is plainly another page than light.
+    expect(
+      contrast(ReaderColors.sepia.background, ReaderColors.light.background),
+      greaterThan(1.3),
+    );
+  });
+
+  testWidgets('the page selects text in its own colour', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReaderView)),
+    );
+    container
+        .read(readerSettingsProvider.notifier)
+        .update((s) => s.copyWith(theme: ReaderTheme.sepia));
+    await tester.pumpAndSettle();
+    expect(
+      DefaultSelectionStyle.of(
+        tester.element(find.textContaining('Paragraph 1 of')),
+      ).selectionColor,
+      ReaderColors.sepia.selection,
+    );
+    await unmount(tester);
+  });
 }

@@ -442,6 +442,7 @@ class _LastRead extends ConsumerWidget {
     final theme = Theme.of(context);
     final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final position = ref.watch(readerPositionProvider(book.id));
+    final lastRead = ref.watch(lastReadProvider);
     final translated = counts?.translated ?? 0;
     final canRead = book.readAsIs ? (counts?.stored ?? 0) > 0 : translated > 0;
     return Card(
@@ -461,7 +462,7 @@ class _LastRead extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      position == null ? 'Opened last' : 'Reading',
+                      lastRead.containsKey(book.id) ? 'Reading' : 'Opened last',
                       style: theme.textTheme.labelMedium,
                     ),
                     const SizedBox(height: 2),

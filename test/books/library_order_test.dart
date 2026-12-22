@@ -11,14 +11,14 @@ import 'package:honyakuai/features/books/presentation/library_screen.dart';
 import 'package:honyakuai/features/reader/presentation/reader_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Book _book(String id, String title, int? project, DateTime opened) => Book(
+Book _book(String id, String title, int? project, DateTime added) => Book(
   id: id,
   title: title,
   translatedTitle: title,
   language: 'ja',
   readAsIs: false,
-  createdAt: DateTime(2026),
-  lastAccessedAt: opened,
+  createdAt: added,
+  lastAccessedAt: added,
   projectId: project,
   inputStyle: 'epub',
 );
@@ -42,7 +42,7 @@ void main() {
     4: [_book('a', 'Alpha 1', 4, DateTime(2026, 2, 1))],
   };
 
-  test('recently read: reading time wins over opening time', () {
+  test('recently read: reading time wins over adding time', () {
     final order = orderSeries(projects, byProject, LibrarySort.recent, {
       'z1': DateTime(2026, 5, 1),
     });
@@ -54,6 +54,18 @@ void main() {
       const {},
     );
     expect(noReading.map((p) => p.id), [2, 4, 1, 3]);
+  });
+
+  test('recently read: opening a book does not move it', () {
+    final opened = {
+      ...byProject,
+      1: [
+        byProject[1]!.first,
+        byProject[1]!.last.copyWith(lastAccessedAt: DateTime(2026, 6)),
+      ],
+    };
+    final order = orderSeries(projects, opened, LibrarySort.recent, const {});
+    expect(order.map((p) => p.id), [2, 4, 1, 3]);
   });
 
   test('title: by shown name, ignoring case; one-book series by book', () {
@@ -122,7 +134,7 @@ void main() {
     final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
     final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
     await tester.runAsync(() async {
-      for (final (title, opened) in [
+      for (final (title, added) in [
         ('Banana', DateTime(2026, 3)),
         ('apple', DateTime(2026, 1)),
         ('Cherry', DateTime(2026, 2)),
@@ -136,8 +148,8 @@ void main() {
                 title: title,
                 translatedTitle: Value(title),
                 language: 'ja',
-                createdAt: DateTime(2026),
-                lastAccessedAt: opened,
+                createdAt: added,
+                lastAccessedAt: DateTime(2026, 6),
                 projectId: Value(series),
                 inputStyle: const Value('epub'),
               ),

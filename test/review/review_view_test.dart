@@ -1,3 +1,4 @@
+import 'package:conversation_ui/conversation_ui.dart' show ChatConversationView;
 import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
@@ -15,6 +16,7 @@ import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
+import 'package:honyakuai/features/review/presentation/review_providers.dart';
 import 'package:honyakuai/features/review/presentation/review_view.dart';
 import 'package:honyakuai/features/review/presentation/widgets/editor_chat_panel.dart';
 
@@ -445,6 +447,112 @@ void main() {
     await settleSave(tester);
     expect(await translationOf(tester, db, 'b1.1'), 'One.');
     expect(find.text('One.'), findsOneWidget);
+    await unmount(tester, db);
+  });
+
+  testWidgets('joined paragraphs can be split again', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+
+    await tester.tap(find.text('One.'));
+    await tester.pumpAndSettle();
+    expect(find.text('Split joined lines'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // The second row's text shows as source and translation.
+    await tester.tap(find.text('二です。').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review-join-previous')));
+    await settleSave(tester);
+    expect(await translationOf(tester, db, 'b1.1'), 'One. 二です。');
+    expect(find.text('b1.2'), findsNothing);
+
+    // The message over the first row goes by itself.
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('One. 二です。'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review-split')));
+    await settleSave(tester);
+    expect(await translationOf(tester, db, 'b1.1'), 'One.');
+    expect(await translationOf(tester, db, 'b1.2'), '二です。');
+    expect(find.text('b1.2'), findsOneWidget);
+    await unmount(tester, db);
+  });
+
+  testWidgets('every paragraph selected in the reader is marked', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(1400, 900), db!);
+    final context = tester.element(find.byType(ReviewView));
+    final color = Theme.of(context).colorScheme.primaryContainer;
+    final marked = find.byWidgetPredicate(
+      (w) => w is Container && w.decoration is BoxDecoration &&
+          (w.decoration! as BoxDecoration).color == color &&
+          (w.decoration! as BoxDecoration).border != null,
+    );
+    expect(marked, findsNothing);
+    ProviderScope.containerOf(context)
+        .read(reviewFocusProvider('book').notifier)
+        .state = ['b1.1', 'b1.2'];
+    await tester.pumpAndSettle();
+    expect(marked, findsNWidgets(2));
+    await unmount(tester, db);
+  });
+
+  testWidgets('an edit asked about has an Apply button, and scrolling up '
+      'keeps the space below the message', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend([
+      mpa.ToolTurn(text: [for (var i = 0; i < 40; i++) 'Point $i.'].join('\n\n')),
+      mpa.ToolTurn(toolCalls: [
+        mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
+          'from': 'b1.1',
+          'lines': ['Number one.'],
+        }),
+      ]),
+      mpa.ToolTurn(text: 'It is shorter.'),
+    ]);
+    await pump(
+      tester,
+      const Size(400, 800),
+      db!,
+      view: const EditorChatPanel(bookId: 'book'),
+      backend: backend,
+    );
+    await tester.tap(find.text('Edit'));
+    await tester.pump();
+    Future<void> send(String text) async {
+      await tester.enterText(find.byKey(const Key('conversation-composer-field')), text);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    await send('Tell me about it');
+    await send('Improve b1.1');
+    await send('Why this edit?');
+    final question = find.text('Why this edit?');
+    final pinned = tester.getTopLeft(question).dy;
+    expect(pinned, lessThan(160));
+
+    // Up and back down: the message can go to the top again.
+    final list = find.byType(ChatConversationView);
+    await tester.drag(list, const Offset(0, 500));
+    await tester.pumpAndSettle();
+    await tester.drag(list, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(question).dy, closeTo(pinned, 40));
+
+    await tester.drag(list, const Offset(0, 250));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
+    await settleSave(tester);
+    expect(await translationOf(tester, db, 'b1.1'), 'Number one.');
+    expect(find.text('Approved'), findsOneWidget);
     await unmount(tester, db);
   });
 

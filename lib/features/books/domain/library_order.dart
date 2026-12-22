@@ -41,9 +41,10 @@ final librarySortProvider =
       (ref) => LibrarySortNotifier(ref.watch(sharedPreferencesProvider)),
     );
 
-/// When [book] was last read, or else last opened.
+/// When [book] was last read, or else added. Opening a book to look at it
+/// leaves it where it was.
 DateTime bookRecency(Book book, Map<String, DateTime> lastRead) =>
-    lastRead[book.id] ?? book.lastAccessedAt;
+    lastRead[book.id] ?? book.createdAt;
 
 /// The name a series shows in the library: a series of one book is shown as
 /// that book.

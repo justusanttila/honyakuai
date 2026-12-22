@@ -160,6 +160,7 @@ class ReaderColors {
     required this.text,
     required this.muted,
     required this.flag,
+    required this.selection,
     required this.brightness,
   });
 
@@ -173,6 +174,10 @@ class ReaderColors {
 
   /// Behind passages flagged for another look.
   final Color flag;
+
+  /// Behind selected text. The app's own colour follows its theme, not the
+  /// page's, and can vanish on the page.
+  final Color selection;
   final Brightness brightness;
 
   static const light = ReaderColors(
@@ -181,15 +186,17 @@ class ReaderColors {
     text: Color(0xFF1D1B18),
     muted: Color(0xFF77736C),
     flag: Color(0x33F5A623),
+    selection: Color(0x664A90D9),
     brightness: Brightness.light,
   );
 
   static const sepia = ReaderColors(
-    background: Color(0xFFF4ECD8),
-    bar: Color(0xFFE6DAC0),
-    text: Color(0xFF4B3A2A),
-    muted: Color(0xFF8C7660),
-    flag: Color(0x40D9822B),
+    background: Color(0xFFEBD9B4),
+    bar: Color(0xFFDBC59A),
+    text: Color(0xFF43301F),
+    muted: Color(0xFF735B40),
+    flag: Color(0x4DD9702B),
+    selection: Color(0x66527FA8),
     brightness: Brightness.light,
   );
 
@@ -199,6 +206,7 @@ class ReaderColors {
     text: Color(0xFFD6D3CD),
     muted: Color(0xFF8D8A85),
     flag: Color(0x40F5A623),
+    selection: Color(0x805B8FC7),
     brightness: Brightness.dark,
   );
 
@@ -209,6 +217,7 @@ class ReaderColors {
     text: Color(0xFFC9C6C0),
     muted: Color(0xFF7D7A75),
     flag: Color(0x40F5A623),
+    selection: Color(0x805B8FC7),
     brightness: Brightness.dark,
   );
 

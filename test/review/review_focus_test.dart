@@ -83,8 +83,9 @@ void main() {
         addTearDown(container.dispose);
         // What the reader's Review button sets before opening the tab.
         container.read(selectedReviewBatchProvider('book').notifier).state = 1;
-        container.read(reviewFocusProvider('book').notifier).state =
-            'b1.$target';
+        container.read(reviewFocusProvider('book').notifier).state = [
+          'b1.$target',
+        ];
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,

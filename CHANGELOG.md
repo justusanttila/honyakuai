@@ -29,3 +29,13 @@ check.
 - **Anttila Sync in Google Play**: HonyakuAI from Google Play sells Anttila Sync there, at the store's price, with Restore purchases and Manage in Google Play. From the Microsoft Store, Flathub or the Snap Store, it is bought on anttila.dev as before. Deleting the account says when a subscription from a store has to be cancelled there.
 - **Settings in Two Tabs**: **AI** holds the provider, model, translation options and context; **App & Data** holds the appearance, the account, Backup & Restore, and a **Delete & Reset** card with Delete database, Reset settings and Delete account. Check for updates is in the About dialog.
 - **Sampling**: A Sampling page, from Translation Options, with the temperature and Top P, Top K, Min P and the repetition, frequency and presence penalties, showing only what the chosen provider takes. A setting left off isn't sent, so the provider uses its own default.
+
+### Fixed
+- **Swiping Between Chapters**: Swipes back and forth over a chapter's end all count, also before the page has settled, and a swipe settles as fast as a tap turns the page.
+- **Sepia and Selected Text**: Sepia is clearly warmer than Light, and selected text shows in every reader theme.
+- **Last Read**: Only turning pages marks a book as read; opening one to look at it leaves the Library's order alone.
+- **Review From the Reader**: Every paragraph you selected is marked, in a stronger colour.
+- **Split Joined Lines**: A joined paragraph can be taken apart again in Review.
+- **Apply After Asking**: A change you asked the assistant about can still be applied from its card.
+- **Follow-Up Questions in Explain**: Your question moves to the top with its answer below it, instead of hiding under the screen.
+- **Space Below Chat Messages**: Scrolling up in a chat no longer takes away the space under your last message.

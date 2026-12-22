@@ -542,13 +542,22 @@ because they reject forced tool choice.
   (review/domain/paragraph_join.dart) makes two paragraphs one in source,
   English and the stored HTML, and moves later notes up by one. A
   snackbar offers to translate the joined paragraph again.
+- **Split joined lines** (same editor and the row menu, on paragraphs
+  `joinedParagraphs` finds to be several lines of the page):
+  `ReviewRepository.splitParagraph` / `splitJoined` puts the page's own
+  lines back, drops the remembered join and moves later notes down. Right
+  after a join the exact halves come back (`JoinedHalves`); otherwise
+  `divideTranslation` guesses where the translation is cut.
 - **Editing assistant**: `EditorChat` (review/domain/editor_chat.dart)
   runs a tool loop with Discuss and Edit modes. Its tools
   (`editor_tools.dart`) are `list_batches`, `read_batch`, `search`,
   `list_issues`, `run_checks`, `find_leftover_japanese`, `flag_issue`,
   `edit_translation`, `update_glossary`, `retranslate_batches` and
   `retranslate_passages`. Edits arrive as proposals to approve or reject,
-  and each turn can be undone. The conversation is stored in
+  and each turn can be undone. A proposal passed over with a new message
+  can still be applied (`EditorChat.applySkipped`): the tool runs without
+  the model, checked against the text shown, and the model is told in the
+  conversation. The conversation is stored in
   `ai_sessions` and pruned whole turns at a time to fit the context
   length. The chat UI comes from `conversation_ui`. Each user message
   starts with an `[Open in Review: …]` line (`ReviewPosition`,
@@ -598,9 +607,18 @@ imported before fill them from their file when their book page opens
 original page" and the reader's top bar an "Open original chapter"
 button (`openInBrowser`, core/utils/open_link.dart, url_launcher).
 
+The reader's page view holds a window of whole chapters around the open
+one (`_window` in reader_view.dart), so a chapter border is an ordinary
+page turn. The window is made anew around the current chapter only while
+the page is at rest with no finger on it (`_moveWindow`); replacing the
+page view under a finger would drop its swipe. `_PageTurnPhysics` ends a
+swipe in the time a tap's turn takes.
+
 The reader is always full screen (`BookRoutes.openReader`). The place
 is kept in `readerPositionProvider`; only moving through the book saves
-it, opening or laying out again never does. It opens without bars, shows
+it, opening or laying out again never does. Only a page turn also counts
+as reading (`lastReadProvider`, and the synced reading place), not
+opening the book, the contents or the slider. It opens without bars, shows
 them over the page on a center tap, and has a page slider for the
 current chapter plus chapter skip buttons. On Android the volume buttons
 turn its pages: `MainActivity` consumes volume keys only while Dart holds
@@ -620,7 +638,8 @@ sends the selection's paragraphs with one paragraph either side (same
 batch), each with its Japanese, plus glossary entries whose term is in the
 source or whose English is in the selection. `ExplainSheet`
 (review/presentation/widgets/explain_sheet.dart) streams the answer and
-takes follow-up questions, which resend the turns so far.
+takes follow-up questions, which resend the turns so far. A follow-up
+moves to the top of the sheet and its answer grows below it.
 
 ## 9. Input and imports
 

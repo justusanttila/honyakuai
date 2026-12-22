@@ -197,84 +197,81 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
           ),
           const Divider(height: 1),
           Expanded(
-            child: pinScrollListener(
-              child: ChatConversationView(
-                items: items,
-                controller: _conversation,
-                isLoading: false,
-                // The newest entry grows in place while the assistant works
-                // (streamed text, a tool row turning done), and whole entries
-                // are added after it; both are followed unless the reader has
-                // scrolled up.
-                streamingItemId: chat.busy && shown.isNotEmpty
-                    ? shown.last.id
-                    : null,
-                behavior: behaviorFor(busy: chat.busy),
-                reserveTrailingViewport: reserveFor(busy: chat.busy),
-                reserveAnchorItemId: _lastUserEntryId(chat),
-                reserveAnchorAlignment: PinSentMessage.alignment,
-                onNearBottomChanged: onPinNearBottomChanged,
-                builders: ConversationBuilders(
-                  itemBuilder: (context, item, _) => _EntryView(
-                    entry: item.metadata! as EditorEntry,
-                    chat: chat,
-                    openGroups: _openToolGroups,
-                    onToggleGroup: (id) => setState(() {
-                      if (!_openToolGroups.remove(id)) _openToolGroups.add(id);
-                    }),
-                  ),
-                  emptyBuilder: (context) => const _Intro(),
+            child: ChatConversationView(
+              items: items,
+              controller: _conversation,
+              isLoading: false,
+              // The newest entry grows in place while the assistant works
+              // (streamed text, a tool row turning done), and whole entries
+              // are added after it; both are followed unless the reader has
+              // scrolled up.
+              streamingItemId: chat.busy && shown.isNotEmpty
+                  ? shown.last.id
+                  : null,
+              behavior: behaviorFor(busy: chat.busy),
+              reserveTrailingViewport: reserveFor(busy: chat.busy),
+              reserveAnchorItemId: _lastUserEntryId(chat),
+              reserveAnchorAlignment: PinSentMessage.alignment,
+              builders: ConversationBuilders(
+                itemBuilder: (context, item, _) => _EntryView(
+                  entry: item.metadata! as EditorEntry,
+                  chat: chat,
+                  openGroups: _openToolGroups,
+                  onToggleGroup: (id) => setState(() {
+                    if (!_openToolGroups.remove(id)) _openToolGroups.add(id);
+                  }),
                 ),
-                composer: ChatComposerConfig(
-                  textController: _text,
-                  focusNode: _focus,
-                  mode: chat.busy && !chat.awaitingApproval
-                      ? ComposerMode.busy
-                      : ComposerMode.compose,
-                  hintText: chat.mode == EditorMode.edit
-                      ? 'Ask for a change, a check or a fix…'
-                      : 'Ask about the translation…',
-                  status: chat.activity,
-                  submitInsideField: true,
-                  decoration: ChatComposerStyle.decoration(context),
-                  actionBuilder: ChatComposerStyle.action,
-                  submitOnEnter: true,
-                  onSubmit: (text) => _send(chat, text),
-                  onCancel: chat.cancel,
-                  above: pending.length > 1 || added.isNotEmpty
-                      ? Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (added.isNotEmpty)
-                              _AddedChips(bookId: widget.bookId, added: added),
-                            if (pending.length > 1)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  12,
-                                  0,
-                                  12,
-                                  6,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        '${pending.length} changes waiting',
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: chat.approveAll,
-                                      child: const Text('Approve all'),
-                                    ),
-                                  ],
-                                ),
+                emptyBuilder: (context) => const _Intro(),
+              ),
+              composer: ChatComposerConfig(
+                textController: _text,
+                focusNode: _focus,
+                mode: chat.busy && !chat.awaitingApproval
+                    ? ComposerMode.busy
+                    : ComposerMode.compose,
+                hintText: chat.mode == EditorMode.edit
+                    ? 'Ask for a change, a check or a fix…'
+                    : 'Ask about the translation…',
+                status: chat.activity,
+                submitInsideField: true,
+                decoration: ChatComposerStyle.decoration(context),
+                actionBuilder: ChatComposerStyle.action,
+                submitOnEnter: true,
+                onSubmit: (text) => _send(chat, text),
+                onCancel: chat.cancel,
+                above: pending.length > 1 || added.isNotEmpty
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (added.isNotEmpty)
+                            _AddedChips(bookId: widget.bookId, added: added),
+                          if (pending.length > 1)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                12,
+                                0,
+                                12,
+                                6,
                               ),
-                          ],
-                        )
-                      : null,
-                ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${pending.length} changes waiting',
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: chat.approveAll,
+                                    child: const Text('Approve all'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      )
+                    : null,
               ),
             ),
           ),
@@ -348,7 +345,7 @@ class _AddedChips extends ConsumerWidget {
                               .state = p
                               .batchIndex;
                           ref.read(reviewFocusProvider(bookId).notifier).state =
-                              p.alias;
+                              [p.alias];
                           ref.read(mainTabRequestProvider.notifier).state = 1;
                         },
                         deleteButtonTooltipMessage: 'Remove',
@@ -802,14 +799,14 @@ class _ProposalCardState extends State<_ProposalCard> {
                   ),
                 ],
               )
+            else if (!decided && proposal.skipped)
+              _SkippedActions(proposal: proposal, chat: chat)
             else
               Align(
                 alignment: Alignment.centerRight,
                 child: Text(
                   decided
                       ? 'Approved'
-                      : proposal.skipped
-                      ? 'Not applied'
                       : proposal.rejectReason == null
                       ? 'Rejected'
                       : 'Rejected: ${proposal.rejectReason}',
@@ -824,6 +821,42 @@ class _ProposalCardState extends State<_ProposalCard> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Under a proposal the user passed over with a new message: it was not
+/// applied, and still can be.
+class _SkippedActions extends StatelessWidget {
+  const _SkippedActions({required this.proposal, required this.chat});
+
+  final EditProposal proposal;
+  final EditorChat chat;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final error = proposal.applyError;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            error ?? 'Not applied',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: error == null
+                  ? theme.colorScheme.outline
+                  : theme.colorScheme.error,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.tonal(
+          onPressed: chat.busy
+              ? null
+              : () => chat.applySkipped(proposal.call.id),
+          child: const Text('Apply'),
+        ),
+      ],
     );
   }
 }

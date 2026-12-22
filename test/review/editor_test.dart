@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' hide isNull;
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
@@ -350,6 +350,82 @@ void main() {
       expect(kinds, [UserEntry, ProposalEntry, UserEntry, AssistantEntry]);
       expect(chat.entries.whereType<AssistantEntry>().single.text, 'It means one.');
       expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
+    });
+
+    test('an edit asked about can still be applied, and undone', () async {
+      final backend = QueueBackend([
+        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
+        say('It means one.'),
+        say('Done.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Make it Spanish.');
+      final proposal = chat.pendingProposals.single;
+      await chat.send('What does it mean?');
+      expect(proposal.skipped, isTrue);
+
+      await chat.applySkipped('c1');
+      expect(proposal.approved, isTrue);
+      expect(proposal.applyError, isNull);
+      expect((await repo.batch('book', 1)).document.translatedPages.single, 'Uno.\n二です。');
+      // Applying asks the model nothing, but its next request says so.
+      expect(backend.requests, hasLength(2));
+      await chat.send('Thanks.');
+      expect(
+        backend.requests.last.map((m) => m.content),
+        contains(startsWith('[The user applied the change')),
+      );
+
+      await chat.undoTurn(chat.entries.whereType<TurnEditsEntry>().single);
+      expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
+    });
+
+    test('an edit asked about is not applied over newer text', () async {
+      final chat = chatWith(QueueBackend([
+        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
+        say('It means one.'),
+      ]), []);
+      await chat.send('Make it Spanish.');
+      final proposal = chat.pendingProposals.single;
+      await chat.send('What does it mean?');
+      await repo.replaceParagraphs(
+        bookId: 'book',
+        batchIndex: 1,
+        from: 1,
+        to: 1,
+        lines: ['Single.'],
+        glossary: glossary,
+      );
+      // Trying twice makes no difference.
+      for (var i = 0; i < 2; i++) {
+        await chat.applySkipped('c1');
+        expect(proposal.approved, isFalse);
+        expect(proposal.applyError, isNotNull);
+      }
+      expect((await repo.batch('book', 1)).document.translatedPages.single, 'Single.\n二です。');
+    });
+
+    test('an old edit applied while another waits reaches the model later', () async {
+      final backend = QueueBackend([
+        call('c1', 'edit_translation', {'from': 'b1.1', 'lines': ['Uno.']}),
+        call('c2', 'edit_translation', {'from': 'b1.2', 'lines': ['Dos.']}),
+        say('Applied.'),
+        say('Fine.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Make it Spanish.');
+      await chat.send('And the second?');
+      expect(chat.awaitingApproval, isTrue);
+      await chat.applySkipped('c1');
+      await chat.approve('c2');
+      expect((await repo.batch('book', 1)).document.translatedPages.single, 'Uno.\nDos.');
+      // A call is still followed by its result.
+      expect(backend.requests[2].last.toolCallId, 'c2');
+      await chat.send('Thanks.');
+      expect(
+        backend.requests.last.map((m) => m.content),
+        contains(startsWith('[The user applied the change')),
+      );
     });
 
     test('a stored conversation with an unanswered edit can go on', () async {

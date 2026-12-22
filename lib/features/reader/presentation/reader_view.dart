@@ -34,6 +34,7 @@ part 'reader_bars.dart';
 part 'reader_page_content.dart';
 part 'reader_contents_sheet.dart';
 part 'reader_flag_dialog.dart';
+part 'reader_page_physics.dart';
 
 /// Reads the translated book a page at a time, like an e-book reader, on a
 /// screen of its own with the bars hidden until the middle is tapped.
@@ -94,6 +95,31 @@ class _Anchor extends _Target {
   _Anchor kept() => _Anchor(block, offset, keepSaved: true);
 }
 
+/// The page already on screen, laid out in a new [_Span] window around it.
+/// The reader did not move, so nothing is saved.
+class _SamePage extends _Target {
+  const _SamePage(this.block, this.offset);
+  final int block;
+  final int offset;
+}
+
+/// A chapter's place among the page view's items.
+class _Span {
+  const _Span(this.chapter, this.start, this.count, this.pages);
+
+  final int chapter;
+
+  /// Its first item, and how many it has.
+  final int start;
+  final int count;
+
+  /// The pages as they were laid out when the span was made, or null for a
+  /// chapter still waiting for its pictures, which has one empty item.
+  final List<ReaderPageLayout>? pages;
+
+  int get end => start + count;
+}
+
 /// The narrowest reader that shows two pages side by side (in a window
 /// wider than it is tall).
 const twoPageMinWidth = 1000.0;
@@ -118,6 +144,23 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   /// book, else one. Each item of the page view is a spread of this many
   /// pages, starting at an even page of the chapter.
   int _per = 1;
+
+  /// The chapters the page view holds: the one that was open when it was
+  /// made, with whole chapters before and after it. Turning over a chapter
+  /// border is then a page turn like any other, and the reader can swipe
+  /// on (or back) before it has settled. Once nothing moves, a new window
+  /// is made around the chapter then open ([_moveWindow]).
+  List<_Span> _window = const [];
+
+  /// The chapter [_window] was made around.
+  int _windowCenter = -1;
+
+  /// Fingers on the page now; the window waits for them, since a page
+  /// view made anew would drop the swipe they are making.
+  int _fingers = 0;
+
+  /// Whether the reader turned a page since the place was last saved.
+  bool _turned = false;
 
   /// How many spreads [pageCount] pages make.
   int _spreads(int pageCount) => (pageCount + _per - 1) ~/ _per;
@@ -245,7 +288,6 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   bool get _hasPrev => _chapter > 0;
   bool get _hasNext => _book != null && _chapter < _book!.chapters.length - 1;
-  int get _lead => _hasPrev ? 1 : 0;
 
   // ── Pagination ──────────────────────────────────────────────────────────
 
@@ -318,38 +360,48 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     }
   }
 
-  /// The page index shown now, within the chapter.
-  int? get _currentPage {
+  /// The span and page index shown now, or null while nothing is laid out.
+  (_Span, int)? get _shown {
     final controller = _controller;
-    final pages = _pages[_chapter];
-    if (controller == null || !controller.hasClients || pages == null) {
-      return null;
-    }
+    if (controller == null || !controller.hasClients) return null;
     final index = (controller.page ?? controller.initialPage.toDouble())
         .round();
-    final spread = index - _lead;
-    final page = spread * _per;
-    if (spread < 0 || page >= pages.length) return null;
-    return page;
+    for (final span in _window) {
+      if (index >= span.start && index < span.end) {
+        return (span, (index - span.start) * _per);
+      }
+    }
+    return null;
+  }
+
+  /// The open chapter's place in the page view.
+  _Span? get _span =>
+      _window.where((span) => span.chapter == _chapter).firstOrNull;
+
+  /// The page index shown now, within the chapter.
+  int? get _currentPage {
+    final shown = _shown;
+    if (shown == null) return null;
+    final (span, page) = shown;
+    return span.chapter == _chapter && span.pages != null ? page : null;
   }
 
   /// The page the bars count: the page shown now, or while a neighbouring
   /// chapter's page is turned in, the nearest page of this chapter.
   int? get _shownPage {
-    final controller = _controller;
     final pages = _pages[_chapter];
-    if (controller == null || !controller.hasClients || pages == null) {
-      return null;
-    }
-    final index = (controller.page ?? controller.initialPage.toDouble())
-        .round();
-    return ((index - _lead) * _per).clamp(0, pages.length - 1);
+    final shown = _shown;
+    if (pages == null || shown == null) return null;
+    final (span, page) = shown;
+    if (span.chapter < _chapter) return 0;
+    if (span.chapter > _chapter) return pages.length - 1;
+    return page.clamp(0, pages.length - 1);
   }
 
   _Anchor? get _currentAnchor {
     final page = _currentPage;
     if (page == null) return null;
-    final (block, offset) = _pages[_chapter]![page].anchor;
+    final (block, offset) = _span!.pages![page].anchor;
     return _Anchor(block, offset);
   }
 
@@ -358,7 +410,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final anchor = _layoutAnchor ?? _currentAnchor?.kept();
     _layoutAnchor = anchor;
     _pages.clear();
-    _target ??= anchor;
+    _target ??=
+        anchor ??
+        _savedAnchor(_book!.chapters[_chapter].key) ??
+        const _FirstPage();
   }
 
   void _openChapter(int index, _Target target) {
@@ -376,23 +431,85 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final page = switch (target) {
       _FirstPage() => 0,
       _LastPage() => pages.length - 1,
-      _Anchor(:final block, :final offset) => _pageOf(pages, block, offset),
+      _Anchor(:final block, :final offset) ||
+      _SamePage(:final block, :final offset) => _pageOf(pages, block, offset),
     };
     final old = _controller;
     if (old != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     }
-    _controller = PageController(initialPage: page ~/ _per + _lead);
+    _window = _windowAround(pages);
+    _windowCenter = _chapter;
+    _controller = PageController(initialPage: page ~/ _per + _span!.start);
     _generation++;
     _target = null;
+    if (target is _SamePage) return;
     final save = !(target is _Anchor && target.keepSaved);
     _layoutAnchor = save ? null : target;
+    _turned = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (save) _savePosition();
+      // Opening a chapter goes to a place; reading starts with a page turn.
+      if (save) _savePosition(read: false);
       // The page count and number below the page are known now.
       setState(() {});
     });
+  }
+
+  /// How many spreads the window holds at least on each side of the open
+  /// chapter, where the book has them: very short chapters come several at
+  /// a time.
+  static const _windowReach = 4;
+
+  /// The open chapter, laid out as [pages], with its neighbours.
+  List<_Span> _windowAround(List<ReaderPageLayout> pages) {
+    List<(int, List<ReaderPageLayout>?)> side(int step) {
+      final found = <(int, List<ReaderPageLayout>?)>[];
+      var spreads = 0;
+      for (
+        var i = _chapter + step;
+        i >= 0 && i < _book!.chapters.length && spreads < _windowReach;
+        i += step
+      ) {
+        final its = _pagesFor(i);
+        found.add((i, its));
+        if (its == null) break;
+        spreads += _spreads(its.length);
+      }
+      return found;
+    }
+
+    final spans = <_Span>[];
+    var start = 0;
+    for (final (chapter, its) in [
+      ...side(-1).reversed,
+      (_chapter, pages),
+      ...side(1),
+    ]) {
+      final count = its == null ? 1 : _spreads(its.length);
+      spans.add(_Span(chapter, start, count, its));
+      start += count;
+    }
+    return spans;
+  }
+
+  /// Makes the window anew around the open chapter when the reader has
+  /// gone into another, or when a chapter in it was laid out since. Only
+  /// while the page is at rest with no finger on it and nothing selected:
+  /// the page view is replaced, and must look the same.
+  void _moveWindow() {
+    final controller = _controller;
+    if (_target != null || controller == null || !controller.hasClients) {
+      return;
+    }
+    if (_windowCenter == _chapter &&
+        _window.every((span) => identical(span.pages, _pages[span.chapter]))) {
+      return;
+    }
+    if (_fingers > 0 || _selected != null || _scrub != null) return;
+    if (controller.position.isScrollingNotifier.value) return;
+    final anchor = _currentAnchor;
+    if (anchor != null) _target = _SamePage(anchor.block, anchor.offset);
   }
 
   static int _pageOf(List<ReaderPageLayout> pages, int block, int offset) {
@@ -409,7 +526,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     return best;
   }
 
-  void _savePosition() {
+  /// Keeps the place. With [read] it also counts as reading the book, as
+  /// turning a page does and jumping to one (Contents, the slider) doesn't.
+  void _savePosition({required bool read}) {
     final book = _book;
     final anchor = _currentAnchor;
     if (!mounted || book == null || anchor == null) return;
@@ -421,26 +540,56 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             anchor.block,
             anchor.offset,
           ),
+          read: read,
         );
   }
 
-  /// After a swipe settles: moves into the next or previous chapter when it
-  /// landed on one of their pages, and saves the place.
+  /// Runs [_settled] after the next frame, and asks for that frame: a page
+  /// dragged all the way to its place ends its scroll with no animation,
+  /// so none would come by itself.
+  void _settleSoon() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => _settled())
+      ..ensureVisualUpdate();
+  }
+
+  /// After a page turn settles: saves the place, and opens the chapter
+  /// turned to when it still waits for its pictures.
   void _settled() {
-    final controller = _controller;
-    final pages = _pages[_chapter];
     // A chapter is about to open: this controller is on its way out.
-    if (_target != null) return;
-    if (controller == null || !controller.hasClients || pages == null) return;
-    final index = controller.page!.round();
-    if (_hasPrev && index == 0) {
-      _openChapter(_chapter - 1, const _LastPage());
-    } else if (_hasNext && index == _spreads(pages.length) + _lead) {
-      _openChapter(_chapter + 1, const _FirstPage());
-    } else {
-      if (_scrub == null) _savePosition();
-      setState(() {});
+    if (!mounted || _target != null) return;
+    final shown = _shown;
+    if (shown == null) return;
+    final (span, _) = shown;
+    if (span.pages == null) {
+      // A finger still turning the page may yet turn it back.
+      if (_fingers > 0) return;
+      _openChapter(
+        span.chapter,
+        span.chapter < _chapter ? const _LastPage() : const _FirstPage(),
+      );
+      return;
     }
+    if (_turned && _scrub == null) {
+      _turned = false;
+      _savePosition(read: true);
+    }
+    setState(() {});
+  }
+
+  /// A turn passed the middle of the page: [index] is the page shown now.
+  void _pageChanged(int index) => setState(() {
+    _layoutAnchor = null;
+    _clearSelection();
+    if (_scrub == null) _turned = true;
+    final span = _shown?.$1;
+    if (span != null && span.pages != null) _chapter = span.chapter;
+  });
+
+  /// The window may have waited for the finger ([_moveWindow]).
+  void _fingerLifted() {
+    if (_fingers > 0) _fingers--;
+    if (_fingers == 0) _settleSoon();
   }
 
   /// Shows page [page] of this chapter while the slider is dragged.
@@ -452,15 +601,16 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final index = page.round().clamp(0, pages.length - 1);
     setState(() => _scrub = index.toDouble());
     final current = _currentPage;
-    if (current == null || index ~/ _per != current ~/ _per) {
-      controller.jumpToPage(index ~/ _per + _lead);
+    final span = _span;
+    if (span != null && (current == null || index ~/ _per != current ~/ _per)) {
+      controller.jumpToPage(span.start + index ~/ _per);
     }
   }
 
   void _endScrub(double page) {
     _scrubTo(page);
     setState(() => _scrub = null);
-    _savePosition();
+    _savePosition(read: false);
   }
 
   /// The reader holds the volume buttons while it is the screen on top
@@ -483,16 +633,13 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final controller = _controller;
     if (controller == null || !controller.hasClients) return;
     _clearSelection();
-    final pages = _pages[_chapter];
-    if (pages == null) return;
-    final index = controller.page!.round();
-    final target = index + delta;
-    final last = _spreads(pages.length) - 1 + _lead + (_hasNext ? 1 : 0);
-    if (target < 0 || target > last) return;
+    if (_window.isEmpty) return;
+    final target = controller.page!.round() + delta;
+    if (target < 0 || target >= _window.last.end) return;
     controller.animateToPage(
       target,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOut,
+      duration: _pageTurnDuration,
+      curve: _pageTurnCurve,
     );
   }
 
@@ -690,7 +837,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final first = passages.first.ref;
     ref.read(selectedReviewBatchProvider(widget.bookId).notifier).state =
         first.batchIndex;
-    ref.read(reviewFocusProvider(widget.bookId).notifier).state = first.alias;
+    ref.read(reviewFocusProvider(widget.bookId).notifier).state = [
+      for (final passage in passages) passage.ref.alias,
+    ];
     setState(_clearSelection);
     BookRoutes.openWork(context, widget.bookId, tab: 1);
   }
@@ -809,6 +958,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       data: Theme.of(context).copyWith(
         brightness: colors.brightness,
         iconTheme: IconThemeData(color: colors.muted),
+        textSelectionTheme: TextSelectionThemeData(
+          selectionColor: colors.selection,
+        ),
       ),
       // Status bar icons that read on the bar's shade.
       child: AnnotatedRegion<SystemUiOverlayStyle>(
@@ -880,68 +1032,57 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         if (pages == null) {
           return _Message('Loading pictures…', colors, busy: true);
         }
-        _resolveTarget(pages);
         // Get the neighbours ready, so turning into them is seamless.
         _pagesFor(_chapter - 1);
         _pagesFor(_chapter + 1);
+        _moveWindow();
+        _resolveTarget(pages);
 
-        final count = _spreads(pages.length) + _lead + (_hasNext ? 1 : 0);
+        final window = _window;
         final padding = EdgeInsets.symmetric(
           horizontal: margin,
           vertical: vertical,
         );
         return NotificationListener<ScrollEndNotification>(
           onNotification: (_) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => _settled());
+            _settleSoon();
             return false;
           },
-          child: _BackSwipeEdges(
-            child: PageView.builder(
-              key: ValueKey(_generation),
-              controller: _controller,
-              itemCount: count,
-              // Fires as soon as a turn passes the middle of the page, so the
-              // page number and slider follow taps, swipes and the volume
-              // buttons right away rather than after the turn settles.
-              onPageChanged: (_) => setState(() {
-                _layoutAnchor = null;
-                _clearSelection();
-              }),
-              itemBuilder: (context, index) {
-                if (_hasPrev && index == 0) {
-                  final prev = _pages[_chapter - 1];
-                  if (prev == null) return const SizedBox.shrink();
-                  final start = (_spreads(prev.length) - 1) * _per;
+          child: Listener(
+            onPointerDown: (_) => _fingers++,
+            onPointerUp: (_) => _fingerLifted(),
+            onPointerCancel: (_) => _fingerLifted(),
+            child: _BackSwipeEdges(
+              child: PageView.builder(
+                key: ValueKey(_generation),
+                controller: _controller,
+                itemCount: window.last.end,
+                // The physics snap to pages themselves, in a tap's time.
+                pageSnapping: false,
+                physics: _PageTurnPhysics(
+                  parent: ScrollConfiguration.of(
+                    context,
+                  ).getScrollPhysics(context),
+                ),
+                // Fires as soon as a turn passes the middle of the page, so
+                // the page number and slider follow taps, swipes and the
+                // volume buttons right away rather than after the turn
+                // settles.
+                onPageChanged: _pageChanged,
+                itemBuilder: (context, index) {
+                  final span = window.firstWhere((s) => index < s.end);
+                  final its = span.pages;
+                  if (its == null) return const SizedBox.shrink();
+                  final start = (index - span.start) * _per;
                   return _spread(
-                    book.chapters[_chapter - 1],
-                    prev.sublist(start),
+                    book.chapters[span.chapter],
+                    its.sublist(start, math.min(start + _per, its.length)),
                     typography,
                     colors,
                     padding,
-                    interactive: false,
                   );
-                }
-                if (_hasNext && index == count - 1) {
-                  final next = _pages[_chapter + 1];
-                  if (next == null) return const SizedBox.shrink();
-                  return _spread(
-                    book.chapters[_chapter + 1],
-                    next.sublist(0, math.min(_per, next.length)),
-                    typography,
-                    colors,
-                    padding,
-                    interactive: false,
-                  );
-                }
-                final start = (index - _lead) * _per;
-                return _spread(
-                  chapter,
-                  pages.sublist(start, math.min(start + _per, pages.length)),
-                  typography,
-                  colors,
-                  padding,
-                );
-              },
+                },
+              ),
             ),
           ),
         );
@@ -1155,18 +1296,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     List<ReaderPageLayout> layouts,
     ReaderTypography typography,
     ReaderColors colors,
-    EdgeInsets padding, {
-    bool interactive = true,
-  }) {
+    EdgeInsets padding,
+  ) {
     if (_per == 1) {
-      return _pageView(
-        chapter,
-        layouts.single,
-        typography,
-        colors,
-        padding,
-        interactive: interactive,
-      );
+      return _pageView(chapter, layouts.single, typography, colors, padding);
     }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1181,14 +1314,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             ),
           Expanded(
             child: i < layouts.length
-                ? _pageView(
-                    chapter,
-                    layouts[i],
-                    typography,
-                    colors,
-                    padding,
-                    interactive: interactive,
-                  )
+                ? _pageView(chapter, layouts[i], typography, colors, padding)
                 : const SizedBox.shrink(),
           ),
         ],
@@ -1201,11 +1327,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     ReaderPageLayout layout,
     ReaderTypography typography,
     ReaderColors colors,
-    EdgeInsets padding, {
-    bool interactive = true,
-  }) {
+    EdgeInsets padding,
+  ) {
     final content = _PageContent(
-      registry: interactive ? _pageContents : null,
+      registry: _pageContents,
       chapter: chapter,
       layout: layout,
       typography: typography,
@@ -1216,8 +1341,6 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       padding: padding,
       child: ClipRect(child: content),
     );
-    if (!interactive) return page;
-
     return SelectionArea(
       key: ValueKey(('selection', _selectionGeneration)),
       onSelectionChanged: (content) {

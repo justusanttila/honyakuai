@@ -116,7 +116,9 @@ class ReviewView extends ConsumerWidget {
             Navigator.pop(sheetContext);
             ref.read(selectedReviewBatchProvider(bookId).notifier).state =
                 flag.batchIndex;
-            ref.read(reviewFocusProvider(bookId).notifier).state = flag.alias;
+            ref.read(reviewFocusProvider(bookId).notifier).state = [
+              flag.alias,
+            ];
           },
         ),
       ),

@@ -337,15 +337,60 @@ class ReviewRepository {
     required int number,
     required List<GlossaryEntry> glossary,
   }) async {
-    for (var attempt = 1; ; attempt++) {
-      final current = await _writable(bookId, batchIndex);
-      _requireEditable(current);
-      final joined = joinWithNext(
+    final joined = await _saveParagraphs(
+      bookId,
+      batchIndex,
+      glossary,
+      (current) => joinWithNext(
         originalText: current.row.originalText,
         document: current.document,
         issues: current.allIssues,
         number: number,
-      );
+      ),
+    );
+    return joined.alias;
+  }
+
+  /// Splits joined paragraph [number] into the original's lines again (see
+  /// [splitJoined]). Returns the aliases of the paragraphs it became. Later
+  /// paragraphs move down, with their notes.
+  Future<List<String>> splitParagraph({
+    required String bookId,
+    required int batchIndex,
+    required int number,
+    required List<GlossaryEntry> glossary,
+    JoinedHalves? halves,
+  }) async {
+    final split = await _saveParagraphs(
+      bookId,
+      batchIndex,
+      glossary,
+      (current) => splitJoined(
+        originalText: current.row.originalText,
+        document: current.document,
+        issues: current.allIssues,
+        number: number,
+        halves: halves,
+      ),
+    );
+    return [
+      for (var i = 0; i < split.count; i++)
+        BatchDocument.aliasFor(batchIndex, number + i),
+    ];
+  }
+
+  /// Saves the batch as [change] makes it from its latest text, checked
+  /// again. Tries again when the batch is saved by something else meanwhile.
+  Future<JoinedBatch> _saveParagraphs(
+    String bookId,
+    int batchIndex,
+    List<GlossaryEntry> glossary,
+    JoinedBatch Function(ReviewBatch current) change,
+  ) async {
+    for (var attempt = 1; ; attempt++) {
+      final current = await _writable(bookId, batchIndex);
+      _requireEditable(current);
+      final joined = change(current);
       final document = joined.document;
       final issues = TranslationChecks.merge(
         joined.issues,
@@ -371,7 +416,7 @@ class ReviewRepository {
         issues: TranslationIssue.encodeList(issues),
         isTranslated: !issues.any((i) => i.severity == IssueSeverity.error),
       );
-      if (saved) return joined.alias;
+      if (saved) return joined;
       if (attempt >= 5) {
         throw StaleEditException(
           'Batch $batchIndex kept changing while saving. Try again.',

@@ -154,7 +154,8 @@ class _ExplainSheetState extends State<ExplainSheet> {
           (chunk) {
             if (!mounted) return;
             setState(() => turn.answer += chunk);
-            _followEnd();
+            // The answer to a question grows below it; the view stays put.
+            if (turn.question == null) _followEnd();
           },
           onError: (Object e) {
             if (!mounted) return;
@@ -190,7 +191,21 @@ class _ExplainSheetState extends State<ExplainSheet> {
     _question.clear();
     FocusScope.of(context).unfocus();
     setState(() => _ask(text));
-    _followEnd();
+    _showQuestion();
+  }
+
+  /// Moves the question just sent to the top, its answer coming in below.
+  /// The last turn is at least as tall as the view, so the end of the list
+  /// is where the question is at the top.
+  void _showQuestion() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   void _followEnd() {
@@ -216,7 +231,7 @@ class _ExplainSheetState extends State<ExplainSheet> {
     final source = explain.target.map((p) => p.source.trim()).join('\n');
     final insets = MediaQuery.viewInsetsOf(context).bottom;
 
-    final children = <Widget>[
+    final before = <Widget>[
       Text(
         '“${explain.selection}”',
         style: theme.textTheme.titleMedium?.copyWith(
@@ -242,9 +257,12 @@ class _ExplainSheetState extends State<ExplainSheet> {
       ),
       const Divider(height: 24),
     ];
+    // The last question with its answer, once there is one.
+    final asked = <Widget>[];
     for (var i = 0; i < _turns.length; i++) {
       final turn = _turns[i];
       final last = i == _turns.length - 1;
+      final children = last && turn.question != null ? asked : before;
       if (turn.question != null) {
         children.add(
           Align(
@@ -321,11 +339,29 @@ class _ExplainSheetState extends State<ExplainSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Flexible(
-              child: ListView(
-                controller: _scroll,
-                shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                children: children,
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ...before,
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: asked.isEmpty ? 0 : constraints.maxHeight,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: asked,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
             const Divider(height: 1),
