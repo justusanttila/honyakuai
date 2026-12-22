@@ -118,7 +118,7 @@ void main() {
     tester,
   ) async {
     await pump(tester, const Size(1400, 900), const NovelSearchPage());
-    expect(find.text('Saved searches'), findsOneWidget);
+    expect(find.text('Saved chats'), findsOneWidget);
     expect(find.text('Villainess revenge'), findsOneWidget);
     expect(find.byType(BottomSheet), findsNothing);
 

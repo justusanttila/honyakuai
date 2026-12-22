@@ -151,21 +151,6 @@ class BookSettingsScreen extends ConsumerWidget {
                     .setReadAsIs(book.id, on),
         ),
         if (!book.readAsIs) SummariesTile(bookId: book.id),
-        // Here until the library's chat has a place of its own for it.
-        ListTile(
-          key: const Key('book-add-to-search'),
-          leading: const Icon(Icons.travel_explore),
-          title: const Text('Add to search chat'),
-          subtitle: const Text('Ask about it, or find novels like it'),
-          onTap: () => searchFromBook(
-            context,
-            ref,
-            book,
-            book.isWebNovel
-                ? ref.read(syosetuNovelOfBookProvider(book.epubPath)).value
-                : null,
-          ),
-        ),
         const Divider(),
         ListTile(
           key: const Key('book-locate'),

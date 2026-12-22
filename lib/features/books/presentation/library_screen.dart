@@ -265,7 +265,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     key: const Key('find-novel-button'),
                     onPressed: () => findAndImportNovel(context),
                     icon: const FindNovelIcon(),
-                    label: const Text('Find a novel'),
+                    label: const Text('Library chat'),
                   ),
                   _TranslateTitlesButton(
                     books: [

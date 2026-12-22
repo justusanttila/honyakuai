@@ -54,12 +54,14 @@ Future<void> showImportDialog(BuildContext context, {String? droppedFile}) {
 /// With [initialInput] (a novel imported before) it loads more episodes
 /// into that book; otherwise a book file can be chosen instead.
 /// [bookTitle] names the book that loads more, for the progress shown
-/// once the dialog is hidden.
+/// once the dialog is hidden. [englishTitle] is the title a new book gets
+/// when the library chat has one for it.
 Future<void> showSyosetuImportDialog(
   BuildContext context, {
   String? initialInput,
   String? link,
   String? bookTitle,
+  String? englishTitle,
   VoidCallback? onStarted,
 }) {
   return showDialog<void>(
@@ -69,6 +71,7 @@ Future<void> showSyosetuImportDialog(
       initialInput: initialInput,
       link: link,
       bookTitle: bookTitle,
+      englishTitle: englishTitle,
       onStarted: onStarted,
     ),
   );
@@ -111,6 +114,7 @@ class SyosetuImportDialog extends ConsumerStatefulWidget {
     this.initialInput,
     this.link,
     this.bookTitle,
+    this.englishTitle,
     this.jobId,
     this.onStarted,
     this.droppedFile,
@@ -126,6 +130,9 @@ class SyosetuImportDialog extends ConsumerStatefulWidget {
 
   /// The title of the book that loads more chapters.
   final String? bookTitle;
+
+  /// The English title the library chat gave the novel.
+  final String? englishTitle;
 
   /// An import already running (or done), shown again.
   final int? jobId;
@@ -244,6 +251,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         name: widget.bookTitle,
         loadsMore: widget.initialInput != null,
         readAsIs: _readAsIs,
+        englishTitle: widget.englishTitle,
       );
     });
     widget.onStarted?.call();

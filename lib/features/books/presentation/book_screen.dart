@@ -34,6 +34,7 @@ import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
 import 'book_cover.dart';
 import 'details_and_titles_sheet.dart';
+import 'english_release_link.dart';
 import 'export_dialog.dart';
 import 'book_navigation.dart';
 import 'book_queue_card.dart';
@@ -349,6 +350,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                   ),
                 ),
               ],
+              if (Languages.baseOf(book.language) == Languages.japanese)
+                EnglishReleaseLink(title: book.title),
             ],
           ),
         ),
@@ -435,6 +438,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
             book: book,
             webNovel: novel != null,
             novel: novel,
+            onAsk: () => searchFromBook(context, ref, book, novel),
             canExport:
                 ref.watch(hasTranslatedChaptersProvider(book.id)).value ??
                 false,
@@ -786,7 +790,7 @@ LibraryBookContext libraryBookContext(Book book, SyosetuNovelRef? novel) {
   );
 }
 
-/// Opens Find a novel with [book] attached to the open chat's next
+/// Opens the library chat with [book] attached to the open chat's next
 /// message, to ask about it or for stories like it. A new chat started
 /// there keeps it attached. A novel picked there is imported as usual.
 Future<void> searchFromBook(
@@ -817,6 +821,7 @@ class _BookMenu extends StatelessWidget {
     required this.onRefresh,
     required this.inPane,
     required this.canExport,
+    required this.onAsk,
     this.novel,
   });
 
@@ -828,6 +833,7 @@ class _BookMenu extends StatelessWidget {
   final bool webNovel;
   final SyosetuNovelRef? novel;
   final Future<void> Function() onRefresh;
+  final VoidCallback onAsk;
 
   @override
   Widget build(BuildContext context) {
@@ -848,6 +854,11 @@ class _BookMenu extends StatelessWidget {
             value: () => openInBrowser(context, original),
             child: const Text('Open original page'),
           ),
+        PopupMenuItem(
+          key: const Key('book-add-to-search'),
+          value: onAsk,
+          child: const Text('Ask in the library chat'),
+        ),
         if (canExport)
           PopupMenuItem(
             key: const Key('book-export'),

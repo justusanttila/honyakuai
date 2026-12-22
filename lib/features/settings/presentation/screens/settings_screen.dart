@@ -233,14 +233,14 @@ class _AppearanceSection extends ConsumerWidget {
   }
 }
 
-/// Find a novel's options.
+/// The library chat's options.
 class _FindNovelSection extends ConsumerWidget {
   const _FindNovelSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return _SectionCard(
-      title: 'Find a novel',
+      title: 'Library chat',
       children: [
         SwitchListTile(
           key: const Key('settings-novel-search-r18'),

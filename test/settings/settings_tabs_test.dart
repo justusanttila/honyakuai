@@ -94,7 +94,7 @@ void main() {
   testWidgets('a store build offers no 18+ switch and searches without '
       'the 18+ sites, whatever was saved', (tester) async {
     await pumpSettings(tester, saved: savedR18, storeBuild: true);
-    expect(find.text('Find a novel'), findsNothing);
+    expect(find.text('Library chat'), findsNothing);
     expect(find.byKey(const Key('settings-novel-search-r18')), findsNothing);
     expect(ref.read(novelSearchIncludeR18Provider), isFalse);
     ref.read(novelSearchIncludeR18Provider.notifier).set(true);

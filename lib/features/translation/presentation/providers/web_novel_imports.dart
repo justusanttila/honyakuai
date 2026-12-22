@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:hooks_riverpod/legacy.dart';
 
+import '../../../../core/language/languages.dart';
+import '../../../../core/providers/database_provider.dart';
+import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
@@ -165,7 +168,8 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
   /// imported before stays in its series either way.
   /// [name] is the book's title when it is known already, and [loadsMore]
   /// marks loading more chapters of a book imported before. With [readAsIs]
-  /// the novel is read untranslated.
+  /// the novel is read untranslated. [englishTitle] becomes the book's
+  /// title when it has none and the app translates into English.
   int start(
     String label,
     WebNovelImportStart run, {
@@ -173,6 +177,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     String? name,
     bool loadsMore = false,
     bool readAsIs = false,
+    String? englishTitle,
   }) {
     final id = _nextId++;
     final cancel = SyosetuCancelToken();
@@ -181,7 +186,16 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       ...state,
       WebNovelImport(id: id, label: label, name: name, loadsMore: loadsMore),
     ];
-    unawaited(_run(id, cancel, run, projectId, readAsIs: readAsIs));
+    unawaited(
+      _run(
+        id,
+        cancel,
+        run,
+        projectId,
+        readAsIs: readAsIs,
+        englishTitle: englishTitle,
+      ),
+    );
     return id;
   }
 
@@ -243,6 +257,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     WebNovelImportStart run,
     int? projectId, {
     bool readAsIs = false,
+    String? englishTitle,
   }) async {
     _holdBackgroundWork(id);
     try {
@@ -273,6 +288,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       } on BookInOtherProjectException catch (e) {
         otherProject = e.projectName;
       }
+      if (!readAsIs) await _keepTitle(bookId, englishTitle);
       await _recordDetails(bookId, result);
       await _storePictures(id, bookId, cancel);
       if (appended is ChaptersAppended && appended.added > 0) {
@@ -328,6 +344,21 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       BackgroundWork.instance.release(_workKey(id));
       _workKeys.remove(id);
     }
+  }
+
+  /// Gives a novel imported from the library chat the English title its
+  /// card had, so it is never in the library under a title the reader can't
+  /// read. A title it has already stays.
+  Future<void> _keepTitle(String bookId, String? title) async {
+    if (title == null || title.trim().isEmpty) return;
+    if (Languages.baseOf(_ref.read(targetLanguageProvider)) !=
+        Languages.english) {
+      return;
+    }
+    final books = _ref.read(databaseProvider).booksDao;
+    final book = await books.getBook(bookId);
+    if (book == null || (book.translatedTitle ?? '').trim().isNotEmpty) return;
+    await books.setTranslatedTitle(bookId, title.trim());
   }
 
   /// Notes how many chapters the novel has, then looks up its synopsis
