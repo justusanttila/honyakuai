@@ -20,8 +20,15 @@ import 'package:path/path.dart' as p;
 /// [BookPaths] remembers which file each stored book was added from, so
 /// the book open by its path ([bookIdForPath]) is found without reading
 /// the file again.
+///
+/// A path standing in for a missing file names its book itself, so the book
+/// stays the open one after its file is downloaded and [BookPaths] holds
+/// the real path instead.
 String bookIdForPath(String path) =>
-    BookPaths.idFor(path) ?? webNovelBookIdOfPath(path) ?? hashedBookId(path);
+    BookPaths.idFor(path) ??
+    (isMissingFilePath(path) ? path.substring(_missingFile.length) : null) ??
+    webNovelBookIdOfPath(path) ??
+    hashedBookId(path);
 
 /// The id for a file about to be added as a book: what [BookPaths] already
 /// knows, a web novel's id, or a hash of the file's bytes.
@@ -92,9 +99,11 @@ String hashedBookId(String path) {
 /// Stands in for the path of a book whose file the app has no record of
 /// (stored before paths were kept, or kept on another device), so the book
 /// can still be opened.
-String missingFilePath(String bookId) => 'missing-file:$bookId';
+String missingFilePath(String bookId) => '$_missingFile$bookId';
 
-bool isMissingFilePath(String path) => path.startsWith('missing-file:');
+bool isMissingFilePath(String path) => path.startsWith(_missingFile);
+
+const _missingFile = 'missing-file:';
 
 /// Where each stored book's file is now, so a book whose file moved is
 /// still found under the id it was stored with. Filled from the books table
