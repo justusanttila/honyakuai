@@ -1036,6 +1036,28 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _followedAtMeta = const VerificationMeta(
+    'followedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> followedAt = GeneratedColumn<DateTime>(
+    'followed_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _seenChaptersMeta = const VerificationMeta(
+    'seenChapters',
+  );
+  @override
+  late final GeneratedColumn<int> seenChapters = GeneratedColumn<int>(
+    'seen_chapters',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1067,6 +1089,8 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     readingPlace,
     downloadState,
     readAsIs,
+    followedAt,
+    seenChapters,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1306,6 +1330,21 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         readAsIs.isAcceptableOrUnknown(data['read_as_is']!, _readAsIsMeta),
       );
     }
+    if (data.containsKey('followed_at')) {
+      context.handle(
+        _followedAtMeta,
+        followedAt.isAcceptableOrUnknown(data['followed_at']!, _followedAtMeta),
+      );
+    }
+    if (data.containsKey('seen_chapters')) {
+      context.handle(
+        _seenChaptersMeta,
+        seenChapters.isAcceptableOrUnknown(
+          data['seen_chapters']!,
+          _seenChaptersMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1431,6 +1470,14 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.bool,
         data['${effectivePrefix}read_as_is'],
       )!,
+      followedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}followed_at'],
+      ),
+      seenChapters: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}seen_chapters'],
+      ),
     );
   }
 
@@ -1544,6 +1591,14 @@ class Book extends DataClass implements Insertable<Book> {
   /// reader shows the original text and the library and book page don't
   /// ask for a translation. Translating later clears it.
   final bool readAsIs;
+
+  /// When the reader began following the web novel: its site is asked for
+  /// new chapters now and then. Null for a book that isn't followed.
+  final DateTime? followedAt;
+
+  /// How many chapters the site had when the reader last looked at the
+  /// followed book, on any device; those since are its new ones.
+  final int? seenChapters;
   const Book({
     required this.id,
     required this.title,
@@ -1574,6 +1629,8 @@ class Book extends DataClass implements Insertable<Book> {
     this.readingPlace,
     this.downloadState,
     required this.readAsIs,
+    this.followedAt,
+    this.seenChapters,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1653,6 +1710,12 @@ class Book extends DataClass implements Insertable<Book> {
       map['download_state'] = Variable<String>(downloadState);
     }
     map['read_as_is'] = Variable<bool>(readAsIs);
+    if (!nullToAbsent || followedAt != null) {
+      map['followed_at'] = Variable<DateTime>(followedAt);
+    }
+    if (!nullToAbsent || seenChapters != null) {
+      map['seen_chapters'] = Variable<int>(seenChapters);
+    }
     return map;
   }
 
@@ -1731,6 +1794,12 @@ class Book extends DataClass implements Insertable<Book> {
           ? const Value.absent()
           : Value(downloadState),
       readAsIs: Value(readAsIs),
+      followedAt: followedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(followedAt),
+      seenChapters: seenChapters == null && nullToAbsent
+          ? const Value.absent()
+          : Value(seenChapters),
     );
   }
 
@@ -1773,6 +1842,8 @@ class Book extends DataClass implements Insertable<Book> {
       readingPlace: serializer.fromJson<String?>(json['readingPlace']),
       downloadState: serializer.fromJson<String?>(json['downloadState']),
       readAsIs: serializer.fromJson<bool>(json['readAsIs']),
+      followedAt: serializer.fromJson<DateTime?>(json['followedAt']),
+      seenChapters: serializer.fromJson<int?>(json['seenChapters']),
     );
   }
   @override
@@ -1808,6 +1879,8 @@ class Book extends DataClass implements Insertable<Book> {
       'readingPlace': serializer.toJson<String?>(readingPlace),
       'downloadState': serializer.toJson<String?>(downloadState),
       'readAsIs': serializer.toJson<bool>(readAsIs),
+      'followedAt': serializer.toJson<DateTime?>(followedAt),
+      'seenChapters': serializer.toJson<int?>(seenChapters),
     };
   }
 
@@ -1841,6 +1914,8 @@ class Book extends DataClass implements Insertable<Book> {
     Value<String?> readingPlace = const Value.absent(),
     Value<String?> downloadState = const Value.absent(),
     bool? readAsIs,
+    Value<DateTime?> followedAt = const Value.absent(),
+    Value<int?> seenChapters = const Value.absent(),
   }) => Book(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -1891,6 +1966,8 @@ class Book extends DataClass implements Insertable<Book> {
         ? downloadState.value
         : this.downloadState,
     readAsIs: readAsIs ?? this.readAsIs,
+    followedAt: followedAt.present ? followedAt.value : this.followedAt,
+    seenChapters: seenChapters.present ? seenChapters.value : this.seenChapters,
   );
   Book copyWithCompanion(BooksCompanion data) {
     return Book(
@@ -1955,6 +2032,12 @@ class Book extends DataClass implements Insertable<Book> {
           ? data.downloadState.value
           : this.downloadState,
       readAsIs: data.readAsIs.present ? data.readAsIs.value : this.readAsIs,
+      followedAt: data.followedAt.present
+          ? data.followedAt.value
+          : this.followedAt,
+      seenChapters: data.seenChapters.present
+          ? data.seenChapters.value
+          : this.seenChapters,
     );
   }
 
@@ -1989,7 +2072,9 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('coverSha256: $coverSha256, ')
           ..write('readingPlace: $readingPlace, ')
           ..write('downloadState: $downloadState, ')
-          ..write('readAsIs: $readAsIs')
+          ..write('readAsIs: $readAsIs, ')
+          ..write('followedAt: $followedAt, ')
+          ..write('seenChapters: $seenChapters')
           ..write(')'))
         .toString();
   }
@@ -2025,6 +2110,8 @@ class Book extends DataClass implements Insertable<Book> {
     readingPlace,
     downloadState,
     readAsIs,
+    followedAt,
+    seenChapters,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -2058,7 +2145,9 @@ class Book extends DataClass implements Insertable<Book> {
           other.coverSha256 == this.coverSha256 &&
           other.readingPlace == this.readingPlace &&
           other.downloadState == this.downloadState &&
-          other.readAsIs == this.readAsIs);
+          other.readAsIs == this.readAsIs &&
+          other.followedAt == this.followedAt &&
+          other.seenChapters == this.seenChapters);
 }
 
 class BooksCompanion extends UpdateCompanion<Book> {
@@ -2091,6 +2180,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<String?> readingPlace;
   final Value<String?> downloadState;
   final Value<bool> readAsIs;
+  final Value<DateTime?> followedAt;
+  final Value<int?> seenChapters;
   final Value<int> rowid;
   const BooksCompanion({
     this.id = const Value.absent(),
@@ -2122,6 +2213,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.readingPlace = const Value.absent(),
     this.downloadState = const Value.absent(),
     this.readAsIs = const Value.absent(),
+    this.followedAt = const Value.absent(),
+    this.seenChapters = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BooksCompanion.insert({
@@ -2154,6 +2247,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.readingPlace = const Value.absent(),
     this.downloadState = const Value.absent(),
     this.readAsIs = const Value.absent(),
+    this.followedAt = const Value.absent(),
+    this.seenChapters = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -2190,6 +2285,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<String>? readingPlace,
     Expression<String>? downloadState,
     Expression<bool>? readAsIs,
+    Expression<DateTime>? followedAt,
+    Expression<int>? seenChapters,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2222,6 +2319,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (readingPlace != null) 'reading_place': readingPlace,
       if (downloadState != null) 'download_state': downloadState,
       if (readAsIs != null) 'read_as_is': readAsIs,
+      if (followedAt != null) 'followed_at': followedAt,
+      if (seenChapters != null) 'seen_chapters': seenChapters,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2256,6 +2355,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<String?>? readingPlace,
     Value<String?>? downloadState,
     Value<bool>? readAsIs,
+    Value<DateTime?>? followedAt,
+    Value<int?>? seenChapters,
     Value<int>? rowid,
   }) {
     return BooksCompanion(
@@ -2288,6 +2389,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
       readingPlace: readingPlace ?? this.readingPlace,
       downloadState: downloadState ?? this.downloadState,
       readAsIs: readAsIs ?? this.readAsIs,
+      followedAt: followedAt ?? this.followedAt,
+      seenChapters: seenChapters ?? this.seenChapters,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2382,6 +2485,12 @@ class BooksCompanion extends UpdateCompanion<Book> {
     if (readAsIs.present) {
       map['read_as_is'] = Variable<bool>(readAsIs.value);
     }
+    if (followedAt.present) {
+      map['followed_at'] = Variable<DateTime>(followedAt.value);
+    }
+    if (seenChapters.present) {
+      map['seen_chapters'] = Variable<int>(seenChapters.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2420,6 +2529,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('readingPlace: $readingPlace, ')
           ..write('downloadState: $downloadState, ')
           ..write('readAsIs: $readAsIs, ')
+          ..write('followedAt: $followedAt, ')
+          ..write('seenChapters: $seenChapters, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7895,6 +8006,8 @@ typedef $$BooksTableCreateCompanionBuilder =
       Value<String?> readingPlace,
       Value<String?> downloadState,
       Value<bool> readAsIs,
+      Value<DateTime?> followedAt,
+      Value<int?> seenChapters,
       Value<int> rowid,
     });
 typedef $$BooksTableUpdateCompanionBuilder =
@@ -7928,6 +8041,8 @@ typedef $$BooksTableUpdateCompanionBuilder =
       Value<String?> readingPlace,
       Value<String?> downloadState,
       Value<bool> readAsIs,
+      Value<DateTime?> followedAt,
+      Value<int?> seenChapters,
       Value<int> rowid,
     });
 
@@ -8161,6 +8276,16 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
 
   ColumnFilters<bool> get readAsIs => $composableBuilder(
     column: $table.readAsIs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get followedAt => $composableBuilder(
+    column: $table.followedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get seenChapters => $composableBuilder(
+    column: $table.seenChapters,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8418,6 +8543,16 @@ class $$BooksTableOrderingComposer
     column: $table.readAsIs,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get followedAt => $composableBuilder(
+    column: $table.followedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get seenChapters => $composableBuilder(
+    column: $table.seenChapters,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BooksTableAnnotationComposer
@@ -8547,6 +8682,16 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<bool> get readAsIs =>
       $composableBuilder(column: $table.readAsIs, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get followedAt => $composableBuilder(
+    column: $table.followedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get seenChapters => $composableBuilder(
+    column: $table.seenChapters,
+    builder: (column) => column,
+  );
 
   Expression<T> chaptersRefs<T extends Object>(
     Expression<T> Function($$ChaptersTableAnnotationComposer a) f,
@@ -8711,6 +8856,8 @@ class $$BooksTableTableManager
                 Value<String?> readingPlace = const Value.absent(),
                 Value<String?> downloadState = const Value.absent(),
                 Value<bool> readAsIs = const Value.absent(),
+                Value<DateTime?> followedAt = const Value.absent(),
+                Value<int?> seenChapters = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion(
                 id: id,
@@ -8742,6 +8889,8 @@ class $$BooksTableTableManager
                 readingPlace: readingPlace,
                 downloadState: downloadState,
                 readAsIs: readAsIs,
+                followedAt: followedAt,
+                seenChapters: seenChapters,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -8775,6 +8924,8 @@ class $$BooksTableTableManager
                 Value<String?> readingPlace = const Value.absent(),
                 Value<String?> downloadState = const Value.absent(),
                 Value<bool> readAsIs = const Value.absent(),
+                Value<DateTime?> followedAt = const Value.absent(),
+                Value<int?> seenChapters = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BooksCompanion.insert(
                 id: id,
@@ -8806,6 +8957,8 @@ class $$BooksTableTableManager
                 readingPlace: readingPlace,
                 downloadState: downloadState,
                 readAsIs: readAsIs,
+                followedAt: followedAt,
+                seenChapters: seenChapters,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

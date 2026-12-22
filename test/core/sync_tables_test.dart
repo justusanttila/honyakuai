@@ -483,6 +483,8 @@ void main() {
             setup: (raw) => raw.execute('''
             DROP TABLE summary_lines;
             DROP TABLE bookmarks;
+            ALTER TABLE books DROP COLUMN followed_at;
+            ALTER TABLE books DROP COLUMN seen_chapters;
             ALTER TABLE projects DROP COLUMN honorifics;
             ALTER TABLE chapters DROP COLUMN suggested_title;
             PRAGMA user_version = 27;
@@ -515,7 +517,10 @@ void main() {
           NativeDatabase(
             file,
             setup: (raw) => raw.execute(
-              'DROP TABLE summary_lines; PRAGMA user_version = 28;',
+              'DROP TABLE summary_lines; '
+              'ALTER TABLE books DROP COLUMN followed_at; '
+              'ALTER TABLE books DROP COLUMN seen_chapters; '
+              'PRAGMA user_version = 28;',
             ),
           ),
         ),
@@ -527,6 +532,46 @@ void main() {
       expect((await db.summariesDao.linesOf('book')).single.text, 'It begins.');
     },
   );
+
+  test('a database from version 29 can follow novels, and what is followed '
+      'and seen reaches the other device', () async {
+    final file = File('${tmp.path}/v29.sqlite');
+    final first = AppDatabase.connect(DatabaseConnection(NativeDatabase(file)));
+    await first.seedBook('book');
+    await first.close();
+    final db = AppDatabase.connect(
+      DatabaseConnection(
+        NativeDatabase(
+          file,
+          setup: (raw) => raw.execute(
+            'ALTER TABLE books DROP COLUMN followed_at; '
+            'ALTER TABLE books DROP COLUMN seen_chapters; '
+            'PRAGMA user_version = 29;',
+          ),
+        ),
+      ),
+    );
+    addTearDown(db.close);
+    expect((await db.booksDao.getBook('book'))!.followedAt, isNull);
+    await db.booksDao.setFollowed('book', true, seen: 3);
+    expect((await db.booksDao.getBook('book'))!.seenChapters, 3);
+
+    final a = await device('a');
+    final b = await device('b');
+    final book = await importBook(a);
+    await a.db.booksDao.setFollowed(book.id, true, seen: 7);
+    await a.sync.sync([libraryScope]);
+    await b.sync.sync([libraryScope]);
+    var there = (await b.db.booksDao.getBook(book.id))!;
+    expect(there.followedAt, isNotNull);
+    expect(there.seenChapters, 7);
+    await b.db.booksDao.saveDetails(book.id, totalChapters: 9);
+    await b.db.booksDao.markChaptersSeen(book.id);
+    await b.sync.sync([libraryScope]);
+    await a.sync.sync([libraryScope]);
+    there = (await a.db.booksDao.getBook(book.id))!;
+    expect(there.seenChapters, 9);
+  });
 
   test('summary lines reach the other device; one written on both for the '
       'same paragraph is one line, and one deleted goes from both', () async {

@@ -29,6 +29,8 @@ dependencies:
   # Phones: keep long runs alive in the background and say when they end
   flutter_foreground_task: ^11.0.3
   flutter_local_notifications: ^23.1.0
+  # Checks followed novels for new chapters while the app is closed
+  workmanager: ^0.10.10
 
   # State Management
   flutter_riverpod: ^3.5.0

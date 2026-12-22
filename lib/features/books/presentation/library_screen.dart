@@ -28,6 +28,8 @@ import '../../translation/presentation/widgets/paused_queue_bar.dart';
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../../translation/presentation/widgets/translation_queue_panel.dart';
 import '../../translation/presentation/widgets/web_novel_imports_list.dart';
+import '../../follow/domain/followed_novel.dart';
+import '../../follow/presentation/follow_button.dart';
 import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
 import '../domain/book_titles.dart';
@@ -987,7 +989,21 @@ class _BookRow extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(book.shownTitle, style: theme.textTheme.bodyLarge),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            book.shownTitle,
+                            style: theme.textTheme.bodyLarge,
+                          ),
+                        ),
+                        if (newChaptersOf(book) > 0) ...[
+                          const SizedBox(width: 8),
+                          NewChaptersBadge(book: book),
+                        ],
+                      ],
+                    ),
                     const SizedBox(height: 4),
                     Row(
                       children: [
@@ -1148,7 +1164,16 @@ class _BookTile extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              BookCover(book: book, width: width - 8),
+              Stack(
+                children: [
+                  BookCover(book: book, width: width - 8),
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: NewChaptersBadge(book: book),
+                  ),
+                ],
+              ),
               if (!book.readAsIs &&
                   book.downloadState == null &&
                   total != null &&

@@ -146,9 +146,13 @@ List<SyncedTable> honyakuSyncTables() => [
       'source_url',
       // Read in its own language, not translated.
       'read_as_is',
+      // Followed for new chapters, and how many the reader has seen.
+      'followed_at',
+      'seen_chapters',
     ],
     scope: RowScope.fixed(libraryScope),
     references: {'project_id': 'projects'},
+    localWhen: {'followed_at': _added, 'seen_chapters': _added},
     // A book deleted on one device stays where another translated, edited
     // or read it after the deletion, and comes back on the others.
     keptByLaterEdits: true,

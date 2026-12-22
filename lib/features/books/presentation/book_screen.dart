@@ -30,6 +30,7 @@ import '../../translation/presentation/widgets/web_novel_import_bar.dart';
 import '../data/book_image_store.dart';
 import '../../account/account_providers.dart';
 import '../../account/domain/library_sync.dart';
+import '../../follow/presentation/follow_button.dart';
 import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
 import 'book_cover.dart';
@@ -341,6 +342,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                   if (running) const _Pill('Translating now'),
                 ],
               ),
+              if (book.isWebNovel) FollowButton(book: book),
               if (dates != null) ...[
                 const SizedBox(height: 6),
                 Text(

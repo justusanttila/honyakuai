@@ -5,6 +5,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'app_logger.dart';
 import 'background_work.dart';
+import 'chapter_notices.dart';
 
 /// Says that a translation run, an import, a Find a novel reply, a book
 /// Assistant reply or a synopsis translation finished or failed while
@@ -28,7 +29,7 @@ class WorkNotices with WidgetsBindingObserver {
   static const assistant = 5;
   static const bookDetails = 6;
 
-  final _plugin = FlutterLocalNotificationsPlugin();
+  final _plugin = AppNotifications.plugin;
   bool _initialized = false;
 
   static const _androidChannel = 'finished_work';
@@ -37,11 +38,10 @@ class WorkNotices with WidgetsBindingObserver {
     if (_initialized || !BackgroundWork.instance.isSupported) return;
     _initialized = true;
     try {
-      await _plugin.initialize(
-        settings: const InitializationSettings(
-          android: AndroidInitializationSettings('ic_stat_honyakuai'),
-        ),
-      );
+      if (!await AppNotifications.init()) {
+        _initialized = false;
+        return;
+      }
       WidgetsBinding.instance.addObserver(this);
       await _clear();
     } on Object catch (error) {

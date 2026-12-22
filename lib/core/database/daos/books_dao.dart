@@ -100,6 +100,29 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
     );
   }
 
+  /// Follows [bookId] from now, its chapters so far ([seen], when the
+  /// site told how many) not counting as new; or stops following it.
+  Future<void> setFollowed(String bookId, bool follow, {int? seen}) async {
+    await (update(books)..where((b) => b.id.equals(bookId))).write(
+      BooksCompanion(
+        followedAt: Value(follow ? DateTime.now() : null),
+        seenChapters: Value(follow ? seen : null),
+      ),
+    );
+  }
+
+  /// Notes that the reader has seen [bookId]'s new chapters: every one its
+  /// site has, or [chapters].
+  Future<void> markChaptersSeen(String bookId, {int? chapters}) async {
+    final book = await getBook(bookId);
+    final seen = chapters ?? book?.totalChapters;
+    if (book?.followedAt == null || seen == null) return;
+    if (book!.seenChapters == seen) return;
+    await (update(books)..where((b) => b.id.equals(bookId))).write(
+      BooksCompanion(seenChapters: Value(seen)),
+    );
+  }
+
   /// Update translated metadata
   Future<void> updateTranslatedMetadata(
     String bookId,

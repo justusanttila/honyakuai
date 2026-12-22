@@ -307,6 +307,18 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           'ON summary_lines (paragraph_id)',
         );
       }
+
+      if (from < 30 && to >= 30) {
+        // Followed web novels, and how much of each the reader has seen.
+        for (final column in <GeneratedColumn>[
+          db.books.followedAt,
+          db.books.seenChapters,
+        ]) {
+          if (await _lacksColumn(db, 'books', column.name)) {
+            await m.addColumn(db.books, column);
+          }
+        }
+      }
     },
   );
 }

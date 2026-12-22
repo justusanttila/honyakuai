@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import '../../../core/providers/project_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
+import '../../../services/chapter_notices.dart';
 import '../../books/domain/book_structure.dart';
 import '../domain/project_library.dart';
 
@@ -138,6 +140,9 @@ class ProjectController {
       await ref.read(settingsServiceProvider).setCurrentProjectId(projectId);
     }
     await openBook(book);
+    // Its new chapters are no news any more, on any device.
+    await _db.booksDao.markChaptersSeen(bookId);
+    unawaited(ChapterNotices.instance.clear(bookId));
     return true;
   }
 

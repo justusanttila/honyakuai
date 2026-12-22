@@ -466,6 +466,31 @@ class NarouSearchApi {
     return result.novels.firstOrNull;
   }
 
+  /// Looks up to [lookupLimit] novels of one site up in a single request.
+  /// Novels the API doesn't know (deleted, or hidden from search by their
+  /// author) are not in the answer.
+  Future<List<FoundNovel>> lookupAll(
+    NovelSite site,
+    Iterable<String> ncodes, {
+    CancelToken? cancelToken,
+  }) async {
+    final wanted = ncodes.take(lookupLimit).toList();
+    if (wanted.isEmpty) return const [];
+    final params = const NarouSearchQuery().toParameters(limit: wanted.length)
+      ..remove('order')
+      ..remove('type')
+      ..['ncode'] = wanted.map((n) => n.toLowerCase()).join('-');
+    final res = await _dio.get<String>(
+      '${site.apiPath}/api/',
+      queryParameters: params,
+      cancelToken: cancelToken,
+    );
+    return parse(res.data ?? '', NarouSearchQuery(site: site)).novels;
+  }
+
+  /// The most novels [lookupAll] asks for at once.
+  static const lookupLimit = 100;
+
   /// Reads the API's answer: a count, then the novels.
   static NarouSearchResult parse(String body, NarouSearchQuery query) {
     final decoded = jsonDecode(body);

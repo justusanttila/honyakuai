@@ -169,7 +169,9 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
   /// [name] is the book's title when it is known already, and [loadsMore]
   /// marks loading more chapters of a book imported before. With [readAsIs]
   /// the novel is read untranslated. [englishTitle] becomes the book's
-  /// title when it has none and the app translates into English.
+  /// title when it has none and the app translates into English. A [quiet]
+  /// import, one the app started itself, leaves the list when it ends and
+  /// sends no notification.
   int start(
     String label,
     WebNovelImportStart run, {
@@ -178,6 +180,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     bool loadsMore = false,
     bool readAsIs = false,
     String? englishTitle,
+    bool quiet = false,
   }) {
     final id = _nextId++;
     final cancel = SyosetuCancelToken();
@@ -194,6 +197,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         projectId,
         readAsIs: readAsIs,
         englishTitle: englishTitle,
+        quiet: quiet,
       ),
     );
     return id;
@@ -258,6 +262,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     int? projectId, {
     bool readAsIs = false,
     String? englishTitle,
+    bool quiet = false,
   }) async {
     _holdBackgroundWork(id);
     try {
@@ -303,6 +308,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
           otherProject: otherProject,
         ),
       );
+      if (quiet) return;
       unawaited(
         WorkNotices.instance.show(
           id: WorkNotices.syosetuImport,
@@ -330,6 +336,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         id,
         (j) => j.copyWith(stage: WebNovelImportStage.failed, error: '$e'),
       );
+      if (quiet) return;
       unawaited(
         WorkNotices.instance.show(
           id: WorkNotices.syosetuImport,
@@ -343,6 +350,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       _cancels.remove(id);
       BackgroundWork.instance.release(_workKey(id));
       _workKeys.remove(id);
+      if (quiet && mounted) dismiss(id);
     }
   }
 
