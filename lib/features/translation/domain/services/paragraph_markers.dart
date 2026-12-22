@@ -38,7 +38,7 @@ abstract final class ParagraphMarkers {
   ///
   /// Text the model broke over several lines is put back into one
   /// paragraph. An answer without markers is used line for line only when
-  /// it has exactly one line per paragraph. When the numbers cannot be
+  /// it has exactly one line per paragraph, or the page is one paragraph. When the numbers cannot be
   /// trusted, nothing of the page is used ([AlignedAnswer.refused]).
   static AlignedAnswer align({
     required String answer,
@@ -60,6 +60,10 @@ abstract final class ParagraphMarkers {
         });
       }
       if (lines.isEmpty) return const AlignedAnswer({});
+      if (numbers.length == 1) {
+        // The page has one paragraph, so all of it is that one's.
+        return AlignedAnswer({asked.single: lines.join(' ')});
+      }
       return AlignedAnswer(
         const {},
         refused:

@@ -12,7 +12,6 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
@@ -23,40 +22,23 @@ import 'package:honyakuai/features/review/presentation/widgets/editor_chat_panel
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../helpers/queue_backend.dart';
+import '../helpers/texts.dart';
 
+/// A book of two translated chapters; the second paragraph kept its
+/// Japanese.
 Future<AppDatabase> seededDatabase() async {
   final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
-  await db.into(db.books).insert(BooksCompanion.insert(
-        id: 'book',
-        title: 'Book',
-        language: 'ja',
-        createdAt: DateTime(2026),
-        lastAccessedAt: DateTime(2026),
-      ));
-  final pages = [
-    ('<p>一。</p><p>二です。</p>', ['一。\n二です。'], ['One.\n二です。'], '["Prologue"]'),
-    ('<p>三。</p>', ['三。'], ['Three.'], '["Chapter 1"]'),
-  ];
-  for (var i = 0; i < pages.length; i++) {
-    final (html, source, translated, titles) = pages[i];
-    final id = await db.batchesDao.insertBatch(BatchesCompanion.insert(
-      bookId: 'book',
-      batchIndex: i + 1,
-      batchType: 'content',
-      originalText: html,
-      translatedText: '',
-    ));
-    final doc = BatchDocument(batchIndex: i + 1, sourcePages: source, translatedPages: translated);
-    final issues = TranslationChecks.run(doc);
-    await db.batchesDao.saveReviewedTranslation(
-      id,
-      translatedText: html,
-      sourceMarkdown: BatchDocument.encodePages(source),
-      translatedMarkdown: BatchDocument.encodePages(translated),
-      reviewStatus: ReviewStatus.fromIssues(issues),
-      issues: TranslationIssue.encodeList(issues),
-      isTranslated: true,
-      chapterTitles: titles,
+  await db.seedBook('book');
+  for (final (i, (title, lines)) in <(String, List<Line>)>[
+    ('Prologue', [('一。', 'One.'), ('二です。', '二です。')]),
+    ('Chapter 1', [('三。', 'Three.')]),
+  ].indexed) {
+    await db.seedChapter(
+      'book',
+      i,
+      lines,
+      title: title,
+      issues: TranslationChecks.run(textOf(lines, chapterIndex: i).paragraphs),
     );
   }
   return db;
@@ -77,53 +59,32 @@ Future<void> unmount(WidgetTester tester, AppDatabase db) async {
 }
 
 void main() {
-  test('batch names use translated chapter titles', () async {
-    final db = await seededDatabase();
+  test('chapter names use translated chapter titles', () async {
+    final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
     addTearDown(db.close);
-    final batches = await db.batchesDao.getBatchesByBook('book');
-    for (final (i, title, translated) in [
-      (0, 'プロローグ', 'Prologue'),
-      (1, '第1話', ''),
-    ]) {
-      final chapter = await db.chaptersDao.insertChapter(
-        ChaptersCompanion.insert(
-          bookId: 'book',
-          chapterIndex: i,
-          title: title,
-          translatedTitle: translated,
-          htmlPrefix: '',
-          htmlSuffix: '',
-          sourceHref: 'ep$i',
-          imageRefs: '[]',
-        ),
-      );
-      await db.chapterBatchJunctionDao.insertJunction(
-        ChapterBatchJunctionCompanion.insert(
-          chapterId: chapter,
-          batchId: batches[i].id,
-          sequenceOrder: 0,
-        ),
-      );
-    }
+    await db.seedBook('book');
+    await db.seedChapter('book', 0, [
+      ('一。', 'One.'),
+    ], title: 'プロローグ', translatedTitle: 'Prologue');
+    final second = await db.seedChapter('book', 1, [
+      ('二。', null),
+    ], title: '第1話');
     final repository = ReviewRepository(database: db);
     // Untranslated titles fall back to the original.
-    expect((await repository.batches('book')).map((b) => b.label), [
-      'Batch 1 · Prologue',
-      'Batch 2 · 第1話',
+    expect((await repository.chapters('book')).map((c) => c.label), [
+      'Chapter 1 · Prologue',
+      'Chapter 2 · 第1話',
     ]);
-    expect((await repository.batch('book', 2)).label, 'Batch 2 · 第1話');
+    expect((await repository.chapter('book', 1)).label, 'Chapter 2 · 第1話');
 
-    final updates = repository.watchBatches('book').map(
-      (list) => list.map((b) => b.label).toList(),
-    );
+    final updates = repository
+        .watchChapters('book')
+        .map((list) => list.map((c) => c.label).toList());
     final seen = expectLater(
       updates,
-      emitsThrough(['Batch 1 · Prologue', 'Batch 2 · Episode 1']),
+      emitsThrough(['Chapter 1 · Prologue', 'Chapter 2 · Episode 1']),
     );
-    await db.chaptersDao.setTranslatedTitleByHand(
-      (await db.chaptersDao.getChaptersByBook('book'))[1].id,
-      'Episode 1',
-    );
+    await db.chaptersDao.setTranslatedTitleByHand(second, 'Episode 1');
     await seen;
   });
 
@@ -156,12 +117,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('wide layout shows batches, paragraphs and issues, without the assistant', (tester) async {
+  testWidgets('wide layout shows chapters, paragraphs and issues, without the assistant', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(1400, 900), db!);
 
-    expect(find.text('2 of 2 translated'), findsOneWidget);
-    expect(find.text('b1.2'), findsOneWidget);
+    expect(find.text('2 of 2 chapters translated'), findsOneWidget);
+    expect(find.text('c1.2'), findsOneWidget);
     expect(find.text('二です。'), findsNWidgets(2));
     expect(find.textContaining('Japanese'), findsWidgets);
     // The assistant has a tab of its own on the book screen.
@@ -210,8 +171,8 @@ void main() {
         ],
       ),
     );
-    final row = find.byKey(const ValueKey(('add-swipe', 'b1.2')));
-    final text = find.text('b1.2');
+    final row = find.byKey(const ValueKey(('add-swipe', 'c1.2')));
+    final text = find.text('c1.2');
     final start = tester.getTopLeft(text);
     // Slide slowly so it's the distance, not a flick, that counts.
     final gesture = await tester.startGesture(tester.getCenter(row));
@@ -227,16 +188,16 @@ void main() {
     await tester.pumpAndSettle();
     // The row springs back and the paragraph waits as a chip.
     expect(tester.getTopLeft(text), start);
-    expect(find.byKey(const ValueKey('added-b1.2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('added-c1.2')), findsOneWidget);
     expect(find.byTooltip('Goes with the next assistant message'), findsOneWidget);
 
     // Swiping it again takes it out; once more puts it back.
     await tester.drag(row, const Offset(-400, 0));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('added-b1.2')), findsNothing);
+    expect(find.byKey(const ValueKey('added-c1.2')), findsNothing);
     await tester.drag(row, const Offset(400, 0));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('added-b1.2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('added-c1.2')), findsOneWidget);
 
     // Let the snack bar go, as it covers the composer here.
     await tester.pump(const Duration(seconds: 3));
@@ -246,10 +207,10 @@ void main() {
     await tester.tap(find.byKey(const Key('conversation-composer-submit')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('added-b1.2')), findsNothing);
+    expect(find.byKey(const ValueKey('added-c1.2')), findsNothing);
     expect(
       backend.requests.first.last.content,
-      contains('[Paragraphs the user added: b1.2]\nb1.2\nJapanese: 二です。\n'),
+      contains('[Paragraphs the user added: c1.2]\nc1.2\nJapanese: 二です。\n'),
     );
     await unmount(tester, db);
   });
@@ -264,7 +225,7 @@ void main() {
     expect(find.text('Join with previous'), findsNothing);
     await tester.tap(find.text('Add to the assistant message'));
     await tester.pumpAndSettle();
-    expect(find.text('Added b1.1 to the assistant message.'), findsOneWidget);
+    expect(find.text('Added c1.1 to the assistant message.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     await unmount(tester, db);
@@ -300,7 +261,7 @@ void main() {
     final backend = QueueBackend([
       mpa.ToolTurn(toolCalls: [
         mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
-          'from': 'b1.1',
+          'from': 'c1.1',
           'lines': ['Number one.'],
         }),
       ]),
@@ -315,7 +276,7 @@ void main() {
     );
     await tester.tap(find.text('Edit'));
     await tester.pump();
-    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'Improve b1.1');
+    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'Improve c1.1');
     await tester.pump();
     await tester.tap(find.byKey(const Key('conversation-composer-submit')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
@@ -378,13 +339,13 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('on a phone the batch picker and note arrows share one bar', (tester) async {
+  testWidgets('on a phone the chapter picker and note arrows share one bar', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
 
     final picker = tester.getCenter(find.byType(DropdownButton<int>)).dy;
     expect(tester.getCenter(find.byTooltip('Next note')).dy, closeTo(picker, 2));
-    expect(tester.getCenter(find.byTooltip('Batch actions')).dy, closeTo(picker, 2));
+    expect(tester.getCenter(find.byTooltip('Chapter actions')).dy, closeTo(picker, 2));
     // No second title or paragraph count under the picker.
     expect(find.textContaining('paragraphs'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -399,7 +360,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('review-note')));
     await tester.pumpAndSettle();
-    expect(find.text('Add note to b1.1'), findsOneWidget);
+    expect(find.text('Add note to c1.1'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('review-note-field')), 'Sounds stiff');
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
@@ -411,17 +372,17 @@ void main() {
       tester.getSize(find.ancestor(of: find.text('1 flagged'), matching: find.byType(SizedBox)).first).height,
       40,
     );
-    final batch = await tester.runAsync(() => ReviewRepository(database: db).batch('book', 1));
+    final chapter = await tester.runAsync(() => ReviewRepository(database: db).chapter('book', 0));
     expect(
-      batch!.issues.where((i) => i.code == readerFlagCode && i.alias == 'b1.1'),
+      chapter!.issues.where((i) => i.code == readerFlagCode && i.alias == 'c1.1'),
       hasLength(1),
     );
     expect(tester.takeException(), isNull);
     await unmount(tester, db);
   });
   Future<String?> translationOf(WidgetTester tester, AppDatabase db, String alias) async {
-    final batch = await tester.runAsync(() => ReviewRepository(database: db).batch('book', 1));
-    return batch!.document.paragraphs.where((p) => p.alias == alias).firstOrNull?.translation;
+    final chapter = await tester.runAsync(() => ReviewRepository(database: db).chapter('book', 0));
+    return chapter!.document.paragraphs.where((p) => p.alias == alias).firstOrNull?.translation;
   }
 
   Future<void> settleSave(WidgetTester tester) async {
@@ -439,13 +400,13 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await settleSave(tester);
 
-    expect(await translationOf(tester, db, 'b1.1'), 'Just one.');
+    expect(await translationOf(tester, db, 'c1.1'), 'Just one.');
     expect(find.text('Just one.'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Save'), findsNothing);
 
-    await tester.tap(find.byTooltip('Undo: Edited b1.1'));
+    await tester.tap(find.byTooltip('Undo: Edited c1.1'));
     await settleSave(tester);
-    expect(await translationOf(tester, db, 'b1.1'), 'One.');
+    expect(await translationOf(tester, db, 'c1.1'), 'One.');
     expect(find.text('One.'), findsOneWidget);
     await unmount(tester, db);
   });
@@ -465,8 +426,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('review-join-previous')));
     await settleSave(tester);
-    expect(await translationOf(tester, db, 'b1.1'), 'One. 二です。');
-    expect(find.text('b1.2'), findsNothing);
+    expect(await translationOf(tester, db, 'c1.1'), 'One. 二です。');
+    expect(find.text('c1.2'), findsNothing);
 
     // The message over the first row goes by itself.
     await tester.pump(const Duration(seconds: 11));
@@ -475,9 +436,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('review-split')));
     await settleSave(tester);
-    expect(await translationOf(tester, db, 'b1.1'), 'One.');
-    expect(await translationOf(tester, db, 'b1.2'), '二です。');
-    expect(find.text('b1.2'), findsOneWidget);
+    expect(await translationOf(tester, db, 'c1.1'), 'One.');
+    expect(await translationOf(tester, db, 'c1.2'), '二です。');
+    expect(find.text('c1.2'), findsOneWidget);
     await unmount(tester, db);
   });
 
@@ -494,7 +455,7 @@ void main() {
     expect(marked, findsNothing);
     ProviderScope.containerOf(context)
         .read(reviewFocusProvider('book').notifier)
-        .state = ['b1.1', 'b1.2'];
+        .state = ['c1.1', 'c1.2'];
     await tester.pumpAndSettle();
     expect(marked, findsNWidgets(2));
     await unmount(tester, db);
@@ -507,7 +468,7 @@ void main() {
       mpa.ToolTurn(text: [for (var i = 0; i < 40; i++) 'Point $i.'].join('\n\n')),
       mpa.ToolTurn(toolCalls: [
         mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
-          'from': 'b1.1',
+          'from': 'c1.1',
           'lines': ['Number one.'],
         }),
       ]),
@@ -533,7 +494,7 @@ void main() {
     }
 
     await send('Tell me about it');
-    await send('Improve b1.1');
+    await send('Improve c1.1');
     await send('Why this edit?');
     final question = find.text('Why this edit?');
     final pinned = tester.getTopLeft(question).dy;
@@ -551,7 +512,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
     await settleSave(tester);
-    expect(await translationOf(tester, db, 'b1.1'), 'Number one.');
+    expect(await translationOf(tester, db, 'c1.1'), 'Number one.');
     expect(find.text('Approved'), findsOneWidget);
     await unmount(tester, db);
   });
@@ -566,7 +527,7 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await settleSave(tester);
 
-    expect(await translationOf(tester, db, 'b1.1'), 'One.');
+    expect(await translationOf(tester, db, 'c1.1'), 'One.');
     expect(find.text('One.'), findsOneWidget);
     expect(find.text('Not this.'), findsNothing);
     await unmount(tester, db);
@@ -576,14 +537,14 @@ void main() {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(1400, 900), db!);
     Future<List<TranslationIssue>> issues() async =>
-        (await tester.runAsync(() => ReviewRepository(database: db).batch('book', 1)))!.issues;
+        (await tester.runAsync(() => ReviewRepository(database: db).chapter('book', 0)))!.issues;
     final before = await issues();
-    expect(before.where((i) => i.alias == 'b1.2'), isNotEmpty);
+    expect(before.where((i) => i.alias == 'c1.2'), isNotEmpty);
 
     await tester.tap(find.byTooltip('Ignore: not a real problem').first);
     await settleSave(tester);
 
-    expect((await issues()).where((i) => i.alias == 'b1.2'), isEmpty);
+    expect((await issues()).where((i) => i.alias == 'c1.2'), isEmpty);
     await unmount(tester, db);
   });
 
@@ -603,8 +564,8 @@ void main() {
     await settleSave(tester);
 
     expect(find.text('Sounds stiff'), findsNothing);
-    final batch = await tester.runAsync(() => ReviewRepository(database: db).batch('book', 1));
-    expect(batch!.issues.where((i) => i.code == readerFlagCode), isEmpty);
+    final chapter = await tester.runAsync(() => ReviewRepository(database: db).chapter('book', 0));
+    expect(chapter!.issues.where((i) => i.code == readerFlagCode), isEmpty);
     await unmount(tester, db);
   });
 
@@ -612,7 +573,7 @@ void main() {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
 
-    final source = find.byKey(const ValueKey(('review-source', 'b1.1')));
+    final source = find.byKey(const ValueKey(('review-source', 'c1.1')));
     expect(source, findsOneWidget);
     await tester.longPressAt(tester.getTopLeft(source) + const Offset(6, 10));
     await tester.pumpAndSettle();
@@ -635,7 +596,7 @@ void main() {
   testWidgets('swiping over the Japanese still adds the paragraph', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
-    final source = find.byKey(const ValueKey(('review-source', 'b1.2')));
+    final source = find.byKey(const ValueKey(('review-source', 'c1.2')));
     await tester.dragFrom(
       tester.getTopLeft(source) + const Offset(10, 10),
       const Offset(250, 0),
@@ -655,7 +616,7 @@ void main() {
   testWidgets('a mouse drag selects the Japanese instead of swiping', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(1400, 900), db!);
-    final source = find.byKey(const ValueKey(('review-source', 'b1.2')));
+    final source = find.byKey(const ValueKey(('review-source', 'c1.2')));
     final start = tester.getTopLeft(source) + const Offset(2, 8);
     final gesture = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
     await tester.pump();

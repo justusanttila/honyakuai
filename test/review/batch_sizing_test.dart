@@ -41,33 +41,19 @@ void main() {
   });
 
   group('BatchMeasure', () {
-    const japanese =
-        '「お前、本当にそれでいいのか？」\n'
-        '彼は静かに尋ねた。窓の外では雨が降り続いていて、街の灯りがぼんやりと滲んでいた。\n'
-        '私は答えられなかった。あの日、師匠が残した言葉が、今も胸の奥で燻っている。';
-
-    String html(String text) =>
-        [for (final line in text.split('\n')) '<p>$line</p>'].join('\n');
-
-    test('Japanese into English comes to about half its tokens', () {
-      final measure = BatchMeasure(maxAnswerTokens: 3000);
-      expect(measure.answerPerSourceToken, closeTo(0.48, 0.05));
+    test('Japanese into English comes to about half its characters', () {
+      const measure = BatchMeasure(maxAnswerTokens: 3000);
+      const japanese =
+          '「お前、本当にそれでいいのか？」'
+          '彼は静かに尋ねた。窓の外では雨が降り続いていて、街の灯りがぼんやりと滲んでいた。'
+          '私は答えられなかった。あの日、師匠が残した言葉が、今も胸の奥で燻っている。';
       // An English translation of these lines is about 70 tokens, with
       // the three paragraph markers.
-      expect(measure.answerTokens(html(japanese)), inInclusiveRange(60, 110));
-    });
-
-    test('the markup of the stored HTML does not count', () {
-      final measure = BatchMeasure(maxAnswerTokens: 3000);
       expect(
-        measure.answerTokens(
-          '<div class="main"><p class="indent"><span class="c1">'
-          '<ruby>彼<rt>かれ</rt></ruby>は静かに尋ねた。</span></p></div>',
-        ),
-        measure.answerTokens('<p>彼は静かに尋ねた。</p>'),
+        measure.answerTokens(characters: japanese.length, paragraphs: 3),
+        inInclusiveRange(60, 110),
       );
-      expect(measure.answerTokens('<p><br/></p><p></p>'), 0);
-      expect(measure.answerTokens('<p>{{IMG:0}}</p>'), greaterThan(0));
+      expect(measure.answerTokens(characters: 0, paragraphs: 0), 0);
     });
 
     test('a translation into Japanese is longer in tokens than its source', () {
@@ -75,7 +61,8 @@ void main() {
         maxAnswerTokens: 3000,
         languages: LanguagePair.of('en', 'ja'),
       );
-      expect(measure.answerPerSourceToken, greaterThan(1.5));
+      final english = BatchMeasure.tokensPerCharacter(WritingScript.latin);
+      expect(measure.tokensPerSourceCharacter / english, greaterThan(1.5));
     });
   });
 }

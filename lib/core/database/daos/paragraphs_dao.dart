@@ -258,12 +258,10 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
           .get();
 
   /// Fires at once and again whenever any chapter's text or notes change.
-  Stream<void> watchText() async* {
-    yield null;
-    yield* attachedDatabase.tableUpdates(
-      TableUpdateQuery.onAllTables([chapters, paragraphs, paragraphNotes]),
-    );
-  }
+  Stream<void> watchText() => customSelect(
+    'SELECT 1',
+    readsFrom: {chapters, paragraphs, paragraphNotes},
+  ).watch();
 
   Future<List<ParagraphNoteRow>> _notes(
     String where,

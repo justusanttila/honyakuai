@@ -3,7 +3,6 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
-import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
 import 'package:honyakuai/features/review/domain/passage_retranslator.dart';
@@ -12,6 +11,7 @@ import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../helpers/queue_backend.dart';
+import '../helpers/texts.dart';
 
 void main() {
   late AppDatabase db;
@@ -21,55 +21,30 @@ void main() {
   setUp(() async {
     db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
     repo = ReviewRepository(database: db);
-    await db
-        .into(db.books)
-        .insert(
-          BooksCompanion.insert(
-            id: 'book',
-            title: 'Book',
-            language: 'ja',
-            createdAt: DateTime(2026),
-            lastAccessedAt: DateTime(2026),
-          ),
-        );
-    final id = await db.batchesDao.insertBatch(
-      BatchesCompanion.insert(
-        bookId: 'book',
-        batchIndex: 1,
-        batchType: 'content',
-        originalText: '<p>一。</p><p>リンは笑った。</p><p>三。</p>',
-        translatedText: '',
-      ),
-    );
-    await db.batchesDao.saveReviewedTranslation(
-      id,
-      translatedText: '',
-      sourceMarkdown: BatchDocument.encodePages(['一。\nリンは笑った。\n三。']),
-      translatedMarkdown: BatchDocument.encodePages([
-        'One.\nリン laughed.\nThree.',
-      ]),
-      reviewStatus: ReviewStatus.needsReview,
-      issues: '[]',
-      isTranslated: true,
-    );
-    await repo.recheck('book', 1, glossary);
+    await db.seedBook('book');
+    await db.seedChapter('book', 0, [
+      ('一。', 'One.'),
+      ('リンは笑った。', 'リン laughed.'),
+      ('三。', 'Three.'),
+    ]);
+    await repo.recheck('book', 0, glossary);
   });
   tearDown(() => db.close());
 
   test('finds flagged paragraphs by kind', () async {
-    final batches = await repo.batches('book');
-    final counts = flaggedCounts(batches);
+    final chapters = await repo.openChapters('book');
+    final counts = flaggedCounts(chapters);
     expect(counts[PassageFlagKind.leftoverJapanese], 1);
     expect(counts[PassageFlagKind.glossary], 1);
 
     final targets = flaggedPassages(
-      batches,
+      chapters,
       kinds: {PassageFlagKind.leftoverJapanese},
     );
-    expect(targets.map((t) => t.alias), ['b1.2']);
+    expect(targets.map((t) => t.alias), ['c1.2']);
     expect(targets.single.reasons.single, contains('Japanese'));
-    expect(flaggedPassages(batches, aliases: {'b1.3'}).map((t) => t.alias), [
-      'b1.3',
+    expect(flaggedPassages(chapters, aliases: {'c1.3'}).map((t) => t.alias), [
+      'c1.3',
     ]);
   });
 
@@ -82,31 +57,31 @@ void main() {
         bookId: 'book',
         model: (system, user, {required maxTokens, cancelToken}) async {
           prompt = user;
-          return {'b1.2': 'Rin laughed.', 'b1.1': 'Not asked for.'};
+          return {'c1.2': 'Rin laughed.', 'c1.1': 'Not asked for.'};
         },
       );
-      final batches = await repo.batches('book');
+      final chapters = await repo.openChapters('book');
       final result = await retranslator.run(
-        flaggedPassages(batches),
+        flaggedPassages(chapters),
         glossary: () async => glossary,
       );
 
-      expect(prompt, contains('b1.2 FIX'));
-      expect(prompt, contains('b1.1 (context)'));
+      expect(prompt, contains('c1.2 FIX'));
+      expect(prompt, contains('c1.1 (context)'));
       expect(prompt, contains('リン → Rin'));
       expect(result.changed, 1);
       expect(result.stillJapanese, isEmpty);
-      final batch = await repo.batch('book', 1);
+      final chapter = await repo.chapter('book', 0);
       expect(
-        batch.document.translatedPages.single,
-        'One.\nRin laughed.\nThree.',
+        await db.translationsOf('book', 0),
+        ['One.', 'Rin laughed.', 'Three.'],
       );
-      expect(batch.issues, isEmpty);
+      expect(chapter.issues, isEmpty);
 
       await repo.undo('book', result.edits.single, glossary);
       expect(
-        (await repo.batch('book', 1)).document.translatedPages.single,
-        'One.\nリン laughed.\nThree.',
+        await db.translationsOf('book', 0),
+        ['One.', 'リン laughed.', 'Three.'],
       );
     },
   );
@@ -116,52 +91,49 @@ void main() {
       repository: repo,
       bookId: 'book',
       model: (system, user, {required maxTokens, cancelToken}) async => {
-        'b1.2': 'リン laughed again.',
+        'c1.2': 'リン laughed again.',
       },
     );
     final result = await retranslator.run(
-      flaggedPassages(await repo.batches('book'), aliases: {'b1.2', 'b1.3'}),
+      flaggedPassages(await repo.openChapters('book'), aliases: {'c1.2', 'c1.3'}),
       glossary: () async => glossary,
     );
-    expect(result.stillJapanese, ['b1.2']);
-    expect(result.skipped, ['b1.3']);
+    expect(result.stillJapanese, ['c1.2']);
+    expect(result.skipped, ['c1.3']);
     expect(result.summary(), contains('still contain Japanese'));
   });
 
   test('reads text answers from models without tool calls', () {
     expect(
       PassageRetranslator.parseLines(
-        'b1.2: Rin laughed.\n⟦b1.3⟧ Three.\nnoise',
+        'c1.2: Rin laughed.\n⟦c1.3⟧ Three.\nnoise',
       ),
-      {'b1.2': 'Rin laughed.', 'b1.3': 'Three.'},
+      {'c1.2': 'Rin laughed.', 'c1.3': 'Three.'},
     );
     expect(
       passagesFromToolArguments({
         'passages': [
-          {'paragraph': '⟦b1.2⟧', 'english': 'Rin laughed.'},
+          {'paragraph': '⟦c1.2⟧', 'english': 'Rin laughed.'},
         ],
       }),
-      {'b1.2': 'Rin laughed.'},
+      {'c1.2': 'Rin laughed.'},
     );
   });
 
   test('an ignored glossary flag stays hidden after an edit', () async {
-    final flag = (await repo.batch(
-      'book',
-      1,
-    )).issues.singleWhere((i) => i.code == 'glossary');
-    await repo.ignoreIssue('book', 1, flag);
+    final flag = (await repo.chapter('book', 0)).issues.singleWhere((i) => i.code == 'glossary');
+    await repo.ignoreIssue('book', 0, flag);
     await repo.replaceParagraphs(
       bookId: 'book',
-      batchIndex: 1,
+      chapterIndex: 0,
       from: 2,
       to: 2,
       lines: ['She laughed.'],
       glossary: glossary,
     );
-    final batch = await repo.batch('book', 1);
-    expect(batch.issues, isEmpty);
-    expect(batch.status, ReviewStatus.clean);
+    final chapter = await repo.chapter('book', 0);
+    expect(chapter.issues, isEmpty);
+    expect(chapter.status, ReviewStatus.clean);
   });
 
   test('the assistant redoes flagged passages after approval', () async {
@@ -187,7 +159,7 @@ void main() {
         repository: repo,
         loadGlossary: () async => glossary,
         saveGlossary: (_) async {},
-        retranslate: (_, _) async => 'done',
+        retranslate: (_, _, _, {onlyMissing = false}) async => 'done',
         retranslatePassages: (targets, cancelToken, turnId) =>
             PassageRetranslator(
               repository: repo,
@@ -206,8 +178,8 @@ void main() {
     await chat.approve(chat.pendingProposals.single.call.id);
     expect(edits, hasLength(1));
     expect(
-      (await repo.batch('book', 1)).document.translatedPages.single,
-      'One.\nRin laughed.\nThree.',
+      await db.translationsOf('book', 0),
+      ['One.', 'Rin laughed.', 'Three.'],
     );
     expect(
       backend.requests.last.last.content,

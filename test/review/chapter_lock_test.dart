@@ -5,71 +5,71 @@ import 'package:honyakuai/features/translation/presentation/providers/translatio
 import 'review_view_test.dart' show seededDatabase;
 
 void main() {
-  test('a run locks only the batches it still has to translate', () {
+  test('a run locks only the chapters it still has to translate', () {
     final run = ActiveRun(
       bookId: 'book',
       epubPath: '/b/book.epub',
-      pendingBatches: {2},
+      pendingChapters: {1},
     );
-    expect(run.locks('book', 2), isTrue);
-    expect(run.locks('book', 1), isFalse);
-    expect(run.locks('other', 2), isFalse);
-    // Before the run knows its batches, the whole book waits.
+    expect(run.locks('book', 1), isTrue);
+    expect(run.locks('book', 0), isFalse);
+    expect(run.locks('other', 1), isFalse);
+    // Before the run knows its chapters, the whole book waits.
     final starting = ActiveRun(bookId: 'book', epubPath: '/b/book.epub');
-    expect(starting.locks('book', 1), isTrue);
+    expect(starting.locks('book', 0), isTrue);
   });
 
-  test('a batch the run still has is not edited; a finished one is', () async {
+  test('a chapter the run still has is not edited; a finished one is', () async {
     final db = await seededDatabase();
     addTearDown(db.close);
     var run = ActiveRun(
       bookId: 'book',
       epubPath: '/b/book.epub',
-      pendingBatches: {2},
+      pendingChapters: {1},
     );
     final repo = ReviewRepository(
       database: db,
-      isBatchBusy: (bookId, batchIndex) => run.locks(bookId, batchIndex),
+      isChapterBusy: (bookId, chapterIndex) => run.locks(bookId, chapterIndex),
     );
 
     await expectLater(
       repo.replaceParagraphs(
         bookId: 'book',
-        batchIndex: 2,
+        chapterIndex: 1,
         from: 1,
         to: 1,
         lines: ['Three!'],
         glossary: const [],
       ),
-      throwsA(isA<BatchBusyException>()),
+      throwsA(isA<ChapterBusyException>()),
     );
     await expectLater(
-      repo.dismissIssues('book', 2, (_) => true),
-      throwsA(isA<BatchBusyException>()),
+      repo.dismissIssues('book', 1, (_) => true),
+      throwsA(isA<ChapterBusyException>()),
     );
 
     final edit = await repo.replaceParagraphs(
       bookId: 'book',
-      batchIndex: 1,
+      chapterIndex: 0,
       from: 1,
       to: 1,
       lines: ['One!'],
       glossary: const [],
     );
-    expect(edit.batchIndex, 1);
+    expect(edit.chapterIndex, 0);
 
-    // Once the run is past it, batch 2 is free again.
-    run = run.copyWith(pendingBatches: {});
+    // Once the run is past it, chapter 2 is free again.
+    run = run.copyWith(pendingChapters: {});
     await repo.replaceParagraphs(
       bookId: 'book',
-      batchIndex: 2,
+      chapterIndex: 1,
       from: 1,
       to: 1,
       lines: ['Three!'],
       glossary: const [],
     );
     expect(
-      (await repo.batch('book', 2)).document.paragraphs.first.translation,
+      (await repo.chapter('book', 1)).document.paragraphs.first.translation,
       'Three!',
     );
   });

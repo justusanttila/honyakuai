@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:json_repair_flutter/json_repair_flutter.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:tiktoken/tiktoken.dart';
@@ -166,6 +167,12 @@ class TranslationEngine {
     relevant.addAll(englishOnlySuggestions);
     return relevant;
   }
+
+  /// The answer in the text of a model that calls no tools, however it
+  /// wrapped or broke the JSON; null when there is none.
+  @visibleForTesting
+  static Map<String, dynamic>? decodeAnswer(String text) =>
+      _extractBestMarkdownResponseObject(text);
 
   static Map<String, dynamic>? _decodeJsonObject(String jsonStr) {
     try {
