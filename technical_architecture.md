@@ -556,8 +556,8 @@ because they reject forced tool choice.
   `TranslationEdit` with the rows' text before and after, so it can be
   undone later, also after a restart, unless a paragraph of it was changed
   again.
-- **Join with previous** and **Split joined lines** (paragraph editor and
-  row menu): `joinParagraphs` / `splitParagraph` set and clear `joined` on
+- **Join with previous** and **Split joined lines** (Fix lines… in the
+  paragraph editor and row menu): `joinParagraphs` / `splitParagraph` set and clear `joined` on
   the rows. No other number moves. A snackbar offers to translate the
   joined paragraph again.
 - **Move translations down / up** (same menus): when the model skipped or
@@ -585,8 +585,8 @@ because they reject forced tool choice.
 - **Translate flagged passages again**: `PassageRetranslator`
   (review/domain/passage_retranslator.dart) sends only the paragraphs
   that carry chosen kinds of flags, with the reason for each, and puts
-  the new English back by alias. It is reachable from the chapter and book
-  menus, per issue, from the reader flags banner, and as the assistant's
+  the new English back by alias. It is reachable from the chapter
+  menu's Translate…, per issue, from the reader flags banner, and as the assistant's
   `retranslate_passages` tool.
 
 ## 8. Reader

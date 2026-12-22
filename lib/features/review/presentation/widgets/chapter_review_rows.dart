@@ -233,20 +233,27 @@ class _ParagraphRow extends StatelessWidget {
   /// otherwise sit behind a tap, a swipe or the editor's buttons.
   Future<void> _menu(BuildContext context, Offset at) async {
     final hasNote = issues.any((i) => i.code == readerFlagCode);
+    final fixes = _lineFixes(
+      onJoin: onJoin,
+      onSplit: onSplit,
+      onShift: onShift,
+    );
     final actions = <String, VoidCallback>{
       'Edit': onEdit,
+      if (paragraph.source.trim().isNotEmpty)
+        'Ask about the Japanese': () => onAskSource(paragraph.source.trim()),
+      'Translate again': onRetranslate,
       hasNote ? 'Edit note…' : 'Add note…': onNote,
       added
               ? 'Take out of the assistant message'
               : 'Add to the assistant '
                     'message':
           onToggleAdded,
-      if (paragraph.source.trim().isNotEmpty)
-        'Ask about the Japanese': () => onAskSource(paragraph.source.trim()),
-      'Translate again': onRetranslate,
-      'Join with previous': ?onJoin,
-      'Split joined lines': ?onSplit,
-      'Move translations up or down…': ?onShift,
+      if (fixes.isNotEmpty)
+        'Fix lines…': () async {
+          final fix = await showMenuAt<VoidCallback>(context, at, fixes);
+          fix?.call();
+        },
     };
     final labels = actions.keys.toList();
     final chosen = await showMenuAt<int>(context, at, [
@@ -282,7 +289,9 @@ class _ParagraphRow extends StatelessWidget {
             onSplit: onSplit,
             onShift: onShift,
             onNote: onNote,
+            onRetranslate: onRetranslate,
             onAsk: onAsk,
+            savedText: paragraph.translation ?? '',
             hasNote: issues.any((i) => i.code == readerFlagCode),
           )
         : InkWell(
@@ -512,6 +521,33 @@ class _SelectableSourceState extends State<_SelectableSource> {
   }
 }
 
+/// What Fix lines… offers, for where the translation and the original don't
+/// line up.
+List<PopupMenuEntry<VoidCallback>> _lineFixes({
+  VoidCallback? onJoin,
+  VoidCallback? onSplit,
+  VoidCallback? onShift,
+}) => [
+  if (onJoin != null)
+    PopupMenuItem(
+      key: const ValueKey('review-join-previous'),
+      value: onJoin,
+      child: const Text('Join with previous'),
+    ),
+  if (onSplit != null)
+    PopupMenuItem(
+      key: const ValueKey('review-split'),
+      value: onSplit,
+      child: const Text('Split joined lines'),
+    ),
+  if (onShift != null)
+    PopupMenuItem(
+      key: const ValueKey('review-shift'),
+      value: onShift,
+      child: const Text('Move translations up or down…'),
+    ),
+];
+
 class _Editor extends StatelessWidget {
   const _Editor({
     required this.controller,
@@ -519,6 +555,8 @@ class _Editor extends StatelessWidget {
     required this.onCancel,
     required this.onNote,
     required this.onAsk,
+    required this.onRetranslate,
+    required this.savedText,
     required this.hasNote,
     this.onJoin,
     this.onSplit,
@@ -536,6 +574,12 @@ class _Editor extends StatelessWidget {
   /// Opens Ask on the selected words, or the whole paragraph.
   final VoidCallback onAsk;
 
+  /// Translates the paragraph again.
+  final VoidCallback onRetranslate;
+
+  /// The translation as it is stored.
+  final String savedText;
+
   /// Joins the paragraph to the one before it.
   final VoidCallback? onJoin;
 
@@ -552,6 +596,11 @@ class _Editor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fixes = _lineFixes(
+      onJoin: onJoin,
+      onSplit: onSplit,
+      onShift: onShift,
+    );
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.enter): _save,
@@ -591,32 +640,23 @@ class _Editor extends StatelessWidget {
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (onJoin != null)
-                TextButton.icon(
-                  key: const ValueKey('review-join-previous'),
-                  onPressed: onJoin,
-                  icon: const Icon(Icons.merge, size: 18),
-                  label: const Text('Join with previous'),
-                ),
-              if (onSplit != null)
-                TextButton.icon(
-                  key: const ValueKey('review-split'),
-                  onPressed: onSplit,
-                  icon: const Icon(Icons.call_split, size: 18),
-                  label: const Text('Split joined lines'),
-                ),
-              if (onShift != null)
-                TextButton.icon(
-                  key: const ValueKey('review-shift'),
-                  onPressed: onShift,
-                  icon: const Icon(Icons.swap_vert, size: 18),
-                  label: const Text('Move translations'),
-                ),
               TextButton.icon(
                 key: const ValueKey('review-ask'),
                 onPressed: onAsk,
                 icon: const Icon(Icons.lightbulb_outline, size: 18),
                 label: const Text('Ask'),
+              ),
+              // It would replace typing that isn't saved.
+              ValueListenableBuilder(
+                valueListenable: controller,
+                builder: (context, value, _) => TextButton.icon(
+                  key: const ValueKey('review-retranslate'),
+                  onPressed: value.text.trim() == savedText.trim()
+                      ? onRetranslate
+                      : null,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Translate again'),
+                ),
               ),
               TextButton.icon(
                 key: const ValueKey('review-note'),
@@ -624,6 +664,23 @@ class _Editor extends StatelessWidget {
                 icon: const Icon(Icons.flag_outlined, size: 18),
                 label: Text(hasNote ? 'Edit note' : 'Add note'),
               ),
+              if (fixes.isNotEmpty)
+                Builder(
+                  builder: (context) => TextButton.icon(
+                    key: const ValueKey('review-fix-lines'),
+                    onPressed: () async {
+                      final button = context.findRenderObject()! as RenderBox;
+                      final fix = await showMenuAt<VoidCallback>(
+                        context,
+                        button.localToGlobal(Offset.zero),
+                        fixes,
+                      );
+                      fix?.call();
+                    },
+                    icon: const Icon(Icons.format_line_spacing, size: 18),
+                    label: const Text('Fix lines…'),
+                  ),
+                ),
               TextButton(onPressed: onCancel, child: const Text('Cancel')),
               const SizedBox(width: 4),
               FilledButton(onPressed: _save, child: const Text('Save')),

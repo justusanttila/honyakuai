@@ -411,18 +411,60 @@ void main() {
     await unmount(tester, db);
   });
 
+  testWidgets('Translate again waits while the paragraph has unsaved typing', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+    await tester.tap(find.text('One.'));
+    await tester.pumpAndSettle();
+    TextButton button() => tester.widget(find.byKey(const ValueKey('review-retranslate')));
+    expect(button().enabled, isTrue);
+    await tester.enterText(find.widgetWithText(TextField, 'One.'), 'Just one.');
+    await tester.pump();
+    expect(button().enabled, isFalse);
+    await unmount(tester, db);
+  });
+
+  testWidgets('the chapter menu has one Translate, which asks what', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+    await tester.tap(find.byTooltip('Chapter actions'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PopupMenuItem<String>), findsNWidgets(3));
+    await tester.tap(find.text('Translate…'));
+    await tester.pumpAndSettle();
+    // Everything is translated, and c1.2 is flagged.
+    expect(find.text('What is missing'), findsNothing);
+    expect(find.text('Flagged passages'), findsOneWidget);
+    expect(find.text('Flagged passages in the whole book'), findsOneWidget);
+    await tester.tap(find.text('The whole chapter again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Translate chapter 1 again?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await unmount(tester, db);
+  });
+
   testWidgets('joined paragraphs can be split again', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
 
     await tester.tap(find.text('One.'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review-fix-lines')));
+    await tester.pumpAndSettle();
+    // A chapter's first paragraph has none before it.
+    expect(find.text('Join with previous'), findsNothing);
     expect(find.text('Split joined lines'), findsNothing);
+    expect(find.text('Move translations up or down…'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
     // The second row's text shows as source and translation.
     await tester.tap(find.text('二です。').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review-fix-lines')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('review-join-previous')));
     await settleSave(tester);
@@ -433,6 +475,8 @@ void main() {
     await tester.pump(const Duration(seconds: 11));
     await tester.pumpAndSettle();
     await tester.tap(find.text('One. 二です。'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review-fix-lines')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('review-split')));
     await settleSave(tester);

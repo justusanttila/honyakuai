@@ -449,6 +449,62 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     chat.send(message);
   }
 
+  /// Asks what to translate: what is missing, flagged passages here or in
+  /// the whole book, or the chapter.
+  Future<void> _chooseTranslation({required bool hasFlagged}) async {
+    final chapter = widget.chapter;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        Widget option(String value, String title, [String? detail]) => ListTile(
+          key: ValueKey('translate-$value'),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+          title: Text(title),
+          subtitle: detail == null ? null : Text(detail),
+          onTap: () => Navigator.pop(context, value),
+        );
+        return SimpleDialog(
+          title: Text('Translate in chapter ${chapter.number}'),
+          children: [
+            if (chapter.hasText && !chapter.isTranslated)
+              option('missing', 'What is missing'),
+            if (hasFlagged)
+              option('passages', 'Flagged passages', 'Only in this chapter'),
+            option(
+              'retranslate',
+              chapter.hasText ? 'The whole chapter again' : 'The whole chapter',
+              chapter.hasText ? 'Replaces its translation' : null,
+            ),
+            option('book_passages', 'Flagged passages in the whole book'),
+          ],
+        );
+      },
+    );
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      case 'missing':
+        await _retranslate(onlyMissing: true);
+      case 'passages':
+        await translatePassagesAgain(
+          context,
+          ref,
+          widget.bookId,
+          onlyChapter: chapter.chapterIndex,
+        );
+      case 'retranslate':
+        await _retranslate();
+      case 'book_passages':
+        await translatePassagesAgain(context, ref, widget.bookId);
+    }
+  }
+
+  /// Translates paragraph [p] again. Its open editor is closed first, as it
+  /// would hold the old text.
+  void _retranslateParagraph(ChapterParagraph p) {
+    if (_editing == p.number) setState(() => _editing = null);
+    _translateAgain({p.alias});
+  }
+
   /// Translates the chapter: what is missing in it, or all of it anew
   /// once the user agrees to lose what is there.
   Future<void> _retranslate({bool onlyMissing = false}) async {
@@ -596,50 +652,18 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                 'fix. Do not edit.',
                 EditorMode.discuss,
               );
-            case 'passages':
-              await translatePassagesAgain(
-                context,
-                ref,
-                widget.bookId,
-                onlyChapter: chapter.chapterIndex,
-              );
-            case 'book_passages':
-              await translatePassagesAgain(context, ref, widget.bookId);
-            case 'missing':
-              await _retranslate(onlyMissing: true);
-            case 'retranslate':
-              await _retranslate();
+            case 'translate':
+              await _chooseTranslation(hasFlagged: hasFlagged);
           }
         },
         itemBuilder: (context) => [
-          const PopupMenuItem(value: 'checks', child: Text('Run checks again')),
+          const PopupMenuItem(value: 'translate', child: Text('Translate…')),
+          const PopupMenuItem(value: 'checks', child: Text('Run checks')),
           if (chapter.hasText)
             const PopupMenuItem(
               value: 'review',
               child: Text('Ask the assistant to review'),
             ),
-          if (hasFlagged)
-            const PopupMenuItem(
-              value: 'passages',
-              child: Text('Translate flagged passages again'),
-            ),
-          const PopupMenuItem(
-            value: 'book_passages',
-            child: Text('Translate flagged passages in the whole book'),
-          ),
-          if (chapter.hasText && !chapter.isTranslated)
-            const PopupMenuItem(
-              value: 'missing',
-              child: Text('Translate what is missing'),
-            ),
-          PopupMenuItem(
-            value: 'retranslate',
-            child: Text(
-              chapter.hasText
-                  ? 'Translate this chapter again'
-                  : 'Translate this chapter',
-            ),
-          ),
         ],
       ),
     ];
@@ -789,12 +813,7 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                           onNote: () => _note(p),
                           onAsk: () => _ask(p),
                           onAskSource: (words) => _askSource(p, words),
-                          onRetranslate: () => translatePassagesAgain(
-                            context,
-                            ref,
-                            widget.bookId,
-                            aliases: {p.alias},
-                          ),
+                          onRetranslate: () => _retranslateParagraph(p),
                           onToggleAdded: () => _toggleAdded(p),
                         );
                         if (_editing == p.number) return row;
