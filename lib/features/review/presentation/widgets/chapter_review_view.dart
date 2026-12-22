@@ -12,20 +12,20 @@ import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../glossary/data/models/glossary.dart';
+import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../reader/domain/reader_document.dart' show ParagraphRef;
 import '../../../reader/domain/reader_flags.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
 import '../../domain/added_paragraphs.dart';
-import '../../domain/batch_document.dart';
 import '../../domain/editor_tools.dart';
 import '../../domain/note_navigation.dart';
-import '../../domain/paragraph_join.dart';
 import '../../domain/passage_retranslator.dart';
 import '../../domain/review_position.dart';
 import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
+import '../../domain/translation_shift.dart';
 import '../review_providers.dart';
 import 'editor_chat_panel.dart';
 import 'explain_sheet.dart';
@@ -33,32 +33,33 @@ import 'passage_fix_dialog.dart';
 import 'review_status.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 
-part 'batch_review_rows.dart';
+part 'chapter_review_rows.dart';
 part 'paragraph_note_dialog.dart';
+part 'shift_dialog.dart';
 
-/// One batch side by side: Japanese and English per paragraph, the issues
+/// One chapter side by side: Japanese and English per paragraph, the issues
 /// found, and editing by hand.
-class BatchReviewView extends ConsumerStatefulWidget {
-  const BatchReviewView({
+class ChapterReviewView extends ConsumerStatefulWidget {
+  const ChapterReviewView({
     super.key,
     required this.bookId,
-    required this.batch,
+    required this.chapter,
     this.picker,
   });
 
   final String bookId;
-  final ReviewBatch batch;
+  final OpenChapter chapter;
 
-  /// The batch picker of narrow windows. Given, the header is one bar:
-  /// the picker, the note arrows and the batch's buttons, with no title
-  /// of its own (the picker already names the batch).
+  /// The chapter picker of narrow windows. Given, the header is one bar:
+  /// the picker, the note arrows and the chapter's buttons, with no title
+  /// of its own (the picker already names the chapter).
   final Widget? picker;
 
   @override
-  ConsumerState<BatchReviewView> createState() => _BatchReviewViewState();
+  ConsumerState<ChapterReviewView> createState() => _ChapterReviewViewState();
 }
 
-class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
+class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
   int? _editing;
   final _editController = TextEditingController();
   final _scroll = ScrollController();
@@ -70,28 +71,6 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
 
   /// The first of them, where the note arrows go on from.
   String? get _highlight => _marked.firstOrNull;
-
-  /// The paragraph joined last and what it was joined from.
-  (String, JoinedHalves)? _lastJoin;
-
-  /// The batch's joined paragraphs, worked out once for each version of it.
-  (int, int, Set<int>)? _joinedCache;
-
-  Set<int> get _joined {
-    final batch = widget.batch;
-    final cached = _joinedCache;
-    if (cached != null &&
-        cached.$1 == batch.row.id &&
-        cached.$2 == batch.revision) {
-      return cached.$3;
-    }
-    final joined = joinedParagraphs(
-      originalText: batch.row.originalText,
-      document: batch.document,
-    );
-    _joinedCache = (batch.row.id, batch.revision, joined);
-    return joined;
-  }
 
   bool _working = false;
   bool _showSource = true;
@@ -119,16 +98,16 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       ..ensureVisualUpdate();
   }
 
-  /// Tells the assistant which batch and paragraphs are on screen. Runs
+  /// Tells the assistant which chapter and paragraphs are on screen. Runs
   /// after layout, on scroll and when the marked or edited paragraph
   /// changes; the provider only changes when the position does.
   void _reportPosition() {
     if (!mounted) return;
-    final batch = widget.batch;
-    final paragraphs = batch.document.paragraphs;
+    final chapter = widget.chapter;
+    final paragraphs = chapter.document.paragraphs;
     String? first;
     String? last;
-    if (batch.hasText && _list.isAttached) {
+    if (chapter.hasText && _list.isAttached) {
       final range = _list.unobstructedVisibleRange ?? _list.visibleRange;
       if (range != null && paragraphs.isNotEmpty) {
         first = paragraphs[range.$1.clamp(0, paragraphs.length - 1)].alias;
@@ -139,9 +118,9 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
         ? null
         : paragraphs.where((p) => p.number == _editing).firstOrNull?.alias;
     final position = ReviewPosition(
-      batchIndex: batch.batchIndex,
-      label: batch.label,
-      paragraphCount: batch.hasText ? paragraphs.length : 0,
+      chapterIndex: chapter.chapterIndex,
+      label: chapter.label,
+      paragraphCount: chapter.hasText ? paragraphs.length : 0,
       firstVisible: first,
       lastVisible: last,
       selected: editing ?? (_marked.isEmpty ? null : _marked.join(', ')),
@@ -151,9 +130,11 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   }
 
   @override
-  void didUpdateWidget(covariant BatchReviewView oldWidget) {
+  void didUpdateWidget(covariant ChapterReviewView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.batch.batchIndex != widget.batch.batchIndex) _editing = null;
+    if (oldWidget.chapter.chapterIndex != widget.chapter.chapterIndex) {
+      _editing = null;
+    }
   }
 
   final _keys = FocusNode(debugLabel: 'review notes keys');
@@ -191,14 +172,14 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   static const _focusAlignment = 0.1;
 
   /// Moves to the next (or previous) paragraph with notes, going on to the
-  /// following (or earlier) batches once this one has no more.
+  /// following (or earlier) chapters once this one has no more.
   void _goToNote({required bool forward}) {
-    final batches =
-        ref.read(reviewBatchesProvider(widget.bookId)).value ??
-        [widget.batch];
+    final chapters =
+        ref.read(reviewChaptersProvider(widget.bookId)).value ??
+        [widget.chapter];
     final stop = nextNote(
-      batches,
-      widget.batch.batchIndex,
+      chapters,
+      widget.chapter.chapterIndex,
       _highlight,
       forward: forward,
     );
@@ -209,18 +190,16 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       );
       return;
     }
-    if (stop.batchIndex == widget.batch.batchIndex) {
-      final index = widget.batch.document.paragraphs.indexWhere(
+    if (stop.chapterIndex == widget.chapter.chapterIndex) {
+      final index = widget.chapter.document.paragraphs.indexWhere(
         (p) => p.alias == stop.alias,
       );
       _focus([stop.alias], index);
       return;
     }
-    ref.read(selectedReviewBatchProvider(widget.bookId).notifier).state =
-        stop.batchIndex;
-    ref.read(reviewFocusProvider(widget.bookId).notifier).state = [
-      stop.alias,
-    ];
+    ref.read(selectedReviewChapterProvider(widget.bookId).notifier).state =
+        stop.chapterIndex;
+    ref.read(reviewFocusProvider(widget.bookId).notifier).state = [stop.alias];
   }
 
   ReviewRepository get _repo => ref.read(reviewRepositoryProvider);
@@ -245,91 +224,65 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
 
   Future<void> _replace(int number, String line, {String? description}) =>
       _run(() async {
-        final edit = await _repo.replaceParagraphs(
+        await _repo.replaceParagraphs(
           bookId: widget.bookId,
-          batchIndex: widget.batch.batchIndex,
+          chapterIndex: widget.chapter.chapterIndex,
           from: number,
           to: number,
           lines: [line],
           glossary: await _glossary(),
           expectedBefore: {
-            number: widget.batch.document.paragraphs
+            number: widget.chapter.document.paragraphs
                 .where((p) => p.number == number)
                 .firstOrNull
                 ?.translation,
           },
           description: description,
         );
-        final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
-        edits.state = [...edits.state, edit];
-        setState(() => _editing = null);
+        if (mounted) setState(() => _editing = null);
       });
 
   /// Joins paragraph [number] with the next one (that one's Join with
-  /// previous), then offers to translate
-  /// the joined paragraph again, since its English is still two halves.
+  /// previous), then offers to translate the joined paragraph again, since
+  /// its translation is still two halves.
   Future<void> _join(int number) => _run(() async {
-    final paragraphs = widget.batch.document.paragraphs;
-    final halves = JoinedHalves.of(paragraphs[number - 1], paragraphs[number]);
     final alias = await _repo.joinParagraphs(
       bookId: widget.bookId,
-      batchIndex: widget.batch.batchIndex,
+      chapterIndex: widget.chapter.chapterIndex,
       number: number,
       glossary: await _glossary(),
     );
-    _forgetEdits();
     if (!mounted) return;
     setState(() {
       _editing = null;
       _marked = [alias];
-      _lastJoin = (alias, halves);
     });
     Snacks.of(context).success(
       'Joined into $alias. Translate it again so the translation reads '
       'as one sentence.',
       duration: const Duration(seconds: 10),
       actionLabel: 'Translate again',
-      onAction: () {
-        if (!mounted) return;
-        translatePassagesAgain(context, ref, widget.bookId, aliases: {alias});
-      },
+      onAction: () => _translateAgain({alias}),
     );
   });
-
-  /// Earlier edits of this batch name paragraphs by their old numbers once
-  /// some were joined or split, so they can't be undone any more.
-  void _forgetEdits() {
-    final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
-    edits.state = [
-      for (final e in edits.state)
-        if (e.batchIndex != widget.batch.batchIndex) e,
-    ];
-  }
 
   /// Splits joined paragraph [p] into the original's lines again. Right
   /// after a join it is put back as it was; later its translation is
   /// divided by a guess, which the message says.
-  Future<void> _split(BatchParagraph p) => _run(() async {
-    final last = _lastJoin;
-    final halves = last != null && last.$1 == p.alias && last.$2.match(p)
-        ? last.$2
-        : null;
-    final aliases = await _repo.splitParagraph(
+  Future<void> _split(ChapterParagraph p) => _run(() async {
+    final (:aliases, :guessed) = await _repo.splitParagraph(
       bookId: widget.bookId,
-      batchIndex: widget.batch.batchIndex,
+      chapterIndex: widget.chapter.chapterIndex,
       number: p.number,
       glossary: await _glossary(),
-      halves: halves,
     );
-    _forgetEdits();
     if (!mounted) return;
     setState(() {
       _editing = null;
       _marked = aliases;
-      _lastJoin = null;
     });
     final names = '${aliases.first} to ${aliases.last}';
-    if (halves != null) {
+    if (!guessed) {
       Snacks.of(context).success('Split into $names again.');
       return;
     }
@@ -338,28 +291,59 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       'translate them again.',
       duration: const Duration(seconds: 10),
       actionLabel: 'Translate again',
-      onAction: () {
-        if (!mounted) return;
-        translatePassagesAgain(
-          context,
-          ref,
-          widget.bookId,
-          aliases: aliases.toSet(),
-        );
-      },
+      onAction: () => _translateAgain(aliases.toSet()),
     );
   });
 
-  Future<void> _undo(TranslationEdit edit) => _run(() async {
-    await _repo.undo(widget.bookId, edit, await _glossary());
-    final edits = ref.read(manualEditsProvider(widget.bookId).notifier);
-    edits.state = [...edits.state]..remove(edit);
-  });
+  /// Asks how to move the translations from [p] on, for a chapter where
+  /// they are one paragraph off, and moves them.
+  Future<void> _shift(ChapterParagraph p) async {
+    final choice = await showDialog<ShiftChoice>(
+      context: context,
+      builder: (_) =>
+          ShiftTranslationsDialog(text: widget.chapter.document, from: p),
+    );
+    if (choice == null || !mounted) return;
+    await _run(() async {
+      final edit = await _repo.shift(
+        bookId: widget.bookId,
+        chapterIndex: widget.chapter.chapterIndex,
+        from: p.number,
+        to: choice.to,
+        down: choice.down,
+        glossary: await _glossary(),
+      );
+      if (!mounted) return;
+      final emptied = choice.down ? p.alias : null;
+      setState(() {
+        _editing = null;
+        _marked = [p.alias];
+      });
+      Snacks.of(context).success(
+        'Moved ${edit.rows.length} translations '
+        '${choice.down ? 'down' : 'up'}.'
+        '${emptied == null ? '' : ' $emptied has none now.'}',
+        duration: const Duration(seconds: 10),
+        actionLabel: emptied == null ? 'Undo' : 'Translate $emptied',
+        onAction: emptied == null
+            ? () => _undo(edit)
+            : () => _translateAgain({emptied}),
+      );
+    });
+  }
+
+  void _translateAgain(Set<String> aliases) {
+    if (!mounted) return;
+    translatePassagesAgain(context, ref, widget.bookId, aliases: aliases);
+  }
+
+  Future<void> _undo(TranslationEdit edit) =>
+      _run(() async => _repo.undo(widget.bookId, edit, await _glossary()));
 
   /// Asks the model to explain the words selected in [p]'s editor, or the
   /// whole paragraph when nothing is selected. Unsaved edits are what the
   /// model sees.
-  void _explain(BatchParagraph p) {
+  void _explain(ChapterParagraph p) {
     final value = _editController.value;
     final text = value.text.trim();
     final selection = value.selection;
@@ -370,7 +354,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
       context,
       ref,
       bookId: widget.bookId,
-      batchIndex: widget.batch.batchIndex,
+      chapterIndex: widget.chapter.chapterIndex,
       first: p.number,
       selection: selected.isEmpty ? text : selected,
       englishOverride: text.isNotEmpty && text != (p.translation ?? '').trim()
@@ -381,13 +365,13 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
 
   /// Asks the model to explain [words] selected in [p]'s Japanese. An
   /// open editor's unsaved English is what the model sees.
-  void _explainSource(BatchParagraph p, String words) {
+  void _explainSource(ChapterParagraph p, String words) {
     final text = _editing == p.number ? _editController.text.trim() : '';
     explainSelection(
       context,
       ref,
       bookId: widget.bookId,
-      batchIndex: widget.batch.batchIndex,
+      chapterIndex: widget.chapter.chapterIndex,
       first: p.number,
       selection: words,
       inSource: true,
@@ -399,9 +383,9 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
 
   /// Adds a note to paragraph [p] (a flag, as when flagging while
   /// reading), or edits or removes the one it has.
-  Future<void> _note(BatchParagraph p) async {
+  Future<void> _note(ChapterParagraph p) async {
     final existing = readingFlags([
-      widget.batch,
+      widget.chapter,
     ]).where((f) => f.alias == p.alias).firstOrNull;
     final result = await showDialog<ParagraphNoteResult>(
       context: context,
@@ -410,7 +394,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     );
     if (result == null || !mounted) return;
     final repo = _repo;
-    final ref0 = ParagraphRef(widget.batch.batchIndex, p.number);
+    final ref0 = ParagraphRef(widget.chapter.chapterIndex, p.number);
     await _run(() async {
       if (result.remove) {
         await clearFlags(repo, widget.bookId, [ref0]);
@@ -442,77 +426,84 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     chat.send(message);
   }
 
-  Future<void> _retranslate() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Translate batch ${widget.batch.batchIndex} again?'),
-        content: const Text(
-          'This replaces the current translation of the whole batch, including any edits.',
+  /// Translates the chapter: what is missing in it, or all of it anew
+  /// once the user agrees to lose what is there.
+  Future<void> _retranslate({bool onlyMissing = false}) async {
+    if (widget.chapter.hasText && !onlyMissing) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Translate chapter ${widget.chapter.number} again?'),
+          content: const Text(
+            'This replaces the current translation of the whole chapter, '
+            'including any edits. It can be undone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Translate again'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Translate again'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
+      );
+      if (ok != true || !mounted) return;
+    }
     final ai = ref.read(aiServiceProvider);
-    if (ai == null) return;
+    if (ai == null) {
+      Snacks.of(context).warning('Choose a model in Settings first.');
+      return;
+    }
     await _run(() async {
       await _repo.retranslate(
         bookId: widget.bookId,
-        batchIndex: widget.batch.batchIndex,
+        chapterIndex: widget.chapter.chapterIndex,
         aiService: ai,
         glossary: await _glossary(),
         settings: ref.read(translationContextSettingsProvider),
+        onlyMissing: onlyMissing,
       );
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    // Keeps the assistant alive while this batch is open, so a request
+    // Keeps the assistant alive while this chapter is open, so a request
     // sent from the actions menu finishes even when its panel is closed.
     ref.listen(editorChatProvider(widget.bookId), (_, _) {});
     _reportAfterLayout();
-    final batch = widget.batch;
+    final chapter = widget.chapter;
     final theme = Theme.of(context);
-    final edits = ref
-        .watch(manualEditsProvider(widget.bookId))
-        .where((e) => e.batchIndex == batch.batchIndex)
-        .toList();
+    final edits =
+        (ref.watch(translationEditsProvider(widget.bookId)).value ??
+                const <TranslationEdit>[])
+            .where((e) => e.chapterIndex == chapter.chapterIndex)
+            .toList();
     final byAlias = <String, List<TranslationIssue>>{};
-    final general = <TranslationIssue>[];
-    for (final issue in batch.issues) {
-      if (issue.alias != null) {
-        byAlias.putIfAbsent(issue.alias!, () => []).add(issue);
-      } else {
-        general.add(issue);
-      }
+    for (final issue in chapter.issues) {
+      if (issue.alias != null) (byAlias[issue.alias!] ??= []).add(issue);
     }
-    final hasFlagged = batch.issues.any(
+    final hasFlagged = chapter.issues.any(
       (i) => i.alias != null && PassageFlagKind.all.contains(i.code),
     );
-    // A batch the running translation has still to do can't be changed
+    // A chapter the running translation has still to do can't be changed
     // until the run has translated it.
     final busy =
-        ref.watch(activeRunProvider)?.locks(widget.bookId, batch.batchIndex) ??
+        ref
+            .watch(activeRunProvider)
+            ?.locks(widget.bookId, chapter.chapterIndex) ??
         false;
-    final paragraphs = batch.document.paragraphs;
-    final noted = notedAliases(batch);
+    final paragraphs = chapter.document.paragraphs;
+    final noted = notedAliases(chapter);
     final bookHasNotes =
         noted.isNotEmpty ||
         (ref
-                .watch(reviewBatchesProvider(widget.bookId))
+                .watch(reviewChaptersProvider(widget.bookId))
                 .value
-                ?.any((b) => notedAliases(b).isNotEmpty) ??
+                ?.any((c) => notedAliases(c).isNotEmpty) ??
             false);
 
     final added = ref.watch(addedParagraphsProvider(widget.bookId));
@@ -523,8 +514,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
     if (focusIndex >= 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        ref.read(reviewFocusProvider(widget.bookId).notifier).state =
-            const [];
+        ref.read(reviewFocusProvider(widget.bookId).notifier).state = const [];
         _focus(focus, focusIndex);
       });
     }
@@ -563,7 +553,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
         onPressed: () => setState(() => _showSource = !_showSource),
       ),
       PopupMenuButton<String>(
-        tooltip: 'Batch actions',
+        tooltip: 'Chapter actions',
         enabled: !_working && !busy,
         onSelected: (value) async {
           switch (value) {
@@ -571,13 +561,13 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
               await _run(() async {
                 await _repo.recheck(
                   widget.bookId,
-                  batch.batchIndex,
+                  chapter.chapterIndex,
                   await _glossary(),
                 );
               });
             case 'review':
               _askAssistant(
-                'Review batch ${batch.batchIndex} against the original: '
+                'Review chapter ${chapter.number} against the original: '
                 'look for mistranslations, omissions, wrong names or terms, '
                 'and breaks in tone. Flag each real problem with a suggested '
                 'fix. Do not edit.',
@@ -588,17 +578,19 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                 context,
                 ref,
                 widget.bookId,
-                onlyBatch: batch.batchIndex,
+                onlyChapter: chapter.chapterIndex,
               );
             case 'book_passages':
               await translatePassagesAgain(context, ref, widget.bookId);
+            case 'missing':
+              await _retranslate(onlyMissing: true);
             case 'retranslate':
               await _retranslate();
           }
         },
         itemBuilder: (context) => [
           const PopupMenuItem(value: 'checks', child: Text('Run checks again')),
-          if (batch.hasText)
+          if (chapter.hasText)
             const PopupMenuItem(
               value: 'review',
               child: Text('Ask the assistant to review'),
@@ -612,9 +604,18 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
             value: 'book_passages',
             child: Text('Translate flagged passages in the whole book'),
           ),
-          const PopupMenuItem(
+          if (chapter.hasText && !chapter.isTranslated)
+            const PopupMenuItem(
+              value: 'missing',
+              child: Text('Translate what is missing'),
+            ),
+          PopupMenuItem(
             value: 'retranslate',
-            child: Text('Translate this batch again'),
+            child: Text(
+              chapter.hasText
+                  ? 'Translate this chapter again'
+                  : 'Translate this chapter',
+            ),
           ),
         ],
       ),
@@ -639,14 +640,14 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(batch.label, style: theme.textTheme.titleMedium),
+                      Text(chapter.label, style: theme.textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Wrap(
                         spacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          StatusPill(batch: batch),
-                          if (batch.hasText)
+                          StatusPill(chapter: chapter),
+                          if (chapter.hasText)
                             Text(
                               '${paragraphs.length} paragraphs',
                               style: theme.textTheme.bodySmall,
@@ -708,7 +709,7 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'This batch is being translated right now. It can be '
+                        'This chapter is being translated right now. It can be '
                         'edited once the run has translated it.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSecondaryContainer,
@@ -718,31 +719,10 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                   ],
                 ),
               ),
-            if (general.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final issue in general)
-                      _IssueTile(
-                        issue: issue,
-                        onDismiss: () => _dismiss(issue),
-                        onIgnore:
-                            !_working &&
-                                !busy &&
-                                issue.origin == IssueOrigin.check &&
-                                issue.severity != IssueSeverity.error
-                            ? () => _ignore(issue)
-                            : null,
-                      ),
-                  ],
-                ),
-              ),
             const Divider(height: 1),
             Expanded(
-              child: !batch.hasText
-                  ? _EmptyBatch(batch: batch, onTranslate: _retranslate)
+              child: !chapter.hasText
+                  ? _EmptyChapter(chapter: chapter, onTranslate: _retranslate)
                   : SuperListView.builder(
                       controller: _scroll,
                       listController: _list,
@@ -751,11 +731,8 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                       itemBuilder: (context, i) {
                         final p = paragraphs[i];
                         // A paragraph that goes on with the sentence before it
-                        // joins that one; a chapter's first paragraph cannot.
-                        final joinable =
-                            i > 0 &&
-                            paragraphs[i - 1].page == p.page &&
-                            p.source.trim().isNotEmpty;
+                        // joins that one; a chapter's first cannot.
+                        final joinable = i > 0;
                         final row = _ParagraphRow(
                           highlighted: _marked.contains(p.alias),
                           added: added.any((a) => a.alias == p.alias),
@@ -779,10 +756,13 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
                           ),
                           onDismiss: _dismiss,
                           onIgnore: _ignore,
-                          onJoin: joinable ? () => _join(p.number - 1) : null,
-                          onSplit: _joined.contains(p.number)
-                              ? () => _split(p)
+                          onJoin: joinable
+                              ? () => _join(paragraphs[i - 1].number)
                               : null,
+                          onSplit: p.isJoined ? () => _split(p) : null,
+                          onShift: p.isPicture || paragraphs.length < 2
+                              ? null
+                              : () => _shift(p),
                           onNote: () => _note(p),
                           onExplain: () => _explain(p),
                           onExplainSource: (words) => _explainSource(p, words),
@@ -811,11 +791,11 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   }
 
   /// Adds [p] to the assistant's next message, or takes it out again.
-  void _toggleAdded(BatchParagraph p) {
+  void _toggleAdded(ChapterParagraph p) {
     HapticFeedback.selectionClick();
     final notifier = ref.read(addedParagraphsProvider(widget.bookId).notifier);
     final paragraph = AddedParagraph(
-      batchIndex: widget.batch.batchIndex,
+      chapterIndex: widget.chapter.chapterIndex,
       number: p.number,
       preview: previewOf(p.translation, p.source),
     );
@@ -838,13 +818,13 @@ class _BatchReviewViewState extends ConsumerState<BatchReviewView> {
   }
 
   Future<void> _ignore(TranslationIssue issue) => _run(
-    () => _repo.ignoreIssue(widget.bookId, widget.batch.batchIndex, issue),
+    () => _repo.ignoreIssue(widget.bookId, widget.chapter.chapterIndex, issue),
   );
 
   Future<void> _dismiss(TranslationIssue issue) => _run(
     () => _repo.dismissIssues(
       widget.bookId,
-      widget.batch.batchIndex,
+      widget.chapter.chapterIndex,
       (i) =>
           i.code == issue.code &&
           i.alias == issue.alias &&
@@ -905,10 +885,10 @@ class _NoteNavigator extends StatelessWidget {
           ),
           Tooltip(
             message: noted.isEmpty
-                ? 'No notes in this batch'
+                ? 'No notes in this chapter'
                 : noted.length == 1
-                ? '1 note in this batch'
-                : '${noted.length} notes in this batch',
+                ? '1 note in this chapter'
+                : '${noted.length} notes in this chapter',
             child: Text(label, style: theme.textTheme.labelMedium),
           ),
           IconButton(
@@ -924,9 +904,9 @@ class _NoteNavigator extends StatelessWidget {
   }
 }
 
-class _EmptyBatch extends StatelessWidget {
-  const _EmptyBatch({required this.batch, required this.onTranslate});
-  final ReviewBatch batch;
+class _EmptyChapter extends StatelessWidget {
+  const _EmptyChapter({required this.chapter, required this.onTranslate});
+  final OpenChapter chapter;
   final VoidCallback onTranslate;
 
   @override
@@ -944,18 +924,14 @@ class _EmptyBatch extends StatelessWidget {
               color: theme.colorScheme.outline,
             ),
             const SizedBox(height: 12),
-            Text(
-              batch.isLegacy
-                  ? 'This batch was translated by an older version of the app, '
-                        'so its paragraphs cannot be shown side by side. Translate '
-                        'it again to review and edit it here.'
-                  : 'This batch is not translated yet.',
+            const Text(
+              'This chapter is not translated yet.',
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 12),
             FilledButton.tonal(
               onPressed: onTranslate,
-              child: const Text('Translate this batch'),
+              child: const Text('Translate this chapter'),
             ),
           ],
         ),

@@ -24,7 +24,7 @@ class BookInOtherProjectException implements Exception {
 /// The projects and the books in them.
 ///
 /// A project is one series: it owns a glossary and any number of books.
-/// Each book keeps its own batches, review state and assistant chat, so
+/// Each book keeps its own text, review notes and assistant chat, so
 /// every book of a project can be opened for review and editing.
 class ProjectLibrary {
   ProjectLibrary(this.db);
@@ -134,10 +134,9 @@ class ProjectLibrary {
           final entries = await db.glossaryDao.getProjectUserEntries(from);
           await db.glossaryDao.batchInsertEntries([
             for (final e in entries)
-              e.toCompanion(false).copyWith(
-                id: const Value.absent(),
-                projectId: Value(id),
-              ),
+              e
+                  .toCompanion(false)
+                  .copyWith(id: const Value.absent(), projectId: Value(id)),
           ]);
           // The book stays on the shelves it was on.
           await db.shelvesDao.copyShelves(from, id);
@@ -169,11 +168,11 @@ class ProjectLibrary {
   /// glossary and the file itself stay.
   Future<void> deleteBook(String bookId) async {
     await db.transaction(() async {
-      await db.chapterBatchJunctionDao.deleteJunctionsByBook(bookId);
+      await db.paragraphsDao.deleteByBook(bookId);
       await db.chaptersDao.deleteChaptersByBook(bookId);
-      await db.batchesDao.deleteBatchesByBook(bookId);
-      await (db.delete(db.aiSessions)..where((s) => s.bookId.equals(bookId)))
-          .go();
+      await (db.delete(
+        db.aiSessions,
+      )..where((s) => s.bookId.equals(bookId))).go();
       await (db.delete(
         db.bookImages,
       )..where((i) => i.bookId.equals(bookId))).go();
@@ -226,6 +225,6 @@ class ProjectLibrary {
     final id = isMissingFilePath(path)
         ? path.substring('missing-file:'.length)
         : (await db.booksDao.getBookByPath(path))?.id ?? bookIdForPath(path);
-    return db.chapterBatchJunctionDao.bookHasChapters(id);
+    return db.paragraphsDao.bookHasChapters(id);
   }
 }

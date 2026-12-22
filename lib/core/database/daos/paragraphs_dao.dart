@@ -122,6 +122,35 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
     );
   });
 
+  /// Moves rows to other places in their chapter, by id. The rest keep
+  /// theirs, so the new places have to be free or left by these.
+  Future<void> renumber(Map<int, int> places) => transaction(() async {
+    if (places.isEmpty) return;
+    // A place holds one row, so they step aside first.
+    for (final aside in [true, false]) {
+      await batch((b) {
+        for (final MapEntry(key: id, value: place) in places.entries) {
+          b.update(
+            paragraphs,
+            ParagraphsCompanion(position: Value(aside ? -1 - place : place)),
+            where: (p) => p.id.equals(id),
+          );
+        }
+      });
+    }
+  });
+
+  /// Sets which rows come after a break between scenes, by id.
+  Future<void> saveGaps(Iterable<int> ids) => batch((b) {
+    for (final id in ids) {
+      b.update(
+        paragraphs,
+        const ParagraphsCompanion(gapBefore: Value(true)),
+        where: (p) => p.id.equals(id),
+      );
+    }
+  });
+
   Future<List<ParagraphRow>> rowsOf(int chapterId) =>
       (select(paragraphs)
             ..where((p) => p.chapterId.equals(chapterId))
@@ -168,12 +197,11 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
     final all = ids.toList();
     for (var i = 0; i < all.length; i += 500) {
       final part = all.skip(i).take(500).join(', ');
-      for (final row
-          in await customSelect(
-            'SELECT id FROM paragraphs WHERE id IN ($part) '
-            "AND (translation <> '' OR joined = 1)",
-            readsFrom: {paragraphs},
-          ).get()) {
+      for (final row in await customSelect(
+        'SELECT id FROM paragraphs WHERE id IN ($part) '
+        "AND (translation <> '' OR joined = 1)",
+        readsFrom: {paragraphs},
+      ).get()) {
         result.add(row.read<int>('id'));
       }
     }
@@ -182,8 +210,9 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
 
   /// The lines of the book's chapters without their text, to plan a run
   /// with: a novel of a thousand chapters is read in a moment.
-  Future<List<PlanLine>> planLines(String bookId) => customSelect(
-    '''
+  Future<List<PlanLine>> planLines(String bookId) =>
+      customSelect(
+        '''
     SELECT c.id AS chapter_id, c.chapter_index, p.id, p.gap_before, p.joined,
            length(p.source) AS length, p.translation <> '' AS translated,
            CASE WHEN instr(p.source, '{{IMG:') > 0 THEN p.source END AS picture
@@ -191,30 +220,54 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
     WHERE c.book_id = ?
     ORDER BY c.chapter_index, p.position
     ''',
-    variables: [Variable.withString(bookId)],
-    readsFrom: {chapters, paragraphs},
-  ).map((row) {
-    final picture = row.readNullable<String>('picture');
-    return PlanLine(
-      chapterId: row.read<int>('chapter_id'),
-      chapterIndex: row.read<int>('chapter_index'),
-      id: row.read<int>('id'),
-      length: row.read<int>('length'),
-      gapBefore: row.read<bool>('gap_before'),
-      joined: row.read<bool>('joined'),
-      translated: row.read<bool>('translated'),
-      isPicture: picture != null && ChapterParagraph.isPictureLine(picture),
-    );
-  }).get();
+        variables: [Variable.withString(bookId)],
+        readsFrom: {chapters, paragraphs},
+      ).map((row) {
+        final picture = row.readNullable<String>('picture');
+        return PlanLine(
+          chapterId: row.read<int>('chapter_id'),
+          chapterIndex: row.read<int>('chapter_index'),
+          id: row.read<int>('id'),
+          length: row.read<int>('length'),
+          gapBefore: row.read<bool>('gap_before'),
+          joined: row.read<bool>('joined'),
+          translated: row.read<bool>('translated'),
+          isPicture: picture != null && ChapterParagraph.isPictureLine(picture),
+        );
+      }).get();
 
   Future<List<ParagraphNoteRow>> notesOf(int chapterId) =>
       _notes('p.chapter_id = ?', [Variable.withInt(chapterId)]);
 
-  /// The notes of the whole book.
-  Future<List<ParagraphNoteRow>> notesOfBook(String bookId) => _notes(
-    'p.chapter_id IN (SELECT id FROM chapters WHERE book_id = ?)',
-    [Variable.withString(bookId)],
-  );
+  /// The notes of the whole book with where each one is, in order.
+  Future<List<({int chapterIndex, int position, ParagraphNoteRow note})>>
+  placedNotesOf(String bookId) =>
+      customSelect(
+            '''
+    SELECT n.*, c.chapter_index AS at_chapter, p.position AS at_position
+    FROM paragraph_notes n JOIN paragraphs p ON p.id = n.paragraph_id
+    JOIN chapters c ON c.id = p.chapter_id WHERE c.book_id = ?
+    ORDER BY c.chapter_index, p.position, n.id
+    ''',
+            variables: [Variable.withString(bookId)],
+            readsFrom: {paragraphNotes, paragraphs, chapters},
+          )
+          .map(
+            (row) => (
+              chapterIndex: row.read<int>('at_chapter'),
+              position: row.read<int>('at_position'),
+              note: paragraphNotes.map(row.data),
+            ),
+          )
+          .get();
+
+  /// Fires at once and again whenever any chapter's text or notes change.
+  Stream<void> watchText() async* {
+    yield null;
+    yield* attachedDatabase.tableUpdates(
+      TableUpdateQuery.onAllTables([chapters, paragraphs, paragraphNotes]),
+    );
+  }
 
   Future<List<ParagraphNoteRow>> _notes(
     String where,
@@ -490,10 +543,14 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
 
   /// The edits that can be undone, oldest first.
   Stream<List<TranslationEditRow>> watchEdits(String bookId) =>
-      (select(translationEdits)
-            ..where((e) => e.bookId.equals(bookId))
-            ..orderBy([(e) => OrderingTerm.asc(e.id)]))
-          .watch();
+      _edits(bookId).watch();
+  Future<List<TranslationEditRow>> editsOf(String bookId) =>
+      _edits(bookId).get();
+
+  Selectable<TranslationEditRow> _edits(String bookId) =>
+      select(translationEdits)
+        ..where((e) => e.bookId.equals(bookId))
+        ..orderBy([(e) => OrderingTerm.asc(e.id)]);
 
   Future<void> deleteEdit(int id) =>
       (delete(translationEdits)..where((e) => e.id.equals(id))).go();

@@ -3,7 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../core/language/language_profile.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
-import 'batch_document.dart';
+import '../../paragraphs/domain/chapter_text.dart';
 import 'translation_checks.dart';
 
 /// What the model sees when asked to explain a few selected words: the
@@ -37,14 +37,14 @@ class ExplainContext {
   /// The selection is Japanese source text, not words of the translation.
   final bool inSource;
 
-  /// The paragraph before the selection's, if there is one in the batch.
-  final List<BatchParagraph> before;
+  /// The paragraph before the selection's, if there is one in the chapter.
+  final List<ChapterParagraph> before;
 
   /// The paragraphs the selection covers.
-  final List<BatchParagraph> target;
+  final List<ChapterParagraph> target;
 
-  /// The paragraph after the selection's, if there is one in the batch.
-  final List<BatchParagraph> after;
+  /// The paragraph after the selection's, if there is one in the chapter.
+  final List<ChapterParagraph> after;
 
   final List<GlossaryEntry> glossary;
 
@@ -54,9 +54,9 @@ class ExplainContext {
   /// The context for [selection] in the paragraphs [first] to [last] (by
   /// number) of [document]. [englishOverride] replaces the English of a
   /// single target paragraph (text being edited in Review). Null when the
-  /// paragraphs are not in the batch.
+  /// paragraphs are not in the chapter.
   static ExplainContext? fromDocument(
-    BatchDocument document, {
+    ChapterText document, {
     required int first,
     int? last,
     required String selection,
@@ -68,22 +68,13 @@ class ExplainContext {
   }) {
     final paragraphs = document.paragraphs;
     final end = last ?? first;
-    final from = paragraphs.indexWhere((p) => p.number == first);
-    final to = paragraphs.lastIndexWhere((p) => p.number == end);
+    final from = document.indexOf(first);
+    final to = document.indexOf(end);
     if (from < 0 || to < from) return null;
     var target = paragraphs.sublist(from, to + 1);
     if (englishOverride != null && target.length == 1) {
       final p = target.single;
-      target = [
-        BatchParagraph(
-          alias: p.alias,
-          number: p.number,
-          page: p.page,
-          source: p.source,
-          translation: englishOverride,
-          gapBefore: p.gapBefore,
-        ),
-      ];
+      target = [p.withTranslation(englishOverride)];
     }
     final cleanSelection = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
     return ExplainContext(
@@ -106,7 +97,7 @@ class ExplainContext {
   /// The entries whose Japanese term is in the target paragraphs' source,
   /// or whose English is in the selection, highest priority first.
   static List<GlossaryEntry> glossaryFor(
-    List<BatchParagraph> target,
+    List<ChapterParagraph> target,
     String selection,
     List<GlossaryEntry> glossary, {
     LanguagePair languages = LanguagePair.japaneseToEnglish,
@@ -127,7 +118,7 @@ class ExplainContext {
     return hits.take(maxGlossary).toList();
   }
 
-  /// The aliases of the target paragraphs, as `b3.12` or `b3.12–b3.14`.
+  /// The aliases of the target paragraphs, as `c3.12` or `c3.12–c3.14`.
   String get where => target.length == 1
       ? target.single.alias
       : '${target.first.alias}–${target.last.alias}';
@@ -151,11 +142,11 @@ class ExplainContext {
         'The passage, paragraph by paragraph ($s source, then the '
         '$t translation). Paragraphs marked with * hold the selection.',
       );
-    void write(BatchParagraph p, {bool selected = false}) {
+    void write(ChapterParagraph p, {bool selected = false}) {
       out
         ..writeln()
         ..writeln('${p.alias}${selected ? ' *' : ''}')
-        ..writeln('$src: ${_oneLine(p.source)}')
+        ..writeln('$src: ${_oneLine(p.annotatedSource)}')
         ..writeln('$tgt: ${_oneLine(p.translation ?? '(not translated)')}');
     }
 
@@ -196,11 +187,11 @@ class ExplainContext {
         'The passage, paragraph by paragraph, in the original $s. '
         'Paragraphs marked with * hold the selection.',
       );
-    void write(BatchParagraph p, {bool selected = false}) {
+    void write(ChapterParagraph p, {bool selected = false}) {
       out
         ..writeln()
         ..writeln('${p.alias}${selected ? ' *' : ''}')
-        ..writeln(_oneLine(p.source));
+        ..writeln(_oneLine(p.annotatedSource));
     }
 
     for (final p in before) {
@@ -285,7 +276,10 @@ class PassageExplainer {
         .replaceAll('English', pair.target.name)
         .replaceAll('Japanese', pair.source.name);
     if (!pair.source.isJapanese) {
-      out = out.replaceAll(' (with reading and a literal meaning)', ' (with a literal meaning)');
+      out = out.replaceAll(
+        ' (with reading and a literal meaning)',
+        ' (with a literal meaning)',
+      );
     }
     return out;
   }

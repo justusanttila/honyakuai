@@ -6,26 +6,32 @@ import '../../domain/translation_issue.dart';
 import '../review_providers.dart';
 import 'review_status.dart';
 
-/// Whether a batch has something for the reviewer to look at.
-bool needsAttention(ReviewBatch b) =>
-    b.status == ReviewStatus.failed ||
-    b.status == ReviewStatus.needsReview ||
-    b.issues.isNotEmpty;
+/// Whether a chapter has something for the reviewer to look at.
+bool needsAttention(ReviewChapter c) =>
+    c.status == ReviewStatus.failed ||
+    c.status == ReviewStatus.needsReview ||
+    c.issues.isNotEmpty;
 
-/// The book's batches with their status, to pick one to review.
-class BatchListPanel extends ConsumerWidget {
-  const BatchListPanel({super.key, required this.bookId, required this.batches});
+/// The book's chapters with their status, to pick one to review.
+class ChapterListPanel extends ConsumerWidget {
+  const ChapterListPanel({
+    super.key,
+    required this.bookId,
+    required this.chapters,
+  });
 
   final String bookId;
-  final List<ReviewBatch> batches;
+  final List<ReviewChapter> chapters;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selected = ref.watch(selectedReviewBatchProvider(bookId));
+    final selected = ref.watch(selectedReviewChapterProvider(bookId));
     final onlyAttention = ref.watch(reviewNeedsAttentionOnlyProvider);
-    final shown = onlyAttention ? batches.where(needsAttention).toList() : batches;
-    final translated = batches.where((b) => b.row.isTranslated).length;
-    final attention = batches.where(needsAttention).length;
+    final shown = onlyAttention
+        ? chapters.where(needsAttention).toList()
+        : chapters;
+    final translated = chapters.where((c) => c.isTranslated).length;
+    final attention = chapters.where(needsAttention).length;
     final theme = Theme.of(context);
 
     return Column(
@@ -34,7 +40,7 @@ class BatchListPanel extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
           child: Text(
-            '$translated of ${batches.length} translated',
+            '$translated of ${chapters.length} chapters translated',
             style: theme.textTheme.titleSmall,
           ),
         ),
@@ -47,13 +53,15 @@ class BatchListPanel extends ConsumerWidget {
                 label: const Text('All'),
                 selected: !onlyAttention,
                 onSelected: (_) =>
-                    ref.read(reviewNeedsAttentionOnlyProvider.notifier).state = false,
+                    ref.read(reviewNeedsAttentionOnlyProvider.notifier).state =
+                        false,
               ),
               ChoiceChip(
                 label: Text('Needs attention ($attention)'),
                 selected: onlyAttention,
                 onSelected: (_) =>
-                    ref.read(reviewNeedsAttentionOnlyProvider.notifier).state = true,
+                    ref.read(reviewNeedsAttentionOnlyProvider.notifier).state =
+                        true,
               ),
             ],
           ),
@@ -63,7 +71,9 @@ class BatchListPanel extends ConsumerWidget {
           child: shown.isEmpty
               ? Center(
                   child: Text(
-                    onlyAttention ? 'Nothing needs attention.' : 'No batches yet.',
+                    onlyAttention
+                        ? 'Nothing needs attention.'
+                        : 'No chapters yet.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.outline,
                     ),
@@ -72,31 +82,35 @@ class BatchListPanel extends ConsumerWidget {
               : ListView.builder(
                   itemCount: shown.length,
                   itemBuilder: (context, i) {
-                    final b = shown[i];
-                    final style = reviewStatusStyle(context, b);
-                    final errors = b.issues
+                    final c = shown[i];
+                    final style = reviewStatusStyle(context, c);
+                    final errors = c.issues
                         .where((x) => x.severity == IssueSeverity.error)
                         .length;
                     return ListTile(
                       dense: true,
-                      selected: b.batchIndex == selected,
+                      selected: c.chapterIndex == selected,
                       leading: Icon(style.icon, color: style.color, size: 20),
                       title: Text(
-                        b.label,
+                        c.label,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
                         [
                           style.label,
-                          if (b.issues.isNotEmpty)
-                            '${b.issues.length} issue${b.issues.length == 1 ? '' : 's'}'
+                          if (c.issues.isNotEmpty)
+                            '${c.issues.length} issue${c.issues.length == 1 ? '' : 's'}'
                                 '${errors > 0 ? ' ($errors error${errors == 1 ? '' : 's'})' : ''}',
                         ].join(' · '),
                       ),
-                      onTap: () => ref
-                          .read(selectedReviewBatchProvider(bookId).notifier)
-                          .state = b.batchIndex,
+                      onTap: () =>
+                          ref
+                              .read(
+                                selectedReviewChapterProvider(bookId).notifier,
+                              )
+                              .state = c
+                              .chapterIndex,
                     );
                   },
                 ),

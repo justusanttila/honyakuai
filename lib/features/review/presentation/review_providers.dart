@@ -27,26 +27,38 @@ export '../../../core/providers/project_provider.dart'
 final reviewRepositoryProvider = Provider<ReviewRepository>(
   (ref) => ReviewRepository(
     database: ref.watch(databaseProvider),
-    isBatchBusy: (bookId, batchIndex) =>
-        ref.read(activeRunProvider)?.locks(bookId, batchIndex) ?? false,
+    isChapterBusy: (bookId, chapterIndex) =>
+        ref.read(activeRunProvider)?.locks(bookId, chapterIndex) ?? false,
     targetLanguage: () => ref.read(targetLanguageProvider),
   ),
 );
 
-final reviewBatchesProvider =
-    StreamProvider.autoDispose.family<List<ReviewBatch>, String>(
-      (ref, bookId) => ref.watch(reviewRepositoryProvider).watchBatches(bookId),
+/// The book's chapters as the review list shows them, without their text.
+final reviewChaptersProvider = StreamProvider.autoDispose
+    .family<List<ReviewChapter>, String>(
+      (ref, bookId) =>
+          ref.watch(reviewRepositoryProvider).watchChapters(bookId),
     );
 
-/// The batch open in the review screen, per book.
-final selectedReviewBatchProvider =
-    StateProvider.family<int?, String>((ref, bookId) => null);
+/// One chapter with its text; null when the book has no such chapter.
+final openChapterProvider = StreamProvider.autoDispose
+    .family<OpenChapter?, ({String bookId, int chapterIndex})>(
+      (ref, at) => ref
+          .watch(reviewRepositoryProvider)
+          .watchChapter(at.bookId, at.chapterIndex),
+    );
+
+/// The chapter open in the review screen, by its index, per book.
+final selectedReviewChapterProvider = StateProvider.family<int?, String>(
+  (ref, bookId) => null,
+);
 
 /// Where the user is in the Review tab, per book, for the assistant. Kept
 /// after the Review tab closes, so the assistant still knows what was
 /// open last.
-final reviewPositionProvider =
-    StateProvider.family<ReviewPosition?, String>((ref, bookId) => null);
+final reviewPositionProvider = StateProvider.family<ReviewPosition?, String>(
+  (ref, bookId) => null,
+);
 
 /// Paragraphs added to the assistant's next message, per book, oldest
 /// first. Kept while the reader or the Review tab closes; cleared when the
@@ -56,13 +68,14 @@ final addedParagraphsProvider =
       (ref, bookId) => const [],
     );
 
-/// Only batches with something to look at.
+/// Only chapters with something to look at.
 final reviewNeedsAttentionOnlyProvider = StateProvider<bool>((ref) => false);
 
-/// Edits made by hand in the review screen, newest last, for undo.
-final manualEditsProvider =
-    StateProvider.family<List<TranslationEdit>, String>((ref, bookId) => []);
-
+/// The latest edits of the book's translation, newest last, for undo.
+final translationEditsProvider = StreamProvider.autoDispose
+    .family<List<TranslationEdit>, String>(
+      (ref, bookId) => ref.watch(reviewRepositoryProvider).watchEdits(bookId),
+    );
 
 /// The open project's glossary, which is the one the open book is checked
 /// and edited against.
@@ -72,81 +85,84 @@ Future<List<GlossaryEntry>> loadGlossary(
 ) => GlossaryRepository(database: database).fetchGlossary(projectId: projectId);
 
 /// The editing assistant for a book; null without a model.
-final editorChatProvider =
-    ChangeNotifierProvider.autoDispose.family<EditorChat?, String>((
-  ref,
-  bookId,
-) {
-  final ai = ref.watch(aiServiceProvider);
-  final backend = ai?.toolBackend;
-  if (ai == null || backend == null || !ai.supportsToolCalls) return null;
-  final repository = ref.watch(reviewRepositoryProvider);
-  final workspace = EditorWorkspace(
-    bookId: bookId,
-    repository: repository,
-    loadGlossary: () => loadGlossary(
-      ref.read(databaseProvider),
-      ref.read(currentProjectIdProvider),
-    ),
-    saveGlossary: (entry) async {
-      final manager = ref.read(glossaryManagerProvider.notifier);
-      if (entry.id != null) {
-        await manager.updateEntry(entry.id!, entry);
-      } else {
-        await manager.addEntry(entry);
-      }
-    },
-    retranslate: (batchIndex, cancelToken) async {
-      final batch = await repository.retranslate(
+final editorChatProvider = ChangeNotifierProvider.autoDispose
+    .family<EditorChat?, String>((ref, bookId) {
+      final ai = ref.watch(aiServiceProvider);
+      final backend = ai?.toolBackend;
+      if (ai == null || backend == null || !ai.supportsToolCalls) return null;
+      final repository = ref.watch(reviewRepositoryProvider);
+      final workspace = EditorWorkspace(
         bookId: bookId,
-        batchIndex: batchIndex,
-        aiService: ai,
-        glossary: await loadGlossary(
-      ref.read(databaseProvider),
-      ref.read(currentProjectIdProvider),
-    ),
-        settings: ref.read(translationContextSettingsProvider),
-        cancelToken: cancelToken,
-      );
-      return 'Batch $batchIndex translated again: ${batch.status}, '
-          '${batch.issues.length} issue(s).';
-    },
-    retranslatePassages: (targets, cancelToken, turnId) =>
-        PassageRetranslator(
-          repository: repository,
-          bookId: bookId,
-          model: passageModelFor(ai),
-        ).run(
-          targets,
-          glossary: () => loadGlossary(
-            ref.read(databaseProvider),
-            ref.read(currentProjectIdProvider),
-          ),
-          cancelToken: cancelToken,
-          turnId: turnId,
+        repository: repository,
+        loadGlossary: () => loadGlossary(
+          ref.read(databaseProvider),
+          ref.read(currentProjectIdProvider),
         ),
-    onEdit: (_) {},
-    onTitlesChanged: () =>
-        ref.read(bookStructureRevisionProvider.notifier).state++,
-  );
-  final chat = EditorChat(
-    workspace: workspace,
-    backend: backend,
-    model: ai.model,
-    database: ref.watch(databaseProvider),
-    contextLength: () =>
-        ref.read(translationContextSettingsProvider).contextLength,
-    position: () => ref.read(reviewPositionProvider(bookId)),
-  );
-  chat.load();
-  return chat;
-});
+        saveGlossary: (entry) async {
+          final manager = ref.read(glossaryManagerProvider.notifier);
+          if (entry.id != null) {
+            await manager.updateEntry(entry.id!, entry);
+          } else {
+            await manager.addEntry(entry);
+          }
+        },
+        retranslate:
+            (chapterIndex, cancelToken, turnId, {onlyMissing = false}) async {
+              final chapter = await repository.retranslate(
+                bookId: bookId,
+                chapterIndex: chapterIndex,
+                onlyMissing: onlyMissing,
+                turnId: turnId,
+                aiService: ai,
+                glossary: await loadGlossary(
+                  ref.read(databaseProvider),
+                  ref.read(currentProjectIdProvider),
+                ),
+                settings: ref.read(translationContextSettingsProvider),
+                cancelToken: cancelToken,
+              );
+              final open = chapter.paragraphCount - chapter.translatedCount;
+              return 'Chapter ${chapter.number} translated: '
+                  '${open == 0 ? 'complete' : '$open paragraphs have no translation'}, '
+                  '${chapter.issues.length} issue(s).';
+            },
+        retranslatePassages: (targets, cancelToken, turnId) =>
+            PassageRetranslator(
+              repository: repository,
+              bookId: bookId,
+              model: passageModelFor(ai),
+            ).run(
+              targets,
+              glossary: () => loadGlossary(
+                ref.read(databaseProvider),
+                ref.read(currentProjectIdProvider),
+              ),
+              cancelToken: cancelToken,
+              turnId: turnId,
+            ),
+        onEdit: (_) {},
+        onTitlesChanged: () =>
+            ref.read(bookStructureRevisionProvider.notifier).state++,
+      );
+      final chat = EditorChat(
+        workspace: workspace,
+        backend: backend,
+        model: ai.model,
+        database: ref.watch(databaseProvider),
+        contextLength: () =>
+            ref.read(translationContextSettingsProvider).contextLength,
+        position: () => ref.read(reviewPositionProvider(bookId)),
+      );
+      chat.load();
+      return chat;
+    });
 
-/// The paragraphs (`b12.3`) the review screen should mark, scrolling to the
+/// The paragraphs (`c12.3`) the review screen should mark, scrolling to the
 /// first, set when the reader opens a passage in Review & edit. Empty once
 /// the screen has done so.
-final reviewFocusProvider =
-    StateProvider.family<List<String>, String>((ref, bookId) => const []);
+final reviewFocusProvider = StateProvider.family<List<String>, String>(
+  (ref, bookId) => const [],
+);
 
 /// Asks the main screen to switch to a tab (0 Translate, 1 Review & edit,
 /// 2 Read). The screen clears it once done.

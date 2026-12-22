@@ -84,8 +84,7 @@ class TranslationEdits extends Table {
   /// undone together.
   TextColumn get turnId => text().nullable()();
 
-  /// The rows changed: a JSON array of `{id, joined, before, after}` (see
-  /// `TranslationEdit`).
+  /// The rows changed: JSON, see `TranslationEdit`.
   TextColumn get changes => text()();
 
   DateTimeColumn get at => dateTime()();

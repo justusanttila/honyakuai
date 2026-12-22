@@ -158,10 +158,13 @@ class ChapterText {
     paragraphs: paragraphs,
   );
 
-  /// The translation as the reader and exports show it, as XHTML. A
-  /// paragraph with no translation keeps its original.
+  /// The translation as exports show it, as XHTML. Paragraphs with none
+  /// are left out, as in the reader.
   String renderTranslation() => TranslationEngine.renderPage(
-    markdownOf(paragraphs, (p) => p.translation ?? p.source),
+    markdownOf([
+      for (final p in paragraphs)
+        if (p.isTranslated) p,
+    ], (p) => p.translation!),
   );
 
   /// [paragraphs] as one Markdown page, with the breaks between scenes.

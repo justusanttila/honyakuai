@@ -1,140 +1,36 @@
 import 'package:dio/dio.dart';
 
 import '../../../core/database/app_database.dart' as db;
+import '../../../core/database/daos/paragraphs_dao.dart';
 import '../../../core/language/book_languages.dart';
 import '../../../core/language/language_profile.dart';
 import '../../../core/language/languages.dart';
+import '../../../core/text/furigana.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
+import '../../paragraphs/data/chapter_texts.dart';
+import '../../paragraphs/data/save_request.dart';
+import '../../paragraphs/domain/chapter_text.dart';
+import '../../translation/domain/run/batch_planner.dart';
+import '../../translation/domain/services/paragraph_joins.dart';
+import '../../translation/domain/services/request_translator.dart';
 import '../../translation/domain/services/translation_engine.dart';
 import '../../translation/domain/session/translation_context_settings.dart';
-import '../../translation/domain/session/translation_session.dart';
-import 'batch_document.dart';
 import 'paragraph_join.dart';
+import 'review_chapter.dart';
 import 'translation_checks.dart';
+import 'translation_edit.dart';
 import 'translation_issue.dart';
+import 'translation_shift.dart';
 
-/// A stored batch as the review screen and the editor see it.
-class ReviewBatch {
-  ReviewBatch(this.row, {List<String>? chapterTitles})
-    : _chapterTitles = chapterTitles,
-      document = BatchDocument.decode(
-        batchIndex: row.batchIndex,
-        sourceJson: row.sourceMarkdown,
-        translatedJson: row.translatedMarkdown,
-      ),
-      allIssues = TranslationIssue.decodeList(row.issues) {
-    issues = TranslationIssue.visible(allIssues);
-  }
+export 'review_chapter.dart';
+export 'translation_edit.dart';
 
-  final db.TranslationBatch row;
-  final BatchDocument document;
-
-  /// The chapters' titles as the chapter list shows them (translated where
-  /// they are), or null to use the original titles saved with the batch.
-  final List<String>? _chapterTitles;
-
-  /// Every stored issue, including hidden ignore markers.
-  final List<TranslationIssue> allIssues;
-
-  /// The issues to show and act on.
-  late final List<TranslationIssue> issues;
-
-  int get batchIndex => row.batchIndex;
-  int get revision => row.revision;
-  String get status => row.reviewStatus;
-
-  /// Translated before the app kept Markdown: it can be read in the
-  /// export but not edited by paragraph until it is translated again.
-  bool get isLegacy => row.isTranslated && row.translatedMarkdown == '[]';
-  bool get hasText => row.translatedMarkdown != '[]';
-
-  String get label {
-    final titles = _chapterTitles ?? _titles(row.chapterTitles);
-    if (row.batchType == 'metadata') return 'Book details';
-    return titles.isEmpty
-        ? 'Batch ${row.batchIndex}'
-        : 'Batch ${row.batchIndex} · ${titles.join(', ')}';
-  }
-
-  static List<String> _titles(String json) {
-    final match = RegExp(r'"((?:[^"\\]|\\.)*)"').allMatches(json);
-    return [for (final m in match) m.group(1)!];
-  }
-}
-
-/// A book's original title and its English one (empty when not set).
-class BookTitles {
-  const BookTitles({required this.original, required this.translated});
-
-  final String original;
-  final String translated;
-}
-
-/// One chapter's titles, for the assistant.
-class ChapterTitles {
-  ChapterTitles({
-    required this.index,
-    required this.original,
-    required this.translated,
-  });
-
-  /// The chapter's place in the book, from 0.
-  final int index;
-  final String original;
-
-  /// The English title, or empty when the chapter has none yet.
-  final String translated;
-
-  /// The batches holding the chapter's text.
-  final List<int> batches = [];
-
-  /// The chapter's number in the book, from 1.
-  int get number => index + 1;
-}
-
-/// One applied change to a batch's translation, kept so it can be undone.
-class TranslationEdit {
-  TranslationEdit({
-    required this.batchIndex,
-    required this.before,
-    required this.after,
-    required this.description,
-    this.turnId,
-  });
-
-  final int batchIndex;
-  final List<String?> before;
-  final List<String?> after;
-  final String description;
-
-  /// The chat turn that made the edit, so a whole turn can be undone.
-  final String? turnId;
-}
-
-class StaleEditException implements Exception {
-  StaleEditException(this.message);
-  final String message;
-  @override
-  String toString() => message;
-}
-
-/// Thrown when a batch would be changed while a translation run is still
-/// to translate it.
-class BatchBusyException implements Exception {
-  BatchBusyException(this.batchIndex);
-  final int batchIndex;
-  @override
-  String toString() =>
-      'Batch $batchIndex is being translated right now. It can be edited '
-      'once the run has translated it.';
-}
-
-/// Reads, edits and checks stored batches.
+/// Reads, edits and checks the translated chapters.
 class ReviewRepository {
   ReviewRepository({
     required this.database,
-    this.isBatchBusy,
+    this.isChapterBusy,
     this.targetLanguage,
   });
 
@@ -143,6 +39,11 @@ class ReviewRepository {
   /// The app's translation language right now; English when not given.
   final String Function()? targetLanguage;
 
+  /// Whether a translation run still has the chapter to translate. Such a
+  /// chapter is not changed here, since the run would overwrite the change,
+  /// or the change the run's answer.
+  final bool Function(String bookId, int chapterIndex)? isChapterBusy;
+
   /// The languages [bookId] is translated between.
   Future<LanguagePair> languages(String bookId) => languagesOfBook(
     database,
@@ -150,46 +51,85 @@ class ReviewRepository {
     targetLanguage?.call() ?? Languages.english,
   );
 
-  /// Whether a translation run still has [batchIndex] of [bookId] to
-  /// translate. Such a batch is not changed here, since the run would
-  /// overwrite the change, or the change the run's answer.
-  final bool Function(String bookId, int batchIndex)? isBatchBusy;
-
-  /// The batch, for changing it.
-  Future<ReviewBatch> _writable(String bookId, int batchIndex) {
-    if (isBatchBusy?.call(bookId, batchIndex) ?? false) {
-      throw BatchBusyException(batchIndex);
+  /// The chapter, for changing it.
+  Future<OpenChapter> _writable(String bookId, int chapterIndex) {
+    if (isChapterBusy?.call(bookId, chapterIndex) ?? false) {
+      throw ChapterBusyException(chapterIndex);
     }
-    return batch(bookId, batchIndex);
+    return chapter(bookId, chapterIndex);
   }
 
-  Future<List<ReviewBatch>> batches(String bookId) async => _withTitles(
-    await database.batchesDao.getBatchesByBook(bookId),
-    await database.chapterBatchJunctionDao.getChapterTitlesByBatch(bookId),
-  );
+  /// The book's chapters in order, without their text.
+  Future<List<ReviewChapter>> chapters(String bookId) async =>
+      _listed(bookId, await database.paragraphsDao.countsOf(bookId));
 
-  /// The book's batches, again whenever one of them or a chapter title
-  /// changes.
-  Stream<List<ReviewBatch>> watchBatches(String bookId) => database
-      .chapterBatchJunctionDao
-      .watchChapterTitlesByBatch(bookId)
-      .asyncMap(
-        (titles) async => _withTitles(
-          await database.batchesDao.getBatchesByBook(bookId),
-          titles,
-        ),
+  /// [chapters], again whenever one of them changes.
+  Stream<List<ReviewChapter>> watchChapters(String bookId) => database
+      .paragraphsDao
+      .watchCounts(bookId)
+      .asyncMap((counts) => _listed(bookId, counts));
+
+  Future<List<ReviewChapter>> _listed(
+    String bookId,
+    List<ChapterCounts> counts,
+  ) async {
+    final issues = <int, List<TranslationIssue>>{};
+    for (final (:chapterIndex, :position, :note)
+        in await database.paragraphsDao.placedNotesOf(bookId)) {
+      (issues[chapterIndex] ??= []).add(
+        issueFrom(note, ChapterText.aliasFor(chapterIndex, position + 1)),
       );
+    }
+    return [
+      for (final c in counts)
+        if (c.paragraphs > 0)
+          ReviewChapter(
+            chapterId: c.chapterId,
+            chapterIndex: c.chapterIndex,
+            title: c.shownTitle,
+            paragraphCount: c.paragraphs,
+            translatedCount: c.translated,
+            allIssues: issues[c.chapterIndex] ?? const [],
+          ),
+    ];
+  }
 
-  static List<ReviewBatch> _withTitles(
-    List<db.TranslationBatch> rows,
-    Map<int, List<String>> titles,
-  ) => [
-    for (final r in rows)
-      if (r.batchType != 'metadata')
-        ReviewBatch(r, chapterTitles: titles[r.id]),
-  ];
+  /// Every chapter of the book with its text, in order.
+  Future<List<OpenChapter>> openChapters(String bookId) async {
+    final notes = <int, List<db.ParagraphNoteRow>>{};
+    for (final (:chapterIndex, position: _, :note)
+        in await database.paragraphsDao.placedNotesOf(bookId)) {
+      (notes[chapterIndex] ??= []).add(note);
+    }
+    return [
+      for (final text in await database.chapterTexts(bookId))
+        if (text.paragraphs.isNotEmpty)
+          OpenChapter(
+            text,
+            issuesFrom(text, notes[text.chapterIndex] ?? const []),
+          ),
+    ];
+  }
 
-  /// The book's original and English titles.
+  /// The chapter at [chapterIndex] with its text.
+  Future<OpenChapter> chapter(String bookId, int chapterIndex) async {
+    final text = await database.chapterTextAt(bookId, chapterIndex);
+    if (text == null) {
+      throw ArgumentError('There is no chapter ${chapterIndex + 1}.');
+    }
+    return OpenChapter(text, await database.issuesOf(text));
+  }
+
+  /// [chapter], again whenever it changes; null once it is gone.
+  Stream<OpenChapter?> watchChapter(String bookId, int chapterIndex) =>
+      database.paragraphsDao.watchText().asyncMap((_) async {
+        final text = await database.chapterTextAt(bookId, chapterIndex);
+        return text == null
+            ? null
+            : OpenChapter(text, await database.issuesOf(text));
+      });
+
+  /// The book's original and translated titles.
   Future<BookTitles> bookTitles(String bookId) async {
     final book = await database.booksDao.getBook(bookId);
     if (book == null) throw ArgumentError('The book is gone.');
@@ -199,31 +139,14 @@ class ReviewRepository {
     );
   }
 
-  /// Every chapter of the book in order, with its original and English
-  /// titles and the batches that hold it.
-  Future<List<ChapterTitles>> chapterTitles(String bookId) async {
-    final rows = await database.chapterBatchJunctionDao.getBatchOutline(
-      bookId,
-    );
-    final byIndex = <int, ChapterTitles>{};
-    for (final r in rows) {
-      final index = r.chapterIndex;
-      if (index == null || r.batchType == 'metadata') continue;
-      final chapter = byIndex[index] ??= ChapterTitles(
-        index: index,
-        original: r.title,
-        translated: r.translatedTitle.trim(),
-      );
-      if (!chapter.batches.contains(r.batchIndex)) {
-        chapter.batches.add(r.batchIndex);
-      }
-    }
-    return byIndex.values.toList()..sort((a, b) => a.index - b.index);
-  }
+  /// Every chapter of the book in order with how much of it is translated,
+  /// also those with no text here.
+  Future<List<ChapterCounts>> chapterTitles(String bookId) =>
+      database.paragraphsDao.countsOf(bookId);
 
-  /// Sets the English title of chapter [number] (as [ChapterTitles.number]
-  /// counts) by hand; an empty [title] shows the original again. Returns
-  /// the title before.
+  /// Sets the translated title of chapter [number], counted from 1, by
+  /// hand; an empty [title] shows the original again. Returns the title
+  /// before.
   Future<String> setChapterTitle(
     String bookId,
     int number,
@@ -238,35 +161,38 @@ class ReviewRepository {
     return chapter.translatedTitle;
   }
 
-  /// Sets the book's English title by hand; an empty [title] shows the
+  /// Sets the book's translated title by hand; an empty [title] shows the
   /// original again.
   Future<void> setBookTitle(String bookId, String title) =>
       database.booksDao.setTranslatedTitle(bookId, title);
 
-  Future<ReviewBatch> batch(String bookId, int batchIndex) async {
-    final row = await database.batchesDao.getBatchByBookAndIndex(
-      bookId,
-      batchIndex,
-    );
-    if (row == null || row.batchType == 'metadata') {
-      throw ArgumentError('There is no batch $batchIndex.');
-    }
-    final titles = await database.chapterBatchJunctionDao
-        .getChapterTitlesByBatch(bookId);
-    return ReviewBatch(row, chapterTitles: titles[row.id]);
-  }
+  /// The edits of the book that can be undone, oldest first.
+  Stream<List<TranslationEdit>> watchEdits(String bookId) => database
+      .paragraphsDao
+      .watchEdits(bookId)
+      .map((rows) => [for (final row in rows) ?_editOf(row)]);
 
-  /// Replaces paragraphs [from]..[to] of a batch with [lines].
+  static TranslationEdit? _editOf(db.TranslationEditRow row) =>
+      TranslationEdit.decode(
+        id: row.id,
+        description: row.description,
+        changes: row.changes,
+        turnId: row.turnId,
+      );
+
+  /// Replaces the translations of paragraphs [from] to [to] of a chapter
+  /// with [lines], one for each. A line break in a line starts another
+  /// paragraph on the page.
   ///
-  /// The edit is applied to the batch as it is when saving, so edits to
+  /// The edit is applied to the chapter as it is when saving, so edits to
   /// other paragraphs made in the meantime are kept. [expectedBefore] holds
   /// the text the edit was written against, by paragraph number; when one
   /// of those paragraphs reads differently now, the edit is refused with a
   /// [StaleEditException] rather than overwriting the newer text. Throws
-  /// [ArgumentError] for an edit that does not fit the batch.
+  /// [ArgumentError] for an edit that does not fit the chapter.
   Future<TranslationEdit> replaceParagraphs({
     required String bookId,
-    required int batchIndex,
+    required int chapterIndex,
     required int from,
     required int to,
     required List<String> lines,
@@ -274,410 +200,636 @@ class ReviewRepository {
     Map<int, String?>? expectedBefore,
     String? turnId,
     String? description,
-  }) async {
-    final (current, updated) = await _change(bookId, batchIndex, glossary, (
-      current,
-    ) {
-      _requireEditable(current);
-      _requireUnchanged(current, expectedBefore);
-      return current.document.replaceParagraphs(from, to, lines);
-    });
-    return TranslationEdit(
-      batchIndex: batchIndex,
-      before: current.document.translatedPages,
-      after: updated.translatedPages,
-      description:
-          description ??
-          (from == to
-              ? 'Edited ${BatchDocument.aliasFor(batchIndex, from)}'
-              : 'Edited ${BatchDocument.aliasFor(batchIndex, from)}–'
-                    '${BatchDocument.aliasFor(batchIndex, to)}'),
-      turnId: turnId,
-    );
-  }
+  }) => _change(
+    bookId,
+    chapterIndex,
+    glossary,
+    (current) {
+      _requireUnchanged(current.document, expectedBefore);
+      return replaced(current.document, from, to, lines);
+    },
+    turnId: turnId,
+    description: description ?? 'Edited ${rangeLabel(chapterIndex, from, to)}',
+  );
 
-  /// Replaces single paragraphs of a batch, by number, in one save. Like
+  /// Replaces single paragraphs of a chapter, by number, in one save. Like
   /// [replaceParagraphs], it keeps other paragraphs' newer text and refuses
   /// when a paragraph in [expectedBefore] reads differently now.
   Future<TranslationEdit> replaceLines({
     required String bookId,
-    required int batchIndex,
+    required int chapterIndex,
     required Map<int, String> lines,
     required List<GlossaryEntry> glossary,
     Map<int, String?>? expectedBefore,
     String? turnId,
     String? description,
-  }) async {
-    final (current, updated) = await _change(bookId, batchIndex, glossary, (
-      current,
-    ) {
-      _requireEditable(current);
-      _requireUnchanged(current, expectedBefore);
+  }) => _change(
+    bookId,
+    chapterIndex,
+    glossary,
+    (current) {
+      _requireUnchanged(current.document, expectedBefore);
       var updated = current.document;
       for (final MapEntry(key: number, value: line) in lines.entries) {
-        updated = updated.replaceParagraphs(number, number, [line]);
+        updated = replaced(updated, number, number, [line]);
       }
       return updated;
-    });
-    return TranslationEdit(
-      batchIndex: batchIndex,
-      before: current.document.translatedPages,
-      after: updated.translatedPages,
-      description: description ?? 'Edited ${lines.length} paragraph(s)',
-      turnId: turnId,
-    );
+    },
+    turnId: turnId,
+    description: description ?? 'Edited ${lines.length} paragraph(s)',
+  );
+
+  /// "c12.3" or "c12.3–c12.5".
+  static String rangeLabel(int chapterIndex, int from, int to) => from == to
+      ? ChapterText.aliasFor(chapterIndex, from)
+      : '${ChapterText.aliasFor(chapterIndex, from)}–'
+            '${ChapterText.aliasFor(chapterIndex, to)}';
+
+  /// [text] with the translations of paragraphs [from] to [to] replaced by
+  /// [lines]. Throws [ArgumentError] when they don't fit: every paragraph
+  /// of the range needs its own line, unchanged ones too.
+  static ChapterText replaced(
+    ChapterText text,
+    int from,
+    int to,
+    List<String> lines,
+  ) {
+    final range = to < from ? const <ChapterParagraph>[] : text.range(from, to);
+    if (range.isEmpty || text.indexOf(from) < 0 || text.indexOf(to) < 0) {
+      throw ArgumentError(
+        'Paragraphs $from..$to are outside chapter ${text.number} '
+        '(1..${text.paragraphs.lastOrNull?.lastNumber ?? 0}).',
+      );
+    }
+    if (lines.length != range.length) {
+      final one = range.length == 1;
+      throw ArgumentError(
+        '${one ? 'Paragraph $from is 1 paragraph' : 'Paragraphs $from–$to are ${range.length} paragraphs'}, '
+        'so lines needs exactly ${range.length} entr${one ? 'y' : 'ies'}, '
+        'one per paragraph in order; you gave ${lines.length}. Copy the '
+        'paragraphs you do not change as they are, narrow the range, or '
+        'make one call per paragraph.',
+      );
+    }
+    final cleaned = [for (final line in lines) tidied(line)];
+    if (cleaned.any((line) => line.isEmpty)) {
+      throw ArgumentError('A paragraph cannot be empty.');
+    }
+    final byId = {for (final (i, p) in range.indexed) p.id: cleaned[i]};
+    return text.withParagraphs([
+      for (final p in text.paragraphs)
+        byId.containsKey(p.id) ? p.withTranslation(byId[p.id]) : p,
+    ]);
   }
 
-  /// Makes paragraph [number] and the one after it one paragraph, in the
-  /// Japanese and the English (see [joinWithNext]). Returns the joined
-  /// paragraph's alias. Later paragraphs move up by one, with their notes.
+  /// [line] without blank lines and space at the ends of its lines.
+  static String tidied(String line) => [
+    for (final part in line.split('\n'))
+      if (part.trim().isNotEmpty) part.trim(),
+  ].join('\n');
+
+  /// Makes paragraph [number] and the one after it one paragraph, with one
+  /// translation. Returns its alias.
   Future<String> joinParagraphs({
     required String bookId,
-    required int batchIndex,
+    required int chapterIndex,
     required int number,
     required List<GlossaryEntry> glossary,
   }) async {
-    final joined = await _saveParagraphs(
-      bookId,
-      batchIndex,
-      glossary,
-      (current) => joinWithNext(
-        originalText: current.row.originalText,
-        document: current.document,
-        issues: current.allIssues,
-        number: number,
-      ),
-    );
-    return joined.alias;
-  }
-
-  /// Splits joined paragraph [number] into the original's lines again (see
-  /// [splitJoined]). Returns the aliases of the paragraphs it became. Later
-  /// paragraphs move down, with their notes.
-  Future<List<String>> splitParagraph({
-    required String bookId,
-    required int batchIndex,
-    required int number,
-    required List<GlossaryEntry> glossary,
-    JoinedHalves? halves,
-  }) async {
-    final split = await _saveParagraphs(
-      bookId,
-      batchIndex,
-      glossary,
-      (current) => splitJoined(
-        originalText: current.row.originalText,
-        document: current.document,
-        issues: current.allIssues,
-        number: number,
-        halves: halves,
-      ),
-    );
-    return [
-      for (var i = 0; i < split.count; i++)
-        BatchDocument.aliasFor(batchIndex, number + i),
-    ];
-  }
-
-  /// Saves the batch as [change] makes it from its latest text, checked
-  /// again. Tries again when the batch is saved by something else meanwhile.
-  Future<JoinedBatch> _saveParagraphs(
-    String bookId,
-    int batchIndex,
-    List<GlossaryEntry> glossary,
-    JoinedBatch Function(ReviewBatch current) change,
-  ) async {
-    for (var attempt = 1; ; attempt++) {
-      final current = await _writable(bookId, batchIndex);
-      _requireEditable(current);
-      final joined = change(current);
-      final document = joined.document;
-      final issues = TranslationChecks.merge(
-        joined.issues,
-        TranslationEngine.checkDocument(
-          document,
-          glossary: glossary,
-          languages: await languages(bookId),
-        ),
-      );
-      final saved = await database.batchesDao.saveJoinedParagraphs(
-        current.row.id,
-        expectedRevision: current.revision,
-        originalText: joined.originalText,
-        sourceMarkdown: BatchDocument.encodePages(document.sourcePages),
-        translatedText: TranslationEngine.renderBatch(
-          PreparedBatch.splitBatchPages(joined.originalText),
-          document.translatedPages,
-        ),
-        translatedMarkdown: BatchDocument.encodePages(
-          document.translatedPages,
-        ),
-        reviewStatus: ReviewStatus.fromIssues(issues),
-        issues: TranslationIssue.encodeList(issues),
-        isTranslated: !issues.any((i) => i.severity == IssueSeverity.error),
-      );
-      if (saved) return joined;
-      if (attempt >= 5) {
-        throw StaleEditException(
-          'Batch $batchIndex kept changing while saving. Try again.',
+    final alias = ChapterText.aliasFor(chapterIndex, number);
+    await _change(bookId, chapterIndex, glossary, (current) {
+      final all = current.document.paragraphs;
+      final at = current.document.indexOf(number);
+      if (at < 0 || at + 1 >= all.length) {
+        throw ArgumentError(
+          '$alias is the last paragraph of its chapter, so it cannot be '
+          'joined with the next one.',
         );
       }
-    }
+      final (first, second) = (all[at], all[at + 1]);
+      final translation = ParagraphJoins.joinTranslation(
+        first.translation,
+        second.translation,
+      );
+      return current.document.withParagraphs([
+        ...all.take(at),
+        ChapterParagraph(
+          chapterIndex: chapterIndex,
+          rows: [...first.rows, ...second.rows],
+          translation: translation.isEmpty ? null : translation,
+        ),
+        ...all.skip(at + 2),
+      ]);
+    }, description: 'Joined $alias with the next paragraph');
+    return alias;
   }
 
-  /// Puts back the text from before [edit], for the paragraphs [edit]
-  /// changed. Edits to other paragraphs made since are kept; refuses when
-  /// one of [edit]'s paragraphs was changed again, so a later edit is never
-  /// silently lost.
+  /// Splits joined paragraph [number] into the original's lines again.
+  /// Right after it was joined it goes back to what it was; later its
+  /// translation is divided near where the original is
+  /// ([divideTranslation]), which is a guess the user may have to correct.
+  /// Returns the aliases of the paragraphs it became and whether it was a
+  /// guess.
+  Future<({List<String> aliases, bool guessed})> splitParagraph({
+    required String bookId,
+    required int chapterIndex,
+    required int number,
+    required List<GlossaryEntry> glossary,
+  }) async {
+    final before = await _writable(bookId, chapterIndex);
+    final p = before.document.paragraph(number);
+    final alias = ChapterText.aliasFor(chapterIndex, number);
+    if (p == null || !p.isJoined) {
+      throw ArgumentError('$alias is one line of the original.');
+    }
+    final numbers = {for (final row in p.rows) row.position + 1};
+
+    final join = await _joinStillThere(bookId, p);
+    if (join != null) {
+      await undo(bookId, join, glossary);
+    } else {
+      await _change(bookId, chapterIndex, glossary, (current) {
+        final now = current.document.paragraph(number);
+        if (now == null || !now.isJoined) {
+          throw StaleEditException('$alias was split meanwhile.');
+        }
+        final pieces = now.translation == null
+            ? null
+            : divideTranslation(now.translation!, [
+                for (final row in now.rows) Furigana.strip(row.source),
+              ]);
+        return current.document.withParagraphs([
+          for (final other in current.document.paragraphs)
+            if (other.id != now.id)
+              other
+            else
+              for (final (i, row) in now.rows.indexed)
+                ChapterParagraph(
+                  chapterIndex: chapterIndex,
+                  rows: [row],
+                  translation: pieces?[i],
+                ),
+        ]);
+      }, description: 'Split $alias');
+    }
+    final after = await chapter(bookId, chapterIndex);
+    return (
+      aliases: [
+        for (final q in after.document.paragraphs)
+          if (numbers.contains(q.number)) q.alias,
+      ],
+      guessed: join == null && p.isTranslated,
+    );
+  }
+
+  /// The edit that joined [p], when [p] still reads as it left it.
+  Future<TranslationEdit?> _joinStillThere(
+    String bookId,
+    ChapterParagraph p,
+  ) async {
+    final ids = {for (final row in p.rows) row.id};
+    for (final row in (await database.paragraphsDao.editsOf(bookId)).reversed) {
+      final edit = _editOf(row);
+      if (edit == null || !edit.rows.any((r) => ids.contains(r.id))) continue;
+      final joined = edit.rows.any((r) => !r.joinedBefore && r.joinedAfter);
+      return joined &&
+              edit.rows.every((r) => ids.contains(r.id)) &&
+              edit.rows.every(
+                (r) => r.after == (r.id == p.id ? p.translation ?? '' : ''),
+              )
+          ? edit
+          : null;
+    }
+    return null;
+  }
+
+  /// Moves the translations of paragraphs [from] to [to] (the chapter's
+  /// last when null) one paragraph down or up, with their notes: for a
+  /// chapter where the model skipped a paragraph, or split one, and
+  /// everything after it is one off. See [shiftTranslations].
+  Future<TranslationEdit> shift({
+    required String bookId,
+    required int chapterIndex,
+    required int from,
+    int? to,
+    required bool down,
+    required List<GlossaryEntry> glossary,
+    Map<int, String?>? expectedBefore,
+    String? turnId,
+  }) {
+    final moves = <int, int>{};
+    return _change(
+      bookId,
+      chapterIndex,
+      glossary,
+      (current) {
+        _requireUnchanged(current.document, expectedBefore);
+        final shifted = shiftTranslations(
+          current.document,
+          from: from,
+          to: to,
+          down: down,
+        );
+        moves.addAll(shifted.moves);
+        return shifted.text;
+      },
+      moves: moves,
+      turnId: turnId,
+      description:
+          'Moved translations ${down ? 'down' : 'up'} from '
+          '${ChapterText.aliasFor(chapterIndex, from)}',
+    );
+  }
+
+  /// Puts back the text from before [edit]. Edits to other paragraphs made
+  /// since are kept; refuses when one of [edit]'s paragraphs was changed
+  /// again, so a later edit is never silently lost. Either way the edit is
+  /// gone from the history.
   Future<void> undo(
     String bookId,
     TranslationEdit edit,
     List<GlossaryEntry> glossary,
   ) async {
-    await _change(bookId, edit.batchIndex, glossary, (current) {
-      final now = current.document;
-      BatchDocument doc(List<String?> pages) => BatchDocument(
-        batchIndex: edit.batchIndex,
-        sourcePages: now.sourcePages,
-        translatedPages: pages,
+    final id = edit.id;
+    if (id == null) return;
+    try {
+      await _change(
+        bookId,
+        edit.chapterIndex,
+        glossary,
+        (current) {
+          final stored = {
+            for (final p in current.document.paragraphs)
+              for (final row in p.rows)
+                row.id: _RowState(
+                  row,
+                  row.id == p.id ? p.translation ?? '' : '',
+                  row.id != p.id,
+                ),
+          };
+          for (final change in edit.rows) {
+            final now = stored[change.id];
+            if (now == null ||
+                now.translation != change.after ||
+                now.joined != change.joinedAfter) {
+              final name = now == null
+                  ? 'A paragraph'
+                  : ChapterText.aliasFor(
+                      edit.chapterIndex,
+                      now.row.position + 1,
+                    );
+              throw StaleEditException(
+                '$name was changed again after this edit, so the edit cannot '
+                'be undone on its own.',
+              );
+            }
+            stored[change.id] = _RowState(
+              now.row,
+              change.before,
+              change.joinedBefore,
+            );
+          }
+          return current.document.withParagraphs(
+            _paragraphsOf(edit.chapterIndex, stored.values),
+          );
+        },
+        moves: {
+          for (final MapEntry(:key, :value) in edit.moves.entries) value: key,
+        },
       );
-      final before = doc(edit.before).paragraphs;
-      final after = doc(edit.after).paragraphs;
-      final latest = now.paragraphs;
-      final lines = <int, String>{};
-      var byParagraph =
-          before.length == after.length && after.length == latest.length;
-      for (var i = 0; byParagraph && i < after.length; i++) {
-        final was = before[i].translation?.trim() ?? '';
-        if (was == (after[i].translation?.trim() ?? '')) continue;
-        if (was.isEmpty || was.contains('\n')) byParagraph = false;
-        lines[i + 1] = was;
+    } on StaleEditException {
+      await database.paragraphsDao.deleteEdit(id);
+      rethrow;
+    }
+    await database.paragraphsDao.deleteEdit(id);
+  }
+
+  static List<ChapterParagraph> _paragraphsOf(
+    int chapterIndex,
+    Iterable<_RowState> rows,
+  ) {
+    final result = <ChapterParagraph>[];
+    for (final row in rows) {
+      if (row.joined && result.isNotEmpty) {
+        final first = result.removeLast();
+        result.add(
+          ChapterParagraph(
+            chapterIndex: chapterIndex,
+            rows: [...first.rows, row.row],
+            translation: first.translation,
+          ),
+        );
+      } else {
+        result.add(
+          ChapterParagraph(
+            chapterIndex: chapterIndex,
+            rows: [row.row],
+            translation: row.translation.isEmpty ? null : row.translation,
+          ),
+        );
       }
-      if (!byParagraph) {
-        // Paragraphs don't line up: only the whole edit can be put back.
-        if (!_samePages(now.translatedPages, edit.after)) {
-          throw StaleEditException(
-            'Batch ${edit.batchIndex} was changed again after this edit, so '
-            'it cannot be undone on its own.',
-          );
-        }
-        return doc(edit.before);
-      }
-      var updated = now;
-      for (final MapEntry(key: number, value: line) in lines.entries) {
-        if ((latest[number - 1].translation?.trim() ?? '') !=
-            (after[number - 1].translation?.trim() ?? '')) {
-          throw StaleEditException(
-            '${latest[number - 1].alias} was changed again after this edit, '
-            'so the edit cannot be undone on its own.',
-          );
-        }
-        updated = updated.replaceParagraphs(number, number, [line]);
-      }
-      return updated;
-    });
+    }
+    return result;
   }
 
   /// Runs the automatic checks again and stores the result, keeping
   /// issues that came from a review or a note.
   Future<List<TranslationIssue>> recheck(
     String bookId,
-    int batchIndex,
+    int chapterIndex,
     List<GlossaryEntry> glossary,
   ) async {
-    final current = await _writable(bookId, batchIndex);
-    if (!current.hasText) return current.issues;
-    final issues = TranslationChecks.merge(
-      current.allIssues,
-      TranslationEngine.checkDocument(
+    final pair = await languages(bookId);
+    return database.transaction(() async {
+      final current = await _writable(bookId, chapterIndex);
+      if (!current.hasText) return current.issues;
+      final issues = _checked(
         current.document,
+        current.allIssues,
+        glossary,
+        pair,
+      );
+      await database.saveIssues(current.document.paragraphs, issues);
+      return TranslationIssue.visible(issues);
+    });
+  }
+
+  /// [issues] with those from the checks worked out anew. What a run noted
+  /// on paragraphs that are still not translated stays.
+  static List<TranslationIssue> _checked(
+    ChapterText text,
+    List<TranslationIssue> issues,
+    List<GlossaryEntry> glossary,
+    LanguagePair languages,
+  ) {
+    final open = {
+      for (final p in text.paragraphs)
+        if (!p.isTranslated) p.alias,
+    };
+    return TranslationChecks.merge(issues, [
+      ...TranslationEngine.checkParagraphs(
+        text.paragraphs,
         glossary: glossary,
-        languages: await languages(bookId),
+        languages: languages,
       ),
-    );
-    await database.batchesDao.saveReview(
-      current.row.id,
-      reviewStatus: ReviewStatus.fromIssues(issues),
-      issues: TranslationIssue.encodeList(issues),
-    );
-    return TranslationIssue.visible(issues);
+      for (final issue in issues)
+        if (issue.origin == IssueOrigin.check && open.contains(issue.alias))
+          issue,
+    ]);
   }
 
   Future<void> addIssue(
     String bookId,
-    int batchIndex,
+    int chapterIndex,
     TranslationIssue issue,
-  ) async {
-    final current = await _writable(bookId, batchIndex);
-    final issues = [...current.allIssues, issue];
-    await database.batchesDao.saveReview(
-      current.row.id,
-      reviewStatus: ReviewStatus.fromIssues(issues),
-      issues: TranslationIssue.encodeList(issues),
-    );
-  }
+  ) => updateIssues(bookId, chapterIndex, (issues) => [...issues, issue]);
 
-  /// Rewrites the issues of a batch with [update].
+  /// Rewrites the issues of a chapter with [update].
   Future<void> updateIssues(
     String bookId,
-    int batchIndex,
+    int chapterIndex,
     List<TranslationIssue> Function(List<TranslationIssue> issues) update,
-  ) async {
-    final current = await _writable(bookId, batchIndex);
-    final issues = update(current.allIssues);
-    await database.batchesDao.saveReview(
-      current.row.id,
-      reviewStatus: ReviewStatus.fromIssues(issues),
-      issues: TranslationIssue.encodeList(issues),
+  ) => database.transaction(() async {
+    final current = await _writable(bookId, chapterIndex);
+    await database.saveIssues(
+      current.document.paragraphs,
+      update(current.allIssues),
     );
-  }
+  });
 
-  /// Removes issues by their position in the batch's issue list.
+  /// Removes the issues [test] picks.
   Future<void> dismissIssues(
     String bookId,
-    int batchIndex,
+    int chapterIndex,
     bool Function(TranslationIssue issue) test,
-  ) async {
-    final current = await _writable(bookId, batchIndex);
-    final issues = current.allIssues.where((i) => !test(i)).toList();
-    await database.batchesDao.saveReview(
-      current.row.id,
-      reviewStatus: ReviewStatus.fromIssues(issues),
-      issues: TranslationIssue.encodeList(issues),
-    );
-  }
+  ) => updateIssues(
+    bookId,
+    chapterIndex,
+    (issues) => issues.where((i) => !test(i)).toList(),
+  );
 
   /// Hides the check issue [issue] for good: it is removed now and kept
   /// out when the checks run again, until the paragraph is translated anew.
   Future<void> ignoreIssue(
     String bookId,
-    int batchIndex,
+    int chapterIndex,
     TranslationIssue issue,
-  ) async {
-    final current = await _writable(bookId, batchIndex);
+  ) {
     final marker = TranslationIssue.ignoring(issue);
-    final issues = [
-      for (final i in current.allIssues)
-        if (i.origin != IssueOrigin.check || i.ignoreKey != marker.ignoreKey) i,
-      marker,
-    ];
-    await database.batchesDao.saveReview(
-      current.row.id,
-      reviewStatus: ReviewStatus.fromIssues(issues),
-      issues: TranslationIssue.encodeList(issues),
+    return updateIssues(
+      bookId,
+      chapterIndex,
+      (issues) => [
+        for (final i in issues)
+          if (i.origin != IssueOrigin.check || i.ignoreKey != marker.ignoreKey)
+            i,
+        marker,
+      ],
     );
   }
 
-  /// Translates a stored batch again and saves the result with its checks.
-  Future<ReviewBatch> retranslate({
+  /// Translates a chapter again and saves the result with its checks, or
+  /// with [onlyMissing] only what is not translated yet. A long chapter
+  /// takes several requests. What the model gives no translation for keeps
+  /// the one it has.
+  Future<OpenChapter> retranslate({
     required String bookId,
-    required int batchIndex,
+    required int chapterIndex,
     required AIService aiService,
     required List<GlossaryEntry> glossary,
     required TranslationContextSettings settings,
+    bool onlyMissing = false,
+    String? turnId,
     CancelToken? cancelToken,
   }) async {
-    final current = await _writable(bookId, batchIndex);
-    final titles = ReviewBatch._titles(current.row.chapterTitles);
+    final before = await _writable(bookId, chapterIndex);
     final pair = await languages(bookId);
-    final TranslationResult result;
-    if (settings.longContext && aiService.supportsToolCalls) {
-      result =
-          await TranslationSessionService(
-            aiService: aiService,
-            db: database,
-          ).translateBatch(
-            bookId: bookId,
-            batchIndex: batchIndex,
-            batchText: current.row.originalText,
-            glossary: glossary,
-            settings: settings,
-            cancelToken: cancelToken,
-            languages: pair,
-          );
-    } else {
-      result = await TranslationEngine.translateChaptersMarkdown(
-        aiService: aiService,
-        chapterHtmlList: PreparedBatch.splitBatchPages(
-          current.row.originalText,
-        ),
-        glossary: glossary,
-        overallSummary: '',
-        priorChapterSummaries: const [],
-        chapterTitles: titles,
-        cancelToken: cancelToken,
-        batchIndex: batchIndex,
-        contextLength: settings.contextLength,
-        languages: pair,
-      );
-    }
-    final output = result.output;
-    if (output == null) {
-      throw StateError(
-        'The model gave no usable answer for batch $batchIndex.',
-      );
-    }
-    await database.batchesDao.saveReviewedTranslation(
-      current.row.id,
-      translatedText: output.translatedHtml,
-      sourceMarkdown: BatchDocument.encodePages(output.document.sourcePages),
-      translatedMarkdown: BatchDocument.encodePages(
-        output.document.translatedPages,
-      ),
-      reviewStatus: output.status,
-      issues: TranslationIssue.encodeList(output.issues),
-      isTranslated: !output.hasErrors,
-      chapterTitles: current.row.chapterTitles,
+    final measure = await batchMeasureForBook(
+      database,
+      bookId,
+      settings: settings,
+      targetLanguage: pair.target.code,
     );
-    return batch(bookId, batchIndex);
-  }
-
-  void _requireEditable(ReviewBatch batch) {
-    if (batch.isLegacy) {
-      throw ArgumentError(
-        'Batch ${batch.batchIndex} was translated by an older version of the '
-        'app and has no paragraph text to edit. Translate it again first.',
-      );
-    }
-    if (!batch.hasText) {
-      throw ArgumentError('Batch ${batch.batchIndex} is not translated yet.');
-    }
-  }
-
-  /// Reads the batch, makes [change] to it and saves the result. When
-  /// another save lands between the read and this save, reads the batch
-  /// again and makes the change anew, so independent edits apply one
-  /// after the other instead of failing.
-  Future<(ReviewBatch, BatchDocument)> _change(
-    String bookId,
-    int batchIndex,
-    List<GlossaryEntry> glossary,
-    BatchDocument Function(ReviewBatch current) change,
-  ) async {
-    for (var attempt = 1; ; attempt++) {
-      final current = await _writable(bookId, batchIndex);
-      final updated = change(current);
-      if (await _save(current, updated.translatedPages, glossary)) {
-        return (current, updated);
+    final batches = BatchPlanner(measure).plan(
+      await database.paragraphsDao.planLines(bookId),
+      chosen: {chapterIndex},
+      again: {if (!onlyMissing) chapterIndex},
+    );
+    final translator = RequestTranslator(aiService: aiService, db: database);
+    String? failure;
+    var translated = false;
+    try {
+      for (final batch in batches) {
+        final request = await translator.requestFor(batch);
+        if (request == null) continue;
+        final output = await translator.translate(
+          request,
+          bookId: bookId,
+          glossary: glossary,
+          settings: settings,
+          languages: pair,
+          cancelToken: cancelToken,
+        );
+        await database.saveRequest(output);
+        failure ??= output.failure;
+        translated =
+            translated ||
+            output.translated.isNotEmpty ||
+            request.nothingToTranslate;
       }
-      if (attempt >= 5) {
-        throw StaleEditException(
-          'Batch $batchIndex kept changing while saving. Try again.',
+    } finally {
+      final after = await chapter(bookId, chapterIndex);
+      final rows = _changes(before.document, after.document);
+      if (before.hasText && rows.isNotEmpty) {
+        await _remember(
+          bookId,
+          TranslationEdit(
+            chapterIndex: chapterIndex,
+            rows: rows,
+            description: onlyMissing
+                ? 'Translated the rest of chapter ${chapterIndex + 1}'
+                : 'Translated chapter ${chapterIndex + 1} again',
+            turnId: turnId,
+          ),
         );
       }
     }
+    if (!translated && batches.isNotEmpty) {
+      throw StateError(
+        'The model gave no usable answer for chapter ${chapterIndex + 1}.'
+        '${failure == null ? '' : ' $failure'}',
+      );
+    }
+    return chapter(bookId, chapterIndex);
+  }
+
+  /// Reads the chapter, makes [change] to it, checks it again and saves
+  /// what changed with an entry in the history, all in one transaction, so
+  /// independent edits apply one after the other. Without a [description]
+  /// the history gets no entry (an undo).
+  ///
+  /// With [moves], filled while [change] runs, notes go from row to row.
+  Future<TranslationEdit> _change(
+    String bookId,
+    int chapterIndex,
+    List<GlossaryEntry> glossary,
+    ChapterText Function(OpenChapter current) change, {
+    Map<int, int> moves = const {},
+    String? description,
+    String? turnId,
+  }) async {
+    final pair = await languages(bookId);
+    return database.transaction(() async {
+      final current = await _writable(bookId, chapterIndex);
+      final updated = change(current);
+      final rows = _changes(current.document, updated);
+      final edit = TranslationEdit(
+        chapterIndex: chapterIndex,
+        rows: rows,
+        moves: {...moves},
+        description: description ?? '',
+        turnId: turnId,
+      );
+      if (rows.isEmpty) return edit;
+      await database.paragraphsDao.saveTranslations({
+        for (final row in rows)
+          if (row.before != row.after) row.id: row.after,
+      });
+      await database.paragraphsDao.saveJoined({
+        for (final row in rows)
+          if (row.joinedBefore != row.joinedAfter) row.id: row.joinedAfter,
+      });
+      final kept = moves.isEmpty
+          ? _withoutAnswered(current, updated)
+          : [
+              for (final issue in current.allIssues)
+                if (issue.origin != IssueOrigin.check) issue,
+            ];
+      await database.saveIssues(
+        updated.paragraphs,
+        _checked(
+          updated,
+          [
+            for (final issue in kept)
+              _placed(issue, current.document, updated, moves),
+          ],
+          glossary,
+          pair,
+        ),
+      );
+      return description == null ? edit : _remember(bookId, edit);
+    });
+  }
+
+  Future<TranslationEdit> _remember(String bookId, TranslationEdit edit) async {
+    final id = await database.paragraphsDao.addEdit(
+      bookId: bookId,
+      description: edit.description,
+      changes: edit.encodeChanges(),
+      turnId: edit.turnId,
+    );
+    return TranslationEdit(
+      id: id,
+      chapterIndex: edit.chapterIndex,
+      rows: edit.rows,
+      moves: edit.moves,
+      description: edit.description,
+      turnId: edit.turnId,
+    );
+  }
+
+  /// The rows that differ between [before] and [after].
+  static List<RowChange> _changes(ChapterText before, ChapterText after) {
+    Map<int, (String, bool)> of(ChapterText text) => {
+      for (final p in text.paragraphs)
+        for (final row in p.rows)
+          row.id: (row.id == p.id ? p.translation ?? '' : '', row.id != p.id),
+    };
+    final old = of(before);
+    return [
+      for (final MapEntry(key: id, value: (text, joined)) in of(after).entries)
+        if (old[id] case (
+          final oldText,
+          final oldJoined,
+        ) when oldText != text || oldJoined != joined)
+          RowChange(
+            id: id,
+            before: oldText,
+            after: text,
+            joinedBefore: oldJoined,
+            joinedAfter: joined,
+          ),
+    ];
+  }
+
+  /// [issue] on the paragraph that holds its text now: where [moves] says,
+  /// or the one its line was joined into.
+  static TranslationIssue _placed(
+    TranslationIssue issue,
+    ChapterText before,
+    ChapterText after,
+    Map<int, int> moves,
+  ) {
+    final named = issue.alias == null
+        ? null
+        : ChapterText.parseAlias(issue.alias!);
+    final was = named == null ? null : before.paragraph(named.number);
+    if (was == null) return issue;
+    final now = after.byRow(moves[was.id] ?? was.id);
+    return now == null || now.alias == issue.alias
+        ? issue
+        : issue.at(now.alias);
   }
 
   /// Throws when a paragraph in [expected] no longer reads as given.
   static void _requireUnchanged(
-    ReviewBatch current,
+    ChapterText current,
     Map<int, String?>? expected,
   ) {
     if (expected == null) return;
-    final paragraphs = current.document.paragraphs;
     for (final MapEntry(key: number, value: text) in expected.entries) {
-      if (number < 1 || number > paragraphs.length) continue;
-      final p = paragraphs[number - 1];
+      final p = current.paragraph(number);
+      if (p == null) continue;
       if ((p.translation?.trim() ?? '') != (text?.trim() ?? '')) {
         throw StaleEditException(
           '${p.alias} was changed by another edit after this one was made, '
@@ -687,61 +839,22 @@ class ReviewRepository {
     }
   }
 
-  /// Saves [translatedPages] over [current]. Returns false, saving
-  /// nothing, when the batch was saved by someone else since [current]
-  /// was read.
-  Future<bool> _save(
-    ReviewBatch current,
-    List<String?> translatedPages,
-    List<GlossaryEntry> glossary,
-  ) async {
-    final document = BatchDocument(
-      batchIndex: current.batchIndex,
-      sourcePages: current.document.sourcePages,
-      translatedPages: translatedPages,
-    );
-    final issues = TranslationChecks.merge(
-      _withoutAnsweredFlags(current, document),
-      TranslationEngine.checkDocument(
-        document,
-        glossary: glossary,
-        languages: await languages(current.row.bookId),
-      ),
-    );
-    final originalPages = PreparedBatch.splitBatchPages(
-      current.row.originalText,
-    );
-    final saved = await database.batchesDao.saveEditedTranslation(
-      current.row.id,
-      expectedRevision: current.revision,
-      translatedText: TranslationEngine.renderBatch(
-        originalPages,
-        translatedPages,
-      ),
-      translatedMarkdown: BatchDocument.encodePages(translatedPages),
-      reviewStatus: ReviewStatus.fromIssues(issues),
-      issues: TranslationIssue.encodeList(issues),
-      isTranslated: !issues.any((i) => i.severity == IssueSeverity.error),
-    );
-    return saved;
-  }
-
-  /// The batch's issues less those [document] answers: reading flags and
+  /// The chapter's issues less those [updated] answers: reading flags and
   /// review notes on paragraphs whose translation it changes (whoever fixed
   /// it, the note was about the old wording), and suggestions it has taken
   /// (the paragraph now reads as suggested).
-  static List<TranslationIssue> _withoutAnsweredFlags(
-    ReviewBatch current,
-    BatchDocument document,
+  static List<TranslationIssue> _withoutAnswered(
+    OpenChapter current,
+    ChapterText updated,
   ) {
     final before = {
       for (final p in current.document.paragraphs) p.alias: p.translation,
     };
     final after = {
-      for (final p in document.paragraphs) p.alias: p.translation?.trim(),
+      for (final p in updated.paragraphs) p.alias: p.translation?.trim(),
     };
     final changed = {
-      for (final p in document.paragraphs)
+      for (final p in updated.paragraphs)
         if (before[p.alias] != p.translation) p.alias,
     };
     bool answered(TranslationIssue issue) {
@@ -760,12 +873,13 @@ class ReviewRepository {
         if (!answered(issue)) issue,
     ];
   }
+}
 
-  static bool _samePages(List<String?> a, List<String?> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
+/// A line of the original with what an undo puts back beside it.
+class _RowState {
+  const _RowState(this.row, this.translation, this.joined);
+
+  final SourceRow row;
+  final String translation;
+  final bool joined;
 }

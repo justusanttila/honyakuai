@@ -1,6 +1,8 @@
 /// The open book as the reader shows it: chapters of headings, paragraphs
-/// and pictures, built from the translated batches.
+/// and pictures, built from the translated paragraphs.
 library;
+
+import '../../paragraphs/domain/chapter_text.dart';
 
 /// A stretch of text with one look.
 class InlineRun {
@@ -145,24 +147,24 @@ class StyledText {
       text[i + 1] != '*';
 }
 
-/// Which paragraph of which batch a piece of text came from, so it can be
+/// Which paragraph of which chapter a piece of text came from, so it can be
 /// flagged or opened in Review & edit.
 class ParagraphRef {
-  const ParagraphRef(this.batchIndex, this.number);
+  const ParagraphRef(this.chapterIndex, this.number);
 
-  final int batchIndex;
+  final int chapterIndex;
   final int number;
 
-  String get alias => 'b$batchIndex.$number';
+  String get alias => ChapterText.aliasFor(chapterIndex, number);
 
   @override
   bool operator ==(Object other) =>
       other is ParagraphRef &&
-      other.batchIndex == batchIndex &&
+      other.chapterIndex == chapterIndex &&
       other.number == number;
 
   @override
-  int get hashCode => Object.hash(batchIndex, number);
+  int get hashCode => Object.hash(chapterIndex, number);
 
   @override
   String toString() => alias;

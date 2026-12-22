@@ -7,7 +7,7 @@ const readerFlagCode = 'reader_flag';
 /// to ignore from coming back when the checks run again.
 const ignoredCheckCode = 'ignored_check';
 
-/// How bad a problem is. An error means the batch cannot be used as it is;
+/// How bad a problem is. An error means the text cannot be used as it is;
 /// a warning is something a person should look at.
 enum IssueSeverity { error, warning, info }
 
@@ -15,7 +15,7 @@ enum IssueSeverity { error, warning, info }
 /// review and note issues are kept until someone dismisses them.
 enum IssueOrigin { check, review, note }
 
-/// One problem in a translated batch.
+/// One problem in a translated chapter.
 class TranslationIssue {
   /// Machine-readable kind, such as `leftover_japanese` or `missing_page`.
   final String code;
@@ -23,7 +23,7 @@ class TranslationIssue {
   final IssueOrigin origin;
   final String message;
 
-  /// The paragraph it concerns (`b12.3`), when it concerns one.
+  /// The paragraph it concerns (`c12.3`), when it concerns one.
   final String? alias;
 
   /// The words it is about, when it is about some words.
@@ -99,6 +99,17 @@ class TranslationIssue {
     quote: issue.quote,
   );
 
+  /// The same issue on another paragraph.
+  TranslationIssue at(String alias) => TranslationIssue(
+    code: code,
+    severity: severity,
+    origin: origin,
+    message: message,
+    alias: alias,
+    quote: quote,
+    suggestion: suggestion,
+  );
+
   bool get isIgnoreMarker => code == ignoredCheckCode;
 
   /// What an ignore marker and the check issue it hides have in common.
@@ -119,15 +130,12 @@ class TranslationIssue {
   }
 }
 
-/// Review status stored on a batch.
+/// How a chapter stands, from the issues found in it.
 abstract final class ReviewStatus {
   static const pending = 'pending';
   static const clean = 'clean';
   static const needsReview = 'needs_review';
   static const failed = 'failed';
-
-  /// Translated before reviews existed; no Markdown to review.
-  static const legacy = 'legacy';
 
   static String fromIssues(Iterable<TranslationIssue> issues) {
     if (issues.any((i) => i.severity == IssueSeverity.error)) return failed;

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/providers/database_provider.dart';
 import '../../../../core/utils/book_id.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../core/utils/file_names.dart';
@@ -308,10 +309,14 @@ class ActionButtonsWidget extends HookConsumerWidget {
         final bookId = bookIdForPath(epubPath);
 
         try {
-          final repository = ref.read(translationRepositoryProvider);
-          final chapters = await repository.getTranslatedChaptersForBook(
-            bookId,
-          );
+          final chapters = [
+            for (final chapter
+                in await ref
+                    .read(databaseProvider)
+                    .paragraphsDao
+                    .countsOf(bookId))
+              if (chapter.isTranslated) chapter,
+          ];
 
           if (chapters.isNotEmpty) {
             // Extract chapter numbers from titles

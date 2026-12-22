@@ -4,8 +4,10 @@ import 'dart:isolate';
 import 'package:drift/drift.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/text/furigana.dart';
 import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
+import '../../paragraphs/domain/source_lines.dart';
 import 'syosetu/syosetu_importer.dart';
 import 'syosetu/syosetu_pages.dart';
 import 'syosetu_html_parser.dart';
@@ -14,11 +16,11 @@ import 'syosetu_html_parser.dart';
 class SourceRefillResult {
   const SourceRefillResult({required this.filled, required this.missing});
 
-  /// Batches that got their Japanese back.
+  /// Chapters that got their Japanese back.
   final int filled;
 
-  /// Batches still without it: their chapters are no longer on the site,
-  /// or the site's text didn't match the book's chapters.
+  /// Chapters still without some of it: they are no longer on the site, or
+  /// the author has rewritten lines that are translated here.
   final int missing;
 
   static const nothing = SourceRefillResult(filled: 0, missing: 0);
@@ -26,45 +28,32 @@ class SourceRefillResult {
 
 /// Downloads a synced web novel's Japanese from its site again.
 ///
-/// Sync leaves a web novel's Japanese (`batches.original_text`) on the
-/// device that imported it (see `honyakuSyncTables`): the site has it, and
-/// it would be most of what the cloud holds of the novel. Another device
-/// gets the chapters, the translations and the batches with an empty
-/// source, and this fills it: the novel's chapters are downloaded as the
-/// import does (into the novel's combined file, which the book then uses),
-/// parsed the same way, and each empty batch gets the text of its
-/// chapters again. A chapter is found by its page on the site, or by its
-/// place and title for books imported before chapters kept their page.
-///
-/// An empty batch holds whole chapters, so the text comes out as the
-/// import made it: a batch with part of a long chapter, or one split again
-/// after the Max batch size changed, syncs its Japanese instead.
+/// Sync leaves the Japanese of a web novel that is not translated yet on
+/// the device that imported it (see `honyakuSyncTables`): the site has it,
+/// and it would be most of what the cloud holds of the novel. Another
+/// device gets the chapters with only their translated paragraphs, and this
+/// brings the rest: the novel's chapters are downloaded as the import does
+/// (into the novel's combined file, which the book then uses), parsed the
+/// same way, and each chapter gets the lines it lacks. A chapter is found by
+/// its page on the site, or by its place and title for books imported
+/// before chapters kept their page.
 class WebNovelSourceRefill {
   WebNovelSourceRefill({required this.db, required this.importer});
 
   final AppDatabase db;
   final Future<SyosetuImporter> Function() importer;
 
-  static const _separator = '\n\n<!-- PAGE_SEPARATOR -->\n\n';
-
   static final _running = <String, Future<SourceRefillResult>>{};
 
   /// Whether book [bookId] is having its Japanese downloaded now.
   static bool isRunning(String bookId) => _running.containsKey(bookId);
 
-  /// Whether book [bookId] has batches waiting for their Japanese.
+  /// Whether book [bookId] has chapters waiting for their Japanese.
   Future<bool> needsSource(String bookId) async {
-    final row = await db
-        .customSelect(
-          'SELECT EXISTS (SELECT 1 FROM batches WHERE book_id = ? AND '
-          "batch_type <> 'metadata' AND original_text = '') AS any",
-          variables: [Variable.withString(bookId)],
-        )
-        .getSingle();
-    return row.read<bool>('any');
+    return (await _lacking(bookId)).isNotEmpty;
   }
 
-  /// Fills book [bookId]'s empty batches from its site. Runs once at a
+  /// Fills book [bookId]'s chapters from its site. Runs once at a
   /// time per book; a second call waits for the first. Throws
   /// [SyosetuImportException] (or a network error) when the site can't
   /// be read.
@@ -79,13 +68,9 @@ class WebNovelSourceRefill {
     if (book == null) return SourceRefillResult.nothing;
     final novel = novelOfBook(bookId, book.sourceUrl);
     if (novel == null) return SourceRefillResult.nothing;
-    final wanted = await _emptyBatches(bookId);
+    final wanted = await _lacking(bookId);
     if (wanted.isEmpty) return SourceRefillResult.nothing;
 
-    final chapters = {
-      for (final batch in wanted)
-        for (final chapter in batch.chapters) chapter.index: chapter,
-    };
     // The combined file starts at the book's first chapter, as an import
     // from that chapter makes it, so loading more chapters later lines up.
     final ends = await db
@@ -102,7 +87,7 @@ class WebNovelSourceRefill {
     final sites = await importer();
     var path = sites.combinedFile(novel.fileKey).path;
     var parsed = await _parse(path);
-    if (!_hasAll(parsed, chapters.values)) {
+    if (!_hasAll(parsed, wanted)) {
       AppLogger().i('Downloading the Japanese of $bookId from its site');
       final result = await sites.importNovel(
         novel,
@@ -112,7 +97,7 @@ class WebNovelSourceRefill {
       );
       path = result.outputPath;
       parsed = await _parse(path);
-      if (!_hasAll(parsed, chapters.values) &&
+      if (!_hasAll(parsed, wanted) &&
           result.listedEpisodes > result.episodeCount) {
         // Started too early (a Kakuyomu novel names no chapter numbers):
         // the rest of the novel.
@@ -125,21 +110,14 @@ class WebNovelSourceRefill {
     var filled = 0;
     var missing = 0;
     await db.transaction(() async {
-      for (final batch in wanted) {
-        final texts = [
-          for (final chapter in batch.chapters) _find(parsed, chapter),
-        ];
-        if (batch.split || texts.any((t) => t == null || t.isEmpty)) {
+      for (final chapter in wanted) {
+        final html = _find(parsed, chapter);
+        if (html == null ||
+            html.isEmpty ||
+            !await fillChapter(db, chapter.id, sourceLinesOf(html))) {
           missing++;
           continue;
         }
-        // Only where it is still empty: a device that just imported the
-        // same chapters keeps its own.
-        await db.customStatement(
-          "UPDATE batches SET original_text = ? WHERE id = ? AND "
-          "original_text = ''",
-          [texts.join(_separator), batch.id],
-        );
         filled++;
       }
       final file = book.epubPath;
@@ -150,16 +128,62 @@ class WebNovelSourceRefill {
     });
     if (filled > 0) {
       db.notifyUpdates({
-        const TableUpdate('batches'),
+        const TableUpdate('paragraphs'),
+        const TableUpdate('chapters'),
         const TableUpdate('books'),
       });
     }
     if (missing > 0) {
       AppLogger().w(
-        '$missing batches of $bookId found no Japanese on the site',
+        '$missing chapters of $bookId found no Japanese on the site',
       );
     }
     return SourceRefillResult(filled: filled, missing: missing);
+  }
+
+  /// Gives the chapter in row [chapterId] the lines of [lines] it lacks.
+  ///
+  /// The lines it has are found in [lines] by their text, in order, and
+  /// take their places there; the author may have put new ones between
+  /// them since. Returns false, changing nothing, when one of them is not
+  /// found: the author rewrote it, and which translation belongs where
+  /// can't be told.
+  static Future<bool> fillChapter(
+    AppDatabase db,
+    int chapterId,
+    List<SourceLine> lines,
+  ) async {
+    final rows = await db.paragraphsDao.rowsOf(chapterId);
+    final places = placesIn(
+      [for (final row in rows) row.source],
+      [for (final line in lines) line.text],
+    );
+    if (places == null) return false;
+    await db.paragraphsDao.renumber({
+      for (final (i, row) in rows.indexed)
+        if (row.position != places[i]) row.id: places[i],
+    });
+    await db.paragraphsDao.insertLines(chapterId, [
+      for (final line in lines) (text: line.text, gapBefore: line.gapBefore),
+    ]);
+    return true;
+  }
+
+  /// Where each of [stored] is among [lines], in order, or null when one
+  /// isn't there. Readings and spacing don't count.
+  static List<int>? placesIn(List<String> stored, List<String> lines) {
+    String bare(String text) =>
+        Furigana.strip(text).replaceAll(RegExp(r'[\s　]'), '');
+    final wanted = [for (final line in lines) bare(line)];
+    final result = <int>[];
+    var next = 0;
+    for (final line in stored) {
+      final at = wanted.indexOf(bare(line), next);
+      if (at < 0) return null;
+      result.add(at);
+      next = at + 1;
+    }
+    return result;
   }
 
   /// The novel book [bookId] was imported from: its page on the site, or
@@ -228,51 +252,34 @@ class WebNovelSourceRefill {
     });
   }
 
-  Future<List<_Batch>> _emptyBatches(String bookId) async {
-    final rows = await db
-        .customSelect(
-          'SELECT b.id AS batch, c.chapter_index AS idx, c.title AS title, '
-          'c.source_url AS url, j.part_number AS part '
-          'FROM batches b '
-          'JOIN chapter_batch_junction j ON j.batch_id = b.id '
-          'JOIN chapters c ON c.id = j.chapter_id '
-          "WHERE b.book_id = ? AND b.batch_type <> 'metadata' "
-          "AND b.original_text = '' "
-          'ORDER BY b.batch_index, j.sequence_order',
-          variables: [Variable.withString(bookId)],
-        )
-        .get();
-    final batches = <int, _Batch>{};
-    for (final row in rows) {
-      final batch = batches.putIfAbsent(
-        row.read<int>('batch'),
-        () => _Batch(row.read<int>('batch')),
-      );
-      batch.chapters.add(
-        _Chapter(
-          index: row.read<int>('idx'),
-          title: row.read<String>('title'),
-          sourceUrl: row.readNullable<String>('url'),
-        ),
-      );
-      if (row.readNullable<int>('part') != null) batch.split = true;
-    }
-    return batches.values.toList();
+  /// The chapters some of whose original is not on this device.
+  Future<List<_Chapter>> _lacking(String bookId) async {
+    final lacking = {
+      for (final c in await db.paragraphsDao.countsOf(bookId))
+        if (c.lacksSource) c.chapterId,
+    };
+    if (lacking.isEmpty) return const [];
+    return [
+      for (final c in await db.chaptersDao.getChaptersByBook(bookId))
+        if (lacking.contains(c.id))
+          _Chapter(
+            id: c.id,
+            index: c.chapterIndex,
+            title: c.title,
+            sourceUrl: c.sourceUrl,
+          ),
+    ];
   }
 }
 
-class _Batch {
-  _Batch(this.id);
-  final int id;
-  final chapters = <_Chapter>[];
-
-  /// Holds part of a chapter, which web novel imports don't make: its text
-  /// can't be told apart from the chapter's.
-  bool split = false;
-}
-
 class _Chapter {
-  const _Chapter({required this.index, required this.title, this.sourceUrl});
+  const _Chapter({
+    required this.id,
+    required this.index,
+    required this.title,
+    this.sourceUrl,
+  });
+  final int id;
   final int index;
   final String title;
   final String? sourceUrl;

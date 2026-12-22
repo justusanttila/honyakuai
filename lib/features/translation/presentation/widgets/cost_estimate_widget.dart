@@ -1,48 +1,43 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/models/translation_batch.dart';
 import '../providers/chapter_status_provider.dart';
 
-/// How much translation the selected batches ask for: the tokens the model
-/// is expected to write for them, measured as batches are sized. Thinking
-/// comes on top and depends on the model.
+/// How much translation the selected chapters ask for: the tokens the model
+/// is expected to write for what is untranslated in them. Thinking comes on
+/// top and depends on the model.
 class CostEstimateWidget extends ConsumerWidget {
   const CostEstimateWidget({
     super.key,
     required this.bookId,
-    required this.selectedBatches,
+    required this.selectedChapters,
+    this.bookDetails = false,
   });
 
   final String bookId;
-  final List<TranslationBatch> selectedBatches;
+  final Set<int> selectedChapters;
+
+  /// Whether the book's title, synopsis and chapter titles are chosen too.
+  final bool bookDetails;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // The whole book's numbers when they are there; measuring a long novel
-    // takes a while, so until then only the selected batches are measured.
-    final estimates =
-        ref.watch(batchEstimatesProvider(bookId)).value ??
-        ref
-            .watch(
-              selectedBatchEstimatesProvider((
-                bookId: bookId,
-                batches: ([
-                  for (final b in selectedBatches) b.id,
-                ]..sort()).join(','),
-              )),
-            )
-            .value;
-    final chapterCount = selectedBatches.fold<int>(
-      0,
-      (sum, batch) => sum + batch.chapters.length,
-    );
-    final tokens = estimates?.total(selectedBatches.map((b) => b.id));
-    final batches =
-        '${selectedBatches.length} '
-        '${selectedBatches.length == 1 ? 'batch' : 'batches'}';
-    final chapters =
-        '$chapterCount ${chapterCount == 1 ? 'chapter' : 'chapters'}';
+    final measure = ref.watch(batchMeasureProvider(bookId)).value;
+    final chapters = ref.watch(bookChaptersProvider(bookId)).value;
+    int? tokens;
+    if (measure != null && chapters != null) {
+      tokens = 0;
+      for (final chapter in chapters) {
+        if (!selectedChapters.contains(chapter.chapterIndex)) continue;
+        tokens =
+            tokens! +
+            measure.answerTokens(
+              characters: chapter.untranslatedLength,
+              paragraphs: chapter.untranslated,
+            );
+      }
+    }
+    final count = selectedChapters.length;
 
     return Card(
       color: Theme.of(context).colorScheme.secondaryContainer,
@@ -50,11 +45,12 @@ class CostEstimateWidget extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Text(
           [
-            tokens == null
-                ? 'Estimating…'
-                : '~${formatTokens(tokens)} tokens of translation',
-            batches,
-            chapters,
+            if (count > 0)
+              tokens == null
+                  ? 'Estimating…'
+                  : '~${formatTokens(tokens)} tokens of translation',
+            if (count > 0) '$count ${count == 1 ? 'chapter' : 'chapters'}',
+            if (bookDetails) 'book details',
           ].join(' · '),
           style: TextStyle(
             color: Theme.of(context).colorScheme.onSecondaryContainer,

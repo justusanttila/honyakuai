@@ -24,10 +24,7 @@ final allBooksProvider = StreamProvider<List<Book>>(
 /// Per book: chapters stored in the app and how many are translated.
 final chapterCountsProvider =
     StreamProvider<Map<String, ({int stored, int translated})>>(
-      (ref) => ref
-          .watch(databaseProvider)
-          .chapterBatchJunctionDao
-          .watchChapterCounts(),
+      (ref) => ref.watch(databaseProvider).paragraphsDao.watchChapterCounts(),
     );
 
 /// Whether a book's file is where the app last saw it.

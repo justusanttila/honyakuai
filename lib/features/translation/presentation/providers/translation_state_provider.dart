@@ -35,13 +35,15 @@ import '../../domain/session/translation_context_settings.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'translation_state.dart';
 import 'web_novel_imports.dart';
+import 'chapter_status_provider.dart';
 
 part 'translation_state_helpers.dart';
 part 'translation_state_notifier.dart';
 
 /// Provider for the current translation session
-final translationSessionProvider =
-    StateProvider<TranslationSession?>((ref) => null);
+final translationSessionProvider = StateProvider<TranslationSession?>(
+  (ref) => null,
+);
 
 /// Provider for is translating flag
 final isTranslatingProvider = StateProvider<bool>((ref) => false);
@@ -212,17 +214,20 @@ class GenerationActivity {
 }
 
 /// The running batch's [GenerationActivity]; null between requests.
-final generationActivityProvider =
-    StateProvider<GenerationActivity?>((ref) => null);
+final generationActivityProvider = StateProvider<GenerationActivity?>(
+  (ref) => null,
+);
 
 /// Summary from the latest translation run, shown after completion/stop.
-final lastTranslationRunStatsProvider =
-    StateProvider<TranslationRunStats?>((ref) => null);
+final lastTranslationRunStatsProvider = StateProvider<TranslationRunStats?>(
+  (ref) => null,
+);
 
 /// The chapters of a book that failed in its latest run, by index
 /// ([bookDetailsIndex] for the book details), to show them in red.
-final failedChaptersProvider =
-    StateProvider.family<Set<int>, String>((ref, bookId) => <int>{});
+final failedChaptersProvider = StateProvider.family<Set<int>, String>(
+  (ref, bookId) => <int>{},
+);
 
 /// Returns the translated book title (falls back to original title, then 'translated_book').
 /// Used by the export dialog to suggest a meaningful default filename.
@@ -252,8 +257,8 @@ final translatedBookTitleProvider = FutureProvider<String>((ref) async {
 /// background) would cut the run off mid-batch.
 final translationStateProvider =
     StateNotifierProvider<TranslationStateNotifier, TranslationState>((ref) {
-  return TranslationStateNotifier(
-    ref: ref,
-    progressTracker: TranslationProgressTracker(),
-  );
-});
+      return TranslationStateNotifier(
+        ref: ref,
+        progressTracker: TranslationProgressTracker(),
+      );
+    });

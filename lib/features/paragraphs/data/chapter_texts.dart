@@ -93,17 +93,20 @@ List<TranslationIssue> issuesFrom(
   ChapterText chapter,
   Iterable<ParagraphNoteRow> rows,
 ) => [
-  for (final row in rows)
+  for (final row in rows) issueFrom(row, chapter.byRow(row.paragraphId)?.alias),
+];
+
+/// The note [row] as an issue of the paragraph [alias].
+TranslationIssue issueFrom(ParagraphNoteRow row, String? alias) =>
     TranslationIssue.fromJson({
       'code': row.code,
       'severity': row.severity,
       'origin': row.origin,
       'message': row.message,
-      'alias': ?chapter.byRow(row.paragraphId)?.alias,
+      'alias': ?alias,
       'quote': row.quote,
       'suggestion': row.suggestion,
-    }),
-];
+    });
 
 /// [issue] as a note, without the paragraph it is on.
 ParagraphNotesCompanion noteOf(TranslationIssue issue) =>

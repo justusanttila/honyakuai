@@ -87,15 +87,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     }
     final path = book.epubPath;
     if (path != null &&
-        !await db.chapterBatchJunctionDao.bookHasChapters(book.id) &&
+        !await db.paragraphsDao.bookHasChapters(book.id) &&
         mounted &&
         ref.read(currentBookIdProvider) == book.id) {
       try {
-        await loadChapterSelectionBatches(
-          ref: ref,
-          epubPath: path,
-          bookId: book.id,
-        );
+        await loadBookChapters(ref: ref, epubPath: path, bookId: book.id);
       } catch (e) {
         AppLogger().w('Could not load the chapters of ${book.id}: $e');
       }
@@ -272,11 +268,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     );
     final readAsIs = book.readAsIs;
     final canRead = readAsIs
-        ? (ref.watch(chapterCountsProvider).value?[book.id]?.stored ??
-                  0) >
-              0
-        : ref.watch(hasTranslatedChaptersProvider(book.id)).value ??
-              false;
+        ? (ref.watch(chapterCountsProvider).value?[book.id]?.stored ?? 0) > 0
+        : ref.watch(hasTranslatedChaptersProvider(book.id)).value ?? false;
     final wide = MediaQuery.sizeOf(context).width >= 600;
     // A series of several books is named on the page; a series of one is
     // the book itself.
@@ -988,7 +981,6 @@ class _BookMenu extends ConsumerWidget {
           if (!ok) return;
           await controller.deleteBook(book);
           ref.invalidate(translatedChaptersProvider(book.id));
-          ref.invalidate(translatedBatchesProvider(book.id));
           if (!context.mounted) return;
           if (inPane) {
             ref.read(libraryPaneProvider.notifier).state = null;
@@ -1138,7 +1130,6 @@ class _BookMenu extends ConsumerWidget {
     try {
       await sync.removeDownload(book.id);
       ref.invalidate(translatedChaptersProvider(book.id));
-      ref.invalidate(translatedBatchesProvider(book.id));
       ref.read(bookStructureRevisionProvider.notifier).state++;
       snacks.info('Removed from this device. It stays in the cloud.');
     } catch (e) {

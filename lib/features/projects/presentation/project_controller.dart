@@ -8,11 +8,9 @@ import '../../../core/language/languages.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/project_provider.dart';
 import '../../../core/providers/settings_provider.dart';
-import '../../../core/providers/translation_providers.dart';
 import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
 import '../../books/domain/book_structure.dart';
-import '../../translation/domain/session/translation_context_settings.dart';
 import '../domain/project_library.dart';
 
 final projectLibraryProvider = Provider<ProjectLibrary>(
@@ -47,7 +45,8 @@ class ProjectController {
       await _library.loadPaths();
 
       final saved = settings.getCurrentProjectId();
-      var current = saved != null && await _db.projectsDao.getProject(saved) != null
+      var current =
+          saved != null && await _db.projectsDao.getProject(saved) != null
           ? saved
           : first;
 
@@ -76,7 +75,11 @@ class ProjectController {
       ref.read(currentProjectIdProvider.notifier).state = current;
       await settings.setCurrentProjectId(current);
     } catch (e, st) {
-      AppLogger().e('Failed to open the last project', error: e, stackTrace: st);
+      AppLogger().e(
+        'Failed to open the last project',
+        error: e,
+        stackTrace: st,
+      );
     }
   }
 

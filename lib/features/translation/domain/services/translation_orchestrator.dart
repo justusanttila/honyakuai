@@ -12,15 +12,13 @@ import '../../../books/domain/book_details_service.dart' show BookDetailsOf;
 import '../../../glossary/data/models/glossary.dart';
 import '../../../glossary/domain/services/glossary_names.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
-import '../../../paragraphs/data/chapter_texts.dart';
-import '../../../paragraphs/data/earlier_text.dart';
 import '../../../paragraphs/data/save_request.dart';
 import '../../data/models/translation_batch.dart';
 import '../../data/repositories/translation_repository.dart';
 import '../request/translation_request.dart';
 import '../session/translation_context_settings.dart';
-import '../session/translation_session.dart';
 import 'constants.dart';
+import 'request_translator.dart';
 import 'translation_engine.dart';
 
 part 'translation_orchestrator_glossary_part.dart';
@@ -78,11 +76,9 @@ class TranslationOrchestrator {
   final AIService aiService;
   final TranslationRepository translationRepository;
 
-  /// How much of the text before a batch its answer is compared with, to
-  /// notice a model that copies it.
-  static const _earlierCharacters = 2000;
-
   AppDatabase get _db => translationRepository.db;
+
+  late final _requests = RequestTranslator(aiService: aiService, db: _db);
 
   /// Translates [batch] of book [bookId] and saves it. New terms the model
   /// names join [glossary], the run's own list, and the glossary of
@@ -126,16 +122,15 @@ class TranslationOrchestrator {
       );
     }
 
-    final request = await _requestFor(batch);
+    final request = await _requests.requestFor(batch);
     if (request == null) {
       AppLogger().i('${batch.label} is already translated, skipping.');
       return const BatchTranslationResult();
     }
-    final output = await _translate(
+    final output = await _requests.translate(
       request,
       bookId: bookId,
       glossary: glossary,
-      titles: await _titlesFor(bookId, request),
       settings: ref.read(translationContextSettingsProvider),
       cancelToken: cancelToken,
       temperature: temperature,
@@ -167,89 +162,6 @@ class TranslationOrchestrator {
     return BatchTranslationResult(
       sentTokens: output.inputTokens,
       receivedTokens: output.outputTokens,
-    );
-  }
-
-  /// The request for what [batch] still has to translate, or null when
-  /// that is nothing.
-  Future<TranslationRequest?> _requestFor(TranslationBatch batch) async {
-    final parts = <RequestPart>[];
-    for (final part in batch.parts) {
-      final chapter = await _db.chapterText(part.chapterId);
-      if (chapter == null) continue;
-      final wanted = [
-        for (final p in chapter.paragraphs)
-          if (part.rows.contains(p.id) && (part.again || !p.isTranslated)) p,
-      ];
-      if (wanted.isEmpty) continue;
-      parts.add(RequestPart(chapter: chapter, paragraphs: wanted));
-    }
-    return parts.isEmpty ? null : TranslationRequest(parts);
-  }
-
-  /// The translated titles of the chapters asked for, and of those whose
-  /// title the text names.
-  Future<List<String>> _titlesFor(
-    String bookId,
-    TranslationRequest request,
-  ) async {
-    final asked = {for (final p in request.parts) p.chapter.chapterIndex};
-    final text = request.sourceText;
-    final titles = <String>{};
-    final named = <String>{};
-    for (final chapter in await translationRepository.getChaptersByBook(
-      bookId,
-    )) {
-      final translated = chapter.translatedTitle.trim();
-      if (translated.isEmpty) continue;
-      if (asked.contains(chapter.chapterIndex)) {
-        titles.add(translated);
-      } else if (chapter.title.trim().isNotEmpty &&
-          text.contains(chapter.title.trim())) {
-        named.add(translated);
-      }
-    }
-    return {...titles, ...named}.toList();
-  }
-
-  Future<RequestOutput> _translate(
-    TranslationRequest request, {
-    required String bookId,
-    required List<GlossaryEntry> glossary,
-    required List<String> titles,
-    required TranslationContextSettings settings,
-    required CancelToken? cancelToken,
-    required double temperature,
-    required LanguagePair languages,
-  }) async {
-    if (settings.longContext && aiService.supportsToolCalls) {
-      return TranslationSessionService(aiService: aiService, db: _db).translate(
-        bookId: bookId,
-        request: request,
-        glossary: glossary,
-        settings: settings,
-        chapterTitles: titles,
-        cancelToken: cancelToken,
-        temperature: temperature,
-        languages: languages,
-      );
-    }
-    return TranslationEngine.translateRequest(
-      aiService: aiService,
-      request: request,
-      glossary: glossary,
-      chapterTitles: titles,
-      earlier: request.nothingToTranslate
-          ? const []
-          : await _db.earlierText(
-              bookId,
-              request.place,
-              minCharacters: _earlierCharacters,
-            ),
-      cancelToken: cancelToken,
-      temperature: temperature,
-      contextLength: settings.contextLength,
-      languages: languages,
     );
   }
 }

@@ -1,4 +1,4 @@
-part of 'batch_review_view.dart';
+part of 'chapter_review_view.dart';
 
 /// Swiping a paragraph either way adds it to the assistant's next message
 /// (or takes it out). The row only slides a short way, with growing
@@ -182,6 +182,7 @@ class _ParagraphRow extends StatelessWidget {
     required this.onToggleAdded,
     this.onJoin,
     this.onSplit,
+    this.onShift,
   });
 
   /// Adds the paragraph to the assistant's next message, or takes it out.
@@ -192,7 +193,7 @@ class _ParagraphRow extends StatelessWidget {
 
   /// Goes with the assistant's next message.
   final bool added;
-  final BatchParagraph paragraph;
+  final ChapterParagraph paragraph;
   final bool showSource;
   final List<TranslationIssue> issues;
   final bool editing;
@@ -224,6 +225,10 @@ class _ParagraphRow extends StatelessWidget {
   /// was joined.
   final VoidCallback? onSplit;
 
+  /// Moves the translations from here on along the paragraphs; null where
+  /// there is nothing to move.
+  final VoidCallback? onShift;
+
   /// What a right click on the translation offers: the row's actions that
   /// otherwise sit behind a tap, a swipe or the editor's buttons.
   Future<void> _menu(BuildContext context, Offset at) async {
@@ -231,13 +236,17 @@ class _ParagraphRow extends StatelessWidget {
     final actions = <String, VoidCallback>{
       'Edit': onEdit,
       hasNote ? 'Edit note…' : 'Add note…': onNote,
-      added ? 'Take out of the assistant message' : 'Add to the assistant '
-          'message': onToggleAdded,
+      added
+              ? 'Take out of the assistant message'
+              : 'Add to the assistant '
+                    'message':
+          onToggleAdded,
       if (paragraph.source.trim().isNotEmpty)
         'Explain the Japanese': () => onExplainSource(paragraph.source.trim()),
       'Translate again': onRetranslate,
       'Join with previous': ?onJoin,
       'Split joined lines': ?onSplit,
+      'Move translations up or down…': ?onShift,
     };
     final labels = actions.keys.toList();
     final chosen = await showMenuAt<int>(context, at, [
@@ -271,6 +280,7 @@ class _ParagraphRow extends StatelessWidget {
             onCancel: onCancel,
             onJoin: onJoin,
             onSplit: onSplit,
+            onShift: onShift,
             onNote: onNote,
             onExplain: onExplain,
             hasNote: issues.any((i) => i.code == readerFlagCode),
@@ -284,7 +294,7 @@ class _ParagraphRow extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Text(
-                english ?? 'Missing',
+                english ?? 'Not translated',
                 style: english == null
                     ? theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.error,
@@ -512,6 +522,7 @@ class _Editor extends StatelessWidget {
     required this.hasNote,
     this.onJoin,
     this.onSplit,
+    this.onShift,
   });
 
   final TextEditingController controller;
@@ -531,8 +542,11 @@ class _Editor extends StatelessWidget {
   /// Splits a joined paragraph again.
   final VoidCallback? onSplit;
 
+  /// Moves the translations from here on along the paragraphs.
+  final VoidCallback? onShift;
+
   void _save() {
-    final text = controller.text.replaceAll('\n', ' ').trim();
+    final text = ReviewRepository.tidied(controller.text);
     if (text.isNotEmpty) onSave(text);
   }
 
@@ -590,6 +604,13 @@ class _Editor extends StatelessWidget {
                   onPressed: onSplit,
                   icon: const Icon(Icons.call_split, size: 18),
                   label: const Text('Split joined lines'),
+                ),
+              if (onShift != null)
+                TextButton.icon(
+                  key: const ValueKey('review-shift'),
+                  onPressed: onShift,
+                  icon: const Icon(Icons.swap_vert, size: 18),
+                  label: const Text('Move translations'),
                 ),
               TextButton.icon(
                 key: const ValueKey('review-explain'),

@@ -1,4 +1,4 @@
-part of 'batch_review_view.dart';
+part of 'chapter_review_view.dart';
 
 /// What [ParagraphNoteDialog] answers: the note, or that the note should
 /// go.

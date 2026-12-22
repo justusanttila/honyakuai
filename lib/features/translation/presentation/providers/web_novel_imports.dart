@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:hooks_riverpod/legacy.dart';
 
-import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
@@ -17,7 +16,6 @@ import '../../../input/domain/syosetu_html_parser.dart';
 import '../../../projects/domain/project_library.dart';
 import '../../../projects/presentation/project_controller.dart';
 import '../../domain/services/book_chapter_appender.dart';
-import '../../domain/session/translation_context_settings.dart';
 import '../widgets/syosetu_import_dialog.dart' show syosetuImportDirectory;
 import 'chapter_status_provider.dart';
 

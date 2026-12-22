@@ -771,7 +771,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     var fresh = 0;
     for (final passage in passages) {
       final paragraph = AddedParagraph(
-        batchIndex: passage.ref.batchIndex,
+        chapterIndex: passage.ref.chapterIndex,
         number: passage.ref.number,
         preview: previewOf(texts[passage.ref], passage.quote),
       );
@@ -812,20 +812,20 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       );
       return;
     }
-    // A selection over two batches is explained in the first.
-    final batchIndex = passages.first.ref.batchIndex;
-    final inBatch = [
+    // A selection over two chapters is explained in the first.
+    final chapterIndex = passages.first.ref.chapterIndex;
+    final inChapter = [
       for (final p in passages)
-        if (p.ref.batchIndex == batchIndex) p.ref.number,
+        if (p.ref.chapterIndex == chapterIndex) p.ref.number,
     ];
     setState(_clearSelection);
     explainSelection(
       context,
       ref,
       bookId: widget.bookId,
-      batchIndex: batchIndex,
-      first: inBatch.reduce(math.min),
-      last: inBatch.reduce(math.max),
+      chapterIndex: chapterIndex,
+      first: inChapter.reduce(math.min),
+      last: inChapter.reduce(math.max),
       selection: selected,
       original: original,
     );
@@ -835,8 +835,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final passages = _selectedPassages();
     if (passages.isEmpty) return;
     final first = passages.first.ref;
-    ref.read(selectedReviewBatchProvider(widget.bookId).notifier).state =
-        first.batchIndex;
+    ref.read(selectedReviewChapterProvider(widget.bookId).notifier).state =
+        first.chapterIndex;
     ref.read(reviewFocusProvider(widget.bookId).notifier).state = [
       for (final passage in passages) passage.ref.alias,
     ];
