@@ -290,6 +290,24 @@ void main() {
     expect(run.stats.completedBatches, 1);
   });
 
+  test('a book opened without its file still translates after the file was '
+      'downloaded', () async {
+    final run = await _book((_, _) => null);
+    addTearDown(BookPaths.clear);
+    // The Japanese of a novel from another device came from its site while
+    // the book was open.
+    BookPaths.remember('/syosetu/downloaded.html', run.bookId);
+
+    await run.notifier.startTranslation(
+      epubPath: missingFilePath(run.bookId),
+      yamlPath: null,
+      selectedChapterIndices: const [0],
+      translateMetadata: false,
+    );
+    expect(run.orchestrator.attempts, [1]);
+    expect((await run.translated())[1], isTrue);
+  });
+
   test('a retry translates only the batches it names', () async {
     final run = await _book((_, _) => null);
     // A run's batches are known by their batch index.

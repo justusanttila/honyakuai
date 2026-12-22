@@ -44,4 +44,5 @@ check.
 - **Split Joined Lines**: A joined paragraph can be taken apart again in Review.
 - **Apply After Asking**: A change you asked the assistant about can still be applied from its card.
 - **Follow-Up Questions in Explain**: Your question moves to the top with its answer below it, instead of hiding under the screen.
+- **Translating a Web Novel From Another Device**: Translate keeps working after the novel's Japanese was downloaded while the book was open, instead of saying the file format is unsupported until you open the book again.
 - **Space Below Chat Messages**: Scrolling up in a chat no longer takes away the space under your last message.
