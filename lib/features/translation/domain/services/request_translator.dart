@@ -37,7 +37,15 @@ class RequestTranslator {
           if (part.rows.contains(p.id) && (part.again || !p.isTranslated)) p,
       ];
       if (wanted.isEmpty) continue;
-      parts.add(RequestPart(chapter: chapter, paragraphs: wanted));
+      parts.add(
+        RequestPart(
+          chapter: chapter,
+          paragraphs: wanted,
+          hasSummary: (await db.summariesDao.linesOfChapter(
+            part.chapterId,
+          )).isNotEmpty,
+        ),
+      );
     }
     return parts.isEmpty ? null : TranslationRequest(parts);
   }

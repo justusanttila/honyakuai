@@ -327,6 +327,7 @@ class PassageExplainer {
   /// Assistant tab.
   static const followUpTools = {
     'read_chapter',
+    'read_summaries',
     'search',
     'list_chapters',
     'list_glossary',
@@ -346,7 +347,9 @@ class PassageExplainer {
         'reader asks for a change or agrees to one you suggested.\n'
         '- Paragraphs have names like c12.3 (chapter 12, paragraph 3). Use '
         'read_chapter or search when the answer lies outside the passage you '
-        'were given.\n'
+        'were given. read_summaries says what happened before this passage: '
+        'use it when the passage refers to something earlier, then read the '
+        'paragraphs it names.\n'
         '- To change the $target, call edit_translation. `lines` holds one '
         'line for every paragraph from `from` to `to`; for one paragraph '
         'give only `from` and one line. Each line is the whole paragraph as '

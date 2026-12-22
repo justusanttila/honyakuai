@@ -6,7 +6,8 @@ import 'chapter_texts.dart';
 extension SaveRequest on AppDatabase {
   /// Saves the paragraphs [output] translated with their notes, and the
   /// pictures the request covers as they are. A better title the model has
-  /// for a chapter is kept as a suggestion. A paragraph it has no
+  /// for a chapter is kept as a suggestion, and what it says happens
+  /// replaces the summary lines of the paragraphs asked for. A paragraph it has no
   /// translation for keeps the one from before, if there was one.
   Future<void> saveRequest(RequestOutput output) => transaction(() async {
     final joinedBefore = {
@@ -34,6 +35,14 @@ extension SaveRequest on AppDatabase {
         if (better == null && chapter.suggestedTitle == null) continue;
         await chaptersDao.suggestTitle(chapter.chapterId, better);
       }
+    }
+    for (final part in output.request.parts) {
+      final lines = output.summaries[part.chapter.chapterId];
+      if (lines == null) continue;
+      await summariesDao.replace([
+        for (final p in [...part.paragraphs, ...part.pictures])
+          for (final row in p.rows) row.id,
+      ], lines);
     }
     await paragraphsDao.saveTranslations(translations);
     await paragraphsDao.saveJoined(joined);

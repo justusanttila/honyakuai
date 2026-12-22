@@ -15,6 +15,7 @@ import '../../../glossary/data/models/glossary.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../reader/domain/reader_document.dart' show ParagraphRef;
 import '../../../reader/domain/reader_flags.dart';
+import '../../../summaries/presentation/chapter_summary_sheet.dart';
 import '../../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../translation/presentation/providers/translation_state_provider.dart'
@@ -243,6 +244,7 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                 .firstOrNull
                 ?.translation,
           },
+          byHand: true,
           description: description,
         );
         if (mounted) setState(() => _editing = null);
@@ -350,6 +352,18 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
             : () => _translateAgain({emptied}),
       );
     });
+  }
+
+  /// Shows what happens in the chapter, and goes to the paragraph of a
+  /// line that is tapped.
+  Future<void> _showSummary() async {
+    final alias = await showChapterSummary(
+      context,
+      bookId: widget.bookId,
+      chapter: widget.chapter.document,
+    );
+    if (alias == null || !mounted) return;
+    ref.read(reviewFocusProvider(widget.bookId).notifier).state = [alias];
   }
 
   void _translateAgain(Set<String> aliases) {
@@ -587,6 +601,8 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                   await _glossary(),
                 );
               });
+            case 'summary':
+              await _showSummary();
             case 'translate':
               await _chooseTranslation(hasFlagged: hasFlagged);
           }
@@ -594,6 +610,8 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
         itemBuilder: (context) => [
           const PopupMenuItem(value: 'translate', child: Text('Translate…')),
           const PopupMenuItem(value: 'checks', child: Text('Run checks')),
+          if (chapter.hasText)
+            const PopupMenuItem(value: 'summary', child: Text('Summary')),
         ],
       ),
     ];

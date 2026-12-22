@@ -83,8 +83,9 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
     _send(
       chat,
       'Review chapter ${open.chapterIndex + 1} against the original: look for '
-      'mistranslations, omissions, wrong names or terms, and breaks in tone. '
-      'Flag each real problem with a suggested fix. Do not edit.',
+      'mistranslations, mixed-up who does what to whom, omissions, wrong '
+      'names or terms, and breaks in tone. Flag each real problem with a '
+      'suggested fix. Do not edit.',
     );
   }
 

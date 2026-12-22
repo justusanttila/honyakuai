@@ -292,6 +292,21 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           }
         }
       }
+
+      if (from < 29 && to >= 29) {
+        // What happens in each chapter, a line for a paragraph.
+        final summaries = await db
+            .customSelect(
+              "SELECT name FROM sqlite_master WHERE type='table' "
+              "AND name = 'summary_lines'",
+            )
+            .get();
+        if (summaries.isEmpty) await m.createTable(db.summaryLines);
+        await db.customStatement(
+          'CREATE INDEX IF NOT EXISTS summary_lines_paragraph '
+          'ON summary_lines (paragraph_id)',
+        );
+      }
     },
   );
 }

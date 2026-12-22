@@ -88,7 +88,10 @@ Future<RequestOutput> _translateRequestImpl({
         translationOf: progress.textOf,
         holesOnly: false,
       ),
-      titleQuestion: request.titleQuestion,
+      questions: [
+        ?request.titleQuestion,
+        ?_summaryQuestion(aiService, request, languages, progress),
+      ].join('\n\n'),
       systemPrompt: systemPrompt,
       retryNote: retryNote,
       cancelToken: cancelToken,
@@ -120,6 +123,24 @@ Future<RequestOutput> _translateRequestImpl({
     outputTokens: outputTokens,
     cacheReadTokens: cacheReadTokens,
   );
+}
+
+/// What asks for the summary lines not given yet. A model without tools has
+/// not read what they are in the tool, so it is told here.
+String? _summaryQuestion(
+  AIService aiService,
+  TranslationRequest request,
+  LanguagePair languages,
+  RequestProgress progress,
+) {
+  final question = request.summaryQuestion(
+    languages,
+    except: progress.summarized,
+  );
+  if (question == null || aiService.supportsToolCalls) return question;
+  return '$question Give them beside "pages" as '
+      '"summaries": {"<chapter number>": "- ...\\n- ..."}. '
+      '${SummaryText.instructions(languages)}';
 }
 
 void _throwIfCancelled(CancelToken? cancelToken) {
@@ -155,7 +176,7 @@ Future<_Reply> _requestTranslation({
   required AIService aiService,
   required String input,
   required String? surroundings,
-  required String? titleQuestion,
+  required String questions,
   required String systemPrompt,
   required String? retryNote,
   required CancelToken? cancelToken,
@@ -166,7 +187,7 @@ Future<_Reply> _requestTranslation({
   final note =
       '${retryNote == null ? '' : '\n\n$retryNote'}'
       '${surroundings == null ? '' : '\n\n$surroundingsHeader\n$surroundings'}'
-      '${titleQuestion == null ? '' : '\n\n$titleQuestion'}';
+      '${questions.isEmpty ? '' : '\n\n$questions'}';
   final model = aiService.model;
   // The answer gets what the context length leaves after the prompt.
   final budget = BatchSizing.outputBudget(
@@ -348,7 +369,7 @@ String? _extractContentLikeField(Map<String, dynamic> parsed) {
       if (nestedDirect is String) return nestedDirect;
     }
     if (value is String &&
-        key != 'batch_summary' &&
+        key != 'summaries' &&
         key != 'glossary_entries' &&
         key != 'pages' &&
         key != 'pages:' &&
@@ -384,7 +405,7 @@ Map<String, dynamic>? _extractPagesLikeField(Map<String, dynamic> parsed) {
 
   for (final entry in parsed.entries) {
     final key = entry.key;
-    if (key == 'batch_summary' ||
+    if (key == 'summaries' ||
         key == 'glossary_entries' ||
         key == 'pages' ||
         key == 'pages:' ||

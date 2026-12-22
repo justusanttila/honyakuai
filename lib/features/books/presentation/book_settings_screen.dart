@@ -15,6 +15,7 @@ import '../../projects/presentation/project_controller.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
+import '../../summaries/presentation/summaries_tile.dart';
 import '../domain/book_details_service.dart';
 import 'book_cover.dart';
 import 'book_language_dialog.dart';
@@ -149,6 +150,7 @@ class BookSettingsScreen extends ConsumerWidget {
                     .booksDao
                     .setReadAsIs(book.id, on),
         ),
+        if (!book.readAsIs) SummariesTile(bookId: book.id),
         // Here until the library's chat has a place of its own for it.
         ListTile(
           key: const Key('book-add-to-search'),

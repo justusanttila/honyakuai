@@ -163,6 +163,7 @@ class TranslationSessionService {
           glossary: newGlossary,
           seed: inView ? null : _seedText(earlier, settings, limit),
           languages: languages,
+          summarized: now?.summarized ?? const {},
         ),
       );
     }
@@ -459,6 +460,7 @@ class TranslationSessionService {
     String? surroundings,
     String? seed,
     LanguagePair languages = LanguagePair.japaneseToEnglish,
+    Set<int> summarized = const {},
   }) {
     final buffer = StringBuffer();
     if (seed != null) {
@@ -495,6 +497,12 @@ class TranslationSessionService {
         ..writeln(surroundings);
     }
     if (request.titleQuestion case final question?) {
+      buffer
+        ..writeln()
+        ..writeln(question);
+    }
+    if (request.summaryQuestion(languages, except: summarized)
+        case final question?) {
       buffer
         ..writeln()
         ..writeln(question);

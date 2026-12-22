@@ -4676,6 +4676,363 @@ class BookmarksCompanion extends UpdateCompanion<BookmarkRow> {
   }
 }
 
+class $SummaryLinesTable extends SummaryLines
+    with TableInfo<$SummaryLinesTable, SummaryLineRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SummaryLinesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _paragraphIdMeta = const VerificationMeta(
+    'paragraphId',
+  );
+  @override
+  late final GeneratedColumn<int> paragraphId = GeneratedColumn<int>(
+    'paragraph_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES paragraphs (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _outdatedMeta = const VerificationMeta(
+    'outdated',
+  );
+  @override
+  late final GeneratedColumn<bool> outdated = GeneratedColumn<bool>(
+    'outdated',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("outdated" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, paragraphId, body, outdated, uid];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'summary_lines';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SummaryLineRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('paragraph_id')) {
+      context.handle(
+        _paragraphIdMeta,
+        paragraphId.isAcceptableOrUnknown(
+          data['paragraph_id']!,
+          _paragraphIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_paragraphIdMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    if (data.containsKey('outdated')) {
+      context.handle(
+        _outdatedMeta,
+        outdated.isAcceptableOrUnknown(data['outdated']!, _outdatedMeta),
+      );
+    }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SummaryLineRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SummaryLineRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      paragraphId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}paragraph_id'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      outdated: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}outdated'],
+      )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
+    );
+  }
+
+  @override
+  $SummaryLinesTable createAlias(String alias) {
+    return $SummaryLinesTable(attachedDatabase, alias);
+  }
+}
+
+class SummaryLineRow extends DataClass implements Insertable<SummaryLineRow> {
+  final int id;
+  final int paragraphId;
+
+  /// The line, in the translation's language.
+  final String body;
+
+  /// Whether the translation near it was changed by hand since, so it may
+  /// not be right any more.
+  final bool outdated;
+
+  /// The row's id on every device, for sync. Filled when sync is installed.
+  final String? uid;
+  const SummaryLineRow({
+    required this.id,
+    required this.paragraphId,
+    required this.body,
+    required this.outdated,
+    this.uid,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['paragraph_id'] = Variable<int>(paragraphId);
+    map['body'] = Variable<String>(body);
+    map['outdated'] = Variable<bool>(outdated);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
+    return map;
+  }
+
+  SummaryLinesCompanion toCompanion(bool nullToAbsent) {
+    return SummaryLinesCompanion(
+      id: Value(id),
+      paragraphId: Value(paragraphId),
+      body: Value(body),
+      outdated: Value(outdated),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
+    );
+  }
+
+  factory SummaryLineRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SummaryLineRow(
+      id: serializer.fromJson<int>(json['id']),
+      paragraphId: serializer.fromJson<int>(json['paragraphId']),
+      body: serializer.fromJson<String>(json['body']),
+      outdated: serializer.fromJson<bool>(json['outdated']),
+      uid: serializer.fromJson<String?>(json['uid']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'paragraphId': serializer.toJson<int>(paragraphId),
+      'body': serializer.toJson<String>(body),
+      'outdated': serializer.toJson<bool>(outdated),
+      'uid': serializer.toJson<String?>(uid),
+    };
+  }
+
+  SummaryLineRow copyWith({
+    int? id,
+    int? paragraphId,
+    String? body,
+    bool? outdated,
+    Value<String?> uid = const Value.absent(),
+  }) => SummaryLineRow(
+    id: id ?? this.id,
+    paragraphId: paragraphId ?? this.paragraphId,
+    body: body ?? this.body,
+    outdated: outdated ?? this.outdated,
+    uid: uid.present ? uid.value : this.uid,
+  );
+  SummaryLineRow copyWithCompanion(SummaryLinesCompanion data) {
+    return SummaryLineRow(
+      id: data.id.present ? data.id.value : this.id,
+      paragraphId: data.paragraphId.present
+          ? data.paragraphId.value
+          : this.paragraphId,
+      body: data.body.present ? data.body.value : this.body,
+      outdated: data.outdated.present ? data.outdated.value : this.outdated,
+      uid: data.uid.present ? data.uid.value : this.uid,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SummaryLineRow(')
+          ..write('id: $id, ')
+          ..write('paragraphId: $paragraphId, ')
+          ..write('body: $body, ')
+          ..write('outdated: $outdated, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, paragraphId, body, outdated, uid);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SummaryLineRow &&
+          other.id == this.id &&
+          other.paragraphId == this.paragraphId &&
+          other.body == this.body &&
+          other.outdated == this.outdated &&
+          other.uid == this.uid);
+}
+
+class SummaryLinesCompanion extends UpdateCompanion<SummaryLineRow> {
+  final Value<int> id;
+  final Value<int> paragraphId;
+  final Value<String> body;
+  final Value<bool> outdated;
+  final Value<String?> uid;
+  const SummaryLinesCompanion({
+    this.id = const Value.absent(),
+    this.paragraphId = const Value.absent(),
+    this.body = const Value.absent(),
+    this.outdated = const Value.absent(),
+    this.uid = const Value.absent(),
+  });
+  SummaryLinesCompanion.insert({
+    this.id = const Value.absent(),
+    required int paragraphId,
+    required String body,
+    this.outdated = const Value.absent(),
+    this.uid = const Value.absent(),
+  }) : paragraphId = Value(paragraphId),
+       body = Value(body);
+  static Insertable<SummaryLineRow> custom({
+    Expression<int>? id,
+    Expression<int>? paragraphId,
+    Expression<String>? body,
+    Expression<bool>? outdated,
+    Expression<String>? uid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (paragraphId != null) 'paragraph_id': paragraphId,
+      if (body != null) 'body': body,
+      if (outdated != null) 'outdated': outdated,
+      if (uid != null) 'uid': uid,
+    });
+  }
+
+  SummaryLinesCompanion copyWith({
+    Value<int>? id,
+    Value<int>? paragraphId,
+    Value<String>? body,
+    Value<bool>? outdated,
+    Value<String?>? uid,
+  }) {
+    return SummaryLinesCompanion(
+      id: id ?? this.id,
+      paragraphId: paragraphId ?? this.paragraphId,
+      body: body ?? this.body,
+      outdated: outdated ?? this.outdated,
+      uid: uid ?? this.uid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (paragraphId.present) {
+      map['paragraph_id'] = Variable<int>(paragraphId.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (outdated.present) {
+      map['outdated'] = Variable<bool>(outdated.value);
+    }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SummaryLinesCompanion(')
+          ..write('id: $id, ')
+          ..write('paragraphId: $paragraphId, ')
+          ..write('body: $body, ')
+          ..write('outdated: $outdated, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $TranslationEditsTable extends TranslationEdits
     with TableInfo<$TranslationEditsTable, TranslationEditRow> {
   @override
@@ -7041,6 +7398,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ParagraphsTable paragraphs = $ParagraphsTable(this);
   late final $ParagraphNotesTable paragraphNotes = $ParagraphNotesTable(this);
   late final $BookmarksTable bookmarks = $BookmarksTable(this);
+  late final $SummaryLinesTable summaryLines = $SummaryLinesTable(this);
   late final $TranslationEditsTable translationEdits = $TranslationEditsTable(
     this,
   );
@@ -7061,6 +7419,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'bookmarks_paragraph',
     'CREATE INDEX bookmarks_paragraph ON bookmarks (paragraph_id)',
   );
+  late final Index summaryLinesParagraph = Index(
+    'summary_lines_paragraph',
+    'CREATE INDEX summary_lines_paragraph ON summary_lines (paragraph_id)',
+  );
   late final GlossaryDao glossaryDao = GlossaryDao(this as AppDatabase);
   late final BooksDao booksDao = BooksDao(this as AppDatabase);
   late final ChaptersDao chaptersDao = ChaptersDao(this as AppDatabase);
@@ -7069,6 +7431,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final ProjectsDao projectsDao = ProjectsDao(this as AppDatabase);
   late final ShelvesDao shelvesDao = ShelvesDao(this as AppDatabase);
   late final BookmarksDao bookmarksDao = BookmarksDao(this as AppDatabase);
+  late final SummariesDao summariesDao = SummariesDao(this as AppDatabase);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -7080,6 +7443,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     paragraphs,
     paragraphNotes,
     bookmarks,
+    summaryLines,
     translationEdits,
     aiSessions,
     projects,
@@ -7089,6 +7453,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     paragraphsUntranslated,
     paragraphNotesParagraph,
     bookmarksParagraph,
+    summaryLinesParagraph,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -7119,6 +7484,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('bookmarks', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'paragraphs',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('summary_lines', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
@@ -9234,6 +9606,24 @@ final class $$ParagraphsTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$SummaryLinesTable, List<SummaryLineRow>>
+  _summaryLinesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.summaryLines,
+    aliasName: 'paragraphs__id__summary_lines__paragraph_id',
+  );
+
+  $$SummaryLinesTableProcessedTableManager get summaryLinesRefs {
+    final manager = $$SummaryLinesTableTableManager(
+      $_db,
+      $_db.summaryLines,
+    ).filter((f) => f.paragraphId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_summaryLinesRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$ParagraphsTableFilterComposer
@@ -9344,6 +9734,31 @@ class $$ParagraphsTableFilterComposer
           }) => $$BookmarksTableFilterComposer(
             $db: $db,
             $table: $db.bookmarks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> summaryLinesRefs(
+    Expression<bool> Function($$SummaryLinesTableFilterComposer f) f,
+  ) {
+    final $$SummaryLinesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.summaryLines,
+      getReferencedColumn: (t) => t.paragraphId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SummaryLinesTableFilterComposer(
+            $db: $db,
+            $table: $db.summaryLines,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -9526,6 +9941,31 @@ class $$ParagraphsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> summaryLinesRefs<T extends Object>(
+    Expression<T> Function($$SummaryLinesTableAnnotationComposer a) f,
+  ) {
+    final $$SummaryLinesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.summaryLines,
+      getReferencedColumn: (t) => t.paragraphId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SummaryLinesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.summaryLines,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$ParagraphsTableTableManager
@@ -9545,6 +9985,7 @@ class $$ParagraphsTableTableManager
             bool chapterId,
             bool paragraphNotesRefs,
             bool bookmarksRefs,
+            bool summaryLinesRefs,
           })
         > {
   $$ParagraphsTableTableManager(_$AppDatabase db, $ParagraphsTable table)
@@ -9611,12 +10052,14 @@ class $$ParagraphsTableTableManager
                 chapterId = false,
                 paragraphNotesRefs = false,
                 bookmarksRefs = false,
+                summaryLinesRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
                     if (paragraphNotesRefs) db.paragraphNotes,
                     if (bookmarksRefs) db.bookmarks,
+                    if (summaryLinesRefs) db.summaryLines,
                   ],
                   addJoins:
                       <
@@ -9693,6 +10136,26 @@ class $$ParagraphsTableTableManager
                           referencedColumn: 'paragraph_id',
                           typedResults: items,
                         ),
+                      if (summaryLinesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ParagraphRow,
+                          $ParagraphsTable,
+                          SummaryLineRow,
+                          $SummaryLinesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ParagraphsTableReferences
+                              ._summaryLinesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ParagraphsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).summaryLinesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'paragraph_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -9717,6 +10180,7 @@ typedef $$ParagraphsTableProcessedTableManager =
         bool chapterId,
         bool paragraphNotesRefs,
         bool bookmarksRefs,
+        bool summaryLinesRefs,
       })
     >;
 typedef $$ParagraphNotesTableCreateCompanionBuilder =
@@ -10406,6 +10870,317 @@ typedef $$BookmarksTableProcessedTableManager =
       $$BookmarksTableUpdateCompanionBuilder,
       (BookmarkRow, $$BookmarksTableReferences),
       BookmarkRow,
+      PrefetchHooks Function({bool paragraphId})
+    >;
+typedef $$SummaryLinesTableCreateCompanionBuilder =
+    SummaryLinesCompanion Function({
+      Value<int> id,
+      required int paragraphId,
+      required String body,
+      Value<bool> outdated,
+      Value<String?> uid,
+    });
+typedef $$SummaryLinesTableUpdateCompanionBuilder =
+    SummaryLinesCompanion Function({
+      Value<int> id,
+      Value<int> paragraphId,
+      Value<String> body,
+      Value<bool> outdated,
+      Value<String?> uid,
+    });
+
+final class $$SummaryLinesTableReferences
+    extends BaseReferences<_$AppDatabase, $SummaryLinesTable, SummaryLineRow> {
+  $$SummaryLinesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ParagraphsTable _paragraphIdTable(_$AppDatabase db) =>
+      db.paragraphs.createAlias('summary_lines__paragraph_id__paragraphs__id');
+
+  $$ParagraphsTableProcessedTableManager get paragraphId {
+    final $_column = $_itemColumn<int>('paragraph_id')!;
+
+    final manager = $$ParagraphsTableTableManager(
+      $_db,
+      $_db.paragraphs,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_paragraphIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$SummaryLinesTableFilterComposer
+    extends Composer<_$AppDatabase, $SummaryLinesTable> {
+  $$SummaryLinesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get outdated => $composableBuilder(
+    column: $table.outdated,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$ParagraphsTableFilterComposer get paragraphId {
+    final $$ParagraphsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paragraphId,
+      referencedTable: $db.paragraphs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ParagraphsTableFilterComposer(
+            $db: $db,
+            $table: $db.paragraphs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SummaryLinesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SummaryLinesTable> {
+  $$SummaryLinesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get outdated => $composableBuilder(
+    column: $table.outdated,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ParagraphsTableOrderingComposer get paragraphId {
+    final $$ParagraphsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paragraphId,
+      referencedTable: $db.paragraphs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ParagraphsTableOrderingComposer(
+            $db: $db,
+            $table: $db.paragraphs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SummaryLinesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SummaryLinesTable> {
+  $$SummaryLinesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<bool> get outdated =>
+      $composableBuilder(column: $table.outdated, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
+
+  $$ParagraphsTableAnnotationComposer get paragraphId {
+    final $$ParagraphsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paragraphId,
+      referencedTable: $db.paragraphs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ParagraphsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.paragraphs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SummaryLinesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SummaryLinesTable,
+          SummaryLineRow,
+          $$SummaryLinesTableFilterComposer,
+          $$SummaryLinesTableOrderingComposer,
+          $$SummaryLinesTableAnnotationComposer,
+          $$SummaryLinesTableCreateCompanionBuilder,
+          $$SummaryLinesTableUpdateCompanionBuilder,
+          (SummaryLineRow, $$SummaryLinesTableReferences),
+          SummaryLineRow,
+          PrefetchHooks Function({bool paragraphId})
+        > {
+  $$SummaryLinesTableTableManager(_$AppDatabase db, $SummaryLinesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SummaryLinesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SummaryLinesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SummaryLinesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> paragraphId = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<bool> outdated = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
+              }) => SummaryLinesCompanion(
+                id: id,
+                paragraphId: paragraphId,
+                body: body,
+                outdated: outdated,
+                uid: uid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required int paragraphId,
+                required String body,
+                Value<bool> outdated = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
+              }) => SummaryLinesCompanion.insert(
+                id: id,
+                paragraphId: paragraphId,
+                body: body,
+                outdated: outdated,
+                uid: uid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SummaryLinesTable, SummaryLineRow>(table),
+                  $$SummaryLinesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({paragraphId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (paragraphId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.paragraphId,
+                                referencedTable: $$SummaryLinesTableReferences
+                                    ._paragraphIdTable(db),
+                                referencedColumn: $$SummaryLinesTableReferences
+                                    ._paragraphIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SummaryLinesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SummaryLinesTable,
+      SummaryLineRow,
+      $$SummaryLinesTableFilterComposer,
+      $$SummaryLinesTableOrderingComposer,
+      $$SummaryLinesTableAnnotationComposer,
+      $$SummaryLinesTableCreateCompanionBuilder,
+      $$SummaryLinesTableUpdateCompanionBuilder,
+      (SummaryLineRow, $$SummaryLinesTableReferences),
+      SummaryLineRow,
       PrefetchHooks Function({bool paragraphId})
     >;
 typedef $$TranslationEditsTableCreateCompanionBuilder =
@@ -12068,6 +12843,8 @@ class $AppDatabaseManager {
       $$ParagraphNotesTableTableManager(_db, _db.paragraphNotes);
   $$BookmarksTableTableManager get bookmarks =>
       $$BookmarksTableTableManager(_db, _db.bookmarks);
+  $$SummaryLinesTableTableManager get summaryLines =>
+      $$SummaryLinesTableTableManager(_db, _db.summaryLines);
   $$TranslationEditsTableTableManager get translationEdits =>
       $$TranslationEditsTableTableManager(_db, _db.translationEdits);
   $$AiSessionsTableTableManager get aiSessions =>

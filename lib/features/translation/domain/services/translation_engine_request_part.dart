@@ -9,6 +9,7 @@ class RequestOutput {
     required this.issues,
     this.glossaryEntries = const [],
     this.betterTitles = const {},
+    this.summaries = const {},
     this.failure,
     this.inputTokens = 0,
     this.outputTokens = 0,
@@ -30,6 +31,10 @@ class RequestOutput {
 
   /// Titles the model finds better for chapters it finished, by row id.
   final Map<int, String> betterTitles;
+
+  /// What happens in each chapter asked for, by the chapter's row id: lines
+  /// by the paragraph row they are about.
+  final Map<int, Map<int, String>> summaries;
 
   /// Why nothing usable came back, when nothing did.
   final String? failure;
@@ -89,6 +94,7 @@ class RequestProgress {
   final _glossaryEntries = <GlossaryEntry>[];
   final _notes = <TranslationIssue>[];
   final _betterTitles = <int, String>{};
+  final _summaries = <int, Map<int, String>>{};
 
   /// Why the last answer's version of a paragraph was not used.
   final _why = <int, String>{};
@@ -96,6 +102,9 @@ class RequestProgress {
 
   /// Whether any paragraph has a translation to use.
   bool get hasAny => _accepted.isNotEmpty;
+
+  /// The chapters, by row id, whose summary lines are here.
+  Set<int> get summarized => _summaries.keys.toSet();
 
   /// The paragraphs to ask for: those with no translation, or a poor one.
   Set<int> get open {
@@ -295,6 +304,15 @@ class RequestProgress {
       // The terms of an answer that was thrown away may be as wrong as it.
       _glossaryEntries.addAll(_glossaryEntriesFromObject(answer));
       _betterTitles.addAll(_betterTitlesFromObject(answer, request));
+      // The first ones stay: an answer to only what was still open knows
+      // less of what happens.
+      for (final MapEntry(:key, :value) in _summariesFromObject(
+        answer,
+        request,
+        languages,
+      ).entries) {
+        _summaries.putIfAbsent(key, () => value);
+      }
     }
     return AnswerReport(accepted: accepted, problems: problems);
   }
@@ -387,6 +405,7 @@ class RequestProgress {
       ],
       glossaryEntries: _glossaryEntries,
       betterTitles: untranslated.isEmpty ? _betterTitles : const {},
+      summaries: _summaries,
       failure: translated.isEmpty && untranslated.isNotEmpty
           ? _failure ?? 'The answer was empty.'
           : null,
@@ -510,6 +529,32 @@ Map<int, String> _betterTitlesFromObject(
     if (title.isEmpty || title.length > 200) continue;
     if (bare(title).trim() == bare(chapter.translatedTitle).trim()) continue;
     result[chapter.chapterId] = title;
+  }
+  return result;
+}
+
+/// The summary lines in [answer] for the chapters of [request] that want
+/// some, by row id.
+Map<int, Map<int, String>> _summariesFromObject(
+  Map<String, dynamic> answer,
+  TranslationRequest request,
+  LanguagePair languages,
+) {
+  final raw = answer['summaries'];
+  if (raw is! Map) return const {};
+  final result = <int, Map<int, String>>{};
+  for (final (page, part) in request.parts.indexed) {
+    final wanted = part.summaryLines(languages);
+    if (wanted == 0) continue;
+    final lines = SummaryText.parse(
+      raw['${part.chapter.number}'],
+      rows: {
+        for (final MapEntry(key: number, value: asked) in request.asked.entries)
+          if (asked.page == page) number: asked.paragraph.id,
+      },
+      wanted: wanted,
+    );
+    if (lines.isNotEmpty) result[part.chapter.chapterId] = lines;
   }
   return result;
 }

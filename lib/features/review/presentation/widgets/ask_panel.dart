@@ -114,6 +114,9 @@ Future<void> askAboutSelection(
               database: database,
               systemPrompt: PassageExplainer.followUpPromptFor,
               toolNames: PassageExplainer.followUpTools,
+              // Nothing from after the passage: it would give away what
+              // comes later.
+              summariesBefore: (chapterIndex: chapterIndex, number: first),
               opening: opening,
               contextLength: () => container
                   .read(translationContextSettingsProvider)
@@ -140,6 +143,7 @@ Future<void> askAboutSelection(
                 chapterIndex: chapterIndex,
                 lines: lines,
                 expectedBefore: before,
+                byHand: true,
                 glossary: await loadGlossary(database, projectId),
                 description: lines.length == 1
                     ? 'Edited ${ChapterText.aliasFor(chapterIndex, lines.keys.single)}'
