@@ -5,6 +5,8 @@
 /// glossary entries and metadata (titles, author) never move the bar.
 library;
 
+import 'dart:math' show exp;
+
 import 'batch_estimates.dart';
 
 /// Counts the characters of translated text inside a streamed answer.
@@ -147,6 +149,32 @@ class BatchProgressEstimator {
 
   int _timedTokens = 0;
   Duration _timed = Duration.zero;
+
+  /// The most of a batch the wait before its text may take, so there is
+  /// room left for the bar to follow the text once it streams.
+  static const double waitingCap = 0.3;
+
+  /// Whether this run's provider streams the translation as it is written;
+  /// null until a batch has finished.
+  bool? streams;
+
+  /// The share to show [elapsed] into a batch while none of its text has
+  /// arrived (the model is thinking, or its provider sends a tool call only
+  /// once it is complete). It creeps towards [waitingCap], and for a
+  /// provider known not to stream follows [timeShare] instead.
+  double waitingShare(int expectedTokens, Duration elapsed) {
+    if (streams == false && knowsDuration) {
+      return timeShare(expectedTokens, elapsed);
+    }
+    if (elapsed <= Duration.zero) return 0;
+    return waitingCap * (1 - exp(-elapsed.inMilliseconds / 45000));
+  }
+
+  /// The share to show when the text streamed so far makes [streamed] of
+  /// the batch (see [share]) and the bar stood at [waited] as it began: the
+  /// text moves the bar over what the wait left, so every piece shows.
+  double shareAfterWaiting(double waited, double streamed) =>
+      waited + (cap - waited) * (streamed / cap);
 
   /// Whether a finished batch has taught how long a batch takes.
   bool get knowsDuration => _timedTokens > 0 && _timed > Duration.zero;

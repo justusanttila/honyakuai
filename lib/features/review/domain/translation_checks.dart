@@ -273,10 +273,25 @@ abstract final class TranslationChecks {
             translation: doc.translatedPages[page],
           ),
     ];
+    final ownTerms = {
+      for (final entry in glossary)
+        if (!entry.isSystem) entry.term.trim(),
+    };
+    final familyEntries = <GlossaryEntry>[];
     for (final entry in glossary) {
       final term = entry.term.trim();
       final english = entry.preferredEnglish.trim();
-      if (entry.isSystem || term.isEmpty || english.isEmpty) continue;
+      if (term.isEmpty || english.isEmpty) continue;
+      if (entry.isSystem) {
+        // Only the words for family: さん or 様 is part of a name, whose
+        // own entry is checked, and 先生 is often rightly "teacher".
+        if (language.isJapanese &&
+            _familyTerms.contains(term) &&
+            !ownTerms.contains(term)) {
+          familyEntries.add(entry);
+        }
+        continue;
+      }
       final parts = term
           .split(RegExp(r'[・･·•]'))
           .where((part) => part.isNotEmpty)
@@ -321,7 +336,107 @@ abstract final class TranslationChecks {
         }
       }
     }
+    // The longest first, so お兄さん is not reported as 兄さん as well.
+    familyEntries.sort((a, b) => b.term.length.compareTo(a.term.length));
+    for (final p in checked) {
+      final translation = p.translation;
+      if (translation == null) continue;
+      var source = p.source;
+      final lower = _squeezed(translation);
+      for (final entry in familyEntries) {
+        final term = entry.term.trim();
+        if (!containsTerm(source, term)) continue;
+        source = source.replaceAll(term, '\n');
+        // "Nii-chan" is as good as "onii-chan", with or without the dash.
+        var english = _squeezed(entry.preferredEnglish);
+        if (english.startsWith('onii') || english.startsWith('onee')) {
+          english = english.substring(1);
+        }
+        if (lower.contains(english)) continue;
+        issues.add(
+          TranslationIssue(
+            code: 'glossary',
+            severity: IssueSeverity.warning,
+            alias: p.alias,
+            quote: term,
+            message:
+                'Glossary says "$term" is "${entry.preferredEnglish}", but it '
+                'is not in the translation.',
+          ),
+        );
+      }
+    }
     return issues;
+  }
+
+  /// The built-in glossary's words for brothers and sisters.
+  static const _familyTerms = {
+    'お兄さん',
+    'お姉さん',
+    '兄さん',
+    '姉さん',
+    'にいさん',
+    'ねえさん',
+    'にいにい',
+    '兄ちゃん',
+    '姉ちゃん',
+    '兄貴',
+    'アニキ',
+    '姉貴',
+    'アネキ',
+    'お兄様',
+    'お姉様',
+    'お兄ちゃん',
+    'お姉ちゃん',
+    'おにいちゃん',
+    'おねえちゃん',
+    'にいちゃん',
+    'ねえちゃん',
+  };
+
+  static String _squeezed(String text) =>
+      text.toLowerCase().replaceAll(RegExp(r'[\s\-‐‑–]'), '');
+
+  /// Paragraphs of [document] whose translation holds one of [previous],
+  /// the batch before it, though their source is another: the model copied
+  /// text it had in front of it. One can be chance and is only noted; more
+  /// send the batch back.
+  static List<TranslationIssue> repeatedFrom(
+    BatchDocument previous,
+    BatchDocument document,
+  ) {
+    const minLength = 40;
+    final earlier = [
+      for (final p in previous.paragraphs)
+        if ((p.translation?.trim().length ?? 0) >= minLength) p,
+    ];
+    if (earlier.isEmpty) return const [];
+    final found = <(String, String)>[];
+    for (final p in document.paragraphs) {
+      final translation = p.translation;
+      if (translation == null || translation.length < minLength) continue;
+      final copied = earlier
+          .where(
+            (e) =>
+                translation.contains(e.translation!.trim()) &&
+                !p.source.contains(e.source.trim()),
+          )
+          .firstOrNull;
+      if (copied != null) found.add((p.alias, copied.alias));
+    }
+    return [
+      for (final (alias, copied) in found)
+        TranslationIssue(
+          code: 'repeated_text',
+          severity: found.length > 1
+              ? IssueSeverity.error
+              : IssueSeverity.warning,
+          alias: alias,
+          message:
+              'This paragraph repeats the translation of $copied from the '
+              'batch before, but its source says something else.',
+        ),
+    ];
   }
 
   /// Whether [term] appears in [text] as a word of its own (see

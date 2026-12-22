@@ -13,7 +13,8 @@ order: 10
   <li><strong>Cut-off answers</strong>, when the model stopped before the end.</li>
   <li><strong>Untranslated text left over</strong> in the original language.</li>
   <li><strong>Length</strong>: a translation much shorter or longer than expected.</li>
-  <li><strong>Glossary</strong>: a term in the original whose translation wasn't used.</li>
+  <li><strong>Glossary</strong>: a term in the original whose translation wasn't used, including the built-in words for siblings, such as onee-chan.</li>
+  <li><strong>Repeated text</strong>: a paragraph that repeats the translation of the batch before.</li>
   <li><strong>Broken characters</strong> a provider sent as "?" boxes.</li>
 </ul>
 <p>Paragraphs with a problem are marked in the <a href="#review" data-doc-go="review">Review tab</a>, where you can fix them, translate them again, or ignore the warning.</p>

@@ -14,6 +14,7 @@ import '../../../review/domain/batch_document.dart';
 import '../../../review/domain/translation_checks.dart';
 import '../../../review/domain/translation_issue.dart';
 import 'constants.dart';
+import 'html_debris.dart';
 import 'html_processor.dart';
 import 'json_debris.dart';
 import 'markdown_converter.dart';
@@ -173,9 +174,13 @@ class TranslationEngine {
 
     void addIfBetter(GlossaryEntry entry) {
       final existing = relevantByTerm[entry.term];
-      if (existing == null || entry.priority > existing.priority) {
-        relevantByTerm[entry.term] = entry;
-      }
+      // The project's own entry for a term goes before the built-in one.
+      final better =
+          existing == null ||
+          (existing.isSystem == entry.isSystem
+              ? entry.priority > existing.priority
+              : existing.isSystem);
+      if (better) relevantByTerm[entry.term] = entry;
     }
 
     for (final entry in fullGlossary) {
@@ -439,7 +444,9 @@ class TranslationEngine {
     return pages.length == 1 ? pages.first : pages.join(batchPageSeparator);
   }
 
-  /// Turns a decoded model answer into a checked [BatchOutput].
+  /// Turns a decoded model answer into a checked [BatchOutput]. With
+  /// [previousBatch], the batch the model translated before this one, text
+  /// copied from it is reported.
   static BatchOutput finishBatch(
     PreparedBatch prepared, {
     required int batchIndex,
@@ -447,6 +454,7 @@ class TranslationEngine {
     required List<GlossaryEntry> relevantGlossary,
     String? stopReason,
     LanguagePair languages = LanguagePair.japaneseToEnglish,
+    BatchDocument? previousBatch,
   }) => _finishBatch(
     prepared,
     languages: languages,
@@ -458,6 +466,7 @@ class TranslationEngine {
     glossaryEntries: _glossaryEntriesFromObject(answer),
     relevantGlossary: relevantGlossary,
     stopReason: stopReason,
+    previousBatch: previousBatch,
   );
 
   /// A [BatchOutput] for a batch the model gave no usable answer for.

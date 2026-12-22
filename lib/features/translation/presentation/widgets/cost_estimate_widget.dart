@@ -19,7 +19,20 @@ class CostEstimateWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final estimates = ref.watch(batchEstimatesProvider(bookId)).value;
+    // The whole book's numbers when they are there; measuring a long novel
+    // takes a while, so until then only the selected batches are measured.
+    final estimates =
+        ref.watch(batchEstimatesProvider(bookId)).value ??
+        ref
+            .watch(
+              selectedBatchEstimatesProvider((
+                bookId: bookId,
+                batches: ([
+                  for (final b in selectedBatches) b.id,
+                ]..sort()).join(','),
+              )),
+            )
+            .value;
     final chapterCount = selectedBatches.fold<int>(
       0,
       (sum, batch) => sum + batch.chapters.length,

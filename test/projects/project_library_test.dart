@@ -493,7 +493,11 @@ void main() {
       database: old,
     ).fetchGlossary(projectId: id);
     expect(userTerms(glossary), ['勇者=Hero']);
-    expect(glossary.where((e) => e.isSystem).single.term, 'さん');
+    // The honorific it had, and the words for siblings added since.
+    expect(
+      glossary.where((e) => e.isSystem).map((e) => e.term),
+      containsAll(['さん', '兄貴', 'アニキ']),
+    );
     // A book stored before paths were kept can still be opened for review.
     final book = await old.booksDao.getBook('b1');
     await ProjectLibrary(old).loadPaths();

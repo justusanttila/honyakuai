@@ -30,14 +30,24 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   int _attemptWritten = 0;
 
   /// Starts measuring the bar for [batches], the run's batches in order.
+  /// Only they are measured, so the numbers are there within the first
+  /// batch however long the book is.
   void _beginRunProgress(String bookId, List<TranslationBatch> batches) {
     final progress = RunProgress([
       for (final b in batches) b.batchIndex ?? b.id,
     ]);
     _progress = progress;
+    final db = ref.read(translationRepositoryProvider).db;
     unawaited(
-      ref
-          .read(batchEstimatesProvider(bookId).future)
+      _batchMeasure(bookId)
+          .then(
+            (measure) => BatchEstimates.forBook(
+              db,
+              bookId,
+              measure,
+              only: progress.batches.toSet(),
+            ),
+          )
           .then((estimates) {
             progress.estimates = estimates;
           })
@@ -58,14 +68,24 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   /// Translated characters in the latest request's answer.
   int _requestTranslated = 0;
 
+  /// Where the bar stood in the running batch when its text began to
+  /// arrive; null while none has.
+  double? _waitedShare;
+
+  /// How many times more of the running batch's text has arrived.
+  int _translatedPieces = 0;
+
   /// Starts the bar's movement within [batch].
   void _beginBatchProgress(TranslationBatch batch) {
     _progress.running = batch.batchIndex ?? batch.id;
     _batchShare = 0;
     _requestTranslated = 0;
+    _waitedShare = null;
+    _translatedPieces = 0;
     _batchStarted = DateTime.now();
-    // Some providers (Venice, for one) send a tool call's text only once it
-    // is complete, so no streamed piece moves the bar; a clock does instead.
+    // While the model thinks nothing is written, and some providers (Venice,
+    // for one) send a tool call's text only once it is complete: with no
+    // streamed piece to move the bar, a clock does.
     _batchClock?.cancel();
     _batchClock = Timer.periodic(const Duration(seconds: 1), (_) {
       final running = mounted &&
@@ -101,6 +121,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         DateTime.now().difference(started),
       );
     }
+    if (_translatedPieces > 0) _estimator.streams = _translatedPieces > 2;
     _stopBatchClock();
     _batchShare = 0;
   }
@@ -117,10 +138,13 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   void _reportBatchShare() {
     final started = _batchStarted;
     final share = _requestTranslated > 0
-        ? _estimator.share(_progress.expected, _requestTranslated)
+        ? _estimator.shareAfterWaiting(
+            _waitedShare ??= _batchShare,
+            _estimator.share(_progress.expected, _requestTranslated),
+          )
         : started == null
         ? 0.0
-        : _estimator.timeShare(
+        : _estimator.waitingShare(
             _progress.expected,
             DateTime.now().difference(started),
           );
@@ -151,6 +175,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     int translatedCharacters,
   ) {
     if (!mounted) return;
+    if (translatedCharacters > _requestTranslated) _translatedPieces++;
     _requestTranslated = translatedCharacters;
     final notifier = ref.read(generationActivityProvider.notifier);
     final current = notifier.state;
@@ -163,7 +188,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         characters: characters,
         since: current.since,
       );
-      _reportBatchShare();
     } else {
       notifier.state = GenerationActivity(
         phase: phase,
@@ -172,6 +196,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       );
     }
     _lastActivityUpdate = now;
+    _reportBatchShare();
   }
 
   /// How book [bookId] is split now, from the Max batch size setting.

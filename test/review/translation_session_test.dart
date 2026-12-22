@@ -346,4 +346,91 @@ void main() {
       isNull,
     );
   });
+
+  group('a batch to be translated again', () {
+    Future<void> store(int index, {required bool translated}) =>
+        db.into(db.batches).insert(
+              BatchesCompanion.insert(
+                bookId: 'book',
+                batchIndex: index,
+                batchType: 'content',
+                originalText: '<p>$index</p>',
+                translatedText: '',
+                isTranslated: Value(translated),
+              ),
+            );
+
+    Future<List<mpa.ChatMessage>> again(
+      TranslationSessionService sessions,
+      QueueBackend backend,
+      int index,
+    ) async {
+      await sessions.translateBatch(
+        bookId: 'book',
+        batchIndex: index,
+        batchText: '<p>刃更、第$index話。</p>',
+        glossary: [GlossaryEntry(term: '刃更', preferredEnglish: 'Basara')],
+        settings: settings,
+      );
+      return backend.requests.last;
+    }
+
+    String sent(List<mpa.ChatMessage> messages) => [
+          for (final m in messages) ...[
+            m.content,
+            for (final c in m.toolCalls)
+              '${c.arguments}',
+          ],
+        ].join('\n');
+
+    test('leaves the conversation, with later batches that were reset', () async {
+      final backend = QueueBackend([
+        submit('c1', {'p0': 'First text.'}),
+        submit('c2', {'p0': 'Old second text.'}),
+        submit('c3', {'p0': 'Old third text.'}),
+        submit('c4', {'p0': 'New second text.'}),
+        submit('c5', {'p0': 'New third text.'}),
+      ]);
+      final sessions =
+          TranslationSessionService(aiService: service(backend), db: db);
+      for (var i = 1; i <= 3; i++) {
+        await store(i, translated: true);
+        await again(sessions, backend, i);
+      }
+      await db.customStatement(
+        'UPDATE batches SET is_translated = 0 WHERE batch_index > 1',
+      );
+
+      final second = sent(await again(sessions, backend, 2));
+      expect(second, contains('First text.'));
+      expect(second, isNot(contains('Old second text.')));
+      expect(second, isNot(contains('Old third text.')));
+      // Its glossary may have gone with them, so it is given again.
+      expect(backend.requests.last.last.content, contains('刃更 → Basara'));
+
+      await db.customStatement(
+        'UPDATE batches SET is_translated = 1 WHERE batch_index = 2',
+      );
+      final third = sent(await again(sessions, backend, 3));
+      expect(third, contains('New second text.'));
+      expect(third, isNot(contains('Old')));
+    });
+
+    test('other translated batches stay when one is translated again', () async {
+      final backend = QueueBackend([
+        submit('c1', {'p0': 'Old first text.'}),
+        submit('c2', {'p0': 'Second text.'}),
+        submit('c3', {'p0': 'New first text.'}),
+      ]);
+      final sessions =
+          TranslationSessionService(aiService: service(backend), db: db);
+      for (var i = 1; i <= 2; i++) {
+        await store(i, translated: true);
+        await again(sessions, backend, i);
+      }
+      final request = sent(await again(sessions, backend, 1));
+      expect(request, contains('Second text.'));
+      expect(request, isNot(contains('Old first text.')));
+    });
+  });
 }

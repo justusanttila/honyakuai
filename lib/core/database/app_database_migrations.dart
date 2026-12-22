@@ -222,6 +222,10 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           if (exists.isEmpty) await m.createTable(table);
         }
       }
+
+      if (from < 26 && to >= 26) {
+        await addSiblingHonorificsImpl(db);
+      }
     },
   );
 }
