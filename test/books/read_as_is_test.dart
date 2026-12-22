@@ -30,7 +30,7 @@ void main() {
     final series = await db.projectsDao.createProject('Saga');
     final book = await ProjectLibrary(
       db,
-    ).addOrOpenFile(projectId: series, path: file.path);
+    ).addOrOpen(projectId: series, path: file.path);
     await BookStructure(
       repository: TranslationRepository(db: db),
       images: BookImageStore(
@@ -56,7 +56,7 @@ void main() {
     final reader = await c.read(readerBookProvider(book.id).future);
     expect(reader.original, isTrue);
     expect(reader.title, '小さな本');
-    expect(reader.untranslatedChapters, 0);
+    expect(reader.chapters.any((c) => c.isMissing), isFalse);
     expect(reader.chapters.map((ch) => ch.title), ['第一章', '第二章']);
     final words = [
       for (final b in reader.chapters.first.blocks)

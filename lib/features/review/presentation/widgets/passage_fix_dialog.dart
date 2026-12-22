@@ -12,7 +12,8 @@ import '../../../../core/presentation/app_snack_bar.dart';
 /// Translates flagged paragraphs again: asks which kinds of flags to use
 /// (unless [aliases] names the paragraphs), runs with a progress dialog
 /// and reports the result. [onlyChapter] limits it
-/// to the chapter at that index.
+/// to the chapter at that index. [first] says so when the paragraphs have
+/// no translation yet.
 Future<void> translatePassagesAgain(
   BuildContext context,
   WidgetRef ref,
@@ -20,6 +21,7 @@ Future<void> translatePassagesAgain(
   int? onlyChapter,
   Set<String>? aliases,
   Set<String>? kinds,
+  bool first = false,
 }) async {
   final snacks = Snacks.of(context);
   final ai = ref.read(aiServiceProvider);
@@ -74,6 +76,7 @@ Future<void> translatePassagesAgain(
     barrierDismissible: false,
     builder: (_) => _ProgressDialog(
       total: targets.length,
+      title: first ? 'Translating' : 'Translating again',
       run: (cancelToken, onProgress) => retranslator.run(
         targets,
         glossary: () => loadGlossary(database, projectId),
@@ -83,7 +86,10 @@ Future<void> translatePassagesAgain(
     ),
   );
   if (result == null) return;
-  snacks.info(result.summary(), duration: const Duration(seconds: 8));
+  snacks.info(
+    result.summary(again: !first),
+    duration: const Duration(seconds: 8),
+  );
 }
 
 class _KindsDialog extends StatefulWidget {
@@ -153,9 +159,14 @@ class _KindsDialogState extends State<_KindsDialog> {
 }
 
 class _ProgressDialog extends StatefulWidget {
-  const _ProgressDialog({required this.total, required this.run});
+  const _ProgressDialog({
+    required this.total,
+    required this.title,
+    required this.run,
+  });
 
   final int total;
+  final String title;
   final Future<PassageFixResult> Function(
     CancelToken cancelToken,
     void Function(int done, int total) onProgress,
@@ -191,7 +202,7 @@ class _ProgressDialogState extends State<_ProgressDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Translating again'),
+      title: Text(widget.title),
       content: SizedBox(
         width: 360,
         child: Column(

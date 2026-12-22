@@ -1,9 +1,11 @@
 import 'package:dio/dio.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../core/language/language_profile.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../paragraphs/domain/chapter_text.dart';
+import 'added_paragraphs.dart';
 import 'translation_checks.dart';
 
 /// What the model sees when asked to explain a few selected words: the
@@ -52,15 +54,13 @@ class ExplainContext {
   static const maxGlossary = 15;
 
   /// The context for [selection] in the paragraphs [first] to [last] (by
-  /// number) of [document]. [englishOverride] replaces the English of a
-  /// single target paragraph (text being edited in Review). Null when the
+  /// number) of [document]. Null when the
   /// paragraphs are not in the chapter.
   static ExplainContext? fromDocument(
     ChapterText document, {
     required int first,
     int? last,
     required String selection,
-    String? englishOverride,
     List<GlossaryEntry> glossary = const [],
     bool inSource = false,
     bool untranslated = false,
@@ -71,11 +71,7 @@ class ExplainContext {
     final from = document.indexOf(first);
     final to = document.indexOf(end);
     if (from < 0 || to < from) return null;
-    var target = paragraphs.sublist(from, to + 1);
-    if (englishOverride != null && target.length == 1) {
-      final p = target.single;
-      target = [p.withTranslation(englishOverride)];
-    }
+    final target = paragraphs.sublist(from, to + 1);
     final cleanSelection = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
     return ExplainContext(
       selection: cleanSelection,
@@ -224,6 +220,24 @@ class ExplainContext {
       .trim();
 }
 
+/// The words of the original that [answer] says the selection stands for:
+/// the first bold ones that really are in the paragraphs [target]. Null when
+/// the model named none, or got them wrong.
+String? sourceWordsNamed(String answer, List<ChapterParagraph> target) {
+  String bare(String text) => text.replaceAll(RegExp(r'\s+'), '');
+  final source = target.map((p) => bare(p.source)).toList();
+  for (final match in RegExp(r'\*\*(.+?)\*\*').allMatches(answer)) {
+    final words = match
+        .group(1)!
+        // A reading comes along as it was sent: {漢字|かな}.
+        .replaceAllMapped(RegExp(r'\{([^|}]*)\|[^}]*\}'), (m) => m.group(1)!)
+        .replaceAll(RegExp('^[\\s「『“"]+|[\\s」』”"]+\$'), '');
+    if (words.isEmpty) continue;
+    if (source.any((text) => text.contains(bare(words)))) return words;
+  }
+  return null;
+}
+
 /// One question and the model's answer to it.
 class ExplainTurn {
   ExplainTurn(this.question);
@@ -236,6 +250,8 @@ class ExplainTurn {
 /// Asks the model to explain selected words of the translation, then
 /// follow-up questions about them, as plain streamed text: no tools, no
 /// saved session, just the small [ExplainContext] and the turns so far.
+/// With a model that can call tools, the follow-ups go to an
+/// [EditorChat.aside] that starts from [opening] instead.
 class PassageExplainer {
   PassageExplainer({required this.ai, required this.context});
 
@@ -293,7 +309,10 @@ class PassageExplainer {
       'reader may have changed lines by hand since).\n\n'
       'Answer briefly and concretely. Point to the Japanese words they '
       'translate (with reading and a literal meaning), or for selected '
-      'Japanese, to the English that renders it; explain the meaning '
+      'Japanese, to the English that renders it. The first time you name '
+      'those Japanese words, write them in bold, copied exactly as they '
+      'stand in the source and with nothing else in the bold. Explain the '
+      'meaning '
       'and nuance in context, and say why the English fits or what it '
       'changes or loses. Mention honorifics, set phrases, wordplay, slang '
       'or cultural references when they matter. If the translation looks '
@@ -302,6 +321,67 @@ class PassageExplainer {
       'Keep the first answer under about 150 words unless asked for more. '
       'Use Markdown sparingly (bold, short lists). Do not repeat the whole '
       'passage back.';
+
+  /// The tools a follow-up has: to read more of the book and to change
+  /// what the reader wants changed. Work on whole chapters is for the
+  /// Assistant tab.
+  static const followUpTools = {
+    'read_chapter',
+    'read_summaries',
+    'search',
+    'list_chapters',
+    'list_glossary',
+    'edit_translation',
+    'update_glossary',
+    'retranslate_passages',
+  };
+
+  /// The system prompt once the reader writes back and the model gets
+  /// [followUpTools]: still explaining first, with the rules for changes.
+  static String followUpPromptFor(LanguagePair pair) {
+    final target = pair.target.name;
+    final source = pair.source.name;
+    return '${systemPromptFor(pair)}\n\n'
+        'From the second message on you also have tools:\n'
+        '- Answer questions in words. Change the translation only when the '
+        'reader asks for a change or agrees to one you suggested.\n'
+        '- Paragraphs have names like c12.3 (chapter 12, paragraph 3). Use '
+        'read_chapter or search when the answer lies outside the passage you '
+        'were given. read_summaries says what happened before this passage: '
+        'use it when the passage refers to something earlier, then read the '
+        'paragraphs it names.\n'
+        '- To change the $target, call edit_translation. `lines` holds one '
+        'line for every paragraph from `from` to `to`; for one paragraph '
+        'give only `from` and one line. Each line is the whole paragraph as '
+        'it will be printed: keep the quotation marks around dialogue, the '
+        '*emphasis*, the {{IMG:2}} pictures and everything the reader did '
+        'not ask about.\n'
+        '- To translate a paragraph again from the $source, call '
+        'retranslate_passages. To change how a name or term is translated '
+        'from now on, call update_glossary; list_glossary shows what it '
+        'has.\n'
+        '- The reader sees each change as a card to approve or reject, so '
+        'do not write the new text out as well. If one was rejected, do not '
+        'repeat it.';
+  }
+
+  /// The messages an [EditorChat] goes on from: the passage, marked so a
+  /// stored chat shows only the question, and the [turns] about it.
+  List<mpa.ChatMessage> opening(List<ExplainTurn> turns) => [
+    for (final (i, turn) in turns.indexed) ...[
+      mpa.ChatMessage(
+        role: 'user',
+        content: i == 0
+            ? '${AddedParagraphsBlock.wrap(context.target.map((p) => p.alias), context.prompt())}'
+                  'Explain “${context.selection}”.'
+            : turn.question ?? '',
+      ),
+      mpa.ChatMessage(
+        role: 'assistant',
+        content: turn.answer.trim().isEmpty ? '(No answer.)' : turn.answer,
+      ),
+    ],
+  ];
 
   /// The messages for the next answer, given [turns] so far (the last one
   /// is the one being answered).

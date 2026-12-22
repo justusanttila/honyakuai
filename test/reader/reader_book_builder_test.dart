@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/core/database/daos/bookmarks_dao.dart';
 import 'package:honyakuai/features/reader/domain/reader_book_builder.dart';
+import 'package:honyakuai/features/reader/domain/reader_bookmarks.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 
 import '../helpers/texts.dart';
@@ -16,6 +18,7 @@ ReaderSourceChapter chapter(
 }) => ReaderSourceChapter(
   id: id,
   title: '第$id話',
+  number: id,
   translatedTitle: title,
   sourceHref: 'Text/ch1.xhtml',
   imageRefs: images,
@@ -91,19 +94,31 @@ void main() {
       ],
     );
     expect(book.chapters, isEmpty);
-    expect(book.untranslatedChapters, 1);
   });
 
-  test('leaves out chapters with nothing translated and counts them', () {
+  test('chapters in a row with nothing translated share a page', () {
     final book = buildReaderBook(
       title: 'Book',
       chapters: [
         chapter(1, 'One', [('あ', null)]),
         chapter(2, 'Two', [('い', 'I.')]),
+        chapter(3, 'Three', [('う', null)]),
+        // A picture has nothing to translate, so nothing is missing.
+        chapter(4, '', [('{{IMG:0}}', null)]),
+        chapter(5, 'Five', [('え', null)]),
       ],
     );
-    expect(book.chapters.map((c) => c.key), ['c2']);
-    expect(book.untranslatedChapters, 1);
+    expect(book.chapters.map((c) => c.key), ['c1', 'c2', 'c3']);
+    expect(
+      [for (final c in book.chapters) c.missing.map((m) => m.title)],
+      [
+        ['One'],
+        <String>[],
+        ['Three', 'Five'],
+      ],
+    );
+    // A place in a chapter that is missing now is its page.
+    expect(book.indexOfKey('c5'), 2);
   });
 
   test('a page that is only a picture fills a page; one in the text does '
@@ -168,5 +183,30 @@ void main() {
     ]) {
       expect(isSceneBreak(line), isFalse, reason: line);
     }
+  });
+
+  test('a bookmark on a line since joined to the one above is there', () {
+    final book = buildReaderBook(
+      title: 'Book',
+      chapters: [
+        chapter(
+          1,
+          'One',
+          [('あ', 'A.'), ('い', 'B and C.'), ('う', null)],
+          joined: {3},
+        ),
+        chapter(2, 'Two', [('え', null)]),
+      ],
+    );
+    PlacedBookmark at(int chapter, int position) => PlacedBookmark(
+      id: position,
+      chapterIndex: chapter,
+      position: position,
+      createdAt: DateTime(2026),
+    );
+    final placed = placeBookmarks(book, [at(0, 2), at(1, 0)]);
+    expect(placed.first.excerpt, 'B and C.');
+    expect(placed.last.block, isNull, reason: 'its chapter is missing');
+    expect(placed.last.number, 2);
   });
 }

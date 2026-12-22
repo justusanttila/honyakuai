@@ -11,6 +11,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/providers/database_provider.dart';
+import '../../../../core/providers/project_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/utils/story_dates.dart';
 import '../../../../services/app_logger.dart';
@@ -19,54 +21,129 @@ import '../../../../services/work_notices.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../books/domain/book_details_service.dart';
+import '../../../books/domain/shelves.dart';
 import '../../../books/presentation/book_providers.dart';
 import '../../../input/domain/syosetu/narou_search_api.dart';
 import '../../../input/domain/syosetu/novel_episode_reader.dart';
 import '../../../input/domain/syosetu/novel_search_agent.dart';
+import '../../../input/domain/syosetu/novel_site_search.dart';
 import '../../../input/domain/syosetu/syosetu_pages.dart';
+import '../../../library_chat/domain/library_book.dart';
+import '../../../library_chat/domain/library_proposal.dart';
+import '../../../library_chat/domain/library_tools.dart';
+import '../../../reader/presentation/reader_providers.dart';
 import '../../domain/session/context_usage.dart';
+import 'chapter_status_provider.dart';
 
 /// The novel searches. The open one outlives the search screen, and each is
 /// saved after every answer, so results and conversations are still there
 /// after importing a novel, reading it, or restarting the app. Several
 /// searches are kept side by side, one per kind of story.
 final novelSearchProvider = ChangeNotifierProvider<NovelSearch>((ref) {
-  final search = NovelSearch(
-    api: ref.watch(narouSearchApiProvider),
+  late final NovelSearch search;
+  search = NovelSearch(
+    search: ref.watch(novelSiteSearchProvider).search,
     store: ref.watch(novelSearchStoreProvider),
     readEpisode: NovelEpisodeReader().read,
+    libraryTools: LibraryTools(
+      ref.watch(databaseProvider),
+      books: () => search.library,
+      details: ref.watch(bookDetailsServiceProvider),
+      lastRead: () => ref.read(lastReadProvider),
+      estimateTokens: (bookId, chapters) async {
+        final measure = await ref.read(batchMeasureProvider(bookId).future);
+        return chapters.fold<int>(
+          0,
+          (sum, c) =>
+              sum +
+              measure.answerTokens(
+                characters: c.untranslatedLength,
+                paragraphs: c.untranslated,
+              ),
+        );
+      },
+    ),
   );
   ref.listen<bool>(
     novelSearchIncludeR18Provider,
     (_, include) => search.includeR18 = include,
     fireImmediately: true,
   );
-  ref.listen<AsyncValue<List<Book>>>(allBooksProvider, (_, books) {
-    final list = books.value;
-    if (list != null) search.library = libraryNovelsOf(list);
+  // The first list right away, later ones a moment after: the books can
+  // change while the widgets showing them are being built, when nothing
+  // may tell others to.
+  var starting = true;
+  ref.listen<List<LibraryBook>>(_libraryBooksProvider, (_, books) {
+    if (starting) {
+      search.library = books;
+    } else {
+      scheduleMicrotask(() => search.library = books);
+    }
   }, fireImmediately: true);
+  starting = false;
   return search;
 });
 
-/// The Syosetu (and 18+) novels among [books], by ncode, for the search
-/// to know what the reader already has. Kakuyomu novels and book files
-/// are left out, since the search only looks on Syosetu.
-Map<String, LibraryNovel> libraryNovelsOf(Iterable<Book> books) {
-  final found = <String, LibraryNovel>{};
+/// [books] as the chat is told of them: where each is from, its shelves
+/// and how far it is read.
+List<LibraryBook> libraryBooksOf(
+  Iterable<Book> books, {
+  List<Project> projects = const [],
+  List<Shelf> shelves = const [],
+  Map<int, Set<int>> seriesByShelf = const {},
+  Map<String, ({int stored, int translated})> counts = const {},
+  Map<String, DateTime> lastRead = const {},
+}) {
+  final inSeries = <int?, int>{};
   for (final book in books) {
-    final url = book.sourceUrl;
-    if (url == null || url.isEmpty) continue;
-    final ref = SyosetuNovelRef.fromUserInput(url);
-    if (ref == null || ref.isKakuyomu) continue;
-    final ncode = ref.ncode.toLowerCase();
-    found[ncode] = LibraryNovel(
-      ncode: ncode,
-      title: book.title,
-      englishTitle: book.shownTitle,
-    );
+    inSeries[book.projectId] = (inSeries[book.projectId] ?? 0) + 1;
   }
-  return found;
+  return [
+    for (final book in books)
+      LibraryBook(
+        id: book.id,
+        title: book.title,
+        englishTitle: book.shownTitle,
+        code: _novelCode(book.sourceUrl),
+        series: (inSeries[book.projectId] ?? 0) > 1
+            ? projects.where((p) => p.id == book.projectId).firstOrNull?.name
+            : null,
+        shelves: [
+          for (final shelf in shelves)
+            if (seriesByShelf[shelf.id]?.contains(book.projectId) ?? false)
+              shelf.name,
+        ],
+        reading: readingStateOf(
+          book,
+          stored: counts[book.id]?.stored ?? 0,
+          read: lastRead.containsKey(book.id),
+        ),
+      ),
+  ];
 }
+
+/// A web novel's page as the search names it: `narou:n1234ab`.
+String? _novelCode(String? url) {
+  final ref = url == null ? null : SyosetuNovelRef.fromUserInput(url);
+  if (ref == null) return null;
+  final site = ref.isKakuyomu
+      ? NovelSite.kakuyomu
+      : ref.isR18
+      ? NovelSite.r18
+      : NovelSite.narou;
+  return '${site.name}:${ref.ncode.toLowerCase()}';
+}
+
+final _libraryBooksProvider = Provider<List<LibraryBook>>(
+  (ref) => libraryBooksOf(
+    ref.watch(allBooksProvider).value ?? const [],
+    projects: ref.watch(projectsProvider).value ?? const [],
+    shelves: ref.watch(shelvesProvider).value ?? const [],
+    seriesByShelf: ref.watch(seriesByShelfProvider).value ?? const {},
+    counts: ref.watch(chapterCountsProvider).value ?? const {},
+    lastRead: ref.watch(lastReadProvider),
+  ),
+);
 
 const _includeR18Key = 'novel_search_include_r18';
 
@@ -251,6 +328,11 @@ final narouSearchApiProvider = Provider<NarouSearchApi>(
   (ref) => NarouSearchApi(),
 );
 
+/// Every site the chat searches; tests replace it.
+final novelSiteSearchProvider = Provider<NovelSiteSearch>(
+  (ref) => NovelSiteSearch(narou: ref.watch(narouSearchApiProvider)),
+);
+
 /// One request the user made and what it found.
 class NovelSearchRound {
   NovelSearchRound(this.request);
@@ -259,7 +341,8 @@ class NovelSearchRound {
   final String request;
 
   /// What was sent to the model, when it says more than [request] (the
-  /// attached novels, or the details of a "More like" request).
+  /// attached novels, or the details of a "More like" request from an
+  /// older build).
   String? sent;
   List<NovelPick>? picks;
 
@@ -273,8 +356,11 @@ class NovelSearchRound {
   /// Titles of the novels the user attached to this message.
   List<String> attached = const [];
 
-  /// Whether the request got an answer (results or words).
-  bool get answered => picks != null || answer != null;
+  /// Changes to the library the model proposed, each a card to approve.
+  List<LibraryProposal> proposals = const [];
+
+  /// Whether the request got an answer (results, words or a proposal).
+  bool get answered => picks != null || answer != null || proposals.isNotEmpty;
 
   Map<String, dynamic> toJson() => {
     'request': request,
@@ -283,6 +369,8 @@ class NovelSearchRound {
     if (answer != null) 'answer': answer,
     if (options.isNotEmpty) 'options': options,
     if (attached.isNotEmpty) 'attached': attached,
+    if (proposals.isNotEmpty)
+      'proposals': [for (final p in proposals) p.toJson()],
   };
 
   static NovelSearchRound fromJson(Map<String, dynamic> json) {
@@ -303,6 +391,10 @@ class NovelSearchRound {
     ];
     round.attached = [
       for (final a in json['attached'] as List? ?? const []) '$a',
+    ];
+    round.proposals = [
+      for (final p in json['proposals'] as List? ?? const [])
+        if (p is Map) ?LibraryProposal.fromJson(Map<String, dynamic>.from(p)),
     ];
     return round;
   }
@@ -353,9 +445,10 @@ class LibraryBookContext {
 
 class NovelSearch extends ChangeNotifier {
   NovelSearch({
-    required NarouSearchApi api,
+    required NovelSearchCall search,
     NovelSearchStore? store,
     NovelEpisodeRead? readEpisode,
+    LibraryTools? libraryTools,
   }) : _store = store {
     _agent = NovelSearchAgent(
       runTurn:
@@ -376,8 +469,9 @@ class NovelSearch extends ChangeNotifier {
               cancelToken: cancelToken,
             );
           },
-      search: api.search,
+      search: search,
       readEpisode: readEpisode,
+      libraryTools: libraryTools,
     );
     _restored = _restore();
   }
@@ -416,7 +510,11 @@ class NovelSearch extends ChangeNotifier {
     attached.clear();
     error = null;
     currentId = data == null ? null : id;
+    _outcomes.clear();
     if (data == null) return;
+    _outcomes.addAll([
+      for (final o in data['outcomes'] as List? ?? const []) '$o',
+    ]);
     final agent = data['agent'];
     if (agent is Map) _agent.restore(Map<String, dynamic>.from(agent));
     rounds.addAll([
@@ -452,6 +550,7 @@ class NovelSearch extends ChangeNotifier {
     _agent.reset();
     rounds.clear();
     imported.clear();
+    _outcomes.clear();
     error = null;
     currentId = null;
     notifyListeners();
@@ -484,6 +583,7 @@ class NovelSearch extends ChangeNotifier {
       if (_agent.title != null) 'title': _agent.title,
       'rounds': [for (final r in rounds) r.toJson()],
       'imported': imported.toList(),
+      if (_outcomes.isNotEmpty) 'outcomes': _outcomes,
       'agent': _agent.toJson(),
     };
     final entry = SavedNovelSearch.fromData(id, data);
@@ -512,15 +612,34 @@ class NovelSearch extends ChangeNotifier {
 
   bool isImported(NovelPick pick) => imported.contains(pick.novel.link);
 
-  /// The web novels in the library, which the search is told about.
-  Map<String, LibraryNovel> get library => _agent.library;
-  set library(Map<String, LibraryNovel> value) {
+  /// The books in the library, which the chat is told about.
+  List<LibraryBook> get library => _agent.library;
+  set library(List<LibraryBook> value) {
     _agent.library = value;
     notifyListeners();
   }
 
   /// Whether [pick] is a novel already in the library.
-  bool isInLibrary(NovelPick pick) => _agent.inLibrary(pick.novel.ncode);
+  bool isInLibrary(NovelPick pick) => _agent.inLibrary(pick.novel);
+
+  /// What became of proposals since the last message, told to the model
+  /// with the next one.
+  final List<String> _outcomes = [];
+
+  /// Notes that the reader decided on [proposal], or changed what is
+  /// ticked in it, and saves it with the chat.
+  void proposalChanged(LibraryProposal proposal, {bool decided = true}) {
+    if (decided) {
+      _outcomes.add(switch (proposal.state) {
+        ProposalState.applied => 'I applied ${proposal.summary}.',
+        ProposalState.dismissed => 'I turned down ${proposal.summary}.',
+        ProposalState.undone => 'I took back ${proposal.summary}.',
+        ProposalState.waiting => '',
+      });
+    }
+    notifyListeners();
+    _save();
+  }
 
   /// Novels the user picked from the cards to talk about; they go with the
   /// next message.
@@ -624,7 +743,7 @@ class NovelSearch extends ChangeNotifier {
       // The attachments' descriptions follow the words.
       request = trimmed + sent.substring(old.request.length);
     } else {
-      // A "More like" request: unchanged words ask the same again.
+      // A "More like" request from an older build: unchanged words ask the same again.
       request = trimmed == old.request ? sent : trimmed;
     }
     _agent.rewindTo(index);
@@ -703,6 +822,7 @@ class NovelSearch extends ChangeNotifier {
     }
     _ai = ai;
     if (!refine) startNew();
+    final outcomes = _outcomes.where((o) => o.isNotEmpty).join(' ');
     final round = NovelSearchRound(label ?? text)
       ..attached = attachedTitles
       ..sent = text;
@@ -715,10 +835,10 @@ class NovelSearch extends ChangeNotifier {
     notifyListeners();
     // Keeps the reply coming (and saved) with the phone locked or another
     // app in front, like translation runs and imports.
-    BackgroundWork.instance.hold(_workKey, 'Finding a novel');
+    BackgroundWork.instance.hold(_workKey, 'Answering in the library chat');
     try {
       final reply = await _agent.ask(
-        text,
+        outcomes.isEmpty ? text : '$text\n\n(Since then: $outcomes)',
         cancelToken: _cancel,
         onActivity: (message) {
           activity = message;
@@ -728,7 +848,9 @@ class NovelSearch extends ChangeNotifier {
       round
         ..picks = reply.picks
         ..answer = reply.answer
-        ..options = reply.options;
+        ..options = reply.options
+        ..proposals = reply.proposals;
+      _outcomes.clear();
       ok = true;
     } on DioException catch (e) {
       rounds.remove(round);
@@ -750,7 +872,7 @@ class NovelSearch extends ChangeNotifier {
       unawaited(
         WorkNotices.instance.show(
           id: WorkNotices.novelSearch,
-          title: ok ? 'Find a novel replied' : 'Find a novel failed',
+          title: ok ? 'The library chat replied' : 'The library chat failed',
           message: !ok
               ? error!
               : count != null
@@ -763,28 +885,39 @@ class NovelSearch extends ChangeNotifier {
     return ok;
   }
 
-  /// Searches for novels like [pick] (keeping the conversation, so the
-  /// model knows what the user asked for).
-  Future<bool> moreLike(NovelPick pick, {required AIService? ai}) => ask(
-    'More like "${pick.englishTitle}" (${pick.novel.site.name}:${pick.novel.ncode}): '
-    '${pick.summary} Tags: ${pick.tags.join(', ')}. Find other novels with a '
-    'similar premise and feel, and leave this one out.',
-    ai: ai,
-    refine: true,
-    label: 'More like "${pick.englishTitle}"',
-  );
-
   void stop() => _cancel?.cancel();
+
+  bool _disposed = false;
+
+  /// A reply can come in after the account was switched and this chat gone.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    stop();
+    super.dispose();
+  }
 }
 
 /// A short label for where a novel is published.
-String novelSiteLabel(NarouNovel novel) => novel.site == NarouSite.r18
-    ? (novel.genreName ?? '18+')
-    : 'Syosetu${novel.genreName == null ? '' : ' · ${novel.genreName}'}';
+String novelSiteLabel(FoundNovel novel) {
+  final genre = novel.genreName ?? '';
+  final site = switch (novel.site) {
+    NovelSite.r18 => genre.isEmpty ? '18+' : null,
+    NovelSite.narou => 'Syosetu',
+    NovelSite.kakuyomu => 'Kakuyomu',
+    NovelSite.alphapolis => 'AlphaPolis',
+  };
+  return [?site, if (genre.isNotEmpty) genre].join(' · ');
+}
 
 /// When a novel started and when its latest chapter came out; null when
 /// the search gave no dates (searches saved before dates were kept).
-String? novelDatesLabel(NarouNovel novel) => storyDatesLabel(
+String? novelDatesLabel(FoundNovel novel) => storyDatesLabel(
   started: novel.firstPublished,
   latest: novel.lastUpdate,
   finished: novel.finished,

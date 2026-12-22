@@ -120,7 +120,6 @@ void main() {
                             const TranslationQueueLine(),
                             ActionButtonsWidget(
                               selectedChapters: ValueNotifier({7}),
-                              selectedMetadata: ValueNotifier(false),
                               compact: true,
                             ),
                           ],

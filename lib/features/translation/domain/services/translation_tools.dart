@@ -1,6 +1,7 @@
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../../core/language/language_profile.dart';
+import '../../../summaries/domain/summary_text.dart';
 import 'translation_prompts.dart';
 
 /// Provider-neutral tool definitions for structured model output.
@@ -99,7 +100,25 @@ TranslationToolSpec submitTranslationToolFor(LanguagePair languages) =>
                 'paragraph marker kept.',
             'additionalProperties': {'type': 'string'},
           },
+          'summaries': {
+            'type': 'object',
+            'description':
+                'What happens in this text, for the chapters the message '
+                'names under "Summary lines wanted" and with that many lines '
+                "for each, under the chapter's number. "
+                '${SummaryText.instructions(languages)} '
+                'Leave it out when the message asks for none.',
+            'additionalProperties': {'type': 'string'},
+          },
           'glossary_entries': glossaryEntriesSchemaFor(languages),
+          'better_titles': {
+            'type': 'object',
+            'description':
+                'Only when the message names chapters that end in this text: '
+                'a better title for one whose title misses the point, by the '
+                "chapter's number. Leave it out otherwise.",
+            'additionalProperties': {'type': 'string'},
+          },
         },
         'required': ['pages', 'glossary_entries'],
         'additionalProperties': false,
@@ -170,10 +189,7 @@ const TranslationToolSpec submitMetadataTool = TranslationToolSpec(
     'type': 'object',
     'properties': {
       'title': {'type': 'string', 'description': 'Translated book title.'},
-      'author': {
-        'type': 'string',
-        'description': 'Author name in English.',
-      },
+      'author': {'type': 'string', 'description': 'Author name in English.'},
       'chapters': {
         'type': 'array',
         'description':

@@ -112,6 +112,12 @@ class TranslationOrchestrator {
         cancelToken: cancelToken,
         temperature: temperature,
         languages: languages,
+        parts: {
+          BookDetailsPart.title,
+          BookDetailsPart.chapterTitles,
+          if (batch.titlesOf == null) BookDetailsPart.about,
+        },
+        onlyChapters: batch.titlesOf,
       );
       return BatchTranslationResult(sentTokens: sent, receivedTokens: received);
     }

@@ -56,49 +56,6 @@ class ChapterSelectionResetDialogs {
     );
   }
 
-  static void showResetMetadataDialog(
-    BuildContext context,
-    WidgetRef ref,
-    String bookId,
-  ) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Reset Metadata Translation'),
-        content: const Text(
-          'Delete the translated title, author, synopsis, tags and chapter '
-          'titles of this book? The chapters\' translated text stays. This '
-          'cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.of(context).pop();
-              try {
-                await ref
-                    .read(translationStateProvider.notifier)
-                    .resetMetadataTranslation(bookId);
-                if (context.mounted) {
-                  Snacks.of(context).success('Reset metadata translation');
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  Snacks.of(context).error('Failed to reset metadata: $e');
-                }
-              }
-            },
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('Reset'),
-          ),
-        ],
-      ),
-    );
-  }
-
   static void showResetAllDialog(
     BuildContext context,
     WidgetRef ref,

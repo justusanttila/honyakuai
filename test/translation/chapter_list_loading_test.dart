@@ -40,7 +40,6 @@ void main() {
                   epubPath: '/nowhere/book.html',
                   bookId: 'book',
                   selectedChapters: ValueNotifier({}),
-                  selectedMetadata: ValueNotifier(false),
                 ),
               ],
             ),
@@ -84,7 +83,6 @@ void main() {
                     epubPath: '/nowhere/book.html',
                     bookId: 'book',
                     selectedChapters: selected,
-                    selectedMetadata: ValueNotifier(false),
                   ),
                 ],
               ),
@@ -99,9 +97,8 @@ void main() {
         await tester.pump();
       }
       expect(find.text('Page 1 of 3'), findsNWidgets(2));
-      // The book details take the first of the 50 rows.
-      expect(find.text('Episode 1 – Episode 49'), findsNWidgets(2));
-      expect(find.text('Episode 50', findRichText: true), findsNothing);
+      expect(find.text('Episode 1 – Episode 50'), findsNWidgets(2));
+      expect(find.text('Episode 51', findRichText: true), findsNothing);
 
       await tester.tap(find.byTooltip('Next chapters').first);
       await tester.pump();

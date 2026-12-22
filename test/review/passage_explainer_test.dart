@@ -54,7 +54,7 @@ void main() {
   });
 
   test(
-    'covers a range, stops at the chapter\'s edges, uses edited English',
+    'covers a range, stops at the chapter\'s edges',
     () {
       final range = ExplainContext.fromDocument(
         doc,
@@ -65,20 +65,25 @@ void main() {
       expect(range.where, 'c3.3–c3.4');
       expect(range.after, isEmpty);
 
-      final edited = ExplainContext.fromDocument(
-        doc,
-        first: 1,
-        selection: 'Uno',
-        englishOverride: 'Uno.',
-      )!;
-      expect(edited.before, isEmpty);
-      expect(edited.target.single.translation, 'Uno.');
+      final first = ExplainContext.fromDocument(doc, first: 1, selection: 'x')!;
+      expect(first.before, isEmpty);
       expect(
         ExplainContext.fromDocument(doc, first: 9, selection: 'x'),
         isNull,
       );
     },
   );
+
+  test('the original words are taken from the answer only when they are there', () {
+    final target = paired('「まいったな」と彼は言った。', '“I give up,” he said.').paragraphs;
+    String? named(String answer) => sourceWordsNamed(answer, target);
+    expect(named('**まいったな** (maitta na) is mild dismay.'), 'まいったな');
+    expect(named('**Nuance:** he says **「まいったな」**.'), 'まいったな');
+    expect(named('**{彼|かれ}** means he.'), '彼');
+    // Misquoted, or not named at all.
+    expect(named('**参ったな** is mild dismay.'), isNull);
+    expect(named('It is mild dismay.'), isNull);
+  });
 
   test('follow-ups carry earlier answers, the passage only once', () {
     final explain = ExplainContext.fromDocument(

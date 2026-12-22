@@ -177,11 +177,11 @@ class _ParagraphRow extends StatelessWidget {
     required this.onIgnore,
     required this.onRetranslate,
     required this.onNote,
-    required this.onExplain,
-    required this.onExplainSource,
+    required this.onAddWords,
     required this.onToggleAdded,
     this.onJoin,
     this.onSplit,
+    this.onFixMisaligned,
     this.onShift,
   });
 
@@ -210,12 +210,9 @@ class _ParagraphRow extends StatelessWidget {
   /// Adds or edits the paragraph's note.
   final VoidCallback onNote;
 
-  /// Asks the model to explain the selected words of the paragraph being
-  /// edited (or all of it).
-  final VoidCallback onExplain;
-
-  /// Asks the model to explain the given words selected in the Japanese.
-  final ValueChanged<String> onExplainSource;
+  /// Adds the paragraph to the assistant's next message, pointing at the
+  /// given words selected in the original.
+  final ValueChanged<String> onAddWords;
 
   /// Joins the paragraph to the one before it; null for a chapter's
   /// first.
@@ -229,24 +226,27 @@ class _ParagraphRow extends StatelessWidget {
   /// there is nothing to move.
   final VoidCallback? onShift;
 
+  /// Opens the move the checks suggest for misaligned translations.
+  final VoidCallback? onFixMisaligned;
+
   /// What a right click on the translation offers: the row's actions that
   /// otherwise sit behind a tap, a swipe or the editor's buttons.
   Future<void> _menu(BuildContext context, Offset at) async {
     final hasNote = issues.any((i) => i.code == readerFlagCode);
+    final fixes = _lineFixes(
+      onJoin: onJoin,
+      onSplit: onSplit,
+      onShift: onShift,
+    );
     final actions = <String, VoidCallback>{
       'Edit': onEdit,
       hasNote ? 'Edit note…' : 'Add note…': onNote,
-      added
-              ? 'Take out of the assistant message'
-              : 'Add to the assistant '
-                    'message':
-          onToggleAdded,
-      if (paragraph.source.trim().isNotEmpty)
-        'Explain the Japanese': () => onExplainSource(paragraph.source.trim()),
-      'Translate again': onRetranslate,
-      'Join with previous': ?onJoin,
-      'Split joined lines': ?onSplit,
-      'Move translations up or down…': ?onShift,
+      if (fixes.isNotEmpty)
+        'Fix lines…': () async {
+          final fix = await showMenuAt<VoidCallback>(context, at, fixes);
+          fix?.call();
+        },
+      added ? 'Take out of the chat' : 'Add to chat': onToggleAdded,
     };
     final labels = actions.keys.toList();
     final chosen = await showMenuAt<int>(context, at, [
@@ -271,7 +271,7 @@ class _ParagraphRow extends StatelessWidget {
       style: theme.textTheme.bodyMedium?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,
       ),
-      onExplain: onExplainSource,
+      onAdd: onAddWords,
     );
     final Widget target = editing
         ? _Editor(
@@ -282,7 +282,6 @@ class _ParagraphRow extends StatelessWidget {
             onSplit: onSplit,
             onShift: onShift,
             onNote: onNote,
-            onExplain: onExplain,
             hasNote: issues.any((i) => i.code == readerFlagCode),
           )
         : InkWell(
@@ -398,6 +397,9 @@ class _ParagraphRow extends StatelessWidget {
                     enabled && PassageFlagKind.all.contains(issue.code)
                     ? onRetranslate
                     : null,
+                onMove: enabled && issue.code == misalignedCode
+                    ? onFixMisaligned
+                    : null,
                 onDismiss: () => onDismiss(issue),
                 onIgnore:
                     enabled &&
@@ -413,7 +415,8 @@ class _ParagraphRow extends StatelessWidget {
   }
 }
 
-/// The Japanese of a paragraph, selectable to copy or explain.
+/// The original of a paragraph, selectable to copy or to ask the assistant
+/// about.
 ///
 /// With a mouse it is a [SelectionArea] at all times: drag to select. On a
 /// touch screen a selection area would take the finger's sideways swipe
@@ -426,14 +429,14 @@ class _SelectableSource extends StatefulWidget {
     super.key,
     required this.text,
     required this.style,
-    required this.onExplain,
+    required this.onAdd,
   });
 
   final String text;
   final TextStyle? style;
 
-  /// Explains the selected words.
-  final ValueChanged<String> onExplain;
+  /// Adds the selected words to the assistant's next message.
+  final ValueChanged<String> onAdd;
 
   @override
   State<_SelectableSource> createState() => _SelectableSourceState();
@@ -497,10 +500,10 @@ class _SelectableSourceState extends State<_SelectableSource> {
           buttonItems: [
             if (selected.isNotEmpty)
               ContextMenuButtonItem(
-                label: 'Explain',
+                label: 'Add to chat',
                 onPressed: () {
                   state.hideToolbar();
-                  widget.onExplain(selected);
+                  widget.onAdd(selected);
                 },
               ),
             ...state.contextMenuButtonItems,
@@ -512,13 +515,41 @@ class _SelectableSourceState extends State<_SelectableSource> {
   }
 }
 
+/// What Fix lines… offers, for where the translation and the original don't
+/// line up.
+List<PopupMenuEntry<VoidCallback>> _lineFixes({
+  VoidCallback? onJoin,
+  VoidCallback? onSplit,
+  VoidCallback? onShift,
+}) => [
+  if (onJoin != null)
+    PopupMenuItem(
+      key: const ValueKey('review-join-previous'),
+      value: onJoin,
+      child: const Text('Join with previous'),
+    ),
+  if (onSplit != null)
+    PopupMenuItem(
+      key: const ValueKey('review-split'),
+      value: onSplit,
+      child: const Text('Split joined lines'),
+    ),
+  if (onShift != null)
+    PopupMenuItem(
+      key: const ValueKey('review-shift'),
+      value: onShift,
+      child: const Text('Move translations up or down…'),
+    ),
+];
+
+/// A paragraph being typed in. Only what the user does by hand is here: the
+/// assistant explains and translates again, from its chat.
 class _Editor extends StatelessWidget {
   const _Editor({
     required this.controller,
     required this.onSave,
     required this.onCancel,
     required this.onNote,
-    required this.onExplain,
     required this.hasNote,
     this.onJoin,
     this.onSplit,
@@ -532,9 +563,6 @@ class _Editor extends StatelessWidget {
   /// Adds a note to the paragraph, or edits the one it has.
   final VoidCallback onNote;
   final bool hasNote;
-
-  /// Explains the selected words, or the whole paragraph.
-  final VoidCallback onExplain;
 
   /// Joins the paragraph to the one before it.
   final VoidCallback? onJoin;
@@ -552,6 +580,11 @@ class _Editor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fixes = _lineFixes(
+      onJoin: onJoin,
+      onSplit: onSplit,
+      onShift: onShift,
+    );
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.enter): _save,
@@ -564,23 +597,6 @@ class _Editor extends StatelessWidget {
             controller: controller,
             autofocus: true,
             maxLines: null,
-            contextMenuBuilder: (context, state) {
-              final selection = state.textEditingValue.selection;
-              return AdaptiveTextSelectionToolbar.buttonItems(
-                anchors: state.contextMenuAnchors,
-                buttonItems: [
-                  if (selection.isValid && !selection.isCollapsed)
-                    ContextMenuButtonItem(
-                      label: 'Explain',
-                      onPressed: () {
-                        state.hideToolbar();
-                        onExplain();
-                      },
-                    ),
-                  ...state.contextMenuButtonItems,
-                ],
-              );
-            },
             decoration: const InputDecoration(
               isDense: true,
               border: OutlineInputBorder(),
@@ -591,39 +607,29 @@ class _Editor extends StatelessWidget {
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (onJoin != null)
-                TextButton.icon(
-                  key: const ValueKey('review-join-previous'),
-                  onPressed: onJoin,
-                  icon: const Icon(Icons.merge, size: 18),
-                  label: const Text('Join with previous'),
-                ),
-              if (onSplit != null)
-                TextButton.icon(
-                  key: const ValueKey('review-split'),
-                  onPressed: onSplit,
-                  icon: const Icon(Icons.call_split, size: 18),
-                  label: const Text('Split joined lines'),
-                ),
-              if (onShift != null)
-                TextButton.icon(
-                  key: const ValueKey('review-shift'),
-                  onPressed: onShift,
-                  icon: const Icon(Icons.swap_vert, size: 18),
-                  label: const Text('Move translations'),
-                ),
-              TextButton.icon(
-                key: const ValueKey('review-explain'),
-                onPressed: onExplain,
-                icon: const Icon(Icons.lightbulb_outline, size: 18),
-                label: const Text('Explain'),
-              ),
               TextButton.icon(
                 key: const ValueKey('review-note'),
                 onPressed: onNote,
                 icon: const Icon(Icons.flag_outlined, size: 18),
                 label: Text(hasNote ? 'Edit note' : 'Add note'),
               ),
+              if (fixes.isNotEmpty)
+                Builder(
+                  builder: (context) => TextButton.icon(
+                    key: const ValueKey('review-fix-lines'),
+                    onPressed: () async {
+                      final button = context.findRenderObject()! as RenderBox;
+                      final fix = await showMenuAt<VoidCallback>(
+                        context,
+                        button.localToGlobal(Offset.zero),
+                        fixes,
+                      );
+                      fix?.call();
+                    },
+                    icon: const Icon(Icons.format_line_spacing, size: 18),
+                    label: const Text('Fix lines…'),
+                  ),
+                ),
               TextButton(onPressed: onCancel, child: const Text('Cancel')),
               const SizedBox(width: 4),
               FilledButton(onPressed: _save, child: const Text('Save')),
@@ -642,10 +648,14 @@ class _IssueTile extends StatelessWidget {
     this.onDismiss,
     this.onIgnore,
     this.onRetranslate,
+    this.onMove,
   });
 
   final TranslationIssue issue;
   final VoidCallback? onApply;
+
+  /// Opens the move that puts misaligned translations right.
+  final VoidCallback? onMove;
   final VoidCallback? onDismiss;
 
   /// Hides a check issue for good (for false alarms).
@@ -708,6 +718,8 @@ class _IssueTile extends StatelessWidget {
           ),
           if (onApply != null)
             TextButton(onPressed: onApply, child: const Text('Apply')),
+          if (onMove != null)
+            TextButton(onPressed: onMove, child: const Text('Move…')),
           if (onRetranslate != null)
             IconButton(
               tooltip: 'Translate this paragraph again',

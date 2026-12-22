@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
+import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
 import '../../books/presentation/book_cover.dart';
 import '../../input/domain/web_novel_source_refill.dart';
@@ -41,7 +42,7 @@ void showPulledChanges(Ref ref, Set<String> scopes) {
   }
   if (books.isNotEmpty) {
     ref.read(bookStructureRevisionProvider.notifier).state++;
-    refillWebNovelSources(ref, books.where(_isWebNovelId).toList());
+    refillWebNovelSources(ref, books.where(isWebNovelId).toList());
   }
   if (scopes.contains(LibrarySync.picturesArrived) || books.isNotEmpty) {
     ref.invalidate(bookCoverProvider);
@@ -62,9 +63,6 @@ Future<void> _takePlaces(Ref ref, List<String> bookIds) async {
   }
   if (any) ref.invalidate(lastReadProvider);
 }
-
-bool _isWebNovelId(String bookId) =>
-    bookId.startsWith('syosetu-') || bookId.startsWith('kakuyomu-');
 
 /// Downloads the Japanese of web novels [bookIds] that lack it, one after
 /// another. A failure (offline, a removed novel) is logged; opening the

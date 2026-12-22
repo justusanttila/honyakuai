@@ -12,7 +12,7 @@ order: 17
 
 <h3>Books on a New Device</h3>
 <p>A device that starts syncing lists your whole library right away: every series and book, with its cover and where you were reading. A book's chapters and translations come down when you open it, so a new phone doesn't fill up with books you aren't reading. Books not on the device yet show a cloud mark.</p>
-<p>To free space on a device, open a book's <strong>⋮</strong> menu and choose <strong>Remove download</strong>. The book stays in your library and in the cloud, and opening it downloads it again. Deleting a book deletes it on every device and in the cloud. If another device translated, edited or read the book after it was deleted, the book comes back everywhere with that work, as it does when you import it again; work from before the deletion goes with it.</p>
+<p>To free space on a device, open a book's <strong>⋮</strong> menu and choose <strong>Book settings</strong>, then <strong>Remove download…</strong>. The book stays in your library and in the cloud, and opening it downloads it again. Deleting a book deletes it on every device and in the cloud. If another device translated, edited or read the book after it was deleted, the book comes back everywhere with that work, as it does when you import it again; work from before the deletion goes with it.</p>
 <p>A web novel's Japanese text is uploaded only where it is translated, with its translation: each device downloads the rest from Syosetu or Kakuyomu when it needs it. Each paragraph syncs on its own, so an edit sends only that paragraph. An EPUB's text syncs with the book.</p>
 
 <h3>Space</h3>

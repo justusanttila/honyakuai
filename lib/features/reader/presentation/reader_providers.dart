@@ -7,11 +7,11 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/database/daos/bookmarks_dao.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../services/app_logger.dart';
 import '../../books/data/book_image_store.dart';
-import '../../input/presentation/scene_gaps_provider.dart';
 import '../../paragraphs/data/chapter_texts.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
@@ -19,6 +19,7 @@ import '../data/reader_images.dart';
 import '../data/reading_places.dart';
 import '../domain/original_text.dart';
 import '../domain/reader_book_builder.dart';
+import '../domain/reader_bookmarks.dart';
 import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
 
@@ -27,8 +28,6 @@ import '../domain/reader_flags.dart';
 final readerBookProvider = FutureProvider.autoDispose
     .family<ReaderBook, String>((ref, bookId) async {
       ref.watch(bookStructureRevisionProvider);
-      // An older web novel import gets its scene breaks first.
-      await ref.watch(sceneGapsProvider(bookId).future);
       final flags = {
         for (final flag in readingFlags(
           await ref.watch(reviewChaptersProvider(bookId).future),
@@ -58,12 +57,28 @@ final readerBookProvider = FutureProvider.autoDispose
                 imageRefs: _imageRefs(c.imageRefs),
                 sourceUrl: c.sourceUrl,
                 number: c.chapterIndex + 1,
+                suggestedTitle: original ? null : c.suggestedTitle,
                 paragraphs: (original ? originalText(text) : text).paragraphs,
                 flagged: flags,
               ),
         ],
         original: original,
       );
+    });
+
+final _storedBookmarksProvider = StreamProvider.autoDispose
+    .family<List<PlacedBookmark>, String>(
+      (ref, bookId) =>
+          ref.watch(databaseProvider).bookmarksDao.watchBookmarks(bookId),
+    );
+
+/// The open book's bookmarks, in its order.
+final readerBookmarksProvider = Provider.autoDispose
+    .family<List<ReaderBookmark>, String>((ref, bookId) {
+      final book = ref.watch(readerBookProvider(bookId)).value;
+      final stored = ref.watch(_storedBookmarksProvider(bookId)).value;
+      if (book == null || stored == null) return const [];
+      return placeBookmarks(book, stored);
     });
 
 /// Whether a book is read as is (in its own language, untranslated).
@@ -99,20 +114,12 @@ List<String> _imageRefs(String json) {
 final readerImageLoaderProvider = Provider.autoDispose
     .family<ReaderImageLoader, String>((ref, bookId) {
       final store = ref.watch(bookImageStoreProvider);
-      // A book stored before pictures were kept gets them on first use.
-      Future<void>? kept;
-      final loader = ReaderImageLoader(
-        sourcePath: ref.watch(epubPathProvider),
+      return ReaderImageLoader(
         cacheDirectory: _imageCache,
-        stored: (path) async {
-          await (kept ??= store.ensureStored(bookId));
-          return store.find(bookId, path);
-        },
+        stored: (path) => store.find(bookId, path),
         storedWeb: (url) => store.findWeb(bookId, url),
         keepWeb: (url, bytes) => store.keepWebPicture(bookId, url, bytes),
       );
-      ref.onDispose(loader.dispose);
-      return loader;
     });
 
 Future<Directory?> _imageCache() async {

@@ -12,6 +12,7 @@ import '../../../services/work_notices.dart';
 import '../../translation/domain/session/context_pruning.dart';
 import '../../translation/domain/session/context_usage.dart';
 import 'added_paragraphs.dart';
+import 'editor_chat_store.dart';
 import 'editor_tools.dart';
 import 'review_position.dart';
 import 'review_repository.dart';
@@ -37,6 +38,9 @@ class EditProposal {
   /// True when the call could not apply as written (see the preview's
   /// error) and went straight back to the model, unseen by the user.
   bool returned = false;
+
+  /// What applying the approved change gave, once it ran.
+  mpa.ToolResult? result;
 }
 
 /// One entry of the chat as the panel shows it.
@@ -46,12 +50,21 @@ sealed class EditorEntry {
 }
 
 class UserEntry extends EditorEntry {
-  UserEntry(super.id, this.text, {this.mode, this.added = const []});
+  UserEntry(
+    super.id,
+    this.text, {
+    this.mode,
+    this.added = const [],
+    this.words = const {},
+  });
   final String text;
   final EditorMode? mode;
 
   /// Aliases of the paragraphs the user added to the message.
   final List<String> added;
+
+  /// The words selected in those, when only they were meant, by alias.
+  final Map<String, String> words;
 }
 
 class AssistantEntry extends EditorEntry {
@@ -132,7 +145,54 @@ class EditorChat extends ChangeNotifier {
     required this.database,
     int Function()? contextLength,
     this.position,
-  }) : _contextLength = contextLength ?? (() => defaultContextLength);
+  }) : _contextLength = contextLength ?? (() => defaultContextLength),
+       aside = false,
+       summariesBefore = null,
+       _systemPrompt = editorSystemPromptFor,
+       _toolNames = null,
+       _opening = const [];
+
+  /// A conversation of its own beside the Assistant tab's: Ask, once the
+  /// reader writes back. It goes on from [opening] (what was asked about a
+  /// passage and the explanation of it), works by [systemPrompt] with only
+  /// the tools in [toolNames], and isn't stored unless it is taken along to
+  /// the Assistant tab ([continueFrom]).
+  EditorChat.aside({
+    required this.workspace,
+    required this.backend,
+    required this.model,
+    required this.database,
+    required String Function(LanguagePair pair) systemPrompt,
+    required Set<String> toolNames,
+    required List<mpa.ChatMessage> opening,
+    this.summariesBefore,
+    int Function()? contextLength,
+  }) : _contextLength = contextLength ?? (() => defaultContextLength),
+       position = null,
+       aside = true,
+       _systemPrompt = systemPrompt,
+       _toolNames = toolNames,
+       _opening = opening {
+    _messages = [
+      mpa.ChatMessage(role: 'system', content: systemPrompt(_languages)),
+      ...opening,
+    ];
+  }
+
+  /// Where the summaries the model may read end: the passage asked about.
+  final ({int chapterIndex, int number})? summariesBefore;
+
+  /// Whether this conversation is beside the Assistant tab's.
+  final bool aside;
+
+  final String Function(LanguagePair pair) _systemPrompt;
+
+  /// The tools the model has; null for all of them.
+  final Set<String>? _toolNames;
+
+  /// What was said before this conversation started, which the panel shows
+  /// itself.
+  final List<mpa.ChatMessage> _opening;
 
   static const kind = 'editor';
 
@@ -179,7 +239,15 @@ class EditorChat extends ChangeNotifier {
   /// next message: nothing may come between a call and its result.
   final List<String> _heldNotes = [];
   AssistantEntry? _streaming;
-  int _ids = 0;
+
+  /// The approved changes being applied while others still wait, one after
+  /// the other.
+  Future<void> _applying = Future.value();
+
+  /// Counts for every chat, so entries taken over from another one keep
+  /// ids of their own.
+  static int _ids = 0;
+  bool _disposed = false;
 
   bool get awaitingApproval => _paused != null;
   List<EditProposal> get pendingProposals =>
@@ -205,16 +273,21 @@ class EditorChat extends ChangeNotifier {
     dropped: _meter.droppedTurns,
   );
 
+  Future<void>? _loading;
+
   /// Loads the book's last conversation.
-  Future<void> load() async {
+  Future<void> load() => _loading = _load();
+
+  Future<void> _load() async {
     final row = await database.aiSessionsDao.activeSession(
       workspace.bookId,
       kind,
     );
     if (row == null) return;
     _sessionId = row.id;
+    Object? state;
     try {
-      final state = jsonDecode(row.state);
+      state = jsonDecode(row.state);
       if (state is Map) _meter.restore(Map<String, dynamic>.from(state));
     } catch (e) {
       // The conversation still loads; only its context meter starts over.
@@ -231,20 +304,83 @@ class EditorChat extends ChangeNotifier {
     } catch (e) {
       AppLogger().w('Could not read the editor chat: $e');
     }
+    StoredChat? stored;
+    try {
+      stored = StoredChat.fromJson(state is Map ? state['chat'] : null, _id);
+    } catch (e) {
+      AppLogger().w('Could not read the editor chat\'s cards: $e');
+    }
+    if (stored == null) {
+      // Stored by a version that kept only the messages.
+      entries
+        ..clear()
+        ..addAll(_entriesFrom(_messages));
+    } else {
+      _takeUp(stored);
+    }
+    notifyListeners();
+  }
+
+  /// Puts the chat back as it was left, with its cards: the ones that
+  /// waited can still be approved or rejected, and the model then goes on.
+  void _takeUp(StoredChat stored) {
     entries
       ..clear()
-      ..addAll(_entriesFrom(_messages));
-    notifyListeners();
+      ..addAll(stored.entries);
+    final cards = [
+      for (final e in entries)
+        if (e is ProposalEntry) e.proposal,
+    ];
+    _proposals
+      ..clear()
+      ..addAll({for (final p in cards) p.call.id: p});
+    workspace.shownBefore.addAll(stored.shownBefore);
+    _heldNotes
+      ..clear()
+      ..addAll(stored.notes);
+
+    // The results of cards already applied follow the reply in the stored
+    // messages; while others wait they are given again with theirs.
+    final open = List.of(_messages);
+    while (open.isNotEmpty && open.last.toolCallId != null) {
+      open.removeLast();
+    }
+    final asked = {...?open.lastOrNull?.toolCalls.map((c) => c.id)};
+    final waits =
+        stored.waiting.isNotEmpty &&
+        stored.waiting.every((w) => asked.contains(w.call.id));
+    if (waits) {
+      _messages = open;
+      _paused = mpa.ToolRunOutcome(
+        messages: open,
+        pendingCalls: stored.waiting,
+        rounds: stored.rounds,
+        callsUsed: stored.callsUsed,
+      );
+      _turnId = _id('turn');
+      _turnEdits.addAll(stored.turnEdits);
+    } else if (stored.turnEdits.isNotEmpty) {
+      entries.add(TurnEditsEntry(_id('edits'), stored.turnEdits));
+    }
+    for (final p in cards) {
+      // Approved, but the app closed before it was applied.
+      final unapplied = p.approved == true && p.result == null;
+      if (!unapplied && p.approved != null) continue;
+      if (waits && asked.contains(p.call.id)) {
+        p.approved = null;
+      } else {
+        p
+          ..approved = false
+          ..skipped = true;
+      }
+    }
   }
 
   /// Starts over with an empty conversation.
   Future<void> clear() async {
     if (busy) return;
     _messages = [
-      mpa.ChatMessage(
-        role: 'system',
-        content: editorSystemPromptFor(_languages),
-      ),
+      mpa.ChatMessage(role: 'system', content: _systemPrompt(_languages)),
     ];
     _meter.reset();
     entries.clear();
@@ -266,7 +402,7 @@ class EditorChat extends ChangeNotifier {
       AppLogger().w('Could not read the book\'s languages: $e');
       return;
     }
-    final prompt = editorSystemPromptFor(_languages);
+    final prompt = _systemPrompt(_languages);
     if (_messages.isNotEmpty && _messages.first.role == 'system') {
       if (_messages.first.content != prompt) {
         _messages[0] = mpa.ChatMessage(role: 'system', content: prompt);
@@ -305,6 +441,10 @@ class EditorChat extends ChangeNotifier {
         trimmed,
         mode: mode,
         added: [for (final p in added) p.alias],
+        words: {
+          for (final p in added)
+            if (p.words.isNotEmpty) p.alias: p.words,
+        },
       ),
     );
     var addedBlock = '';
@@ -359,9 +499,11 @@ class EditorChat extends ChangeNotifier {
   }
 
   /// The user wrote a new message instead of deciding on the waiting
-  /// proposals: they are answered as not applied, without asking the model
+  /// proposals: those are answered as not applied, without asking the model
   /// again, so the new message comes right after them and gets one answer.
+  /// The ones already decided keep their answer.
   Future<void> _closePending() async {
+    await _applying;
     final paused = _paused;
     if (paused == null) return;
     _paused = null;
@@ -373,27 +515,41 @@ class EditorChat extends ChangeNotifier {
           ..approved = false
           ..skipped = true;
       }
-      results[call.id] = mpa.ToolResult(
-        toolCallId: call.id,
-        isError: true,
-        content: p != null && p.returned
-            ? 'Not applied: ${p.preview.error}'
-            : 'Not applied yet: the user did not approve or reject this '
-                  'change and wrote a new message instead. They can still '
-                  'apply it themselves, so propose it again only if it should '
-                  'change.',
-      );
+      results[call.id] = _answerTo(call, p);
     }
+    // Nothing is left to run, so an earlier Stop must not get in the way.
     final outcome = await _coordinatorFor().resume(
       paused,
       model: model,
       approvedCallIds: const {},
       rejectedCallResults: results,
-      cancelToken: _cancel,
       continueRun: false,
     );
     _messages = List.of(outcome.messages);
     _endTurn();
+  }
+
+  /// What the model is told about a proposal that needs no more running.
+  mpa.ToolResult _answerTo(mpa.ToolCall call, EditProposal? p) {
+    if (p?.result case final result?) return result;
+    final reason = p?.rejectReason;
+    return mpa.ToolResult(
+      toolCallId: call.id,
+      isError: true,
+      content: p != null && p.returned
+          ? 'Not applied: ${p.preview.error}'
+          : p != null && p.skipped
+          ? 'Not applied yet: the user did not approve or reject this '
+                'change and wrote a new message instead. They can still '
+                'apply it themselves, so propose it again only if it should '
+                'change.'
+          : reason == null
+          ? 'The user rejected this change. Do not repeat it; ask what '
+                'they want or propose something different.'
+          : 'The user rejected this change and said why: '
+                '"$reason". Take that into account; do not '
+                'repeat the change.',
+    );
   }
 
   /// Gives every tool call that has no result yet one, so the provider
@@ -443,8 +599,68 @@ class EditorChat extends ChangeNotifier {
     proposal.approved = approve;
     proposal.rejectReason = reason;
     notifyListeners();
-    if (pendingProposals.isEmpty) await _resume();
+    if (pendingProposals.isEmpty) {
+      await _resume();
+    } else if (approve) {
+      // The model answers once all are decided, but the text changes now:
+      // the user may write or leave before deciding on the rest.
+      await (_applying = _applying.then((_) => _applyApproved(proposal)));
+    } else {
+      await _store();
+    }
   }
+
+  /// Applies one approved change while others still wait, and stores that
+  /// it was.
+  Future<void> _applyApproved(EditProposal proposal) async {
+    final call = proposal.call;
+    if (_cancel?.isCancelled ?? true) _cancel = CancelToken();
+    _holdWork();
+    final result = await _runTool(call, _workspaceForTurn());
+    proposal.result = result;
+    if (result.isError) {
+      entries.add(ErrorEntry(_id('error'), result.content));
+    }
+    if (!busy) BackgroundWork.instance.release(_workKey);
+    notifyListeners();
+    // Not for a conversation cleared meanwhile.
+    if (!identical(_proposals[call.id], proposal)) return;
+    await _store();
+  }
+
+  /// Stores the chat after something the user did to a card, which counts
+  /// also when that fails.
+  Future<void> _store() async {
+    try {
+      await _persist();
+    } catch (e) {
+      AppLogger().w('Could not store the editor chat: $e');
+    }
+  }
+
+  /// Runs a change outside the model's own rounds.
+  Future<mpa.ToolResult> _runTool(mpa.ToolCall call, EditorWorkspace ws) async {
+    String error;
+    try {
+      final tool = buildEditorTools(
+        ws,
+        EditorMode.edit,
+        _languages,
+      ).firstWhere((t) => t.definition.name == call.name);
+      return await tool.handler(call, cancelToken: _cancel);
+    } on DioException catch (e) {
+      error = e.type == DioExceptionType.cancel
+          ? _stopped
+          : (e.message ?? '$e');
+    } catch (e) {
+      error = '$e';
+    }
+    return mpa.ToolResult(toolCallId: call.id, content: error, isError: true);
+  }
+
+  static const _stopped =
+      'Stopped before it finished. Part of it may be applied, so read the '
+      'text before trying again.';
 
   Future<void> _decideAll({required bool approve, String? reason}) async {
     for (final p in pendingProposals) {
@@ -459,29 +675,18 @@ class EditorChat extends ChangeNotifier {
     final paused = _paused;
     if (paused == null) return;
     _paused = null;
+    busy = true;
+    _holdWork();
+    notifyListeners();
+    await _applying;
     final approved = <String>{};
     final rejected = <String, mpa.ToolResult>{};
     for (final call in paused.pendingApprovals) {
       final p = _proposals[call.id];
-      if (p?.approved == true) {
+      if (p?.approved == true && p?.result == null) {
         approved.add(call.id);
-      } else if (p != null && p.returned) {
-        rejected[call.id] = mpa.ToolResult(
-          toolCallId: call.id,
-          isError: true,
-          content: 'Not applied: ${p.preview.error}',
-        );
       } else {
-        rejected[call.id] = mpa.ToolResult(
-          toolCallId: call.id,
-          isError: true,
-          content: p?.rejectReason == null
-              ? 'The user rejected this change. Do not repeat it; ask what '
-                    'they want or propose something different.'
-              : 'The user rejected this change and said why: '
-                    '"${p!.rejectReason}". Take that into account; do not '
-                    'repeat the change.',
-        );
+        rejected[call.id] = _answerTo(call, p);
       }
     }
     await _drive(
@@ -529,7 +734,14 @@ class EditorChat extends ChangeNotifier {
     final limit = _contextLength();
     return _coordinator = mpa.ToolCoordinator(
       service: backend,
-      tools: buildEditorTools(_workspaceForTurn(), mode, _languages),
+      tools: [
+        for (final tool in buildEditorTools(
+          _workspaceForTurn(),
+          mode,
+          _languages,
+        ))
+          if (_toolNames?.contains(tool.definition.name) ?? true) tool,
+      ],
       autoApproveRequiredTools: autoApprove,
       options: mpa.ToolRunOptions(
         maxRounds: 24,
@@ -561,6 +773,7 @@ class EditorChat extends ChangeNotifier {
         retranslatePassages: ws.retranslatePassages,
         onTitlesChanged: ws.onTitlesChanged,
         shownBefore: ws.shownBefore,
+        summariesBefore: summariesBefore,
         onEdit: (edit) {
           (edits ?? _turnEdits).add(edit);
           ws.onEdit(edit);
@@ -596,9 +809,8 @@ class EditorChat extends ChangeNotifier {
     final (title, message) = waiting > 0
         ? (
             'Assistant needs your approval',
-            waiting == 1
-                ? '1 change is waiting in the Assistant tab.'
-                : '$waiting changes are waiting in the Assistant tab.',
+            '${waiting == 1 ? '1 change is' : '$waiting changes are'} '
+                'waiting${aside ? '' : ' in the Assistant tab'}.',
           )
         : last is ErrorEntry
         ? ('Assistant stopped', last.message)
@@ -606,6 +818,8 @@ class EditorChat extends ChangeNotifier {
             'Assistant replied',
             last is AssistantEntry && last.text.trim().isNotEmpty
                 ? _snippet(last.text)
+                : aside
+                ? 'The answer is in the book.'
                 : 'The answer is in the Assistant tab.',
           );
     WorkNotices.instance
@@ -618,8 +832,42 @@ class EditorChat extends ChangeNotifier {
     return flat.length <= 160 ? flat : '${flat.substring(0, 157)}…';
   }
 
+  /// Goes on with [other], a conversation held beside this one: what was
+  /// said there follows what is here, and its changes can still be applied
+  /// or undone. Changes still waiting for approval on either side are left
+  /// unapplied, as when a new message is sent. False while this one is
+  /// working.
+  Future<bool> continueFrom(EditorChat other) async {
+    await _loading;
+    if (busy || other.busy || _disposed) return false;
+    await _closePending();
+    await other._closePending();
+    _answerOpenCalls();
+    other._answerOpenCalls();
+    final held = List.of(_heldNotes);
+    _heldNotes.clear();
+    held.forEach(_tellModel);
+    _messages.addAll(other._messages.where((m) => m.role != 'system'));
+    entries
+      ..addAll(_entriesFrom(other._opening))
+      ..addAll(other.entries);
+    _proposals.addAll(other._proposals);
+    workspace.shownBefore.addAll(other.workspace.shownBefore);
+    _meter.invalidate();
+    await _persist();
+    notifyListeners();
+    return true;
+  }
+
+  /// Work that ends after the panel closed has nobody left to tell.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     BackgroundWork.instance.release(_workKey);
     super.dispose();
   }
@@ -634,7 +882,21 @@ class EditorChat extends ChangeNotifier {
     try {
       final outcome = await run();
       _messages = List.of(outcome.messages);
-      if (outcome.isPaused) {
+      if (outcome.isPaused && outcome.pendingApprovals.isEmpty) {
+        // Stopped while a change was being applied: there is nothing to
+        // decide, and the model learns how far it came.
+        for (final item in outcome.pendingCalls) {
+          _messages.add(
+            mpa.ChatMessage.toolResult(
+              toolCallId: item.call.id,
+              content: item.result?.content ?? _stopped,
+              isError: item.result?.isError ?? true,
+            ),
+          );
+        }
+        _endTurn();
+        entries.add(ErrorEntry(_id('error'), 'Stopped.'));
+      } else if (outcome.isPaused) {
         _paused = outcome;
         for (final call in outcome.pendingApprovals) {
           if (_proposals.containsKey(call.id)) continue;
@@ -720,6 +982,7 @@ class EditorChat extends ChangeNotifier {
       await _persist();
     } on StaleEditException catch (e) {
       entry.undoError = e.message;
+      await _store();
     }
     notifyListeners();
   }
@@ -755,28 +1018,20 @@ class EditorChat extends ChangeNotifier {
     final edits = <TranslationEdit>[];
     // The tool uses this up; a second try must be checked against it too.
     final shown = workspace.shownBefore[callId];
-    try {
-      final tool = buildEditorTools(
-        _workspaceForTurn(edits: edits, turnId: _id('turn')),
-        EditorMode.edit,
-        _languages,
-      ).firstWhere((t) => t.definition.name == proposal.call.name);
-      final result = await tool.handler(proposal.call, cancelToken: _cancel);
-      if (result.isError) {
-        proposal.applyError = result.content;
-      } else {
-        proposal.approved = true;
-        _tellModel(
-          '[The user applied the change you proposed before: '
-          '${proposal.preview.title}.]',
-        );
-      }
-    } on DioException catch (e) {
-      proposal.applyError = e.type == DioExceptionType.cancel
-          ? 'Stopped.'
-          : (e.message ?? '$e');
-    } catch (e) {
-      proposal.applyError = '$e';
+    final result = await _runTool(
+      proposal.call,
+      _workspaceForTurn(edits: edits, turnId: _id('turn')),
+    );
+    if (result.isError) {
+      proposal.applyError = result.content;
+    } else {
+      proposal
+        ..approved = true
+        ..result = result;
+      _tellModel(
+        '[The user applied the change you proposed before: '
+        '${proposal.preview.title}.]',
+      );
     }
     if (proposal.approved != true && shown != null) {
       workspace.shownBefore[callId] = shown;
@@ -786,8 +1041,7 @@ class EditorChat extends ChangeNotifier {
     activity = null;
     BackgroundWork.instance.release(_workKey);
     notifyListeners();
-    // While other proposals wait, the conversation is stored as it was.
-    if (_paused == null) await _persist();
+    await _store();
   }
 
   Future<void> _onEvent(mpa.ToolRunEvent event) async {
@@ -840,8 +1094,14 @@ class EditorChat extends ChangeNotifier {
             ..failed = event.result?.isError ?? false;
         }
         final proposal = _proposals[event.result?.toolCallId];
-        if (proposal != null && (event.result?.isError ?? false)) {
-          entries.add(ErrorEntry(_id('error'), event.result!.content));
+        if (proposal != null) {
+          proposal.result = event.result;
+          if (event.result!.isError) {
+            entries.add(ErrorEntry(_id('error'), event.result!.content));
+          }
+          // The model's answer can take minutes. The chat may be gone by
+          // then, and the next one must know the change was made.
+          await _persist();
         }
       case mpa.ToolRunEventType.awaitingApproval:
         activity = 'Waiting for your approval';
@@ -853,13 +1113,34 @@ class EditorChat extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
-    final encoded = jsonEncode([for (final m in _messages) m.toJson()]);
-    final state = jsonEncode(
-      _meter.chatState(
+    if (aside) return;
+    final last = _messages.lastOrNull;
+    final encoded = jsonEncode([
+      for (final m in _messages) m.toJson(),
+      // Changes already made, whose reply is still open.
+      for (final call in last?.toolCalls ?? const <mpa.ToolCall>[])
+        if (_proposals[call.id]?.result case final result?)
+          mpa.ChatMessage.toolResult(
+            toolCallId: call.id,
+            content: result.content,
+            isError: result.isError,
+          ).toJson(),
+    ]);
+    final state = jsonEncode({
+      ..._meter.chatState(
         used: contextTokens,
         turns: _messages.where((m) => m.role == 'user').length,
       ),
-    );
+      'chat': StoredChat(
+        entries: entries,
+        shownBefore: workspace.shownBefore,
+        turnEdits: _turnEdits,
+        notes: _heldNotes,
+        waiting: _paused?.pendingCalls ?? const [],
+        rounds: _paused?.rounds ?? 0,
+        callsUsed: _paused?.callsUsed ?? 0,
+      ).toJson(),
+    });
     if (_sessionId == null) {
       _sessionId = await database.aiSessionsDao.startSession(
         workspace.bookId,
@@ -886,9 +1167,8 @@ class EditorChat extends ChangeNotifier {
               m.content.startsWith('[The user applied')) {
             continue;
           }
-          final (text, added) = AddedParagraphsBlock.strip(
-            ReviewPosition.strip(m.content),
-          );
+          final content = ReviewPosition.strip(m.content);
+          final (text, added) = AddedParagraphsBlock.strip(content);
           final discuss = text.startsWith('[Discuss mode: do not edit.]\n');
           out.add(
             UserEntry(
@@ -898,6 +1178,7 @@ class EditorChat extends ChangeNotifier {
                   : text,
               mode: discuss ? EditorMode.discuss : EditorMode.edit,
               added: added,
+              words: AddedParagraphsBlock.wordsIn(content),
             ),
           );
         case 'assistant':
@@ -928,6 +1209,11 @@ String toolLabel(mpa.ToolCall call) {
           : 'Chapter ${a['chapter']} title → ${a['title']}',
     'read_chapter' =>
       'Read chapter ${a['chapter']}${a['from'] != null ? ' from ${a['from']}' : ''}',
+    'read_summaries' =>
+      (a['about'] ?? '').toString().isEmpty
+          ? 'Read the summaries'
+          : 'Looked for “${a['about']}” in the summaries',
+    'edit_summary' => 'Correct the summary at ${a['paragraph']}',
     'search' => 'Searched for “${a['query']}”',
     'list_issues' =>
       a['chapter'] == null

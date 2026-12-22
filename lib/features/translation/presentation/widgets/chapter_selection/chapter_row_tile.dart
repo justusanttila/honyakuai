@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:honyakuai/core/presentation/app_theme.dart';
 import 'package:honyakuai/core/presentation/context_menu.dart';
 
-import '../../../data/models/translation_batch.dart';
 import 'batch_status_badge.dart';
 import 'chapter_run_marks.dart';
 import 'chapter_selection_display_utils.dart';
@@ -13,13 +12,9 @@ import 'chapter_selection_display_utils.dart';
 class ChapterRowTile extends StatelessWidget {
   final ChapterListItem item;
 
-  /// For the metadata row: whether all of it is translated.
-  final bool metadataTranslated;
-
   /// Chapters that failed in the latest run.
   final Set<int> failedChapters;
   final ValueNotifier<Set<int>> selectedChapters;
-  final ValueNotifier<bool> selectedMetadata;
   final VoidCallback? onReset;
 
   /// Opens the chapter title editor; null hides the button.
@@ -32,29 +27,20 @@ class ChapterRowTile extends StatelessWidget {
   /// What the running translation and the queue will do with the row.
   final ChapterRunMarks runMarks;
 
-  /// For the metadata row: whether some of it is translated already.
-  final bool metadataStarted;
-
   const ChapterRowTile({
     super.key,
     required this.item,
-    this.metadataTranslated = false,
     required this.failedChapters,
     required this.selectedChapters,
-    required this.selectedMetadata,
     this.onReset,
     this.onEditTitle,
     this.number,
     this.runMarks = ChapterRunMarks.none,
-    this.metadataStarted = false,
   });
 
   @override
-  Widget build(BuildContext context) =>
-      isMetadata ? _buildMetadataTile(context) : _buildChapterTile(context);
-
-  Widget _buildChapterTile(BuildContext context) {
-    final chapter = item.chapter!;
+  Widget build(BuildContext context) {
+    final chapter = item.chapter;
     final index = chapter.chapterIndex;
     final isTranslated = chapter.isTranslated;
     final isPartly = chapter.isPartlyTranslated;
@@ -93,45 +79,6 @@ class ChapterRowTile extends StatelessWidget {
     );
   }
 
-  Widget _buildMetadataTile(BuildContext context) {
-    final isTranslated = metadataTranslated;
-    final isFailed = failedChapters.contains(bookDetailsIndex);
-    final isSelected = selectedMetadata.value;
-    final mark = runMarks.ofMetadata(translated: isTranslated);
-    if (mark == ChapterRunMark.translating ||
-        (mark == ChapterRunMark.queued && !isFailed)) {
-      return _buildBusyRow(mark!, item.label);
-    }
-
-    return _buildFilterChipRow(
-      label: item.label,
-      avatar: BatchStatusBadge(
-        icon: isFailed
-            ? Icons.error
-            : (isTranslated ? Icons.check_circle : Icons.info),
-        color: (isTranslated || isFailed) ? Colors.white : null,
-      ),
-      selected: isSelected,
-      selectedColor: isFailed
-          ? Colors.red
-          : (isTranslated ? Colors.green : null),
-      backgroundColor: isFailed
-          ? Colors.red.withAlpha((0.2 * 255).round())
-          : (isTranslated ? Colors.green.withAlpha((0.2 * 255).round()) : null),
-      disabledColor: (isFailed ? Colors.red : Colors.green).withAlpha(
-        (0.3 * 255).round(),
-      ),
-      enabled: !isTranslated,
-      onSelected: (selected) {
-        selectedMetadata.value = selected;
-      },
-      // Also with part of it translated (Translate book details does the
-      // first titles), so that part can be deleted without the rest.
-      showReset: isTranslated || isFailed || metadataStarted,
-      resetTooltip: 'Reset metadata translation',
-    );
-  }
-
   /// A row the running translation or the queue will get to: it can't be
   /// chosen, and its colour says which (blue: being translated now,
   /// purple: queued).
@@ -141,8 +88,8 @@ class ChapterRowTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: _WrappingChip(
         key: Key(translating ? 'chapter-translating' : 'chapter-queued'),
-        avatar: BatchStatusBadge(icon: isMetadata ? Icons.info : Icons.article),
-        number: isMetadata ? null : number,
+        avatar: BatchStatusBadge(icon: Icons.article),
+        number: number,
         label: label,
         selected: false,
         selectedColor: null,
@@ -151,7 +98,7 @@ class ChapterRowTile extends StatelessWidget {
         dimDisabled: false,
         onSelected: null,
         trailing: [
-          if (onEditTitle != null && !isMetadata)
+          if (onEditTitle != null)
             _rowButton(
               key: const Key('edit-chapter-title'),
               icon: Icons.edit_outlined,
@@ -197,8 +144,6 @@ class ChapterRowTile extends StatelessWidget {
     selectedChapters.value = next;
   }
 
-  bool get isMetadata => item.isMetadata;
-
   Widget _rowButton({
     Key? key,
     required IconData icon,
@@ -236,7 +181,7 @@ class ChapterRowTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: _WrappingChip(
         avatar: avatar,
-        number: isMetadata ? null : number,
+        number: number,
         label: label,
         selected: selected,
         selectedColor: selectedColor,
@@ -249,12 +194,12 @@ class ChapterRowTile extends StatelessWidget {
               selected ? 'Deselect' : 'Select',
               () => onSelected(!selected),
             ),
-          if (onEditTitle != null && !isMetadata)
+          if (onEditTitle != null)
             _MenuEntry('Edit chapter title…', onEditTitle!),
           if (showReset && onReset != null) _MenuEntry(resetTooltip, onReset!),
         ],
         trailing: [
-          if (onEditTitle != null && !isMetadata)
+          if (onEditTitle != null)
             _rowButton(
               key: const Key('edit-chapter-title'),
               icon: Icons.edit_outlined,

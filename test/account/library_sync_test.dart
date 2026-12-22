@@ -252,7 +252,7 @@ void main() {
     final project = await laptop.db.projectsDao.createProject('Novel');
     final book = await ProjectLibrary(
       laptop.db,
-    ).addOrOpenFile(projectId: project, path: file.path);
+    ).addOrOpen(projectId: project, path: file.path);
     expect(book.id, 'syosetu-n0001aa');
     await BookStructure(
       repository: TranslationRepository(db: laptop.db),
@@ -283,21 +283,32 @@ void main() {
     ]);
     expect(await texts(phone), ['c1.2 二行目。=The second line.']);
 
-    // The phone's download (here: the novel's file, as the site gives it).
-    final phoneSites = Directory('${tmp.path}/phone/syosetu')
-      ..createSync(recursive: true);
-    file.copySync('${phoneSites.path}/n0001aa.html');
+    // Only the pages of the chapters that lack some of it are asked for.
+    final pages = _novelHtml.split('<article').skip(1).toList();
+    final asked = <String>[];
     final refill = WebNovelSourceRefill(
       db: phone.db,
       importer: () async => SyosetuImporter(
-        fetch: (uri) => throw StateError('no network in tests: $uri'),
-        workDir: phoneSites,
+        fetch: (uri) async {
+          asked.add('$uri');
+          final number = int.parse(uri.pathSegments[1]);
+          return SyosetuResponse(
+            200,
+            '<html><body><article${pages[number - 1]}',
+          );
+        },
+        sleep: (_) async {},
+        workDir: Directory('${tmp.path}/phone/syosetu'),
       ),
     );
     expect(await refill.needsSource(book.id), isTrue);
     final result = await refill.run(book.id);
     expect(result.filled, 2);
     expect(result.missing, 0);
+    expect(asked, [
+      'https://ncode.syosetu.com/n0001aa/1/',
+      'https://ncode.syosetu.com/n0001aa/2/',
+    ]);
     expect(await texts(phone), laptopTexts);
     expect(await refill.needsSource(book.id), isFalse);
 

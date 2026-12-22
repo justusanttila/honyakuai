@@ -84,66 +84,78 @@ Future<List<GlossaryEntry>> loadGlossary(
   int? projectId,
 ) => GlossaryRepository(database: database).fetchGlossary(projectId: projectId);
 
+/// What the assistant reads and changes a book with: the Assistant tab's,
+/// and Ask's follow-ups. Null without a model that can call tools.
+final editorWorkspaceProvider = Provider.family<EditorWorkspace?, String>((
+  ref,
+  bookId,
+) {
+  final ai = ref.watch(aiServiceProvider);
+  if (ai == null || ai.toolBackend == null || !ai.supportsToolCalls) {
+    return null;
+  }
+  final repository = ref.watch(reviewRepositoryProvider);
+  return EditorWorkspace(
+    bookId: bookId,
+    repository: repository,
+    loadGlossary: () => loadGlossary(
+      ref.read(databaseProvider),
+      ref.read(currentProjectIdProvider),
+    ),
+    saveGlossary: (entry) async {
+      final manager = ref.read(glossaryManagerProvider.notifier);
+      if (entry.id != null) {
+        await manager.updateEntry(entry.id!, entry);
+      } else {
+        await manager.addEntry(entry);
+      }
+    },
+    retranslate: (chapterIndex, cancelToken, turnId, {onlyMissing = false}) async {
+      final chapter = await repository.retranslate(
+        bookId: bookId,
+        chapterIndex: chapterIndex,
+        onlyMissing: onlyMissing,
+        turnId: turnId,
+        aiService: ai,
+        glossary: await loadGlossary(
+          ref.read(databaseProvider),
+          ref.read(currentProjectIdProvider),
+        ),
+        settings: ref.read(translationContextSettingsProvider),
+        cancelToken: cancelToken,
+      );
+      final open = chapter.paragraphCount - chapter.translatedCount;
+      return 'Chapter ${chapter.number} translated: '
+          '${open == 0 ? 'complete' : '$open paragraphs have no translation'}, '
+          '${chapter.issues.length} issue(s).';
+    },
+    retranslatePassages: (targets, cancelToken, turnId) =>
+        PassageRetranslator(
+          repository: repository,
+          bookId: bookId,
+          model: passageModelFor(ai),
+        ).run(
+          targets,
+          glossary: () => loadGlossary(
+            ref.read(databaseProvider),
+            ref.read(currentProjectIdProvider),
+          ),
+          cancelToken: cancelToken,
+          turnId: turnId,
+        ),
+    onEdit: (_) {},
+    onTitlesChanged: () =>
+        ref.read(bookStructureRevisionProvider.notifier).state++,
+  );
+});
+
 /// The editing assistant for a book; null without a model.
 final editorChatProvider = ChangeNotifierProvider.autoDispose
     .family<EditorChat?, String>((ref, bookId) {
       final ai = ref.watch(aiServiceProvider);
       final backend = ai?.toolBackend;
-      if (ai == null || backend == null || !ai.supportsToolCalls) return null;
-      final repository = ref.watch(reviewRepositoryProvider);
-      final workspace = EditorWorkspace(
-        bookId: bookId,
-        repository: repository,
-        loadGlossary: () => loadGlossary(
-          ref.read(databaseProvider),
-          ref.read(currentProjectIdProvider),
-        ),
-        saveGlossary: (entry) async {
-          final manager = ref.read(glossaryManagerProvider.notifier);
-          if (entry.id != null) {
-            await manager.updateEntry(entry.id!, entry);
-          } else {
-            await manager.addEntry(entry);
-          }
-        },
-        retranslate:
-            (chapterIndex, cancelToken, turnId, {onlyMissing = false}) async {
-              final chapter = await repository.retranslate(
-                bookId: bookId,
-                chapterIndex: chapterIndex,
-                onlyMissing: onlyMissing,
-                turnId: turnId,
-                aiService: ai,
-                glossary: await loadGlossary(
-                  ref.read(databaseProvider),
-                  ref.read(currentProjectIdProvider),
-                ),
-                settings: ref.read(translationContextSettingsProvider),
-                cancelToken: cancelToken,
-              );
-              final open = chapter.paragraphCount - chapter.translatedCount;
-              return 'Chapter ${chapter.number} translated: '
-                  '${open == 0 ? 'complete' : '$open paragraphs have no translation'}, '
-                  '${chapter.issues.length} issue(s).';
-            },
-        retranslatePassages: (targets, cancelToken, turnId) =>
-            PassageRetranslator(
-              repository: repository,
-              bookId: bookId,
-              model: passageModelFor(ai),
-            ).run(
-              targets,
-              glossary: () => loadGlossary(
-                ref.read(databaseProvider),
-                ref.read(currentProjectIdProvider),
-              ),
-              cancelToken: cancelToken,
-              turnId: turnId,
-            ),
-        onEdit: (_) {},
-        onTitlesChanged: () =>
-            ref.read(bookStructureRevisionProvider.notifier).state++,
-      );
+      final workspace = ref.watch(editorWorkspaceProvider(bookId));
+      if (ai == null || backend == null || workspace == null) return null;
       final chat = EditorChat(
         workspace: workspace,
         backend: backend,

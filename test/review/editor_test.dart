@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/review/domain/added_paragraphs.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
+import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 import 'package:honyakuai/features/review/domain/review_position.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
@@ -118,7 +122,8 @@ void main() {
 
   group('EditorChat', () {
     EditorChat chatWith(QueueBackend backend, List<TranslationEdit> edits,
-            {int contextLength = 128000, ReviewPosition? Function()? position}) =>
+            {int contextLength = 128000, ReviewPosition? Function()? position,
+            void Function()? onRetranslate}) =>
         EditorChat(
           contextLength: () => contextLength,
           position: position,
@@ -127,13 +132,63 @@ void main() {
             repository: repo,
             loadGlossary: () async => glossary,
             saveGlossary: (_) async {},
-            retranslate: (_, _, _, {onlyMissing = false}) async => 'done',
+            retranslate: (_, _, _, {onlyMissing = false}) async {
+              onRetranslate?.call();
+              return 'done';
+            },
             onEdit: edits.add,
           ),
           backend: backend,
           model: 'm',
           database: db,
         );
+
+    test('a conversation taken along from Ask follows the one here and is '
+        'read back short', () async {
+      final chat = chatWith(QueueBackend([say('Hello.')]), []);
+      await chat.send('Hi');
+      final aside = EditorChat.aside(
+        workspace: chat.workspace,
+        backend: QueueBackend([say('Because it fits.')]),
+        model: 'm',
+        database: db,
+        systemPrompt: PassageExplainer.followUpPromptFor,
+        toolNames: PassageExplainer.followUpTools,
+        opening: PassageExplainer(
+          ai: AIService(apiKey: 'k', provider: AIProvider.openai, model: 'm'),
+          context: ExplainContext.fromDocument(
+            (await repo.chapter('book', 0)).document,
+            first: 1,
+            selection: 'One',
+          )!,
+        ).opening([ExplainTurn(null)..answer = 'It is the number.']),
+      );
+      await aside.send('Why?');
+      // Nothing of it is stored on its own.
+      var stored = chatWith(QueueBackend([]), []);
+      await stored.load();
+      expect(stored.entries, hasLength(2));
+
+      expect(await chat.continueFrom(aside), isTrue);
+      aside.dispose();
+      const texts = [
+        'Hi',
+        'Hello.',
+        'Explain “One”.',
+        'It is the number.',
+        'Why?',
+        'Because it fits.',
+      ];
+      List<String> shown(EditorChat chat) => [
+        for (final e in chat.entries)
+          if (e is UserEntry) e.text else if (e is AssistantEntry) e.text,
+      ];
+      expect(shown(chat), texts);
+      expect({for (final e in chat.entries) e.id}, hasLength(6));
+      stored = chatWith(QueueBackend([]), []);
+      await stored.load();
+      expect(shown(stored), texts);
+    });
 
     test('an edit waits for approval, then applies and can be undone per turn', () async {
       final backend = QueueBackend([
@@ -319,6 +374,287 @@ void main() {
       expect(lastRequest.last.toolCallId, 'c1');
       expect(lastRequest.last.content, contains('Keep English'));
       expect(await db.translationsOf('book', 0), ['One.', '二です。']);
+    });
+
+    group('an approved edit', () {
+      mpa.ToolTurn two() => mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'c1',
+            name: 'edit_translation',
+            arguments: {
+              'from': 'c1.1',
+              'lines': ['Uno.'],
+            },
+          ),
+          mpa.ToolCall(
+            id: 'c2',
+            name: 'edit_translation',
+            arguments: {
+              'from': 'c1.2',
+              'lines': ['Dos.'],
+            },
+          ),
+        ],
+      );
+      Map<String?, String> results(QueueBackend backend) => {
+        for (final m in backend.requests.last)
+          if (m.toolCallId != null) m.toolCallId: m.content,
+      };
+
+      test('applies at once, and a new message before the others are decided '
+          'does not take it back', () async {
+        final backend = QueueBackend([two(), say('Ok.')]);
+        final chat = chatWith(backend, []);
+        await chat.send('Make it Spanish.');
+        await chat.approve('c1');
+        expect(await db.translationsOf('book', 0), ['Uno.', '二です。']);
+        expect(backend.requests, hasLength(1));
+
+        await chat.send('What about the second?');
+        expect(results(backend)['c1'], startsWith('Applied'));
+        expect(results(backend)['c2'], startsWith('Not applied yet'));
+        final turn = chat.entries.whereType<TurnEditsEntry>().single;
+        await chat.undoTurn(turn);
+        expect(await db.translationsOf('book', 0), ['One.', '二です。']);
+      });
+
+      test('counts when the message is sent right after the tap', () async {
+        final backend = QueueBackend([two(), say('Ok.')]);
+        final chat = chatWith(backend, []);
+        await chat.send('Make it Spanish.');
+        final approving = chat.approve('c1');
+        await chat.send('What about the second?');
+        await approving;
+        expect(results(backend)['c1'], startsWith('Applied'));
+        expect(await db.translationsOf('book', 0), ['Uno.', '二です。']);
+      });
+
+      test('a rejection before a new message keeps its reason', () async {
+        final backend = QueueBackend([two(), say('Ok.')]);
+        final chat = chatWith(backend, []);
+        await chat.send('Make it Spanish.');
+        await chat.reject('c1', reason: 'too short');
+        await chat.send('Go on.');
+        expect(results(backend)['c1'], contains('too short'));
+      });
+
+      test('is known to a chat opened again while others wait', () async {
+        final chat = chatWith(QueueBackend([two()]), []);
+        await chat.send('Make it Spanish.');
+        await chat.approve('c1');
+        final backend = QueueBackend([say('Ok.')]);
+        final again = chatWith(backend, []);
+        await again.load();
+        await again.send('Go on.');
+        expect(results(backend)['c1'], startsWith('Applied'));
+        expect(results(backend)['c2'], startsWith('Not applied'));
+      });
+
+      test('is known to a chat opened again before the model answered', () async {
+        final first = QueueBackend([
+          call('c1', 'edit_translation', {
+            'from': 'c1.1',
+            'lines': ['Uno.'],
+          }),
+          say('Done.'),
+        ]);
+        final chat = chatWith(first, []);
+        await chat.send('Make it Spanish.');
+        final hold = first.hold = Completer<void>();
+        final approving = chat.approve('c1');
+        while (first.requests.length < 2) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+        final backend = QueueBackend([say('Ok.')]);
+        final again = chatWith(backend, []);
+        await again.load();
+        await again.send('Go on.');
+        expect(results(backend)['c1'], startsWith('Applied'));
+        hold.complete();
+        await approving;
+      });
+
+      test('proposed again word for word goes back without a card', () async {
+        Map<String, dynamic> edit() => {
+          'from': 'c1.1',
+          'lines': ['Uno.'],
+        };
+        final backend = QueueBackend([
+          call('c1', 'edit_translation', edit()),
+          call('c2', 'edit_translation', edit()),
+          say('It is done.'),
+        ]);
+        final chat = chatWith(backend, []);
+        await chat.send('Make it Spanish.');
+        await chat.approve('c1');
+        expect(chat.awaitingApproval, isFalse);
+        expect(chat.entries.whereType<ProposalEntry>(), hasLength(1));
+        expect(results(backend)['c2'], contains('already reads exactly'));
+        expect(chat.entries.whereType<AssistantEntry>().last.text, 'It is done.');
+      });
+
+      test('stopped while it is applied ends the turn', () async {
+        final backend = QueueBackend([
+          call('c1', 'retranslate_chapters', {
+            'chapters': [1],
+          }),
+          say('Ok.'),
+        ]);
+        late EditorChat chat;
+        chat = chatWith(backend, [], onRetranslate: () => chat.cancel());
+        await chat.send('Translate it again.');
+        await chat.approve('c1').timeout(const Duration(seconds: 5));
+        expect(chat.busy, isFalse);
+        expect(chat.entries.whereType<ErrorEntry>().single.message, 'Stopped.');
+        await chat.send('Go on.');
+        expect(results(backend)['c1'], startsWith('Stopped before'));
+      });
+    });
+
+    group('the cards of a chat opened again', () {
+      mpa.ToolCall edit(String id, String at, String line) => mpa.ToolCall(
+        id: id,
+        name: 'edit_translation',
+        arguments: {
+          'from': at,
+          'lines': [line],
+          'reason': 'Spanish',
+        },
+      );
+      Future<EditorChat> reopen(QueueBackend backend) async {
+        final chat = chatWith(backend, []);
+        await chat.load();
+        return chat;
+      }
+
+      List<EditProposal> cards(EditorChat chat) => [
+        for (final e in chat.entries)
+          if (e is ProposalEntry) e.proposal,
+      ];
+
+      test('still wait, and the model goes on once they are decided', () async {
+        final chat = chatWith(
+          QueueBackend([
+            mpa.ToolTurn(
+              text: 'Two changes.',
+              toolCalls: [
+                mpa.ToolCall(
+                  id: 'c0',
+                  name: 'read_chapter',
+                  arguments: {'chapter': 1},
+                ),
+                edit('c1', 'c1.1', 'Uno.'),
+                edit('c2', 'c1.2', 'Dos.'),
+              ],
+            ),
+          ]),
+          [],
+        );
+        await chat.send('Make it Spanish.');
+        await chat.approve('c1');
+
+        final backend = QueueBackend([say('Done.')]);
+        final again = await reopen(backend);
+        expect(
+          again.entries.map((e) => e.runtimeType),
+          chat.entries.map((e) => e.runtimeType),
+        );
+        expect(again.awaitingApproval, isTrue);
+        expect(cards(again).first.approved, isTrue);
+        final waiting = again.pendingProposals.single;
+        expect(waiting.preview.rows.single.after, 'Dos.');
+        expect(waiting.preview.reason, 'Spanish');
+
+        await again.approve('c2');
+        expect(await db.translationsOf('book', 0), ['Uno.', 'Dos.']);
+        final results = [
+          for (final m in backend.requests.single)
+            if (m.toolCallId != null) (m.toolCallId, m.content),
+        ];
+        expect(results.map((r) => r.$1), ['c0', 'c1', 'c2']);
+        expect(results.skip(1).map((r) => r.$2), everyElement(startsWith('Applied')));
+
+        // Both edits are undone together, also after another reopening.
+        final last = await reopen(QueueBackend([]));
+        expect(last.awaitingApproval, isFalse);
+        await last.undoTurn(last.entries.whereType<TurnEditsEntry>().single);
+        expect(await db.translationsOf('book', 0), ['One.', '二です。']);
+        final undone = await reopen(QueueBackend([]));
+        expect(undone.entries.whereType<TurnEditsEntry>().single.undone, isTrue);
+      });
+
+      test('keep what was decided, and the one passed over can be applied', () async {
+        final chat = chatWith(
+          QueueBackend([
+            mpa.ToolTurn(
+              toolCalls: [
+                edit('c1', 'c1.1', 'Uno.'),
+                edit('c2', 'c1.2', 'Dos.'),
+              ],
+            ),
+            say('Ok.'),
+          ]),
+          [],
+        );
+        await chat.send('Make it Spanish.');
+        await chat.reject('c1', reason: 'too short');
+        expect(cards(await reopen(QueueBackend([]))).first.approved, isFalse);
+        await chat.send('What about the second?');
+
+        final again = await reopen(QueueBackend([]));
+        expect(cards(again).first.rejectReason, 'too short');
+        expect(cards(again).last.skipped, isTrue);
+        await again.applySkipped('c2');
+        expect(await db.translationsOf('book', 0), ['One.', 'Dos.']);
+        final last = await reopen(QueueBackend([]));
+        expect(cards(last).last.approved, isTrue);
+
+        await last.clear();
+        expect((await reopen(QueueBackend([]))).entries, isEmpty);
+      });
+
+      test('are not applied over text that changed since', () async {
+        final chat = chatWith(
+          QueueBackend([
+            mpa.ToolTurn(toolCalls: [edit('c1', 'c1.1', 'Uno.')]),
+          ]),
+          [],
+        );
+        await chat.send('Make it Spanish.');
+        await repo.replaceParagraphs(
+          bookId: 'book',
+          chapterIndex: 0,
+          from: 1,
+          to: 1,
+          lines: ['By hand.'],
+          glossary: glossary,
+        );
+        final again = await reopen(QueueBackend([say('Ok.')]));
+        await again.approve('c1');
+        expect(await db.translationsOf('book', 0), ['By hand.', '二です。']);
+        expect(again.entries.whereType<ErrorEntry>(), hasLength(1));
+      });
+
+      test('stay when their turn no longer fits the model\'s context', () async {
+        final chat = chatWith(
+          QueueBackend([
+            mpa.ToolTurn(toolCalls: [edit('c1', 'c1.1', 'Uno.')]),
+            for (var i = 0; i < 6; i++) say('word ' * 4000),
+          ]),
+          [],
+          contextLength: 16000,
+        );
+        await chat.send('Make it Spanish.');
+        await chat.approve('c1');
+        for (var i = 0; i < 5; i++) {
+          await chat.send('Go on.');
+        }
+        expect(chat.contextUsage.dropped, greaterThan(0));
+        final again = await reopen(QueueBackend([]));
+        expect(cards(again).single.approved, isTrue);
+        expect(again.entries.whereType<UserEntry>(), hasLength(6));
+      });
     });
 
     test('a new message while an edit waits gets one answer, after it', () async {
@@ -571,7 +907,7 @@ void main() {
       final backend = QueueBackend([say('Looks fine.')]);
       final chat = chatWith(backend, [])..setMode(EditorMode.discuss);
       await chat.send('Is this right?', added: const [
-        AddedParagraph(chapterIndex: 0, number: 2, preview: '二です。'),
+        AddedParagraph(chapterIndex: 0, number: 2, preview: '二です。', words: '二'),
         AddedParagraph(chapterIndex: 0, number: 9),
       ]);
 
@@ -581,6 +917,7 @@ void main() {
         'c1.2\n'
         'Japanese: 二です。\n'
         'English: 二です。\n'
+        'Selected in it: "二"\n'
         'c1.9\n'
         '(This paragraph no longer exists.)\n'
         '[End of added paragraphs]\n'

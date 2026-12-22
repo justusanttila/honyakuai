@@ -65,6 +65,46 @@ class ParagraphNotes extends Table {
   TextColumn get uid => text().nullable()();
 }
 
+/// A place in a book the user marked while reading. It holds on to its
+/// line rather than to words or a page, so it stays through a new
+/// translation and through any text size.
+@DataClassName('BookmarkRow')
+@TableIndex(name: 'bookmarks_paragraph', columns: {#paragraphId})
+class Bookmarks extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  IntColumn get paragraphId =>
+      integer().references(Paragraphs, #id, onDelete: KeyAction.cascade)();
+
+  DateTimeColumn get createdAt => dateTime()();
+
+  /// The row's id on every device, for sync. Filled when sync is installed.
+  TextColumn get uid => text().nullable()();
+}
+
+/// What happens in the story at a paragraph, in a sentence or two: the
+/// chapter's summary is its lines in order. The model writes them with the
+/// translation, and the assistant finds earlier events by them. A paragraph
+/// has one at most.
+@DataClassName('SummaryLineRow')
+@TableIndex(name: 'summary_lines_paragraph', columns: {#paragraphId})
+class SummaryLines extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  IntColumn get paragraphId =>
+      integer().references(Paragraphs, #id, onDelete: KeyAction.cascade)();
+
+  /// The line, in the translation's language.
+  TextColumn get body => text()();
+
+  /// Whether the translation near it was changed by hand since, so it may
+  /// not be right any more.
+  BoolColumn get outdated => boolean().withDefault(const Constant(false))();
+
+  /// The row's id on every device, for sync. Filled when sync is installed.
+  TextColumn get uid => text().nullable()();
+}
+
 /// The latest changes to a book's translation with the text from before
 /// them, so an edit can be undone also after the app was closed. Stays on
 /// the device.

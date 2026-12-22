@@ -8,6 +8,7 @@ import '../../core/navigation/top_page.dart';
 import '../../core/providers/database_provider.dart';
 import '../../services/app_logger.dart';
 import '../books/presentation/book_details_jobs.dart';
+import '../books/presentation/book_titles_jobs.dart';
 import '../translation/presentation/providers/translation_queue_provider.dart';
 import '../translation/presentation/providers/translation_state_provider.dart';
 import '../translation/presentation/providers/web_novel_imports.dart';
@@ -110,13 +111,14 @@ Future<void> _stopWork(ProviderContainer container) async {
 
 /// Stops what is still writing to the library, as Stop would, and waits
 /// until it has saved: the translation run keeps the batches it finished,
-/// a web novel import the chapters it fetched, and Translate book details
+/// a web novel import the chapters it fetched, and Details and titles
 /// what was answered. Signing out and
 /// switching accounts do this before the library closes, so nothing is
 /// lost or written into another account's library.
 Future<void> stopRunningWork(ProviderContainer container) async {
   final imports = container.read(webNovelImportsProvider.notifier).stopAll();
   final details = container.read(bookDetailsJobsProvider.notifier).stopAll();
+  final titles = container.read(bookTitlesProvider.notifier).stopAll();
   if (container.read(isTranslatingProvider)) {
     container.read(translationQueueProvider.notifier).clear();
     container.read(translationStateProvider.notifier).cancelTranslation();
@@ -126,6 +128,7 @@ Future<void> stopRunningWork(ProviderContainer container) async {
   }
   await imports;
   await details;
+  await titles;
 }
 
 /// Signs out once running work has stopped and saved, and a last sync

@@ -2,22 +2,34 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
-/// Which Narou search API a search goes to.
-enum NarouSite {
+/// Where a search looks for novels.
+enum NovelSite {
   /// Shousetsuka ni Narou (api.syosetu.com/novelapi).
   narou,
 
   /// Nocturne, Moonlight and Midnight (api.syosetu.com/novel18api).
-  r18;
+  r18,
 
-  String get apiPath => this == narou ? 'novelapi' : 'novel18api';
+  /// Kakuyomu, through its search page.
+  kakuyomu,
 
-  String get host =>
-      this == narou ? 'ncode.syosetu.com' : 'novel18.syosetu.com';
+  /// AlphaPolis, through its search page. Its novels can be looked at but
+  /// not imported.
+  alphapolis;
 
-  static NarouSite? parse(Object? value) => switch (value) {
+  /// The Narou API's path for the site; only [narou] and [r18] have one.
+  String get apiPath => this == r18 ? 'novel18api' : 'novelapi';
+
+  bool get isNarou => this == narou || this == r18;
+
+  /// Whether the app can import a novel from here.
+  bool get imports => this != alphapolis;
+
+  static NovelSite? parse(Object? value) => switch (value) {
     'narou' || 'syosetu' => narou,
     'r18' || 'nocturne' => r18,
+    'kakuyomu' => kakuyomu,
+    'alphapolis' => alphapolis,
     _ => null,
   };
 }
@@ -82,7 +94,7 @@ const narouStatuses = <String, String>{
 /// can't filter by and is applied to what comes back.
 class NarouSearchQuery {
   const NarouSearchQuery({
-    this.site = NarouSite.narou,
+    this.site = NovelSite.narou,
     this.words = const [],
     this.excludeWords = const [],
     this.tagsOnly = false,
@@ -95,9 +107,11 @@ class NarouSearchQuery {
     this.reincarnation,
     this.transported,
     this.excludePaused = false,
+    this.kakuyomuGenres = const [],
+    this.page = 1,
   });
 
-  final NarouSite site;
+  final NovelSite site;
 
   /// Japanese words that must all appear.
   final List<String> words;
@@ -127,6 +141,13 @@ class NarouSearchQuery {
 
   /// Leave out stories on long hiatus.
   final bool excludePaused;
+
+  /// Keys of `kakuyomuGenres`, for a Kakuyomu search.
+  final List<String> kakuyomuGenres;
+
+  /// Which page of results, from 1. Only Kakuyomu and AlphaPolis have
+  /// pages; the Narou API gives enough at once.
+  final int page;
 
   /// How many novels to ask for: more when the episode range will drop
   /// some.
@@ -163,16 +184,16 @@ class NarouSearchQuery {
         'ir',
         'ibl',
         'igl',
-        if (site == NarouSite.r18) 'ng',
+        if (site == NovelSite.r18) 'ng',
       ].join('-'),
       'order': narouOrders[order] ?? 'hyoka',
       'type': narouStatuses[status] ?? 're',
       if (word.isNotEmpty) 'word': word,
       if (notWord.isNotEmpty) 'notword': notWord,
       if (tagsOnly && (word.isNotEmpty || notWord.isNotEmpty)) 'keyword': '1',
-      if (site == NarouSite.narou && genres.isNotEmpty)
+      if (site == NovelSite.narou && genres.isNotEmpty)
         'genre': genres.join('-'),
-      if (site == NarouSite.r18 && r18Sites.isNotEmpty)
+      if (site == NovelSite.r18 && r18Sites.isNotEmpty)
         'nocgenre': r18Sites.join('-'),
       if (reincarnation == true) 'istensei': '1',
       if (reincarnation == false) 'nottensei': '1',
@@ -182,14 +203,14 @@ class NarouSearchQuery {
     };
   }
 
-  bool fits(NarouNovel novel) =>
+  bool fits(FoundNovel novel) =>
       (minEpisodes == null || novel.episodes >= minEpisodes!) &&
       (maxEpisodes == null || novel.episodes <= maxEpisodes!);
 }
 
-/// A novel as the search API describes it.
-class NarouNovel {
-  const NarouNovel({
+/// A novel as its site describes it in a search.
+class FoundNovel {
+  const FoundNovel({
     required this.site,
     required this.ncode,
     required this.title,
@@ -208,11 +229,13 @@ class NarouNovel {
     this.lastUpdate,
     this.firstPublished,
     this.paused = false,
+    this.genreLabel,
   });
 
-  final NarouSite site;
+  final NovelSite site;
 
-  /// Lower case, as the novel's link has it.
+  /// The novel's code in its link: a lower case ncode on Narou, a work id
+  /// on Kakuyomu, `<author>/<novel>` on AlphaPolis.
   final String ncode;
   final String title;
   final String writer;
@@ -227,6 +250,7 @@ class NarouNovel {
   final int points;
   final int bookmarks;
   final int reviews;
+
   /// When the latest chapter was posted.
   final DateTime? lastUpdate;
 
@@ -234,11 +258,22 @@ class NarouNovel {
   final DateTime? firstPublished;
   final bool paused;
 
-  /// The novel's table of contents, which the importer takes.
-  String get link => 'https://${site.host}/$ncode/';
+  /// The genre's name, on the sites that have no [genre] code.
+  final String? genreLabel;
 
-  String? get genreName =>
-      site == NarouSite.r18 ? narouR18Sites[r18Site] : narouGenres[genre];
+  /// The novel's table of contents, which the importer takes.
+  String get link => switch (site) {
+    NovelSite.narou => 'https://ncode.syosetu.com/$ncode/',
+    NovelSite.r18 => 'https://novel18.syosetu.com/$ncode/',
+    NovelSite.kakuyomu => 'https://kakuyomu.jp/works/$ncode',
+    NovelSite.alphapolis => 'https://www.alphapolis.co.jp/novel/$ncode',
+  };
+
+  String? get genreName => switch (site) {
+    NovelSite.narou => narouGenres[genre],
+    NovelSite.r18 => narouR18Sites[r18Site],
+    NovelSite.kakuyomu || NovelSite.alphapolis => genreLabel,
+  };
 
   /// "finished", "ongoing", "on hiatus" or "short story".
   String get statusLabel => shortStory
@@ -249,7 +284,7 @@ class NarouNovel {
       ? 'on hiatus'
       : 'ongoing';
 
-  static NarouNovel? fromJson(Map<String, dynamic> json, NarouSite site) {
+  static FoundNovel? fromJson(Map<String, dynamic> json, NovelSite site) {
     final ncode = json['ncode'];
     if (ncode is! String || ncode.isEmpty) return null;
     int number(Object? v) =>
@@ -259,7 +294,7 @@ class NarouNovel {
         .split(RegExp(r'\s+'))
         .where((k) => k.isNotEmpty)
         .toList();
-    return NarouNovel(
+    return FoundNovel(
       site: site,
       ncode: ncode.toLowerCase(),
       title: '${json['title'] ?? ''}',
@@ -302,14 +337,15 @@ class NarouNovel {
     'lastUpdate': lastUpdate?.toIso8601String(),
     'firstPublished': firstPublished?.toIso8601String(),
     'paused': paused,
+    if (genreLabel != null) 'genreLabel': genreLabel,
   };
 
-  static NarouNovel? fromStored(Map<String, dynamic> json) {
-    final site = NarouSite.parse(json['site']);
+  static FoundNovel? fromStored(Map<String, dynamic> json) {
+    final site = NovelSite.parse(json['site']);
     final ncode = json['ncode'];
     if (site == null || ncode is! String) return null;
     int number(Object? v) => v is num ? v.toInt() : 0;
-    return NarouNovel(
+    return FoundNovel(
       site: site,
       ncode: ncode,
       title: '${json['title'] ?? ''}',
@@ -328,6 +364,7 @@ class NarouNovel {
       lastUpdate: DateTime.tryParse('${json['lastUpdate'] ?? ''}'),
       firstPublished: DateTime.tryParse('${json['firstPublished'] ?? ''}'),
       paused: json['paused'] == true,
+      genreLabel: json['genreLabel'] as String?,
     );
   }
 
@@ -335,14 +372,20 @@ class NarouNovel {
 
   /// A compact description for the model.
   String describe({int storyChars = 260}) {
+    // AlphaPolis says neither how many chapters nor a lasting score.
+    final counts = [
+      if (episodes > 0) '$episodes chapters',
+      '${characters ~/ 1000}k chars',
+      if (points > 0) '$points points',
+      if (bookmarks > 0) '$bookmarks bookmarks',
+    ].join('; ');
     final s = story.replaceAll(RegExp(r'\s+'), ' ');
     final shortened = s.length > storyChars
         ? '${s.substring(0, storyChars)}…'
         : s;
     return [
       '[${site.name}:$ncode] $title / $writer',
-      '${genreName ?? '?'}; $statusLabel; $episodes chapters; '
-          '${characters ~/ 1000}k chars; $points points; $bookmarks bookmarks'
+      '${genreName ?? '?'}; $statusLabel; $counts'
           '${firstPublished == null ? '' : '; started ${_day(firstPublished!)}'}'
           '${lastUpdate == null ? '' : '; latest chapter ${_day(lastUpdate!)}'}',
       'Tags: ${keywords.join(' ')}',
@@ -357,7 +400,7 @@ class NarouSearchResult {
 
   /// Every novel matching the API filters, before the episode range.
   final int total;
-  final List<NarouNovel> novels;
+  final List<FoundNovel> novels;
 }
 
 /// Calls the Narou search APIs.
@@ -404,8 +447,8 @@ class NarouSearchApi {
   }
 
   /// Looks one novel up by its ncode; null when the API does not know it.
-  Future<NarouNovel?> lookup(
-    NarouSite site,
+  Future<FoundNovel?> lookup(
+    NovelSite site,
     String ncode, {
     CancelToken? cancelToken,
   }) async {
@@ -423,6 +466,31 @@ class NarouSearchApi {
     return result.novels.firstOrNull;
   }
 
+  /// Looks up to [lookupLimit] novels of one site up in a single request.
+  /// Novels the API doesn't know (deleted, or hidden from search by their
+  /// author) are not in the answer.
+  Future<List<FoundNovel>> lookupAll(
+    NovelSite site,
+    Iterable<String> ncodes, {
+    CancelToken? cancelToken,
+  }) async {
+    final wanted = ncodes.take(lookupLimit).toList();
+    if (wanted.isEmpty) return const [];
+    final params = const NarouSearchQuery().toParameters(limit: wanted.length)
+      ..remove('order')
+      ..remove('type')
+      ..['ncode'] = wanted.map((n) => n.toLowerCase()).join('-');
+    final res = await _dio.get<String>(
+      '${site.apiPath}/api/',
+      queryParameters: params,
+      cancelToken: cancelToken,
+    );
+    return parse(res.data ?? '', NarouSearchQuery(site: site)).novels;
+  }
+
+  /// The most novels [lookupAll] asks for at once.
+  static const lookupLimit = 100;
+
   /// Reads the API's answer: a count, then the novels.
   static NarouSearchResult parse(String body, NarouSearchQuery query) {
     final decoded = jsonDecode(body);
@@ -431,10 +499,10 @@ class NarouSearchApi {
     }
     final head = decoded.first;
     final total = head is Map ? (head['allcount'] as num?)?.toInt() ?? 0 : 0;
-    final novels = <NarouNovel>[];
+    final novels = <FoundNovel>[];
     for (final item in decoded.skip(1)) {
       if (item is! Map) continue;
-      final novel = NarouNovel.fromJson(
+      final novel = FoundNovel.fromJson(
         Map<String, dynamic>.from(item),
         query.site,
       );

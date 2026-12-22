@@ -63,7 +63,7 @@ class WebNovelDetailsFetcher {
       );
     }
     final found = await _api.lookup(
-      novel.isR18 ? NarouSite.r18 : NarouSite.narou,
+      novel.isR18 ? NovelSite.r18 : NovelSite.narou,
       novel.ncode,
     );
     if (found == null) return null;

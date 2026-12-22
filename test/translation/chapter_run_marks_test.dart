@@ -81,7 +81,6 @@ void main() {
       ]);
       final marks = c.read(chapterRunMarksProvider('book'));
       expect(marks.queuedChapters, {7, 8});
-      expect(marks.metadataQueued, isFalse);
       expect(marks.of(7, translated: false), ChapterRunMark.queued);
       // Translated chapters and failed queue items are not queued.
       expect(marks.of(8, translated: true), isNull);
@@ -96,8 +95,6 @@ void main() {
       final marks = c.read(chapterRunMarksProvider('book'));
       expect(marks.allUntranslatedQueued, isTrue);
       expect(marks.busyChapters([1, 2, 3], {2}), {1, 3});
-      expect(marks.ofMetadata(translated: false), ChapterRunMark.queued);
-      expect(marks.ofMetadata(translated: true), isNull);
     });
   });
 
@@ -117,7 +114,6 @@ void main() {
               number: '5',
               failedChapters: const {},
               selectedChapters: selection,
-              selectedMetadata: ValueNotifier(false),
               runMarks: marks,
             ),
           ),

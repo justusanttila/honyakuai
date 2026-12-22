@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:epubx/epubx.dart';
 import 'package:path/path.dart' as path;
+import '../../../../core/language/languages.dart';
 import '../../../books/data/book_image_store.dart';
+import '../../../books/domain/book_details_service.dart' show BookDetailsOf;
+import '../services/translation_engine.dart';
 import '../../data/repositories/translation_repository.dart';
 import '../../../../core/database/app_database.dart' show Chapter;
 import '../../../paragraphs/data/chapter_texts.dart';
@@ -19,35 +22,42 @@ class ExportTranslationUsecase {
 
   ExportTranslationUsecase({required this.repository});
 
-  /// The chapters with any text translated, in order.
-  Future<List<_ExportChapter>> _translatedChapters(String bookId) async {
+  /// The chapters with any text translated, in order: those of [only], by
+  /// index, or all. With [originalLanguage] each paragraph is followed by
+  /// its original.
+  Future<List<_ExportChapter>> _translatedChapters(
+    String bookId, {
+    Set<int>? only,
+    String? originalLanguage,
+  }) async {
     final texts = {
       for (final text in await repository.db.chapterTexts(bookId))
         text.chapterId: text,
     };
     return [
       for (final chapter in await repository.getChaptersByBook(bookId))
-        if (texts[chapter.id] case final text? when text.hasTranslation)
-          _ExportChapter(chapter, text),
+        if (only == null || only.contains(chapter.chapterIndex))
+          if (texts[chapter.id] case final text? when text.hasTranslation)
+            _ExportChapter(chapter, text, originalLanguage),
     ];
   }
 
-  /// Export translated book as EPUB.
+  /// Exports the translated book as an EPUB, built from what is stored:
+  /// a title page, contents, the chapters, and the pictures kept with the
+  /// book ([images], an EPUB's own, and [webImages]).
   ///
-  /// [sourceBook] is optional.  When present (EPUB source) the original cover
-  /// page and any embedded images are copied into the output.  When `null`
-  /// (e.g. Syosetu HTML source) the output is built entirely from scratch.
+  /// [cover] is the book's cover, shown on a page of its own at the start.
   ///
-  /// [cover] is the book's cover. When it is one of the source EPUB's own
-  /// pictures, the file's cover page stays and the picture is marked as the
-  /// cover; otherwise the book opens with a cover page showing it.
+  /// [chapters] limits it to some chapters, by index. [withOriginal] puts
+  /// each paragraph's original under it.
   Future<File> exportAsEpub({
     required String bookId,
     required String outputPath,
-    EpubBook? sourceBook,
     Map<String, Uint8List> images = const {},
     Map<String, StoredPicture> webImages = const {},
     BookCoverPicture? cover,
+    Set<int>? chapters,
+    bool withOriginal = false,
   }) async {
     final book = await repository.getBook(bookId);
     if (book == null) {
@@ -61,7 +71,15 @@ class ExportTranslationUsecase {
         ? translatedAuthor
         : (book.author ?? 'Unknown');
 
-    final exportDataList = await _translatedChapters(bookId);
+    final exportDataList = await _translatedChapters(
+      bookId,
+      only: chapters,
+      originalLanguage: !withOriginal
+          ? null
+          : Languages.isKnown(book.language)
+          ? book.language
+          : Languages.japanese,
+    );
     if (exportDataList.isEmpty) {
       throw Exception('No translated chapters found');
     }
@@ -93,39 +111,29 @@ class ExportTranslationUsecase {
       ..FileName = cssHref
       ..Content = cssContent
       ..ContentMimeType = 'text/css';
-    pkg.Manifest!.Items!.add(EpubManifestItem()
-      ..Id = 'css'
-      ..Href = cssHref
-      ..MediaType = 'text/css');
+    pkg.Manifest!.Items!.add(
+      EpubManifestItem()
+        ..Id = 'css'
+        ..Href = cssHref
+        ..MediaType = 'text/css',
+    );
 
-    // The cover picture's place in the book, and whether the book gets a
-    // cover page of its own (rather than the source EPUB's).
+    // The cover picture's place in the book.
     String? coverImageHref;
     StoredPicture? addedCover;
-    var ownCoverPage = false;
     if (cover != null) {
-      final sourceImageKeys = sourceBook?.Content?.Images?.keys ?? const [];
-      final inSource = BookImageStore.isWebRef(cover.path) ||
-              BookImageStore.isPickedCover(cover.path)
-          ? null
-          : BookImageStore.matchPath(sourceImageKeys, cover.path, (k) => k);
       final web = webImages[cover.path];
-      if (inSource != null) {
-        coverImageHref = inSource;
-      } else if (web != null) {
+      if (web != null) {
         coverImageHref = webImagePath(web);
-        ownCoverPage = true;
-      } else if (sourceBook == null && images.containsKey(cover.path)) {
+      } else if (images.containsKey(cover.path)) {
         coverImageHref = cover.path;
-        ownCoverPage = true;
       } else {
         addedCover = cover.picture;
         coverImageHref =
             'Images/cover${BookImageStore.extensionOf(cover.picture.mediaType)}';
-        ownCoverPage = true;
       }
     }
-    if (ownCoverPage) {
+    if (coverImageHref != null) {
       const coverPageHref = 'cover.xhtml';
       content.AllFiles![coverPageHref] = EpubTextContentFile()
         ..FileName = coverPageHref
@@ -135,113 +143,75 @@ class ExportTranslationUsecase {
           coverImageHref,
         )
         ..ContentMimeType = 'application/xhtml+xml';
-      pkg.Manifest!.Items!.add(EpubManifestItem()
-        ..Id = 'cover_page'
-        ..Href = coverPageHref
-        ..MediaType = 'application/xhtml+xml');
+      pkg.Manifest!.Items!.add(
+        EpubManifestItem()
+          ..Id = 'cover_page'
+          ..Href = coverPageHref
+          ..MediaType = 'application/xhtml+xml',
+      );
       pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'cover_page');
-      pkg.Guide!.Items!.add(EpubGuideReference()
-        ..Href = coverPageHref
-        ..Title = 'Cover'
-        ..Type = 'cover');
-    }
-
-    // For EPUB source: copy original front matter and cover pages verbatim
-    // (copyright page, title page, original TOC, etc.) in spine order.
-    if (sourceBook != null) {
-      final parser = EpubParser(book: sourceBook);
-      final frontMatterHrefs = parser.findFrontMatterHrefs();
-      final coverHref = parser.findCoverHref();
-      if (coverHref != null) frontMatterHrefs.add(coverHref);
-      // A cover chosen in the app replaces the file's cover page.
-      if (ownCoverPage && coverHref != null) {
-        frontMatterHrefs.remove(coverHref);
-      }
-
-      final srcManifest =
-          sourceBook.Schema?.Package?.Manifest?.Items ?? [];
-      final srcSpine = sourceBook.Schema?.Package?.Spine?.Items ?? [];
-      final idToHref = <String, String>{
-        for (final item in srcManifest)
-          if (item.Id != null && item.Href != null) item.Id!: item.Href!
-      };
-      final srcHtmlFiles = sourceBook.Content?.Html ?? {};
-
-      for (final spineItem in srcSpine) {
-        final href =
-            spineItem.IdRef != null ? idToHref[spineItem.IdRef!] : null;
-        if (href == null || !frontMatterHrefs.contains(href)) continue;
-
-        final file = srcHtmlFiles[href];
-        if (file == null || (file.Content?.isEmpty ?? true)) continue;
-
-        final cssRel = XhtmlBuilder.relativeCssHref(href, cssHref);
-        final normalizedContent =
-            XhtmlBuilder.normalizeCss(file.Content!, cssRel);
-        final safeId =
-            'fm_${href.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}';
-
-        content.AllFiles![href] = EpubTextContentFile()
-          ..FileName = href
-          ..Content = normalizedContent
-          ..ContentMimeType = 'application/xhtml+xml';
-        pkg.Manifest!.Items!.add(EpubManifestItem()
-          ..Id = safeId
-          ..Href = href
-          ..MediaType = 'application/xhtml+xml');
-        pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = safeId);
-      }
+      pkg.Guide!.Items!.add(
+        EpubGuideReference()
+          ..Href = coverPageHref
+          ..Title = 'Cover'
+          ..Type = 'cover',
+      );
     }
 
     // Build navigation items
     final navItems = exportDataList.map((ch) {
       final chapterId = _getChapterId(ch);
-      final chapterTitle =
-          ch.translatedTitle.isNotEmpty ? ch.translatedTitle : ch.title;
+      final chapterTitle = ch.translatedTitle.isNotEmpty
+          ? ch.translatedTitle
+          : ch.title;
       final baseName =
           '${chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.xhtml';
       final href = path.posix.join('xhtml', baseName);
       return NavItem(title: chapterTitle, href: href);
     }).toList();
 
-    // Add generated title page and visible TOC — Syosetu only (no source EPUB)
-    if (sourceBook == null) {
-      final subtitle = _buildChapterRangeSubtitle(navItems);
-      final titlePageXhtml = XhtmlBuilder.buildTitlePageXhtml(
-        bookTitle,
-        subtitle,
-        cssHref,
-        'toc.xhtml',
-      );
-      content.AllFiles!['title.xhtml'] = EpubTextContentFile()
-        ..FileName = 'title.xhtml'
-        ..Content = titlePageXhtml
-        ..ContentMimeType = 'application/xhtml+xml';
-      pkg.Manifest!.Items!.add(EpubManifestItem()
+    // The title page and the contents to read.
+    final subtitle = _buildChapterRangeSubtitle(navItems);
+    final titlePageXhtml = XhtmlBuilder.buildTitlePageXhtml(
+      bookTitle,
+      subtitle,
+      cssHref,
+      'toc.xhtml',
+    );
+    content.AllFiles!['title.xhtml'] = EpubTextContentFile()
+      ..FileName = 'title.xhtml'
+      ..Content = titlePageXhtml
+      ..ContentMimeType = 'application/xhtml+xml';
+    pkg.Manifest!.Items!.add(
+      EpubManifestItem()
         ..Id = 'title_page'
         ..Href = 'title.xhtml'
-        ..MediaType = 'application/xhtml+xml');
-      pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'title_page');
+        ..MediaType = 'application/xhtml+xml',
+    );
+    pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'title_page');
 
-      final tocPageXhtml = XhtmlBuilder.buildTocPageXhtml(
-        '$bookTitle - Table of Contents',
-        navItems,
-        cssHref,
-      );
-      content.AllFiles!['toc.xhtml'] = EpubTextContentFile()
-        ..FileName = 'toc.xhtml'
-        ..Content = tocPageXhtml
-        ..ContentMimeType = 'application/xhtml+xml';
-      pkg.Manifest!.Items!.add(EpubManifestItem()
+    final tocPageXhtml = XhtmlBuilder.buildTocPageXhtml(
+      '$bookTitle - Table of Contents',
+      navItems,
+      cssHref,
+    );
+    content.AllFiles!['toc.xhtml'] = EpubTextContentFile()
+      ..FileName = 'toc.xhtml'
+      ..Content = tocPageXhtml
+      ..ContentMimeType = 'application/xhtml+xml';
+    pkg.Manifest!.Items!.add(
+      EpubManifestItem()
         ..Id = 'toc_page'
         ..Href = 'toc.xhtml'
-        ..MediaType = 'application/xhtml+xml');
-      pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'toc_page');
-      pkg.Guide!.Items!.add(EpubGuideReference()
+        ..MediaType = 'application/xhtml+xml',
+    );
+    pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = 'toc_page');
+    pkg.Guide!.Items!.add(
+      EpubGuideReference()
         ..Href = 'toc.xhtml'
         ..Title = 'Table of Contents'
-        ..Type = 'toc');
-    }
+        ..Type = 'toc',
+    );
 
     // Add navigation document
     final navXhtml = XhtmlBuilder.buildNavXhtml(bookTitle, navItems);
@@ -249,11 +219,13 @@ class ExportTranslationUsecase {
       ..FileName = 'nav.xhtml'
       ..Content = navXhtml
       ..ContentMimeType = 'application/xhtml+xml';
-    pkg.Manifest!.Items!.add(EpubManifestItem()
-      ..Id = 'nav'
-      ..Href = 'nav.xhtml'
-      ..MediaType = 'application/xhtml+xml'
-      ..Properties = 'nav');
+    pkg.Manifest!.Items!.add(
+      EpubManifestItem()
+        ..Id = 'nav'
+        ..Href = 'nav.xhtml'
+        ..MediaType = 'application/xhtml+xml'
+        ..Properties = 'nav',
+    );
 
     // Add chapters
     for (final exportData in exportDataList) {
@@ -272,8 +244,9 @@ class ExportTranslationUsecase {
       final isFrontMatter = exportData.chapter.chapterIndex < 0;
 
       // Restore image placeholders to actual img tags before merging
-      final storedRefs = (jsonDecode(exportData.chapter.imageRefs) as List<dynamic>)
-          .cast<String>();
+      final storedRefs =
+          (jsonDecode(exportData.chapter.imageRefs) as List<dynamic>)
+              .cast<String>();
       // Web pictures go into the book under a path of their own.
       final imageRefs = [
         for (final ref in storedRefs)
@@ -295,14 +268,12 @@ class ExportTranslationUsecase {
         pageType: isFrontMatter ? 'frontmatter' : 'chapter',
       );
 
-      // For EPUB sources we have no generated toc.xhtml, so don't inject a TOC link.
-      final hasTocPage = sourceBook == null;
       final chapterXhtml = XhtmlBuilder.wrapChapterXhtml(
         bookTitle,
         displayTitle,
         '../$cssHref',
         mergedHtml,
-        tocHref: (hasTocPage && !isFrontMatter) ? '../toc.xhtml' : null,
+        tocHref: !isFrontMatter ? '../toc.xhtml' : null,
       );
 
       content.AllFiles![href] = EpubTextContentFile()
@@ -310,24 +281,23 @@ class ExportTranslationUsecase {
         ..Content = chapterXhtml
         ..ContentMimeType = 'application/xhtml+xml';
 
-      pkg.Manifest!.Items!.add(EpubManifestItem()
-        ..Id = chapterId
-        ..Href = href
-        ..MediaType = 'application/xhtml+xml');
+      pkg.Manifest!.Items!.add(
+        EpubManifestItem()
+          ..Id = chapterId
+          ..Href = href
+          ..MediaType = 'application/xhtml+xml',
+      );
 
       pkg.Spine!.Items!.add(EpubSpineItemRef()..IdRef = chapterId);
     }
 
-    // Copy images from source book (EPUB sources only), or the ones the
-    // app kept from it when the file is gone.
+    // The pictures kept with the book.
     final sourceImages = <String, EpubByteContentFile>{
-      ...?sourceBook?.Content?.Images,
-      if (sourceBook == null)
-        for (final MapEntry(:key, :value) in images.entries)
-          key: EpubByteContentFile()
-            ..FileName = key
-            ..Content = value
-            ..ContentMimeType = XhtmlBuilder.guessMediaType(key),
+      for (final MapEntry(:key, :value) in images.entries)
+        key: EpubByteContentFile()
+          ..FileName = key
+          ..Content = value
+          ..ContentMimeType = XhtmlBuilder.guessMediaType(key),
     };
     for (final picture in webImages.values) {
       final href = webImagePath(picture);
@@ -348,30 +318,29 @@ class ExportTranslationUsecase {
 
       final mediaType =
           entry.value.ContentMimeType ?? XhtmlBuilder.guessMediaType(entry.key);
-      pkg.Manifest!.Items!.add(EpubManifestItem()
-        ..Id = 'img_${entry.key.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}'
-        ..Href = entry.key
-        ..MediaType = mediaType
-        ..Properties = entry.key == coverImageHref ? 'cover-image' : null);
+      pkg.Manifest!.Items!.add(
+        EpubManifestItem()
+          ..Id = 'img_${entry.key.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}'
+          ..Href = entry.key
+          ..MediaType = mediaType
+          ..Properties = entry.key == coverImageHref ? 'cover-image' : null,
+      );
     }
 
     // Add NCX for compatibility
     const ncxHref = 'toc.ncx';
     final uuid = EpubZipBuilder.pseudoUuid();
-    final ncxXml = XhtmlBuilder.buildNcx(
-      bookTitle,
-      bookAuthor,
-      navItems,
-      uuid,
-    );
+    final ncxXml = XhtmlBuilder.buildNcx(bookTitle, bookAuthor, navItems, uuid);
     content.AllFiles![ncxHref] = EpubTextContentFile()
       ..FileName = ncxHref
       ..Content = ncxXml
       ..ContentMimeType = 'application/x-dtbncx+xml';
-    pkg.Manifest!.Items!.add(EpubManifestItem()
-      ..Id = 'ncx'
-      ..Href = ncxHref
-      ..MediaType = 'application/x-dtbncx+xml');
+    pkg.Manifest!.Items!.add(
+      EpubManifestItem()
+        ..Id = 'ncx'
+        ..Href = ncxHref
+        ..MediaType = 'application/x-dtbncx+xml',
+    );
 
     epubBook.Schema = EpubSchema()..Package = pkg;
     epubBook.Content = content;
@@ -407,9 +376,12 @@ class ExportTranslationUsecase {
 
   /// Helper method to get chapter ID from original filename or fallback to chapter index
   String _getChapterId(_ExportChapter exportData) {
-    if (exportData.chapter.originalFilename != null && exportData.chapter.originalFilename!.isNotEmpty) {
+    if (exportData.chapter.originalFilename != null &&
+        exportData.chapter.originalFilename!.isNotEmpty) {
       // Use the original filename without extension as the chapter ID
-      final filename = path.basenameWithoutExtension(exportData.chapter.originalFilename!);
+      final filename = path.basenameWithoutExtension(
+        exportData.chapter.originalFilename!,
+      );
       // Sanitize the filename to make it safe for use as an ID
       return filename.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
     } else {
@@ -440,50 +412,67 @@ class ExportTranslationUsecase {
     return int.tryParse(match.group(1) ?? '');
   }
 
-  /// Exports the translated text on its own.
+  /// Exports the translated text on its own, as Markdown or, without
+  /// [markdown], as plain text.
   Future<File> exportAsText({
     required String bookId,
     required String outputPath,
+    Set<int>? chapters,
+    bool markdown = false,
   }) async {
     final book = await repository.getBook(bookId);
     if (book == null) {
       throw Exception('Book not found');
     }
+    final translated = await _translatedChapters(bookId, only: chapters);
+    if (translated.isEmpty) throw Exception('No translated chapters found');
 
-    final translatedTitle = (book.translatedTitle ?? '').trim();
-    final translatedAuthor = (book.translatedAuthor ?? '').trim();
-    final bookTitle = translatedTitle.isNotEmpty ? translatedTitle : book.title;
-    final bookAuthor = translatedAuthor.isNotEmpty
-        ? translatedAuthor
-        : (book.author ?? 'Unknown');
-
-    final buffer = StringBuffer()
-      ..writeln(bookTitle)
-      ..writeln('by $bookAuthor')
-      ..writeln('');
-
-    for (final chapter in await _translatedChapters(bookId)) {
-      buffer
-        ..writeln('=== ${chapter.title} ===')
-        ..writeln(XhtmlBuilder.stripHtml(chapter.translatedBody))
-        ..writeln('');
-    }
-
+    final author = (book.translatedAuthor ?? '').trim().isNotEmpty
+        ? book.translatedAuthor!.trim()
+        : (book.author ?? '').trim();
+    final parts = <String>[
+      markdown ? '# ${book.shownTitle}' : book.shownTitle,
+      if (author.isNotEmpty) markdown ? '*$author*' : 'by $author',
+      for (final chapter in translated) ...[
+        markdown
+            ? '## ${chapter.text.shownTitle}'
+            : '=== ${chapter.text.shownTitle} ===',
+        markdown
+            ? chapter.text.renderMarkdown()
+            : _plain(chapter.text.renderMarkdown()),
+      ],
+    ];
     final file = File(outputPath);
-    await file.writeAsString(buffer.toString());
-
+    await file.writeAsString('${parts.join('\n\n')}\n');
     return file;
   }
+
+  /// [markdown] without its marks.
+  static String _plain(String markdown) => [
+    for (final paragraph in markdown.split('\n\n'))
+      paragraph == '* * *'
+          ? paragraph
+          : TranslationEngine.renderPage(paragraph)
+                .replaceAll(RegExp(r'<[^>]+>'), '')
+                .replaceAll('&lt;', '<')
+                .replaceAll('&gt;', '>')
+                .replaceAll('&quot;', '"')
+                .replaceAll('&amp;', '&')
+                .trim(),
+  ].join('\n\n');
 }
 
 /// A chapter with its text, on its way into a file.
 class _ExportChapter {
-  _ExportChapter(this.chapter, this.text);
+  _ExportChapter(this.chapter, this.text, this.originalLanguage);
 
   final Chapter chapter;
   final ChapterText text;
+  final String? originalLanguage;
 
   String get title => chapter.title;
   String get translatedTitle => chapter.translatedTitle;
-  late final String translatedBody = text.renderTranslation();
+  late final String translatedBody = text.renderTranslation(
+    originalLanguage: originalLanguage,
+  );
 }

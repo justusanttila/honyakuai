@@ -1,0 +1,476 @@
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/providers/ai_service_provider.dart';
+import 'package:honyakuai/core/providers/database_provider.dart';
+import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
+import 'package:honyakuai/features/review/domain/passage_explainer.dart';
+import 'package:honyakuai/features/review/presentation/widgets/ask_panel.dart';
+import 'package:honyakuai/features/review/domain/editor_chat.dart';
+import 'package:honyakuai/features/review/presentation/review_providers.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/queue_backend.dart';
+import '../helpers/texts.dart';
+
+/// Streams one queued answer per request, a few characters at a time.
+class _TextBackend implements mpa.AiService {
+  _TextBackend(this.answers);
+
+  final List<String> answers;
+  final List<List<mpa.ChatMessage>> requests = [];
+
+  @override
+  bool get supportsTools => false;
+
+  @override
+  Stream<mpa.StreamingChunk> generateTextStream(
+    mpa.AIContextResult context, {
+    required String model,
+    double temperature = 0.6,
+    int maxTokens = 4096,
+    int maxContext = 32768,
+    CancelToken? cancelToken,
+    String type = 'unknown',
+  }) async* {
+    requests.add(switch (context) {
+      mpa.MessagesContext(:final messages) => List.of(messages),
+    });
+    final answer = answers.removeAt(0);
+    for (var i = 0; i < answer.length; i += 5) {
+      yield mpa.StreamingChunk.text(
+        answer.substring(i, (i + 5).clamp(0, answer.length)),
+      );
+    }
+  }
+
+  @override
+  Future<String> generateText(
+    mpa.AIContextResult context, {
+    required String model,
+    CancelToken? cancelToken,
+    String type = 'unknown',
+  }) async => '';
+
+  @override
+  Future<List<String>> fetchModels() async => const [];
+
+  @override
+  Future<mpa.ToolTurn> generateToolTurn(
+    mpa.AIContextResult context, {
+    required String model,
+    required List<mpa.ToolDefinition> tools,
+    CancelToken? cancelToken,
+    String type = 'unknown',
+  }) => throw UnimplementedError();
+}
+
+void main() {
+  testWidgets('streams the explanation and answers a follow-up', (
+    tester,
+  ) async {
+    final backend = _TextBackend([
+      '**魔王** (maou) literally means demon king.',
+      'Maou would keep the Japanese flavour.',
+    ]);
+    final ai = AIService(
+      apiKey: 'x',
+      provider: AIProvider.anthropic,
+      model: 'test',
+      backend: backend,
+    );
+    final doc = paired('魔王が来た。', 'The Demon King came.');
+    final explain = ExplainContext.fromDocument(
+      doc,
+      first: 1,
+      selection: 'Demon King',
+    )!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AskPanel(
+            bookId: 'book',
+            passage: explain,
+            explainer: PassageExplainer(ai: ai, context: explain),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('“Demon King”'), findsOneWidget);
+    expect(find.text('魔王が来た。'), findsOneWidget);
+    expect(find.textContaining('literally means demon king'), findsOneWidget);
+    expect(backend.requests.single.last.content, contains('JA: 魔王が来た。'));
+
+    await tester.enterText(
+      find.byKey(const ValueKey('ask-question')),
+      'Why not Maou?',
+    );
+    await tester.tap(find.byKey(const ValueKey('ask-send')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Why not Maou?'), findsOneWidget);
+    expect(find.textContaining('Japanese flavour'), findsOneWidget);
+    final second = backend.requests.last;
+    expect(second.map((m) => m.role), ['system', 'user', 'assistant', 'user']);
+    expect(second.last.content, 'Why not Maou?');
+  });
+
+  testWidgets('a follow-up moves to the top, its answer below it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final long = [
+      for (var i = 0; i < 40; i++) 'Point $i about these words.',
+    ].join('\n\n');
+    final ai = AIService(
+      apiKey: 'x',
+      provider: AIProvider.anthropic,
+      model: 'test',
+      backend: _TextBackend([long, 'Short answer.', long]),
+    );
+    final explain = ExplainContext.fromDocument(
+      paired('魔王が来た。', 'The Demon King came.'),
+      first: 1,
+      selection: 'Demon King',
+    )!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AskPanel(
+            bookId: 'book',
+            passage: explain,
+            explainer: PassageExplainer(ai: ai, context: explain),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Reading the start of the answer, not its end.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
+    await tester.pumpAndSettle();
+
+    Future<void> ask(String question) async {
+      await tester.enterText(
+        find.byKey(const ValueKey('ask-question')),
+        question,
+      );
+      await tester.tap(find.byKey(const ValueKey('ask-send')));
+      await tester.pumpAndSettle();
+    }
+
+    await ask('Why not Maou?');
+    final top = tester.getTopLeft(find.byType(SingleChildScrollView)).dy;
+    expect(
+      tester.getTopLeft(find.text('Why not Maou?')).dy - top,
+      lessThan(60),
+    );
+    expect(
+      tester.getBottomLeft(find.textContaining('Short answer.')).dy - top,
+      lessThan(200),
+    );
+
+    // Also under a long answer, whose end is far below.
+    await ask('Tell me more');
+    expect(tester.getTopLeft(find.text('Tell me more')).dy - top, lessThan(60));
+  });
+
+  group('opened on a book', () {
+    /// How often the panel asked for the Assistant tab.
+    var assistantOpened = 0;
+
+    /// A page with a button that opens the panel on c1.1.
+    Future<AppDatabase> pump(
+      WidgetTester tester,
+      QueueBackend? backend, {
+      bool startEditing = false,
+    }) async {
+      assistantOpened = 0;
+      final db = (await tester.runAsync(() async {
+        final db = AppDatabase.connect(
+          DatabaseConnection(NativeDatabase.memory()),
+        );
+        await db.seedBook('book');
+        await db.seedChapter('book', 0, [
+          ('魔王が来た。', 'The Demon King came.'),
+          ('逃げろ。', 'Run.'),
+        ]);
+        return db;
+      }))!;
+      SharedPreferences.setMockInitialValues({});
+      final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            databaseProvider.overrideWithValue(db),
+            aiServiceProvider.overrideWith(
+              (ref) => backend == null
+                  ? null
+                  : AIService(
+                      apiKey: 'k',
+                      provider: AIProvider.openai,
+                      model: 'm',
+                      backend: backend,
+                    ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) => TextButton(
+                  onPressed: () => askAboutSelection(
+                    context,
+                    ref,
+                    bookId: 'book',
+                    chapterIndex: 0,
+                    first: 1,
+                    selection: 'Demon King',
+                    canEdit: true,
+                    startEditing: startEditing,
+                    openAssistant: () => assistantOpened++,
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      return db;
+    }
+
+    /// Lets the database and the model answer, then the screen.
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> ask(WidgetTester tester, String text) async {
+      await tester.enterText(find.byKey(const ValueKey('ask-question')), text);
+      await tester.tap(find.byKey(const ValueKey('ask-send')));
+      await settle(tester);
+    }
+
+    Future<List<String>> translations(
+      WidgetTester tester,
+      AppDatabase db,
+    ) async => (await tester.runAsync(() => db.translationsOf('book', 0)))!;
+
+    Future<void> unmount(WidgetTester tester, AppDatabase db) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await db.close();
+      });
+      await tester.pump(const Duration(seconds: 10));
+    }
+
+    final change = mpa.ToolTurn(
+      toolCalls: [
+        mpa.ToolCall(
+          id: 'c1',
+          name: 'edit_translation',
+          arguments: {
+            'from': 'c1.1',
+            'lines': ['The Maou came.'],
+          },
+        ),
+      ],
+    );
+
+    testWidgets('explains without tools; a change asked for after that comes '
+        'as a card, and can be undone', (tester) async {
+      final backend = QueueBackend(
+        [change, mpa.ToolTurn(text: 'It says Maou now.')],
+        texts: ['It means **demon king**.'],
+      );
+      final db = await pump(tester, backend);
+      await settle(tester);
+      expect(find.textContaining('demon king'), findsOneWidget);
+      expect(backend.requests, isEmpty);
+
+      await ask(tester, 'Use Maou here');
+      final sent = backend.requests.single;
+      expect(sent.map((m) => m.role), ['system', 'user', 'assistant', 'user']);
+      expect(sent[1].content, contains('JA: 魔王が来た。'));
+      expect(sent[2].content, 'It means **demon king**.');
+      expect(sent.last.content, 'Use Maou here');
+      expect(backend.offered.toSet(), PassageExplainer.followUpTools);
+      // The card waits: nothing has changed yet.
+      expect((await translations(tester, db)).first, 'The Demon King came.');
+
+      await tester.tap(find.text('Approve'));
+      await settle(tester);
+      expect((await translations(tester, db)).first, 'The Maou came.');
+      expect(find.text('It says Maou now.'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect((await translations(tester, db)).first, 'The Demon King came.');
+      await unmount(tester, db);
+    });
+
+    testWidgets('Fix this asks for the change in one tap, and the original '
+        'words can be searched', (tester) async {
+      final backend = QueueBackend(
+        [change, mpa.ToolTurn(text: 'Done.')],
+        texts: ['**魔王** means demon king; Maou may read better.'],
+      );
+      final db = await pump(tester, backend);
+      await settle(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('ask-search-source')),
+          matching: find.text('魔王'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('ask-fix')));
+      await settle(tester);
+      expect(backend.requests.single.last.content, 'Fix this');
+      expect(find.text('Approve'), findsOneWidget);
+      // The conversation is under way: the shortcuts have done their part.
+      expect(find.byKey(const ValueKey('ask-fix')), findsNothing);
+      await unmount(tester, db);
+    });
+
+    testWidgets('the conversation goes on in the Assistant tab', (
+      tester,
+    ) async {
+      final backend = QueueBackend([change], texts: ['It means demon king.']);
+      final db = await pump(tester, backend);
+      await settle(tester);
+      await ask(tester, 'Use Maou here');
+      final container = ProviderScope.containerOf(
+        tester.element(find.text('Open')),
+      );
+      await tester.tap(find.byKey(const ValueKey('ask-more')));
+      await tester.pumpAndSettle();
+      final sub = container.listen(editorChatProvider('book'), (_, _) {});
+      await tester.tap(find.text('Continue in Assistant'));
+      await settle(tester);
+
+      expect(find.byType(AskPanel), findsNothing);
+      expect(assistantOpened, 1);
+      final chat = sub.read()!;
+      expect(chat.entries.first, isA<UserEntry>());
+      expect((chat.entries.first as UserEntry).text, 'Explain “Demon King”.');
+      expect((chat.entries.first as UserEntry).added, ['c1.1']);
+      // The change that was waiting can still be applied there.
+      final card = chat.entries.whereType<ProposalEntry>().single;
+      expect(card.proposal.skipped, isTrue);
+      await tester.runAsync(() => chat.applySkipped('c1'));
+      expect((await translations(tester, db)).first, 'The Maou came.');
+      sub.close();
+      await unmount(tester, db);
+    });
+
+    testWidgets('Edit asks the model nothing and saves what was typed', (
+      tester,
+    ) async {
+      // Works without a model too.
+      final db = await pump(tester, null, startEditing: true);
+      await settle(tester);
+      expect(find.text('魔王が来た。'), findsOneWidget);
+      final field = find.byKey(const ValueKey('ask-field-c1.1'));
+      // The cursor starts at the selected words.
+      expect(
+        tester.widget<TextField>(field).controller!.selection.baseOffset,
+        'The '.length,
+      );
+      await tester.enterText(field, 'The Maou came.');
+      await tester.tap(find.byKey(const ValueKey('ask-save')));
+      await settle(tester);
+      expect(find.byType(AskPanel), findsNothing);
+      expect(await translations(tester, db), ['The Maou came.', 'Run.']);
+
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect((await translations(tester, db)).first, 'The Demon King came.');
+      await unmount(tester, db);
+    });
+
+    testWidgets('typed text is not lost by closing the panel', (tester) async {
+      final backend = QueueBackend([], texts: ['It means demon king.']);
+      final db = await pump(tester, backend, startEditing: true);
+      await settle(tester);
+      expect(backend.textRequests, isEmpty);
+      final field = find.byKey(const ValueKey('ask-field-c1.1'));
+      await tester.enterText(field, 'The Maou came.');
+      await tester.pump();
+
+      // Pulled down, it stays; tapped outside, it asks.
+      await tester.fling(find.text('“Demon King”'), const Offset(0, 400), 2000);
+      await tester.pumpAndSettle();
+      expect(find.byType(AskPanel), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+
+      // Explaining keeps it as well.
+      await tester.tap(find.text('Explain'));
+      await settle(tester);
+      expect(find.text('It means demon king.'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ask-edit')));
+      await settle(tester);
+      expect(find.text('The Maou came.'), findsOneWidget);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AskPanel), findsNothing);
+      expect((await translations(tester, db)).first, 'The Demon King came.');
+      await unmount(tester, db);
+    });
+
+    testWidgets('an edit is refused when the paragraph changed meanwhile', (
+      tester,
+    ) async {
+      final db = await pump(tester, null, startEditing: true);
+      await settle(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.text('Open')),
+      );
+      await tester.runAsync(
+        () => container
+            .read(reviewRepositoryProvider)
+            .replaceParagraphs(
+              bookId: 'book',
+              chapterIndex: 0,
+              from: 1,
+              to: 1,
+              lines: ['The Demon Lord came.'],
+              glossary: const [],
+            ),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('ask-field-c1.1')),
+        'The Maou came.',
+      );
+      await tester.tap(find.byKey(const ValueKey('ask-save')));
+      await settle(tester);
+      expect(find.byType(AskPanel), findsOneWidget);
+      expect((await translations(tester, db)).first, 'The Demon Lord came.');
+      await unmount(tester, db);
+    });
+  });
+}

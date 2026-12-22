@@ -11,7 +11,8 @@ order: 14
 <ul>
   <li>Swipe, or tap the left and right edges of the page. A swipe that starts at the very edge of the screen goes back instead, as everywhere on Android.</li>
   <li>Tap the middle of the page to show the bars. The bottom bar has a slider through the current chapter and buttons to skip to the previous or next chapter.</li>
-  <li>Tap the chapter title in the top bar for the <strong>Contents</strong>, which marks the chapter you are reading.</li>
+  <li>Tap the chapter title in the top bar for the <strong>Contents</strong>, which marks the chapter you are reading. A light bulb on a chapter means the AI suggests a better title for it; tap it to see the title and use it.</li>
+  <li>The bookmark button in the top bar marks the page, or takes the mark off again. Your bookmarks are listed beside the Contents, and stay in place when a chapter is translated again.</li>
   <li>On Android, turn on <strong>Turn pages with volume buttons</strong> in the reading settings.</li>
 </ul>
 
@@ -22,15 +23,26 @@ order: 14
 <p>The <strong>Text and page settings</strong> button in the top bar opens the settings: text size, line spacing, margins, font (Merriweather or the system font), justified text, and the theme: <strong>Auto</strong>, <strong>Light</strong>, <strong>Sepia</strong>, <strong>Dark</strong> or <strong>Black</strong>. The reader keeps your place while you change them.</p>
 
 <h3>Missing Translations</h3>
-<p>In a chapter that is only partly translated, a paragraph without a translation shows the original in gray. Chapters with nothing translated are left out.</p>
+<p>In a chapter that is only partly translated, a paragraph without a translation shows the original in gray. Tap it and choose <strong>Translate</strong> to have it translated on the spot. Where whole chapters have no translation, a page in their place says which, with a button to translate the next one or all of them. They are gray in the Contents.</p>
 
 <h3>Selecting Text</h3>
-<p>Long-press to select words, then choose from the menu:</p>
+<p>Long-press to select words, then choose from the menu. On a phone, what doesn't fit is behind its ⋮ button.</p>
 <ul>
-  <li><strong>Explain</strong>: what the original says there, what the translation changes or loses, and any wordplay, honorifics or slang. Ask follow-up questions in the same sheet.</li>
+  <li><strong>Ask</strong>: a panel explains what the original says there, what the translation changes or loses, and any wordplay, honorifics or slang.</li>
+  <li><strong>Edit</strong>: type in the paragraph yourself, with its original above it. No AI is used.</li>
+  <li><strong>Translate</strong>, in place of Edit, when what you selected has no translation yet.</li>
   <li><strong>Flag</strong>: mark a passage that reads wrong, with a note if you like, and fix it later in the Review tab.</li>
-  <li><strong>Review</strong>: open the selected paragraphs, marked, in the Review tab.</li>
-  <li><strong>Assistant</strong>: add the paragraph to your next message to the assistant.</li>
+  <li><strong>Copy</strong>, <strong>Search the web</strong> for the words, <strong>Open in Review</strong> with the paragraphs marked, and <strong>Select all</strong>.</li>
+</ul>
+
+<h3>Asking and Fixing</h3>
+<p>The first answer in the Ask panel is always just an explanation. Write back to ask more, or to have something changed: "Use her first name here." "Translate this again, it sounds stiff." "Always call it the Holy Capital." Each change comes as a card with the old and new words, which you approve or reject, and you can undo it afterwards.</p>
+<ul>
+  <li><strong>Fix this</strong>, over the message box after an explanation, asks for the fix without typing.</li>
+  <li>The pencil switches to typing in the paragraph yourself.</li>
+  <li>To look up the original words, select them in the panel and search the web, or tap the words it offers when the explanation names them. The ⋮ menu searches for the words you selected in the reader.</li>
+  <li><strong>Continue in Assistant</strong>, in the same menu, takes the conversation along to the <a href="#assistant" data-doc-go="assistant">Assistant</a> tab. Otherwise it is gone when you close the panel.</li>
+  <li>Changes need a model with tool calling. Other models explain and answer, and you can still edit by hand.</li>
 </ul>
 
 <div class="tip-box">

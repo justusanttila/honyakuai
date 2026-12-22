@@ -2,11 +2,13 @@ import 'package:dio/dio.dart';
 
 import '../../../core/database/app_database.dart' as db;
 import '../../../core/database/daos/paragraphs_dao.dart';
+import '../../../core/database/daos/summaries_dao.dart';
 import '../../../core/language/book_languages.dart';
 import '../../../core/language/language_profile.dart';
 import '../../../core/language/languages.dart';
 import '../../../core/text/furigana.dart';
 import '../../ai/domain/services/ai_service.dart';
+import '../../books/domain/book_details_service.dart' show BookDetailsOf;
 import '../../glossary/data/models/glossary.dart';
 import '../../paragraphs/data/chapter_texts.dart';
 import '../../paragraphs/data/save_request.dart';
@@ -18,6 +20,7 @@ import '../../translation/domain/services/translation_engine.dart';
 import '../../translation/domain/session/translation_context_settings.dart';
 import 'paragraph_join.dart';
 import 'review_chapter.dart';
+import 'misalignment.dart';
 import 'translation_checks.dart';
 import 'translation_edit.dart';
 import 'translation_issue.dart';
@@ -129,13 +132,19 @@ class ReviewRepository {
             : OpenChapter(text, await database.issuesOf(text));
       });
 
-  /// The book's original and translated titles.
+  /// The book's original and translated titles, with what the story is
+  /// about, translated where it is.
   Future<BookTitles> bookTitles(String bookId) async {
     final book = await database.booksDao.getBook(bookId);
     if (book == null) throw ArgumentError('The book is gone.');
+    final synopsis = (book.translatedSynopsis ?? '').trim();
     return BookTitles(
       original: book.title,
       translated: (book.translatedTitle ?? '').trim(),
+      synopsis: synopsis.isEmpty ? (book.synopsis ?? '').trim() : synopsis,
+      tags: book.translatedTagList.isEmpty
+          ? book.tagList
+          : book.translatedTagList,
     );
   }
 
@@ -190,6 +199,10 @@ class ReviewRepository {
   /// of those paragraphs reads differently now, the edit is refused with a
   /// [StaleEditException] rather than overwriting the newer text. Throws
   /// [ArgumentError] for an edit that does not fit the chapter.
+  ///
+  /// [summaries] are summary lines the edit puts right along with the
+  /// text, by paragraph number; an empty one goes. [byHand] says the user
+  /// typed it: the summary line around it may be wrong then, and is marked.
   Future<TranslationEdit> replaceParagraphs({
     required String bookId,
     required int chapterIndex,
@@ -198,6 +211,8 @@ class ReviewRepository {
     required List<String> lines,
     required List<GlossaryEntry> glossary,
     Map<int, String?>? expectedBefore,
+    Map<int, String> summaries = const {},
+    bool byHand = false,
     String? turnId,
     String? description,
   }) => _change(
@@ -208,6 +223,8 @@ class ReviewRepository {
       _requireUnchanged(current.document, expectedBefore);
       return replaced(current.document, from, to, lines);
     },
+    summaries: summaries,
+    byHand: byHand,
     turnId: turnId,
     description: description ?? 'Edited ${rangeLabel(chapterIndex, from, to)}',
   );
@@ -221,6 +238,7 @@ class ReviewRepository {
     required Map<int, String> lines,
     required List<GlossaryEntry> glossary,
     Map<int, String?>? expectedBefore,
+    bool byHand = false,
     String? turnId,
     String? description,
   }) => _change(
@@ -235,8 +253,37 @@ class ReviewRepository {
       }
       return updated;
     },
+    byHand: byHand,
     turnId: turnId,
     description: description ?? 'Edited ${lines.length} paragraph(s)',
+  );
+
+  /// The summary of the chapter in row [chapterId], and again whenever it
+  /// changes.
+  Stream<List<SummaryLine>> watchSummary(int chapterId) =>
+      database.summariesDao.watchChapter(chapterId);
+
+  /// The summary lines of the whole book, in order.
+  Future<List<SummaryLine>> summaries(String bookId) =>
+      database.summariesDao.linesOf(bookId);
+
+  /// Sets the summary line on paragraph [number], or takes it away when
+  /// [text] is empty. Setting it as it is says it is still right.
+  Future<TranslationEdit> setSummary({
+    required String bookId,
+    required int chapterIndex,
+    required int number,
+    required String text,
+    String? turnId,
+  }) => _change(
+    bookId,
+    chapterIndex,
+    const [],
+    (current) => current.document,
+    summaries: {number: text},
+    turnId: turnId,
+    description:
+        'Changed the summary at ${ChapterText.aliasFor(chapterIndex, number)}',
   );
 
   /// "c12.3" or "c12.3–c12.5".
@@ -403,6 +450,19 @@ class ReviewRepository {
     return null;
   }
 
+  /// The move that would put right translations of [text] that stand one
+  /// paragraph off from paragraph [from] on, or null when they don't.
+  Future<Misalignment?> misalignmentFrom(
+    String bookId,
+    ChapterText text,
+    int from,
+    List<GlossaryEntry> glossary,
+  ) async => Misalignment.find(
+    text.paragraphs,
+    glossary: glossary,
+    languages: await languages(bookId),
+  ).where((m) => m.from == from).firstOrNull;
+
   /// Moves the translations of paragraphs [from] to [to] (the chapter's
   /// last when null) one paragraph down or up, with their notes: for a
   /// chapter where the model skipped a paragraph, or split one, and
@@ -496,6 +556,7 @@ class ReviewRepository {
         moves: {
           for (final MapEntry(:key, :value) in edit.moves.entries) value: key,
         },
+        restore: edit.summaries,
       );
     } on StaleEditException {
       await database.paragraphsDao.deleteEdit(id);
@@ -643,6 +704,9 @@ class ReviewRepository {
     CancelToken? cancelToken,
   }) async {
     final before = await _writable(bookId, chapterIndex);
+    final summaryBefore = await database.summariesDao.linesOfChapter(
+      before.document.chapterId,
+    );
     final pair = await languages(bookId);
     final measure = await batchMeasureForBook(
       database,
@@ -686,6 +750,12 @@ class ReviewRepository {
           TranslationEdit(
             chapterIndex: chapterIndex,
             rows: rows,
+            summaries: SummaryChange.between(
+              summaryBefore,
+              await database.summariesDao.linesOfChapter(
+                before.document.chapterId,
+              ),
+            ),
             description: onlyMissing
                 ? 'Translated the rest of chapter ${chapterIndex + 1}'
                 : 'Translated chapter ${chapterIndex + 1} again',
@@ -709,12 +779,17 @@ class ReviewRepository {
   /// the history gets no entry (an undo).
   ///
   /// With [moves], filled while [change] runs, notes go from row to row.
+  /// [summaries] and [byHand] are as in [replaceParagraphs]; [restore] are
+  /// changes to the summary to take back.
   Future<TranslationEdit> _change(
     String bookId,
     int chapterIndex,
     List<GlossaryEntry> glossary,
     ChapterText Function(OpenChapter current) change, {
     Map<int, int> moves = const {},
+    Map<int, String> summaries = const {},
+    bool byHand = false,
+    List<SummaryChange> restore = const [],
     String? description,
     String? turnId,
   }) async {
@@ -726,11 +801,21 @@ class ReviewRepository {
       final edit = TranslationEdit(
         chapterIndex: chapterIndex,
         rows: rows,
+        summaries: await _changeSummary(
+          current.document,
+          summaries: summaries,
+          edited: byHand ? {for (final row in rows) row.id} : const {},
+          restore: restore,
+        ),
         moves: {...moves},
         description: description ?? '',
         turnId: turnId,
       );
-      if (rows.isEmpty) return edit;
+      if (rows.isEmpty) {
+        return edit.summaries.isEmpty || description == null
+            ? edit
+            : _remember(bookId, edit);
+      }
       await database.paragraphsDao.saveTranslations({
         for (final row in rows)
           if (row.before != row.after) row.id: row.after,
@@ -761,6 +846,61 @@ class ReviewRepository {
     });
   }
 
+  /// Sets the lines of [summaries] (by paragraph number), takes back
+  /// [restore], and marks the lines around the paragraph rows [edited] by
+  /// hand as maybe not right any more. Returns what changed.
+  Future<List<SummaryChange>> _changeSummary(
+    ChapterText text, {
+    required Map<int, String> summaries,
+    required Set<int> edited,
+    required List<SummaryChange> restore,
+  }) async {
+    if (summaries.isEmpty && edited.isEmpty && restore.isEmpty) return const [];
+    final dao = database.summariesDao;
+    final before = await dao.linesOfChapter(text.chapterId);
+    final byRow = {for (final line in before) line.rowId: line};
+    for (final change in restore) {
+      // One changed again since stays.
+      final now = byRow[change.id];
+      if (now?.text != change.after ||
+          (now?.outdated ?? false) != change.outdatedAfter) {
+        continue;
+      }
+      await dao.setLine(
+        change.id,
+        change.before,
+        outdated: change.outdatedBefore,
+      );
+    }
+    for (final MapEntry(key: number, value: line) in summaries.entries) {
+      final p = text.paragraph(number);
+      if (p == null) {
+        throw ArgumentError(
+          '${ChapterText.aliasFor(text.chapterIndex, number)} is not a '
+          'paragraph of chapter ${text.number}.',
+        );
+      }
+      // A line may be on any of the lines joined into the paragraph.
+      await dao.replace(
+        [for (final row in p.rows) row.id],
+        {if (line.trim().isNotEmpty) p.id: line},
+      );
+    }
+    for (final id in edited) {
+      final number = text.byRow(id)?.number;
+      if (number == null || before.isEmpty) continue;
+      // A line tells what happens from its paragraph on.
+      final line =
+          before.where((l) => l.number <= number).lastOrNull ?? before.first;
+      if (line.outdated) continue;
+      await dao.setLine(line.rowId, line.text, outdated: true);
+    }
+    return SummaryChange.between(
+      before,
+      await dao.linesOfChapter(text.chapterId),
+    );
+  }
+
   Future<TranslationEdit> _remember(String bookId, TranslationEdit edit) async {
     final id = await database.paragraphsDao.addEdit(
       bookId: bookId,
@@ -772,6 +912,7 @@ class ReviewRepository {
       id: id,
       chapterIndex: edit.chapterIndex,
       rows: edit.rows,
+      summaries: edit.summaries,
       moves: edit.moves,
       description: edit.description,
       turnId: edit.turnId,

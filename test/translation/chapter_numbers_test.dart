@@ -9,9 +9,9 @@ void main() {
   ]);
 
   test('rows are numbered by their place in the book', () {
-    expect(chapterNumbersOf(items, 0), [null, '1', '2', '3', '4', '5', '6']);
+    expect(chapterNumbersOf(items, 0), ['1', '2', '3', '4', '5', '6']);
     // A web novel imported from chapter 101 on.
-    expect(chapterNumbersOf(items, 100).skip(1).take(2), ['101', '102']);
+    expect(chapterNumbersOf(items, 100).take(2), ['101', '102']);
   });
 
   test('a range selects the untranslated chapters between both ends', () {

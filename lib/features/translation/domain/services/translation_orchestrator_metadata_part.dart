@@ -1,7 +1,21 @@
 part of 'translation_orchestrator.dart';
 
-/// Translates the book's title, author, chapter titles, synopsis and tags:
-/// the book details of a run, and the book page's Translate book details.
+/// What a book has besides its text, each translated on its own: see
+/// [translateBookMetadata].
+enum BookDetailsPart {
+  /// The title and the author's name.
+  title,
+
+  /// The synopsis and tags.
+  about,
+
+  chapterTitles,
+}
+
+/// Translates what is still missing of the book's [parts]: the title and
+/// author, the synopsis and tags, and the chapter titles (of
+/// [onlyChapters], by index, when given). What has a translation, by hand
+/// or not, stays as it is, and with nothing missing no request is made.
 ///
 /// Titles go in requests of [metadataTitlesPerRequest], since a long web
 /// novel has more chapter titles than one answer can hold; the synopsis
@@ -9,9 +23,6 @@ part of 'translation_orchestrator.dart';
 /// come back. What the model left out or left in Japanese stays
 /// untranslated, and this then fails saying what, so a retry asks for only
 /// those.
-///
-/// With [maxTitles], only that many of the chapter titles still to do are
-/// translated, the first ones, so a run does the rest.
 Future<(int sentTokens, int receivedTokens)> translateBookMetadata({
   required TranslationRepository repo,
   required AIService ai,
@@ -22,38 +33,40 @@ Future<(int sentTokens, int receivedTokens)> translateBookMetadata({
   CancelToken? cancelToken,
   double temperature = 0.3,
   LanguagePair languages = LanguagePair.japaneseToEnglish,
-  int? maxTitles,
+  Set<BookDetailsPart> parts = const {...BookDetailsPart.values},
+  Set<int>? onlyChapters,
 }) async {
-  final dbChapters = await repo.getChaptersByBook(bookId);
-  final titled = dbChapters
-      .where((ch) => ch.chapterIndex >= 0)
-      .where((ch) => TranslationRepository.isTitleToTranslate(ch.title))
-      .toList();
   final book = await repo.getBook(bookId);
-  final hasBookTitle = book?.translatedTitle?.trim().isNotEmpty ?? false;
-  final untranslated = titled
-      .where((ch) => ch.translatedTitle.trim().isEmpty)
-      .toList();
-  final detailsMissing = book?.detailsNeedTranslation ?? false;
-  // Some titles are translated already: chapters added after the titles
-  // were translated (a Syosetu novel loaded in parts), titles an earlier
-  // attempt missed, or a synopsis looked up after them. Translate only the
-  // rest and keep what is shown. Asked with nothing left to do, start
-  // over.
-  final resume =
-      untranslated.length < titled.length &&
-      (untranslated.isNotEmpty || !hasBookTitle || detailsMissing);
-  final toDo = resume ? untranslated : titled;
-  final metadataChapters = maxTitles == null
-      ? toDo
-      : toDo.take(maxTitles).toList();
-  final needBookTitle = !resume || !hasBookTitle;
+  final keptTitle = (book?.translatedTitle ?? '').trim();
+  final wantsTitle = parts.contains(BookDetailsPart.title);
+  final needBookTitle = wantsTitle && keptTitle.isEmpty;
+  // A title written by hand has no author's name with it yet.
+  final needAuthor =
+      wantsTitle &&
+      (book?.author ?? '').trim().isNotEmpty &&
+      (book?.translatedAuthor ?? '').trim().isEmpty;
+  final metadataChapters = [
+    if (parts.contains(BookDetailsPart.chapterTitles))
+      for (final ch in await repo.getChaptersByBook(bookId))
+        if (ch.chapterIndex >= 0 &&
+            (onlyChapters == null || onlyChapters.contains(ch.chapterIndex)) &&
+            ch.translatedTitle.trim().isEmpty &&
+            TranslationRepository.isTitleToTranslate(ch.title))
+          ch,
+  ];
   final synopsis = (book?.synopsis ?? '').trim();
   final tags = book?.tagList ?? const <String>[];
   final details =
-      (synopsis.isNotEmpty || tags.isNotEmpty) && (!resume || detailsMissing)
+      parts.contains(BookDetailsPart.about) &&
+          (book?.detailsNeedTranslation ?? false)
       ? (synopsis: synopsis, tags: tags)
       : null;
+  if (!needBookTitle &&
+      !needAuthor &&
+      details == null &&
+      metadataChapters.isEmpty) {
+    return (0, 0);
+  }
   // Translated already and not asked again, they set the titles' tone.
   final bookContext = book == null || details != null
       ? ''
@@ -109,11 +122,14 @@ Future<(int sentTokens, int receivedTokens)> translateBookMetadata({
     sentTokens += result.inputTokens;
     receivedTokens += result.outputTokens;
 
-    if (needBookTitle && bookTitle == null && result.title != null) {
-      final title = result.title!;
-      final author = result.author ?? originalAuthor;
+    final title = keptTitle.isEmpty ? result.title : keptTitle;
+    if ((needBookTitle || needAuthor) && bookTitle == null && title != null) {
       bookTitle = title;
-      await repo.updateTranslatedMetadata(bookId, title, author);
+      await repo.updateTranslatedMetadata(
+        bookId,
+        title,
+        result.author ?? originalAuthor,
+      );
     }
 
     if (c == 0 && details != null) {

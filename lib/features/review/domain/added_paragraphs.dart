@@ -8,6 +8,7 @@ class AddedParagraph {
     required this.chapterIndex,
     required this.number,
     this.preview = '',
+    this.words = '',
   });
 
   final int chapterIndex;
@@ -16,6 +17,9 @@ class AddedParagraph {
   /// The start of its English (or Japanese) text when it was added, for
   /// the chip in the composer.
   final String preview;
+
+  /// The words of the original selected in it, when only they are meant.
+  final String words;
 
   String get alias => ChapterText.aliasFor(chapterIndex, number);
 
@@ -68,11 +72,19 @@ class AddedParagraphsBlock {
             '${languages.target.name}: '
             '${_oneLine(paragraph.translation ?? '(not translated)')}',
           );
+        if (p.words.isNotEmpty) {
+          out.writeln('Selected in it: "${_oneLine(p.words)}"');
+        }
       }
     }
     out.writeln(end);
     return out.toString();
   }
+
+  /// A block that says [body] about the paragraphs [aliases], for a
+  /// message about a passage put together elsewhere.
+  static String wrap(Iterable<String> aliases, String body) =>
+      '$tag ${aliases.join(', ')}]\n$body\n$end\n';
 
   static Future<OpenChapter?> _chapter(
     ReviewRepository repository,
@@ -87,6 +99,27 @@ class AddedParagraphsBlock {
   }
 
   static String _oneLine(String text) => text.replaceAll('\n', ' ').trim();
+
+  static final _selectedLine = RegExp(r'^Selected in it: "(.*)"$');
+
+  /// The words of the original that were selected in the paragraphs of the
+  /// block [text] starts with, by alias.
+  static Map<String, String> wordsIn(String text) {
+    final (_, aliases) = strip(text);
+    final words = <String, String>{};
+    if (aliases.isEmpty) return words;
+    String? alias;
+    for (final line in text.split('\n').skip(1)) {
+      if (line == end) break;
+      if (aliases.contains(line)) {
+        alias = line;
+      } else if (_selectedLine.firstMatch(line) case final m?
+          when alias != null) {
+        words[alias] = m.group(1)!;
+      }
+    }
+    return words;
+  }
 
   /// [text] without a leading block, and the aliases the block named.
   static (String, List<String>) strip(String text) {

@@ -10,6 +10,7 @@ import 'package:honyakuai/features/input/domain/syosetu/novel_episode_reader.dar
 import 'package:honyakuai/features/input/domain/syosetu/novel_search_agent.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
 import 'package:honyakuai/features/input/domain/syosetu/written_tool_call.dart';
+import 'package:honyakuai/features/library_chat/domain/library_book.dart';
 import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/find_novel_icon.dart';
 import 'package:honyakuai/features/translation/presentation/providers/web_novel_imports.dart';
@@ -79,7 +80,7 @@ void main() {
 
     test('R18 queries use nocgenre and not genre', () {
       const query = NarouSearchQuery(
-        site: NarouSite.r18,
+        site: NovelSite.r18,
         genres: [201],
         r18Sites: [2],
       );
@@ -347,17 +348,19 @@ void main() {
         submit('d'),
         submit('e'),
       ]);
-      agent.library = {
-        'n0821go': const LibraryNovel(
-          ncode: 'n0821go',
+      agent.library = const [
+        LibraryBook(
+          id: 'elf',
+          code: 'narou:n0821go',
           title: 'ハイエルフ',
           englishTitle: 'Reborn as a High Elf',
+          shelves: ['Favourites'],
         ),
-      };
+      ];
       await agent.ask('slow life');
       final first = sent.first.last.content;
-      expect(first, contains('already in my library: n0821go 「ハイエルフ」'));
-      expect(first, contains('(Reborn as a High Elf)'));
+      expect(first, contains('Books in my library:\nb1 narou:n0821go 「ハイエルフ」'));
+      expect(first, contains('(Reborn as a High Elf); shelves: Favourites)'));
       // Search results mark the owned novel on its first line only.
       final results = sent[1].last.content;
       expect(
@@ -371,13 +374,31 @@ void main() {
       expect(sent.last.last.content, isNot(contains('library')));
 
       // A novel added and one removed: only those are told.
-      agent.library = {
-        'n2222bb': const LibraryNovel(ncode: 'n2222bb', title: '農業'),
-      };
+      agent.library = const [
+        LibraryBook(id: 'farm', code: 'narou:n2222bb', title: '農業'),
+      ];
       await agent.ask('again');
       final changed = sent.last.last.content;
-      expect(changed, contains('Now also in my library: n2222bb 「農業」.'));
-      expect(changed, contains('No longer in my library: n0821go'));
+      expect(
+        changed,
+        contains('Now also in my library:\nb2 narou:n2222bb 「農業」)'),
+      );
+      expect(changed, contains('No longer in my library: b1)'));
+
+      // Read since: the book is told again, under the same name.
+      agent.library = const [
+        LibraryBook(
+          id: 'farm',
+          code: 'narou:n2222bb',
+          title: '農業',
+          reading: ReadingState.finished,
+        ),
+      ];
+      await agent.ask('and now');
+      expect(
+        sent.last.last.content,
+        contains('Changed in my library:\nb2 narou:n2222bb 「農業」; finished)'),
+      );
 
       // A restored search remembers what it was told.
       final restored = agentWith([submit('x')])
@@ -425,31 +446,76 @@ void main() {
       novelDatesLabel(novel),
       'Started Mar 2019 · Last chapter 17 May 2024',
     );
-    final stored = NarouNovel.fromStored(novel.toJson())!;
+    final stored = FoundNovel.fromStored(novel.toJson())!;
     expect(stored.firstPublished, novel.firstPublished);
     expect(const NarouSearchQuery().toParameters()['of'], contains('gf'));
   });
 
-  test('library novels come from Syosetu books only', () {
-    Book book(String id, String title, String? url, {String? english}) => Book(
+  test('the chat hears of every book, its shelves and how far it is read', () {
+    Book book(
+      String id,
+      String title,
+      String? url, {
+      String? english,
+      int project = 1,
+      String? place,
+      String? status,
+    }) => Book(
       id: id,
       title: title,
       translatedTitle: english,
       language: 'ja',
       readAsIs: false,
       sourceUrl: url,
+      projectId: project,
+      readingPlace: place,
+      storyStatus: status,
       createdAt: DateTime(2026),
       lastAccessedAt: DateTime(2026),
     );
-    final library = libraryNovelsOf([
-      book('1', 'ハイエルフ', 'https://ncode.syosetu.com/n0821go/', english: 'Elf'),
-      book('2', '夜', 'https://novel18.syosetu.com/N1234AB/'),
-      book('3', 'カクヨム', 'https://kakuyomu.jp/works/1177354054881165840'),
-      book('4', 'EPUB', null),
+    Project project(int id, String name) =>
+        Project(id: id, name: name, createdAt: DateTime(2026));
+    String at(int chapter) => '{"chapter":"c1","chapterIndex":$chapter}';
+    final library = libraryBooksOf(
+      [
+        book(
+          '1',
+          'ハイエルフ',
+          'https://ncode.syosetu.com/n0821go/',
+          english: 'Elf',
+          place: at(9),
+          status: 'ongoing',
+        ),
+        book('2', '夜', 'https://novel18.syosetu.com/N1234AB/', project: 2),
+        book(
+          '3',
+          'カクヨム',
+          'https://kakuyomu.jp/works/1177354054881165840',
+          project: 3,
+          place: at(2),
+        ),
+        book('4', 'EPUB', null, project: 4, place: at(9), status: 'finished'),
+        book('5', 'EPUB 2', null, project: 4),
+      ],
+      projects: [project(4, 'Two files')],
+      shelves: [
+        Shelf(id: 7, name: 'Best', position: 0, createdAt: DateTime(2026)),
+      ],
+      seriesByShelf: {
+        7: {1, 4},
+      },
+      counts: {
+        for (final id in ['1', '2', '3', '4', '5'])
+          id: (stored: 10, translated: 0),
+      },
+    );
+    expect(library.map((b) => b.describe()), [
+      'narou:n0821go 「ハイエルフ」 (Elf); shelves: Best; caught up',
+      'r18:n1234ab 「夜」',
+      'kakuyomu:1177354054881165840 「カクヨム」; reading',
+      '「EPUB」; series: Two files; shelves: Best; finished',
+      '「EPUB 2」; series: Two files; shelves: Best',
     ]);
-    expect(library.keys, ['n0821go', 'n1234ab']);
-    expect(library['n0821go']!.describe(), 'n0821go 「ハイエルフ」 (Elf)');
-    expect(library['n1234ab']!.describe(), 'n1234ab 「夜」');
   });
 
   testWidgets('a result card says when the novel is in the library', (
@@ -473,7 +539,6 @@ void main() {
             ),
             inLibrary: true,
             onImport: () {},
-            onMoreLike: () {},
           ),
         ),
       ),
@@ -509,7 +574,6 @@ void main() {
                   why: 'Finished, long, and centred on slow life.',
                 ),
                 onImport: () => imported = novel.link,
-                onMoreLike: () {},
               ),
             ],
           ),
@@ -560,8 +624,7 @@ void main() {
                     why: '',
                   ),
                   onImport: () {},
-                  onMoreLike: () {},
-                  onDiscuss: () {},
+                  onReference: () {},
                   attached: done,
                   imported: done,
                 ),
@@ -571,15 +634,13 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
-      final discuss = tester.getRect(find.byKey(const Key('discuss-n0821go')));
-      final more = tester.getRect(find.byKey(const Key('more-like-n0821go')));
+      final reference = tester.getRect(
+        find.byKey(const Key('reference-n0821go')),
+      );
       final import = tester.getRect(find.byKey(const Key('import-n0821go')));
-      expect(more.center.dy, discuss.center.dy);
-      expect(import.center.dy, discuss.center.dy);
-      expect(discuss.right, lessThanOrEqualTo(more.left));
-      expect(more.right, lessThanOrEqualTo(import.left));
-      expect(find.text(done ? 'Attached' : 'Discuss'), findsOneWidget);
-      expect(find.text('Similar'), findsOneWidget);
+      expect(import.center.dy, reference.center.dy);
+      expect(reference.right, lessThanOrEqualTo(import.left));
+      expect(find.text(done ? 'Attached' : 'Reference'), findsOneWidget);
       expect(find.text(done ? 'Imported' : 'Import'), findsOneWidget);
     }
   });
@@ -607,7 +668,6 @@ void main() {
                 rank: 1,
                 pick: pick,
                 onImport: () {},
-                onMoreLike: () {},
                 importJob: job,
                 onShowImport: (j) => shown.add(j.id),
                 onOpenBook: opened.add,
@@ -660,7 +720,10 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.text('Tell me what you want to read.'), findsOneWidget);
+    expect(
+      find.text('Find something to read, or ask about your books.'),
+      findsOneWidget,
+    );
     // The 18+ switch lives in Settings, not in the top bar.
     expect(find.text('18+'), findsNothing);
     await unmount(tester);
@@ -716,7 +779,7 @@ void main() {
       'agent': agent.toJson(),
     };
 
-    final search = NovelSearch(api: NarouSearchApi(), store: store);
+    final search = NovelSearch(search: NarouSearchApi().search, store: store);
     await Future<void>.delayed(Duration.zero);
     expect(search.rounds.single.request, 'slow life');
     final restored = search.picks!.single;
@@ -993,7 +1056,7 @@ void main() {
       _apiBody([_novel('n0821go'), _novel('n2222bb')]),
       const NarouSearchQuery(),
     ).novels;
-    Map<String, dynamic> pick(NarouNovel n, String title) => NovelPick(
+    Map<String, dynamic> pick(FoundNovel n, String title) => NovelPick(
       novel: n,
       englishTitle: title,
       summary: '',
@@ -1033,11 +1096,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('narou:n0821go')), findsOneWidget);
 
-    // Discuss attaches a novel as a chip above the input.
-    await tester.tap(find.byKey(const Key('discuss-n2222bb')));
+    // Reference attaches a novel as a chip above the input.
+    await tester.tap(find.byKey(const Key('reference-n2222bb')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('attached-n2222bb')), findsOneWidget);
     expect(find.text('Attached'), findsOneWidget);
+    // With nothing written yet, novels like it are one more tap away.
+    expect(find.text('More like this'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Is it finished?');
+    await tester.pump();
+    expect(find.text('More like this'), findsNothing);
     await unmount(tester);
   });
 
@@ -1318,7 +1386,10 @@ void main() {
       expect(text, contains('Synopsis: An elf gets bored.'));
       expect(text, contains('Tags: Slow life, Elves.'));
 
-      final search = NovelSearch(api: NarouSearchApi(), store: _MemoryStore());
+      final search = NovelSearch(
+        search: NarouSearchApi().search,
+        store: _MemoryStore(),
+      );
       await Future<void>.delayed(Duration.zero);
       search.attachBook(book);
       search.attachBook(book);
@@ -1433,7 +1504,7 @@ void main() {
       ]);
       final ai = service(backend);
       final store = _MemoryStore();
-      final search = NovelSearch(api: NarouSearchApi(), store: store);
+      final search = NovelSearch(search: NarouSearchApi().search, store: store);
       await Future<void>.delayed(Duration.zero);
       final novel = NarouSearchApi.parse(
         _apiBody([_novel('n0821go')]),
@@ -1487,7 +1558,10 @@ void main() {
         failures: {2: Exception('offline')},
       );
       final ai = service(backend);
-      final search = NovelSearch(api: NarouSearchApi(), store: _MemoryStore());
+      final search = NovelSearch(
+        search: NarouSearchApi().search,
+        store: _MemoryStore(),
+      );
       await Future<void>.delayed(Duration.zero);
       await search.send('first', ai: ai);
       await search.send('second', ai: ai);
@@ -1568,7 +1642,10 @@ void main() {
   testWidgets('Find a novel icon spins while a reply is being written', (
     tester,
   ) async {
-    final search = NovelSearch(api: NarouSearchApi(), store: _MemoryStore());
+    final search = NovelSearch(
+      search: NarouSearchApi().search,
+      store: _MemoryStore(),
+    );
     await tester.pumpWidget(
       ProviderScope(
         overrides: [novelSearchProvider.overrideWith((ref) => search)],

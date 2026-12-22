@@ -7,6 +7,7 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/language/languages.dart';
 import '../../../../services/app_logger.dart';
 import '../../../books/domain/book_details_service.dart' show BookDetailsOf;
+import '../../../input/domain/syosetu/chapter_numbers.dart';
 import '../../../paragraphs/domain/source_lines.dart';
 import '../models/translatable_chapter.dart';
 
@@ -21,7 +22,6 @@ class TranslationRepository {
     required String title,
     String? author,
     required String language,
-    String? epubPath,
     String? yamlPath,
   }) async {
     final existing = await db.booksDao.getBook(bookId);
@@ -33,9 +33,7 @@ class TranslationRepository {
         // A book keeps the language it was added with (detected, or chosen
         // by hand); only a new row takes [language].
         language: existing?.language ?? language,
-        // Storing the chapters passes no path; the one the book was added
-        // with stays.
-        epubPath: Value(epubPath ?? existing?.epubPath),
+        epubPath: Value(existing?.epubPath),
         yamlPath: Value(yamlPath),
         translatedTitle: Value(existing?.translatedTitle),
         translatedAuthor: Value(existing?.translatedAuthor),
@@ -80,6 +78,7 @@ class TranslationRepository {
             originalFilename: Value(chapter.originalFilename),
             imageRefs: jsonEncode(chapter.imageRefs),
             sourceUrl: Value(chapter.sourceUrl),
+            siteNumber: Value(_siteNumber(index, chapter)),
           ),
         );
         await db.paragraphsDao.insertLines(id, lines[i]);
@@ -87,6 +86,15 @@ class TranslationRepository {
       await _fillBookSourceUrl(bookId, bookMetadata['sourceUrl']);
       return ids;
     });
+  }
+
+  /// The chapter's number on its site, when that has to be kept because
+  /// nothing else says it.
+  static int? _siteNumber(int index, TranslatableChapter chapter) {
+    final number = chapter.siteNumber;
+    return number == impliedSiteNumber(index, chapter.sourceUrl)
+        ? null
+        : number;
   }
 
   /// Text enough to notice while it is read into paragraphs: a whole book
@@ -119,9 +127,10 @@ class TranslationRepository {
         .write(BooksCompanion(sourceUrl: Value(url)));
   }
 
-  /// Notes the site pages of a web novel stored before they were kept:
-  /// the book's from [bookUrl], each chapter's from the chapter parsed
-  /// from the same file at its place. Only empty ones are filled.
+  /// Notes the site pages and numbers of a web novel stored before they
+  /// were kept: the book's page from [bookUrl], each chapter's from the
+  /// chapter parsed from its file at the same place. Only empty ones are
+  /// filled.
   Future<void> fillSourceUrls({
     required String bookId,
     String? bookUrl,
@@ -129,9 +138,19 @@ class TranslationRepository {
   }) => db.transaction(() async {
     await _fillBookSourceUrl(bookId, bookUrl);
     for (final (i, chapter) in chapters.indexed) {
+      final index = chapterIndexOf(chapter.id) ?? i;
+      final number = _siteNumber(index, chapter);
+      if (number != null) {
+        await (db.update(db.chapters)..where(
+              (c) =>
+                  c.bookId.equals(bookId) &
+                  c.chapterIndex.equals(index) &
+                  c.siteNumber.isNull(),
+            ))
+            .write(ChaptersCompanion(siteNumber: Value(number)));
+      }
       final url = chapter.sourceUrl;
       if (url == null) continue;
-      final index = chapterIndexOf(chapter.id) ?? i;
       await (db.update(db.chapters)..where(
             (c) =>
                 c.bookId.equals(bookId) &
@@ -178,14 +197,22 @@ class TranslationRepository {
       db.booksDao.getTranslatedMetadata(bookId);
 
   /// Whether the book's title, its synopsis and tags, and every chapter
-  /// title worth translating have their translation.
-  Future<bool> bookDetailsTranslated(String bookId) async {
+  /// title worth translating have their translation; with [chapters], only
+  /// the book's title and the titles of those, by index.
+  Future<bool> bookDetailsTranslated(
+    String bookId, {
+    Set<int>? chapters,
+  }) async {
     final book = await getBook(bookId);
     if (book == null) return false;
-    return bookDetailsDone(book, [
+    final titles = [
       for (final chapter in await getChaptersByBook(bookId))
-        (title: chapter.title, translated: chapter.translatedTitle),
-    ]);
+        if (chapters == null || chapters.contains(chapter.chapterIndex))
+          (title: chapter.title, translated: chapter.translatedTitle),
+    ];
+    return chapters == null
+        ? bookDetailsDone(book, titles)
+        : (book.translatedTitle ?? '').trim().isNotEmpty && titlesDone(titles);
   }
 
   /// [bookDetailsTranslated] for a book and chapter titles at hand.
@@ -195,9 +222,14 @@ class TranslationRepository {
   ) =>
       (book.translatedTitle ?? '').trim().isNotEmpty &&
       !book.detailsNeedTranslation &&
-      titles.every(
-        (t) => t.translated.trim().isNotEmpty || !isTitleToTranslate(t.title),
-      );
+      titlesDone(titles);
+
+  /// Whether none of the chapter [titles] waits for its translation.
+  static bool titlesDone(
+    Iterable<({String title, String translated})> titles,
+  ) => titles.every(
+    (t) => t.translated.trim().isNotEmpty || !isTitleToTranslate(t.title),
+  );
 
   static final _shortNumber = RegExp(r'^\d{1,2}$');
 
@@ -240,22 +272,17 @@ class TranslationRepository {
 
   /// Takes the translation off the whole text and every chapter title. The
   /// book keeps its translated title until the next run gives it a new one.
-  Future<void> resetAllTranslations(String bookId) =>
-      db.transaction(() async {
-        final chapters = await getChaptersByBook(bookId);
-        await db.paragraphsDao.clearTranslations([
-          for (final chapter in chapters) chapter.id,
-        ]);
-        await _clearTitles(chapters);
-      });
+  Future<void> resetAllTranslations(String bookId) => db.transaction(() async {
+    final chapters = await getChaptersByBook(bookId);
+    await db.paragraphsDao.clearTranslations([
+      for (final chapter in chapters) chapter.id,
+    ]);
+    await _clearTitles(chapters);
+  });
 
-  /// Takes the translation off the book's title, author, synopsis, tags
-  /// and chapter titles.
-  Future<void> resetMetadataTranslation(String bookId) =>
-      db.transaction(() async {
-        await db.booksDao.clearTranslatedDetails(bookId);
-        await _clearTitles(await getChaptersByBook(bookId));
-      });
+  /// Takes the translation off every chapter title.
+  Future<void> resetChapterTitles(String bookId) =>
+      db.transaction(() async => _clearTitles(await getChaptersByBook(bookId)));
 
   Future<void> _clearTitles(List<Chapter> chapters) async {
     for (final chapter in chapters) {

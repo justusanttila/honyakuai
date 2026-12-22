@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../books/presentation/book_titles_jobs.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/language/book_language_detection.dart';
 import '../../../core/language/languages.dart';
@@ -10,6 +12,7 @@ import '../../../core/providers/project_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
+import '../../../services/chapter_notices.dart';
 import '../../books/domain/book_structure.dart';
 import '../domain/project_library.dart';
 
@@ -58,13 +61,20 @@ class ProjectController {
         if (book != null) {
           if (book.projectId != null) current = book.projectId!;
           if (book.epubPath == null && !isMissingFilePath(path)) {
-            await _library.locate(book, path);
+            if (await _db.paragraphsDao.bookHasChapters(book.id)) {
+              ref.read(epubPathProvider.notifier).state = ProjectLibrary.pathOf(
+                book,
+              );
+              ref.read(epubPathValidProvider.notifier).state = true;
+            } else {
+              await _library.locate(book, path);
+            }
           }
         } else if (isMissingFilePath(path)) {
           await settings.clearEpubPath();
           ref.read(epubPathProvider.notifier).state = null;
         } else if (await File(path).exists()) {
-          await _library.addOrOpenFile(
+          await _library.addOrOpen(
             projectId: current,
             path: path,
             inputStyle: settings.getInputStyleId(),
@@ -137,6 +147,9 @@ class ProjectController {
       await ref.read(settingsServiceProvider).setCurrentProjectId(projectId);
     }
     await openBook(book);
+    // Its new chapters are no news any more, on any device.
+    await _db.booksDao.markChaptersSeen(bookId);
+    unawaited(ChapterNotices.instance.clear(bookId));
     return true;
   }
 
@@ -175,18 +188,19 @@ class ProjectController {
       inputStyle: ref.read(inputStyleIdProvider),
       readAsIs: readAsIs,
     );
+    ref.read(bookTitlesProvider.notifier).onBookAdded(book.id);
     await openBook(book);
     return book;
   }
 
   /// Adds [path] as a book of [projectId] without opening it, for work
   /// that finishes in the background. With no [projectId] a new book gets
-  /// a series of its own named [seriesName], and a book the file already
-  /// is stays where it is. Throws [BookInOtherProjectException] when the
+  /// a series of its own, and a book the file already is stays where it is. Throws [BookInOtherProjectException] when the
   /// file is a book of another series than [projectId].
   ///
   /// A new book's chapters, text and pictures are stored right away
-  /// (`BookStructure`), so it never needs its file again.
+  /// (`BookStructure`), so it never needs its file again. When that fails,
+  /// the book page tries again as it opens.
   ///
   /// With [readAsIs] the book is read in its own language, untranslated.
   /// A new book whose language turns out to be the translation language
@@ -195,35 +209,52 @@ class ProjectController {
     int? projectId,
     String path, {
     String? inputStyle,
-    String? seriesName,
-    String? bookId,
     bool readAsIs = false,
   }) async {
     final book = await (projectId == null
-        ? _library.addInNewSeries(
-            path: path,
-            seriesName: seriesName,
-            inputStyle: inputStyle,
-            bookId: bookId,
-          )
-        : _library.addOrOpenFile(
+        ? _library.addInNewSeries(path: path, inputStyle: inputStyle)
+        : _library.addOrOpen(
             projectId: projectId,
             path: path,
             inputStyle: inputStyle,
-            bookId: bookId,
           ));
     try {
-      await ref
-          .read(bookStructureProvider)
-          .storeIfMissing(bookId: book.id, path: path);
+      await ref.read(bookStructureProvider).takeFromFile(book.id);
     } catch (e, st) {
-      // The book page tries again when it opens.
       AppLogger().w(
         'Could not store the chapters of ${book.id}',
         error: e,
         stackTrace: st,
       );
     }
+    return _readyToRead(book, readAsIs: readAsIs);
+  }
+
+  /// [addFileTo] for web novel [bookId], whose chapters are stored already:
+  /// gives it its series, called [title] when it is a new one.
+  Future<Book> addNovel(
+    int? projectId, {
+    required String bookId,
+    required String title,
+    bool readAsIs = false,
+  }) async {
+    final book = await (projectId == null
+        ? _library.addInNewSeries(
+            title: title,
+            inputStyle: 'syosetu_html',
+            bookId: bookId,
+          )
+        : _library.addOrOpen(
+            projectId: projectId,
+            title: title,
+            inputStyle: 'syosetu_html',
+            bookId: bookId,
+          ));
+    return _readyToRead(book, readAsIs: readAsIs);
+  }
+
+  /// Works out a new book's language, and whether it is only read.
+  Future<Book> _readyToRead(Book book, {required bool readAsIs}) async {
     final prefs = ref.read(sharedPreferencesProvider);
     // Detection runs once per book, so a book not looked at before is new.
     final isNew =
@@ -245,15 +276,19 @@ class ProjectController {
     return (await _db.booksDao.getBook(book.id)) ?? book;
   }
 
-  /// Points a book whose file moved at the file's new place.
+  /// Reads a book that still needs its file from the file's new place.
   Future<void> locate(Book book, String path) async {
     await _library.locate(
       book,
       path,
       inputStyle: ref.read(inputStyleIdProvider),
     );
-    final updated = await _db.booksDao.getBook(book.id);
-    if (updated != null && _isOpen(book)) await openBook(updated);
+    try {
+      await ref.read(bookStructureProvider).takeFromFile(book.id);
+    } finally {
+      final updated = await _db.booksDao.getBook(book.id);
+      if (updated != null && _isOpen(book)) await openBook(updated);
+    }
   }
 
   /// Sets [book]'s English title by hand; empty shows the original again.

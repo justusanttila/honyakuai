@@ -7,7 +7,7 @@ import 'constants.dart';
 /// (`constants.dart`), so its prompt cache and its results stay the same.
 /// Japanese into another language keeps the Japanese rules and names the
 /// other language. Every other source language gets the generic prompt with
-/// that language's own rules ([LanguageProfile.translationRules]).
+/// that language's own rules ([LanguagePair.translationRules]).
 abstract final class TranslationPrompts {
   /// [text], written for Japanese into English, with the two languages of
   /// [pair] named instead. Only for text with nothing else about Japanese
@@ -26,12 +26,12 @@ abstract final class TranslationPrompts {
   /// and other placeholders of [markdownTranslationSystemPromptTemplate].
   static String systemTemplate(LanguagePair pair) {
     if (pair.source.isJapanese) {
+      final template = pair.honorificsIn(
+        markdownTranslationSystemPromptTemplate,
+      );
       return pair.target.isEnglish
-          ? markdownTranslationSystemPromptTemplate
-          : markdownTranslationSystemPromptTemplate.replaceAll(
-              'English',
-              pair.target.name,
-            );
+          ? template
+          : template.replaceAll('English', pair.target.name);
     }
     return _genericTemplate(pair);
   }
@@ -46,7 +46,7 @@ abstract final class TranslationPrompts {
         "If you are unsure about a character's gender, use they/them as their pronouns."
       else
         "If you are unsure about a character's gender, use gender-neutral wording.",
-      ...pair.source.translationRules,
+      ...pair.translationRules,
     ];
     final numbered = [
       for (var i = 0; i < rules.length; i++) '${i + 1}. ${rules[i]}',

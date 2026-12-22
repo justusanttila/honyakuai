@@ -8,7 +8,8 @@ import '../providers/chapter_status_provider.dart';
 /// Lets the person set the English title of chapter [chapterIndex] of
 /// [bookId] by hand, like "Edit title…" does for books. Leaving it empty
 /// shows the original title again, and translating the book's titles fills
-/// it in.
+/// it in. A title the model suggested is offered, and saving either way
+/// settles it.
 Future<void> editChapterTitle(
   BuildContext context, {
   required String bookId,
@@ -24,7 +25,9 @@ Future<void> editChapterTitle(
     context: context,
     builder: (context) => _ChapterTitleEditor(chapter: chapter),
   );
-  if (result == null || result.trim() == chapter.translatedTitle.trim()) {
+  if (result == null) return;
+  if (chapter.suggestedTitle == null &&
+      result.trim() == chapter.translatedTitle.trim()) {
     return;
   }
   await saveChapterTitle(container, chapter.id, result);
@@ -86,6 +89,19 @@ class _ChapterTitleEditorState extends State<_ChapterTitleEditor> {
                 helperText: 'Leave empty to show the original title.',
               ),
             ),
+            if (widget.chapter.suggestedTitle case final suggested?) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Suggested after translating the chapter:',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              TextButton(
+                key: const Key('use-suggested-title'),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                onPressed: () => _controller.text = suggested,
+                child: Text(suggested),
+              ),
+            ],
             const SizedBox(height: 12),
             SelectableText(
               widget.chapter.title,

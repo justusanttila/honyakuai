@@ -150,6 +150,21 @@ void main() {
 
     await tester.tap(find.byTooltip('Book options'));
     await settle();
+    await tester.tap(find.byKey(const Key('book-settings')));
+    await settle();
+    // The title is edited over the settings, which then show the new one.
+    await tester.tap(find.byKey(const Key('book-title')));
+    await settle();
+    await tester.enterText(find.byKey(const Key('book-title-field')), 'Named');
+    await tester.tap(find.text('Save'));
+    await settle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('book-title')),
+        matching: find.text('Named'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const Key('book-set-cover')));
     await settle();
     expect(find.text('Remove cover'), findsNothing);
@@ -165,6 +180,8 @@ void main() {
 
     final book = await tester.runAsync(() => db.booksDao.getBook('syosetu-n1'));
     expect(book!.coverPicture, _pic);
+    await tester.pageBack();
+    await settle();
     expect(find.byKey(const Key('book-cover')), findsOneWidget);
     // Tapping the cover offers to remove it.
     await tester.tap(find.byKey(const Key('book-cover')));
@@ -175,6 +192,27 @@ void main() {
       () => db.booksDao.getBook('syosetu-n1'),
     );
     expect(cleared!.coverPicture, '');
+
+    // Deleting is at the bottom of the settings, and still asks. Nothing
+    // syncs, so there is no download to remove.
+    await tester.tap(find.byTooltip('Book options'));
+    await settle();
+    await tester.tap(find.byKey(const Key('book-settings')));
+    await settle();
+    // The book is stored, so there is no file to look for.
+    expect(find.byKey(const Key('book-locate')), findsNothing);
+    expect(find.byKey(const Key('book-remove-download')), findsNothing);
+    await tester.tap(find.byKey(const Key('book-delete')));
+    await settle();
+    expect(find.text('Delete "Named"?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle();
+
+    // Reading it as is is a switch there.
+    await tester.tap(find.byKey(const Key('book-read-as-is')));
+    await settle();
+    final asIs = await tester.runAsync(() => db.booksDao.getBook('syosetu-n1'));
+    expect(asIs!.readAsIs, isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));

@@ -349,7 +349,7 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  /// Takes the translation off chapters, with its notes. Lines joined by
+  /// Takes the translation off chapters, with its notes and summary. Lines joined by
   /// hand or by the model stay joined.
   Future<void> clearTranslations(Iterable<int> chapterIds) =>
       transaction(() async {
@@ -361,6 +361,13 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
             updates: {paragraphNotes},
             updateKind: UpdateKind.delete,
           );
+          await customUpdate(
+            'DELETE FROM summary_lines WHERE paragraph_id IN '
+            '(SELECT id FROM paragraphs WHERE chapter_id = ?)',
+            variables: [Variable.withInt(id)],
+            updates: {attachedDatabase.summaryLines},
+            updateKind: UpdateKind.delete,
+          );
           await (update(paragraphs)..where(
                 (p) => p.chapterId.equals(id) & p.translation.equals('').not(),
               ))
@@ -368,7 +375,7 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
         }
       });
 
-  /// Deletes the book's text and notes.
+  /// Deletes the book's text, notes, bookmarks and summaries.
   Future<void> deleteByBook(String bookId) => transaction(() async {
     const ofBook = 'SELECT id FROM chapters WHERE book_id = ?';
     await customUpdate(
@@ -376,6 +383,20 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
       '(SELECT id FROM paragraphs WHERE chapter_id IN ($ofBook))',
       variables: [Variable.withString(bookId)],
       updates: {paragraphNotes},
+      updateKind: UpdateKind.delete,
+    );
+    await customUpdate(
+      'DELETE FROM bookmarks WHERE paragraph_id IN '
+      '(SELECT id FROM paragraphs WHERE chapter_id IN ($ofBook))',
+      variables: [Variable.withString(bookId)],
+      updates: {attachedDatabase.bookmarks},
+      updateKind: UpdateKind.delete,
+    );
+    await customUpdate(
+      'DELETE FROM summary_lines WHERE paragraph_id IN '
+      '(SELECT id FROM paragraphs WHERE chapter_id IN ($ofBook))',
+      variables: [Variable.withString(bookId)],
+      updates: {attachedDatabase.summaryLines},
       updateKind: UpdateKind.delete,
     );
     await customUpdate(
@@ -402,6 +423,18 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
       'DELETE FROM paragraph_notes WHERE paragraph_id NOT IN '
       '(SELECT id FROM paragraphs)',
       updates: {paragraphNotes},
+      updateKind: UpdateKind.delete,
+    );
+    await customUpdate(
+      'DELETE FROM bookmarks WHERE paragraph_id NOT IN '
+      '(SELECT id FROM paragraphs)',
+      updates: {attachedDatabase.bookmarks},
+      updateKind: UpdateKind.delete,
+    );
+    await customUpdate(
+      'DELETE FROM summary_lines WHERE paragraph_id NOT IN '
+      '(SELECT id FROM paragraphs)',
+      updates: {attachedDatabase.summaryLines},
       updateKind: UpdateKind.delete,
     );
   });

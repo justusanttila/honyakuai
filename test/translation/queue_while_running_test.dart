@@ -81,7 +81,6 @@ void main() {
               valueListenable: selected,
               builder: (context, _, _) => ActionButtonsWidget(
                 selectedChapters: selected,
-                selectedMetadata: ValueNotifier(false),
                 compact: true,
               ),
             ),

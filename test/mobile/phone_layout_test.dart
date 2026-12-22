@@ -60,24 +60,26 @@ void main() {
 
   Future<void> seedBook(AppDatabase db) async {
     final project = await db.projectsDao.ensureProject();
-    await db.into(db.books).insert(
-      BooksCompanion.insert(
-        id: 'book',
-        title: '転生したらとても長いタイトルの小説の主人公だった件について',
-        translatedTitle: const Value(
-          'I Was Reincarnated as the Hero of a Novel With a Very Long Title',
-        ),
-        language: 'ja',
-        createdAt: DateTime(2026),
-        lastAccessedAt: DateTime(2026),
-        projectId: Value(project),
-        inputStyle: const Value('epub'),
-        synopsis: Value('あらすじ。' * 80),
-        tags: const Value('["異世界転生","ファンタジー","主人公最強","ざまぁ"]'),
-        totalChapters: const Value(240),
-        storyStatus: const Value('ongoing'),
-      ),
-    );
+    await db
+        .into(db.books)
+        .insert(
+          BooksCompanion.insert(
+            id: 'book',
+            title: '転生したらとても長いタイトルの小説の主人公だった件について',
+            translatedTitle: const Value(
+              'I Was Reincarnated as the Hero of a Novel With a Very Long Title',
+            ),
+            language: 'ja',
+            createdAt: DateTime(2026),
+            lastAccessedAt: DateTime(2026),
+            projectId: Value(project),
+            inputStyle: const Value('epub'),
+            synopsis: Value('あらすじ。' * 80),
+            tags: const Value('["異世界転生","ファンタジー","主人公最強","ざまぁ"]'),
+            totalChapters: const Value(240),
+            storyStatus: const Value('ongoing'),
+          ),
+        );
   }
 
   testWidgets('the library fits a phone', (tester) async {
@@ -101,7 +103,7 @@ void main() {
     expect(find.text('More'), findsNothing);
     await tester.drag(find.byType(ListView), const Offset(0, -2000));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('Translate book details'), findsOneWidget);
+    expect(find.text('Details and titles'), findsOneWidget);
     expect(find.text('主人公最強'), findsOneWidget);
     await unmount(tester);
   });

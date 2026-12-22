@@ -137,6 +137,77 @@ void main() {
     expect(await db.shelvesDao.shelvesOf(series), {shelf});
   });
 
+  testWidgets('the library groups by shelf, and asks the chat to sort', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+    final db = _memory();
+    addTearDown(db.close);
+    late int calm;
+    await tester.runAsync(() async {
+      final one = await db.projectsDao.createProject('One');
+      final two = await db.projectsDao.createProject('Two');
+      await _addBook(db, 'one', 'First Book', one);
+      await _addBook(db, 'two', 'Second Book', two);
+      calm = await db.shelvesDao.createShelf('Calm');
+      final best = await db.shelvesDao.createShelf('Best');
+      await db.shelvesDao.createShelf('Empty');
+      await db.shelvesDao.addToShelf(calm, one);
+      await db.shelvesDao.addToShelf(best, one);
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          databaseProvider.overrideWithValue(db),
+        ],
+        child: const MaterialApp(home: LibraryScreen()),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    await settle();
+    for (final covers in [false, true]) {
+      await tester.tap(find.byKey(const Key('library-sort')));
+      await settle();
+      await tester.tap(
+        find.byKey(Key(covers ? 'library-covers' : 'library-by-shelf')),
+      );
+      await settle();
+      // On two shelves, so in both; an empty shelf has no section.
+      expect(find.byKey(const ValueKey('library-book-one')), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('library-book-two')), findsOneWidget);
+      expect(find.text('On no shelf'), findsOneWidget);
+      expect(find.text('Empty'), findsNothing);
+    }
+
+    await tester.tap(find.byKey(Key('shelf-section-$calm')));
+    await settle();
+    expect(find.byKey(const ValueKey('library-book-one')), findsOneWidget);
+    expect(prefs.getStringList(FoldedShelvesNotifier.key), ['$calm']);
+
+    await tester.tap(find.byKey(const Key('shelf-sort-ai')));
+    await settle();
+    expect(
+      find.widgetWithText(TextField, 'Sort my library onto shelves'),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 10));
+  });
+
   testWidgets('the library shows one shelf at a time', (tester) async {
     tester.view.physicalSize = const Size(900, 1200);
     tester.view.devicePixelRatio = 1;

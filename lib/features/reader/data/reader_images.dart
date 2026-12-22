@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:archive/archive_io.dart';
 import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
 
@@ -21,12 +20,11 @@ class ReaderImage {
 }
 
 /// Loads the pictures of one book: the ones the app kept with the book
-/// ([stored], [storedWeb]), else from the EPUB itself, or from the web for
-/// a web novel whose pictures were not downloaded yet, keeping them with
-/// the book ([keepWeb]) so they load once.
+/// ([stored], [storedWeb]), else from the web for a web novel whose pictures
+/// were not downloaded yet, keeping them with the book ([keepWeb]) so they
+/// load once.
 class ReaderImageLoader {
   ReaderImageLoader({
-    required this.sourcePath,
     required this.cacheDirectory,
     this.stored,
     this.storedWeb,
@@ -45,9 +43,6 @@ class ReaderImageLoader {
   /// picture host that never answers can't hold the reader up.
   final Duration timeout;
 
-  /// The book's input file, for a book whose pictures were not kept.
-  final String? sourcePath;
-
   /// The picture the app kept under a path in the book, or null.
   final Future<Uint8List?> Function(String path)? stored;
 
@@ -56,9 +51,6 @@ class ReaderImageLoader {
   final Future<Directory?> Function() cacheDirectory;
 
   Dio? _dio;
-  Archive? _archive;
-  InputFileStream? _input;
-  bool _archiveFailed = false;
   final _loaded = <ReaderImageRef, Future<ReaderImage?>>{};
 
   /// The picture, or null when it cannot be found or read.
@@ -97,58 +89,7 @@ class ReaderImageLoader {
     }
   }
 
-  Future<Uint8List?> _fromBook(String path) async =>
-      await stored?.call(path) ?? _fromArchive(path);
-
-  Uint8List? _fromArchive(String path) {
-    final archive = _openArchive();
-    if (archive == null) return null;
-    final wanted = path.toLowerCase();
-    ArchiveFile? match;
-    for (final file in archive.files) {
-      if (!file.isFile) continue;
-      final name = file.name.toLowerCase();
-      if (name == wanted || name.endsWith('/$wanted')) {
-        match = file;
-        break;
-      }
-    }
-    // Paths that climbed out of the package folder: fall back to the
-    // file name alone.
-    if (match == null) {
-      final base = p.posix.basename(wanted);
-      for (final file in archive.files) {
-        if (file.isFile && p.posix.basename(file.name.toLowerCase()) == base) {
-          match = file;
-          break;
-        }
-      }
-    }
-    if (match == null) return null;
-    final content = match.content;
-    return content is Uint8List
-        ? content
-        : Uint8List.fromList(content as List<int>);
-  }
-
-  Archive? _openArchive() {
-    if (_archive != null || _archiveFailed) return _archive;
-    final path = sourcePath;
-    if (path == null ||
-        !path.toLowerCase().endsWith('.epub') ||
-        !File(path).existsSync()) {
-      _archiveFailed = true;
-      return null;
-    }
-    try {
-      _input = InputFileStream(path);
-      _archive = ZipDecoder().decodeBuffer(_input!);
-    } catch (e) {
-      AppLogger().w('Reader could not open $path for pictures: $e');
-      _archiveFailed = true;
-    }
-    return _archive;
-  }
+  Future<Uint8List?> _fromBook(String path) async => await stored?.call(path);
 
   Future<Uint8List?> _fromUrl(String url) async {
     if (url.startsWith('data:')) {
@@ -192,16 +133,5 @@ class ReaderImageLoader {
     if (BookImageStore.pictureTypeOf(bytes) == null) return null;
     await keepWeb?.call(url, bytes);
     return bytes;
-  }
-
-  void dispose() {
-    try {
-      _input?.close();
-    } catch (e) {
-      // The book is closed either way; a file left open goes with the app.
-      AppLogger().d('Could not close the book file', error: e);
-    }
-    _input = null;
-    _archive = null;
   }
 }

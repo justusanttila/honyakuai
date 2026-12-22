@@ -14,8 +14,10 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/platform/volume_keys.dart';
+import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/reader/data/reader_images.dart';
 import 'package:honyakuai/features/reader/presentation/reader_providers.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings.dart';
@@ -24,8 +26,10 @@ import 'package:honyakuai/features/reader/presentation/reader_view.dart';
 import 'package:honyakuai/features/reader/domain/reader_flags.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/review/presentation/review_providers.dart';
+import 'package:honyakuai/features/translation/presentation/providers/translation_queue_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/queue_backend.dart';
 import '../helpers/texts.dart';
 
 /// A book of two chapters, the first long enough for several pages.
@@ -831,7 +835,6 @@ void main() {
       extra: [
         readerImageLoaderProvider('book').overrideWith(
           (ref) => ReaderImageLoader(
-            sourcePath: null,
             cacheDirectory: () async => null,
             storedWeb: (_) => never.future,
             timeout: const Duration(seconds: 20),
@@ -875,7 +878,6 @@ void main() {
       extra: [
         readerImageLoaderProvider('book').overrideWith(
           (ref) => ReaderImageLoader(
-            sourcePath: null,
             cacheDirectory: () async => null,
             storedWeb: (_) => Completer<Uint8List?>().future,
             timeout: const Duration(seconds: 2),
@@ -978,40 +980,255 @@ void main() {
     await unmount(tester);
   });
 
+  /// Long-presses [word] in the paragraph on the page starting with
+  /// [start], which selects it and shows the menu.
+  Future<void> select(WidgetTester tester, String start, String word) async {
+    final found = find.byWidgetPredicate(
+      (w) => w is RichText && w.text.toPlainText().startsWith(start),
+    );
+    expect(found, findsOneWidget);
+    final paragraph = tester.renderObject<RenderParagraph>(found);
+    final at = paragraph.text.toPlainText().indexOf(word) + word.length ~/ 2;
+    final caret = paragraph.getOffsetForCaret(
+      TextPosition(offset: at),
+      Rect.zero,
+    );
+    await tester.longPressAt(
+      paragraph.localToGlobal(caret + const Offset(0, 6)),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Override model(QueueBackend backend) => aiServiceProvider.overrideWith(
+    (ref) => AIService(
+      apiKey: 'k',
+      provider: AIProvider.openai,
+      model: 'm',
+      backend: backend,
+    ),
+  );
+
   testWidgets('a word that comes up in several paragraphs leads to the '
       'paragraph it was selected in', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
+    final backend = QueueBackend([], texts: ['The start.']);
+    await pump(tester, db, bars: false, extra: [model(backend)]);
+
+    // "opening" is in every paragraph on the page; select it in the third.
+    await select(tester, 'Paragraph 3 of the opening', 'opening');
+    await tester.tap(find.text('Ask'));
+    await settle(tester);
+
+    expect(find.text('The start.'), findsOneWidget);
+    final prompt = backend.textRequests.single.last.content;
+    expect(prompt, contains('Selected words: "opening"'));
+    expect(prompt, contains('They are in c1.3.'));
+    await unmount(tester);
+  });
+
+  testWidgets('the selection menu has the reader\'s own actions, and none of '
+      'the other apps on the phone', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.processText,
+      (call) async => call.method == 'ProcessText.queryTextActions'
+          ? {'other': 'Other app'}
+          : null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.processText,
+        null,
+      ),
+    );
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
     await pump(tester, db, bars: false);
+    await settle(tester);
+    await select(tester, 'Paragraph 3 of the opening', 'opening');
+    final toolbar = tester.widget<AdaptiveTextSelectionToolbar>(
+      find.byType(AdaptiveTextSelectionToolbar),
+    );
+    expect(
+      [for (final item in toolbar.buttonItems!) item.label ?? item.type.name],
+      [
+        'Ask',
+        'Edit',
+        'Flag',
+        'copy',
+        'Search the web',
+        'Open in Review',
+        'selectAll',
+      ],
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('Edit in the selection menu changes the page', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false);
+    await select(tester, 'Paragraph 3 of the opening', 'opening');
+    await tester.tap(find.text('Edit'));
+    await settle(tester);
+    // The panel is up; now it reads the paragraph.
+    await settle(tester);
+    // The third line of the original, counted from 0.
+    expect(find.text('文2。'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('ask-field-c1.3')),
+      'A new third paragraph.',
+    );
+    await tester.tap(find.byKey(const ValueKey('ask-save')));
+    await settle(tester);
+    expect(find.text('A new third paragraph.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    await unmount(tester);
+  });
+
+  testWidgets('tapping a gray paragraph offers to translate it', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(() async {
+      final db = AppDatabase.connect(
+        DatabaseConnection(NativeDatabase.memory()),
+      );
+      await db.seedBook('book', title: '本');
+      await db.seedChapter('book', 0, [('一。', 'One.'), ('魔王が来た。' * 12, null)]);
+      return db;
+    });
+    addTearDown(db!.close);
+    final backend = QueueBackend([]);
+    await pump(tester, db, bars: false, extra: [model(backend)]);
+    final gray = find.textContaining('魔王が来た。');
+    expect(gray, findsOneWidget);
+
+    // A translated one is a tap like any other.
+    await tester.tapAt(Offset(200, tester.getCenter(find.text('One.')).dy));
+    await tester.pumpAndSettle();
+    expect(find.text('Translate'), findsNothing);
+
+    await tester.tapAt(Offset(200, tester.getCenter(gray).dy));
+    await tester.pumpAndSettle();
+    expect(find.text('This paragraph has no translation yet.'), findsOneWidget);
+    await tester.tap(find.text('Translate'));
+    await settle(tester);
+    expect(
+      [...backend.requests, ...backend.textRequests].first.last.content,
+      contains('魔王が来た。'),
+    );
+    await tester.pump(const Duration(seconds: 10));
+    await unmount(tester);
+  });
+
+  testWidgets('a bookmark goes on the page shown and leads back to it', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db);
+    final button = find.byKey(const Key('reader-bookmark'));
+    final ribbon = find.byKey(const Key('reader-page-bookmark'));
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('page 2 of'), findsOneWidget);
+    expect(ribbon, findsNothing);
+    await tester.tap(button);
+    await settle(tester);
+    expect(ribbon, findsOneWidget);
+    expect(find.byTooltip('Remove bookmark'), findsOneWidget);
+
+    // It holds on to its paragraph, not to the words: a new translation
+    // keeps it.
+    final marked = (await tester.runAsync(
+      () => db.bookmarksDao.watchBookmarks('book').first,
+    ))!.single;
+    expect(marked.position, greaterThan(0));
+    await tester.runAsync(
+      () => db.customUpdate(
+        "UPDATE paragraphs SET translation = 'Said another way.' "
+        'WHERE position = ? AND chapter_id = 1',
+        variables: [Variable.withInt(marked.position)],
+        updates: {db.paragraphs},
+      ),
+    );
+    await settle(tester);
+
+    // Its place in the list leads back from another chapter.
+    await tester.tap(find.byTooltip('Next chapter'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chapter 2 of 2'), findsOneWidget);
+    expect(ribbon, findsNothing);
+    await tester.tap(find.byTooltip('Contents'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reader-bookmarks-tab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Said another way.'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chapter 1 of 2'), findsOneWidget);
+    expect(find.text('Said another way.'), findsOneWidget);
+    expect(ribbon, findsOneWidget);
+
+    await tester.tap(button);
+    await settle(tester);
+    expect(ribbon, findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('a page says which chapters are missing and queues them', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(() async {
+      final db = AppDatabase.connect(
+        DatabaseConnection(NativeDatabase.memory()),
+      );
+      await db.seedBook('book', title: '本');
+      await db.seedChapter('book', 0, [('一。', 'One.')], translatedTitle: 'A');
+      await db.seedChapter('book', 1, [('二。', null)], title: '第二章');
+      await db.seedChapter('book', 2, [('三。', null)], title: '第三章');
+      await db.seedChapter('book', 3, [('四。', 'Four.')], translatedTitle: 'D');
+      return db;
+    });
+    addTearDown(db!.close);
+    await pump(tester, db);
+    expect(find.textContaining('Chapter 1 of 2'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Contents'));
+    await tester.pumpAndSettle();
+    expect(find.text('第三章'), findsOneWidget);
+    expect(find.text('Not translated'), findsNWidgets(2));
+    await tester.tap(find.byKey(const ValueKey('reader-missing-3')));
+    await tester.pumpAndSettle();
+    expect(find.text('Chapters 2 to 3 are not translated.'), findsOneWidget);
+
+    // Paused, so the queue only takes them in.
     final container = ProviderScope.containerOf(
       tester.element(find.byType(ReaderView)),
     );
-
-    // "opening" is in every paragraph on the page; select it in the third.
-    final third = find.byWidgetPredicate(
-      (w) =>
-          w is RichText &&
-          w.text.toPlainText().startsWith('Paragraph 3 of the opening'),
+    final queue = container.read(translationQueueProvider.notifier)..pause();
+    await tester.tap(find.byKey(const Key('reader-translate-missing')));
+    await settle(tester);
+    expect(
+      container.read(translationQueueProvider).items.single.chapterIndices,
+      [1],
     );
-    expect(third, findsOneWidget);
-    final paragraph = tester.renderObject<RenderParagraph>(third);
-    final text = paragraph.text.toPlainText();
-    final caret = paragraph.getOffsetForCaret(
-      TextPosition(offset: text.indexOf('opening') + 3),
-      Rect.zero,
-    );
-    final at = paragraph.localToGlobal(caret + const Offset(0, 6));
-    await tester.longPressAt(at);
-    await tester.pumpAndSettle();
-    // A phone's toolbar keeps the reader's later actions in its menu.
-    expect(find.text('Explain'), findsOneWidget);
-    await tester.tap(find.byTooltip('More'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Assistant'));
-    await tester.pumpAndSettle();
+    expect(find.text('Waiting in the translation queue'), findsOneWidget);
+    expect(find.text('Translate chapter 3'), findsOneWidget);
+    queue.clear();
 
-    final added = container.read(addedParagraphsProvider('book'));
-    expect([for (final p in added) p.alias], ['c1.3']);
+    // Once the first is translated, the reader is in it.
+    await tester.runAsync(
+      () => db.customStatement(
+        "UPDATE paragraphs SET translation = 'Two.' WHERE source = '二。'",
+      ),
+    );
+    db.notifyUpdates({const TableUpdate('paragraphs')});
+    await settle(tester);
+    expect(find.text('Two.'), findsOneWidget);
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    expect(find.text('Chapter 3 is not translated.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
     await unmount(tester);
   });
 

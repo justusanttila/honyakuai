@@ -17,10 +17,14 @@ class ShiftTranslationsDialog extends StatefulWidget {
     super.key,
     required this.text,
     required this.from,
+    this.suggested,
   });
 
   final ChapterText text;
   final ChapterParagraph from;
+
+  /// The move the checks suggest, filled in to begin with.
+  final Misalignment? suggested;
 
   @override
   State<ShiftTranslationsDialog> createState() =>
@@ -31,8 +35,13 @@ class _ShiftTranslationsDialogState extends State<ShiftTranslationsDialog> {
   /// How many paragraphs the preview shows.
   static const _shown = 4;
 
-  late bool _down = _can(down: true);
-  final _to = TextEditingController();
+  late bool _down = widget.suggested?.down ?? _can(down: true);
+  late final _to = TextEditingController(
+    text: switch (widget.suggested?.to) {
+      final to? => ChapterText.aliasFor(widget.text.chapterIndex, to),
+      null => '',
+    },
+  );
 
   @override
   void dispose() {

@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../services/app_logger.dart';
+import '../../translation_file/domain/translation_file.dart';
 
 final bookImageStoreProvider = Provider<BookImageStore>(
   (ref) => BookImageStore(ref.watch(databaseProvider)),
@@ -141,6 +142,27 @@ class BookImageStore {
     await part.rename(file.path);
     return true;
   }
+
+  /// Every picture of [bookId] on this device, for a translation file.
+  Future<List<FilePicture>> filePicturesOf(String bookId) async => [
+    for (final row in await (db.select(
+      db.bookImages,
+    )..where((i) => i.bookId.equals(bookId))).get())
+      if (await bytesOfHash(row.sha256) case final bytes?)
+        FilePicture(path: row.path, mediaType: row.mediaType, bytes: bytes),
+  ];
+
+  /// Keeps the bytes of a translation file's [pictures] and returns the
+  /// rows that make them [bookId]'s, for [addRows].
+  Future<List<BookImagesCompanion>> keepFilePictures(
+    String bookId,
+    List<FilePicture> pictures,
+  ) async => [
+    for (final picture in pictures)
+      await _writeFile(bookId, picture.path, picture.bytes, picture.mediaType),
+  ];
+
+  Future<void> addRows(List<BookImagesCompanion> rows) => _insertRows(rows);
 
   Future<void> _insertRows(List<BookImagesCompanion> rows) => db.batch((b) {
     for (final row in rows) {
@@ -359,23 +381,6 @@ class BookImageStore {
     _ => '',
   };
 
-  /// Copies the pictures of a book stored before pictures were kept, the
-  /// first time they are wanted, while its EPUB is still where it was.
-  /// Does nothing for a book that has them, isn't an EPUB, or whose file
-  /// is gone.
-  Future<void> ensureStored(String bookId) async {
-    final book = await db.booksDao.getBook(bookId);
-    final path = book?.epubPath;
-    if (book == null || book.imagesStoredAt != null || path == null) return;
-    if (!path.toLowerCase().endsWith('.epub')) return;
-    if (!await File(path).exists()) return;
-    try {
-      await storeFromEpub(bookId, path);
-    } catch (e) {
-      AppLogger().w('Could not keep the pictures of $path: $e');
-    }
-  }
-
   /// The picture of [bookId] that a chapter refers to as [wanted], or null.
   /// A reference may be relative to the chapter (`../Images/a.jpg`), so it
   /// matches the stored path whole, by its end, or by its file name.
@@ -555,10 +560,11 @@ class BookImageStore {
     });
   }
 
-  /// Looks up the cover of an EPUB stored before covers were kept: from
-  /// its file while it is where it was, else by a stored picture's name.
-  /// A book whose cover was looked for, or a web novel, is left as it is.
-  Future<void> ensureCover(String bookId) async {
+  /// Looks up the cover of an EPUB stored before covers were kept, or put
+  /// back to the book's own: from its file at [epub] while the book still
+  /// has one, else from the stored pictures by their names and use. A book whose cover was looked for, or a web novel, is left
+  /// as it is.
+  Future<void> ensureCover(String bookId, {String? epub}) async {
     final book = await db.booksDao.getBook(bookId);
     if (book == null ||
         book.coverPicture != null ||
@@ -567,32 +573,62 @@ class BookImageStore {
     }
     String? found;
     var readFile = false;
-    final path = book.epubPath;
-    if (path != null &&
-        path.toLowerCase().endsWith('.epub') &&
-        await File(path).exists()) {
+    if (epub != null) {
       try {
-        final epub = await EpubReader.readBook(await File(path).readAsBytes());
-        found = epubCoverOf(epub);
+        found = epubCoverOf(
+          await EpubReader.readBook(await File(epub).readAsBytes()),
+        );
         readFile = true;
       } catch (e) {
-        AppLogger().w('Could not read the cover of $path: $e');
+        AppLogger().w('Could not read the cover of $epub: $e');
       }
     }
     if (found == null) {
       final rows = await (db.select(
         db.bookImages,
       )..where((i) => i.bookId.equals(bookId))).get();
-      found = rows
-          .where((r) => !isWebRef(r.path) && !isPickedCover(r.path))
-          .map((r) => r.path)
-          .where((p0) => p.posix.basename(p0).toLowerCase().contains('cover'))
-          .firstOrNull;
+      final paths = [
+        for (final r in rows)
+          if (!isWebRef(r.path) && !isPickedCover(r.path)) r.path,
+      ];
+      found =
+          paths
+              .where(
+                (path) =>
+                    p.posix.basename(path).toLowerCase().contains('cover'),
+              )
+              .firstOrNull ??
+          (readFile ? null : await _likelyCover(bookId, paths));
     }
     if (found == null && !readFile && book.imagesStoredAt == null) return;
     await (db.update(db.books)
           ..where((b) => b.id.equals(bookId) & b.coverPicture.isNull()))
         .write(BooksCompanion(coverPicture: Value(found ?? '')));
+  }
+
+  static List<String> _refsIn(String json) {
+    try {
+      final decoded = jsonDecode(json);
+      return decoded is List ? [for (final ref in decoded) '$ref'] : const [];
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  /// The picture most likely the cover of a book that names none "cover":
+  /// one no chapter shows, as cover pages aren't chapters, else the first
+  /// one in the text.
+  Future<String?> _likelyCover(String bookId, List<String> paths) async {
+    if (paths.isEmpty) return null;
+    final shown = <String>[];
+    for (final chapter in await db.chaptersDao.getChaptersByBook(bookId)) {
+      for (final ref in _refsIn(chapter.imageRefs)) {
+        final found = matchPath(paths, ref, (path) => path);
+        if (found != null) shown.add(found);
+      }
+    }
+    return paths.where((path) => !shown.contains(path)).firstOrNull ??
+        shown.firstOrNull;
   }
 
   /// The path (as a key of the book's pictures) of [book]'s cover picture:

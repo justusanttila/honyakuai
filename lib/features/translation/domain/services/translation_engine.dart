@@ -15,6 +15,7 @@ import '../../../glossary/data/models/glossary.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../review/domain/translation_checks.dart';
 import '../../../review/domain/translation_issue.dart';
+import '../../../summaries/domain/summary_text.dart';
 import 'constants.dart';
 import 'html_debris.dart';
 import 'html_processor.dart';
@@ -59,8 +60,7 @@ class MetadataTranslationResult {
     this.outputTokens = 0,
   });
 
-  int get missingChapterTitles =>
-      chapterTitles.where((t) => t == null).length;
+  int get missingChapterTitles => chapterTitles.where((t) => t == null).length;
 }
 
 /// A book's synopsis and tags, to translate along with its titles.
@@ -188,7 +188,9 @@ class TranslationEngine {
         if (repairedData is List<dynamic> &&
             repairedData.isNotEmpty &&
             repairedData.first is Map<String, dynamic>) {
-          AppLogger().d('DEBUG: JSON repair returned list, using first element');
+          AppLogger().d(
+            'DEBUG: JSON repair returned list, using first element',
+          );
           return repairedData.first as Map<String, dynamic>;
         }
         AppLogger().d(
@@ -278,11 +280,8 @@ class TranslationEngine {
 
   /// Target languages that write their own quote marks and full stops,
   /// which [quoteReplacements] would turn into Western ones.
-  static bool keepsCjkPunctuation(LanguagePair languages) => const {
-    'ja',
-    'zh',
-    'ko',
-  }.contains(languages.target.code.split('-').first);
+  static bool keepsCjkPunctuation(LanguagePair languages) =>
+      const {'ja', 'zh', 'ko'}.contains(languages.target.code.split('-').first);
 
   static String _normalizeQuotes(String text) {
     var result = _convertCornerBracketsToAngleBracketEntities(text);
@@ -292,8 +291,9 @@ class TranslationEngine {
     return result;
   }
 
-  static final RegExp _cornerBracketEmphasisRegex =
-      RegExp(r'《\s*([^《》\n][^《》]*?)\s*》');
+  static final RegExp _cornerBracketEmphasisRegex = RegExp(
+    r'《\s*([^《》\n][^《》]*?)\s*》',
+  );
 
   static String _convertCornerBracketsToAngleBracketEntities(String text) {
     return text.replaceAllMapped(_cornerBracketEmphasisRegex, (match) {
@@ -344,9 +344,10 @@ class TranslationEngine {
 
   /// Renders stored Markdown, a line per paragraph, as XHTML. Angle brackets
   /// are text in a novel (skill names and the like), never markup.
-  static String renderPage(String markdown) => MarkdownConverter.markdownToXhtml(
-    markdown.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
-  );
+  static String renderPage(String markdown) =>
+      MarkdownConverter.markdownToXhtml(
+        markdown.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+      );
 
   static int countTokens(String text, {String model = ''}) =>
       _countTokens(text, model: model);
@@ -368,8 +369,9 @@ class TranslationEngine {
   static int _countTokens(String text, {String model = ''}) {
     if (text.isEmpty) return 0;
 
-    final key =
-        model.trim().toLowerCase().isEmpty ? '__default__' : model.trim().toLowerCase();
+    final key = model.trim().toLowerCase().isEmpty
+        ? '__default__'
+        : model.trim().toLowerCase();
 
     final encoder = _tokenEncoderCache.putIfAbsent(key, () {
       if (model.trim().isNotEmpty) {

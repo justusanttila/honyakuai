@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../domain/services/book_chapter_appender.dart';
 import '../providers/web_novel_imports.dart';
 import 'syosetu_import_dialog.dart';
 import 'web_novel_imports_list.dart';
@@ -97,15 +96,11 @@ class WebNovelImportBar extends ConsumerWidget {
 
   static void _announce(BuildContext context, WebNovelImport job) {
     final result = job.result;
-    final appended = job.appended;
     final String message;
     var kind = SnackKind.success;
     switch (job.stage) {
       case WebNovelImportStage.done:
-        if (appended is ChaptersDoNotMatch) {
-          message = '${job.title}: the new chapters could not be added.';
-          kind = SnackKind.error;
-        } else if (result != null && result.keptEpisodes > 0) {
+        if (result != null && result.keptEpisodes > 0) {
           message = result.addedEpisodes == 0
               ? '${job.title}: no new chapters.'
               : '${job.title}: ${result.addedEpisodes} chapters added.';

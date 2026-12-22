@@ -26,7 +26,6 @@ void main() {
             item: ChapterListItem(listedChapter(12, title: title)),
             failedChapters: const {},
             selectedChapters: selection,
-            selectedMetadata: ValueNotifier(false),
           ),
         ),
       ),
@@ -54,7 +53,6 @@ void main() {
           ),
           failedChapters: const {},
           selectedChapters: ValueNotifier({}),
-          selectedMetadata: ValueNotifier(false),
           onReset: () {},
         );
 
@@ -102,7 +100,6 @@ void main() {
                     ),
                     failedChapters: const {},
                     selectedChapters: selection,
-                    selectedMetadata: ValueNotifier(false),
                     onEditTitle: () => edited++,
                   ),
               ],

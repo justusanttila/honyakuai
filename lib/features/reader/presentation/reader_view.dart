@@ -14,14 +14,20 @@ import 'package:super_sliver_list/super_sliver_list.dart';
 import '../../../core/platform/volume_keys.dart';
 import '../../books/presentation/book_navigation.dart';
 import '../../books/presentation/book_providers.dart';
-import '../../review/domain/added_paragraphs.dart';
 import '../../review/presentation/review_providers.dart';
-import '../../review/presentation/widgets/explain_sheet.dart';
+import '../../review/presentation/widgets/ask_panel.dart';
+import '../../review/presentation/widgets/editor_chat_panel.dart'
+    show assistantTabIndex;
+import '../../review/presentation/widgets/passage_fix_dialog.dart';
+import '../../translation/presentation/providers/translation_queue_provider.dart';
+import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
 import '../../../core/providers/database_provider.dart';
+import '../../../core/utils/open_link.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../data/reader_images.dart';
 import '../data/reading_places.dart';
+import '../domain/reader_bookmarks.dart';
 import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
 import 'reader_paginator.dart';
@@ -36,6 +42,7 @@ part 'reader_bars.dart';
 part 'reader_page_content.dart';
 part 'reader_contents_sheet.dart';
 part 'reader_flag_dialog.dart';
+part 'reader_missing_page.dart';
 part 'reader_page_physics.dart';
 part 'reader_search.dart';
 
@@ -45,8 +52,9 @@ part 'reader_search.dart';
 /// Pages are laid out per chapter for the window and text settings, and
 /// laid out again when either changes, keeping the place. Swiping or
 /// tapping the edges turns pages (arrow keys and the mouse wheel on
-/// desktop). A search finds words anywhere in the book. Selected text can be explained by the model, flagged for
-/// another translation look or opened in Review & edit.
+/// desktop). A search finds words anywhere in the book. Selected text can
+/// be asked about, edited in place, flagged for another look or opened in
+/// Review & edit.
 class ReaderView extends ConsumerStatefulWidget {
   const ReaderView({super.key, required this.bookId});
 
@@ -823,6 +831,69 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     ], selected);
   }
 
+  /// The paragraphs a bookmark on [page] can go to, by their first block:
+  /// those that start on it, or else the one it is in the middle of.
+  static List<int> _markable(ReaderChapter chapter, ReaderPageLayout page) {
+    final here = <int>[];
+    final starting = <int>[];
+    for (final item in page.items) {
+      if (item is! TextSlice) continue;
+      final ref = (chapter.blocks[item.block] as ReaderTextBlock).ref;
+      if (ref == null) continue;
+      var first = item.block;
+      while (first > 0) {
+        final before = chapter.blocks[first - 1];
+        if (before is! ReaderTextBlock || before.ref != ref) break;
+        first--;
+      }
+      if (here.contains(first)) continue;
+      here.add(first);
+      if (first == item.block && item.start == 0) starting.add(first);
+    }
+    return starting.isEmpty ? here : starting;
+  }
+
+  /// The bookmarks on [page] of [chapter].
+  static List<ReaderBookmark> _bookmarksOn(
+    List<ReaderBookmark> all,
+    ReaderBook book,
+    ReaderChapter chapter,
+    ReaderPageLayout page,
+  ) {
+    if (all.isEmpty) return const [];
+    final index = book.chapters.indexOf(chapter);
+    final blocks = _markable(chapter, page);
+    return [
+      for (final b in all)
+        if (b.chapter == index && blocks.contains(b.block)) b,
+    ];
+  }
+
+  /// Puts a bookmark on the page shown, or takes off those it has.
+  Future<void> _toggleBookmark() async {
+    final onScreen = _pagesOnScreen;
+    final book = _book;
+    if (onScreen == null || book == null) return;
+    final (chapter, pages) = onScreen;
+    final all = ref.read(readerBookmarksProvider(widget.bookId));
+    final dao = ref.read(databaseProvider).bookmarksDao;
+    final here = [
+      for (final page in pages) ..._bookmarksOn(all, book, chapter, page),
+    ];
+    if (here.isNotEmpty) {
+      await dao.removeBookmarks(here.map((b) => b.id));
+      return;
+    }
+    final block = pages.expand((p) => _markable(chapter, p)).firstOrNull;
+    if (block == null) return;
+    final paragraph = (chapter.blocks[block] as ReaderTextBlock).ref!;
+    await dao.addBookmark(
+      widget.bookId,
+      paragraph.chapterIndex,
+      paragraph.number - 1,
+    );
+  }
+
   Set<ParagraphRef> get _flaggedOnChapter => {
     for (final block in _book!.chapters[_chapter].blocks)
       if (block is ReaderTextBlock && block.flagged && block.ref != null)
@@ -890,80 +961,44 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     }
   }
 
-  /// Adds the selected paragraphs to the assistant's next message.
-  void _addSelectionToAssistant() {
+  /// Whether the selection is all original text that has no translation.
+  bool get _selectionUntranslated {
     final passages = _selectedPassages();
-    final snacks = Snacks.of(context);
-    if (passages.isEmpty) {
-      snacks.warning(
-        'Select translated text to add. Chapter titles and pictures '
-        'cannot be added.',
-      );
-      return;
-    }
-    final texts = <ParagraphRef, String>{
-      for (final block in _book!.chapters[_chapter].blocks)
-        if (block is ReaderTextBlock && block.ref != null)
-          block.ref!: block.text.plain,
-    };
-    final notifier = ref.read(addedParagraphsProvider(widget.bookId).notifier);
-    var list = notifier.state;
-    var fresh = 0;
-    for (final passage in passages) {
-      final paragraph = AddedParagraph(
-        chapterIndex: passage.ref.chapterIndex,
-        number: passage.ref.number,
-        preview: previewOf(texts[passage.ref], passage.quote),
-      );
-      if (list.contains(paragraph)) continue;
-      list = [...list, paragraph];
-      fresh++;
-    }
-    notifier.state = list;
-    setState(_clearSelection);
-    final bookId = widget.bookId;
-    final navigatorContext = context;
-    snacks.info(
-      fresh == 0
-          ? 'Already added to the assistant message.'
-          : fresh == 1
-          ? 'Added ${passages.first.ref.alias} to the assistant message.'
-          : 'Added $fresh paragraphs to the assistant message.',
-      // Goes by itself, even with its Open button.
-      duration: const Duration(seconds: 3),
-      actionLabel: 'Open',
-      onAction: () {
-        if (!navigatorContext.mounted) return;
-        BookRoutes.openWork(navigatorContext, bookId, tab: 2);
-      },
-    );
+    final untranslated = _untranslatedOnChapter;
+    return passages.isNotEmpty &&
+        passages.every((p) => untranslated.contains(p.ref));
   }
 
-  /// Asks the model what the selected words mean or why they were
-  /// translated so, with the passage around them and its Japanese.
-  void _explainSelection() {
+  /// The paragraphs of the chapter that show the original in gray.
+  Set<ParagraphRef> get _untranslatedOnChapter => {
+    if (!(_book?.original ?? true))
+      for (final block in _book!.chapters[_chapter].blocks)
+        if (block is ReaderTextBlock && block.untranslated) ?block.ref,
+  };
+
+  /// Opens the Ask panel on the selection: explaining it, or with [edit]
+  /// its paragraphs ready to type in.
+  void _askAboutSelection({bool edit = false}) {
     final passages = _selectedPassages();
     final selected = _selected;
     final original = _book?.original ?? false;
     if (passages.isEmpty || selected == null) {
       Snacks.of(context).warning(
-        'Select ${original ? 'some' : 'translated'} text to explain. '
-        'Chapter titles and pictures cannot be explained.',
+        'Select ${original ? 'some' : 'translated'} text first. '
+        'Chapter titles and pictures cannot be '
+        '${edit ? 'edited here' : 'explained'}.',
       );
       return;
     }
-    // A selection over two chapters is explained in the first.
+    // A selection over two chapters is about the first.
     final chapterIndex = passages.first.ref.chapterIndex;
     final inChapter = [
       for (final p in passages)
         if (p.ref.chapterIndex == chapterIndex) p.ref.number,
     ];
-    final untranslated = {
-      for (final block in _book!.chapters[_chapter].blocks)
-        if (block is ReaderTextBlock && block.untranslated) ?block.ref,
-    };
+    final untranslated = _selectionUntranslated;
     setState(_clearSelection);
-    explainSelection(
+    askAboutSelection(
       context,
       ref,
       bookId: widget.bookId,
@@ -972,9 +1007,44 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       last: inChapter.reduce(math.max),
       selection: selected,
       // The original shows where there is no translation.
-      inSource:
-          !original && passages.every((p) => untranslated.contains(p.ref)),
+      inSource: untranslated,
       original: original,
+      canEdit: true,
+      startEditing: edit,
+      openAssistant: () =>
+          BookRoutes.openWork(context, widget.bookId, tab: assistantTabIndex),
+    );
+  }
+
+  /// Translates the paragraphs of the selection that have no translation.
+  void _translateSelection() {
+    final aliases = {for (final p in _selectedPassages()) p.ref.alias};
+    setState(_clearSelection);
+    _translate(aliases);
+  }
+
+  void _translate(Set<String> aliases) => translatePassagesAgain(
+    context,
+    ref,
+    widget.bookId,
+    aliases: aliases,
+    first: true,
+  );
+
+  /// Offers to translate the paragraph at [position] when it shows the
+  /// original in gray.
+  void _offerTranslation(ReaderPageLayout layout, Offset position) {
+    final block = _pageContents[layout]?.textAt(position);
+    final paragraph = block?.ref;
+    if (paragraph == null || !_untranslatedOnChapter.contains(paragraph)) {
+      return;
+    }
+    Snacks.of(context).info(
+      'This paragraph has no translation yet.',
+      actionLabel: 'Translate',
+      onAction: () {
+        if (mounted) _translate({paragraph.alias});
+      },
     );
   }
 
@@ -1006,9 +1076,12 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           bookId: widget.bookId,
           book: book,
           current: _chapter,
-          onOpen: (index) {
+          onOpen: (index, {block}) {
             Navigator.pop(context);
-            _openChapter(index, const _FirstPage());
+            _openChapter(
+              index,
+              block == null ? const _FirstPage() : _Anchor(block, 0),
+            );
           },
         ),
       ),
@@ -1064,7 +1137,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       _chapter = index;
       _target = _Anchor(saved!.block, saved.offset, keepSaved: true);
     } else {
-      _chapter = 0;
+      // A new book opens on its first page of text.
+      _chapter = book.chapters.indexWhere((c) => !c.isMissing);
       _target = const _FirstPage();
     }
   }
@@ -1249,11 +1323,16 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       },
     );
 
+    final bookmarks = ref.watch(readerBookmarksProvider(widget.bookId));
+    final onScreen = _pagesOnScreen;
     final page = _shownPage;
     final pages = _pages[_chapter];
     final status = pages == null
         ? ''
-        : 'Chapter ${_chapter + 1} of ${book.chapters.length}'
+        : chapter.isMissing
+        ? 'Not translated'
+        : 'Chapter ${_ordinal(book, _chapter)} of '
+              '${_ordinal(book, book.chapters.length - 1)}'
               ' · ${_pagesLabel(page ?? 0, pages.length)}';
 
     return Focus(
@@ -1294,7 +1373,14 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       child: _layout(
         colors: colors,
         topBar: _TopBar(
-          title: chapter.title.isEmpty ? book.title : chapter.title,
+          title: chapter.isMissing
+              ? _missingLabel(
+                  chapter.missing,
+                  ref.watch(chapterNumberOffsetProvider(widget.bookId)),
+                )
+              : chapter.title.isEmpty
+              ? book.title
+              : chapter.title,
           colors: colors,
           // A book read as is has no translation to flag.
           hasSelection: _selected != null && !book.original,
@@ -1303,6 +1389,16 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           onSearch: _openSearch,
           onSettings: _showSettings,
           onClose: () => Navigator.of(context).maybePop(),
+          bookmarked:
+              onScreen != null &&
+              onScreen.$2.any(
+                (p) => _bookmarksOn(bookmarks, book, onScreen.$1, p).isNotEmpty,
+              ),
+          onBookmark:
+              onScreen != null &&
+                  onScreen.$2.any((p) => _markable(onScreen.$1, p).isNotEmpty)
+              ? _toggleBookmark
+              : null,
         ),
         pageArea: Listener(
           onPointerSignal: (event) {
@@ -1481,6 +1577,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _ => false,
   };
 
+  /// Which of the chapters with something to read the one at [index] is,
+  /// from 1.
+  static int _ordinal(ReaderBook book, int index) =>
+      book.chapters.take(index + 1).where((c) => !c.isMissing).length;
+
   /// "page 3 of 12", or "pages 3–4 of 12" for two side by side.
   String _pagesLabel(int page, int pageCount) {
     final last = math.min(page + _per, pageCount);
@@ -1498,7 +1599,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     ReaderColors colors,
     EdgeInsets padding,
   ) {
-    if (_per == 1) {
+    if (_per == 1 || chapter.isMissing) {
       return _pageView(chapter, layouts.single, typography, colors, padding);
     }
     return Row(
@@ -1529,6 +1630,20 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     ReaderColors colors,
     EdgeInsets padding,
   ) {
+    if (chapter.isMissing) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: _pageTapped,
+        child: Padding(
+          padding: padding,
+          child: _MissingPage(
+            bookId: widget.bookId,
+            missing: chapter.missing,
+            colors: colors,
+          ),
+        ),
+      );
+    }
     final content = _PageContent(
       registry: _pageContents,
       chapter: chapter,
@@ -1538,9 +1653,35 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       images: _images,
       search: _searching ? _search : null,
     );
-    final page = Padding(
-      padding: padding,
-      child: ClipRect(child: content),
+    final marked =
+        _book != null &&
+        _bookmarksOn(
+          ref.watch(readerBookmarksProvider(widget.bookId)),
+          _book!,
+          chapter,
+          layout,
+        ).isNotEmpty;
+    final page = Stack(
+      children: [
+        Positioned.fill(
+          child: Padding(
+            padding: padding,
+            child: ClipRect(child: content),
+          ),
+        ),
+        // A ribbon in the margin, clear of the text.
+        if (marked)
+          Positioned(
+            top: 0,
+            right: 8,
+            child: Icon(
+              Icons.bookmark,
+              key: const Key('reader-page-bookmark'),
+              size: math.min(20, padding.top),
+              color: colors.muted,
+            ),
+          ),
+      ],
     );
     return SelectionArea(
       key: ValueKey(('selection', _selectionGeneration)),
@@ -1554,44 +1695,45 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         if (changed && mounted) setState(() {});
       },
       contextMenuBuilder: (context, state) {
-        return AdaptiveTextSelectionToolbar.buttonItems(
-          anchors: state.contextMenuAnchors,
-          // The reader's own actions first, so a phone's toolbar shows them
-          // without opening its overflow menu.
-          buttonItems: [
+        // The original text of a book read as is can only be explained:
+        // there is no translation to work on.
+        final original = _book?.original ?? false;
+        final selected = _selected;
+        ContextMenuButtonItem item(String label, VoidCallback action) =>
             ContextMenuButtonItem(
-              label: 'Explain',
+              label: label,
               onPressed: () {
                 state.hideToolbar();
-                _explainSelection();
+                action();
               },
-            ),
-            // The original text of a book read as is can only be
-            // explained: there is no translation to work on.
-            if (!(_book?.original ?? false)) ...[
-              ContextMenuButtonItem(
-                label: 'Flag',
-                onPressed: () {
-                  state.hideToolbar();
-                  _flagSelection();
-                },
-              ),
-              ContextMenuButtonItem(
-                label: 'Assistant',
-                onPressed: () {
-                  state.hideToolbar();
-                  _addSelectionToAssistant();
-                },
-              ),
-              ContextMenuButtonItem(
-                label: 'Review',
-                onPressed: () {
-                  state.hideToolbar();
-                  _openInReview();
-                },
-              ),
+            );
+        // The platform's own items but for copying and selecting: Android
+        // adds one for every app that takes text.
+        ContextMenuButtonItem? own(ContextMenuButtonType type) => state
+            .contextMenuButtonItems
+            .where((item) => item.type == type)
+            .firstOrNull;
+        return AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: state.contextMenuAnchors,
+          // The most used first: a phone's toolbar puts what doesn't fit
+          // in its overflow menu.
+          buttonItems: [
+            item('Ask', _askAboutSelection),
+            if (!original) ...[
+              if (_selectionUntranslated)
+                item('Translate', _translateSelection)
+              else
+                item('Edit', () => _askAboutSelection(edit: true)),
+              item('Flag', _flagSelection),
             ],
-            ...state.contextMenuButtonItems,
+            ?own(ContextMenuButtonType.copy),
+            if (selected != null)
+              item(
+                'Search the web',
+                () => searchTheWeb(this.context, selected),
+              ),
+            if (!original) item('Open in Review', _openInReview),
+            ?own(ContextMenuButtonType.selectAll),
           ],
         );
       },
@@ -1602,27 +1744,37 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             setState(_clearSelection);
             return;
           }
-          // Measured across the whole reader, as one of two pages side by
-          // side has only half of it.
-          final box = context.findRenderObject() as RenderBox?;
-          final width = box?.size.width ?? 0;
-          final x =
-              box?.globalToLocal(details.globalPosition).dx ??
-              details.localPosition.dx;
-          final touch = details.kind != PointerDeviceKind.mouse;
-          if (touch && x < width * 0.3) {
-            _turn(-1);
-          } else if (touch && x > width * 0.7) {
-            _turn(1);
-          } else if (_searching) {
-            // Puts the keyboard away to read around the match.
-            _focus.requestFocus();
-          } else {
-            _setChrome(!_chrome);
+          if (_pageTapped(details)) {
+            _offerTranslation(layout, details.globalPosition);
           }
         },
         child: page,
       ),
     );
+  }
+
+  /// A tap on the page: at a side it turns the page, in the middle it
+  /// shows or hides the bars. Returns whether it did the latter.
+  bool _pageTapped(TapUpDetails details) {
+    // Measured across the whole reader, as one of two pages side by side
+    // has only half of it.
+    final box = context.findRenderObject() as RenderBox?;
+    final width = box?.size.width ?? 0;
+    final x =
+        box?.globalToLocal(details.globalPosition).dx ??
+        details.localPosition.dx;
+    final touch = details.kind != PointerDeviceKind.mouse;
+    if (touch && x < width * 0.3) {
+      _turn(-1);
+    } else if (touch && x > width * 0.7) {
+      _turn(1);
+    } else if (_searching) {
+      // Puts the keyboard away to read around the match.
+      _focus.requestFocus();
+    } else {
+      _setChrome(!_chrome);
+      return true;
+    }
+    return false;
   }
 }

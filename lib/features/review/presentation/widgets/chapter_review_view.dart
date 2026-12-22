@@ -15,20 +15,21 @@ import '../../../glossary/data/models/glossary.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../reader/domain/reader_document.dart' show ParagraphRef;
 import '../../../reader/domain/reader_flags.dart';
+import '../../../summaries/presentation/chapter_summary_sheet.dart';
+import '../../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
 import '../../domain/added_paragraphs.dart';
-import '../../domain/editor_tools.dart';
 import '../../domain/note_navigation.dart';
 import '../../domain/passage_retranslator.dart';
 import '../../domain/review_position.dart';
 import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
+import '../../domain/misalignment.dart';
 import '../../domain/translation_shift.dart';
 import '../review_providers.dart';
 import 'editor_chat_panel.dart';
-import 'explain_sheet.dart';
 import 'passage_fix_dialog.dart';
 import 'review_status.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
@@ -243,6 +244,7 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                 .firstOrNull
                 ?.translation,
           },
+          byHand: true,
           description: description,
         );
         if (mounted) setState(() => _editing = null);
@@ -303,11 +305,25 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
 
   /// Asks how to move the translations from [p] on, for a chapter where
   /// they are one paragraph off, and moves them.
-  Future<void> _shift(ChapterParagraph p) async {
+  /// Opens the move the checks suggest from [p] on, ready to look over.
+  Future<void> _fixMisaligned(ChapterParagraph p) async {
+    final suggested = await _repo.misalignmentFrom(
+      widget.bookId,
+      widget.chapter.document,
+      p.number,
+      await _glossary(),
+    );
+    if (mounted) await _shift(p, suggested: suggested);
+  }
+
+  Future<void> _shift(ChapterParagraph p, {Misalignment? suggested}) async {
     final choice = await showDialog<ShiftChoice>(
       context: context,
-      builder: (_) =>
-          ShiftTranslationsDialog(text: widget.chapter.document, from: p),
+      builder: (_) => ShiftTranslationsDialog(
+        text: widget.chapter.document,
+        from: p,
+        suggested: suggested,
+      ),
     );
     if (choice == null || !mounted) return;
     await _run(() async {
@@ -338,6 +354,18 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     });
   }
 
+  /// Shows what happens in the chapter, and goes to the paragraph of a
+  /// line that is tapped.
+  Future<void> _showSummary() async {
+    final alias = await showChapterSummary(
+      context,
+      bookId: widget.bookId,
+      chapter: widget.chapter.document,
+    );
+    if (alias == null || !mounted) return;
+    ref.read(reviewFocusProvider(widget.bookId).notifier).state = [alias];
+  }
+
   void _translateAgain(Set<String> aliases) {
     if (!mounted) return;
     translatePassagesAgain(context, ref, widget.bookId, aliases: aliases);
@@ -345,47 +373,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
 
   Future<void> _undo(TranslationEdit edit) =>
       _run(() async => _repo.undo(widget.bookId, edit, await _glossary()));
-
-  /// Asks the model to explain the words selected in [p]'s editor, or the
-  /// whole paragraph when nothing is selected. Unsaved edits are what the
-  /// model sees.
-  void _explain(ChapterParagraph p) {
-    final value = _editController.value;
-    final text = value.text.trim();
-    final selection = value.selection;
-    final selected = selection.isValid && !selection.isCollapsed
-        ? selection.textInside(value.text).trim()
-        : '';
-    explainSelection(
-      context,
-      ref,
-      bookId: widget.bookId,
-      chapterIndex: widget.chapter.chapterIndex,
-      first: p.number,
-      selection: selected.isEmpty ? text : selected,
-      englishOverride: text.isNotEmpty && text != (p.translation ?? '').trim()
-          ? text
-          : null,
-    );
-  }
-
-  /// Asks the model to explain [words] selected in [p]'s Japanese. An
-  /// open editor's unsaved English is what the model sees.
-  void _explainSource(ChapterParagraph p, String words) {
-    final text = _editing == p.number ? _editController.text.trim() : '';
-    explainSelection(
-      context,
-      ref,
-      bookId: widget.bookId,
-      chapterIndex: widget.chapter.chapterIndex,
-      first: p.number,
-      selection: words,
-      inSource: true,
-      englishOverride: text.isNotEmpty && text != (p.translation ?? '').trim()
-          ? text
-          : null,
-    );
-  }
 
   /// Adds a note to paragraph [p] (a flag, as when flagging while
   /// reading), or edits or removes the one it has.
@@ -419,17 +406,60 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     });
   }
 
-  void _askAssistant(String message, EditorMode mode) {
-    final chat = ref.read(editorChatProvider(widget.bookId));
-    if (chat == null) {
-      Snacks.of(
-        context,
-      ).warning('Choose a model that supports tool calls in Settings first.');
-      return;
+  /// Asks what to translate: what is missing, flagged passages here or in
+  /// the whole book, or the chapter.
+  Future<void> _chooseTranslation({required bool hasFlagged}) async {
+    final chapter = widget.chapter;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        Widget option(String value, String title, [String? detail]) => ListTile(
+          key: ValueKey('translate-$value'),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+          title: Text(title),
+          subtitle: detail == null ? null : Text(detail),
+          onTap: () => Navigator.pop(context, value),
+        );
+        return SimpleDialog(
+          title: Text('Translate in chapter ${chapter.number}'),
+          children: [
+            if (chapter.hasText && !chapter.isTranslated)
+              option('missing', 'What is missing'),
+            if (hasFlagged)
+              option('passages', 'Flagged passages', 'Only in this chapter'),
+            option(
+              'retranslate',
+              chapter.hasText ? 'The whole chapter again' : 'The whole chapter',
+              chapter.hasText ? 'Replaces its translation' : null,
+            ),
+            option('book_passages', 'Flagged passages in the whole book'),
+          ],
+        );
+      },
+    );
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      case 'missing':
+        await _retranslate(onlyMissing: true);
+      case 'passages':
+        await translatePassagesAgain(
+          context,
+          ref,
+          widget.bookId,
+          onlyChapter: chapter.chapterIndex,
+        );
+      case 'retranslate':
+        await _retranslate();
+      case 'book_passages':
+        await translatePassagesAgain(context, ref, widget.bookId);
     }
-    showAssistant(context, ref);
-    chat.setMode(mode);
-    chat.send(message);
+  }
+
+  /// Translates paragraph [p] again. Its open editor is closed first, as it
+  /// would hold the old text.
+  void _retranslateParagraph(ChapterParagraph p) {
+    if (_editing == p.number) setState(() => _editing = null);
+    _translateAgain({p.alias});
   }
 
   /// Translates the chapter: what is missing in it, or all of it anew
@@ -571,58 +601,17 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                   await _glossary(),
                 );
               });
-            case 'review':
-              _askAssistant(
-                'Review chapter ${chapter.number} against the original: '
-                'look for mistranslations, omissions, wrong names or terms, '
-                'and breaks in tone. Flag each real problem with a suggested '
-                'fix. Do not edit.',
-                EditorMode.discuss,
-              );
-            case 'passages':
-              await translatePassagesAgain(
-                context,
-                ref,
-                widget.bookId,
-                onlyChapter: chapter.chapterIndex,
-              );
-            case 'book_passages':
-              await translatePassagesAgain(context, ref, widget.bookId);
-            case 'missing':
-              await _retranslate(onlyMissing: true);
-            case 'retranslate':
-              await _retranslate();
+            case 'summary':
+              await _showSummary();
+            case 'translate':
+              await _chooseTranslation(hasFlagged: hasFlagged);
           }
         },
         itemBuilder: (context) => [
-          const PopupMenuItem(value: 'checks', child: Text('Run checks again')),
+          const PopupMenuItem(value: 'translate', child: Text('Translate…')),
+          const PopupMenuItem(value: 'checks', child: Text('Run checks')),
           if (chapter.hasText)
-            const PopupMenuItem(
-              value: 'review',
-              child: Text('Ask the assistant to review'),
-            ),
-          if (hasFlagged)
-            const PopupMenuItem(
-              value: 'passages',
-              child: Text('Translate flagged passages again'),
-            ),
-          const PopupMenuItem(
-            value: 'book_passages',
-            child: Text('Translate flagged passages in the whole book'),
-          ),
-          if (chapter.hasText && !chapter.isTranslated)
-            const PopupMenuItem(
-              value: 'missing',
-              child: Text('Translate what is missing'),
-            ),
-          PopupMenuItem(
-            value: 'retranslate',
-            child: Text(
-              chapter.hasText
-                  ? 'Translate this chapter again'
-                  : 'Translate this chapter',
-            ),
-          ),
+            const PopupMenuItem(value: 'summary', child: Text('Summary')),
         ],
       ),
     ];
@@ -725,6 +714,12 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                   ],
                 ),
               ),
+            if (chapter.document.suggestedTitle case final suggested?)
+              _TitleSuggestion(
+                suggested: suggested,
+                onUse: () => _settleTitle(suggested),
+                onKeep: () => _settleTitle(chapter.document.translatedTitle),
+              ),
             const Divider(height: 1),
             Expanded(
               child: !chapter.hasText
@@ -769,15 +764,10 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                           onShift: p.isPicture || paragraphs.length < 2
                               ? null
                               : () => _shift(p),
+                          onFixMisaligned: () => _fixMisaligned(p),
                           onNote: () => _note(p),
-                          onExplain: () => _explain(p),
-                          onExplainSource: (words) => _explainSource(p, words),
-                          onRetranslate: () => translatePassagesAgain(
-                            context,
-                            ref,
-                            widget.bookId,
-                            aliases: {p.alias},
-                          ),
+                          onAddWords: (words) => _addWords(p, words),
+                          onRetranslate: () => _retranslateParagraph(p),
                           onToggleAdded: () => _toggleAdded(p),
                         );
                         if (_editing == p.number) return row;
@@ -796,30 +786,59 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     );
   }
 
+  /// Takes the suggested title, or keeps the one there is; either way the
+  /// suggestion goes.
+  Future<void> _settleTitle(String title) => _run(
+    () => saveChapterTitle(
+      ProviderScope.containerOf(context, listen: false),
+      widget.chapter.chapterId,
+      title,
+    ),
+  );
+
   /// Adds [p] to the assistant's next message, or takes it out again.
   void _toggleAdded(ChapterParagraph p) {
+    final added = ref.read(addedParagraphsProvider(widget.bookId));
+    final paragraph = _added(p);
+    _setAdded(p, toggleAdded(added, paragraph), !added.contains(paragraph));
+  }
+
+  /// Adds [p] to the assistant's next message for the [words] selected in
+  /// it, also when it was added before.
+  void _addWords(ChapterParagraph p, String words) {
+    final paragraph = _added(p, words: words);
+    final others = ref
+        .read(addedParagraphsProvider(widget.bookId))
+        .where((a) => a != paragraph);
+    _setAdded(p, [...others, paragraph], true);
+  }
+
+  AddedParagraph _added(ChapterParagraph p, {String words = ''}) =>
+      AddedParagraph(
+        chapterIndex: widget.chapter.chapterIndex,
+        number: p.number,
+        preview: words.isEmpty
+            ? previewOf(p.translation, p.source)
+            : previewOf(words, ''),
+        words: words,
+      );
+
+  void _setAdded(ChapterParagraph p, List<AddedParagraph> added, bool isIn) {
     HapticFeedback.selectionClick();
-    final notifier = ref.read(addedParagraphsProvider(widget.bookId).notifier);
-    final paragraph = AddedParagraph(
-      chapterIndex: widget.chapter.chapterIndex,
-      number: p.number,
-      preview: previewOf(p.translation, p.source),
-    );
-    final wasAdded = notifier.state.contains(paragraph);
-    notifier.state = toggleAdded(notifier.state, paragraph);
-    final count = notifier.state.length;
+    ref.read(addedParagraphsProvider(widget.bookId).notifier).state = added;
     // The chip shows up beside the list; no need to say so.
     if (assistantInSidePane(context, ref)) return;
     Snacks.of(context).info(
-      wasAdded
+      !isIn
           ? 'Took ${p.alias} out of the assistant message.'
-          : count == 1
+          : added.length == 1
           ? 'Added ${p.alias} to the assistant message.'
-          : 'Added ${p.alias}. $count paragraphs go with the next message.',
+          : 'Added ${p.alias}. ${added.length} paragraphs go with the next '
+                'message.',
       // Goes by itself, even with its Open button.
       duration: const Duration(seconds: 2),
-      actionLabel: wasAdded ? null : 'Open',
-      onAction: wasAdded ? null : () => showAssistant(context, ref),
+      actionLabel: isIn ? 'Open' : null,
+      onAction: isIn ? () => showAssistant(context, ref) : null,
     );
   }
 
@@ -941,6 +960,62 @@ class _EmptyChapter extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A better title the model has for the chapter now that it is translated,
+/// to take or turn down.
+class _TitleSuggestion extends StatelessWidget {
+  const _TitleSuggestion({
+    required this.suggested,
+    required this.onUse,
+    required this.onKeep,
+  });
+
+  final String suggested;
+  final VoidCallback onUse;
+  final VoidCallback onKeep;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const Key('title-suggestion'),
+      color: theme.colorScheme.surfaceContainerHigh,
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+      child: Wrap(
+        spacing: 4,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: 'Suggested title: ',
+                  style: theme.textTheme.bodySmall,
+                ),
+                TextSpan(text: suggested),
+              ],
+            ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: onKeep,
+                child: const Text('Keep the old one'),
+              ),
+              TextButton(
+                key: const Key('title-suggestion-use'),
+                onPressed: onUse,
+                child: const Text('Use it'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

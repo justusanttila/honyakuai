@@ -72,15 +72,15 @@ void main() {
     final project = await db.projectsDao.ensureProject();
     final added = await ProjectLibrary(
       db,
-    ).addOrOpenFile(projectId: project, path: file.path);
-    await structure.storeIfMissing(bookId: added.id, path: file.path);
+    ).addOrOpen(projectId: project, path: file.path);
+    await structure.storeFromFile(bookId: added.id, path: file.path);
     return added.id;
   }
 
   Future<String> addNovel() async {
     final file = File('${tmp.path}/n1234.html')..writeAsStringSync(_novel());
     final project = await db.projectsDao.ensureProject();
-    final added = await ProjectLibrary(db).addOrOpenFile(
+    final added = await ProjectLibrary(db).addOrOpen(
       projectId: project,
       path: file.path,
       inputStyle: 'syosetu_html',
@@ -133,16 +133,12 @@ void main() {
     await (db.update(db.books)..where((b) => b.id.equals(id))).write(
       const BooksCompanion(coverPicture: Value(null)),
     );
-    await images.ensureCover(id);
+    await images.ensureCover(id, epub: '${tmp.path}/tiny.epub');
     expect((await book(id)).coverPicture, 'Images/front.jpg');
 
-    // Without its file, a picture named "cover" is taken.
-    await (db.update(db.books)..where((b) => b.id.equals(id))).write(
-      const BooksCompanion(coverPicture: Value(null)),
-    );
-    await File((await book(id)).epubPath!).delete();
-    await images.ensureCover(id);
-    expect((await book(id)).coverPicture, '');
+    // Without its file, the picture no chapter shows is taken.
+    await images.resetCover(id);
+    expect((await book(id)).coverPicture, 'Images/front.jpg');
   });
 
   test('a web novel gets a picture file or an illustration as cover', () async {
@@ -233,9 +229,7 @@ void main() {
   test('an EPUB export marks its own cover picture', () async {
     final id = await addEpub(cover: _jpg);
     await translateAll(id);
-    // Without the file, the stored pictures go in and a cover page shows
-    // the cover.
-    await File((await book(id)).epubPath!).delete();
+    // The stored pictures go in and a cover page shows the cover.
 
     final zip = await export(id);
     final opf = text(zip, '.opf');

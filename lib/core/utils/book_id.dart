@@ -40,17 +40,21 @@ Future<String> newBookIdForPath(String path) async {
   return randomBookId();
 }
 
-/// A web novel's id from its combined file's key (`n9669bk`, or
+/// A web novel's id from its key (`n9669bk`, or
 /// `kakuyomu-<work id>` as `SyosetuNovelRef.fileKey` gives it).
 String webNovelBookId(String fileKey) =>
     fileKey.startsWith('kakuyomu-') ? fileKey : 'syosetu-$fileKey';
 
+/// Whether [bookId] names a web novel rather than a book file.
+bool isWebNovelId(String bookId) =>
+    bookId.startsWith('syosetu-') || bookId.startsWith('kakuyomu-');
+
 final _narouKey = RegExp(r'^n\d+[a-z]+$');
 final _kakuyomuKey = RegExp(r'^kakuyomu-\d+$');
 
-/// The id of the web novel whose combined file is at [path]: a
+/// The id of the web novel an older version kept at [path]: a
 /// `<ncode>.html` or `kakuyomu-<id>.html` in a `syosetu` folder, as the
-/// web novel import writes them. Null for any other file.
+/// web novel import wrote them. Null for any other file.
 String? webNovelBookIdOfPath(String path) {
   final parts = p.split(path.replaceAll('\\', '/'));
   if (parts.length < 2) return null;

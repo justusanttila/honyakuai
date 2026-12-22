@@ -31,7 +31,7 @@ class SyosetuNovelRef {
       ? 'Nocturne'
       : 'Syosetu';
 
-  /// Names the novel's combined file and download cache. Narou keeps the
+  /// Names the novel's book and download cache. Narou keeps the
   /// bare ncode, as earlier imports did.
   String get fileKey => isKakuyomu ? 'kakuyomu-$ncode' : ncode;
 

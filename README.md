@@ -8,21 +8,22 @@ The current app supports:
 
 - Multi-provider AI translation (OpenAI, Anthropic, Venice, OpenRouter, Grok, KoboldCPP, FakeAI) through the `multi_provider_ai` package, with tool calls where the model has them
 - Long-context translation: a book's batches share one growing conversation, served from the provider's prompt cache, with a context length setting and pruning of old batches
-- Any source language: the book's language is detected at import (asked only when unsure, and changeable from the book's menu); Settings has a single Translation language
-- Checks on every batch (missing pages, cut-off answers, untranslated text left over, lost paragraphs, length, glossary use) with automatic retries, and clear reasons when a batch fails
+- Any source language: the book's language is detected at import (asked only when unsure, and changeable in the book's settings); honorifics can be kept or dropped per series; Settings has a single Translation language
+- Checks on every batch (missing pages, cut-off answers, untranslated text left over, lost paragraphs, length, glossary use, translations one paragraph off) with automatic retries, and clear reasons when a batch fails
 - A library of series and books, and a page per book with its synopsis and tags (translated on request), chapters on the site / loaded / translated, Continue reading, and a Translate button into the book's Translate / Review screen
-- Read as is: add a book just to read it in its own language (or the original, for learners, with Explain selected words); books already in your translation language are read as is automatically, and translating later is one tap
+- Read as is: add a book just to read it in its own language (or the original, for learners, with Ask explaining selected words); books already in your translation language are read as is automatically, and translating later is one tap
 - Shelves (Reading, To read, or your own) to organize the library; a series or book can be on several
 - Series: each with its own glossary and any number of books. Every imported web novel or book file gets a series of its own, named after it, unless you add it to an existing one; a series holding several stories can be split into one per book
 - A paged chapter list (50 at a time) that opens where translating left off, with "From chapter…", Load more chapters and Queue untranslated
 - Browsing other books and series during a run, and a queue that translates books one after another
 - Review tab: notes per chapter, arrows to step through the paragraphs with notes, hand edits with undo, and "Translate flagged passages again"
 - Assistant tab: an editing assistant (Discuss/Edit) whose changes you approve
-- A full screen paged reader with themes, page slider, reader flags and (on Android) volume button page turns
+- A full screen paged reader with themes, page slider, bookmarks, reader flags, an Ask panel that explains and fixes the selected words, and (on Android) volume button page turns
 - Side by side views on wide windows
-- Web novel import (Narou, Nocturne/Moonlight/Midnight, Kakuyomu), first N chapters now (or from a later chapter, skipping ones read elsewhere) and more later, and an AI-assisted "Find a novel" search chat, where books from the library can be attached to ask about them or find similar ones
+- Web novel import (Narou, Nocturne/Moonlight/Midnight, Kakuyomu), first N chapters now (or from a later chapter, skipping ones read elsewhere) and more later, and Follow, which checks for new chapters, tells you and loads them
+- A library chat that finds novels on Syosetu, Kakuyomu and AlphaPolis, answers questions about your books, and sorts shelves, translates titles or queues books once you approve; novels that already have an English version say so
 - Glossary editor with YAML import/export per series, and AI-suggested glossary entries
-- Partial or full translated EPUB export
+- Export as EPUB (also with the original), text or Markdown, the whole book or some chapters, and translation files that carry a book to another device or merge into one already there
 - Backup and restore of all app data
 - Sync between your devices with an anttila.dev account (Settings → Sync): series, books, translations, glossaries and pictures, end-to-end encrypted
 - On Android: translation runs and imports keep going with the screen off or the app in the background, behind a notification, and a second notification says when they finished

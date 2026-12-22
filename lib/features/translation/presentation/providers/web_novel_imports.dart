@@ -3,19 +3,22 @@ import 'dart:async';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:hooks_riverpod/legacy.dart';
 
+import '../../../../core/language/languages.dart';
+import '../../../../core/providers/database_provider.dart';
+import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../../../../services/work_notices.dart';
+import '../../../books/presentation/book_titles_jobs.dart';
 import '../../../books/data/book_image_store.dart';
 import '../../../books/presentation/book_providers.dart';
+import '../../../input/domain/syosetu/chapter_numbers.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
 import '../../../input/domain/syosetu/syosetu_pages.dart';
-import '../../../input/domain/syosetu_html_parser.dart';
 import '../../../projects/domain/project_library.dart';
 import '../../../projects/presentation/project_controller.dart';
-import '../../domain/services/book_chapter_appender.dart';
 import '../widgets/syosetu_import_dialog.dart' show syosetuImportDirectory;
 import 'chapter_status_provider.dart';
 
@@ -43,7 +46,6 @@ class WebNovelImport {
     this.stage = WebNovelImportStage.downloading,
     this.progress,
     this.result,
-    this.appended,
     this.error,
     this.bookId,
     this.otherProject,
@@ -65,8 +67,6 @@ class WebNovelImport {
   final SyosetuImportProgress? progress;
   final SyosetuImportResult? result;
 
-  /// What adding new episodes did to a book that was imported before.
-  final AppendChaptersOutcome? appended;
   final String? error;
 
   /// The book it made or extended, once added.
@@ -105,7 +105,6 @@ class WebNovelImport {
     WebNovelImportStage? stage,
     SyosetuImportProgress? progress,
     SyosetuImportResult? result,
-    AppendChaptersOutcome? appended,
     String? error,
     String? bookId,
     String? otherProject,
@@ -117,7 +116,6 @@ class WebNovelImport {
     stage: stage ?? this.stage,
     progress: progress ?? this.progress,
     result: result ?? this.result,
-    appended: appended ?? this.appended,
     error: error ?? this.error,
     bookId: bookId ?? this.bookId,
     otherProject: otherProject ?? this.otherProject,
@@ -164,7 +162,10 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
   /// imported before stays in its series either way.
   /// [name] is the book's title when it is known already, and [loadsMore]
   /// marks loading more chapters of a book imported before. With [readAsIs]
-  /// the novel is read untranslated.
+  /// the novel is read untranslated. [englishTitle] becomes the book's
+  /// title when it has none and the app translates into English. A [quiet]
+  /// import, one the app started itself, leaves the list when it ends and
+  /// sends no notification.
   int start(
     String label,
     WebNovelImportStart run, {
@@ -172,6 +173,8 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     String? name,
     bool loadsMore = false,
     bool readAsIs = false,
+    String? englishTitle,
+    bool quiet = false,
   }) {
     final id = _nextId++;
     final cancel = SyosetuCancelToken();
@@ -180,7 +183,17 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       ...state,
       WebNovelImport(id: id, label: label, name: name, loadsMore: loadsMore),
     ];
-    unawaited(_run(id, cancel, run, projectId, readAsIs: readAsIs));
+    unawaited(
+      _run(
+        id,
+        cancel,
+        run,
+        projectId,
+        readAsIs: readAsIs,
+        englishTitle: englishTitle,
+        quiet: quiet,
+      ),
+    );
     return id;
   }
 
@@ -209,6 +222,13 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     ];
   }
 
+  /// Removes every import that has ended, however it went. Running ones
+  /// stay.
+  void clearFinished() => state = [
+    for (final job in state)
+      if (job.running) job,
+  ];
+
   void _update(int id, WebNovelImport Function(WebNovelImport) change) {
     if (!mounted) return;
     state = [for (final j in state) j.id == id ? change(j) : j];
@@ -235,50 +255,53 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     WebNovelImportStart run,
     int? projectId, {
     bool readAsIs = false,
+    String? englishTitle,
+    bool quiet = false,
   }) async {
     _holdBackgroundWork(id);
     try {
-      final importer = await _ref.read(syosetuImporterFactoryProvider)();
+      final importer = await _ref.read(syosetuImporterFactoryProvider)()
+        ..held = _held;
       final result = await run(importer, cancel, (progress) {
         _update(id, (j) => j.copyWith(progress: progress));
         _holdBackgroundWork(id);
       });
-      _update(id, (j) => j.copyWith(result: result));
+      _update(id, (j) => j.copyWith(result: result.withoutText()));
 
       // New chapters go in right away, even while the book is being
       // translated: a run translates the batches it was started with, and
       // the new ones come after them, so they can be chosen or queued at
       // once.
       final bookId = webNovelBookId(result.novel.fileKey);
-      final appended = await _extendBook(result.outputPath, bookId);
+      await _store(bookId, result);
+      await importer.clearPages(result.novel);
       final controller = _ref.read(projectControllerProvider);
       String? otherProject;
       try {
-        await controller.addFileTo(
+        await controller.addNovel(
           projectId,
-          result.outputPath,
-          inputStyle: 'syosetu_html',
-          seriesName: result.title,
           bookId: bookId,
+          title: result.title,
           readAsIs: readAsIs,
         );
       } on BookInOtherProjectException catch (e) {
         otherProject = e.projectName;
       }
+      if (!readAsIs) await _keepTitle(bookId, englishTitle);
       await _recordDetails(bookId, result);
       await _storePictures(id, bookId, cancel);
-      if (appended is ChaptersAppended && appended.added > 0) {
+      if (result.episodes.isNotEmpty) {
         _ref.read(bookStructureRevisionProvider.notifier).state++;
       }
       _update(
         id,
         (j) => j.copyWith(
           stage: WebNovelImportStage.done,
-          appended: appended,
           bookId: bookId,
           otherProject: otherProject,
         ),
       );
+      if (quiet) return;
       unawaited(
         WorkNotices.instance.show(
           id: WorkNotices.syosetuImport,
@@ -306,6 +329,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         id,
         (j) => j.copyWith(stage: WebNovelImportStage.failed, error: '$e'),
       );
+      if (quiet) return;
       unawaited(
         WorkNotices.instance.show(
           id: WorkNotices.syosetuImport,
@@ -319,7 +343,23 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       _cancels.remove(id);
       BackgroundWork.instance.release(_workKey(id));
       _workKeys.remove(id);
+      if (quiet && mounted) dismiss(id);
     }
+  }
+
+  /// Gives a novel imported from the library chat the English title its
+  /// card had, so it is never in the library under a title the reader can't
+  /// read. A title it has already stays.
+  Future<void> _keepTitle(String bookId, String? title) async {
+    if (title == null || title.trim().isEmpty) return;
+    if (Languages.baseOf(_ref.read(targetLanguageProvider)) !=
+        Languages.english) {
+      return;
+    }
+    final books = _ref.read(databaseProvider).booksDao;
+    final book = await books.getBook(bookId);
+    if (book == null || (book.translatedTitle ?? '').trim().isNotEmpty) return;
+    await books.setTranslatedTitle(bookId, title.trim());
   }
 
   /// Notes how many chapters the novel has, then looks up its synopsis
@@ -338,7 +378,13 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
             (_) {},
             onError: (Object e) =>
                 AppLogger().w('Could not look up the novel\'s details: $e'),
-          ),
+          )
+          // After its synopsis is there, so the title fits the story.
+          .then((_) {
+            if (result.keptEpisodes == 0 && mounted) {
+              _ref.read(bookTitlesProvider.notifier).onBookAdded(bookId);
+            }
+          }),
     );
   }
 
@@ -382,23 +428,38 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     }
   }
 
-  /// Adds chapters that the file now has after the ones a loaded book
-  /// already has, keeping its translation.
-  Future<AppendChaptersOutcome?> _extendBook(String path, String bookId) async {
-    try {
-      final parsed = await SyosetuHtmlParser().parse(path);
-      return await appendNewChapters(
-        repository: _ref.read(translationRepositoryProvider),
-        bookId: bookId,
-        parsed: parsed,
+  /// What the library has of [bookId]. A novel whose chapters are only in
+  /// the cloud would get them a second time.
+  Future<HeldChapters?> _held(String bookId) async {
+    final db = _ref.read(databaseProvider);
+    final book = await db.booksDao.getBook(bookId);
+    if (book?.downloadState != null) {
+      throw SyosetuImportException(
+        'This novel is in your library, but only in the cloud. Open its page '
+        'to download it here first.',
       );
-    } catch (e, st) {
-      AppLogger().w(
-        'Could not add the new chapters to the book',
-        error: e,
-        stackTrace: st,
-      );
-      return null;
     }
+    return HeldChapters.of(db, bookId);
+  }
+
+  /// Stores the chapters downloaded, after the ones the book has. Those
+  /// stay as they are, with their translation.
+  Future<void> _store(String bookId, SyosetuImportResult result) async {
+    if (result.episodes.isEmpty) return;
+    final held = await _held(bookId);
+    final parsed = await result.parsed(
+      from: held == null ? 0 : held.lastIndex + 1,
+    );
+    await _ref
+        .read(translationRepositoryProvider)
+        .saveChaptersBulk(
+          bookId: bookId,
+          chapters: parsed.chapters,
+          bookMetadata: {
+            'title': parsed.title,
+            'author': parsed.author,
+            'sourceUrl': ?parsed.sourceUrl,
+          },
+        );
   }
 }

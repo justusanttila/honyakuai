@@ -1,11 +1,19 @@
+import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_pages.dart';
 import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/syosetu_import_dialog.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  late SharedPreferences prefs;
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+  });
+
   // The scope's Drift streams close on a zero timer when the tree goes;
   // unmounting inside the test lets that timer run before it ends.
   Future<void> unmount(WidgetTester tester) async {
@@ -18,6 +26,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWith((_) => prefs)],
         child: MaterialApp(
           home: Builder(
             builder: (context) => TextButton(
@@ -63,6 +72,7 @@ void main() {
     const link = 'https://ncode.syosetu.com/n0821go/';
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWith((_) => prefs)],
         child: MaterialApp(
           home: Builder(
             builder: (context) => TextButton(
@@ -112,7 +122,10 @@ void main() {
     const link = 'https://novel18.syosetu.com/n1234ab/';
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [storeBuildProvider.overrideWithValue(true)],
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) => prefs),
+          storeBuildProvider.overrideWithValue(true),
+        ],
         child: MaterialApp(
           home: Builder(
             builder: (context) => TextButton(

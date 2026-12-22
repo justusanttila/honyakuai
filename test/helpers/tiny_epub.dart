@@ -8,11 +8,13 @@ import 'package:archive/archive.dart';
 /// illustration. With [cover], it also carries `Images/front.jpg` named as
 /// its cover by an EPUB 2 `<meta name="cover">`. [title] tells several
 /// books apart, as a series doesn't hold two books of one title.
+/// [secondType] is the kind of page the second one says it is (`epub:type`).
 Future<File> writeTinyEpub(
   String path, {
   String title = '小さな本',
   List<int> picture = const [1, 2, 3],
   List<int>? cover,
+  String secondType = '',
 }) async {
   final archive = Archive();
   void add(String name, List<int> bytes) =>
@@ -65,7 +67,13 @@ Future<File> writeTinyEpub(
       '<p>朝が来た。</p><p><img src="../Images/pic.png" alt=""/></p><p>${'彼は歩いた。' * 40}</p>',
     ),
   );
-  text('OEBPS/Text/c2.xhtml', chapter('第二章', '<p>${'夜が来た。' * 40}</p>'));
+  text(
+    'OEBPS/Text/c2.xhtml',
+    chapter(
+      '第二章',
+      '<section epub:type="$secondType"><p>${'夜が来た。' * 40}</p></section>',
+    ),
+  );
   add('OEBPS/Images/pic.png', picture);
   if (cover != null) add('OEBPS/Images/front.jpg', cover);
 

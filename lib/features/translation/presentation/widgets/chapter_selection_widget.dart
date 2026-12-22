@@ -12,6 +12,7 @@ import 'chapter_selection/chapter_list_view.dart';
 import 'chapter_selection/chapter_run_marks.dart';
 import 'chapter_selection/selection_actions_bar.dart';
 import '../../../books/domain/book_details_service.dart';
+import '../../../books/presentation/details_and_titles_sheet.dart';
 import '../../../books/presentation/book_providers.dart';
 import '../providers/translation_queue_provider.dart';
 import '../providers/web_novel_imports.dart';
@@ -22,14 +23,12 @@ import '../../../../core/presentation/app_snack_bar.dart';
 class ChapterSelectionWidget extends HookConsumerWidget {
   final String epubPath;
   final ValueNotifier<Set<int>> selectedChapters;
-  final ValueNotifier<bool> selectedMetadata;
   final String bookId;
 
   const ChapterSelectionWidget({
     super.key,
     required this.epubPath,
     required this.selectedChapters,
-    required this.selectedMetadata,
     required this.bookId,
   });
 
@@ -48,7 +47,6 @@ class ChapterSelectionWidget extends HookConsumerWidget {
       },
       [stored],
     );
-    final metadataTranslated = ref.watch(bookDetailsTranslatedProvider(bookId));
 
     // Chapters that failed in the latest run and are shown in red.
     final failedChapters = ref.watch(failedChaptersProvider(bookId));
@@ -60,7 +58,6 @@ class ChapterSelectionWidget extends HookConsumerWidget {
           runMarks.busyChapters(stored.map((c) => c.chapterIndex), translated),
       [runMarks, stored],
     );
-    final metadataBusy = runMarks.ofMetadata(translated: false) != null;
 
     // Chapters that are translated, queued or being translated can't stay
     // chosen.
@@ -77,14 +74,6 @@ class ChapterSelectionWidget extends HookConsumerWidget {
       }
       return null;
     }, [stored, busyChapters, selectedChapters.value]);
-    useEffect(() {
-      if (selectedMetadata.value && (metadataTranslated || metadataBusy)) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          selectedMetadata.value = false;
-        });
-      }
-      return null;
-    }, [metadataTranslated, metadataBusy]);
 
     Future<void> load() async {
       isLoading.value = true;
@@ -159,11 +148,16 @@ class ChapterSelectionWidget extends HookConsumerWidget {
               child: ChapterSelectionHeader(
                 menu: _ChapterMenu(
                   bookId: bookId,
-                  epubPath: epubPath,
                   hasTranslation: stored.any((c) => c.hasText),
                 ),
                 actions: SelectionActionsBar(
-                  extra: [_LoadNewChaptersButton(bookId, epubPath)],
+                  extra: [
+                    DetailsAndTitlesButton(
+                      bookId: bookId,
+                      style: SelectionActionsBar.buttonStyle,
+                    ),
+                    _LoadNewChaptersButton(bookId),
+                  ],
                   onSelectRange: displayItems.isEmpty
                       ? null
                       : () async {
@@ -190,16 +184,12 @@ class ChapterSelectionWidget extends HookConsumerWidget {
                   onToggleSelectAll: () {
                     if (selectAll.value) {
                       selectedChapters.value = {};
-                      selectedMetadata.value = false;
                     } else {
                       selectedChapters.value = {
                         for (final c in stored)
                           if (!notToChoose.contains(c.chapterIndex))
                             c.chapterIndex,
                       };
-                      if (!metadataTranslated && !metadataBusy) {
-                        selectedMetadata.value = true;
-                      }
                     }
                     selectAll.value = !selectAll.value;
                   },
@@ -242,34 +232,22 @@ class ChapterSelectionWidget extends HookConsumerWidget {
               ChapterListView(
                 items: pageItems,
                 numbers: pageNumbers,
-                metadataTranslated: metadataTranslated,
                 failedChapters: failedChapters,
                 runMarks: runMarks,
-                metadataStarted:
-                    ref.watch(hasTranslatedMetadataProvider(bookId)).value ??
-                    false,
                 selectedChapters: selectedChapters,
-                selectedMetadata: selectedMetadata,
-                onReset: (item) => switch (item.chapter) {
-                  null => ChapterSelectionResetDialogs.showResetMetadataDialog(
-                    context,
-                    ref,
-                    bookId,
-                  ),
-                  final chapter =>
+                onReset: (item) =>
                     ChapterSelectionResetDialogs.showResetChapterDialog(
                       context,
                       ref,
                       bookId,
                       item.label,
-                      chapter.chapterIndex,
-                      hasText: chapter.hasText,
+                      item.chapterIndex,
+                      hasText: item.chapter.hasText,
                     ),
-                },
                 onEditTitle: (item) => editChapterTitle(
                   context,
                   bookId: bookId,
-                  chapterIndex: item.chapterIndex!,
+                  chapterIndex: item.chapterIndex,
                 ),
               ),
               if (pages.length > 1) SliverToBoxAdapter(child: pageBar()),
@@ -604,17 +582,12 @@ class _PageBar extends StatelessWidget {
   }
 }
 
-/// Opens Load more chapters for the web novel in [epubPath], or the
+/// Opens Load more chapters for the web novel [bookId], or the
 /// download of its chapters that is still going.
-Future<void> _loadMore(
-  BuildContext context,
-  WidgetRef ref,
-  String bookId,
-  String? epubPath,
-) {
+Future<void> _loadMore(BuildContext context, WidgetRef ref, String bookId) {
   final loading = _loadingJob(ref.read(webNovelImportsProvider), bookId);
   if (loading != null) return showWebNovelImport(context, loading);
-  final novel = ref.read(syosetuNovelOfBookProvider(epubPath)).value;
+  final novel = ref.read(syosetuNovelOfBookProvider(bookId));
   if (novel == null) return Future.value();
   return showSyosetuImportDialog(
     context,
@@ -629,15 +602,14 @@ WebNovelImport? _loadingJob(List<WebNovelImport> jobs, String bookId) =>
 
 /// "Load 3 new chapters", shown when the site has chapters not loaded yet.
 class _LoadNewChaptersButton extends ConsumerWidget {
-  const _LoadNewChaptersButton(this.bookId, this.epubPath);
+  const _LoadNewChaptersButton(this.bookId);
 
   final String bookId;
-  final String epubPath;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final more = ref.watch(newChaptersOnSiteProvider(bookId));
-    final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).value;
+    final novel = ref.watch(syosetuNovelOfBookProvider(bookId));
     final loading = ref.watch(
       webNovelImportsProvider.select((jobs) => _loadingJob(jobs, bookId)),
     );
@@ -659,7 +631,7 @@ class _LoadNewChaptersButton extends ConsumerWidget {
       style: SelectionActionsBar.buttonStyle,
       icon: const Icon(Icons.download, size: 18),
       label: Text('Load $more new'),
-      onPressed: () => _loadMore(context, ref, bookId, epubPath),
+      onPressed: () => _loadMore(context, ref, bookId),
     );
   }
 }
@@ -667,21 +639,16 @@ class _LoadNewChaptersButton extends ConsumerWidget {
 /// The ⋮ menu of the chapter list: load more chapters (web novels), queue
 /// the untranslated ones, reset every translation.
 class _ChapterMenu extends ConsumerWidget {
-  const _ChapterMenu({
-    required this.bookId,
-    required this.epubPath,
-    required this.hasTranslation,
-  });
+  const _ChapterMenu({required this.bookId, required this.hasTranslation});
 
   final String bookId;
-  final String epubPath;
 
   /// Whether any of the text is translated.
   final bool hasTranslation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).value;
+    final novel = ref.watch(syosetuNovelOfBookProvider(bookId));
     final more = ref.watch(newChaptersOnSiteProvider(bookId));
     final counts = ref.watch(chapterCountsProvider).value?[bookId];
     final canQueue = counts != null && counts.translated < counts.stored;
@@ -696,7 +663,7 @@ class _ChapterMenu extends ConsumerWidget {
       onSelected: (action) async {
         switch (action) {
           case 'load':
-            await _loadMore(context, ref, bookId, epubPath);
+            await _loadMore(context, ref, bookId);
           case 'queue':
             final snacks = Snacks.of(context);
             await ref

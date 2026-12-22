@@ -3,6 +3,7 @@ import '../../../core/language/language_text.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../glossary/domain/services/glossary_names.dart';
 import '../../paragraphs/domain/chapter_text.dart';
+import 'misalignment.dart';
 import 'translation_issue.dart';
 
 /// Checks run on every translation, with no model call.
@@ -10,9 +11,13 @@ import 'translation_issue.dart';
 /// They catch what would otherwise go through silently: replies cut off at
 /// the output limit, source text left in the translation, lost image
 /// placeholders, text that is far shorter or longer than its source,
-/// glossary terms not used, and characters the provider broke in half while
+/// glossary terms not used, translations one paragraph off, and characters the provider broke in half while
 /// streaming.
 abstract final class TranslationChecks {
+  /// Raised when a rule changes what is flagged in text already translated:
+  /// every book is then checked again once (`UpgradeRecheck`).
+  static const rulesVersion = 1;
+
   static final RegExp _imagePlaceholder = RegExp(r'\{\{IMG:(\d+)\}\}');
 
   /// Stop reasons that mean the reply hit the output token limit.
@@ -80,6 +85,18 @@ abstract final class TranslationChecks {
       final issue = _lengthIssue(part, languages);
       if (issue != null) issues.add(issue);
     }
+    for (final chapter in byChapter.keys) {
+      issues.addAll(
+        _misaligned(
+          [
+            for (final p in paragraphs)
+              if (p.chapterIndex == chapter) p,
+          ],
+          glossary,
+          languages,
+        ),
+      );
+    }
 
     for (final p in paragraphs) {
       final translation = p.translation;
@@ -125,7 +142,7 @@ abstract final class TranslationChecks {
       );
     }
 
-    issues.addAll(_glossaryIssues(paragraphs, glossary, languages.source));
+    issues.addAll(_glossaryIssues(paragraphs, glossary, languages));
     return issues;
   }
 
@@ -190,6 +207,27 @@ abstract final class TranslationChecks {
     );
   }
 
+  static Iterable<TranslationIssue> _misaligned(
+    List<ChapterParagraph> paragraphs,
+    List<GlossaryEntry> glossary,
+    LanguagePair languages,
+  ) => [
+    for (final found in Misalignment.find(
+      paragraphs,
+      glossary: glossary,
+      languages: languages,
+    ))
+      TranslationIssue(
+        code: misalignedCode,
+        severity: IssueSeverity.warning,
+        alias: ChapterText.aliasFor(paragraphs.first.chapterIndex, found.from),
+        message:
+            'From here on the translations seem to stand one paragraph too '
+            '${found.down ? 'high' : 'low'}. Moving them '
+            '${found.down ? 'down' : 'up'} by one would fix it.',
+      ),
+  ];
+
   /// The Unicode replacement character. Providers send it when they cut a
   /// multi-byte character such as an em dash in half while streaming; it
   /// never belongs in a translation.
@@ -214,8 +252,9 @@ abstract final class TranslationChecks {
   static List<TranslationIssue> _glossaryIssues(
     List<ChapterParagraph> checked,
     List<GlossaryEntry> glossary,
-    LanguageProfile language,
+    LanguagePair languages,
   ) {
+    final language = languages.source;
     bool containsTerm(String text, String term) =>
         LanguageText.containsTerm(language, text, term);
     final issues = <TranslationIssue>[];
@@ -225,7 +264,7 @@ abstract final class TranslationChecks {
         if (!entry.isSystem) entry.term.trim(),
     };
     final familyEntries = <GlossaryEntry>[];
-    final names = GlossaryNames(glossary, language);
+    final names = GlossaryNames(glossary, language, target: languages.target);
     for (final entry in [...glossary, ...names.sharedNames]) {
       final term = entry.term.trim();
       final english = entry.preferredEnglish.trim();

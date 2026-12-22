@@ -31,14 +31,12 @@ class TranslationScreen extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedChapters = useState<Set<int>>({});
-    final selectedMetadata = useState<bool>(false);
 
     // Watch epubPath and reset selection when book changes
     final epubPath = ref.watch(epubPathProvider);
     final bookId = ref.watch(currentBookIdProvider);
     useEffect(() {
       selectedChapters.value = {};
-      selectedMetadata.value = false;
       return null;
     }, [epubPath]);
 
@@ -54,30 +52,24 @@ class TranslationScreen extends HookConsumerWidget {
         ? ChapterSelectionWidget(
             epubPath: epubPath,
             selectedChapters: selectedChapters,
-            selectedMetadata: selectedMetadata,
             bookId: bookId,
           )
         : null;
 
     // Everything about running a translation: what it costs, how it is
     // going, and the buttons.
-    final hasSelection =
-        selectedChapters.value.isNotEmpty || selectedMetadata.value;
+    final hasSelection = selectedChapters.value.isNotEmpty;
     final runPanel = <Widget>[
       if (hasSelection && bookId != null) ...[
         CostEstimateWidget(
           bookId: bookId,
           selectedChapters: selectedChapters.value,
-          bookDetails: selectedMetadata.value,
         ),
         const SizedBox(height: 12),
       ],
       const ProgressIndicatorWidget(bottomGap: 12),
       const TranslationQueueLine(),
-      ActionButtonsWidget(
-        selectedChapters: selectedChapters,
-        selectedMetadata: selectedMetadata,
-      ),
+      ActionButtonsWidget(selectedChapters: selectedChapters),
     ];
 
     /// The chapter list. It is a lazy sliver, so a long book does not
@@ -163,14 +155,12 @@ class TranslationScreen extends HookConsumerWidget {
                     CostEstimateWidget(
                       bookId: bookId,
                       selectedChapters: selectedChapters.value,
-                      bookDetails: selectedMetadata.value,
                     ),
                   const ProgressIndicatorWidget(compact: true),
                   const SizedBox(height: 4),
                   const TranslationQueueLine(),
                   ActionButtonsWidget(
                     selectedChapters: selectedChapters,
-                    selectedMetadata: selectedMetadata,
                     compact: true,
                   ),
                 ],

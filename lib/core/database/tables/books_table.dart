@@ -107,6 +107,14 @@ class Books extends Table {
   /// ask for a translation. Translating later clears it.
   BoolColumn get readAsIs => boolean().withDefault(const Constant(false))();
 
+  /// When the reader began following the web novel: its site is asked for
+  /// new chapters now and then. Null for a book that isn't followed.
+  DateTimeColumn get followedAt => dateTime().nullable()();
+
+  /// How many chapters the site had when the reader last looked at the
+  /// followed book, on any device; those since are its new ones.
+  IntColumn get seenChapters => integer().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

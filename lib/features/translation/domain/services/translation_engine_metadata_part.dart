@@ -50,7 +50,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
         r'$glossarySectionText',
         // The synopsis and tags, so titles read the way the story does.
         '${bookContext.trim().isEmpty ? '' : '\n\n${bookContext.trim()}'}'
-        '$glossarySectionText',
+            '$glossarySectionText',
       )
       .replaceFirst(r'$chapterTitlesText', chapterTitlesText);
   if (details != null) prompt += metadataDetailsSection(details, languages);
@@ -107,7 +107,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
       rethrow;
     } on ToolNotCalledException catch (e) {
       // The model answered in text; it may still be the JSON asked for.
-      final parsed = _parseMetadataJson(e.text);
+      final parsed = parseJsonAnswer(e.text);
       if (parsed != null) {
         return result(
           parsed,
@@ -139,7 +139,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
     model: aiService.model,
   );
 
-  final parsed = _parseMetadataJson(response);
+  final parsed = parseJsonAnswer(response);
   if (parsed == null) {
     final preview = response.length > 200
         ? '${response.substring(0, 200)}…'
@@ -154,7 +154,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
 }
 
 /// The JSON object in a text answer, repaired if need be, or null.
-Map<String, dynamic>? _parseMetadataJson(String response) {
+Map<String, dynamic>? parseJsonAnswer(String response) {
   final jsonMatch = RegExp(r'\{[\s\S]*\}').firstMatch(response);
   if (jsonMatch == null) return null;
   try {
@@ -178,7 +178,9 @@ final RegExp _japaneseScript = RegExp(
   r'[\u3040-\u309f\u30a1-\u30fa\u30fd-\u30ff\u3005\u3400-\u4dbf\u4e00-\u9fff]',
 );
 
-String? _translatedText(Object? value, LanguagePair languages) {
+/// [value] as a translated name or title; null when it is missing, empty or
+/// still in the book's language.
+String? textIfTranslated(Object? value, LanguagePair languages) {
   if (value is! String) return null;
   final text = value.trim();
   if (text.isEmpty) return null;
@@ -252,12 +254,12 @@ MetadataTranslationResult _metadataFromObject(
   return MetadataTranslationResult(
     synopsis: synopsis,
     tags: tags,
-    title: _translatedText(parsed['title'], languages),
-    author: _translatedText(parsed['author'], languages),
+    title: textIfTranslated(parsed['title'], languages),
+    author: textIfTranslated(parsed['author'], languages),
     // A list of another length can't be lined up with the titles asked
     // for, so none of it is used.
     chapterTitles: chapters.length == titleCount
-        ? [for (final c in chapters) _translatedText(c, languages)]
+        ? [for (final c in chapters) textIfTranslated(c, languages)]
         : List<String?>.filled(titleCount, null),
     inputTokens: inputTokens,
     outputTokens: outputTokens,

@@ -112,6 +112,8 @@ class _TopBar extends StatelessWidget {
     required this.onSearch,
     required this.onSettings,
     required this.onClose,
+    required this.bookmarked,
+    required this.onBookmark,
   });
 
   final String title;
@@ -122,6 +124,11 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onSearch;
   final VoidCallback onSettings;
   final VoidCallback onClose;
+
+  /// Whether the page shown is bookmarked, and what puts a bookmark on it
+  /// or takes it off; null on a page with nothing to mark.
+  final bool bookmarked;
+  final VoidCallback? onBookmark;
 
   @override
   Widget build(BuildContext context) {
@@ -184,6 +191,14 @@ class _TopBar extends StatelessWidget {
               label: const Text('Flag'),
               style: TextButton.styleFrom(foregroundColor: colors.text),
             ),
+          IconButton(
+            key: const Key('reader-bookmark'),
+            tooltip: bookmarked ? 'Remove bookmark' : 'Bookmark this page',
+            icon: Icon(bookmarked ? Icons.bookmark : Icons.bookmark_border),
+            color: bookmarked ? colors.text : colors.muted,
+            disabledColor: colors.muted.withValues(alpha: 0.3),
+            onPressed: onBookmark,
+          ),
           IconButton(
             tooltip: 'Find in the book',
             icon: const Icon(Icons.search),

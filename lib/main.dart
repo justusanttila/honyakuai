@@ -17,6 +17,7 @@ import 'features/projects/presentation/project_controller.dart';
 import 'features/translation/presentation/providers/translation_state.dart';
 import 'features/translation/presentation/providers/translation_queue_provider.dart';
 import 'features/translation/presentation/providers/translation_state_provider.dart';
+import 'features/books/presentation/book_files_cleanup.dart';
 import 'features/books/presentation/library_screen.dart';
 import 'core/navigation/top_page.dart';
 import 'core/presentation/app_theme.dart';
@@ -25,7 +26,10 @@ import 'features/translation/presentation/widgets/translation_queue_panel.dart';
 import 'features/ai/domain/services/ai_service.dart';
 import 'services/app_logger.dart';
 import 'services/background_work.dart';
+import 'services/chapter_notices.dart';
 import 'services/work_notices.dart';
+import 'features/books/presentation/book_navigation.dart';
+import 'features/follow/presentation/follow_provider.dart';
 import 'features/account/account_providers.dart';
 import 'features/account/account_switching.dart';
 import 'features/account/presentation/account_database_questions.dart';
@@ -103,10 +107,19 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     final context = appNavigatorKey.currentContext;
     if (context == null || !context.mounted) return;
     await EulaGate.atLaunch(context, ref.read(sharedPreferencesProvider));
+    // A tap on "3 new chapters" opens that book.
+    unawaited(ChapterNotices.instance.init(_openBook));
     if (kDebugMode) return;
     await Future<void>.delayed(const Duration(seconds: 3));
     final later = appNavigatorKey.currentContext;
     if (later != null && later.mounted) await offerUpdate(later);
+  }
+
+  void _openBook(String bookId) {
+    final context = appNavigatorKey.currentContext;
+    if (context != null && context.mounted) {
+      unawaited(BookRoutes.openPage(context, bookId));
+    }
   }
 
   /// Keeps a translation run alive in the background, with its progress in
@@ -194,6 +207,8 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     // Sync runs while the app does, not only once Settings opened.
     ref.watch(librarySyncProvider.select((_) => null));
     ref.watch(upgradeRecheckProvider.select((_) => null));
+    // Followed novels are checked for new chapters while the app is open.
+    ref.watch(followProvider.select((_) => null));
 
     // Initialize settings
     ref.watch(apiKeyInitializerProvider);
@@ -201,8 +216,10 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     ref.watch(selectedModelInitializerProvider);
     ref.watch(sourceLanguageInitializerProvider);
     ref.watch(targetLanguageInitializerProvider);
+    ref.watch(honorificsDefaultProvider.select((_) => null));
     ref.watch(filePathInitializerProvider);
     ref.watch(projectInitializerProvider);
+    ref.watch(bookFilesCleanupProvider);
     ref.watch(aiTemperatureInitializerProvider);
 
     // Auto-fetch and validate models on startup

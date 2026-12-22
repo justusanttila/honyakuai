@@ -149,11 +149,14 @@ class PassageFixResult {
   /// Paragraphs that still contain source text afterwards.
   final List<String> stillJapanese = [];
 
-  String summary() {
+  /// What happened, in a sentence or two; without [again] for paragraphs
+  /// that had no translation before.
+  String summary({bool again = true}) {
+    final end = again ? ' again.' : '.';
     final parts = <String>[
       changed == 1
-          ? 'Translated 1 passage again.'
-          : 'Translated $changed passages again.',
+          ? 'Translated 1 passage$end'
+          : 'Translated $changed passages$end',
       if (stillJapanese.isNotEmpty)
         '${stillJapanese.length} still contain $sourceLanguage '
             '(${stillJapanese.take(8).join(', ')}).',
@@ -196,10 +199,13 @@ class PassageRetranslator {
 
   /// [systemPrompt] for [pair].
   static String systemPromptFor(LanguagePair pair) {
-    if (pair.isJapaneseToEnglish) return systemPrompt;
+    final japanese = pair.source.isJapanese && pair.dropsHonorifics
+        ? '$systemPrompt ${pair.source.dropHonorificsRule}'
+        : systemPrompt;
+    if (pair.isJapaneseToEnglish) return japanese;
     final s = pair.source.name;
     final t = pair.target.name;
-    if (pair.source.isJapanese) return systemPrompt.replaceAll('English', t);
+    if (pair.source.isJapanese) return japanese.replaceAll('English', t);
     return 'You are an expert $t translator of $s novels, fixing single '
         'paragraphs of a translation that is otherwise done. Translate each '
         'paragraph you are given from its $s, naturally and fluently, keeping '
@@ -208,7 +214,7 @@ class PassageRetranslator {
         'including terms and sound effects; leave no $s words. Use the '
         'glossary renderings exactly. Keep the quotation marks around '
         'dialogue.'
-        '${pair.source.translationRules.isEmpty ? '' : ' ${pair.source.translationRules.join(' ')}'}'
+        '${pair.translationRules.isEmpty ? '' : ' ${pair.translationRules.join(' ')}'}'
         ' Give one line per paragraph, with no line breaks, and never merge '
         'or split paragraphs.';
   }

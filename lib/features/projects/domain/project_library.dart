@@ -39,16 +39,19 @@ class ProjectLibrary {
     }
   }
 
-  /// The book for the file at [path] (or stored as [bookId] when the
-  /// caller already knows it), added to [projectId] when the book is new. Throws [BookInOtherProjectException] when the file belongs to
+  /// The book for the file at [path], or stored as [bookId] when the caller
+  /// already knows it (a web novel has no file), added to [projectId] when
+  /// the book is new. A new book is called [title], or after its file.
+  /// Throws [BookInOtherProjectException] when the file belongs to
   /// a book of a different project.
-  Future<Book> addOrOpenFile({
+  Future<Book> addOrOpen({
     required int projectId,
-    required String path,
+    String? path,
+    String? title,
     String? inputStyle,
     String? bookId,
   }) async {
-    final id = bookId ?? await newBookIdForPath(path);
+    final id = bookId ?? await newBookIdForPath(path!);
     final existing = await db.booksDao.getBook(id);
     if (existing != null) {
       if (existing.projectId != null && existing.projectId != projectId) {
@@ -58,14 +61,15 @@ class ProjectLibrary {
         }
       }
       // A book stored before paths were kept, or left outside a project.
-      await db.booksDao.setPath(id, path, inputStyle: inputStyle);
+      if (path != null) await db.booksDao.setPath(id, path);
+      if (inputStyle != null) await db.booksDao.setInputStyle(id, inputStyle);
       await db.booksDao.setProject(id, projectId);
     } else {
       final now = DateTime.now();
       await db.booksDao.upsertBook(
         BooksCompanion.insert(
           id: id,
-          title: fileTitle(path),
+          title: title ?? fileTitle(path!),
           // Worked out from the text once it is stored
           // (BookLanguageDetection).
           language: Languages.unknown,
@@ -77,39 +81,37 @@ class ProjectLibrary {
         ),
       );
     }
-    BookPaths.remember(path, id);
+    if (path != null) BookPaths.remember(path, id);
     await db.booksDao.updateLastAccessed(id, DateTime.now());
     return (await db.booksDao.getBook(id))!;
   }
 
-  /// The book for the file at [path]: a book it already is stays in its
-  /// series; a new one gets a series of its own named [seriesName] (the
-  /// file's title when null).
+  /// [addOrOpen] in a series of its own: a book that is here already stays
+  /// in its series; a new one gets one named [title] (or after its file).
   Future<Book> addInNewSeries({
-    required String path,
-    String? seriesName,
+    String? path,
+    String? title,
     String? inputStyle,
     String? bookId,
   }) async {
-    final id = bookId ?? await newBookIdForPath(path);
+    final id = bookId ?? await newBookIdForPath(path!);
     final existing = await db.booksDao.getBook(id);
     final projectId =
         existing?.projectId ??
         await db.projectsDao.createProject(
-          (seriesName ?? '').trim().isNotEmpty
-              ? seriesName!.trim()
-              : fileTitle(path),
+          (title ?? '').trim().isNotEmpty ? title!.trim() : fileTitle(path!),
         );
-    return addOrOpenFile(
+    return addOrOpen(
       projectId: projectId,
       path: path,
+      title: title,
       inputStyle: inputStyle,
       bookId: id,
     );
   }
 
-  /// Points a book at the file's new place. The book keeps its
-  /// translation, review state and chat.
+  /// Points a book that still has to be read from its file at the file's new
+  /// place.
   Future<void> locate(Book book, String path, {String? inputStyle}) async {
     final other = await db.booksDao.getBook(await newBookIdForPath(path));
     if (other != null && other.id != book.id) {
@@ -123,7 +125,8 @@ class ProjectLibrary {
       db.booksDao.setProject(book.id, projectId);
 
   /// Moves [book] into a new series of its own, named after it, with a copy
-  /// of its old series' glossary so its names keep their English, on the
+  /// of its old series' glossary and choices so its names keep their
+  /// English, on the
   /// shelves the old series is on. Returns
   /// the new series' id.
   Future<int> moveToNewSeries(Book book, String name) =>
@@ -138,6 +141,8 @@ class ProjectLibrary {
                   .toCompanion(false)
                   .copyWith(id: const Value.absent(), projectId: Value(id)),
           ]);
+          final series = await db.projectsDao.getProject(from);
+          await db.projectsDao.setHonorifics(id, series?.honorifics);
           // The book stays on the shelves it was on.
           await db.shelvesDao.copyShelves(from, id);
         }
@@ -203,8 +208,8 @@ class ProjectLibrary {
     );
   }
 
-  /// The path a book is opened by: its file's, or a stand-in when the app
-  /// has no record of the file.
+  /// What a book is opened by: the file it still has to be read from, or
+  /// for a stored book a stand-in that names it.
   static String pathOf(Book book) => book.epubPath ?? missingFilePath(book.id);
 
   /// A file name without its folder and extension, used as a book's title

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -5,9 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/providers/ai_service_provider.dart';
 import '../../../core/providers/project_provider.dart';
+import '../../../core/providers/settings_provider.dart';
+import '../../../core/presentation/app_snack_bar.dart';
 import '../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../projects/presentation/book_title_dialog.dart';
+import '../../projects/presentation/honorifics_dialog.dart';
 import '../../projects/presentation/project_controller.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/utils/platform_files.dart';
@@ -23,13 +28,17 @@ import '../../translation/presentation/widgets/paused_queue_bar.dart';
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../../translation/presentation/widgets/translation_queue_panel.dart';
 import '../../translation/presentation/widgets/web_novel_imports_list.dart';
+import '../../follow/domain/followed_novel.dart';
+import '../../follow/presentation/follow_button.dart';
 import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
+import '../domain/book_titles.dart';
 import '../domain/library_filter.dart';
 import '../domain/library_order.dart';
 import '../domain/shelves.dart';
 import 'book_cover.dart';
 import 'book_details_jobs.dart';
+import 'book_titles_jobs.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
 import 'book_screen.dart';
@@ -234,6 +243,24 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
     final last = lastReadBook(books, lastRead);
     final covers = ref.watch(libraryCoversProvider);
+    List<Widget> cards(List<Project> series) => covers
+        ? _coverGrid(series, byProject, projects.length > 1)
+        : [
+            for (final project in series)
+              if (byProject[project.id]?.isNotEmpty ?? false)
+                _SeriesCard(
+                  project: project,
+                  books: byProject[project.id]!,
+                  canDelete: projects.length > 1,
+                ),
+          ];
+    final shelves = ref.watch(shelvesProvider).value ?? const <Shelf>[];
+    final byShelf =
+        shelf == null &&
+        !searching &&
+        shelves.isNotEmpty &&
+        ref.watch(libraryByShelfProvider);
+    final folded = ref.watch(foldedShelvesProvider);
 
     return Align(
       alignment: Alignment.topCenter,
@@ -258,11 +285,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     key: const Key('find-novel-button'),
                     onPressed: () => findAndImportNovel(context),
                     icon: const FindNovelIcon(),
-                    label: const Text('Find a novel'),
+                    label: const Text('Library chat'),
+                  ),
+                  _TranslateTitlesButton(
+                    books: [
+                      for (final project in ordered) ...?byProject[project.id],
+                    ],
                   ),
                 ],
               ),
             ),
+            const _TitlesError(),
             const WebNovelImportsList(),
             const SizedBox(height: 8),
             if (last != null && !searching) _LastRead(book: last),
@@ -294,16 +327,29 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 padding: EdgeInsets.all(24),
                 child: Text('No books yet.', textAlign: TextAlign.center),
               ),
-            if (covers)
-              ..._coverGrid(ordered, byProject, projects.length > 1)
+            if (byShelf)
+              for (final section in shelfSections(
+                [
+                  for (final project in ordered)
+                    if (byProject[project.id]?.isNotEmpty ?? false) project,
+                ],
+                shelves,
+                ref.watch(seriesByShelfProvider).value ?? const {},
+              )) ...[
+                _ShelfHeading(
+                  key: Key('shelf-section-${section.shelf?.id ?? 0}'),
+                  name: section.shelf?.name ?? 'On no shelf',
+                  count: section.series.length,
+                  folded: folded.contains(section.shelf?.id ?? 0),
+                  onTap: () => ref
+                      .read(foldedShelvesProvider.notifier)
+                      .toggle(section.shelf?.id ?? 0),
+                ),
+                if (!folded.contains(section.shelf?.id ?? 0))
+                  ...cards(section.series),
+              ]
             else
-              for (final project in ordered)
-                if (byProject[project.id]?.isNotEmpty ?? false)
-                  _SeriesCard(
-                    project: project,
-                    books: byProject[project.id]!,
-                    canDelete: projects.length > 1,
-                  ),
+              ...cards(ordered),
             if (!searching)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -376,6 +422,137 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       hint: 'The series name',
     );
     if (name != null) await ref.read(projectControllerProvider).create(name);
+  }
+}
+
+/// The heading over one shelf's books when the library is grouped by
+/// shelf. A tap folds the books away and brings them back.
+class _ShelfHeading extends StatelessWidget {
+  const _ShelfHeading({
+    super.key,
+    required this.name,
+    required this.count,
+    required this.folded,
+    required this.onTap,
+  });
+
+  final String name;
+  final int count;
+  final bool folded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      expanded: !folded,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 12, 8, 8),
+          child: Row(
+            children: [
+              Icon(folded ? Icons.chevron_right : Icons.expand_more, size: 20),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              Text(
+                ' · $count',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Translate titles (12)": gives the books shown in their own language a
+/// title the reader can read. Not there when every one of [books], those
+/// the library lists now, has one.
+class _TranslateTitlesButton extends ConsumerWidget {
+  const _TranslateTitlesButton({required this.books});
+
+  final List<Book> books;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final titles = ref.watch(bookTitlesProvider);
+    final target = ref.watch(targetLanguageProvider);
+    final missing = [
+      for (final book in books)
+        if (titleNeedsTranslation(book, target)) book.id,
+    ];
+    if (titles.busy) {
+      return OutlinedButton.icon(
+        key: const Key('translate-titles'),
+        onPressed: null,
+        icon: const SizedBox.square(
+          dimension: 16,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        label: Text(
+          titles.total == 1
+              ? 'Translating a title'
+              : 'Translating titles: ${titles.done} of ${titles.total}',
+        ),
+      );
+    }
+    if (missing.isEmpty) return const SizedBox.shrink();
+    return OutlinedButton.icon(
+      key: const Key('translate-titles'),
+      onPressed: () => ref.read(aiServiceProvider) == null
+          ? Snacks.of(context).warning('Choose a model in Settings first.')
+          : unawaited(ref.read(bookTitlesProvider.notifier).translate(missing)),
+      icon: const Icon(Icons.translate, size: 18),
+      label: Text('Translate titles (${missing.length})'),
+    );
+  }
+}
+
+/// Why the last Translate titles left some books without one.
+class _TitlesError extends ConsumerWidget {
+  const _TitlesError();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final error = ref.watch(bookTitlesProvider.select((t) => t.error));
+    if (error == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Titles not translated: $error',
+              key: const Key('translate-titles-error'),
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Close',
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: ref.read(bookTitlesProvider.notifier).dismissError,
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -551,6 +728,8 @@ class _SeriesCard extends ConsumerWidget {
             context: context,
             builder: (_) => const GlossaryEditorDialog(),
           );
+        case 'honorifics':
+          await chooseHonorifics(context, ref, project);
         case 'title':
           // A series of one book is that book: renaming it renames the
           // book, and the series follows.
@@ -614,6 +793,13 @@ class _SeriesCard extends ConsumerWidget {
         child: Text('Shelves…'),
       ),
       const PopupMenuItem(value: 'glossary', child: Text('Glossary…')),
+      if (haveHonorifics(books))
+        PopupMenuItem(
+          key: const Key('series-honorifics'),
+          value: 'honorifics',
+          enabled: project.id != runningProject,
+          child: const Text('Honorifics…'),
+        ),
       if (sorted.length == 1)
         const PopupMenuItem(value: 'title', child: Text('Edit title…'))
       else
@@ -803,7 +989,21 @@ class _BookRow extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(book.shownTitle, style: theme.textTheme.bodyLarge),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            book.shownTitle,
+                            style: theme.textTheme.bodyLarge,
+                          ),
+                        ),
+                        if (newChaptersOf(book) > 0) ...[
+                          const SizedBox(width: 8),
+                          NewChaptersBadge(book: book),
+                        ],
+                      ],
+                    ),
                     const SizedBox(height: 4),
                     Row(
                       children: [
@@ -964,7 +1164,16 @@ class _BookTile extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              BookCover(book: book, width: width - 8),
+              Stack(
+                children: [
+                  BookCover(book: book, width: width - 8),
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: NewChaptersBadge(book: book),
+                  ),
+                ],
+              ),
               if (!book.readAsIs &&
                   book.downloadState == null &&
                   total != null &&
@@ -1001,14 +1210,18 @@ class _SortButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sort = ref.watch(librarySortProvider);
     final covers = ref.watch(libraryCoversProvider);
-    // A sort, or the Show covers switch ('covers').
+    final byShelf = ref.watch(libraryByShelfProvider);
+    // A sort, or one of the switches ('shelves', 'covers').
     return PopupMenuButton<Object>(
       key: const Key('library-sort'),
       tooltip: 'Sort: ${sort.label}',
       icon: const Icon(Icons.sort),
-      onSelected: (option) => option is LibrarySort
-          ? ref.read(librarySortProvider.notifier).set(option)
-          : ref.read(libraryCoversProvider.notifier).set(!covers),
+      onSelected: (option) => switch (option) {
+        final LibrarySort sort =>
+          ref.read(librarySortProvider.notifier).set(sort),
+        'shelves' => ref.read(libraryByShelfProvider.notifier).set(!byShelf),
+        _ => ref.read(libraryCoversProvider.notifier).set(!covers),
+      },
       itemBuilder: (context) => [
         for (final option in LibrarySort.values)
           CheckedPopupMenuItem(
@@ -1018,6 +1231,12 @@ class _SortButton extends ConsumerWidget {
             child: Text(option.label),
           ),
         const PopupMenuDivider(),
+        CheckedPopupMenuItem(
+          key: const Key('library-by-shelf'),
+          value: 'shelves',
+          checked: byShelf,
+          child: const Text('Group by shelf'),
+        ),
         CheckedPopupMenuItem(
           key: const Key('library-covers'),
           value: 'covers',

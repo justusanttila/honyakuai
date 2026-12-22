@@ -11,14 +11,10 @@ class CostEstimateWidget extends ConsumerWidget {
     super.key,
     required this.bookId,
     required this.selectedChapters,
-    this.bookDetails = false,
   });
 
   final String bookId;
   final Set<int> selectedChapters;
-
-  /// Whether the book's title, synopsis and chapter titles are chosen too.
-  final bool bookDetails;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -50,7 +46,6 @@ class CostEstimateWidget extends ConsumerWidget {
                   ? 'Estimating…'
                   : '~${formatTokens(tokens)} tokens of translation',
             if (count > 0) '$count ${count == 1 ? 'chapter' : 'chapters'}',
-            if (bookDetails) 'book details',
           ].join(' · '),
           style: TextStyle(
             color: Theme.of(context).colorScheme.onSecondaryContainer,

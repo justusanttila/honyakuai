@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../core/language/honorifics.dart';
 import '../../../../core/language/languages.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/providers/ai_service_provider.dart';
@@ -232,14 +233,14 @@ class _AppearanceSection extends ConsumerWidget {
   }
 }
 
-/// Find a novel's options.
+/// The library chat's options.
 class _FindNovelSection extends ConsumerWidget {
   const _FindNovelSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return _SectionCard(
-      title: 'Find a novel',
+      title: 'Library chat',
       children: [
         SwitchListTile(
           key: const Key('settings-novel-search-r18'),

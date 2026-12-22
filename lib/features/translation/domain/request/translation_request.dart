@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import '../../../../core/language/language_profile.dart';
 import '../../../../core/text/furigana.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
+import '../../../summaries/domain/summary_text.dart';
 import '../services/paragraph_markers.dart';
 
 /// The paragraphs of one chapter that a request asks for.
@@ -9,6 +11,7 @@ class RequestPart {
   RequestPart({
     required this.chapter,
     required Iterable<ChapterParagraph> paragraphs,
+    this.hasSummary = false,
   }) : paragraphs = [
          for (final p in paragraphs)
            if (!p.isPicture) p,
@@ -20,12 +23,32 @@ class RequestPart {
 
   final ChapterText chapter;
 
+  /// Whether the chapter has summary lines already.
+  final bool hasSummary;
+
   /// The paragraphs to translate.
   final List<ChapterParagraph> paragraphs;
 
   /// Paragraphs that are only a picture: they are the same in the
   /// translation, so no model is asked for them.
   final List<ChapterParagraph> pictures;
+
+  /// How many summary lines to ask for: about one for each thousand tokens
+  /// of translation, and at least one. A few paragraphs missing from a
+  /// chapter that has a summary need none.
+  int summaryLines(LanguagePair languages) {
+    if (paragraphs.isEmpty) return 0;
+    final tokens = SummaryText.tokensOf(paragraphs, languages);
+    if (hasSummary && tokens < _summaryTokens && !_isWholeChapter) return 0;
+    return SummaryText.linesFor(tokens);
+  }
+
+  static const _summaryTokens = 400;
+
+  bool get _isWholeChapter {
+    final asked = {for (final p in paragraphs) p.id};
+    return chapter.paragraphs.every((p) => p.isPicture || asked.contains(p.id));
+  }
 }
 
 /// A paragraph with its number in a request.
@@ -73,6 +96,62 @@ class TranslationRequest {
 
   Iterable<ChapterParagraph> get paragraphs =>
       asked.values.map((a) => a.paragraph);
+
+  /// The chapters whose last line is asked for here with nothing before it
+  /// left to translate, so the model knows how they end, and which have a
+  /// title to judge by that. Doing a few passages of a translated chapter
+  /// over finishes nothing.
+  List<ChapterText> get finishedChapters => [
+    for (final part in parts)
+      if (_finishes(part)) part.chapter,
+  ];
+
+  static bool _finishes(RequestPart part) {
+    final chapter = part.chapter;
+    if (chapter.title.trim().isEmpty ||
+        chapter.translatedTitle.trim().isEmpty) {
+      return false;
+    }
+    final asked = {for (final p in part.paragraphs) p.id};
+    final text = chapter.paragraphs.where((p) => !p.isPicture).toList();
+    return text.isNotEmpty &&
+        asked.contains(text.last.id) &&
+        text.every((p) => p.isTranslated || asked.contains(p.id)) &&
+        (!text.every((p) => p.isTranslated) ||
+            text.every((p) => asked.contains(p.id)));
+  }
+
+  /// Asks for a better title for the [finishedChapters], or null when none
+  /// ends here.
+  String? get titleQuestion {
+    final chapters = finishedChapters;
+    if (chapters.isEmpty) return null;
+    final titles = [
+      for (final c in chapters)
+        '"${c.number}": ${c.translatedTitle.trim()} (${c.title.trim()})',
+    ].join(' | ');
+    return 'Chapters that end in this text, with their titles: $titles. '
+        'If a title turns out to miss the point now that you know the whole '
+        'chapter, give a better one in better_titles under the chapter\'s '
+        'number. Most titles are fine: leave those out.';
+  }
+
+  /// Asks for summary lines, or null when none are wanted. Chapters in
+  /// [except] (by row id) have theirs.
+  String? summaryQuestion(
+    LanguagePair languages, {
+    Set<int> except = const {},
+  }) {
+    final wanted = [
+      for (final part in parts)
+        if (!except.contains(part.chapter.chapterId))
+          if (part.summaryLines(languages) case final count when count > 0)
+            'chapter ${part.chapter.number}: $count',
+    ];
+    return wanted.isEmpty
+        ? null
+        : 'Summary lines wanted (summaries): ${wanted.join(', ')}.';
+  }
 
   /// Where in the book it starts.
   ({int chapterIndex, int number}) get place {

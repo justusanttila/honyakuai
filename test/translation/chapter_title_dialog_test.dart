@@ -115,7 +115,6 @@ void main() {
             item: ChapterListItem(listedChapter(1)),
             failedChapters: const {},
             selectedChapters: ValueNotifier({}),
-            selectedMetadata: ValueNotifier(false),
             onEditTitle: () => edits++,
           ),
         ),

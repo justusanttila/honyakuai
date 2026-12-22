@@ -7,12 +7,15 @@ import '../../../../services/app_logger.dart';
 import '../../../books/presentation/book_navigation.dart';
 import '../../../input/domain/input_style_registry.dart';
 import '../../../projects/domain/project_library.dart';
+import '../../../translation_file/domain/translation_file.dart';
+import '../../../translation_file/presentation/translation_file_dialog.dart';
 import '../../../projects/presentation/project_controller.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 
 /// Picks a book file of the chosen input format and adds it to series
 /// [projectId], or to a series of its own when that is null, then opens its
-/// page. [onPicked] runs once a file is chosen, before it is added (an
+/// page. A translation file (.honyaku) brings its own book or adds to the
+/// one it is of. [onPicked] runs once a file is chosen, before it is added (an
 /// import dialog closes itself there). A file that is already a book of
 /// another series opens there instead, so its translation is never split
 /// over two glossaries.
@@ -32,6 +35,8 @@ Future<void> pickAndAddBookFile(
   final extensions =
       parser?.supportedExtensions.map((e) => e.replaceAll('.', '')).toList() ??
       ['epub'];
+  // A translation file is offered whatever the format chosen.
+  extensions.add(TranslationFile.extension);
 
   final String? path;
   try {
@@ -81,6 +86,16 @@ Future<void> _add(
   int? projectId,
   bool readAsIs,
 ) async {
+  if (TranslationFile.isPath(path)) {
+    await importTranslationFile(
+      navigator,
+      container,
+      snacks,
+      path,
+      projectId: projectId,
+    );
+    return;
+  }
   try {
     final book = await controller.addFile(
       path,

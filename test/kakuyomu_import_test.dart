@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/input/domain/syosetu/kakuyomu_pages.dart';
+import 'package:honyakuai/features/input/domain/syosetu/chapter_numbers.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_pages.dart';
-import 'package:honyakuai/features/input/domain/syosetu_html_parser.dart';
+
+import 'syosetu_importer_test.dart' show heldAfter;
 
 const workId = '1177354055027317076';
 const base = 'https://kakuyomu.jp/works/$workId';
@@ -189,15 +191,18 @@ void main() {
   group('Kakuyomu import', () {
     late Directory tmp;
     late List<Uri> requests;
+    HeldChapters? library;
 
     setUp(() async {
       tmp = await Directory.systemTemp.createTemp('kakuyomu_test');
       requests = [];
+      library = null;
     });
     tearDown(() => tmp.delete(recursive: true));
 
     SyosetuImporter importer(Map<String, String> pages) => SyosetuImporter(
       workDir: tmp,
+      held: (_) async => library,
       sleep: (_) async {},
       fetch: (uri) async {
         requests.add(uri);
@@ -223,7 +228,8 @@ void main() {
       expect(first.author, '山田太郎');
       expect(first.episodeCount, 1);
       expect(first.remainingEpisodes, 1);
-      expect(first.outputPath, endsWith('kakuyomu-$workId.html'));
+      expect(first.novel.fileKey, 'kakuyomu-$workId');
+      library = heldAfter(first, null);
 
       // A third episode appears; loading more adds 二話 and 三話 after 一話.
       requests.clear();
@@ -238,21 +244,33 @@ void main() {
         '$base/episodes/13',
       ]);
 
-      final file = await File(more.outputPath).readAsString();
-      expect(file, contains('<link rel="canonical" href="$base">'));
-      expect(file, contains('data-source="$base/episodes/11"'));
-      expect(file, contains('data-source="$base/episodes/13"'));
-      expect(
-        SyosetuNovelRef.fromHtml(file),
-        const SyosetuNovelRef(host: 'kakuyomu.jp', ncode: workId),
-      );
-
-      final parsed = await SyosetuHtmlParser().parse(more.outputPath);
+      final parsed = await more.parsed(from: 1);
       expect(parsed.title, 'カクヨムの小説');
       expect(parsed.author, '山田太郎');
-      expect(parsed.chapters.map((c) => c.title), ['一話', '二話', '三話']);
-      expect(parsed.chapters.first.htmlContent, contains('本文11'));
+      expect(parsed.sourceUrl, base);
+      expect(parsed.chapters.map((c) => c.title), ['二話', '三話']);
+      expect(parsed.chapters.map((c) => c.sourceUrl), [
+        '$base/episodes/12',
+        '$base/episodes/13',
+      ]);
+      expect(parsed.chapters.first.htmlContent, contains('本文12'));
       expect(parsed.chapters.first.htmlContent, contains('台詞'));
+    });
+
+    test('goes on after the last chapter stored when the author put one in '
+        'before it', () async {
+      library = heldAfter(
+        await importer(
+          site([('11', '一話'), ('12', '二話')]),
+        ).importFromInput(base),
+        null,
+      );
+      requests.clear();
+      final more = await importer(
+        site([('11', '一話'), ('99', '幕間'), ('12', '二話'), ('13', '三話')]),
+      ).importFromInput(base);
+      expect(more.episodes.map((e) => e.$2.title), ['三話']);
+      expect(requests.map((u) => '$u'), [base, '$base/episodes/13']);
     });
 
     test('a saved work page is used as the table of contents', () async {

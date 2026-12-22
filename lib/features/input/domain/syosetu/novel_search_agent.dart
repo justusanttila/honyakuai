@@ -2,9 +2,13 @@ import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../../services/app_logger.dart';
+import '../../../library_chat/domain/library_book.dart';
+import '../../../library_chat/domain/library_proposal.dart';
+import '../../../library_chat/domain/library_tools.dart';
 import '../../../translation/domain/session/context_pruning.dart';
 import '../../../translation/domain/session/context_usage.dart';
 import 'narou_search_api.dart';
+import 'novel_site_search.dart';
 import 'written_tool_call.dart';
 
 /// One novel the model picked, with its translated description.
@@ -17,7 +21,7 @@ class NovelPick {
     required this.why,
   });
 
-  final NarouNovel novel;
+  final FoundNovel novel;
   final String englishTitle;
 
   /// A short English summary of the synopsis.
@@ -40,7 +44,7 @@ class NovelPick {
   static NovelPick? fromJson(Map<String, dynamic> json) {
     final raw = json['novel'];
     final novel = raw is Map
-        ? NarouNovel.fromStored(Map<String, dynamic>.from(raw))
+        ? FoundNovel.fromStored(Map<String, dynamic>.from(raw))
         : null;
     if (novel == null) return null;
     return NovelPick(
@@ -56,7 +60,12 @@ class NovelPick {
 /// What the agent gave back for one request: a ranked list, or an answer
 /// in words to a question.
 class NovelSearchReply {
-  const NovelSearchReply({this.picks, this.answer, this.options = const []});
+  const NovelSearchReply({
+    this.picks,
+    this.answer,
+    this.options = const [],
+    this.proposals = const [],
+  });
 
   final List<NovelPick>? picks;
 
@@ -66,12 +75,23 @@ class NovelSearchReply {
 
   /// Quick replies the model offered with a clarifying question.
   final List<String> options;
+
+  /// Changes to the library to approve.
+  final List<LibraryProposal> proposals;
+
+  NovelSearchReply withProposals(List<LibraryProposal> proposals) =>
+      NovelSearchReply(
+        picks: picks,
+        answer: answer,
+        options: options,
+        proposals: proposals,
+      );
 }
 
 /// Reads an episode of a novel; [NovelEpisodeReader.read] in the app.
 typedef NovelEpisodeRead =
     Future<({String title, String text})?> Function(
-      NarouNovel novel,
+      FoundNovel novel,
       int episode,
     );
 
@@ -88,38 +108,12 @@ typedef NovelSearchTurn =
       CancelToken? cancelToken,
     });
 
-/// Runs a search through the API; [NarouSearchApi.search] in the app.
+/// Runs a search on a novel site; [NovelSiteSearch.search] in the app.
 typedef NovelSearchCall =
     Future<NarouSearchResult> Function(
       NarouSearchQuery query, {
       CancelToken? cancelToken,
     });
-
-/// A web novel already in the reader's library, so the search can leave
-/// it out of its picks (or say it's there) and still talk about it.
-class LibraryNovel {
-  const LibraryNovel({
-    required this.ncode,
-    required this.title,
-    this.englishTitle,
-  });
-
-  /// The novel's Narou ncode, lower case (the same on the 18+ sites).
-  final String ncode;
-
-  /// The original title.
-  final String title;
-
-  /// The title the reader sees in the app, when it differs.
-  final String? englishTitle;
-
-  /// One line for the model: ncode, original title and English title.
-  String describe() {
-    final english = englishTitle?.trim() ?? '';
-    return '$ncode 「$title」'
-        '${english.isEmpty || english == title ? '' : ' ($english)'}';
-  }
-}
 
 class NovelSearchException implements Exception {
   const NovelSearchException(this.message);
@@ -129,8 +123,13 @@ class NovelSearchException implements Exception {
   String toString() => message;
 }
 
-/// Turns an English description of the novel someone wants into Narou
-/// searches, runs them and returns the best matches, ranked and translated.
+/// The library's chat: finds novels to read and answers about the books the
+/// reader has.
+///
+/// It turns an English description of the novel someone wants into searches
+/// on the Japanese sites, runs them and returns the best matches, ranked and
+/// translated. With [libraryTools] it also looks through the library and
+/// proposes changes to it.
 ///
 /// The conversation is kept, so a follow-up ("no harem", "more like the
 /// second one") refines the last answer.
@@ -139,6 +138,7 @@ class NovelSearchAgent {
     required this.runTurn,
     required this.search,
     this.readEpisode,
+    this.libraryTools,
     this.includeR18 = false,
     this.maxSearches = maxSearchesLimit,
   });
@@ -149,6 +149,10 @@ class NovelSearchAgent {
   /// Fetches episode text for [readTool]; without it only synopses can be
   /// read.
   final NovelEpisodeRead? readEpisode;
+
+  /// What it can do with the reader's own books; without it the chat only
+  /// knows of them.
+  final LibraryTools? libraryTools;
 
   /// Whether the 18+ sites may be searched.
   bool includeR18;
@@ -168,22 +172,38 @@ class NovelSearchAgent {
   static const episodeChars = 8000;
   static const _maxTokens = 12000;
 
+  /// Library tool calls allowed per request, against a model going round
+  /// in circles.
+  static const maxLibraryCalls = 25;
+
+  /// Books told at the start of a chat; the model lists the rest itself.
+  static const _maxBooksTold = 300;
+
   final List<mpa.ChatMessage> _messages = [];
 
-  /// The web novels in the reader's library, by ncode; the app keeps it
-  /// current. Each request tells the model only what changed since the
-  /// conversation last heard, so earlier messages stay cacheable.
-  Map<String, LibraryNovel> library = const {};
+  /// The books in the reader's library; the app keeps it current. Each
+  /// request tells the model only what changed since the conversation last
+  /// heard, so earlier messages stay cacheable.
+  List<LibraryBook> library = const [];
 
-  /// What this conversation was last told the library holds: ncode to
+  /// What the books are called in this conversation.
+  final BookNames _names = BookNames();
+
+  /// What this conversation was last told the library holds: a book's id to
   /// the line it was told.
   final Map<String, String> _libraryTold = {};
 
-  /// Whether the novel with [ncode] is in the reader's library.
-  bool inLibrary(String ncode) => library.containsKey(ncode.toLowerCase());
+  /// Whether [novel] is in the reader's library. An ncode is the same on
+  /// Syosetu and its 18+ sites.
+  bool inLibrary(FoundNovel novel) => library.any(
+    (book) => switch (book.code) {
+      final code? => code.endsWith(':${novel.ncode}'),
+      _ => false,
+    },
+  );
 
   /// Every novel a search returned, by site and ncode.
-  final Map<String, NarouNovel> _seen = {};
+  final Map<String, FoundNovel> _seen = {};
 
   bool get hasConversation => _messages.isNotEmpty;
 
@@ -209,6 +229,7 @@ class NovelSearchAgent {
       _libraryTold.clear();
       _requestAt.clear();
       _toldAt.clear();
+      _names.clear();
       _meter.reset();
       title = null;
       return true;
@@ -246,6 +267,7 @@ class NovelSearchAgent {
     _libraryTold.clear();
     _requestAt.clear();
     _toldAt.clear();
+    _names.clear();
     _meter.reset();
     title = null;
   }
@@ -256,6 +278,7 @@ class NovelSearchAgent {
     'seen': [for (final n in _seen.values) n.toJson()],
     if (title != null) 'title': title,
     'libraryTold': _libraryTold,
+    'books': _names.toJson(),
     'requests': [
       for (var i = 0; i < _requestAt.length; i++)
         {'at': _requestAt[i], 'told': _toldAt[i]},
@@ -286,14 +309,16 @@ class NovelSearchAgent {
     }
     for (final n in json['seen'] as List? ?? const []) {
       final novel = n is Map
-          ? NarouNovel.fromStored(Map<String, dynamic>.from(n))
+          ? FoundNovel.fromStored(Map<String, dynamic>.from(n))
           : null;
       if (novel != null) _seen[_key(novel.site, novel.ncode)] = novel;
     }
     // Searches saved before the library was told hear all of it next time.
     final context = json['context'];
     if (context is Map) _meter.restore(Map<String, dynamic>.from(context));
-    final told = json['libraryTold'];
+    // Chats from before books had names here are told all of them again.
+    final told = json['books'] is List ? json['libraryTold'] : null;
+    _names.restore(json['books'] is List ? json['books'] : null);
     if (told is Map) {
       told.forEach((k, v) => _libraryTold['$k'] = '$v');
     }
@@ -325,30 +350,37 @@ class NovelSearchAgent {
   }
 
   /// What the next message tells the model about the library: all of it
-  /// the first time, then only novels added or removed since.
+  /// the first time, then only books added, removed or changed since.
   String? _libraryNote() {
-    final now = {for (final e in library.entries) e.key: e.value.describe()};
+    final now = {for (final book in library) book.id: book.describe()};
     final first = _libraryTold.isEmpty;
+    String line(MapEntry<String, String> e) => '${_names.of(e.key)} ${e.value}';
     final added = [
       for (final e in now.entries)
-        if (_libraryTold[e.key] != e.value) e.value,
+        if (!_libraryTold.containsKey(e.key)) line(e),
+    ];
+    final changed = [
+      for (final e in now.entries)
+        if (_libraryTold[e.key] case final told? when told != e.value) line(e),
     ];
     final removed = [
-      for (final e in _libraryTold.entries)
-        if (!now.containsKey(e.key)) e.value,
+      for (final id in _libraryTold.keys)
+        if (!now.containsKey(id)) _names.of(id),
     ];
     _libraryTold
       ..clear()
       ..addAll(now);
     if (first) {
-      return added.isEmpty
-          ? null
-          : '(Web novels already in my library: ${added.join('; ')}.)';
+      if (added.isEmpty) return null;
+      final more = added.length - _maxBooksTold;
+      return '(Books in my library:\n${added.take(_maxBooksTold).join('\n')}'
+          '${more > 0 ? '\nand $more more' : ''})';
     }
     final note = [
-      if (added.isNotEmpty) '(Now also in my library: ${added.join('; ')}.)',
+      if (added.isNotEmpty) '(Now also in my library:\n${added.join('\n')})',
+      if (changed.isNotEmpty) '(Changed in my library:\n${changed.join('\n')})',
       if (removed.isNotEmpty)
-        '(No longer in my library: ${removed.join('; ')}.)',
+        '(No longer in my library: ${removed.join(', ')})',
     ].join('\n\n');
     return note.isEmpty ? null : note;
   }
@@ -377,7 +409,7 @@ class NovelSearchAgent {
   }
 
   static final _resultLine = RegExp(
-    r'^\[(?:narou|r18):[a-z0-9]+\] ',
+    r'^(?:\[(?:narou|r18|kakuyomu|alphapolis):[a-z0-9/]+\] |b\d+[ :])',
     multiLine: true,
   );
 
@@ -401,7 +433,7 @@ class NovelSearchAgent {
           if (item is! Map) continue;
           final ncode = '${item['ncode'] ?? ''}'.trim();
           if (ncode.isEmpty) continue;
-          final site = NarouSite.parse(item['site']) ?? NarouSite.narou;
+          final site = NovelSite.parse(item['site']) ?? NovelSite.narou;
           _pickedBefore.add(_key(site, ncode));
         }
       }
@@ -415,7 +447,7 @@ class NovelSearchAgent {
       '(Results of an earlier request, dropped. Novels from them that a '
       'new search shows again are marked.)';
 
-  static String _key(NarouSite site, String ncode) =>
+  static String _key(NovelSite site, String ncode) =>
       '${site.name}:${ncode.toLowerCase()}';
 
   /// Answers [request]: a new search when nothing was asked before, a
@@ -471,10 +503,16 @@ class NovelSearchAgent {
     var searches = 0;
     var reads = 0;
     var nudges = 0;
+    var libraryCalls = 0;
+    final proposals = <LibraryProposal>[];
     while (true) {
       final mustSubmit = searches >= maxSearches;
       onActivity?.call(
-        searches == 0 ? 'Planning the search…' : 'Reading the results…',
+        searches > 0
+            ? 'Reading the results…'
+            : libraryCalls > 0
+            ? 'Reading your library…'
+            : 'Thinking…',
       );
       final turn = await runTurn(
         messages: _messages,
@@ -485,6 +523,7 @@ class NovelSearchAgent {
                 readDefinition,
                 clarifyDefinition,
                 submitDefinition,
+                if (libraryTools != null) ...LibraryTools.definitions,
               ],
         requiredTool: mustSubmit ? submitTool : null,
         maxTokens: _maxTokens,
@@ -527,6 +566,7 @@ class NovelSearchAgent {
               answer: message.isNotEmpty
                   ? message
                   : (written.rest.isEmpty ? null : written.rest),
+              proposals: proposals,
             );
           }
           if (nudges++ < 1) {
@@ -542,7 +582,7 @@ class NovelSearchAgent {
             continue;
           }
           if (written.rest.isNotEmpty) {
-            return NovelSearchReply(answer: written.rest);
+            return NovelSearchReply(answer: written.rest, proposals: proposals);
           }
           throw NovelSearchException(
             'The model wrote its results as text that could not be read',
@@ -550,8 +590,13 @@ class NovelSearchAgent {
         }
         // An answer in words, to a question about the results.
         if (turn.text.trim().isNotEmpty) {
-          return NovelSearchReply(answer: turn.text.trim());
+          return NovelSearchReply(
+            answer: turn.text.trim(),
+            proposals: proposals,
+          );
         }
+        // The cards say it all.
+        if (proposals.isNotEmpty) return NovelSearchReply(proposals: proposals);
         if (nudges++ >= 1) {
           throw NovelSearchException(
             'The model answered without searching or giving results'
@@ -654,6 +699,26 @@ class NovelSearchAgent {
                 ),
               );
             }
+          case final tool when libraryTools != null && LibraryTools.has(tool):
+            onActivity?.call(LibraryTools.activity(tool));
+            final answer = libraryCalls++ < maxLibraryCalls
+                ? await libraryTools!.run(
+                    tool,
+                    call.arguments,
+                    names: _names,
+                    found: _novelFor,
+                  )
+                : const LibraryToolAnswer.error(
+                    'No more library calls for this request. Answer now.',
+                  );
+            if (answer.proposal case final proposal?) proposals.add(proposal);
+            _messages.add(
+              mpa.ChatMessage.toolResult(
+                toolCallId: call.id,
+                content: answer.text,
+                isError: answer.isError,
+              ),
+            );
           default:
             _messages.add(
               mpa.ChatMessage.toolResult(
@@ -664,19 +729,30 @@ class NovelSearchAgent {
             );
         }
       }
-      if (picks != null) return NovelSearchReply(picks: picks, answer: note);
+      if (picks != null) {
+        return NovelSearchReply(
+          picks: picks,
+          answer: note,
+          proposals: proposals,
+        );
+      }
       if (question != null && (question.answer ?? '').isNotEmpty) {
-        return question;
+        return question.withProposals(proposals);
       }
     }
   }
 
-  NarouNovel? _novelFor(Map<String, dynamic> args) {
-    final ncode = '${args['ncode'] ?? ''}'.trim().toLowerCase();
-    final site = NarouSite.parse(args['site']);
-    return (site == null ? null : _seen[_key(site, ncode)]) ??
-        _seen[_key(NarouSite.narou, ncode)] ??
-        _seen[_key(NarouSite.r18, ncode)];
+  /// The novel a tool call names by site and code, among those the
+  /// searches returned. Without a site, or with the wrong one, the code
+  /// alone decides.
+  FoundNovel? _novelFor(Map<String, dynamic> args) {
+    final code = '${args['ncode'] ?? ''}'.trim().toLowerCase();
+    if (code.isEmpty) return null;
+    final site = NovelSite.parse(args['site']);
+    return (site == null ? null : _seen[_key(site, code)]) ??
+        [
+          for (final other in NovelSite.values) ?_seen[_key(other, code)],
+        ].firstOrNull;
   }
 
   String _describeRead(Map<String, dynamic> args) {
@@ -712,7 +788,9 @@ class NovelSearchAgent {
       ].join('\n');
     }
     final read = readEpisode;
-    if (read == null) return 'Chapters cannot be read here.';
+    if (read == null || novel.site == NovelSite.alphapolis) {
+      return 'Chapters cannot be read here.';
+    }
     final arg = _chapterArg(args);
     final number = arg is num ? arg.toInt() : int.tryParse('${arg ?? ''}') ?? 1;
     if (!novel.shortStory && (number < 1 || number > novel.episodes)) {
@@ -747,6 +825,9 @@ class NovelSearchAgent {
     if (query == null) {
       return 'The 18+ sites are off for this request; search site "narou".';
     }
+    if (query.site == NovelSite.alphapolis && query.words.isEmpty) {
+      return 'AlphaPolis needs words to search for.';
+    }
     try {
       final result = await search(query, cancelToken: cancelToken);
       for (final novel in result.novels) {
@@ -755,7 +836,7 @@ class NovelSearchAgent {
       final shown = result.novels.take(15).toList();
       if (shown.isEmpty) {
         return 'No novels found (${result.total} matched before the '
-            'chapter range). Try fewer or broader words.';
+            'filters this app applies itself). Try fewer or broader words.';
       }
       return [
         '${result.total} novels match these filters'
@@ -765,11 +846,11 @@ class NovelSearchAgent {
       ].join('\n\n');
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
-      AppLogger().w('Narou search failed', error: e);
+      AppLogger().w('Novel search on ${query.site.name} failed', error: e);
       return 'The search failed (${e.message ?? e.type.name}). Try again '
           'or with other filters.';
     } on FormatException catch (e) {
-      return 'The search API answered oddly: ${e.message}';
+      return 'The site answered oddly: ${e.message} Search another site.';
     }
   }
 
@@ -779,8 +860,8 @@ class NovelSearchAgent {
     Map<String, dynamic> args, {
     required bool includeR18,
   }) {
-    final site = NarouSite.parse(args['site']) ?? NarouSite.narou;
-    if (site == NarouSite.r18 && !includeR18) return null;
+    final site = NovelSite.parse(args['site']) ?? NovelSite.narou;
+    if (site == NovelSite.r18 && !includeR18) return null;
     List<String> words(Object? v) => v is List
         ? [for (final w in v) '$w'.trim()].where((w) => w.isNotEmpty).toList()
         : v is String && v.trim().isNotEmpty
@@ -820,6 +901,11 @@ class NovelSearchAgent {
       reincarnation: flag(args['reincarnation']),
       transported: flag(args['transported']),
       excludePaused: args['exclude_paused'] == true,
+      kakuyomuGenres: [
+        for (final g in args['kakuyomu_genres'] as List? ?? const [])
+          if (kakuyomuGenres.containsKey(g)) '$g',
+      ],
+      page: (number(args['page']) ?? 1).clamp(1, 20),
     );
   }
 
@@ -842,11 +928,7 @@ class NovelSearchAgent {
     for (final item in raw) {
       if (item is! Map) continue;
       final ncode = '${item['ncode'] ?? ''}'.trim().toLowerCase();
-      final site = NarouSite.parse(item['site']);
-      final novel =
-          (site == null ? null : _seen[_key(site, ncode)]) ??
-          _seen[_key(NarouSite.narou, ncode)] ??
-          _seen[_key(NarouSite.r18, ncode)];
+      final novel = _novelFor(Map<String, dynamic>.from(item));
       if (novel == null) {
         unknown.add(ncode);
         continue;
@@ -879,10 +961,10 @@ class NovelSearchAgent {
 
   /// A novel as search results show it, marked when it's in the library
   /// or came up for an earlier request. The marks sit on the first line.
-  String _describe(NarouNovel novel, {int storyChars = 260}) {
+  String _describe(FoundNovel novel, {int storyChars = 260}) {
     final text = novel.describe(storyChars: storyChars);
     final key = _key(novel.site, novel.ncode);
-    final mark = inLibrary(novel.ncode)
+    final mark = inLibrary(novel)
         ? libraryMark
         : _pickedBefore.contains(key)
         ? pickedMark
@@ -907,9 +989,12 @@ class NovelSearchAgent {
         : words is String && words.isNotEmpty
         ? words
         : null;
-    final site = NarouSite.parse(args['site']) == NarouSite.r18
-        ? '18+ sites'
-        : 'Syosetu';
+    final site = switch (NovelSite.parse(args['site'])) {
+      NovelSite.r18 => '18+ sites',
+      NovelSite.kakuyomu => 'Kakuyomu',
+      NovelSite.alphapolis => 'AlphaPolis',
+      _ => 'Syosetu',
+    };
     return shown == null ? '$site…' : '$site, 「$shown」…';
   }
 
@@ -922,44 +1007,59 @@ class NovelSearchAgent {
 
   static const systemPrompt =
       '''
-You help an English-speaking reader find Japanese web novels on Shousetsuka ni Narou (Syosetu) and its 18+ sites (Nocturne, Moonlight, Midnight) to translate and read.
+You are the library chat of an app that translates novels. You help an English-speaking reader find Japanese web novels to translate and read, and look after the books they have.
 
-The reader describes what they want in English. Turn that into searches with search_novels:
+Novels come from these sites (site in the tools):
+- narou: Shousetsuka ni Narou (Syosetu), the largest. Search it first; its filters are the best.
+- kakuyomu: Kakuyomu, with more modern fantasy, romantic comedy and literary work. Search it too when the reader names it, when Syosetu gives little, or for a broad request where it may add something.
+- alphapolis: AlphaPolis, strong in romance, BL and light fantasy. The app can't import from it, so the reader can only look at a novel there. Search it when the reader asks for it or for what else is out there, and say in "why" that it can't be imported. It searches by words only.
+- r18: Syosetu's 18+ sites (Nocturne, Moonlight, Midnight), only when the reader allows them.
+Kakuyomu and AlphaPolis are read one page of about 20 novels at a time and slowly, so use few searches there; page gives the next page.
+
+When the reader describes what they want to read, they do it in English. Turn that into searches with search_novels:
 - Search in Japanese. Use the words Japanese authors put in titles, synopses and tags (for example スローライフ, 農業, 追放, ざまぁ, 悪役令嬢, 婚約破棄, 内政, 成り上がり, 主人公最強, 勘違い, ハーレム, 女主人公, 男主人公, 冒険者, ダンジョン, 料理, 職人, 現代ファンタジー). Several words must all match, so keep each search to one to three words and run a few different searches to cover synonyms.
 - Use genres, status, the chapter range and the reincarnation/transported filters when the request implies them. Put what the reader does not want in exclude_words (e.g. ハーレム for "no harem"), but remember that many novels don't tag everything, so also check synopses and tags yourself.
 - Results show when each story started and when its latest chapter came out; use them when the reader cares (for example "still updating", "recent", "an older classic"), and mention them in "why" when it matters (e.g. "ongoing but no new chapter since 2021").
 - Order by best_rated or most_bookmarked unless the reader asks for something else (new, trending this week, long, etc.).
 - Search as much as the request needs: easy requests take two or three searches, hard ones (rare themes, words authors may phrase differently) can take ten or more. When results are thin or off, try synonyms, related tags, a single broader word, other genres or another order before giving up. You have at most $maxSearchesLimit searches per request; then answer with submit_results.
 
-Then pick the novels that fit best, best first: usually 5 to 10, fewer if few fit. For each give the site and ncode exactly as the search results show them, the title in natural English, a two or three sentence English summary of the synopsis (don't copy publisher blurbs or links), the important tags in English, and in "why" one or two sentences on why it fits, plus anything that may not fit (e.g. "tagged harem"). Leave out novels that clearly break the reader's wishes. Prefer finished, well rated novels when the reader doesn't say. Give the list by calling the submit_results tool; never write submit_results, its tags or its JSON into your reply, because the reader only sees result cards from a real tool call.
+Then pick the novels that fit best, best first: usually 5 to 10, fewer if few fit. For each give the site and ncode (the code after the site in the brackets) exactly as the search results show them, the title in natural English, a two or three sentence English summary of the synopsis (don't copy publisher blurbs or links), the important tags in English, and in "why" one or two sentences on why it fits, plus anything that may not fit (e.g. "tagged harem"). Leave out novels that clearly break the reader's wishes. Prefer finished, well rated novels when the reader doesn't say. Give the list by calling the submit_results tool; never write submit_results, its tags or its JSON into your reply, because the reader only sees result cards from a real tool call.
 
 Also give the search a short name in search_title (2 to 6 words, like a shelf label: "Slow-life farming isekai", "Villainess romance, no harem"), so the reader can find it among their saved searches. Keep the same name on follow-ups unless the search has clearly changed direction.
 
-The reader's messages may list the web novels already in their library (by ncode, original title and English title), and later say which were added or removed; search results mark those novels "$libraryMark". The reader already has them, so leave them out of results. If one would have been a top pick, you may mention it in the message instead (e.g. "X, which you already have, also fits"). They are not a guide to the reader's taste unless the reader says so. When the reader asks about a novel in their library, or asks for it by name, talk about it or show it as usual.
+The reader's messages may list the books in their library, and later say which were added, removed or changed. Each has a name for this chat (b1, b2…), where a web novel is from, its original title and the title the reader sees, the shelves it is on, and whether it is being read, caught up with or finished. Search results mark those novels "$libraryMark". The reader already has them, so leave them out of results. If one would have been a top pick, you may mention it in the message instead (e.g. "X, which you already have, also fits"). They are not a guide to the reader's taste unless the reader says so, or asks for more like a shelf or a book of theirs. When the reader asks about a novel in their library, or asks for it by name, talk about it or show it as usual. Call books by their titles when you write to the reader, never by b1.
 
 When the reader follows up, refine the last answer: search again if needed and submit a new full list. Results of earlier requests are later dropped; the novels you submitted stay in your earlier answers. When a new search shows a novel again, it is marked "$pickedMark" or "$shownMark". One shown before but not picked was not rejected for good: if it fits the request as it stands now, pick it.
 
-This is a chat. The reader sees your results as numbered cards (1, 2, 3 in the order you submitted them); "number 2" or "#2" means that novel in your latest list unless they say otherwise. A message may end with "(Attached: ...)" naming novels the reader picked from the cards; that is what "this one" or "these" refers to. Answers in words may use short Markdown (bold, lists).
+This is a chat. The reader sees your results as numbered cards (1, 2, 3 in the order you submitted them); "number 2" or "#2" means that novel in your latest list unless they say otherwise. A message may end with "(Attached: ...)" naming novels the reader picked from the cards; that is what "this one" or "these" refers to. "More like this" asks for other novels with a similar premise and feel; leave the attached ones out. Answers in words may use short Markdown (bold, lists).
 
 Ask a clarifying question with ask_reader only when the request is too vague to search well (for example "something good" or "recommend me a novel"), never when it already says what kind of story it is. Ask one short question with two to five short quick-reply options (e.g. "Fantasy", "Romance", "Finished only"), and don't search in the same turn. If the reader's request is clear enough, search right away; you can mention assumptions in the message of submit_results.
 
-When the reader asks a question instead (about one novel or about the results: its premise, tone, whether it gets dark, the romance, how two compare, whether it's worth reading), answer in plain words, without calling submit_results. Base the answer on what you can check: use read_novel for a novel's full synopsis and tags, and to read its first chapter (or a later one) when the question is about the writing, tone or content. Say what you read and don't present guesses as facts. Keep answers short and concrete; spoilers only if asked.''';
+When the reader asks a question instead (about one novel or about the results: its premise, tone, whether it gets dark, the romance, how two compare, whether it's worth reading), answer in plain words, without calling submit_results. Base the answer on what you can check: use read_novel for a novel's full synopsis and tags, and to read its first chapter (or a later one) when the question is about the writing, tone or content. Say what you read and don't present guesses as facts. Keep answers short and concrete; spoilers only if asked.
+
+The library tools are there when the reader asks about their books or wants them changed; don't use them for a search for new novels unless it depends on what they have. ${LibraryTools.listTool} says how much of each book is loaded, translated and read, and when it was last read, so it answers questions such as "what did I leave half read?". ${LibraryTools.booksTool} gives tags and synopses. ${LibraryTools.checkTool} asks the sites for new chapters.
+
+The propose_ tools change nothing by themselves: the reader gets a card with your proposal and applies it, unticks parts of it, or says what to change. After an answer such as "make the horror one smaller", propose the whole thing again as it should be now. Don't propose what wasn't asked for; you can suggest it in words. You can't delete books or shelves, take a title away, or merge series; say so if asked, and that the reader can do it in the library.
+
+Sorting books onto shelves: a shelf holds whole series, and naming one book of a series moves the series. Read what the books are first, with ${LibraryTools.booksTool} for as many as you have to sort. Use the shelves there are where they fit, keep new ones few (usually 3 to 8, each with several books) and give them short plain names. A series can be on several shelves when that helps. Leave the shelves the reader keeps for their reading ("Reading", "To read", "Finished", favourites) as they are unless asked. Take a book off a shelf only when the reader wants that or it clearly moves.
+
+Titles you propose for books are in natural English, faithful to the original, without a volume number or notes the original lacks.''';
 
   static final searchDefinition = mpa.ToolDefinition(
     name: searchTool,
     description:
-        'Searches Syosetu (or its 18+ sites) and returns the matching novels '
-        'with their ncode, title, author, genre, status, chapter count, '
-        'points, tags and the start of the synopsis.',
+        'Searches one site and returns the matching novels with their code, '
+        'title, author, genre, status, chapter count, points, tags and the '
+        'start of the synopsis. Only words, exclude_words, status, the '
+        'chapter range and page work on every site; the other filters are '
+        'for the sites they name.',
     inputSchema: {
       'type': 'object',
       'properties': {
         'site': {
           'type': 'string',
-          'enum': ['narou', 'r18'],
-          'description':
-              'narou: Shousetsuka ni Narou. r18: Nocturne, Moonlight and '
-              'Midnight (only when the reader allows 18+).',
+          'enum': ['narou', 'kakuyomu', 'alphapolis', 'r18'],
+          'description': 'Default narou.',
         },
         'words': {
           'type': 'array',
@@ -981,7 +1081,13 @@ When the reader asks a question instead (about one novel or about the results: i
           'type': 'array',
           'items': {'type': 'integer'},
           'description':
-              'Narou genre codes (any of them): ${narouGenres.entries.map((e) => '${e.key} ${e.value}').join(', ')}.',
+              'For site narou, genre codes (any of them): ${narouGenres.entries.map((e) => '${e.key} ${e.value}').join(', ')}.',
+        },
+        'kakuyomu_genres': {
+          'type': 'array',
+          'items': {'type': 'string', 'enum': kakuyomuGenres.keys.toList()},
+          'description':
+              'For site kakuyomu (any of them): ${kakuyomuGenres.entries.map((e) => '${e.key} ${e.value}').join(', ')}.',
         },
         'r18_sites': {
           'type': 'array',
@@ -1015,6 +1121,10 @@ When the reader asks a question instead (about one novel or about the results: i
           'type': 'boolean',
           'description': 'Leave out novels on long hiatus.',
         },
+        'page': {
+          'type': 'integer',
+          'description': 'For kakuyomu and alphapolis: the page, from 1.',
+        },
       },
     },
   );
@@ -1029,7 +1139,7 @@ When the reader asks a question instead (about one novel or about the results: i
       'properties': {
         'site': {
           'type': 'string',
-          'enum': ['narou', 'r18'],
+          'enum': ['narou', 'kakuyomu', 'alphapolis', 'r18'],
         },
         'ncode': {'type': 'string'},
         'part': {
@@ -1092,7 +1202,7 @@ When the reader asks a question instead (about one novel or about the results: i
             'properties': {
               'site': {
                 'type': 'string',
-                'enum': ['narou', 'r18'],
+                'enum': ['narou', 'kakuyomu', 'alphapolis', 'r18'],
               },
               'ncode': {'type': 'string'},
               'english_title': {'type': 'string'},

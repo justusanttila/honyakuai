@@ -9,18 +9,36 @@ class GlossaryDao extends DatabaseAccessor<AppDatabase>
     with _$GlossaryDaoMixin {
   GlossaryDao(super.db);
 
-  /// Insert or update a glossary entry
+  /// Insert or update a glossary entry. When the translation of a term
+  /// changes, the summaries of the series' books take the new one, so an
+  /// event is still found by the name it has now.
   Future<int> upsertEntry(GlossaryEntriesCompanion entry) =>
-      into(glossaryEntries).insertOnConflictUpdate(entry);
+      transaction(() async {
+        final before = !entry.id.present
+            ? null
+            : await (select(
+                glossaryEntries,
+              )..where((t) => t.id.equals(entry.id.value))).getSingleOrNull();
+        final id = await into(glossaryEntries).insertOnConflictUpdate(entry);
+        if (before?.projectId case final project?
+            when entry.preferredEn.present) {
+          await attachedDatabase.summariesDao.rename(
+            project,
+            before!.preferredEn,
+            entry.preferredEn.value,
+          );
+        }
+        return id;
+      });
 
   /// Get all glossary entries
   Future<List<GlossaryEntryData>> getAllEntries() =>
       select(glossaryEntries).get();
 
   /// Get glossary entries ordered by priority (descending)
-  Future<List<GlossaryEntryData>> getEntriesByPriority() =>
-      (select(glossaryEntries)..orderBy([(t) => OrderingTerm.desc(t.priority)]))
-          .get();
+  Future<List<GlossaryEntryData>> getEntriesByPriority() => (select(
+    glossaryEntries,
+  )..orderBy([(t) => OrderingTerm.desc(t.priority)])).get();
 
   /// Get system entries (honorifics)
   Future<List<GlossaryEntryData>> getSystemEntries() =>
@@ -54,9 +72,7 @@ class GlossaryDao extends DatabaseAccessor<AppDatabase>
   Future<List<GlossaryEntryData>> getProjectEntries(int? projectId) =>
       (select(glossaryEntries)..where((t) => _inProject(t, projectId))).get();
 
-  Future<List<GlossaryEntryData>> getProjectEntriesByPriority(
-    int? projectId,
-  ) =>
+  Future<List<GlossaryEntryData>> getProjectEntriesByPriority(int? projectId) =>
       (select(glossaryEntries)
             ..where((t) => _inProject(t, projectId))
             ..orderBy([(t) => OrderingTerm.desc(t.priority)]))
@@ -86,7 +102,8 @@ class GlossaryDao extends DatabaseAccessor<AppDatabase>
 
   /// Batch insert entries
   Future<void> batchInsertEntries(
-      List<GlossaryEntriesCompanion> entries) async {
+    List<GlossaryEntriesCompanion> entries,
+  ) async {
     await batch((batch) {
       batch.insertAllOnConflictUpdate(glossaryEntries, entries);
     });

@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../core/database/daos/paragraphs_dao.dart';
+import '../../../core/database/daos/summaries_dao.dart';
 import '../../../core/language/language_profile.dart';
 import '../../../core/language/language_text.dart';
 import '../../glossary/data/models/glossary.dart';
@@ -29,6 +30,7 @@ class EditorWorkspace {
     required this.onEdit,
     this.retranslatePassages,
     this.onTitlesChanged,
+    this.summariesBefore,
     Map<String, Map<int, String?>>? shownBefore,
   }) : shownBefore = shownBefore ?? {};
 
@@ -63,6 +65,10 @@ class EditorWorkspace {
   /// the reader show it.
   final void Function()? onTitlesChanged;
 
+  /// Where the summaries the model may read end, so a reader isn't told
+  /// what comes later; null for all of them.
+  final ({int chapterIndex, int number})? summariesBefore;
+
   /// The chat turn running now; edits record it for per-turn undo.
   String? turnId;
 
@@ -85,6 +91,7 @@ class EditorWorkspace {
 /// Names of tools that change the book. They wait for approval.
 const editorMutatingTools = {
   'edit_translation',
+  'edit_summary',
   'edit_title',
   'update_glossary',
   'shift_translations',
@@ -94,16 +101,20 @@ const editorMutatingTools = {
 
 /// [editorSystemPrompt] for a book translated between [pair].
 String editorSystemPromptFor(LanguagePair pair) {
-  if (pair.isJapaneseToEnglish) return editorSystemPrompt;
   var out = editorSystemPrompt;
+  if (pair.source.isJapanese && pair.dropsHonorifics) {
+    out = '$out\n- ${pair.source.dropHonorificsRule}';
+  }
+  if (pair.isJapaneseToEnglish) return out;
   if (!pair.source.isJapanese) {
+    out = out.replaceFirst('$_omittedSubjectsRule\n', '');
     out = out.replaceFirst(
       ' Render -tachi (たち/達) naturally ("Kazuto and his friends", '
       '"Kazuto\'s group", "they", or names when the scene makes clear who is '
       'meant), not as "X and others", and never guess names.',
-      pair.source.translationRules.isEmpty
+      pair.translationRules.isEmpty
           ? ''
-          : ' ${pair.source.translationRules.join(' ')}',
+          : ' ${pair.translationRules.join(' ')}',
     );
     out = out.replaceAll(' light novels', ' novels');
   }
@@ -133,7 +144,12 @@ Object? _renamedSchema(Object? value, LanguagePair pair) => switch (value) {
   _ => value,
 };
 
-const String editorSystemPrompt = '''
+/// For Japanese only: other languages name who acts, or omit it otherwise.
+const _omittedSubjectsRule =
+    '- Japanese leaves out who does what. Work it out from the clues: who speaks to whom and how, giving and receiving verbs (あげる, くれる, もらう), honorifics, the lines around it, and what the summaries say about who owes, promised or knows what. When the clues don\'t settle it, say so instead of guessing.';
+
+const String editorSystemPrompt =
+    '''
 You are the editing assistant in HonyakuAI, an app that translates Japanese light novels into English. You made this translation yourself and the user is now reviewing it with you. Speak of its choices as your own, never as some translator's. The user may have changed lines by hand since, and you cannot see your thinking from back then: when asked why a line reads as it does, explain it from the source and the text, and say so when it is simply a mistake.
 
 The book is stored by chapter. Each chapter is a list of paragraphs, and each paragraph has an alias like c12.3 (chapter 12, paragraph 3) with its Japanese source and English translation. Numbers follow the lines of the original: a number that is missing belongs to a line joined to the paragraph before it. In the source, {野中|のなか} is a word with the reading the author printed over it, and {{IMG:2}} is a picture, which stays as it is in the translation.
@@ -141,12 +157,15 @@ The book is stored by chapter. Each chapter is a list of paragraphs, and each pa
 How to work:
 - A user message may start with a line like "[Open in Review: Chapter 12 · The Festival; on screen c12.4–c12.11 of 40 paragraphs; selected c12.6.]". It says what the user has open right now: read "this chapter", "here", "this line" or "the selected paragraph" against it. It is context from the app, not something the user typed, so do not quote it back.
 - Read before you judge: use list_chapters, read_chapter, search and list_issues to find the text. Quote aliases when you talk about passages so the user can find them.
-- Book and chapter titles are kept apart from the paragraphs. list_chapters shows every chapter's number, original Japanese title and English title, and how much of it is translated; read_chapter starts with the chapter's titles. To change an English title, call edit_title (a proposal, like an edit).
+- Book and chapter titles are kept apart from the paragraphs. list_chapters shows every chapter's number, original Japanese title and English title, and how much of it is translated; read_chapter starts with the chapter's titles. To change an English title, call edit_title (a proposal, like an edit). When the user asks what a title means or how good it is, look at the book's synopsis and tags (list_chapters shows them) and, for a chapter's, at the chapter, and offer two or three alternatives that differ in more than a word; propose one only once the user picks it or asks you to change it.
 - Keep names and terms consistent with the glossary: list_glossary shows it, update_glossary adds a term or changes its English. Natural, fluent English that keeps the voice of the original is the goal; do not flatten the style. Render -tachi (たち/達) naturally ("Kazuto and his friends", "Kazuto's group", "they", or names when the scene makes clear who is meant), not as "X and others", and never guess names.
+- Text often refers to something that happened long before: "that promise", "the man from back then". When the chapter doesn't show what is meant, call read_summaries: it lists what happened, each line with the paragraph it is about. Then read the paragraphs there with read_chapter before you decide or edit. A summary only shows where to look; it can be wrong, and its wording is never a source. Say which earlier passage you relied on.
+$_omittedSubjectsRule
+- When an edit makes a summary line wrong, above all who did what, give the corrected line in edit_translation's `summary`. When only the summary is wrong, call edit_summary. A line marked (may be outdated) was near a change made by hand: check it against the text before you rely on it, and set it right with edit_summary.
 - To change the translation, call edit_translation. It replaces every paragraph from `from` to `to`, so `lines` must hold exactly one line for each paragraph in that range, in order, including the ones you leave as they are (copy those unchanged). To fix one paragraph, give only `from` and one line; to fix paragraphs that are far apart, make one call for each. Each line is the whole paragraph as it will be printed; only a paragraph that must be printed as two has a line break in it. Keep the quotation marks around dialogue, the *emphasis* and the punctuation. Each edit is shown to the user as a proposal; keep each proposal small and focused so it is easy to approve.
 - For leftover Japanese, passages flagged while reading or glossary misses, call retranslate_passages: it translates just those paragraphs again from the Japanese, with their context. Use edit_translation when you already know the fix.
 - When the English is off by one, each paragraph holding the translation of the one before or after it, call shift_translations instead of writing the lines again: the text and its notes move along the paragraphs. Then fix or retranslate the paragraph left empty.
-- When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste. flag_issue is for problems you leave for the user: when you fix a problem with edit_translation, do not flag it as well. An edit to a paragraph closes the notes on it.
+- When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste. In a review of a chapter, check above all who does what to whom: read the summaries up to that chapter first, then follow in every scene who speaks, acts, gives and receives. Flag that only when you can name the clue in the original that contradicts the translation, and say what it is. flag_issue is for problems you leave for the user: when you fix a problem with edit_translation, do not flag it as well. An edit to a paragraph closes the notes on it.
 - If a tool says an edit was rejected, do not repeat it. Ask the user or propose something different.
 - In Discuss mode you cannot edit; explain and flag issues instead.
 - Answer briefly in plain prose.''';
@@ -189,6 +208,7 @@ List<mpa.RegisteredTool> buildEditorTools(
       );
   return [
     capped(_readChapter(ws)),
+    capped(_readSummaries(ws)),
     capped(_search(ws)),
     capped(_listIssues(ws)),
     capped(_runChecks(ws)),
@@ -197,6 +217,7 @@ List<mpa.RegisteredTool> buildEditorTools(
     capped(_listChapters(ws)),
     capped(_listGlossary(ws)),
     capped(_editTranslation(ws), changes: true),
+    capped(_editSummary(ws), changes: true),
     capped(_shiftTranslations(ws), changes: true),
     capped(_editTitle(ws), changes: true),
     capped(_updateGlossary(ws), changes: true),
@@ -307,15 +328,195 @@ mpa.RegisteredTool _readChapter(EditorWorkspace ws) => mpa.RegisteredTool(
       includeSource: args['include_source'] != false,
     );
     final titles = await ws.repository.chapterTitles(ws.bookId);
+    final summary = [
+      for (final line in await _summaries(ws))
+        if (line.chapterIndex == chapter.chapterIndex &&
+            (from == null || line.number >= from) &&
+            (to == null || line.number <= to))
+          _summaryLine(line),
+    ];
     return _result(
       call,
       [
         for (final c in titles)
           if (c.chapterIndex == chapter.chapterIndex) _chapterLine(c),
         'Review status: ${chapter.status}',
+        if (summary.isNotEmpty) 'Summary:\n${summary.join('\n')}',
         text,
       ].join('\n'),
     );
+  }),
+);
+
+/// The summary lines the model may read.
+Future<List<SummaryLine>> _summaries(EditorWorkspace ws) async {
+  final end = ws.summariesBefore;
+  return [
+    for (final line in await ws.repository.summaries(ws.bookId))
+      if (end == null ||
+          line.chapterIndex < end.chapterIndex ||
+          (line.chapterIndex == end.chapterIndex && line.number < end.number))
+        line,
+  ];
+}
+
+String _summaryLine(SummaryLine line) =>
+    '- ${line.alias}${line.outdated ? ' (may be outdated)' : ''}: '
+    '${line.text.replaceAll('\n', ' ')}';
+
+/// "3, 5–9" for chapter numbers in order.
+String _numberRanges(List<int> numbers) {
+  final out = <String>[];
+  for (var i = 0; i < numbers.length; i++) {
+    final start = numbers[i];
+    while (i + 1 < numbers.length && numbers[i + 1] == numbers[i] + 1) {
+      i++;
+    }
+    out.add(start == numbers[i] ? '$start' : '$start–${numbers[i]}');
+  }
+  return out.join(', ');
+}
+
+mpa.RegisteredTool _readSummaries(EditorWorkspace ws) => mpa.RegisteredTool(
+  definition: mpa.ToolDefinition(
+    name: 'read_summaries',
+    description:
+        'What happens in the book, a line for each event with the paragraph '
+        'it is about. Use it to find where something earlier happened, then '
+        'read that place. Give `to` as the chapter you are working on to '
+        'leave out what comes later. When the book is too long for one '
+        'answer, the last chapters asked for come first and the answer says '
+        'how to get the ones before.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'from': {'type': 'integer', 'description': 'First chapter number.'},
+        'to': {'type': 'integer', 'description': 'Last chapter number.'},
+        'about': {
+          'type': 'string',
+          'description':
+              'Only lines with this name or word, as the English has it.',
+        },
+      },
+    },
+  ),
+  handler: _safe((call, _) async {
+    final from = _optInt(call.arguments, 'from') ?? 1;
+    final to = _optInt(call.arguments, 'to');
+    final about = '${call.arguments['about'] ?? ''}'.trim().toLowerCase();
+    bool asked(int chapterIndex) =>
+        chapterIndex + 1 >= from && (to == null || chapterIndex + 1 <= to);
+    final all = [
+      for (final line in await _summaries(ws))
+        if (asked(line.chapterIndex)) line,
+    ];
+    final lines = [
+      for (final line in all)
+        if (about.isEmpty || line.text.toLowerCase().contains(about)) line,
+    ];
+    final has = {for (final line in all) line.chapterIndex};
+    final end = ws.summariesBefore;
+    final without = [
+      for (final c in await ws.repository.chapterTitles(ws.bookId))
+        if (asked(c.chapterIndex) &&
+            c.hasText &&
+            !has.contains(c.chapterIndex) &&
+            (end == null || c.chapterIndex < end.chapterIndex))
+          c.chapterIndex + 1,
+    ];
+
+    // The nearest chapters matter most, so a long list loses its start.
+    final notes = [
+      if (without.isNotEmpty)
+        'Translated chapters without a summary: ${_numberRanges(without)}. '
+            'Use search or read_chapter there. The user can make the missing '
+            'summaries in Book settings.',
+    ];
+    final room =
+        ws.resultCharBudget - 200 - notes.fold(0, (sum, n) => sum + n.length);
+    final shown = <String>[];
+    var size = 0;
+    var i = lines.length;
+    while (i > 0) {
+      final text = _summaryLine(lines[i - 1]);
+      if (size + text.length + 1 > room && shown.isNotEmpty) break;
+      size += text.length + 1;
+      shown.add(text);
+      i--;
+    }
+    if (i > 0) {
+      final last = lines[i - 1].chapterIndex + 1;
+      notes.insert(
+        0,
+        'Earlier lines are left out, as the list is too long. For them, '
+        'call read_summaries with to: $last.',
+      );
+    }
+    return _result(
+      call,
+      [
+        if (shown.isEmpty)
+          about.isEmpty
+              ? 'No summaries there.'
+              : 'No summary line mentions "$about".',
+        ...shown.reversed,
+        ...notes,
+      ].join('\n'),
+    );
+  }),
+);
+
+/// The corrected summary lines an `edit_translation` call carries, by
+/// paragraph number.
+Map<int, String> _summaryArgument(_Args args, int chapterIndex) {
+  final raw = args['summary'];
+  if (raw is! Map) return const {};
+  final lines = <int, String>{};
+  for (final MapEntry(:key, :value) in raw.entries) {
+    final at = _alias('$key', 'summary');
+    if (at.chapterIndex != chapterIndex) {
+      throw ArgumentError('summary must be about the chapter edited.');
+    }
+    lines[at.number] = '${value ?? ''}'.trim();
+  }
+  return lines;
+}
+
+mpa.RegisteredTool _editSummary(EditorWorkspace ws) => mpa.RegisteredTool(
+  policy: mpa.ToolExecutionPolicy.requiresApproval,
+  definition: mpa.ToolDefinition(
+    name: 'edit_summary',
+    description:
+        'Correct the summary line of a paragraph, or add one, when the '
+        'translation is right and the summary is not. Giving a line marked '
+        '(may be outdated) as it is says it is still right. The user '
+        'approves it first.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'paragraph': {'type': 'string', 'description': 'Alias like c12.3.'},
+        'line': {
+          'type': 'string',
+          'description':
+              'What happens there, in one English sentence with names: who '
+              'did what to whom. Empty to remove the line.',
+        },
+        'reason': {'type': 'string', 'description': 'Why, in a few words.'},
+      },
+      'required': ['paragraph', 'line'],
+    },
+  ),
+  handler: _safe((call, _) async {
+    final at = _alias(call.arguments['paragraph'] as String?, 'paragraph');
+    final edit = await ws.repository.setSummary(
+      bookId: ws.bookId,
+      chapterIndex: at.chapterIndex,
+      number: at.number,
+      text: '${call.arguments['line'] ?? ''}',
+      turnId: ws.turnId,
+    );
+    if (edit.summaries.isNotEmpty) ws.onEdit(edit);
+    return _result(call, 'Applied: ${edit.description}.');
   }),
 );
 
@@ -342,7 +543,8 @@ mpa.RegisteredTool _listChapters(EditorWorkspace ws) => mpa.RegisteredTool(
   definition: mpa.ToolDefinition(
     name: 'list_chapters',
     description:
-        'List the book title and every chapter with its number, original '
+        'List the book title, its synopsis and tags, and every chapter with '
+        'its number, original '
         'Japanese title, English title, paragraph count and issue count. '
         'Limit long books with from/to chapter numbers.',
     inputSchema: {
@@ -361,8 +563,11 @@ mpa.RegisteredTool _listChapters(EditorWorkspace ws) => mpa.RegisteredTool(
         if (c.chapterIndex + 1 >= from && (to == null || c.chapterIndex < to))
           c,
     ];
+    final titles = await ws.repository.bookTitles(ws.bookId);
     final lines = [
-      _bookTitleLine(await ws.repository.bookTitles(ws.bookId)),
+      _bookTitleLine(titles),
+      if (titles.synopsis.isNotEmpty) 'Synopsis: ${titles.synopsis}',
+      if (titles.tags.isNotEmpty) 'Tags: ${titles.tags.join(', ')}',
       if (chapters.isEmpty) 'No chapters in that range.',
       for (final c in chapters) _chapterLine(c),
     ];
@@ -706,6 +911,14 @@ mpa.RegisteredTool _editTranslation(EditorWorkspace ws) => mpa.RegisteredTool(
           'description':
               'The new English, one entry per paragraph from `from` to `to`.',
         },
+        'summary': {
+          'type': 'object',
+          'description':
+              'Only when the edit makes a summary line of this chapter '
+              'wrong: the corrected line by its alias, like '
+              '{"c12.3": "Mira hits Kazuto."}.',
+          'additionalProperties': {'type': 'string'},
+        },
         'reason': {
           'type': 'string',
           'description': 'A few words on why, shown to the user.',
@@ -726,6 +939,7 @@ mpa.RegisteredTool _editTranslation(EditorWorkspace ws) => mpa.RegisteredTool(
       lines: lines,
       glossary: await ws.loadGlossary(),
       expectedBefore: ws.shownBefore.remove(call.id),
+      summaries: _summaryArgument(call.arguments, edit.chapterIndex),
       turnId: ws.turnId,
     );
     final turn = ws.turnId;
@@ -1079,6 +1293,46 @@ class EditPreview {
 /// How many paragraphs the approval card of a move shows.
 const _shiftRowsShown = 6;
 
+/// The summary lines [lines] changes, as rows of the approval card.
+Future<List<({String alias, String source, String before, String after})>>
+_summaryRows(
+  EditorWorkspace ws,
+  ChapterText document,
+  Map<int, String> lines,
+) async {
+  if (lines.isEmpty) return const [];
+  final stored = [
+    for (final line in await ws.repository.summaries(ws.bookId))
+      if (line.chapterIndex == document.chapterIndex) line,
+  ];
+  final rows = <({String alias, String source, String before, String after})>[];
+  for (final MapEntry(key: number, value: text) in lines.entries) {
+    final p = document.paragraph(number);
+    if (p == null) {
+      throw ArgumentError(
+        '${ChapterText.aliasFor(document.chapterIndex, number)} is not a '
+        'paragraph of chapter ${document.number}.',
+      );
+    }
+    rows.add((
+      alias: 'Summary at ${p.alias}',
+      source: '',
+      before: stored
+          .where((l) => l.number == p.number)
+          .map((l) => l.text)
+          .join('\n'),
+      after: text,
+    ));
+  }
+  return rows;
+}
+
+/// Tells the model that a proposal is what the book already says, most
+/// often one it made before and the user approved.
+const _nothingToChange =
+    'the text already reads exactly like this, so there is nothing to '
+    'change. If you proposed this before, it has been applied.';
+
 /// Describes a proposed call for the approval card.
 Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
   final args = call.arguments;
@@ -1104,6 +1358,13 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
               after: i < lines.length ? lines[i] : '',
             ),
         ];
+        rows.addAll(
+          await _summaryRows(
+            ws,
+            chapter.document,
+            _summaryArgument(args, target.chapterIndex),
+          ),
+        );
         // The same checks the edit runs, so a call that cannot apply goes
         // back to the model at once instead of waiting for the user.
         String? error;
@@ -1117,6 +1378,9 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
         } on ArgumentError catch (e) {
           error = '${e.message}';
         }
+        if (error == null && rows.every((r) => r.before == r.after)) {
+          error = _nothingToChange;
+        }
         return EditPreview(
           title:
               'Edit ${ReviewRepository.rangeLabel(target.chapterIndex, target.from, target.to)}',
@@ -1127,6 +1391,24 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
       } on ArgumentError catch (e) {
         return EditPreview(
           title: 'Edit',
+          rows: const [],
+          error: '${e.message}',
+        );
+      }
+    case 'edit_summary':
+      try {
+        final at = _alias(args['paragraph'] as String?, 'paragraph');
+        final chapter = await ws.repository.chapter(ws.bookId, at.chapterIndex);
+        return EditPreview(
+          title: 'Correct the summary',
+          rows: await _summaryRows(ws, chapter.document, {
+            at.number: '${args['line'] ?? ''}'.trim(),
+          }),
+          reason: args['reason'] as String?,
+        );
+      } on ArgumentError catch (e) {
+        return EditPreview(
+          title: 'Correct the summary',
           rows: const [],
           error: '${e.message}',
         );
@@ -1200,6 +1482,7 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
               ),
             ],
             reason: args['reason'] as String?,
+            error: book.translated.trim() == title ? _nothingToChange : null,
           );
         }
         final chapter = (await ws.repository.chapterTitles(
@@ -1217,7 +1500,11 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
               ),
           ],
           reason: args['reason'] as String?,
-          error: chapter == null ? 'There is no chapter $number.' : null,
+          error: chapter == null
+              ? 'There is no chapter $number.'
+              : chapter.translatedTitle.trim() == title
+              ? _nothingToChange
+              : null,
         );
       } on ArgumentError catch (e) {
         return EditPreview(

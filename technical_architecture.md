@@ -8,13 +8,13 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, iOS, Windows, macOS and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 26),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 30),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
   plus Dio for model lists and web novel downloads.
 - **Chat surfaces**: the [`conversation_ui`](https://github.com/justusanttila/conversation_ui)
-  package (editing assistant, novel search).
+  package (editing assistant, library chat).
 - **Books**: `epubx` and `archive` for EPUB, `html` for HTML parsing.
 - **Phones**: `flutter_foreground_task` and `flutter_local_notifications`
   for background runs.
@@ -52,10 +52,16 @@ lib/
                        importers + the novel search agent (input/domain/syosetu)
     books/             the library (home), book pages, web novel details
                        (synopsis, tags, chapter total) and book navigation
+    follow/            followed web novels: checking the sites, the count of
+                       new chapters, loading them, the background check
+    library_chat/      what the library chat can read and propose
+    translation_file/  the .honyaku file: writing, reading, merging
     paragraphs/        the book's text by paragraph: reading it, saving a
                        request's answer, moving older books to it
     translation/       orchestration, long-context session, checks, queue,
                        the book's Translate/Review screen and Translate tab
+    summaries/         what happens in each chapter: how it is asked for and
+                       read, making missing ones, the list in Review
     review/            checks, review repository, editing
                        assistant, passage retranslation, the Review tab
     reader/            reader book model, paginator, the full screen reader
@@ -73,27 +79,32 @@ lib/
 | Table | What it holds |
 | --- | --- |
 | `projects` | One per series (the UI says "series"; code says project). Its books share a glossary no other series sees. |
-| `books` | Title, author, translated title/author, source path, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. |
-| `chapters` | Original and translated title, the file in the EPUB, picture refs, the page on the site, `paragraph_count` (how many lines the original has, also when this device holds only some). |
+| `books` | Title, author, translated title/author, the file while it still has to be read, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. `followedAt` and `seenChapters` (schema 30) say it is followed and how many chapters the reader has seen listed; both sync. |
+| `chapters` | Original and translated title, the file in the EPUB, picture refs, the page on the site, `site_number` (schema 30; the chapter's number there when neither its page nor its place says it, see `siteNumberOf`), `paragraph_count` (how many lines the original has, also when this device holds only some). |
 | `paragraphs` | The text: one row per line of the original (`position`, `source` as Markdown, `gap_before` for a break between scenes) with its `translation` beside it. `joined` says the line goes on with the paragraph above. |
 | `paragraph_notes` | What was noted about a paragraph: what the checks found, the assistant's and the reader's notes, ignored warnings. |
 | `translation_edits` | The latest changes with the text from before them, so undo survives a restart. Never synced. |
 | `glossary_entries` | Term, preferred English, reading, gender, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
+| `bookmarks` | A paragraph marked in the reader, by its row, so it holds when the chapter is translated again. |
+| `summary_lines` | What happens in a chapter, a line on the paragraph it is about (schema 29). `outdated` marks one whose text was edited by hand since. |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
 | `book_images` | The pictures a book carries (an EPUB's images, keyed by their path in the book, and a web novel's illustrations, keyed by their https address): book, path, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 
 Rules worth knowing:
 
-- A book needs its file only once. Adding it (`ProjectController.addFileTo`,
-  used by the Import screen and web novel imports) stores its chapters,
-  paragraphs and an EPUB's pictures right away (`BookStructure`,
-  books/domain/book_structure.dart). Reading, translating, reviewing and
-  exporting then work from the database: a book whose file is gone is
-  still "usable" (`ProjectLibrary.isUsable`), the reader takes pictures
-  from `BookImageStore` (copying them out of the EPUB the first time for
-  books stored before pictures were kept), and an export without the
-  file builds the EPUB from the stored chapters and pictures. Only
-  loading more chapters of a web novel reads its download cache again.
+- **There is one original of a book, in the database.** Adding a file
+  (`ProjectController.addFileTo`) stores its chapters, paragraphs and an
+  EPUB's pictures right away (`BookStructure`,
+  books/domain/book_structure.dart), and web novel imports write their
+  chapters there directly. Everything else works from the database.
+  `books.epub_path` is set only while a file still has to be read; a
+  stored book is opened by a stand-in that names it (`missingFilePath`).
+  The user's own file is left alone. The app's copies (a phone's picked
+  files, the files older versions made of web novels) are deleted once no
+  library on the device needs them (`OwnBookFiles`). For books from older
+  versions, `bookFilesCleanupProvider` first stores what only the file
+  has: pictures, cover, site pages and numbers, scene breaks, and Japanese
+  that sync left out.
 
 - **Paragraphs are the unit of everything stored.** Batches exist only
   while a run is on, as what one request asks for. A row is always one
@@ -116,6 +127,14 @@ Rules worth knowing:
 - A chapter is translated when every paragraph is; the book details
   (title, author, chapter titles, synopsis, tags) are when
   `TranslationRepository.bookDetailsTranslated` finds nothing left.
+- `chapters.suggested_title` is a better title the model has for a chapter
+  it finished (`TranslationRequest.titleQuestion`, answered in
+  `better_titles`). Nothing uses it until the user takes it; setting any
+  title clears it (`ChaptersDao.updateTranslatedTitle`).
+- `projects.honorifics` is a series' choice to keep or drop them; null goes
+  by Settings (`Honorifics`, core/language/honorifics.dart).
+  `languagesOfBook` puts it on the `LanguagePair`, which the prompts, the
+  glossary and the checks read.
 - A book that gains chapters (a web novel loaded in parts) gets the new
   ones after the old by `appendNewChapters`
   (translation/domain/services/book_chapter_appender.dart).
@@ -124,7 +143,8 @@ Rules worth knowing:
   turns them into paragraphs, keeps a copy of the database from before it,
   and notes the books whose warnings came from older rules
   (`unchecked_books`); `upgradeRecheckProvider` checks those again in the
-  background, once.
+  background, once. Raising `TranslationChecks.rulesVersion` has every
+  translated book checked again the same way.
 - Raw SQL that writes to a table must name it (`updates:` or
   `notifyUpdates`), or the lists on screen don't hear of it.
 - A book id names the book, not its file, so the same book has the same
@@ -154,7 +174,9 @@ Rules worth knowing:
   several, and a series of one book is that book. `ShelvesDao`; deleting
   a series takes it off its shelves, "Move to a new series" keeps the
   book on the old series' shelves (`copyShelves`). The library shows one
-  shelf at a time (prefs `library_shelf`, `libraryShelfProvider`).
+  shelf at a time (prefs `library_shelf`, `libraryShelfProvider`), or
+  all of them as sections that fold (`libraryByShelfProvider`,
+  `foldedShelvesProvider`, `shelfSections` in books/domain/shelves.dart).
 - **Read as is** (`books.readAsIs`, schema 25): the book is read in its
   own language, untranslated. It is stored exactly like any book, so
   translating later is one tap ("Translate this book" on the book page
@@ -169,8 +191,9 @@ Rules worth knowing:
   paragraph has changed since, it is refused (`StaleEditException`).
 
 Files outside the database: kept pictures (`book_images`, by hash, in
-the support folder), imported books, the web novel cache
-(`Documents/HonyakuAI/syosetu`) and saved novel searches
+the support folder), the pages of a web novel import until its chapters are
+stored (`Documents/HonyakuAI/syosetu`; a stopped import's stay 30 days) and
+saved novel searches
 (`Documents/HonyakuAI/novel_searches`) live under the documents folder;
 the database, the app log (`logs/honyakuai.log`) and reader data live in
 the app support folder.
@@ -186,7 +209,7 @@ book already on the stack is gone back to, and another book's screens are
 closed first. Opening any of them makes the book the open book
 (`ProjectController.showBook`), so its series is the open project.
 
-- **Library** (`LibraryScreen`, the home): Import and Find a novel, the
+- **Library** (`LibraryScreen`, the home): Import and Library chat, the
   running imports, the book opened last with Continue reading, a row of
   shelves (`ShelfBar` in books/presentation/shelves_ui.dart: All, each
   shelf with its count, + Shelf; long press renames, moves or deletes
@@ -202,10 +225,11 @@ closed first. Opening any of them makes the book the open book
   site, loaded, translated), Start/Continue reading with the chapter the
   reader was left at, one Translate button (opens the Translate /
   Review / Assistant screen), the whole synopsis and tags (English once translated,
-  with a switch back to the Japanese), and a menu (Edit title, Add to
-  search chat, Shelves…, Read without translating / Read the
-  translation, Check for new chapters (says what it found), Move to…
-  (a picker of series, or a new one, with a close button), Locate file, Delete). Opening it stores the chapters of a book never
+  with a switch back to the Japanese), and a menu (Check
+  for new chapters, which says what it found, Open original page, and
+  Ask in the library chat, Export and
+  Book settings: `BookSettingsScreen`, a page with title, cover, language,
+  honorifics, series, shelves and Read without translating, and Remove download and Delete at the bottom). Opening it stores the chapters of a book never
   opened before, and looks a web novel's details up again when they are
   more than 6 hours old (`BookDetailsService.refresh`).
 - **Translate / Review / Assistant** (`TranslationScreen`): the book's
@@ -235,7 +259,7 @@ panel under the chapter list.
 ## Desktop layouts
 
 - **Library** (≥ 1000 px, `librarySplits`): the list stays on the left and
-  the book page or Find a novel shows on the right
+  the book page or the library chat shows on the right
   (`libraryPaneProvider`, books/presentation/library_layout.dart).
   `BookRoutes` and `findAndImportNovel` go there instead of pushing pages
   while `LibrarySplit.on`; narrowing the window opens the shown book as
@@ -249,11 +273,11 @@ panel under the chapter list.
   queue at the window's right side (`QueueDockHost` around the navigator
   in `MaterialApp.builder`, `queueDockedProvider`); it stays across pages
   until closed and steps aside in the reader.
-- **Find a novel** ≥ 900 px keeps the saved searches open on the right
+- **Library chat** ≥ 900 px keeps the saved chats open on the right
   (prefs `saved_searches_docked`).
 - **Settings** keep to a 760 px column (`settingsMaxWidth`), in two tabs:
   AI (provider and model, translation options with the Sampling page,
-  context, Find a novel) and App & Data (appearance, background, the
+  context, the library chat) and App & Data (appearance, background, the
   account card, Backup & Restore, Delete & Reset). The update check is in
   the About dialog (`UpdateTile`).
 - **Dividers**: the line beside the library list and the lines between
@@ -437,10 +461,10 @@ takes its place:
   reports the prompt but not the answer, counts the answer with tiktoken;
   session/context_usage.dart), whether that was the provider's count, the
   cache read and how many batches were pruned. The book Assistant
-  (`EditorChat`) and Find a novel (`NovelSearchAgent`) keep the same
+  (`EditorChat`) and the library chat (`NovelSearchAgent`) keep the same
   numbers with `ChatContextMeter`. The Assistant tab's Discuss/Edit bar
   shows a ring (`AssistantContextMeterButton`, widgets/context_meter.dart)
-  that opens a details sheet; Find a novel has its own. The translation
+  that opens a details sheet; the library chat has its own. The translation
   conversation has no ring (the user cannot act on it); its numbers still
   drive pruning. The Assistant ring reads the session row through
   `AiSessionsDao.watchActiveState` (state column and message length
@@ -461,6 +485,11 @@ the same request loop; warnings are stored as notes on their paragraph
 (`paragraph_notes`). A batch some of whose paragraphs never came back is
 marked failed, and its retry asks for only those. A translated paragraph
 that fails when done again keeps the translation it had.
+
+`Misalignment.find` (review/domain/misalignment.dart) looks for stretches
+where the translations fit the original one paragraph on clearly better than
+their own, by quotation marks, questions, numbers, glossary names and length.
+The note (`misaligned`) opens Move translations with the move filled in.
 
 Around that, the run retries a batch up to three times (`BatchRetryPolicy`). Provider
 errors are told apart in `ai_service_model_fetch.dart`:
@@ -554,25 +583,45 @@ because they reject forced tool choice.
   `TranslationEdit` with the rows' text before and after, so it can be
   undone later, also after a restart, unless a paragraph of it was changed
   again.
-- **Join with previous** and **Split joined lines** (paragraph editor and
-  row menu): `joinParagraphs` / `splitParagraph` set and clear `joined` on
+- **Join with previous** and **Split joined lines** (Fix lines… in the
+  paragraph editor and row menu): `joinParagraphs` / `splitParagraph` set and clear `joined` on
   the rows. No other number moves. A snackbar offers to translate the
   joined paragraph again.
 - **Move translations down / up** (same menus): when the model skipped or
   split a paragraph, everything after it is one off. `shift`
   (translation_shift.dart) moves the translations along the paragraphs
   with their notes, as one edit with one undo.
+- **Chapter summaries** (`summaries/`): for finding an earlier event, not
+  for reading instead of the text. The batch message asks for a number of
+  lines per chapter (`TranslationRequest.summaryQuestion`, about one per
+  1,000 tokens of translation) and the answer has them in `summaries`,
+  keyed by chapter number. They never fail an answer: a batch without them
+  is saved as it is. `saveRequest` replaces the lines of the paragraphs it
+  asked for. `SummaryMaker` makes missing ones from the finished
+  translation, saving after each request (`summaryJobProvider`, from Book
+  settings). A hand edit marks the line at or before the paragraph
+  outdated; edits by the assistant carry the corrected line instead, and
+  both are in the edit, so undo covers them. A name changed in a series'
+  glossary changes in its lines (`SummariesDao.rename`). The assistant's
+  `read_summaries` gives the last lines first when the book is too long
+  for one answer; from Ask it ends before the passage, so nothing later in
+  the book is given away.
 - **Editing assistant**: `EditorChat` (review/domain/editor_chat.dart)
   runs a tool loop with Discuss and Edit modes. Its tools
-  (`editor_tools.dart`) are `list_chapters`, `read_chapter`, `search`,
+  (`editor_tools.dart`) are `list_chapters`, `read_chapter`,
+  `read_summaries`, `edit_summary`, `search`,
   `list_issues`, `run_checks`, `find_leftover_japanese`, `flag_issue`,
   `edit_translation`, `update_glossary`, `shift_translations`,
   `edit_title`, `retranslate_chapters` and `retranslate_passages`. Edits arrive as proposals to approve or reject,
-  and each turn can be undone. A proposal passed over with a new message
+  and each turn can be undone. An approved one is applied and stored at
+  once, also while others of the same reply wait; the model answers when
+  all are decided. One that would change nothing goes back to the model
+  without a card. A proposal passed over with a new message
   can still be applied (`EditorChat.applySkipped`): the tool runs without
   the model, checked against the text shown, and the model is told in the
   conversation. The conversation is stored in
-  `ai_sessions` and pruned whole turns at a time to fit the context
+  `ai_sessions`, with the chat as shown (its cards, what waits for the
+  user, undo) in the `state` column (`StoredChat`), and pruned whole turns at a time to fit the context
   length. The chat UI comes from `conversation_ui`. Each user message
   starts with an `[Open in Review: …]` line (`ReviewPosition`,
   review/domain/review_position.dart) naming the open chapter,
@@ -580,25 +629,31 @@ because they reject forced tool choice.
   `ChapterReviewView` keeps `reviewPositionProvider` current; the line goes
   in the user turn so the cached system prompt never changes, and is
   stripped when the stored chat is shown.
+- Paragraphs named in an answer are links (`ParagraphMentions`,
+  review/domain/paragraph_mentions.dart), made when it is shown and never
+  stored. They, the added paragraphs and a change card's row open
+  `showParagraphs` (paragraph_peek.dart), which reads the chapter as it is
+  now.
 - **Translate flagged passages again**: `PassageRetranslator`
   (review/domain/passage_retranslator.dart) sends only the paragraphs
   that carry chosen kinds of flags, with the reason for each, and puts
-  the new English back by alias. It is reachable from the chapter and book
-  menus, per issue, from the reader flags banner, and as the assistant's
+  the new English back by alias. It is reachable from the chapter
+  menu's Translate…, per issue, from the reader flags banner, and as the assistant's
   `retranslate_passages` tool.
 
 ## 8. Reader
 
 `readerBookProvider` builds a `ReaderBook` from the book's
-chapters (reader/domain/reader_book_builder.dart); chapters with nothing
-translated are skipped, and in the others a paragraph without a translation
+chapters (reader/domain/reader_book_builder.dart); a run of chapters with nothing
+translated is one page that says so and can translate them
+(`ReaderChapter.missing`, reader_missing_page.dart), and in the others a paragraph without a translation
 shows its original in the muted colour (`ReaderTextBlock.untranslated`; the
 EPUB export does the same with the class `untranslated`). A book read as is (`readAsIsProvider`) is built
 from each chapter's original instead (`originalText`,
 reader/domain/original_text.dart: the source standing in as its
 translation, without its readings), with the chapters' own titles;
-`ReaderBook.original` hides Flag, Assistant and Review in the selection
-menu, and Explain sends the original paragraphs only with a prompt for
+`ReaderBook.original` leaves only Ask, Copy and Search the web in the selection
+menu, and Ask sends the original paragraphs only with a prompt for
 reading the original (`ExplainContext.untranslated`,
 `PassageExplainer.untranslatedPromptFor`). `ReaderPaginator` lays out pages per chapter with
 `TextPainter`, lazily. Settings live in prefs `reader_settings`, the
@@ -616,10 +671,7 @@ pause, error pages rejected by their bytes), when a web novel's book
 page opens (for books imported before), and before an export.
 
 Web novels keep their pages on the site: `books.sourceUrl` (the table of
-contents, from the combined file's canonical link) and
-`chapters.sourceUrl` (each article's `data-source`), schema 21. Books
-imported before fill them from their file when their book page opens
-(`TranslationRepository.fillSourceUrls`). The book menu has "Open
+contents) and `chapters.sourceUrl`. The book menu has "Open
 original page" and the reader's top bar an "Open original chapter"
 button (`openInBrowser`, core/utils/open_link.dart, url_launcher).
 
@@ -655,16 +707,32 @@ Readers can flag a paragraph with a note (`reader_flags.dart`, issue code
 `reader_flag`); flags show up in Review, and editing a flagged paragraph
 clears its flag.
 
-**Explain** (reader selection menu; Review paragraph editor button and
-selection menu) asks the model what selected words mean or why they were
-translated so. It is one plain streamed text request, no tools and no
-saved session: `ExplainContext` (review/domain/passage_explainer.dart)
+**Bookmarks** are rows of their own (`BookmarksDao`), placed in the open book
+by `placeBookmarks` (reader/domain/reader_bookmarks.dart); the page's ribbon
+and the list beside Contents read `readerBookmarksProvider`.
+
+**Ask** (reader selection menu only; Review adds paragraphs or words to the
+assistant's chat instead) opens `AskPanel` (review/presentation/widgets/ask_panel.dart)
+through `askAboutSelection`. It explains first: what the selected words mean
+or why they were translated so. That answer is one plain streamed text
+request, no tools: `ExplainContext` (review/domain/passage_explainer.dart)
 sends the selection's paragraphs with one paragraph either side (same
 chapter), each with its Japanese, plus glossary entries whose term is in the
-source or whose English is in the selection. `ExplainSheet`
-(review/presentation/widgets/explain_sheet.dart) streams the answer and
-takes follow-up questions, which resend the turns so far. A follow-up
-moves to the top of the sheet and its answer grows below it.
+source or whose English is in the selection.
+
+When the reader writes back, the panel starts an `EditorChat.aside`: the
+assistant's chat, going on from the explanation (`PassageExplainer.opening`),
+with a prompt of its own (`followUpPromptFor`), only `followUpTools`, and
+nothing stored. Its changes are the assistant's proposal cards
+(`EditorEntryView`). **Continue in Assistant** appends it to the book's
+stored chat (`EditorChat.continueFrom`). Without tool calling, or in a book read as is, follow-ups
+stay plain text and resend the turns so far. A follow-up moves to the top of
+the panel and its answer grows below it.
+
+**Edit** in the same menu opens the panel on `ParagraphFields`: the
+paragraphs ready to type in, saved with `replaceLines` against the text they
+were read from. It needs no model. Tapping a gray paragraph (or Translate in
+the selection menu) runs `translatePassagesAgain` on it.
 
 ## 9. Input and imports
 
@@ -674,15 +742,16 @@ moves to the top of the sheet and its answer grows below it.
 - **Import screen**: one Import button opens a screen with a Web novel /
   Book file switch (`SyosetuImportDialog`, `book_file_import.dart`).
 - **Web novels**: `SyosetuImporter` (input/domain/syosetu) downloads a
-  novel from a link, ncode or saved page into one HTML file, cached per
-  novel. It handles Narou, Nocturne / Moonlight / Midnight
+  novel's chapters from a link, ncode or saved page, and
+  `WebNovelImports` stores them. It handles Narou, Nocturne / Moonlight / Midnight
   (novel18.syosetu.com) and Kakuyomu (`kakuyomu_pages.dart`, table of
   contents from the page's Next.js data). Requests are 0.5 s apart.
   Imports can stop after the first N chapters; "Load more chapters"
-  later adds only the chapters after the last one stored and appends them
-  to the book. The UI says "chapters" throughout; the sites' word
+  later downloads only those after the last one stored (`HeldChapters`;
+  on Kakuyomu, whose numbers move, after that chapter's page) and appends
+  them to the book. The UI says "chapters" throughout; the sites' word
   "episode" survives only in code names (`SyosetuEpisode`, the
-  `episodes` import phase, the `data-episode` file attribute).
+  `episodes` import phase).
   A Syosetu contents page lists 100 chapters, so an import starts at the
   page of the last chapter held, stops at the page with the last one
   asked for, and reads the final page only for the total. When the
@@ -693,30 +762,51 @@ moves to the top of the sheet and its answer grows below it.
   total through `WebNovelDetailsFetcher`: the Narou API by ncode
   (`NarouSearchApi.lookup`, also for Nocturne) or Kakuyomu's work page
   data (`parseKakuyomuWorkDetails`, which also gives a cover). The book
-  page's Translate book details runs a run's book details request
-  (`translateBookMetadata`) for the title, synopsis, tags and the first
-  ten untranslated chapter titles (`maxTitles`); a run does the rest.
-  These requests are jobs of `bookDetailsJobsProvider`
+  page's Details and titles sheet (`DetailsAndTitlesSheet`) translates
+  or resets each part alone: title and author, synopsis and tags, chapter
+  titles (all of them, in requests of 100). A run does whatever is
+  missing. These requests are jobs of `bookDetailsJobsProvider`
   (books/presentation/book_details_jobs.dart), one at a time and apart
   from the page, so the book page, the library row and
   `DetailsStatusBar` (above the run bar) show the same job; a failure
   stays with its reason until it is tried again.
-- **Resetting the metadata** is offered once any of it is translated
-  (`hasTranslatedMetadataProvider`), whether or not all of it is,
-  and clears the title, author, synopsis, tags and chapter titles.
+- **Titles across the library**: `bookTitlesProvider`
+  (books/presentation/book_titles_jobs.dart) translates the titles of
+  many books in one request, from the library's menu or as books arrive
+  (prefs `translate_new_titles`).
+- **Already in English**: `EnglishReleaseLookup`
+  (books/domain/english_release.dart) asks MangaUpdates' API by the
+  Japanese title, one request at a time, and counts only a novel of the
+  same title. Answers are kept 30 days in the preferences.
+- **Following** (features/follow): `Follower` checks 8 s after the start,
+  every 6 h while the app is open and when it comes back after that long.
+  Syosetu's API answers for many novels at once; Kakuyomu's pages are read
+  one at a time. `FollowBackground` (workmanager; Android about every
+  12 h, iOS when it allows) runs without the database: it reads what to
+  check from a file the app writes (`FollowFiles`) and leaves its
+  findings in another, so it can't get in the way of the account's
+  library. `ChapterNotices` shows the notification, only while the app
+  isn't in front. New chapters load by themselves only when the book had
+  every chapter before and has fewer than 10 loaded ones untranslated.
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
   any dialog. A novel that is being translated waits for its run, then
   gets its new chapters.
-- **Find a novel**: `NovelSearchPage` is a chat (one per saved search)
+- **Library chat**: `NovelSearchPage` is a chat (one per saved chat)
   over `NovelSearchAgent` (input/domain/syosetu/novel_search_agent.dart).
-  The model calls `search_novels` against the Narou APIs
-  (`NarouSearchApi`, up to 15 searches per request), `read_novel` for a
+  The model calls `search_novels` (`NovelSiteSearch`: the Narou APIs,
+  and Kakuyomu's and AlphaPolis's search pages, read slowly; a change to
+  a page breaks only that site; up to 15 searches per request), `read_novel` for a
   synopsis or a chapter's text, `ask_reader` for a clarifying question on vague
   requests, and `submit_results` with ranked picks and a name for the
   search. Picks import with one tap. Searches are saved as JSON per
-  search (`NovelSearchStore`). It needs a model with tool calling. A
-  book page menu's Add to search chat attaches the book (`LibraryBookContext`,
+  search (`NovelSearchStore`). It needs a model with tool calling. `LibraryTools` (features/library_chat)
+  adds `list_library` and `read_library_books`, and tools that propose a
+  change (`propose_shelves`, `propose_titles`, `propose_import`,
+  `propose_translation`): each becomes a `LibraryProposal`, saved with
+  the chat and shown as a card, and `LibraryProposals` carries it out
+  only when the card is approved. The
+  book page menu's Ask in the library chat attaches the book (`LibraryBookContext`,
   `NovelSearch.attachBook`) to the open chat's next message; the new
   search button (`startNew(keepAttachments: true)`) takes attached
   novels and books along to a fresh chat. The agent knows the library's
@@ -740,6 +830,12 @@ moves to the top of the sheet and its answer grows below it.
 
 ## 10. Export
 
+Export… on the book page opens `ExportDialog` (`BookExport`,
+books/domain/book_export.dart): EPUB, EPUB with the original, text,
+Markdown, or a translation file, for all translated chapters or a range.
+An original a synced web novel lacks is downloaded first when the format
+needs it.
+
 `ExportTranslationUsecase` loads translated chapters and metadata,
 builds each chapter's XHTML from its paragraphs (`XhtmlBuilder`),
 and writes an EPUB (`EpubZipBuilder`) with
@@ -748,6 +844,20 @@ of the text is translated. A web novel's kept pictures go in under
 `Images/web/<hash>.<ext>`; any still missing are left out. File names go through
 `safeFileName` (core/utils/file_names.dart). On phones, export goes
 through the system save dialog.
+
+**Translation files** (features/translation_file): a zip with
+`book.json` (`format: honyaku-translation`, `version: 1`) and the
+pictures. `translationFileOf` writes the whole book: every line with its
+translation, notes, summaries, the glossary without the built-in
+honorifics, titles and details; not the reading place, bookmarks or
+following. A change of the format raises `version`, and version 1 stays
+readable (`TranslationFile.decode`; a newer one is refused with a
+message). Importing goes through the Import screen's book file or a
+drop (`importTranslationFile`). `TranslationFileImport` creates the book
+under its own id, or merges: chapters pair up by their page on the site,
+else by place, and lines by their original (longest common subsequence),
+so a line the author changed is listed, not overwritten. New chapters go
+only after the last one here.
 
 ## 11. Glossary
 
@@ -796,7 +906,8 @@ term found only inside a longer katakana or kanji word
     `books.read_as_is` syncs. Left on the device: file paths, `images_stored_at`,
     `translation_edits` and the model conversations. A web novel's lines
     stay on the device until they are translated (`heldWhen`): the site has
-    them, and `WebNovelSourceRefill` brings them on another device. Rows with a natural
+    them, and `WebNovelSourceRefill` brings them on another device, from the page
+    of each chapter that lacks some. Rows with a natural
     key get their uid from it (`uidFrom`: `<book>/chapter/<index>`,
     `<book>/<chapter>/<line>`, `<series uid>/term/<term>`, honorifics
     `honorific-<term>`), so the same book imported on two devices before
@@ -825,9 +936,7 @@ term found only inside a longer katakana or kanji word
     follows drift's table streams.
   - Reset database replaces the file, so it is local only: the next round
     pulls the account's library again. Not synced yet: the reader's place
-    (prefs, local chapter ids), saved Find a novel searches, the combined
-    web novel files (Load more chapters on a device that got the book by
-    sync).
+    (prefs, local chapter ids), saved library chats.
   - Tests: test/account/library_sync_test.dart runs two devices on
     encrypted_sync's fake cloud and keys.
 

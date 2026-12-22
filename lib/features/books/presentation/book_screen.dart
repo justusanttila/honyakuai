@@ -1,12 +1,9 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:isolate';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
-import '../../../core/providers/ai_service_provider.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/language/book_language_detection.dart';
@@ -15,14 +12,9 @@ import 'book_language_dialog.dart';
 import '../../../core/providers/project_provider.dart';
 import '../../../core/providers/translation_providers.dart';
 import '../../../core/utils/open_link.dart';
-import '../../../core/utils/platform_files.dart';
 import '../../../core/utils/story_dates.dart';
 import '../../../services/app_logger.dart';
-import '../../input/domain/input_style_registry.dart';
-import '../../input/domain/syosetu_html_parser.dart';
-import '../../input/presentation/scene_gaps_provider.dart';
 import '../../projects/presentation/book_title_dialog.dart';
-import '../../projects/presentation/project_controller.dart';
 import '../../reader/domain/reader_document.dart';
 import '../../reader/presentation/reader_providers.dart';
 import '../../input/domain/syosetu/syosetu_pages.dart';
@@ -34,15 +26,17 @@ import '../../translation/presentation/widgets/web_novel_import_bar.dart';
 import '../data/book_image_store.dart';
 import '../../account/account_providers.dart';
 import '../../account/domain/library_sync.dart';
+import '../../follow/presentation/follow_button.dart';
 import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
 import 'book_cover.dart';
-import 'book_details_jobs.dart';
+import 'details_and_titles_sheet.dart';
+import 'english_release_link.dart';
+import 'export_dialog.dart';
 import 'book_navigation.dart';
 import 'book_queue_card.dart';
-import 'library_layout.dart';
+import 'book_settings_screen.dart';
 import 'book_providers.dart';
-import 'shelves_ui.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 
 /// A book's page: what the story is, how much of it is loaded and
@@ -135,38 +129,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
         AppLogger().w('Could not find the cover of ${book.id}: $e');
       }
     }
-    if (book.isWebNovel && book.sourceUrl == null) {
-      await _keepSourceUrls(book);
-    }
-    // An older import gets back the scene breaks it lost.
-    if (book.isWebNovel) {
-      unawaited(ref.read(sceneGapsProvider(book.id).future));
-    }
     final checked = book.detailsUpdatedAt;
     if (book.isWebNovel &&
         (checked == null ||
             DateTime.now().difference(checked) > _detailsKeep)) {
       await _refresh(quiet: true);
-    }
-  }
-
-  /// Notes the site pages of a web novel imported before they were kept,
-  /// from its file, so "Open original page" works for it too.
-  Future<void> _keepSourceUrls(Book book) async {
-    final path = book.epubPath;
-    if (path == null || !await File(path).exists()) return;
-    try {
-      // Parsed on a worker isolate: the file holds every chapter.
-      final parsed = await Isolate.run(() => SyosetuHtmlParser().parse(path));
-      await ref
-          .read(translationRepositoryProvider)
-          .fillSourceUrls(
-            bookId: book.id,
-            bookUrl: parsed.sourceUrl,
-            chapters: parsed.chapters,
-          );
-    } catch (e) {
-      AppLogger().w('Could not note the pages of ${book.id}: $e');
     }
   }
 
@@ -190,18 +157,6 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     } finally {
       if (mounted) setState(() => _lookingUp = false);
     }
-  }
-
-  void _translateDetails(Book book) {
-    if (ref.read(aiServiceProvider) == null) {
-      Snacks.of(context).warning('Choose a model in Settings first.');
-      return;
-    }
-    // Shown once it is there, whatever was looked at before.
-    setState(() => _showOriginal = false);
-    ref
-        .read(bookDetailsJobsProvider.notifier)
-        .start(book.id, title: book.shownTitle);
   }
 
   bool _downloading = false;
@@ -255,9 +210,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
-    final detailsJob = ref.watch(bookDetailsJobProvider(book.id));
     final novel = book.isWebNovel
-        ? ref.watch(syosetuNovelOfBookProvider(book.epubPath)).value
+        ? ref.watch(syosetuNovelOfBookProvider(book.id))
         : null;
     final position = ref.watch(readerPositionProvider(book.id));
     final dates = storyDatesLabel(
@@ -288,9 +242,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     // A novel imported from a later chapter goes on after its last one.
     final range = novel == null
         ? null
-        : ref
-              .watch(webNovelChapterRangeProvider((book.epubPath, stored)))
-              .value;
+        : ref.watch(webNovelChapterRangeProvider(book.id)).value;
 
     final synopsis = _showOriginal
         ? book.synopsis
@@ -357,6 +309,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                   if (running) const _Pill('Translating now'),
                 ],
               ),
+              if (book.isWebNovel) FollowButton(book: book),
               if (dates != null) ...[
                 const SizedBox(height: 6),
                 Text(
@@ -366,6 +319,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                   ),
                 ),
               ],
+              if (Languages.baseOf(book.language) == Languages.japanese)
+                EnglishReleaseLink(title: book.title),
             ],
           ),
         ),
@@ -441,13 +396,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
           ],
         ),
       ],
-      if (book.detailsNeedTranslation || detailsJob != null) ...[
-        const SizedBox(height: 12),
-        _TranslateDetails(
-          job: detailsJob,
-          onTranslate: () => _translateDetails(book),
-        ),
-      ],
+      const SizedBox(height: 12),
+      DetailsAndTitlesButton(bookId: book.id, showsNote: true),
     ];
 
     return Scaffold(
@@ -455,9 +405,12 @@ class _BookScreenState extends ConsumerState<BookScreen> {
         actions: [
           _BookMenu(
             book: book,
-            running: running,
             webNovel: novel != null,
             novel: novel,
+            onAsk: () => searchFromBook(context, ref, book, novel),
+            canExport:
+                ref.watch(hasTranslatedChaptersProvider(book.id)).value ??
+                false,
             onRefresh: _refresh,
             inPane: widget.inPane,
           ),
@@ -690,55 +643,6 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// The Translate book details button, and in its place how far that is while
-/// it runs. The work belongs to the app, not to this page, so it shows the
-/// same when the page is opened again.
-class _TranslateDetails extends StatelessWidget {
-  const _TranslateDetails({required this.job, required this.onTranslate});
-
-  final BookDetailsJob? job;
-  final VoidCallback onTranslate;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final job = this.job;
-    final busy = job?.busy ?? false;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        OutlinedButton.icon(
-          key: const Key('translate-details'),
-          onPressed: busy ? null : onTranslate,
-          icon: busy
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.auto_awesome, size: 18),
-          label: Text(
-            busy ? 'Translating book details…' : 'Translate book details',
-          ),
-        ),
-        if (job != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            busy ? job.activity : 'Not translated: ${job.error}',
-            key: const Key('translate-details-note'),
-            maxLines: 4,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: busy
-                  ? theme.colorScheme.onSurfaceVariant
-                  : theme.colorScheme.error,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
 /// Chapters on the site, loaded into the app, and translated.
 class _ChapterStats extends StatelessWidget {
   const _ChapterStats({
@@ -855,7 +759,7 @@ LibraryBookContext libraryBookContext(Book book, SyosetuNovelRef? novel) {
   );
 }
 
-/// Opens Find a novel with [book] attached to the open chat's next
+/// Opens the library chat with [book] attached to the open chat's next
 /// message, to ask about it or for stories like it. A new chat started
 /// there keeps it attached. A novel picked there is imported as usual.
 Future<void> searchFromBook(
@@ -879,286 +783,69 @@ String refreshSummary({int? before, int? after}) {
   return 'Checked the site: $after chapters, nothing new.';
 }
 
-class _BookMenu extends ConsumerWidget {
+class _BookMenu extends StatelessWidget {
   const _BookMenu({
     required this.book,
-    required this.running,
     required this.webNovel,
     required this.onRefresh,
     required this.inPane,
+    required this.canExport,
+    required this.onAsk,
     this.novel,
   });
 
   final Book book;
+
+  /// Whether any of its text is translated.
+  final bool canExport;
   final bool inPane;
-  final bool running;
   final bool webNovel;
   final SyosetuNovelRef? novel;
   final Future<void> Function() onRefresh;
+  final VoidCallback onAsk;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final projects = ref.watch(projectsProvider).value ?? const [];
-    final others = [
-      for (final p in projects)
-        if (p.id != book.projectId) p,
-    ];
-    final controller = ref.read(projectControllerProvider);
-    // The only book of its series has a series of its own already.
-    final alone =
-        (ref.watch(allBooksProvider).value ?? const [])
-            .where((b) => b.projectId == book.projectId)
-            .length <=
-        1;
+  Widget build(BuildContext context) {
     // The novel's page on its site, kept at import (or known from its file).
     final original = book.sourceUrl ?? novel?.indexUri().toString();
-    final sync = ref.watch(librarySyncProvider).value;
-    final syncs = sync?.account != null;
-    return PopupMenuButton<Object>(
+    return PopupMenuButton<VoidCallback>(
       tooltip: 'Book options',
-      onSelected: (action) async {
-        if (action == 'move') {
-          final target = await _pickSeries(context, others, newSeries: !alone);
-          if (target == null) return;
-          if (target is Project) {
-            await controller.moveBook(book, target.id);
-          } else {
-            await controller.moveToNewSeries(book, book.shownTitle);
-          }
-          // Moving closes the book; open it again in its new series.
-          if (context.mounted) await BookRoutes.openPage(context, book.id);
-        } else if (action == 'shelves') {
-          final projectId = book.projectId;
-          if (projectId == null) return;
-          await showShelvesDialog(
-            context,
-            ref,
-            projectId: projectId,
-            title: alone
-                ? book.shownTitle
-                : projects.where((p) => p.id == projectId).firstOrNull?.name ??
-                      book.shownTitle,
-          );
-        } else if (action == 'as-is') {
-          await ref
-              .read(databaseProvider)
-              .booksDao
-              .setReadAsIs(book.id, !book.readAsIs);
-          if (context.mounted) {
-            Snacks.of(context).info(
-              book.readAsIs
-                  ? 'The reader shows the translation again.'
-                  : 'The reader shows the original text now.',
-            );
-          }
-        } else if (action == 'title') {
-          await editBookTitle(context, ref, book);
-        } else if (action == 'cover') {
-          await showCoverSheet(context, ref, book);
-        } else if (action == 'language') {
-          await chooseBookLanguage(context, ref, book);
-        } else if (action == 'search') {
-          await searchFromBook(context, ref, book, novel);
-        } else if (action == 'refresh') {
-          await onRefresh();
-        } else if (action == 'original' && original != null) {
-          await openInBrowser(context, original);
-        } else if (action == 'locate') {
-          await _locate(context, ref);
-        } else if (action == 'undownload') {
-          await _removeDownload(context, ref);
-        } else if (action == 'delete') {
-          final ok = await confirmDelete(
-            context,
-            title: 'Delete "${book.shownTitle}"?',
-            message: syncs
-                ? 'Its text, translation and chat go from all your devices '
-                      'and the cloud. To free space here only, use Remove '
-                      'download.'
-                : 'Its text, translation and chat are deleted. The series\' '
-                      'glossary stays.',
-          );
-          if (!ok) return;
-          await controller.deleteBook(book);
-          ref.invalidate(translatedChaptersProvider(book.id));
-          if (!context.mounted) return;
-          if (inPane) {
-            ref.read(libraryPaneProvider.notifier).state = null;
-          } else {
-            Navigator.of(context).maybePop();
-          }
-        }
-      },
-      itemBuilder: (context) => [
-        PopupMenuItem(
-          key: const Key('book-shelves'),
-          value: 'shelves',
-          child: Text(alone ? 'Shelves…' : 'Series shelves…'),
-        ),
-        PopupMenuItem(
-          key: const Key('book-read-as-is'),
-          value: 'as-is',
-          enabled: !running,
-          child: Text(
-            book.readAsIs ? 'Read the translation' : 'Read without translating',
-          ),
-        ),
-        const PopupMenuItem(value: 'title', child: Text('Edit title…')),
-        const PopupMenuItem(
-          key: Key('book-set-cover'),
-          value: 'cover',
-          child: Text('Set cover…'),
-        ),
-        PopupMenuItem(
-          key: const Key('book-language'),
-          value: 'language',
-          enabled: !running,
-          child: Text('Language: ${Languages.nameOf(book.language)}…'),
-        ),
-        const PopupMenuItem(
-          key: Key('book-add-to-search'),
-          value: 'search',
-          child: Text('Add to search chat'),
-        ),
+      onSelected: (action) => action(),
+      itemBuilder: (_) => [
         if (webNovel)
-          const PopupMenuItem(
-            value: 'refresh',
-            child: Text('Check for new chapters'),
+          PopupMenuItem(
+            value: onRefresh,
+            child: const Text('Check for new chapters'),
           ),
         if (original != null)
-          const PopupMenuItem(
-            key: Key('book-open-original'),
-            value: 'original',
-            child: Text('Open original page'),
-          ),
-        if (!alone || others.isNotEmpty)
           PopupMenuItem(
-            value: 'move',
-            enabled: !running,
-            child: const Text('Move to…'),
+            key: const Key('book-open-original'),
+            value: () => openInBrowser(context, original),
+            child: const Text('Open original page'),
           ),
         PopupMenuItem(
-          value: 'locate',
-          enabled: !running,
-          child: const Text('Locate file…'),
+          key: const Key('book-add-to-search'),
+          value: onAsk,
+          child: const Text('Ask in the library chat'),
         ),
-        if (syncs && book.downloadState == null)
+        if (canExport)
           PopupMenuItem(
-            key: const Key('book-remove-download'),
-            value: 'undownload',
-            enabled: !running,
-            child: const Text('Remove download…'),
+            key: const Key('book-export'),
+            value: () => showExportDialog(context, book.id),
+            child: const Text('Export…'),
           ),
         PopupMenuItem(
-          value: 'delete',
-          enabled: !running,
-          child: const Text('Delete book data…'),
+          key: const Key('book-settings'),
+          value: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  BookSettingsScreen(bookId: book.id, inPane: inPane),
+            ),
+          ),
+          child: const Text('Book settings'),
         ),
       ],
     );
-  }
-
-  /// Asks which series to move the book to: another series, or (with
-  /// [newSeries]) a new one of its own. Long names wrap.
-  static Future<Object?> _pickSeries(
-    BuildContext context,
-    List<Project> series, {
-    required bool newSeries,
-  }) => showDialog<Object>(
-    context: context,
-    builder: (context) => SimpleDialog(
-      titlePadding: const EdgeInsets.fromLTRB(20, 8, 4, 0),
-      contentPadding: const EdgeInsets.only(bottom: 8),
-      title: Row(
-        children: [
-          const Expanded(child: Text('Move to')),
-          IconButton(
-            key: const Key('move-close'),
-            tooltip: 'Cancel',
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ],
-      ),
-      children: [
-        if (newSeries)
-          ListTile(
-            key: const Key('move-new-series'),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-            leading: const Icon(Icons.add),
-            title: const Text('A new series of its own'),
-            subtitle: const Text('With a copy of this series\' glossary'),
-            onTap: () => Navigator.of(context).pop('new'),
-          ),
-        for (final project in series)
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-            leading: const Icon(Icons.collections_bookmark_outlined),
-            title: Text(project.name),
-            onTap: () => Navigator.of(context).pop(project),
-          ),
-      ],
-    ),
-  );
-
-  /// Frees this device of the book, keeping it in the cloud.
-  Future<void> _removeDownload(BuildContext context, WidgetRef ref) async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Remove "${book.shownTitle}" from this device?'),
-        content: const Text(
-          'It stays in the cloud. Opening it downloads it again.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            key: const Key('book-remove-download-confirm'),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Remove download'),
-          ),
-        ],
-      ),
-    );
-    if (!(sure ?? false) || !context.mounted) return;
-    final snacks = Snacks.of(context);
-    final sync = await ref.read(librarySyncProvider.future);
-    if (sync == null) return;
-    try {
-      await sync.removeDownload(book.id);
-      ref.invalidate(translatedChaptersProvider(book.id));
-      ref.read(bookStructureRevisionProvider.notifier).state++;
-      snacks.info('Removed from this device. It stays in the cloud.');
-    } catch (e) {
-      snacks.warning('Could not remove the download: it has to sync first. $e');
-    }
-  }
-
-  Future<void> _locate(BuildContext context, WidgetRef ref) async {
-    final String? path;
-    try {
-      path = await pickFileWithExtensions([
-        for (final parser in InputStyleRegistry.all)
-          for (final e in parser.supportedExtensions) e.replaceAll('.', ''),
-      ], keepIn: 'books');
-    } on WrongFileTypeException catch (e) {
-      if (context.mounted) {
-        Snacks.of(context).warning('$e');
-      }
-      return;
-    }
-    if (path == null) return;
-    try {
-      await ref.read(projectControllerProvider).locate(book, path);
-      ref.invalidate(bookFileExistsProvider);
-    } on ArgumentError catch (e) {
-      if (context.mounted) {
-        Snacks.of(context).error('${e.message}');
-      }
-    }
   }
 }
 

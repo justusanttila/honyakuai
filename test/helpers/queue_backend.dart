@@ -14,6 +14,7 @@ class QueueBackend
     this.turns, {
     Map<int, Object>? failures,
     this.streamText = false,
+    this.texts = const [],
   }) : failures = failures ?? {};
 
   /// Streams each turn's text in pieces before returning the turn, as a
@@ -21,6 +22,16 @@ class QueueBackend
   final bool streamText;
 
   final List<mpa.ToolTurn> turns;
+
+  /// Answers to plain text requests, in order; without one left the answer
+  /// is empty.
+  final List<String> texts;
+
+  /// The messages of every plain text request.
+  final List<List<mpa.ChatMessage>> textRequests = [];
+
+  /// The tools of the last tool request.
+  List<String> offered = const [];
 
   /// Errors to throw instead of answering, by request number (from 0).
   final Map<int, Object> failures;
@@ -58,7 +69,11 @@ class QueueBackend
     int maxContext = 32768,
     CancelToken? cancelToken,
     String type = 'unknown',
-  }) => const Stream.empty();
+  }) async* {
+    textRequests.add(List.of(_messages(context)));
+    final at = textRequests.length - 1;
+    if (at < texts.length) yield mpa.StreamingChunk.text(texts[at]);
+  }
 
   @override
   Future<String> generateText(
@@ -106,6 +121,7 @@ class QueueBackend
     double temperature = 0.6,
     int maxTokens = 4096,
   }) async {
+    offered = [for (final tool in tools) tool.name];
     // Like a thinking model: reasoning first, then the call's arguments.
     await onThinking?.call('');
     await onToolCallStarted?.call();

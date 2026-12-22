@@ -1,9 +1,6 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:epubx/epubx.dart' show EpubReader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
@@ -16,7 +13,6 @@ import '../../../../core/providers/translation_providers.dart';
 import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
 import '../../../ai/domain/services/ai_service.dart';
-import '../../../books/data/book_image_store.dart';
 import '../../../books/domain/book_details_service.dart' show BookDetailsOf;
 import '../../../books/domain/book_structure.dart';
 import '../../../glossary/data/models/glossary.dart';

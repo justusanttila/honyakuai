@@ -9,26 +9,19 @@ class ChapterListView extends StatelessWidget {
   const ChapterListView({
     super.key,
     required this.items,
-    required this.metadataTranslated,
     required this.failedChapters,
     required this.selectedChapters,
-    required this.selectedMetadata,
     required this.onReset,
     this.onEditTitle,
     this.numbers,
     this.runMarks = ChapterRunMarks.none,
-    this.metadataStarted = false,
   });
 
   final List<ChapterListItem> items;
 
-  /// Whether all of the book's details are translated.
-  final bool metadataTranslated;
-
   /// Chapters that failed in the latest run.
   final Set<int> failedChapters;
   final ValueNotifier<Set<int>> selectedChapters;
-  final ValueNotifier<bool> selectedMetadata;
 
   /// Deletes the translation of a row.
   final void Function(ChapterListItem item) onReset;
@@ -39,10 +32,6 @@ class ChapterListView extends StatelessWidget {
 
   /// Rows being translated or waiting to be.
   final ChapterRunMarks runMarks;
-
-  /// Whether some of the metadata is translated, so it can be reset though
-  /// the rest still waits.
-  final bool metadataStarted;
 
   /// A lazy sliver: only the rows on screen are built, so books of a
   /// thousand chapters open and update without a pause.
@@ -56,15 +45,10 @@ class ChapterListView extends StatelessWidget {
           item: item,
           number: numbers?[index],
           runMarks: runMarks,
-          metadataTranslated: metadataTranslated,
-          metadataStarted: metadataStarted,
           failedChapters: failedChapters,
           selectedChapters: selectedChapters,
-          selectedMetadata: selectedMetadata,
           onReset: () => onReset(item),
-          onEditTitle: onEditTitle == null || item.isMetadata
-              ? null
-              : () => onEditTitle!(item),
+          onEditTitle: onEditTitle == null ? null : () => onEditTitle!(item),
         );
       },
     );

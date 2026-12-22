@@ -72,7 +72,7 @@ void main() {
     final project = await d.db.projectsDao.createProject('Saga');
     final book = await ProjectLibrary(
       d.db,
-    ).addOrOpenFile(projectId: project, path: file.path);
+    ).addOrOpen(projectId: project, path: file.path);
     await BookStructure(
       repository: TranslationRepository(db: d.db),
       images: BookImageStore(
@@ -310,6 +310,43 @@ void main() {
     }
   });
 
+  test('a bookmark, a series\' honorifics and a suggested title reach the '
+      'other device; the same line marked on both is one bookmark', () async {
+    final a = await device('a');
+    final b = await device('b');
+    final book = await importBook(a);
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    for (final d in [a, b]) {
+      await d.db.bookmarksDao.addBookmark(book.id, 0, 0);
+    }
+    await a.db.customStatement("UPDATE projects SET honorifics = 'drop'");
+    await a.db.customStatement(
+      "UPDATE chapters SET suggested_title = 'Dawn' WHERE chapter_index = 0",
+    );
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    await a.sync.sync([libraryScope, book.id]);
+    for (final d in [a, b]) {
+      expect(await d.rows('SELECT 1 FROM bookmarks'), hasLength(1));
+    }
+    expect((await b.db.projectsDao.getProjects()).single.honorifics, 'drop');
+    expect(
+      (await b.db.chaptersDao.getChapterByBookAndIndex(
+        book.id,
+        0,
+      ))!.suggestedTitle,
+      'Dawn',
+    );
+
+    // Taken off on one, it goes from the other.
+    final placed = await b.db.bookmarksDao.watchBookmarks(book.id).first;
+    await b.db.bookmarksDao.removeBookmarks(placed.map((m) => m.id));
+    await b.sync.sync([libraryScope, book.id]);
+    await a.sync.sync([libraryScope, book.id]);
+    expect(await a.rows('SELECT 1 FROM bookmarks'), isEmpty);
+  });
+
   test('lines that moved for one the author added move on the other device '
       'too, and the new one is a row of its own', () async {
     final a = await device('a');
@@ -425,6 +462,148 @@ void main() {
     for (final row in honorifics) {
       expect(row.read<String>('uid'), 'honorific-${row.read<String>('term')}');
     }
+  });
+
+  test(
+    'a database from version 27 gets bookmarks, and keeps its text',
+    () async {
+      final file = File('${tmp.path}/v27.sqlite');
+      final first = AppDatabase.connect(
+        DatabaseConnection(NativeDatabase(file)),
+      );
+      await first.projectsDao.createProject('Saga');
+      await first.seedBook('book');
+      await first.seedChapter('book', 0, [('一。', 'One.')]);
+      await first.close();
+
+      final db = AppDatabase.connect(
+        DatabaseConnection(
+          NativeDatabase(
+            file,
+            setup: (raw) => raw.execute('''
+            DROP TABLE summary_lines;
+            DROP TABLE bookmarks;
+            ALTER TABLE books DROP COLUMN followed_at;
+            ALTER TABLE books DROP COLUMN seen_chapters;
+            ALTER TABLE projects DROP COLUMN honorifics;
+            ALTER TABLE chapters DROP COLUMN suggested_title;
+            ALTER TABLE chapters DROP COLUMN site_number;
+            PRAGMA user_version = 27;
+          '''),
+          ),
+        ),
+      );
+      addTearDown(db.close);
+      await db.bookmarksDao.addBookmark('book', 0, 0);
+      expect(await db.bookmarksDao.watchBookmarks('book').first, hasLength(1));
+      expect((await db.projectsDao.getProjects()).single.honorifics, isNull);
+      final text = (await db.chapterTexts('book')).single;
+      expect(text.paragraphs.single.translation, 'One.');
+    },
+  );
+
+  test(
+    'a database from version 28 gets summaries, and keeps its text',
+    () async {
+      final file = File('${tmp.path}/v28.sqlite');
+      final first = AppDatabase.connect(
+        DatabaseConnection(NativeDatabase(file)),
+      );
+      await first.seedBook('book');
+      await first.seedChapter('book', 0, [('一。', 'One.')]);
+      await first.close();
+
+      final db = AppDatabase.connect(
+        DatabaseConnection(
+          NativeDatabase(
+            file,
+            setup: (raw) => raw.execute(
+              'DROP TABLE summary_lines; '
+              'ALTER TABLE books DROP COLUMN followed_at; '
+              'ALTER TABLE books DROP COLUMN seen_chapters; '
+              'ALTER TABLE chapters DROP COLUMN site_number; '
+              'PRAGMA user_version = 28;',
+            ),
+          ),
+        ),
+      );
+      addTearDown(db.close);
+      final text = (await db.chapterTexts('book')).single;
+      expect(text.paragraphs.single.translation, 'One.');
+      await db.summariesDao.setLine(text.paragraphs.single.id, 'It begins.');
+      expect((await db.summariesDao.linesOf('book')).single.text, 'It begins.');
+    },
+  );
+
+  test('a database from version 29 can follow novels, and what is followed '
+      'and seen reaches the other device', () async {
+    final file = File('${tmp.path}/v29.sqlite');
+    final first = AppDatabase.connect(DatabaseConnection(NativeDatabase(file)));
+    await first.seedBook('book');
+    await first.close();
+    final db = AppDatabase.connect(
+      DatabaseConnection(
+        NativeDatabase(
+          file,
+          setup: (raw) => raw.execute(
+            'ALTER TABLE books DROP COLUMN followed_at; '
+            'ALTER TABLE books DROP COLUMN seen_chapters; '
+            'ALTER TABLE chapters DROP COLUMN site_number; '
+            'PRAGMA user_version = 29;',
+          ),
+        ),
+      ),
+    );
+    addTearDown(db.close);
+    expect((await db.booksDao.getBook('book'))!.followedAt, isNull);
+    await db.seedChapter('book', 0, [('一。', null)]);
+    expect(
+      (await db.chaptersDao.getChaptersByBook('book')).single.siteNumber,
+      isNull,
+    );
+    await db.booksDao.setFollowed('book', true, seen: 3);
+    expect((await db.booksDao.getBook('book'))!.seenChapters, 3);
+
+    final a = await device('a');
+    final b = await device('b');
+    final book = await importBook(a);
+    await a.db.booksDao.setFollowed(book.id, true, seen: 7);
+    await a.sync.sync([libraryScope]);
+    await b.sync.sync([libraryScope]);
+    var there = (await b.db.booksDao.getBook(book.id))!;
+    expect(there.followedAt, isNotNull);
+    expect(there.seenChapters, 7);
+    await b.db.booksDao.saveDetails(book.id, totalChapters: 9);
+    await b.db.booksDao.markChaptersSeen(book.id);
+    await b.sync.sync([libraryScope]);
+    await a.sync.sync([libraryScope]);
+    there = (await a.db.booksDao.getBook(book.id))!;
+    expect(there.seenChapters, 9);
+  });
+
+  test('summary lines reach the other device; one written on both for the '
+      'same paragraph is one line, and one deleted goes from both', () async {
+    final a = await device('a');
+    final b = await device('b');
+    final book = await importBook(a);
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    for (final d in [a, b]) {
+      final row = (await d.db.chapterTexts(book.id)).first.paragraphs.first.id;
+      await d.db.summariesDao.setLine(row, 'Seen on ${d == a ? 'a' : 'b'}.');
+    }
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    await a.sync.sync([libraryScope, book.id]);
+    final onA = await a.db.summariesDao.linesOf(book.id);
+    final onB = await b.db.summariesDao.linesOf(book.id);
+    expect(onA, hasLength(1));
+    expect(onB.map((l) => l.text), onA.map((l) => l.text));
+
+    await b.db.summariesDao.setLine(onB.single.rowId, null);
+    await b.sync.sync([libraryScope, book.id]);
+    await a.sync.sync([libraryScope, book.id]);
+    expect(await a.db.summariesDao.linesOf(book.id), isEmpty);
   });
 
   test('shelves, what is on them and read as is reach the other device; '

@@ -1,14 +1,20 @@
 import 'package:conversation_ui/conversation_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:hooks_riverpod/legacy.dart' show StateProvider;
 
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../input/domain/syosetu/narou_search_api.dart';
 import '../../../input/domain/syosetu/novel_search_agent.dart';
 import '../../../../core/utils/book_id.dart';
+import '../../../../core/utils/open_link.dart';
 import '../../../books/presentation/book_navigation.dart';
+import '../../../books/presentation/english_release_link.dart';
 import '../../../input/domain/syosetu/syosetu_pages.dart';
+import '../../../library_chat/domain/library_proposal.dart';
+import '../../../library_chat/presentation/library_proposal_card.dart';
+import '../../../library_chat/presentation/library_proposals.dart';
 import '../providers/novel_search.dart';
 import '../providers/web_novel_imports.dart';
 import 'context_meter.dart';
@@ -24,8 +30,25 @@ Future<void> showNovelSearch(BuildContext context) => Navigator.of(
   context,
 ).push<void>(MaterialPageRoute(builder: (_) => const NovelSearchPage()));
 
+/// Words another screen put in the library chat's field, taken by the chat
+/// when it shows them.
+final libraryChatDraftProvider = StateProvider<String?>((ref) => null);
+
+/// Opens a new library chat with [message] written in its field but not
+/// sent, so the user can say more first, such as how to sort. A chat still
+/// being answered stays open instead of a new one.
+Future<void> askLibraryChat(
+  BuildContext context,
+  WidgetRef ref,
+  String message,
+) {
+  ref.read(novelSearchProvider).startNew();
+  ref.read(libraryChatDraftProvider.notifier).state = message;
+  return findAndImportNovel(context);
+}
+
 /// The newest import of [novel] this session, if any.
-WebNovelImport? importOfNovel(List<WebNovelImport> jobs, NarouNovel novel) {
+WebNovelImport? importOfNovel(List<WebNovelImport> jobs, FoundNovel novel) {
   final key = SyosetuNovelRef.fromUserInput(novel.link)?.fileKey;
   if (key == null) return null;
   final bookId = webNovelBookId(key);
@@ -53,10 +76,11 @@ class _Entry {
   final int index;
 }
 
-/// Finds Syosetu novels by chatting: the user describes what they want in
-/// English, the model may ask a short clarifying question, searches the
-/// Narou APIs and answers with result cards, and answers questions about
-/// them. One chat per saved search.
+/// The library's chat. The user describes what they want to read in English;
+/// the model may ask a short clarifying question, searches the Japanese
+/// sites and answers with result cards, and answers questions about them.
+/// It also answers about the user's own books and proposes changes to the
+/// library, each a card to approve. Every chat is saved.
 class NovelSearchPage extends ConsumerStatefulWidget {
   const NovelSearchPage({super.key});
 
@@ -98,6 +122,25 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
   /// long-press your message, change it in the field and send, and the
   /// chat from there is asked again.
   int? _editing;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(libraryChatDraftProvider, (_, draft) {
+      if (draft == null) return;
+      // Once the frame is done: a provider can't change while one builds.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _editing = null);
+        _draftBeforeEdit = '';
+        _text.text = draft;
+        _text.selection = TextSelection.collapsed(offset: draft.length);
+        ref.read(libraryChatDraftProvider.notifier).state = null;
+        _focus.requestFocus();
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }, fireImmediately: true);
+  }
 
   /// What was in the field before an edit began; Cancel puts it back.
   String _draftBeforeEdit = '';
@@ -148,6 +191,15 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
     pinSentMessage(_lastUserItemId);
   }
 
+  /// Opens the Import screen for a novel the chat offered to import; the
+  /// card says so once the import starts.
+  void _importProposed(ImportProposal proposal) => showSyosetuImportDialog(
+    context,
+    link: proposal.link,
+    englishTitle: proposal.englishTitle,
+    onStarted: () => ref.read(libraryProposalsProvider).apply(proposal),
+  );
+
   /// The result cards of one answer.
   List<Widget> _cards(
     NovelSearch search,
@@ -165,6 +217,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
         busy: search.busy,
         imported: search.isImported(pick),
         inLibrary: search.isInLibrary(pick),
+        englishRelease: EnglishReleaseLink(title: pick.novel.title),
         attached: search.attached.any((a) => a.novel.link == pick.novel.link),
         onImport: () {
           // A running import shows its progress instead of a second one.
@@ -176,15 +229,11 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
           showSyosetuImportDialog(
             context,
             link: pick.novel.link,
+            englishTitle: pick.englishTitle,
             onStarted: () => search.markImported(pick),
           );
         },
-        onMoreLike: () {
-          _keepOpenResults();
-          search.moreLike(pick, ai: ref.read(aiServiceProvider));
-          pinSentMessage(_lastUserItemId);
-        },
-        onDiscuss: () {
+        onReference: () {
           if (search.attached.any((a) => a.novel.link == pick.novel.link)) {
             search.detach(pick);
           } else {
@@ -314,6 +363,13 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                       MarkdownBlockView(source: round.answer!),
                     ),
                   ),
+                for (final (i, proposal) in round.proposals.indexed)
+                  LibraryProposalCard(
+                    key: ValueKey('proposal-${e.index}-$i'),
+                    proposal: proposal,
+                    busy: search.busy,
+                    onImport: _importProposed,
+                  ),
                 if (latest && !search.busy && round.options.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(
@@ -412,7 +468,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
           child: Scaffold(
             appBar: AppBar(
               title: Text(
-                search.title ?? 'Find a web novel',
+                search.title ?? 'Library chat',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -421,7 +477,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                 if (search.saved.isNotEmpty)
                   IconButton(
                     key: const Key('saved-searches'),
-                    tooltip: docked ? 'Hide saved searches' : 'Saved searches',
+                    tooltip: docked ? 'Hide saved chats' : 'Saved chats',
                     isSelected: docked,
                     icon: Badge.count(
                       count: search.saved.length,
@@ -444,8 +500,8 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                     key: const Key('new-search'),
                     tooltip:
                         search.attached.isEmpty && search.attachedBooks.isEmpty
-                        ? 'New search (this one stays saved)'
-                        : 'New search with the attached novels (this one stays '
+                        ? 'New chat (this one stays saved)'
+                        : 'New chat with the attached novels (this one stays '
                               'saved)',
                     icon: const Icon(Icons.add),
                     onPressed: () {
@@ -513,12 +569,10 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                               hintText: editing != null
                                   ? 'Edit your message…'
                                   : rounds.isEmpty
-                                  ? 'What do you want to read?'
-                                  : 'Reply, refine or ask about a result…',
+                                  ? 'Find a novel or ask about your books'
+                                  : 'Reply, refine or ask…',
                               submitInsideField: true,
-                              decoration: ChatComposerStyle.decoration(
-                                context,
-                              ),
+                              decoration: ChatComposerStyle.decoration(context),
                               actionBuilder: ChatComposerStyle.action,
                               submitOnEnter: true,
                               onSubmit: _send,
@@ -550,8 +604,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                                               ),
                                               label: Text(
                                                 pick.englishTitle,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
                                               onDeleted: () =>
                                                   search.detach(pick),
@@ -568,12 +621,21 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                                               ),
                                               label: Text(
                                                 book.title,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
                                               onDeleted: () =>
                                                   search.detachBook(book),
                                             ),
+                                          _MoreLikeChip(
+                                            field: _text,
+                                            several:
+                                                search.attached.length +
+                                                    search
+                                                        .attachedBooks
+                                                        .length >
+                                                1,
+                                            onSend: search.busy ? null : _send,
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -614,6 +676,36 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
 /// The narrowest search screen that keeps the saved searches open beside
 /// the chat, on the right under their button.
 const savedSearchesDockWidth = 900.0;
+
+/// With novels attached and nothing written yet: asks for others like them
+/// in one tap. Writing something hides it, since the message then says what
+/// is wanted.
+class _MoreLikeChip extends StatelessWidget {
+  const _MoreLikeChip({
+    required this.field,
+    required this.several,
+    required this.onSend,
+  });
+
+  final TextEditingController field;
+  final bool several;
+  final ValueChanged<String>? onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = several ? 'More like these' : 'More like this';
+    return ValueListenableBuilder(
+      valueListenable: field,
+      builder: (context, value, _) => value.text.trim().isNotEmpty
+          ? const SizedBox.shrink()
+          : ActionChip(
+              key: const Key('more-like'),
+              label: Text(label),
+              onPressed: onSend == null ? null : () => onSend!(label),
+            ),
+    );
+  }
+}
 
 /// Over the field while a message is edited: what is happening and a way
 /// out.
@@ -742,6 +834,7 @@ class _Intro extends StatelessWidget {
     'Finished isekai with slow-life farming, over 300 chapters, no harem',
     'A villainess romance where she gets her revenge',
     "What's popular this week?",
+    'What did I leave half read?',
   ];
 
   @override
@@ -753,13 +846,15 @@ class _Intro extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
-            'Tell me what you want to read.',
+            'Find something to read, or ask about your books.',
             style: theme.textTheme.titleMedium,
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 8),
           Text(
-            'Describe a novel and I find ones on Syosetu that fit.',
+            'Describe a novel to find ones that fit on Syosetu, Kakuyomu and '
+            'AlphaPolis. I can also sort your shelves, fix titles and queue '
+            'translations; you approve each change.',
             style: theme.textTheme.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -815,12 +910,12 @@ class _SavedSearches extends ConsumerWidget {
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(20, docked ? 16 : 0, 20, 8),
-            child: Text('Saved searches', style: theme.textTheme.titleMedium),
+            child: Text('Saved chats', style: theme.textTheme.titleMedium),
           ),
           if (search.saved.isEmpty)
             const Padding(
               padding: EdgeInsets.all(20),
-              child: Text('No saved searches yet.'),
+              child: Text('No saved chats yet.'),
             ),
           Flexible(
             child: ListView(
@@ -858,7 +953,7 @@ class _SavedSearches extends ConsumerWidget {
                               final sure = await showDialog<bool>(
                                 context: context,
                                 builder: (context) => AlertDialog(
-                                  title: const Text('Delete this search?'),
+                                  title: const Text('Delete this chat?'),
                                   content: Text(saved.title),
                                   actions: [
                                     TextButton(
@@ -889,16 +984,15 @@ class _SavedSearches extends ConsumerWidget {
 }
 
 /// One result: translated title, facts from the API, summary, tags, why it
-/// fits, and the Discuss / More like this / Import buttons. Tapping it shows
-/// the original synopsis.
+/// fits, and the Reference and Import buttons. Tapping it shows the
+/// original synopsis.
 class NovelPickCard extends StatefulWidget {
   const NovelPickCard({
     super.key,
     required this.rank,
     required this.pick,
     required this.onImport,
-    required this.onMoreLike,
-    this.onDiscuss,
+    this.onReference,
     this.busy = false,
     this.imported = false,
     this.inLibrary = false,
@@ -906,15 +1000,15 @@ class NovelPickCard extends StatefulWidget {
     this.importJob,
     this.onShowImport,
     this.onOpenBook,
+    this.englishRelease,
   });
 
   final int rank;
   final NovelPick pick;
   final VoidCallback onImport;
-  final VoidCallback onMoreLike;
 
   /// Attaches this novel to the next chat message (or takes it off).
-  final VoidCallback? onDiscuss;
+  final VoidCallback? onReference;
 
   /// Attached to the next message.
   final bool attached;
@@ -932,6 +1026,9 @@ class NovelPickCard extends StatefulWidget {
 
   /// Opens the Import screen of [importJob] again.
   final void Function(WebNovelImport job)? onShowImport;
+
+  /// Says whether the novel has an English version already.
+  final Widget? englishRelease;
 
   /// Opens the book an import made.
   final void Function(String bookId)? onOpenBook;
@@ -954,9 +1051,9 @@ class _NovelPickCardState extends State<NovelPickCard> {
     final facts = [
       novelSiteLabel(novel),
       novel.statusLabel,
-      if (!novel.shortStory) '${novel.episodes} chapters',
+      if (!novel.shortStory && novel.episodes > 0) '${novel.episodes} chapters',
       '${formatCount(novel.characters)} chars',
-      '${formatCount(novel.points)} pts',
+      if (novel.points > 0) '${formatCount(novel.points)} pts',
     ].join(' · ');
     final dates = novelDatesLabel(novel);
 
@@ -988,6 +1085,7 @@ class _NovelPickCardState extends State<NovelPickCard> {
               const SizedBox(height: 4),
               Text(facts, style: muted),
               if (dates != null) Text(dates, style: muted),
+              ?widget.englishRelease,
               if (pick.summary.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(pick.summary),
@@ -1153,8 +1251,7 @@ class _NovelPickCardState extends State<NovelPickCard> {
     );
   }
 
-  /// Discuss, More like this and Import in one row. On phones the row
-  /// gets short labels and tight padding so all three fit side by side.
+  /// Reference and Import in one row, with tight padding on phones.
   Widget _buttons(bool narrow) {
     final novel = widget.pick.novel;
     final style = narrow
@@ -1170,39 +1267,32 @@ class _NovelPickCardState extends State<NovelPickCard> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        if (widget.onDiscuss != null)
+        if (widget.onReference != null)
           Flexible(
             child: TextButton.icon(
-              key: Key('discuss-${novel.ncode}'),
+              key: Key('reference-${novel.ncode}'),
               style: style,
-              onPressed: widget.onDiscuss,
+              onPressed: widget.onReference,
               icon: Icon(
-                widget.attached ? Icons.check : Icons.chat_bubble_outline,
+                widget.attached ? Icons.check : Icons.attach_file,
                 size: iconSize,
               ),
               label: Text(
-                widget.attached ? 'Attached' : 'Discuss',
+                widget.attached ? 'Attached' : 'Reference',
                 overflow: TextOverflow.ellipsis,
               ),
             ),
           ),
-        SizedBox(width: narrow ? 2 : 8),
-        Flexible(
-          child: Tooltip(
-            message: 'More like this',
-            child: TextButton(
-              key: Key('more-like-${novel.ncode}'),
-              style: style,
-              onPressed: widget.busy ? null : widget.onMoreLike,
-              child: Text(
-                narrow ? 'Similar' : 'More like this',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-        ),
         SizedBox(width: narrow ? 4 : 8),
-        if (widget.imported || widget.inLibrary)
+        if (!novel.site.imports)
+          FilledButton.tonalIcon(
+            key: Key('open-site-${novel.ncode}'),
+            style: style,
+            onPressed: () => openInBrowser(context, novel.link),
+            icon: Icon(Icons.open_in_new, size: iconSize),
+            label: const Text('Open on site'),
+          )
+        else if (widget.imported || widget.inLibrary)
           OutlinedButton.icon(
             key: Key('import-${novel.ncode}'),
             style: style,

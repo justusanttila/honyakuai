@@ -10,11 +10,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- The service plugin can restart itself after a reboot; HonyakuAI never
-         asks it to, so it doesn't need to hear about boots. -->
-    <uses-permission
-        android:name="android.permission.RECEIVE_BOOT_COMPLETED"
-        tools:node="remove" />
+    <!-- The check of followed novels while the app is closed
+         (lib/features/follow) goes on after the phone restarts. The service
+         plugin's own restart after a boot stays off, below. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application
         android:label="HonyakuAI"
         android:name="${applicationName}"

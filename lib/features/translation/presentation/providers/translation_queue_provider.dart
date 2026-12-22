@@ -244,9 +244,10 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
       _finish(item.id, QueueItemStatus.failed, failure);
       return;
     }
-    final book = (await ref.read(databaseProvider).booksDao.getBook(
-      item.bookId,
-    ))!;
+    final book = (await ref
+        .read(databaseProvider)
+        .booksDao
+        .getBook(item.bookId))!;
     final path = ProjectLibrary.pathOf(book);
     BookPaths.remember(path, book.id);
 
@@ -309,14 +310,17 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
 
   /// Why [item]'s book can't be translated now, or null when it can.
   Future<String?> _bookProblem(QueueItem item) async {
-    final book = await ref.read(databaseProvider).booksDao.getBook(item.bookId);
+    final db = ref.read(databaseProvider);
+    final book = await db.booksDao.getBook(item.bookId);
     if (book == null) return 'The book was deleted.';
-    if (!await ProjectLibrary.fileExists(book.epubPath)) {
-      return book.epubPath == null
-          ? 'The book\'s file is not located. Use "Locate file…" on it.'
-          : 'File not found: ${book.epubPath}';
+    if (book.downloadState != null) {
+      return 'The book is only in the cloud. Open its page to download it.';
     }
-    return null;
+    if (await ProjectLibrary.isUsable(db, ProjectLibrary.pathOf(book))) {
+      return null;
+    }
+    return 'The book was never read from its file, which is not where it was. '
+        'Use "Locate file…" in its Book settings.';
   }
 
   void _finish(String id, QueueItemStatus status, String message) {

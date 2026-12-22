@@ -8,6 +8,8 @@ class RequestOutput {
     required this.untranslated,
     required this.issues,
     this.glossaryEntries = const [],
+    this.betterTitles = const {},
+    this.summaries = const {},
     this.failure,
     this.inputTokens = 0,
     this.outputTokens = 0,
@@ -26,6 +28,13 @@ class RequestOutput {
   /// Notes for the paragraphs above, by alias.
   final List<TranslationIssue> issues;
   final List<GlossaryEntry> glossaryEntries;
+
+  /// Titles the model finds better for chapters it finished, by row id.
+  final Map<int, String> betterTitles;
+
+  /// What happens in each chapter asked for, by the chapter's row id: lines
+  /// by the paragraph row they are about.
+  final Map<int, Map<int, String>> summaries;
 
   /// Why nothing usable came back, when nothing did.
   final String? failure;
@@ -84,6 +93,8 @@ class RequestProgress {
   final _accepted = <int, _Accepted>{};
   final _glossaryEntries = <GlossaryEntry>[];
   final _notes = <TranslationIssue>[];
+  final _betterTitles = <int, String>{};
+  final _summaries = <int, Map<int, String>>{};
 
   /// Why the last answer's version of a paragraph was not used.
   final _why = <int, String>{};
@@ -91,6 +102,9 @@ class RequestProgress {
 
   /// Whether any paragraph has a translation to use.
   bool get hasAny => _accepted.isNotEmpty;
+
+  /// The chapters, by row id, whose summary lines are here.
+  Set<int> get summarized => _summaries.keys.toSet();
 
   /// The paragraphs to ask for: those with no translation, or a poor one.
   Set<int> get open {
@@ -289,6 +303,16 @@ class RequestProgress {
     } else {
       // The terms of an answer that was thrown away may be as wrong as it.
       _glossaryEntries.addAll(_glossaryEntriesFromObject(answer));
+      _betterTitles.addAll(_betterTitlesFromObject(answer, request));
+      // The first ones stay: an answer to only what was still open knows
+      // less of what happens.
+      for (final MapEntry(:key, :value) in _summariesFromObject(
+        answer,
+        request,
+        languages,
+      ).entries) {
+        _summaries.putIfAbsent(key, () => value);
+      }
     }
     return AnswerReport(accepted: accepted, problems: problems);
   }
@@ -380,6 +404,8 @@ class RequestProgress {
         ),
       ],
       glossaryEntries: _glossaryEntries,
+      betterTitles: untranslated.isEmpty ? _betterTitles : const {},
+      summaries: _summaries,
       failure: translated.isEmpty && untranslated.isNotEmpty
           ? _failure ?? 'The answer was empty.'
           : null,
@@ -481,4 +507,54 @@ String _cleanTranslation(
   }
   // A reading the model copied would show with its braces.
   return Furigana.strip(clean).trim();
+}
+
+/// The better titles in [answer] for the chapters [request] finishes, by
+/// row id. One that only differs in case or marks is no suggestion.
+Map<int, String> _betterTitlesFromObject(
+  Map<String, dynamic> answer,
+  TranslationRequest request,
+) {
+  final raw = answer['better_titles'];
+  if (raw is! Map) return const {};
+  String bare(String title) => title.toLowerCase().replaceAll(
+    RegExp(r'[^\p{L}\p{N}]+', unicode: true),
+    ' ',
+  );
+  final result = <int, String>{};
+  for (final chapter in request.finishedChapters) {
+    final value = raw['${chapter.number}'];
+    if (value is! String) continue;
+    final title = Furigana.strip(value.replaceAll(RegExp(r'\s+'), ' ')).trim();
+    if (title.isEmpty || title.length > 200) continue;
+    if (bare(title).trim() == bare(chapter.translatedTitle).trim()) continue;
+    result[chapter.chapterId] = title;
+  }
+  return result;
+}
+
+/// The summary lines in [answer] for the chapters of [request] that want
+/// some, by row id.
+Map<int, Map<int, String>> _summariesFromObject(
+  Map<String, dynamic> answer,
+  TranslationRequest request,
+  LanguagePair languages,
+) {
+  final raw = answer['summaries'];
+  if (raw is! Map) return const {};
+  final result = <int, Map<int, String>>{};
+  for (final (page, part) in request.parts.indexed) {
+    final wanted = part.summaryLines(languages);
+    if (wanted == 0) continue;
+    final lines = SummaryText.parse(
+      raw['${part.chapter.number}'],
+      rows: {
+        for (final MapEntry(key: number, value: asked) in request.asked.entries)
+          if (asked.page == page) number: asked.paragraph.id,
+      },
+      wanted: wanted,
+    );
+    if (lines.isNotEmpty) result[part.chapter.chapterId] = lines;
+  }
+  return result;
 }

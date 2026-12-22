@@ -13,14 +13,24 @@ order: 13
   <li><strong>Edit</strong>: ask for changes. "Fix the leftover Japanese in chapter 3." "Call her Yuki everywhere, not Yukki." "Check chapter 12 against the original." "From c12.8 on, every translation is one paragraph too early."</li>
 </ul>
 
+<p>Tap <strong>Review this chapter</strong> over the message box to have it check the chapter open in Review against the original. It also checks who does what to whom, which goes wrong easily where Japanese leaves the names out.</p>
+
+<h3>What Happened Earlier</h3>
+<p>When a passage refers to something from long before, the assistant looks it up in the <strong>chapter summaries</strong> and reads the text at that place before it suggests a change. Chapters get their summary while they are translated; for books translated before, tap <strong>Chapter summaries</strong> under <strong>Book settings</strong> to make the missing ones. When a summary is wrong, tell the assistant, or <a href="#review" data-doc-go="review">correct it yourself</a>.</p>
+
 <h3>You Approve Every Change</h3>
 <p>Each change the assistant suggests, to a paragraph or a chapter title, appears as a card with the old and new words marked. Tap <strong>Approve</strong> to apply it or <strong>Reject</strong> to drop it, and optionally say why, so the assistant can try again. Turn on auto-approve (✅ in the Discuss/Edit row) to apply its changes as it makes them.</p>
 <p>The assistant can also leave notes on paragraphs that need your eye; they appear in the Review tab.</p>
+
+<h3>Look at a Paragraph</h3>
+<p>The assistant names paragraphs by chapter and number, such as c12.3. Tap one to see its original and its translation over the chat, and <strong>Open in Review</strong> to go there. The paragraphs you added show the same way when you tap them, before and after the message is sent.</p>
 
 <h3>Good to Know</h3>
 <ul>
   <li>The ring in the top bar shows how full the chat's context is. Start a <strong>New conversation</strong> when it gets full.</li>
   <li>On Android the assistant keeps working when you leave the app, and a notification says when it replied or needs your approval.</li>
-  <li>Sending a new message while changes wait for approval, to ask about them say, leaves them unapplied. <strong>Apply</strong> on the card still applies one afterwards, unless its paragraph has changed since.</li>
+  <li>Sending a new message while changes wait for approval, to ask about them say, leaves them unapplied; the ones you already approved stay applied. <strong>Apply</strong> on the card still applies one afterwards, unless its paragraph has changed since.</li>
+  <li>The chat keeps its cards when you close it, or the app, until you start a <strong>New conversation</strong>. The ones you haven't decided can still be approved or rejected.</li>
+  <li>A conversation from <strong>Ask</strong> in the reader can go on here: choose <strong>Continue in Assistant</strong> in its ⋮ menu.</li>
   <li>On a wide window, open the assistant beside the Review tab with <strong>Side by side</strong>.</li>
 </ul>

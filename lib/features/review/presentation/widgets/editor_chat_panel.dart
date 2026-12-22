@@ -2,16 +2,18 @@ import 'package:conversation_ui/conversation_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../paragraphs/domain/chapter_text.dart';
 import '../../domain/added_paragraphs.dart';
 import '../../domain/editor_chat.dart';
 import '../../domain/editor_tools.dart';
+import '../../domain/review_position.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
-import '../../../ai/presentation/chat_text.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
 import '../../../translation/presentation/widgets/context_meter.dart';
 import '../../../translation/presentation/widgets/work_panes.dart';
 import '../review_providers.dart';
-import 'edit_diff_text.dart';
+import 'editor_entry_view.dart';
+import 'paragraph_peek.dart';
 
 /// The book screen's tab that holds the assistant.
 const assistantTabIndex = 2;
@@ -76,6 +78,19 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
     pinSentMessage(() => _lastUserEntryId(chat));
   }
 
+  /// Asks for a review of the chapter open in Review, as a message of its
+  /// own. It only flags problems.
+  void _reviewChapter(EditorChat chat, ReviewPosition open) {
+    chat.setMode(EditorMode.discuss);
+    _send(
+      chat,
+      'Review chapter ${open.chapterIndex + 1} against the original: look for '
+      'mistranslations, mixed-up who does what to whom, omissions, wrong '
+      'names or terms, and breaks in tone. Flag each real problem with a '
+      'suggested fix. Do not edit.',
+    );
+  }
+
   static String? _lastUserEntryId(EditorChat chat) =>
       chat.entries.whereType<UserEntry>().lastOrNull?.id;
 
@@ -116,6 +131,13 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
     ];
     final pending = chat.pendingProposals;
     final added = ref.watch(addedParagraphsProvider(widget.bookId));
+    final open = ref.watch(reviewPositionProvider(widget.bookId));
+    final canReview =
+        open != null &&
+        open.paragraphCount > 0 &&
+        added.isEmpty &&
+        pending.isEmpty &&
+        !chat.busy;
 
     return _Shell(
       child: Column(
@@ -213,9 +235,11 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
               reserveAnchorItemId: _lastUserEntryId(chat),
               reserveAnchorAlignment: PinSentMessage.alignment,
               builders: ConversationBuilders(
-                itemBuilder: (context, item, _) => _EntryView(
+                itemBuilder: (context, item, _) => EditorEntryView(
                   entry: item.metadata! as EditorEntry,
                   chat: chat,
+                  onOpenInReview: (aliases) =>
+                      _openInReview(ref, widget.bookId, aliases),
                   openGroups: _openToolGroups,
                   onToggleGroup: (id) => setState(() {
                     if (!_openToolGroups.remove(id)) _openToolGroups.add(id);
@@ -239,30 +263,19 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                 submitOnEnter: true,
                 onSubmit: (text) => _send(chat, text),
                 onCancel: chat.cancel,
-                above: pending.length > 1 || added.isNotEmpty
+                above: pending.length > 1 || added.isNotEmpty || canReview
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (added.isNotEmpty)
                             _AddedChips(bookId: widget.bookId, added: added),
-                          if (pending.length > 1)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${pending.length} changes waiting',
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                  ),
-                                  TextButton(
-                                    onPressed: chat.approveAll,
-                                    child: const Text('Approve all'),
-                                  ),
-                                ],
-                              ),
+                          if (pending.length > 1) ApproveAllRow(chat: chat),
+                          if (canReview)
+                            _Suggestion(
+                              typed: _text,
+                              label: 'Review this chapter',
+                              onSend: () => _reviewChapter(chat, open),
                             ),
                         ],
                       )
@@ -276,8 +289,49 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
   }
 }
 
+/// A message ready to send with a tap, over the field while nothing is
+/// typed.
+class _Suggestion extends StatelessWidget {
+  const _Suggestion({
+    required this.typed,
+    required this.label,
+    required this.onSend,
+  });
+
+  final TextEditingController typed;
+  final String label;
+  final VoidCallback onSend;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: typed,
+    builder: (context, value, chip) =>
+        value.text.isEmpty ? chip! : const SizedBox.shrink(),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+        child: ActionChip(
+          key: const ValueKey('assistant-suggestion'),
+          visualDensity: VisualDensity.compact,
+          label: Text(label),
+          onPressed: onSend,
+        ),
+      ),
+    ),
+  );
+}
+
+/// Brings [aliases], paragraphs of one chapter, into view in Review.
+void _openInReview(WidgetRef ref, String bookId, List<String> aliases) {
+  ref.read(selectedReviewChapterProvider(bookId).notifier).state =
+      ChapterText.parseAlias(aliases.first)!.chapterIndex;
+  ref.read(reviewFocusProvider(bookId).notifier).state = aliases;
+  ref.read(mainTabRequestProvider.notifier).state = 1;
+}
+
 /// The paragraphs added to the next message, as chips over the field. A
-/// chip opens its paragraph in Review; its x takes it out.
+/// chip shows its paragraph; its x takes it out.
 class _AddedChips extends ConsumerWidget {
   const _AddedChips({required this.bookId, required this.added});
 
@@ -311,7 +365,7 @@ class _AddedChips extends ConsumerWidget {
                         key: ValueKey('added-${p.alias}'),
                         visualDensity: VisualDensity.compact,
                         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        tooltip: 'Open ${p.alias} in Review',
+                        tooltip: 'Show ${p.alias}',
                         label: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 220),
                           child: Text.rich(
@@ -332,17 +386,20 @@ class _AddedChips extends ConsumerWidget {
                             style: theme.textTheme.labelMedium,
                           ),
                         ),
-                        onPressed: () {
-                          ref
-                              .read(
-                                selectedReviewChapterProvider(bookId).notifier,
-                              )
-                              .state = p
-                              .chapterIndex;
-                          ref.read(reviewFocusProvider(bookId).notifier).state =
-                              [p.alias];
-                          ref.read(mainTabRequestProvider.notifier).state = 1;
-                        },
+                        onPressed: () => showParagraphs(
+                          context,
+                          bookId: bookId,
+                          spans: [
+                            (
+                              chapterIndex: p.chapterIndex,
+                              from: p.number,
+                              to: p.number,
+                            ),
+                          ],
+                          words: {p.alias: p.words},
+                          onOpenInReview: (aliases) =>
+                              _openInReview(ref, bookId, aliases),
+                        ),
                         deleteButtonTooltipMessage: 'Remove',
                         onDeleted: () => remove(p),
                       ),
@@ -409,449 +466,6 @@ class _Intro extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _EntryView extends StatelessWidget {
-  const _EntryView({
-    required this.entry,
-    required this.chat,
-    this.openGroups = const {},
-    this.onToggleGroup,
-  });
-
-  final EditorEntry entry;
-  final EditorChat chat;
-  final Set<String> openGroups;
-  final ValueChanged<String>? onToggleGroup;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return switch (entry) {
-      UserEntry(:final text, :final mode, :final added) => Padding(
-        padding: const EdgeInsets.fromLTRB(48, 8, 12, 4),
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (added.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.format_quote,
-                          size: 14,
-                          color: theme.colorScheme.outline,
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            added.join(', '),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.outline,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                SelectableText(text, style: ChatText.of(context)),
-                if (mode == EditorMode.discuss)
-                  Text(
-                    'Discuss',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.outline,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      AssistantEntry(:final text) => Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 24, 6),
-        child: ChatText.sized(context, MarkdownBlockView(source: text)),
-      ),
-      final ToolEntry tool => _ToolRow(tool: tool),
-      final ToolGroupEntry group => _ToolGroup(
-        group: group,
-        open: openGroups.contains(group.id),
-        onToggle: () => onToggleGroup?.call(group.id),
-      ),
-      ProposalEntry(:final proposal) => Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-        child: _ProposalCard(
-          key: ValueKey(proposal.call.id),
-          proposal: proposal,
-          chat: chat,
-        ),
-      ),
-      final TurnEditsEntry e => Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-        child: Row(
-          children: [
-            Icon(
-              e.undone ? Icons.undo : Icons.done_all,
-              size: 16,
-              color: theme.colorScheme.outline,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                e.undoError ??
-                    (e.undone
-                        ? 'Undid ${e.edits.length} edit${e.edits.length == 1 ? '' : 's'}'
-                        : '${e.edits.length} edit${e.edits.length == 1 ? '' : 's'} applied'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: e.undoError != null ? theme.colorScheme.error : null,
-                ),
-              ),
-            ),
-            if (!e.undone)
-              TextButton.icon(
-                icon: const Icon(Icons.undo, size: 16),
-                label: const Text('Undo'),
-                onPressed: chat.busy ? null : () => chat.undoTurn(e),
-              ),
-          ],
-        ),
-      ),
-      ErrorEntry(:final message) => Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-        child: Text(
-          message,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.error,
-          ),
-        ),
-      ),
-    };
-  }
-}
-
-/// One tool the assistant used: done, failed or still running.
-class _ToolRow extends StatelessWidget {
-  const _ToolRow({required this.tool, this.indent = 0});
-
-  final ToolEntry tool;
-  final double indent;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16 + indent, 1, 16, 1),
-      child: Row(
-        children: [
-          Icon(
-            tool.failed
-                ? Icons.error_outline
-                : tool.done
-                ? Icons.check
-                : Icons.more_horiz,
-            size: 14,
-            color: tool.failed
-                ? theme.colorScheme.error
-                : theme.colorScheme.outline,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              tool.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.outline,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A finished run of tools folded to one line ("▸ 4 tool calls used"),
-/// which opens to show each of them.
-class _ToolGroup extends StatelessWidget {
-  const _ToolGroup({
-    required this.group,
-    required this.open,
-    required this.onToggle,
-  });
-
-  final ToolGroupEntry group;
-  final bool open;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final failed = group.failedCount;
-    final style = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.outline,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 0, 16, 0),
-          child: InkWell(
-            onTap: onToggle,
-            borderRadius: BorderRadius.circular(6),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(2, 2, 8, 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    open ? Icons.arrow_drop_down : Icons.arrow_right,
-                    size: 18,
-                    color: theme.colorScheme.outline,
-                  ),
-                  const SizedBox(width: 2),
-                  Text('${group.tools.length} tool calls used', style: style),
-                  if (failed > 0)
-                    Text(
-                      ' · $failed failed',
-                      style: style?.copyWith(color: theme.colorScheme.error),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (open)
-          for (final tool in group.tools) _ToolRow(tool: tool, indent: 14),
-      ],
-    );
-  }
-}
-
-class _ProposalCard extends StatefulWidget {
-  const _ProposalCard({super.key, required this.proposal, required this.chat});
-
-  final EditProposal proposal;
-  final EditorChat chat;
-
-  @override
-  State<_ProposalCard> createState() => _ProposalCardState();
-}
-
-/// Quick reasons offered when rejecting an edit; tapping one fills the
-/// reason field.
-const rejectReasonPicks = [
-  'Too literal',
-  'Changes the meaning',
-  'Keep the original',
-  'Wrong name or term',
-  'Sounds unnatural',
-];
-
-class _ProposalCardState extends State<_ProposalCard> {
-  /// Showing the "why" box after Reject was tapped.
-  bool _asking = false;
-  final _reason = TextEditingController();
-
-  EditProposal get proposal => widget.proposal;
-  EditorChat get chat => widget.chat;
-
-  @override
-  void dispose() {
-    _reason.dispose();
-    super.dispose();
-  }
-
-  void _pick(String pick) {
-    final text = _reason.text.trim();
-    _reason.text = text.isEmpty ? pick : '$text; ${pick.toLowerCase()}';
-    _reason.selection = TextSelection.collapsed(offset: _reason.text.length);
-  }
-
-  void _reject() {
-    final reason = _reason.text.trim();
-    chat.reject(proposal.call.id, reason: reason.isEmpty ? null : reason);
-  }
-
-  Widget _whyBox(ThemeData theme) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final pick in rejectReasonPicks)
-            ActionChip(
-              label: Text(pick),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => _pick(pick),
-            ),
-        ],
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: _reason,
-        autofocus: true,
-        minLines: 1,
-        maxLines: 4,
-        textAlignVertical: TextAlignVertical.top,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _reject(),
-        decoration: InputDecoration(
-          hintText: 'Why? (optional)',
-          isDense: true,
-          contentPadding: ChatComposerStyle.densePadding,
-          border: const OutlineInputBorder(),
-        ),
-      ),
-      const SizedBox(height: 8),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          TextButton(
-            onPressed: () => setState(() => _asking = false),
-            child: const Text('Back'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.tonal(onPressed: _reject, child: const Text('Reject')),
-        ],
-      ),
-    ],
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final preview = proposal.preview;
-    final decided = proposal.approved;
-
-    return Card(
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: theme.colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(preview.title, style: theme.textTheme.titleSmall),
-            if (preview.reason != null && preview.reason!.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(preview.reason!, style: theme.textTheme.bodySmall),
-              ),
-            for (final row in preview.rows) ...[
-              const SizedBox(height: 8),
-              Text(
-                '${row.alias}  ${row.source}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.outline,
-                ),
-              ),
-              const SizedBox(height: 2),
-              EditDiffText(before: row.before, after: row.after),
-            ],
-            if (preview.error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  preview.error!,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ),
-            const SizedBox(height: 8),
-            if (decided == null && _asking)
-              _whyBox(theme)
-            else if (decided == null)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => setState(() => _asking = true),
-                    child: const Text('Reject'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: () => chat.approve(proposal.call.id),
-                    child: const Text('Approve'),
-                  ),
-                ],
-              )
-            else if (!decided && proposal.skipped)
-              _SkippedActions(proposal: proposal, chat: chat)
-            else
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  decided
-                      ? 'Approved'
-                      : proposal.rejectReason == null
-                      ? 'Rejected'
-                      : 'Rejected: ${proposal.rejectReason}',
-                  textAlign: TextAlign.end,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: decided
-                        ? Colors.green.shade700
-                        : theme.colorScheme.error,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Under a proposal the user passed over with a new message: it was not
-/// applied, and still can be.
-class _SkippedActions extends StatelessWidget {
-  const _SkippedActions({required this.proposal, required this.chat});
-
-  final EditProposal proposal;
-  final EditorChat chat;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final error = proposal.applyError;
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            error ?? 'Not applied',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: error == null
-                  ? theme.colorScheme.outline
-                  : theme.colorScheme.error,
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        FilledButton.tonal(
-          onPressed: chat.busy
-              ? null
-              : () => chat.applySkipped(proposal.call.id),
-          child: const Text('Apply'),
-        ),
-      ],
     );
   }
 }
