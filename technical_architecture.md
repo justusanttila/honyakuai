@@ -202,10 +202,12 @@ closed first. Opening any of them makes the book the open book
   site, loaded, translated), Start/Continue reading with the chapter the
   reader was left at, one Translate button (opens the Translate /
   Review / Assistant screen), the whole synopsis and tags (English once translated,
-  with a switch back to the Japanese), and a menu (Edit title, Add to
-  search chat, Shelves…, Read without translating / Read the
-  translation, Check for new chapters (says what it found), Move to…
-  (a picker of series, or a new one, with a close button), Locate file, Delete). Opening it stores the chapters of a book never
+  with a switch back to the Japanese), and a menu (Check
+  for new chapters, which says what it found, Open original page, Read
+  without translating / Read the translation, Add to search chat, and two
+  sheets in `book_menu_sheets.dart`: Edit details… with title, cover,
+  language, series and shelves, and Storage… with Locate file, Remove
+  download and Delete). Opening it stores the chapters of a book never
   opened before, and looks a web novel's details up again when they are
   more than 6 hours old (`BookDetailsService.refresh`).
 - **Translate / Review / Assistant** (`TranslationScreen`): the book's

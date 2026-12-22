@@ -17,7 +17,7 @@ order: 9
 <p>Japanese honorifics and words such as onii-chan, onee-chan and aniki are built in for every series. To have one translated differently, add your own entry for the same term: it goes before the built-in one.</p>
 
 <h3>Opening the Glossary</h3>
-<p>Choose <strong>Glossary…</strong> from the book page's ⋮ menu, or from the series' menu in the Library. Search entries at the top, and use <strong>Export glossary</strong> to save it as a YAML file.</p>
+<p>Choose the glossary button at the top of a book's Translate, Review and Assistant tabs, or <strong>Glossary…</strong> from the series' menu in the Library. Search entries at the top, and use <strong>Export glossary</strong> to save it as a YAML file.</p>
 
 <h3>How It Is Used</h3>
 <p>Only the entries for terms that appear in a batch go with that batch, and only when they are new or changed, so a long glossary doesn't fill up the request. After a translation, the checks note a glossary term that wasn't used; see <a href="#checks" data-doc-go="checks">Checks &amp; Failed Batches</a>.</p>

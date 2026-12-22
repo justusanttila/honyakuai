@@ -38,11 +38,11 @@ import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
 import 'book_cover.dart';
 import 'book_details_jobs.dart';
+import 'book_menu_sheets.dart';
 import 'book_navigation.dart';
 import 'book_queue_card.dart';
 import 'library_layout.dart';
 import 'book_providers.dart';
-import 'shelves_ui.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 
 /// A book's page: what the story is, how much of it is loaded and
@@ -898,18 +898,11 @@ class _BookMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final projects = ref.watch(projectsProvider).value ?? const [];
-    final others = [
-      for (final p in projects)
-        if (p.id != book.projectId) p,
-    ];
     final controller = ref.read(projectControllerProvider);
     // The only book of its series has a series of its own already.
-    final alone =
-        (ref.watch(allBooksProvider).value ?? const [])
-            .where((b) => b.projectId == book.projectId)
-            .length <=
-        1;
+    final alone = isOnlyBookOfSeries(ref, book);
+    // Listened to so Move finds the list loaded.
+    ref.watch(projectsProvider);
     // The novel's page on its site, kept at import (or known from its file).
     final original = book.sourceUrl ?? novel?.indexUri().toString();
     final sync = ref.watch(librarySyncProvider).value;
@@ -917,28 +910,24 @@ class _BookMenu extends ConsumerWidget {
     return PopupMenuButton<Object>(
       tooltip: 'Book options',
       onSelected: (action) async {
-        if (action == 'move') {
+        if (action == 'details') {
+          if (!await showBookDetailsSheet(context, book.id)) return;
+          if (!context.mounted) return;
+          final others = [
+            for (final p
+                in ref.read(projectsProvider).value ?? const <Project>[])
+              if (p.id != book.projectId) p,
+          ];
           final target = await _pickSeries(context, others, newSeries: !alone);
           if (target == null) return;
           if (target is Project) {
             await controller.moveBook(book, target.id);
           } else {
-            await controller.moveToNewSeries(book, book.shownTitle);
+            final current = ref.read(bookProvider(book.id)).value ?? book;
+            await controller.moveToNewSeries(current, current.shownTitle);
           }
           // Moving closes the book; open it again in its new series.
           if (context.mounted) await BookRoutes.openPage(context, book.id);
-        } else if (action == 'shelves') {
-          final projectId = book.projectId;
-          if (projectId == null) return;
-          await showShelvesDialog(
-            context,
-            ref,
-            projectId: projectId,
-            title: alone
-                ? book.shownTitle
-                : projects.where((p) => p.id == projectId).firstOrNull?.name ??
-                      book.shownTitle,
-          );
         } else if (action == 'as-is') {
           await ref
               .read(databaseProvider)
@@ -951,23 +940,26 @@ class _BookMenu extends ConsumerWidget {
                   : 'The reader shows the original text now.',
             );
           }
-        } else if (action == 'title') {
-          await editBookTitle(context, ref, book);
-        } else if (action == 'cover') {
-          await showCoverSheet(context, ref, book);
-        } else if (action == 'language') {
-          await chooseBookLanguage(context, ref, book);
         } else if (action == 'search') {
           await searchFromBook(context, ref, book, novel);
         } else if (action == 'refresh') {
           await onRefresh();
         } else if (action == 'original' && original != null) {
           await openInBrowser(context, original);
-        } else if (action == 'locate') {
-          await _locate(context, ref);
-        } else if (action == 'undownload') {
-          await _removeDownload(context, ref);
-        } else if (action == 'delete') {
+        } else if (action == 'storage') {
+          final choice = await showBookStorageSheet(
+            context,
+            canRemoveDownload: syncs && book.downloadState == null,
+          );
+          if (choice == null || !context.mounted) return;
+          if (choice == BookStorageAction.locate) {
+            await _locate(context, ref);
+            return;
+          }
+          if (choice == BookStorageAction.removeDownload) {
+            await _removeDownload(context, ref);
+            return;
+          }
           final ok = await confirmDelete(
             context,
             title: 'Delete "${book.shownTitle}"?',
@@ -990,36 +982,6 @@ class _BookMenu extends ConsumerWidget {
         }
       },
       itemBuilder: (context) => [
-        PopupMenuItem(
-          key: const Key('book-shelves'),
-          value: 'shelves',
-          child: Text(alone ? 'Shelves…' : 'Series shelves…'),
-        ),
-        PopupMenuItem(
-          key: const Key('book-read-as-is'),
-          value: 'as-is',
-          enabled: !running,
-          child: Text(
-            book.readAsIs ? 'Read the translation' : 'Read without translating',
-          ),
-        ),
-        const PopupMenuItem(value: 'title', child: Text('Edit title…')),
-        const PopupMenuItem(
-          key: Key('book-set-cover'),
-          value: 'cover',
-          child: Text('Set cover…'),
-        ),
-        PopupMenuItem(
-          key: const Key('book-language'),
-          value: 'language',
-          enabled: !running,
-          child: Text('Language: ${Languages.nameOf(book.language)}…'),
-        ),
-        const PopupMenuItem(
-          key: Key('book-add-to-search'),
-          value: 'search',
-          child: Text('Add to search chat'),
-        ),
         if (webNovel)
           const PopupMenuItem(
             value: 'refresh',
@@ -1031,28 +993,29 @@ class _BookMenu extends ConsumerWidget {
             value: 'original',
             child: Text('Open original page'),
           ),
-        if (!alone || others.isNotEmpty)
-          PopupMenuItem(
-            value: 'move',
-            enabled: !running,
-            child: const Text('Move to…'),
-          ),
         PopupMenuItem(
-          value: 'locate',
+          key: const Key('book-read-as-is'),
+          value: 'as-is',
           enabled: !running,
-          child: const Text('Locate file…'),
+          child: Text(
+            book.readAsIs ? 'Read the translation' : 'Read without translating',
+          ),
         ),
-        if (syncs && book.downloadState == null)
-          PopupMenuItem(
-            key: const Key('book-remove-download'),
-            value: 'undownload',
-            enabled: !running,
-            child: const Text('Remove download…'),
-          ),
+        const PopupMenuItem(
+          key: Key('book-add-to-search'),
+          value: 'search',
+          child: Text('Add to search chat'),
+        ),
+        const PopupMenuItem(
+          key: Key('book-details'),
+          value: 'details',
+          child: Text('Edit details…'),
+        ),
         PopupMenuItem(
-          value: 'delete',
+          key: const Key('book-storage'),
+          value: 'storage',
           enabled: !running,
-          child: const Text('Delete book data…'),
+          child: const Text('Storage…'),
         ),
       ],
     );

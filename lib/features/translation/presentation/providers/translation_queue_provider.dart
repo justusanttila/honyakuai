@@ -313,7 +313,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
     if (book == null) return 'The book was deleted.';
     if (!await ProjectLibrary.fileExists(book.epubPath)) {
       return book.epubPath == null
-          ? 'The book\'s file is not located. Use "Locate file…" on it.'
+          ? 'The book\'s file is not located. Use Storage… and "Locate file…" in its menu.'
           : 'File not found: ${book.epubPath}';
     }
     return null;
