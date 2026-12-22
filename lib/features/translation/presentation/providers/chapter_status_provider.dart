@@ -66,3 +66,30 @@ final batchEstimatesProvider = FutureProvider.family<BatchEstimates, String>((
   );
   return BatchEstimates.forBook(db, bookId, measure);
 });
+
+/// [batchEstimatesProvider] for some batches only, their numbers joined by
+/// commas: a few chosen chapters of a novel of thousands are measured at
+/// once instead of after the whole book.
+final selectedBatchEstimatesProvider = FutureProvider.autoDispose
+    .family<BatchEstimates, ({String bookId, String batches})>((
+      ref,
+      selection,
+    ) async {
+      ref.watch(bookStructureRevisionProvider);
+      final db = ref.watch(translationRepositoryProvider).db;
+      final measure = await batchMeasureForBook(
+        db,
+        selection.bookId,
+        settings: ref.read(translationContextSettingsProvider),
+        targetLanguage: ref.watch(targetLanguageProvider),
+      );
+      return BatchEstimates.forBook(
+        db,
+        selection.bookId,
+        measure,
+        only: {
+          for (final n in selection.batches.split(','))
+            if (n.isNotEmpty) int.parse(n),
+        },
+      );
+    });

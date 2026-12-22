@@ -215,6 +215,7 @@ BatchOutput _finishBatch(
   required List<GlossaryEntry> relevantGlossary,
   String? stopReason,
   LanguagePair languages = LanguagePair.japaneseToEnglish,
+  BatchDocument? previousBatch,
 }) {
   // Put each answer back paragraph by paragraph before anything else, so
   // a split or merged paragraph cannot shift the rest of the page.
@@ -228,8 +229,11 @@ BatchOutput _finishBatch(
       translated.add(null);
       continue;
     }
-    final answer = JsonDebris.strip(
-      i < aiPages.length ? aiPages[i] ?? '' : '',
+    final answer = HtmlDebris.strip(
+      JsonDebris.strip(
+        i < aiPages.length ? aiPages[i] ?? '' : '',
+        source: prepared.sourcePages[i],
+      ),
       source: prepared.sourcePages[i],
     );
     var page = answer;
@@ -268,6 +272,8 @@ BatchOutput _finishBatch(
     glossaryEntries: glossaryEntries,
     issues: [
       ...alignment,
+      if (previousBatch != null)
+        ...TranslationChecks.repeatedFrom(previousBatch, document),
       // A paragraph that came back empty keeps its Japanese and is already
       // an error; it is not reported a second time as left in Japanese.
       ...TranslationChecks.run(

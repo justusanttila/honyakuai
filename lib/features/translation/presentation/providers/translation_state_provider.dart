@@ -27,6 +27,7 @@ import '../../data/models/translation_session.dart';
 import '../../domain/run/batch_retry_policy.dart';
 import '../../domain/run/run_batch_loader.dart';
 import '../../domain/run/run_batch_selection.dart';
+import '../../domain/services/batch_estimates.dart';
 import '../../domain/services/batch_resplit.dart';
 import '../../domain/services/translation_orchestrator.dart';
 import '../../domain/services/streaming_progress.dart';

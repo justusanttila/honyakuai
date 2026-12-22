@@ -3,7 +3,9 @@ import 'package:dio/dio.dart';
 import '../../../core/language/language_profile.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
+import '../../translation/domain/services/html_debris.dart';
 import 'batch_document.dart';
+import 'dialogue_quotes.dart';
 import 'review_repository.dart';
 import 'translation_issue.dart';
 
@@ -205,7 +207,8 @@ class PassageRetranslator {
         'the tone, voice and speaking style. Match the surrounding $t: same '
         'names, terms, tense and person. Translate everything into $t, '
         'including terms and sound effects; leave no $s words. Use the '
-        'glossary renderings exactly.'
+        'glossary renderings exactly. Keep the quotation marks around '
+        'dialogue.'
         '${pair.source.translationRules.isEmpty ? '' : ' ${pair.source.translationRules.join(' ')}'}'
         ' Give one line per paragraph, with no line breaks, and never merge '
         'or split paragraphs.';
@@ -219,7 +222,8 @@ class PassageRetranslator {
       'surrounding English: same names, terms, tense and person. Translate '
       'everything into English, including names written in kana, terms and '
       'sound effects; leave no Japanese characters. Use the glossary '
-      'renderings exactly. Translate -tachi (たち/達) naturally from context '
+      'renderings exactly. Keep the quotation marks around dialogue. '
+      'Translate -tachi (たち/達) naturally from context '
       '("Kazuto and his friends", "Kazuto\'s group", "they", or the people\'s '
       'names when the scene makes clear who they are), never as "and others", '
       'and never guess names. Give one line per paragraph, with no line breaks, '
@@ -263,7 +267,7 @@ class PassageRetranslator {
             cancelToken: cancelToken,
           );
           for (final t in chunk) {
-            final line = _clean(answer[t.alias]);
+            final line = _clean(answer[t.alias], t);
             if (line == null) {
               result.skipped.add(t.alias);
             } else if (line != t.translation?.trim()) {
@@ -339,13 +343,18 @@ class PassageRetranslator {
     return (chars * 2 + 2000 + 8000).clamp(10000, 32000);
   }
 
-  static String? _clean(String? line) {
+  static String? _clean(String? line, PassageTarget target) {
     if (line == null) return null;
-    final text = line
+    final text = HtmlDebris.strip(line, source: target.source)
         .replaceAll(RegExp(r'⟦[^⟧]*⟧'), '')
         .replaceAll(RegExp(r'\s*\n\s*'), ' ')
         .trim();
-    return text.isEmpty ? null : text;
+    if (text.isEmpty) return null;
+    return DialogueQuotes.restore(
+      source: target.source,
+      before: target.translation ?? '',
+      after: text,
+    );
   }
 
   /// The request for [chunk]: glossary, then each target with the

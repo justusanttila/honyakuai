@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/review/domain/batch_document.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
+import 'package:honyakuai/features/review/domain/translation_issue.dart';
+import 'package:honyakuai/features/translation/domain/services/html_debris.dart';
 import 'package:honyakuai/features/translation/domain/services/paragraph_markers.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_engine.dart';
 
@@ -116,5 +118,98 @@ void main() {
       ],
     );
     expect(issues.map((i) => i.code), ['paragraph_count']);
+  });
+
+  group('text from the batch before', () {
+    List<String?> rows(AlignedPage page) => [
+      for (final p in BatchDocument(
+        batchIndex: 2,
+        sourcePages: const [source],
+        translatedPages: [page.text],
+      ).paragraphs)
+        p.translation,
+    ];
+
+    test('copied with its markers before the page is left out', () {
+      final page = align(
+        '⟦1⟧ Old one.\n\n⟦2⟧ Old two.\n\n⟦3⟧ Old three.\n\n⟦4⟧ Old four.\n\n'
+        '⟦1⟧ One.\n\n⟦2⟧ Two.\n\n⟦3⟧ Three.',
+      );
+      expect(rows(page), ['One.', 'Two.', 'Three.']);
+      expect(page.issues, isEmpty);
+    });
+
+    test('before the first marker is not glued to the first paragraph', () {
+      final page = align(
+        'He closed the door.\n\n⟦1⟧ One.\n\n⟦2⟧ Two.\n\n⟦3⟧ Three.',
+      );
+      expect(rows(page), ['One.', 'Two.', 'Three.']);
+      expect(page.issues.single.code, 'extra_text');
+      expect(page.issues.single.severity, IssueSeverity.warning);
+    });
+
+    test('a first paragraph whose marker was left out keeps its text', () {
+      final page = align('One.\n\n⟦2⟧ Two.\n\n⟦3⟧ Three.');
+      expect(rows(page), ['One.', 'Two.', 'Three.']);
+      expect(page.issues, isEmpty);
+    });
+
+    test('a paragraph given again later with other text is an error', () {
+      final page = align('⟦1⟧ One.\n\n⟦2⟧ Two.\n\n⟦3⟧ Three.\n\n⟦2⟧ Other.');
+      expect(page.issues.map((i) => i.code), ['paragraph_alignment']);
+      expect(rows(page)[1], 'Other.');
+    });
+
+    test('is found when it stands in this batch\'s paragraphs', () {
+      const old =
+          'The rain kept falling outside the window as he waited for her.';
+      final previous = BatchDocument(
+        batchIndex: 1,
+        sourcePages: const ['雨が降っていた。\n彼は待った。'],
+        translatedPages: const ['$old\nHe waited there until the morning light came in.'],
+      );
+      BatchDocument now(String text) => BatchDocument(
+        batchIndex: 2,
+        sourcePages: const ['朝になった。\n彼女が来た。'],
+        translatedPages: [text],
+      );
+      final one = TranslationChecks.repeatedFrom(
+        previous,
+        now('$old Morning came.\nShe came.'),
+      );
+      expect(one.single.alias, 'b2.1');
+      expect(one.single.severity, IssueSeverity.warning);
+      final both = TranslationChecks.repeatedFrom(
+        previous,
+        now('$old\nHe waited there until the morning light came in.'),
+      );
+      expect(both.map((i) => i.severity), everyElement(IssueSeverity.error));
+      expect(both, hasLength(2));
+      expect(
+        TranslationChecks.repeatedFrom(previous, now('Morning.\nShe came.')),
+        isEmpty,
+      );
+    });
+  });
+
+  group('HTML the model wrote', () {
+    test('is taken out, and emphasis kept as Markdown', () {
+      expect(
+        BatchDocument.contentLines(
+          HtmlDebris.strip('<p>One.</p>\n<p>Two.<br/></p>'),
+        ),
+        ['One.', 'Two.'],
+      );
+      expect(HtmlDebris.stripLine('<p>One.</p>'), 'One.');
+      expect(HtmlDebris.stripLine('&lt;p&gt;One.&lt;/p&gt;'), 'One.');
+      expect(HtmlDebris.stripLine('A <em>very</em> <b>big</b> dog.'), 'A *very* **big** dog.');
+    });
+
+    test('the novel\'s own angle brackets stay', () {
+      for (final line in ['<Fire Ball>!', '<Status>', 'a < b > c', '<P>']) {
+        expect(HtmlDebris.stripLine(line), line);
+      }
+      expect(HtmlDebris.strip('<p>', source: 'タグは<p>だ。'), '<p>');
+    });
   });
 }

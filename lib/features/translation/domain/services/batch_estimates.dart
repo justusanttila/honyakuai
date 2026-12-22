@@ -3,6 +3,7 @@ import 'dart:isolate';
 import 'package:drift/drift.dart';
 
 import '../../../../core/database/app_database.dart';
+import '../../../../core/language/language_profile.dart';
 import '../session/batch_sizing.dart';
 
 /// How many tokens of translation each batch of a book is expected to
@@ -36,30 +37,58 @@ class BatchEstimates {
     return sum ~/ answerTokens.length;
   }
 
-  /// Measures every batch of book [bookId] with [measure]. Counting tokens
-  /// takes seconds for a long novel, so another isolate does it.
+  /// Measures the batches of book [bookId] with [measure]: those numbered
+  /// in [only], or all of them. Counting tokens takes seconds for a long
+  /// novel, and a minute or more on a phone, so another isolate does it,
+  /// and a batch whose text is as it was is not counted twice.
   static Future<BatchEstimates> forBook(
     AppDatabase db,
     String bookId,
-    BatchMeasure measure,
-  ) async {
+    BatchMeasure measure, {
+    Set<int>? only,
+  }) async {
     final rows = await db
         .customSelect(
-          'SELECT batch_index, original_text FROM batches WHERE book_id = ?',
+          'SELECT batch_index, original_text FROM batches WHERE book_id = ?'
+          '${only == null ? '' : ' AND batch_index IN (${only.join(', ')})'}',
           variables: [Variable.withString(bookId)],
         )
         .get();
-    final texts = <int, String>{
-      for (final row in rows)
-        if (row.read<String>('original_text').trim().isNotEmpty)
-          row.read<int>('batch_index'): row.read<String>('original_text'),
-    };
-    if (texts.isEmpty) return empty;
+    if (_countedBook != bookId || _countedLanguages != measure.languages) {
+      _counted.clear();
+      _countedBook = bookId;
+      _countedLanguages = measure.languages;
+    }
+    final known = <int, int>{};
+    final texts = <int, String>{};
+    for (final row in rows) {
+      final index = row.read<int>('batch_index');
+      final text = row.read<String>('original_text');
+      if (text.trim().isEmpty) continue;
+      final counted = _counted[index];
+      if (counted != null && counted.text == _mark(text)) {
+        known[index] = counted.tokens;
+      } else {
+        texts[index] = text;
+      }
+    }
+    if (texts.isEmpty) return known.isEmpty ? empty : BatchEstimates(known);
     final remake = measure.remake;
-    return BatchEstimates(
-      await Isolate.run(() => _measureElsewhere(texts, remake)),
-    );
+    final fresh = await Isolate.run(() => _measureElsewhere(texts, remake));
+    if (_countedBook == bookId && _countedLanguages == measure.languages) {
+      for (final MapEntry(key: index, value: tokens) in fresh.entries) {
+        _counted[index] = (text: _mark(texts[index]!), tokens: tokens);
+      }
+    }
+    return BatchEstimates({...known, ...fresh});
   }
+
+  /// The batches counted last, of one book, by number.
+  static final _counted = <int, ({(int, int) text, int tokens})>{};
+  static String? _countedBook;
+  static LanguagePair? _countedLanguages;
+
+  static (int, int) _mark(String text) => (text.length, text.hashCode);
 }
 
 Map<int, int> _measureElsewhere(

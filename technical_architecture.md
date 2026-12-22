@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, iOS, Windows, macOS and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 25),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 26),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
@@ -354,7 +354,10 @@ each line is measured once; measuring a long novel still takes seconds,
 so with a measure it runs in another isolate. Title batches are still sized in
 characters. Web novels (`oneChapterPerContentBatch`) never put two
 chapters in a batch; a chapter too long for one is split into parts,
-each its own batch. The thinking room is an eighth of the context
+each its own batch. Such a chapter is one line of HTML, so
+`forceSplitLongTextImpl` cuts it after a paragraph, a `<br>` or a sentence,
+never in a tag; `CutTags` mends what versions before that cut in a tag.
+The thinking room is an eighth of the context
 length (4k to 16k), and the answer limit is 1.6 times the batch's
 source characters (4k to 32k).
 
@@ -422,6 +425,10 @@ one growing conversation, stored in `ai_sessions`:
   context.
 - Claude thinking blocks are kept on the messages and replayed unchanged.
 - A batch that fails every attempt leaves no turns behind in the session.
+- Before a batch is translated, its own earlier turns and those of every
+  batch without a translation now are taken out of the session
+  (`_forgetReset`), so a reset batch is not copied from its old
+  translation. The cached prefix ends at the first turn taken out.
 - Context meter: the session state stores `contextTokens` (the last
   accepted request's prompt plus answer, from `turnContextTokens`, which
   counts cache the same way for every provider and, when the provider
@@ -443,7 +450,11 @@ one growing conversation, stored in `ai_sessions`:
 answer with no model call: missing pages, answers cut off at the output
 limit, source-language text left in the translation, lost image placeholders, merged or
 split paragraphs, pages far shorter or longer than their source, and
-glossary terms not used. Errors send the batch back to the model inside
+glossary terms not used (of the built-in honorifics only the words for
+brothers and sisters, in any spelling), and paragraphs copied from the batch
+before. `HtmlDebris` first takes out HTML tags the model wrote, and
+`ParagraphMarkers.align` keeps text that belongs to no paragraph, or an
+earlier pass through the markers, out of the page. Errors send the batch back to the model inside
 the same request loop; warnings are stored as issues on the batch for
 review. A batch that still fails its checks is saved with its issues and
 marked failed.
@@ -501,7 +512,9 @@ counted with tiktoken, never more than the provider's output count).
 stored batch's `original_text` with `BatchMeasure.answerTokens` in an
 isolate (`BatchEstimates`, services/batch_estimates.dart); a batch with no
 text on the device (a web novel imported elsewhere) counts as the average.
-The card above the Translate button adds them up for the selection.
+The card above the Translate button adds them up for the selection; until a
+long book is measured it measures the selected batches alone
+(`selectedBatchEstimatesProvider`). A run measures only its own batches.
 
 The run's percentage (`RunProgress`, services/streaming_progress.dart) is
 the expected tokens of the batches it is done with (translated, failed or
@@ -511,8 +524,10 @@ it never goes back. The share compares the page text streamed so far
 (`TranslatedTextCounter`, turned into tokens with the target language's
 tokens per character) with the batch's estimate, corrected by what this
 run's finished batches wrote against theirs (`BatchProgressEstimator`,
-capped at 95%). For providers that send tool arguments only at the end
-(Venice), it moves by elapsed time instead.
+capped at 95%). While no text has arrived (the model thinks) the bar creeps
+by the clock, up to 30% of the batch, and the text then moves it over what
+is left. For providers that send tool arguments only at the end (Venice),
+it moves by elapsed time once a batch has shown how long one takes.
 
 The finished run's card splits the tokens received into writing (the
 answers' tiktoken count) and thinking (what the provider counted beyond
@@ -709,7 +724,9 @@ through the system save dialog.
 ## 11. Glossary
 
 Entries live in `glossary_entries`, per project, with the built-in
-honorifics shared. `GlossaryMatcher` picks the entries a batch needs
+honorifics shared (`app_database_seed.dart`; schema 26 added aniki, aneki
+and more spellings of onii-chan and onee-chan). A series' own entry for a
+term goes before the built-in one. `GlossaryMatcher` picks the entries a batch needs
 (aliases and name parts). Import and export of YAML happen only on the
 glossary page (`pickAndImportGlossary`,
 glossary/presentation/glossary_import.dart). The glossary check skips a

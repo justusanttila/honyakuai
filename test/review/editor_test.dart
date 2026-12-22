@@ -193,6 +193,40 @@ void main() {
       expect((await repo.batch('book', 1)).document.translatedPages.single, 'One.\n二です。');
     });
 
+    test('an edit that leaves the quotes off a line of dialogue keeps them, on '
+        'the card and in the text', () async {
+      await db.batchesDao.insertBatch(BatchesCompanion.insert(
+        bookId: 'book',
+        batchIndex: 2,
+        batchType: 'content',
+        originalText: '<p>「早く来い」</p>',
+        translatedText: '<p>"Come here."</p>',
+        sourceMarkdown: Value(BatchDocument.encodePages(['「早く来い」'])),
+        translatedMarkdown: Value(BatchDocument.encodePages(['"Come here."'])),
+        isTranslated: const Value(true),
+      ));
+      final backend = QueueBackend([
+        call('c1', 'edit_translation', {
+          'from': 'b2.1',
+          'lines': ['<p>Come quickly.</p>'],
+        }),
+        say('Done.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Make it more urgent.');
+      final proposal = chat.pendingProposals.single;
+      expect(proposal.preview.rows.single.after, '"Come quickly."');
+      await chat.approve(proposal.call.id);
+      expect(
+        (await repo.batch('book', 2)).document.translatedPages.single,
+        '"Come quickly."',
+      );
+    });
+
+    test('the model is told the translation is its own', () {
+      expect(editorSystemPrompt, contains('You made this translation yourself'));
+    });
+
     test('every round, also the one after an approval, holds background work', () async {
       final backend = QueueBackend([
         call('c1', 'edit_translation', {

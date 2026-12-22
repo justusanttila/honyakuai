@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -21,6 +23,7 @@ import 'package:honyakuai/features/translation/data/repositories/translation_rep
 import 'package:honyakuai/features/translation/domain/services/translation_orchestrator.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_progress_tracker.dart';
 import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
+import 'package:honyakuai/features/translation/presentation/providers/translation_state.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -49,6 +52,9 @@ class _ScriptedOrchestrator extends TranslationOrchestrator {
   /// Runs before each attempt, to stop the run from inside it.
   void Function(TranslationBatch batch)? before;
 
+  /// What the model does while it answers, before the attempt ends.
+  Future<void> Function(TranslationBatch batch)? during;
+
   @override
   Future<BatchTranslationResult> translateBatch(
     Map<String, String> bookMetadata,
@@ -63,6 +69,7 @@ class _ScriptedOrchestrator extends TranslationOrchestrator {
   }) async {
     attempts.add(batch.batchIndex!);
     before?.call(batch);
+    await during?.call(batch);
     if (cancelToken?.isCancelled ?? false) {
       throw DioException(
         requestOptions: RequestOptions(path: ''),
@@ -221,6 +228,41 @@ void main() {
     expect(run.stats.wasStopped, isFalse);
     expect(run.container.read(isTranslatingProvider), isFalse);
     expect(run.container.read(activeRunProvider), isNull);
+  });
+
+  test('the bar moves within the first batch, while the model thinks and as '
+      'its text streams in', () async {
+    final run = await _book((_, _) => null);
+    final shown = <double>[];
+    run.orchestrator.during = (batch) async {
+      if (batch.batchIndex != 1) return;
+      final report =
+          Zone.current[generationProgressZoneKey] as GenerationProgress;
+      double percent() =>
+          run.container
+              .read(translationStateProvider)
+              .maybeWhen(
+                translating: (_, _, _, percent, _) => percent,
+                orElse: () => -1,
+              );
+      report(GenerationPhase.thinking, 0, 0);
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      shown.add(percent());
+      for (final characters in [50, 200, 400]) {
+        // Pieces are shown a few times a second.
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        report(GenerationPhase.writing, characters, characters);
+        shown.add(percent());
+      }
+    };
+    await run.start();
+
+    expect(shown, hasLength(4));
+    expect(shown.first, greaterThan(0));
+    for (var i = 1; i < shown.length; i++) {
+      expect(shown[i], greaterThan(shown[i - 1]), reason: '$shown');
+    }
+    expect(shown.last, lessThan(100 / 3));
   });
 
   test('the book details batch goes first when asked for, and only while '
