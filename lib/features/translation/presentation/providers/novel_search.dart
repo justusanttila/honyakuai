@@ -69,13 +69,18 @@ final novelSearchProvider = ChangeNotifierProvider<NovelSearch>((ref) {
     (_, include) => search.includeR18 = include,
     fireImmediately: true,
   );
-  search.library = ref.read(_libraryBooksProvider);
-  // A moment later: the books can change while the widgets showing them
-  // are being built, when nothing may tell others to.
-  ref.listen<List<LibraryBook>>(
-    _libraryBooksProvider,
-    (_, books) => scheduleMicrotask(() => search.library = books),
-  );
+  // The first list right away, later ones a moment after: the books can
+  // change while the widgets showing them are being built, when nothing
+  // may tell others to.
+  var starting = true;
+  ref.listen<List<LibraryBook>>(_libraryBooksProvider, (_, books) {
+    if (starting) {
+      search.library = books;
+    } else {
+      scheduleMicrotask(() => search.library = books);
+    }
+  }, fireImmediately: true);
+  starting = false;
   return search;
 });
 

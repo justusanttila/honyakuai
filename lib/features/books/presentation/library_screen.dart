@@ -241,6 +241,24 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
     final last = lastReadBook(books, lastRead);
     final covers = ref.watch(libraryCoversProvider);
+    List<Widget> cards(List<Project> series) => covers
+        ? _coverGrid(series, byProject, projects.length > 1)
+        : [
+            for (final project in series)
+              if (byProject[project.id]?.isNotEmpty ?? false)
+                _SeriesCard(
+                  project: project,
+                  books: byProject[project.id]!,
+                  canDelete: projects.length > 1,
+                ),
+          ];
+    final shelves = ref.watch(shelvesProvider).value ?? const <Shelf>[];
+    final byShelf =
+        shelf == null &&
+        !searching &&
+        shelves.isNotEmpty &&
+        ref.watch(libraryByShelfProvider);
+    final folded = ref.watch(foldedShelvesProvider);
 
     return Align(
       alignment: Alignment.topCenter,
@@ -307,16 +325,29 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 padding: EdgeInsets.all(24),
                 child: Text('No books yet.', textAlign: TextAlign.center),
               ),
-            if (covers)
-              ..._coverGrid(ordered, byProject, projects.length > 1)
+            if (byShelf)
+              for (final section in shelfSections(
+                [
+                  for (final project in ordered)
+                    if (byProject[project.id]?.isNotEmpty ?? false) project,
+                ],
+                shelves,
+                ref.watch(seriesByShelfProvider).value ?? const {},
+              )) ...[
+                _ShelfHeading(
+                  key: Key('shelf-section-${section.shelf?.id ?? 0}'),
+                  name: section.shelf?.name ?? 'On no shelf',
+                  count: section.series.length,
+                  folded: folded.contains(section.shelf?.id ?? 0),
+                  onTap: () => ref
+                      .read(foldedShelvesProvider.notifier)
+                      .toggle(section.shelf?.id ?? 0),
+                ),
+                if (!folded.contains(section.shelf?.id ?? 0))
+                  ...cards(section.series),
+              ]
             else
-              for (final project in ordered)
-                if (byProject[project.id]?.isNotEmpty ?? false)
-                  _SeriesCard(
-                    project: project,
-                    books: byProject[project.id]!,
-                    canDelete: projects.length > 1,
-                  ),
+              ...cards(ordered),
             if (!searching)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -389,6 +420,59 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       hint: 'The series name',
     );
     if (name != null) await ref.read(projectControllerProvider).create(name);
+  }
+}
+
+/// The heading over one shelf's books when the library is grouped by
+/// shelf. A tap folds the books away and brings them back.
+class _ShelfHeading extends StatelessWidget {
+  const _ShelfHeading({
+    super.key,
+    required this.name,
+    required this.count,
+    required this.folded,
+    required this.onTap,
+  });
+
+  final String name;
+  final int count;
+  final bool folded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      expanded: !folded,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 12, 8, 8),
+          child: Row(
+            children: [
+              Icon(folded ? Icons.chevron_right : Icons.expand_more, size: 20),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              Text(
+                ' · $count',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -1101,14 +1185,18 @@ class _SortButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sort = ref.watch(librarySortProvider);
     final covers = ref.watch(libraryCoversProvider);
-    // A sort, or the Show covers switch ('covers').
+    final byShelf = ref.watch(libraryByShelfProvider);
+    // A sort, or one of the switches ('shelves', 'covers').
     return PopupMenuButton<Object>(
       key: const Key('library-sort'),
       tooltip: 'Sort: ${sort.label}',
       icon: const Icon(Icons.sort),
-      onSelected: (option) => option is LibrarySort
-          ? ref.read(librarySortProvider.notifier).set(option)
-          : ref.read(libraryCoversProvider.notifier).set(!covers),
+      onSelected: (option) => switch (option) {
+        final LibrarySort sort =>
+          ref.read(librarySortProvider.notifier).set(sort),
+        'shelves' => ref.read(libraryByShelfProvider.notifier).set(!byShelf),
+        _ => ref.read(libraryCoversProvider.notifier).set(!covers),
+      },
       itemBuilder: (context) => [
         for (final option in LibrarySort.values)
           CheckedPopupMenuItem(
@@ -1118,6 +1206,12 @@ class _SortButton extends ConsumerWidget {
             child: Text(option.label),
           ),
         const PopupMenuDivider(),
+        CheckedPopupMenuItem(
+          key: const Key('library-by-shelf'),
+          value: 'shelves',
+          checked: byShelf,
+          child: const Text('Group by shelf'),
+        ),
         CheckedPopupMenuItem(
           key: const Key('library-covers'),
           value: 'covers',

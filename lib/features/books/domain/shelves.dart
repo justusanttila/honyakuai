@@ -64,3 +64,53 @@ List<Project> seriesOnShelf(
       if (on.contains(s.id)) s,
   ];
 }
+
+/// One section of a library grouped by shelf: the series on [shelf], or
+/// those on no shelf when it is null.
+typedef ShelfSection = ({Shelf? shelf, List<Project> series});
+
+/// [series] under their shelves, in the shelves' order, those on no shelf
+/// last. A series on two shelves is in both sections; a shelf with none of
+/// [series] has no section.
+List<ShelfSection> shelfSections(
+  List<Project> series,
+  List<Shelf> shelves,
+  Map<int, Set<int>> byShelf,
+) {
+  final shelved = {for (final shelf in shelves) ...?byShelf[shelf.id]};
+  return [
+    for (final shelf in shelves)
+      (shelf: shelf, series: seriesOnShelf(series, shelf, byShelf)),
+    (
+      shelf: null,
+      series: [
+        for (final s in series)
+          if (!shelved.contains(s.id)) s,
+      ],
+    ),
+  ].where((section) => section.series.isNotEmpty).toList();
+}
+
+/// The shelves folded shut in a library grouped by shelf, by id; 0 stands
+/// for the books on no shelf. Kept in prefs as `library_folded_shelves`.
+class FoldedShelvesNotifier extends StateNotifier<Set<int>> {
+  FoldedShelvesNotifier(this._prefs)
+    : super({
+        for (final id in _prefs.getStringList(key) ?? const <String>[])
+          ?int.tryParse(id),
+      });
+
+  final SharedPreferences _prefs;
+
+  static const key = 'library_folded_shelves';
+
+  void toggle(int id) {
+    state = state.contains(id) ? ({...state}..remove(id)) : {...state, id};
+    _prefs.setStringList(key, [for (final id in state) '$id']);
+  }
+}
+
+final foldedShelvesProvider =
+    StateNotifierProvider<FoldedShelvesNotifier, Set<int>>(
+      (ref) => FoldedShelvesNotifier(ref.watch(sharedPreferencesProvider)),
+    );

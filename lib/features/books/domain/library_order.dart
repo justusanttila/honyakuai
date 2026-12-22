@@ -130,3 +130,23 @@ final libraryCoversProvider =
     StateNotifierProvider<LibraryCoversNotifier, bool>(
       (ref) => LibraryCoversNotifier(ref.watch(sharedPreferencesProvider)),
     );
+
+/// Whether All lists the series under their shelves, kept in prefs as
+/// `library_by_shelf`.
+class LibraryByShelfNotifier extends StateNotifier<bool> {
+  LibraryByShelfNotifier(this._prefs) : super(_prefs.getBool(key) ?? false);
+
+  final SharedPreferences _prefs;
+
+  static const key = 'library_by_shelf';
+
+  void set(bool byShelf) {
+    state = byShelf;
+    _prefs.setBool(key, byShelf);
+  }
+}
+
+final libraryByShelfProvider =
+    StateNotifierProvider<LibraryByShelfNotifier, bool>(
+      (ref) => LibraryByShelfNotifier(ref.watch(sharedPreferencesProvider)),
+    );

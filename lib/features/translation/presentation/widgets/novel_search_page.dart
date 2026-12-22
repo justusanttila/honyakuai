@@ -1,6 +1,7 @@
 import 'package:conversation_ui/conversation_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:hooks_riverpod/legacy.dart' show StateProvider;
 
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
@@ -28,6 +29,23 @@ import '../../../ai/presentation/pin_sent_message.dart';
 Future<void> showNovelSearch(BuildContext context) => Navigator.of(
   context,
 ).push<void>(MaterialPageRoute(builder: (_) => const NovelSearchPage()));
+
+/// Words another screen put in the library chat's field, taken by the chat
+/// when it shows them.
+final libraryChatDraftProvider = StateProvider<String?>((ref) => null);
+
+/// Opens a new library chat with [message] written in its field but not
+/// sent, so the user can say more first, such as how to sort. A chat still
+/// being answered stays open instead of a new one.
+Future<void> askLibraryChat(
+  BuildContext context,
+  WidgetRef ref,
+  String message,
+) {
+  ref.read(novelSearchProvider).startNew();
+  ref.read(libraryChatDraftProvider.notifier).state = message;
+  return findAndImportNovel(context);
+}
 
 /// The newest import of [novel] this session, if any.
 WebNovelImport? importOfNovel(List<WebNovelImport> jobs, FoundNovel novel) {
@@ -104,6 +122,25 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
   /// long-press your message, change it in the field and send, and the
   /// chat from there is asked again.
   int? _editing;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(libraryChatDraftProvider, (_, draft) {
+      if (draft == null) return;
+      // Once the frame is done: a provider can't change while one builds.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _editing = null);
+        _draftBeforeEdit = '';
+        _text.text = draft;
+        _text.selection = TextSelection.collapsed(offset: draft.length);
+        ref.read(libraryChatDraftProvider.notifier).state = null;
+        _focus.requestFocus();
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }, fireImmediately: true);
+  }
 
   /// What was in the field before an edit began; Cancel puts it back.
   String _draftBeforeEdit = '';
