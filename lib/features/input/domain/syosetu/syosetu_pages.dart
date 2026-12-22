@@ -249,6 +249,9 @@ class SyosetuEpisodeLink {
 
 /// One page of a novel's table of contents.
 class SyosetuIndexPage {
+  /// How many episodes Narou lists on one page.
+  static const episodesPerPage = 100;
+
   final String title;
   final String? author;
   final List<SyosetuEpisodeLink> episodes;
@@ -256,6 +259,10 @@ class SyosetuIndexPage {
   /// Page number of the next table-of-contents page, when the index is split
   /// (Narou shows 100 episodes per page).
   final int? nextPage;
+
+  /// Page number of the last table-of-contents page, when the pager links
+  /// to it (it doesn't on that page itself).
+  final int? lastPage;
 
   /// A short story (短編) has no episode list: the index page is the story.
   final SyosetuEpisode? shortStory;
@@ -265,6 +272,7 @@ class SyosetuIndexPage {
     required this.author,
     required this.episodes,
     required this.nextPage,
+    this.lastPage,
     required this.shortStory,
   });
 
@@ -350,15 +358,17 @@ SyosetuIndexPage parseIndexPage(String html, {required String ncode}) {
     }
   }
 
-  int? nextPage;
-  final next =
-      doc.querySelector('a.c-pager__item--next') ??
-      doc.querySelector('a.novelview_pager-next');
-  final nextHref = next?.attributes['href'];
-  if (nextHref != null) {
-    final p = Uri.tryParse(nextHref)?.queryParameters['p'];
-    nextPage = p == null ? null : int.tryParse(p);
+  int? pageOf(String name) {
+    final link =
+        doc.querySelector('a.c-pager__item--$name') ??
+        doc.querySelector('a.novelview_pager-$name');
+    final p = Uri.tryParse(
+      link?.attributes['href'] ?? '',
+    )?.queryParameters['p'];
+    return p == null ? null : int.tryParse(p);
   }
+
+  final nextPage = pageOf('next');
 
   SyosetuEpisode? shortStory;
   if (episodes.isEmpty) {
@@ -375,6 +385,7 @@ SyosetuIndexPage parseIndexPage(String html, {required String ncode}) {
     author: author,
     episodes: episodes,
     nextPage: nextPage,
+    lastPage: pageOf('last'),
     shortStory: shortStory,
   );
 }
