@@ -1,5 +1,6 @@
 import '../../../../core/language/language_profile.dart';
 import '../../../../core/language/language_text.dart';
+import '../../../../core/language/word_forms.dart';
 import '../../data/models/glossary.dart';
 
 /// Tells which person a name in the text can mean.
@@ -9,7 +10,7 @@ import '../../data/models/glossary.dart';
 /// of any one relative, so it is looked up on its own: in an entry for it, or
 /// in the English its owners have in common.
 class GlossaryNames {
-  GlossaryNames(this.glossary, this.language) {
+  GlossaryNames(this.glossary, this.language, {this.target}) {
     for (final entry in glossary) {
       if (entry.isSystem) continue;
       _ownTerms.add(entry.term.trim());
@@ -23,6 +24,9 @@ class GlossaryNames {
 
   final List<GlossaryEntry> glossary;
   final LanguageProfile language;
+
+  /// The language translated into; English unless given.
+  final LanguageProfile? target;
 
   final _ownTerms = <String>{};
 
@@ -85,6 +89,12 @@ class GlossaryNames {
         .join(' ');
   }
 
+  /// Whether [entry] is known to be a person, whose name has one spelling.
+  bool _isPerson(GlossaryEntry entry) =>
+      entry.gender != null ||
+      partsOf(entry.term).length > 1 ||
+      _owners.containsKey(entry.term.trim());
+
   /// Whether [source] mentions [entry] and [translation] doesn't use its
   /// English.
   bool isMissing(GlossaryEntry entry, String source, String translation) {
@@ -115,7 +125,13 @@ class GlossaryNames {
       return !lower.contains(english) &&
           // A full name may be shortened after first mention.
           !(english.contains(' ') &&
-              english.split(' ').any((w) => w.length > 1 && lower.contains(w)));
+              english
+                  .split(' ')
+                  .any((w) => w.length > 1 && lower.contains(w))) &&
+          // 討伐 is "subjugation", but as a verb rightly "subjugated".
+          !((target?.isEnglish ?? true) &&
+              !_isPerson(entry) &&
+              WordForms.contains(translation, entry.preferredEnglish));
     }
     if (parts.length < 2) return false;
     final mentioned = parts.any(

@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import 'package:drift/drift.dart';
 
+import '../../../core/database/app_database.dart' show AppDatabase;
 import '../domain/batch_conversion.dart';
 
 /// Reads what schema 26 stored of [bookId] from [db], as paragraphs. Raw
@@ -187,7 +188,28 @@ Future<void> noteForRecheck(DatabaseConnectionUser db, String bookId) async {
   );
 }
 
-/// The books [noteForRecheck] and the upgrade noted.
+/// Notes every translated book when the last check here was by rules older
+/// than [version].
+Future<void> noteOutdatedChecks(AppDatabase db, int version) =>
+    db.transaction(() async {
+      await db.customStatement(_uncheckedTable);
+      await db.customStatement(
+        'CREATE TABLE IF NOT EXISTS check_rules (version INTEGER NOT NULL)',
+      );
+      final row = await db
+          .customSelect('SELECT MAX(version) AS version FROM check_rules')
+          .getSingle();
+      if ((row.readNullable<int>('version') ?? 0) >= version) return;
+      await db.customStatement(
+        'INSERT OR IGNORE INTO unchecked_books (book_id) '
+        'SELECT DISTINCT c.book_id FROM chapters c '
+        "JOIN paragraphs p ON p.chapter_id = c.id WHERE p.translation <> ''",
+      );
+      await db.customStatement('DELETE FROM check_rules');
+      await db.customStatement('INSERT INTO check_rules VALUES (?)', [version]);
+    });
+
+/// The books [noteForRecheck], [noteOutdatedChecks] and the upgrade noted.
 Future<List<String>> booksToRecheck(DatabaseConnectionUser db) async {
   await db.customStatement(_uncheckedTable);
   return [
