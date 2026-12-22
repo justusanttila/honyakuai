@@ -6,11 +6,12 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:tiktoken/tiktoken.dart';
 
 import '../../../../core/language/language_profile.dart';
+import '../../../../core/text/furigana.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/glossary_matcher.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../glossary/data/models/glossary.dart';
-import '../../../review/domain/batch_document.dart';
+import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../review/domain/translation_checks.dart';
 import '../../../review/domain/translation_issue.dart';
 import 'constants.dart';
@@ -18,79 +19,17 @@ import 'html_debris.dart';
 import 'html_processor.dart';
 import 'json_debris.dart';
 import 'markdown_converter.dart';
-import 'paragraph_joins.dart';
 import 'paragraph_markers.dart';
 import 'translation_prompts.dart';
 import 'translation_tools.dart';
 
+import '../request/translation_request.dart';
 import '../session/batch_sizing.dart';
 import '../session/context_pruning.dart';
 
 part 'translation_engine_markdown_part.dart';
 part 'translation_engine_metadata_part.dart';
-part 'translation_engine_batch_part.dart';
-
-class TranslationChunk {
-  final String id;
-  final String japaneseText;
-  String? englishText;
-  Map<int, String>? footnotes;
-
-  TranslationChunk({
-    required this.id,
-    required this.japaneseText,
-  });
-}
-
-class TranslationResult {
-  final String translatedHtml;
-  final Map<int, String> footnotes;
-  final String summary;
-  final List<GlossaryEntry> glossaryEntries;
-  final List<Map<String, String>> untranslatedSpans;
-  final int inputTokens;
-  final int outputTokens;
-  final int cacheReadTokens;
-
-  /// The batch with its Markdown and check results; null only when the
-  /// answer could not be parsed at all.
-  final BatchOutput? output;
-
-  const TranslationResult({
-    required this.translatedHtml,
-    required this.footnotes,
-    required this.summary,
-    this.glossaryEntries = const [],
-    this.untranslatedSpans = const [],
-    this.inputTokens = 0,
-    this.outputTokens = 0,
-    this.cacheReadTokens = 0,
-    this.output,
-  });
-
-  factory TranslationResult.fromOutput(
-    BatchOutput output, {
-    int inputTokens = 0,
-    int outputTokens = 0,
-    int cacheReadTokens = 0,
-  }) {
-    return TranslationResult(
-      translatedHtml: output.translatedHtml,
-      footnotes: const {},
-      summary: '',
-      glossaryEntries: output.glossaryEntries,
-      untranslatedSpans: [
-        for (final issue in output.issues)
-          if (issue.code == 'leftover_japanese')
-            {'span': issue.quote ?? '', 'context': issue.alias ?? ''},
-      ],
-      inputTokens: inputTokens,
-      outputTokens: outputTokens,
-      cacheReadTokens: cacheReadTokens,
-      output: output,
-    );
-  }
-}
+part 'translation_engine_request_part.dart';
 
 /// The answer to one metadata request.
 ///
@@ -359,173 +298,65 @@ class TranslationEngine {
     });
   }
 
-  static List<Map<String, String>> findJapaneseSpans(
-    String text, {
-    int context = japaneseSpanContext,
-  }) {
-    final jp = RegExp(japaneseRegexPattern);
-    final results = <Map<String, String>>[];
-    for (final match in jp.allMatches(text)) {
-      final start = (match.start - context) < 0 ? 0 : match.start - context;
-      final end =
-          (match.end + context) > text.length ? text.length : match.end + context;
-      final ctx = text.substring(start, end);
-      results.add({
-        'span': match.group(0) ?? '',
-        'context': ctx,
-      });
-    }
-    return results;
-  }
-
-  static String buildMarkdownSystemPrompt({
+  /// The rules and the glossary for a request sent on its own.
+  static String buildSystemPrompt({
     required List<GlossaryEntry> glossary,
-    required String overallSummary,
-    required List<String> priorChapterSummaries,
-    required bool isMultiPage,
     List<String> chapterTitles = const [],
     LanguagePair languages = LanguagePair.japaneseToEnglish,
-  }) {
-    return _buildMarkdownSystemPromptImpl(
-      languages: languages,
-      glossary: glossary,
-      overallSummary: overallSummary,
-      priorChapterSummaries: priorChapterSummaries,
-      isMultiPage: isMultiPage,
-      chapterTitles: chapterTitles,
-    );
-  }
+  }) => _buildSystemPromptImpl(
+    languages: languages,
+    glossary: glossary,
+    chapterTitles: chapterTitles,
+  );
 
-  static Future<TranslationResult> translateChaptersMarkdown({
+  /// Translates [request] on its own, outside any conversation. What came
+  /// back well is kept, and only the rest is asked for again.
+  static Future<RequestOutput> translateRequest({
     required AIService aiService,
-    required List<String> chapterHtmlList,
+    required TranslationRequest request,
     required List<GlossaryEntry> glossary,
-    required String overallSummary,
-    required List<String> priorChapterSummaries,
     List<String> chapterTitles = const [],
+    List<ChapterParagraph> earlier = const [],
     CancelToken? cancelToken,
     double temperature = translationTemperature,
-    int batchIndex = 0,
+    int maxRetries = translationMaxRetries,
     int? contextLength,
     LanguagePair languages = LanguagePair.japaneseToEnglish,
-  }) {
-    return _translateChaptersMarkdownImpl(
-      languages: languages,
-      aiService: aiService,
-      chapterHtmlList: chapterHtmlList,
-      glossary: glossary,
-      overallSummary: overallSummary,
-      priorChapterSummaries: priorChapterSummaries,
-      chapterTitles: chapterTitles,
-      cancelToken: cancelToken,
-      temperature: temperature,
-      batchIndex: batchIndex,
-      contextLength: contextLength,
-    );
-  }
+  }) => _translateRequestImpl(
+    aiService: aiService,
+    request: request,
+    glossary: glossary,
+    chapterTitles: chapterTitles,
+    earlier: earlier,
+    cancelToken: cancelToken,
+    temperature: temperature,
+    maxRetries: maxRetries,
+    contextLength: contextLength,
+    languages: languages,
+  );
 
-  /// Renders one stored translated Markdown page as XHTML. Angle brackets
+  /// Renders stored Markdown, a line per paragraph, as XHTML. Angle brackets
   /// are text in a novel (skill names and the like), never markup.
   static String renderPage(String markdown) => MarkdownConverter.markdownToXhtml(
     markdown.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
   );
 
-  /// Renders a batch for export: a null page keeps its original XHTML.
-  static String renderBatch(
-    List<String> originalPages,
-    List<String?> translatedPages,
-  ) {
-    final pages = [
-      for (var i = 0; i < originalPages.length; i++)
-        i < translatedPages.length && translatedPages[i] != null
-            ? renderPage(translatedPages[i]!)
-            : originalPages[i],
-    ];
-    return pages.length == 1 ? pages.first : pages.join(batchPageSeparator);
-  }
-
-  /// Turns a decoded model answer into a checked [BatchOutput]. With
-  /// [previousBatch], the batch the model translated before this one, text
-  /// copied from it is reported.
-  static BatchOutput finishBatch(
-    PreparedBatch prepared, {
-    required int batchIndex,
-    required Map<String, dynamic> answer,
-    required List<GlossaryEntry> relevantGlossary,
-    String? stopReason,
-    LanguagePair languages = LanguagePair.japaneseToEnglish,
-    BatchDocument? previousBatch,
-  }) => _finishBatch(
-    prepared,
-    languages: languages,
-    batchIndex: batchIndex,
-    aiPages: _markdownPagesFromObject(
-      answer,
-      pageCount: prepared.sourcePages.length,
-    ),
-    glossaryEntries: _glossaryEntriesFromObject(answer),
-    relevantGlossary: relevantGlossary,
-    stopReason: stopReason,
-    previousBatch: previousBatch,
-  );
-
-  /// A [BatchOutput] for a batch the model gave no usable answer for.
-  static BatchOutput failedBatch(
-    PreparedBatch prepared,
-    int batchIndex,
-    String why, {
-    LanguagePair languages = LanguagePair.japaneseToEnglish,
-  }) => _failedBatch(prepared, batchIndex, why, languages: languages);
-
-  /// A [BatchOutput] for a batch with nothing to translate.
-  static BatchOutput untranslatedBatch(
-    PreparedBatch prepared,
-    int batchIndex, {
-    LanguagePair languages = LanguagePair.japaneseToEnglish,
-  }) =>
-      _finishBatch(
-        prepared,
-        languages: languages,
-        batchIndex: batchIndex,
-        aiPages: const [],
-        glossaryEntries: const [],
-        relevantGlossary: const [],
-      );
-
   static int countTokens(String text, {String model = ''}) =>
       _countTokens(text, model: model);
 
-  /// Runs the checks on a stored batch again, for example after an edit.
-  static List<TranslationIssue> checkDocument(
-    BatchDocument document, {
+  /// Runs the checks on stored paragraphs, for example after an edit.
+  static List<TranslationIssue> checkParagraphs(
+    List<ChapterParagraph> paragraphs, {
     required List<GlossaryEntry> glossary,
     LanguagePair languages = LanguagePair.japaneseToEnglish,
-  }) {
-    return TranslationChecks.run(
-      document,
-      languages: languages,
-      glossary: filterRelevantGlossary(
-        japaneseText: document.sourcePages.join(' '),
-        fullGlossary: glossary,
-      ),
-    );
-  }
-
-  static TranslationResult parseMarkdownResponse(
-    String response, {
-    List<GlossaryEntry> glossary = const [],
-    bool isMultiPage = false,
-    int pageCount = 1,
-    List<String> originalMarkdownPages = const [],
-  }) {
-    return _parseMarkdownResponseImpl(
-      response,
-      glossary: glossary,
-      isMultiPage: isMultiPage,
-      pageCount: pageCount,
-      originalMarkdownPages: originalMarkdownPages,
-    );
-  }
+  }) => TranslationChecks.run(
+    paragraphs,
+    languages: languages,
+    glossary: filterRelevantGlossary(
+      japaneseText: paragraphs.map((p) => p.source).join(' '),
+      fullGlossary: glossary,
+    ),
+  );
 
   static int _countTokens(String text, {String model = ''}) {
     if (text.isEmpty) return 0;

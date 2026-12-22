@@ -91,4 +91,11 @@ class AiSessionsDao extends DatabaseAccessor<AppDatabase>
           ..where((s) => s.bookId.equals(bookId) & s.kind.equals(kind)))
         .write(const AiSessionsCompanion(active: Value(false)));
   }
+
+  /// Deletes the conversations of [kind] for [bookId]: a finished one of the
+  /// translator's is of no use to anyone, and takes megabytes.
+  Future<void> deleteSessions(String bookId, String kind) =>
+      (delete(
+        aiSessions,
+      )..where((s) => s.bookId.equals(bookId) & s.kind.equals(kind))).go();
 }

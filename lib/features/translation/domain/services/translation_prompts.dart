@@ -73,6 +73,7 @@ MARKDOWN CONVENTIONS (CRITICAL):
 - Every paragraph starts with a numbered marker such as ⟦12⟧. Start the translation of each paragraph with the same marker, write every marker exactly once and in order, and never move text from one marker to another. Translate everything after a marker together, even when one paragraph holds both a line of dialogue and narration.
 - Exception: when a paragraph stops in the middle of a sentence and the next paragraph goes on with that same sentence (the novel broke the line by mistake), translate the two as one paragraph under one joined marker: ⟦12+13⟧ …. Join only paragraphs that follow each other and only for a sentence broken mid-way; never join complete sentences, separate lines of dialogue or lines the author broke on purpose.
 - {{IMG:N}} image placeholders — copy VERBATIM, do NOT translate or remove.
+- {word|reading} is a word with what the author printed over it. When the reading is another word, translate so that both come through; NEVER write the braces.
 - NEVER remove or alter Markdown markup — only translate the text content between markers.
 
 GLOSSARY OUTPUT FORMAT (STRICT):
@@ -82,20 +83,17 @@ GLOSSARY OUTPUT FORMAT (STRICT):
   {
     "term": "$s term",
     "preferred_en": "preferred $t translation",
+    "reading": "how the term is pronounced, or null",
+    "gender": "male, female or null",
     "notes": "short usage note or null"
   }
-${glossaryRules.isEmpty ? '' : '$glossaryRules\n'}- Always write character's gender to the glossary notes.
+${glossaryRules.isEmpty ? '' : '$glossaryRules\n'}- For characters, give the gender in `gender` as soon as the text makes it clear.
 - Write new glossary entries if the name updates (e.g. glossary has just the first name and story reveals the last name too)
 - If there is new info for the notes then combine the old notes with new ones
 - NEVER repeat unchanged glossary terms that already exist in the provided glossary.
 - If no new glossary terms are found, return an empty array: `"glossary_entries": []`.
 
 \$glossaryLines\$englishSuggestions\$chapterTitlesSection
-
-CONTEXT:
-\$overallSummary
-
-\$priorSummariesText
 
 TASK: Translate the provided Markdown content from $s to $t.
 

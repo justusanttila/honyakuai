@@ -33,6 +33,18 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
         .get();
   }
 
+  /// The chapters of the book up to and including [chapterIndex], the last
+  /// one first.
+  Future<List<Chapter>> chaptersUpTo(String bookId, int chapterIndex) =>
+      (select(chapters)
+            ..where(
+              (c) =>
+                  c.bookId.equals(bookId) &
+                  c.chapterIndex.isSmallerOrEqualValue(chapterIndex),
+            )
+            ..orderBy([(c) => OrderingTerm.desc(c.chapterIndex)]))
+          .get();
+
   /// Whether the book's title, synopsis, tags or any chapter title is
   /// translated.
   Stream<bool> watchHasTranslatedMetadata(String bookId) => customSelect(

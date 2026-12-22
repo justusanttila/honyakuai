@@ -32,119 +32,79 @@ const String submitTranslationToolName = 'submit_translation';
 const String submitMetadataToolName = 'submit_metadata';
 
 /// The glossary entries schema for [pair].
-Map<String, dynamic> glossaryEntriesSchemaFor(LanguagePair pair) =>
-    pair.isJapaneseToEnglish
-        ? _glossaryEntriesSchema
-        : {
-            ..._glossaryEntriesSchema,
-            'items': {
-              ...(_glossaryEntriesSchema['items'] as Map<String, dynamic>),
-              'properties': {
-                'term': {
-                  'type': 'string',
-                  'description': pair.source.isJapanese
-                      ? 'Japanese term. Character names use ・ between surname and given name.'
-                      : '${pair.source.name} term, as written in the text.',
-                },
-                'preferred_en': {
-                  'type': 'string',
-                  'description':
-                      'Preferred ${pair.target.name} rendering, without notes in brackets.',
-                },
-                'notes': {
-                  'type': ['string', 'null'],
-                  'description':
-                      'Short usage note, including gender for characters, or null.',
-                },
-              },
-            },
-          };
-
-const Map<String, dynamic> _glossaryEntriesSchema = {
+Map<String, dynamic> glossaryEntriesSchemaFor(LanguagePair pair) => {
   'type': 'array',
   'description':
       'Glossary terms that are NEW or CHANGED in this text. Empty array when '
-          'there are none. Never repeat unchanged terms from the provided glossary.',
+      'there are none. Never repeat unchanged terms from the provided glossary.',
   'items': {
     'type': 'object',
     'properties': {
       'term': {
         'type': 'string',
-        'description':
-            'Japanese term. Character names use ・ between surname and given name.',
+        'description': pair.source.isJapanese
+            ? 'Japanese term, without readings. Character names use ・ '
+                  'between surname and given name.'
+            : '${pair.source.name} term, as written in the text.',
       },
       'preferred_en': {
         'type': 'string',
         'description':
-            'Preferred English rendering, without notes in brackets.',
+            'Preferred ${pair.target.name} rendering, without notes in brackets.',
+      },
+      'reading': {
+        'type': ['string', 'null'],
+        'description': pair.source.isJapanese
+            ? 'How the term is read, in kana, when the text shows it or it is '
+                  'certain; otherwise null.'
+            : 'How the term is pronounced, when that is certain and useful; '
+                  'otherwise null.',
+      },
+      'gender': {
+        'type': ['string', 'null'],
+        'description':
+            '"male" or "female" for a character whose gender the text makes '
+            'clear; otherwise null.',
       },
       'notes': {
         'type': ['string', 'null'],
-        'description':
-            'Short usage note, including gender for characters, or null.',
+        'description': 'Short usage note, or null.',
       },
     },
-    'required': ['term', 'preferred_en', 'notes'],
+    'required': ['term', 'preferred_en', 'reading', 'gender', 'notes'],
     'additionalProperties': false,
   },
 };
 
-/// Builds the `submit_translation` tool for a batch of [pageCount] pages.
-///
-/// A single page is returned as `content`; several pages are returned as
-/// `pages` keyed `p0`, `p1`, ... so each page keeps its own boundary. Only
-/// the page keys the model was actually given are required, because empty
-/// and image-only pages are not sent for translation.
-TranslationToolSpec buildSubmitTranslationTool({
-  required bool isMultiPage,
-  Iterable<String> pageKeys = const [],
-  LanguagePair languages = LanguagePair.japaneseToEnglish,
-}) {
-  final keys = pageKeys.toList();
-  final Map<String, dynamic> body = isMultiPage
-      ? {
+/// The `submit_translation` tool for [languages]. Its schema never changes
+/// between requests: tools sit at the start of the prompt, so a schema that
+/// named each request's pages would throw the whole prompt cache away every
+/// time.
+TranslationToolSpec submitTranslationToolFor(LanguagePair languages) =>
+    TranslationToolSpec(
+      name: submitTranslationToolName,
+      description: TranslationPrompts.named(
+        'Submit the English translation of the text you were given: every '
+        'page, keyed exactly as in the input (p0, p1, ...), together with '
+        'glossary entries that are new or changed.',
+        languages,
+      ),
+      inputSchema: {
+        'type': 'object',
+        'properties': {
           'pages': {
             'type': 'object',
             'description':
-                'Translated Markdown for each input page, keyed exactly as in '
-                    'the input (p0, p1, ...), with every ⟦n⟧ paragraph marker kept.',
-            'properties': {
-              for (final key in keys)
-                key: {
-                  'type': 'string',
-                  'description': 'Translated Markdown for page $key.',
-                },
-            },
-            'required': keys,
-            'additionalProperties': false,
+                'Translated Markdown for each input page, with every ⟦n⟧ '
+                'paragraph marker kept.',
+            'additionalProperties': {'type': 'string'},
           },
-        }
-      : {
-          'content': {
-            'type': 'string',
-            'description':
-                'The translated Markdown, with every ⟦n⟧ paragraph marker kept.',
-          },
-        };
-
-  return TranslationToolSpec(
-    name: submitTranslationToolName,
-    description: TranslationPrompts.named(
-      'Submit the English translation of the Japanese Markdown, together '
-      'with any new or changed glossary entries.',
-      languages,
-    ),
-    inputSchema: {
-      'type': 'object',
-      'properties': {
-        ...body,
-        'glossary_entries': glossaryEntriesSchemaFor(languages),
+          'glossary_entries': glossaryEntriesSchemaFor(languages),
+        },
+        'required': ['pages', 'glossary_entries'],
+        'additionalProperties': false,
       },
-      'required': [isMultiPage ? 'pages' : 'content', 'glossary_entries'],
-      'additionalProperties': false,
-    },
-  );
-}
+    );
 
 /// The `submit_metadata` tool for [pair]; [withDetails] also takes the
 /// synopsis and tags.

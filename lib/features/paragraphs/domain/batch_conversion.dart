@@ -3,10 +3,15 @@ import 'dart:convert';
 import '../../../core/text/furigana.dart';
 import '../../epub/domain/services/epub_parser.dart';
 import '../../review/domain/translation_issue.dart';
-import '../../translation/domain/services/constants.dart';
 import '../../translation/domain/services/html_debris.dart';
 import '../../translation/domain/services/paragraph_joins.dart';
 import 'source_lines.dart';
+
+/// The comment that stood between the pages of a batch, also as a model
+/// may have garbled it.
+final _pageSeparator = RegExp(
+  r'\n*[ \t]*(?:<!--\s*)?PAGE_SEPARATOR\s*-->[ \t]*\n*',
+);
 
 /// A book's text as versions before 27 stored it: in batches, each one
 /// request to the model holding a few chapters or part of one.
@@ -166,7 +171,7 @@ List<String?> _decode(String json) {
 }
 
 List<_Page> _pagesOf(StoredBatch batch, Map<int, List<String>> refs) {
-  final htmls = batch.originalText.split(batchPageSeparatorRegex);
+  final htmls = batch.originalText.split(_pageSeparator);
   final sources = _decode(batch.sourceMarkdown);
   final translations = _decode(batch.translatedMarkdown);
   final hasMarkdown = batch.isTranslated && sources.isNotEmpty;
@@ -244,7 +249,7 @@ List<_Page> _pagesOf(StoredBatch batch, Map<int, List<String>> refs) {
 
 List<String> _oldPages(String html, int pages) {
   if (pages <= 1) return [html];
-  final marked = html.split(batchPageSeparatorRegex);
+  final marked = html.split(_pageSeparator);
   if (marked.length >= pages) return marked;
   final spaced = html.split('\n\n\n');
   return spaced.length >= pages ? spaced : [html];

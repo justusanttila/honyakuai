@@ -6,8 +6,6 @@ const String englishSuggestionsTemplate = '\n\nSuggested English names (PRESERVE
 const String chapterTitlesSectionTemplate =
     '\n\nCHAPTER TITLES (use these exact English titles for consistency):\n\$titles';
 
-const String priorSummariesTemplate = 'Previous chapters:\n\$summaries';
-
 const String japaneseRegexPattern = r'[\u3000-\u303f\u3040-\u30ff\uff66-\uff9f\u3400-\u4dbf\u4e00-\u9fff]+';
 
 const String thinkTagPattern = r'<think>[\s\S]*?</think>';
@@ -78,6 +76,7 @@ MARKDOWN CONVENTIONS (CRITICAL):
 - Every paragraph starts with a numbered marker such as ⟦12⟧. Start the translation of each paragraph with the same marker, write every marker exactly once and in order, and never move text from one marker to another. Translate everything after a marker together, even when one paragraph holds both a line of dialogue and narration.
 - Exception: when a paragraph stops in the middle of a sentence and the next paragraph goes on with that same sentence (the novel broke the line by mistake, e.g. ⟦12⟧ …隣の皆女の / ⟦13⟧ 子とは友人みたいだ。), translate the two as one paragraph under one joined marker: ⟦12+13⟧ …. Join only paragraphs that follow each other and only for a sentence broken mid-way; never join complete sentences, separate lines of dialogue or lines the author broke on purpose.
 - {{IMG:N}} image placeholders — copy VERBATIM, do NOT translate or remove.
+- {漢字|かな} is a word with the reading the author printed over it, given once per chapter for a plain reading. Use it for how names are read. When the reading is another word, such as {宿敵|ライバル}, the characters say the reading and mean the word under it: translate so that both come through. NEVER write the braces or the reading itself.
 - NEVER remove or alter Markdown markup — only translate the text content between markers.
 
 GLOSSARY OUTPUT FORMAT (STRICT):
@@ -87,11 +86,13 @@ GLOSSARY OUTPUT FORMAT (STRICT):
   {
     "term": "Japanese term",
     "preferred_en": "preferred English translation",
+    "reading": "how the term is read in kana, or null",
+    "gender": "male, female or null",
     "notes": "short usage note or null"
   }
 - For character names, write the term with ・ separating surname and given name for both kanji and katakana (e.g. "東城・刃更", "バルフレア・ノア").
 - When a family name appears and no glossary entry gives its translation, add the family name alone as an entry of its own, once for the whole family (e.g. "一ノ瀬" → "Ichinose").
-- Always write character's gender to the glossary notes.
+- For characters, give the gender in `gender` as soon as the text makes it clear, and the reading of the name in `reading`.
 - Write new glossary entries if the name updates (e.g. glossary has just the first name and story reveals the last name too)
 - If there is new info for the notes then combine the old notes with new ones
 - NEVER repeat unchanged glossary terms that already exist in the provided glossary.
@@ -99,41 +100,27 @@ GLOSSARY OUTPUT FORMAT (STRICT):
 
 \$glossaryLines\$englishSuggestions\$chapterTitlesSection
 
-CONTEXT:
-\$overallSummary
-
-\$priorSummariesText
-
 TASK: Translate the provided Markdown content from Japanese to English.
 
 \$pageModeInstructions
 ''';
 
-const String markdownSinglePageInstructions =
-  'For a single page, input is {"content": "markdown..."} — respond with:\n'
-  '{"content": "translated markdown", "glossary_entries": [{"term":"...","preferred_en":"...","notes":null}]}';
+/// How a request sent on its own holds its text and wants its answer.
+const String requestFormatInstructions =
+  'Input is {"pages": {"p0": "...", "p1": "...", ...}} — respond with:\n'
+  '{"pages": {"p0": "translated p0", "p1": "translated p1", ...}, "glossary_entries": [{"term":"...","preferred_en":"...","reading":null,"gender":null,"notes":null}]}';
 
-const String markdownMultiPageInstructions =
-  'For multiple pages, input is {"pages": {"p0": "...", "p1": "...", ...}} — respond with:\n'
-  '{"pages": {"p0": "translated p0", "p1": "translated p1", ...}, "glossary_entries": [{"term":"...","preferred_en":"...","notes":null}]}';
-
-/// Unique HTML comment used to delimit page boundaries when multiple pages
-/// are combined into a single translation batch. HTML comments are preserved
-/// verbatim by LLMs that honour "keep original tag hierarchy", making this
-/// far more reliable than a plain `\n\n` which also appears inside HTML.
-const String batchPageSeparator = '\n\n<!-- PAGE_SEPARATOR -->\n\n';
-
-/// Regex that matches a PAGE_SEPARATOR comment.
-/// Tolerates two AI corruption patterns:
-///   1. Minor whitespace changes around the comment (always seen)
-///   2. Dropping the opening `<!--` so only `PAGE_SEPARATOR -->` remains
-final RegExp batchPageSeparatorRegex =
-    RegExp(r'\n*[ \t]*(?:<!--\s*)?PAGE_SEPARATOR\s*-->[ \t]*\n*');
+/// What comes before the already translated text around a request that
+/// fills a hole.
+const String surroundingsHeader =
+    'The text around it, already translated (context only; do not translate '
+    'it again):';
 
 // Numeric constants
 const int defaultGlossaryPriority = 50;
 const int japaneseSpanContext = 25;
-/// How many more times a batch is sent when its checks find errors.
+/// How many more times the paragraphs that did not come back well are asked
+/// for.
 const int translationMaxRetries = 2;
 /// Short answers, with room for thinking models to think first. One
 /// request holds at most [metadataTitlesPerRequest] chapter titles, about

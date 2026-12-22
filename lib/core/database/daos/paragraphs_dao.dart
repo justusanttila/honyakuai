@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../../features/paragraphs/domain/chapter_text.dart';
 import '../app_database.dart';
 import '../tables/chapters_table.dart';
 import '../tables/paragraphs_table.dart';
@@ -68,6 +69,31 @@ class ChapterCounts {
   bool get isPartlyTranslated => translated > 0 && !isTranslated;
 }
 
+/// One line of the original as a run's planner sees it.
+class PlanLine {
+  const PlanLine({
+    required this.chapterId,
+    required this.chapterIndex,
+    required this.id,
+    required this.length,
+    this.gapBefore = false,
+    this.joined = false,
+    this.translated = false,
+    this.isPicture = false,
+  });
+
+  final int chapterId;
+  final int chapterIndex;
+  final int id;
+
+  /// Characters of the original.
+  final int length;
+  final bool gapBefore;
+  final bool joined;
+  final bool translated;
+  final bool isPicture;
+}
+
 /// Reads and writes the book's text, paragraph by paragraph.
 @DriftAccessor(tables: [Chapters, Paragraphs, ParagraphNotes, TranslationEdits])
 class ParagraphsDao extends DatabaseAccessor<AppDatabase>
@@ -134,6 +160,52 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
     }
     return result;
   }
+
+  /// Those of the rows [ids] whose text is translated, joined lines
+  /// included.
+  Future<Set<int>> withTranslation(Set<int> ids) async {
+    final result = <int>{};
+    final all = ids.toList();
+    for (var i = 0; i < all.length; i += 500) {
+      final part = all.skip(i).take(500).join(', ');
+      for (final row
+          in await customSelect(
+            'SELECT id FROM paragraphs WHERE id IN ($part) '
+            "AND (translation <> '' OR joined = 1)",
+            readsFrom: {paragraphs},
+          ).get()) {
+        result.add(row.read<int>('id'));
+      }
+    }
+    return result;
+  }
+
+  /// The lines of the book's chapters without their text, to plan a run
+  /// with: a novel of a thousand chapters is read in a moment.
+  Future<List<PlanLine>> planLines(String bookId) => customSelect(
+    '''
+    SELECT c.id AS chapter_id, c.chapter_index, p.id, p.gap_before, p.joined,
+           length(p.source) AS length, p.translation <> '' AS translated,
+           CASE WHEN instr(p.source, '{{IMG:') > 0 THEN p.source END AS picture
+    FROM chapters c JOIN paragraphs p ON p.chapter_id = c.id
+    WHERE c.book_id = ?
+    ORDER BY c.chapter_index, p.position
+    ''',
+    variables: [Variable.withString(bookId)],
+    readsFrom: {chapters, paragraphs},
+  ).map((row) {
+    final picture = row.readNullable<String>('picture');
+    return PlanLine(
+      chapterId: row.read<int>('chapter_id'),
+      chapterIndex: row.read<int>('chapter_index'),
+      id: row.read<int>('id'),
+      length: row.read<int>('length'),
+      gapBefore: row.read<bool>('gap_before'),
+      joined: row.read<bool>('joined'),
+      translated: row.read<bool>('translated'),
+      isPicture: picture != null && ChapterParagraph.isPictureLine(picture),
+    );
+  }).get();
 
   Future<List<ParagraphNoteRow>> notesOf(int chapterId) =>
       _notes('p.chapter_id = ?', [Variable.withInt(chapterId)]);
