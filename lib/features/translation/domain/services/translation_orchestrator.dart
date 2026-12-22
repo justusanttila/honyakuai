@@ -15,6 +15,7 @@ import '../../../books/domain/book_details_service.dart' show BookDetailsOf;
 import '../../../epub/domain/services/epub_pipeline_refactored.dart';
 import '../../../epub/domain/services/epub_preprocess_isolate.dart';
 import '../../../glossary/data/models/glossary.dart';
+import '../../../glossary/domain/services/glossary_names.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../data/models/translatable_chapter.dart';
 import '../../data/models/translation_batch.dart';

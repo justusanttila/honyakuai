@@ -238,15 +238,19 @@ Future<BatchTranslationResult> translateBatchImpl(
           continue;
         }
 
-        // New entry is a partial name already covered by an existing full
-        // ・-separated name  (e.g. "野中" while "野中・柚希" is known) – skip.
-        if (_isSubsumedByFullName(entry.term, existingTerms)) continue;
+        // New entry is a partial name whose English an existing full
+        // ・-separated name already gives (e.g. "野中" while "野中・柚希" is
+        // "Yuzuki Nonaka") – skip.
+        if (GlossaryNames.isCovered(entry.term, glossary)) continue;
 
         // New entry is a full ・-name that supersedes an existing partial
         // entry (e.g. "野中・柚希" while "野中" is known) – upgrade in place.
         // Only when the full name keeps the partial's English: otherwise the
         // model would rename a name already in use.
-        final partial = _findPartialToUpgrade(entry.term, glossary);
+        final partial = GlossaryNames.partialToUpgrade(
+          entry.term,
+          glossary,
+        );
         if (partial != null &&
             partial.id != null &&
             _normalizeGlossaryText(entry.preferredEnglish).contains(
@@ -344,33 +348,4 @@ bool _hasMoreGlossaryInfo({
     return true;
   }
   return false;
-}
-
-/// Returns true when [term] is already covered by an existing ・-separated
-/// full-name entry in [existingTerms].
-/// Example: "野中" is subsumed by "野中・柚希".
-bool _isSubsumedByFullName(String term, Iterable<String> existingTerms) {
-  for (final existing in existingTerms) {
-    if (existing.contains('・') && existing.split('・').contains(term)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/// If [newTerm] is a ・-separated full name and one of its parts exactly
-/// matches an existing partial entry in [glossary], returns that entry.
-/// Example: newTerm="野中・柚希" finds existing entry with term="野中".
-GlossaryEntry? _findPartialToUpgrade(
-  String newTerm,
-  List<GlossaryEntry> glossary,
-) {
-  if (!newTerm.contains('・')) return null;
-  final parts = newTerm.split('・');
-  for (final existing in glossary) {
-    if (existing.term.isNotEmpty && parts.contains(existing.term)) {
-      return existing;
-    }
-  }
-  return null;
 }

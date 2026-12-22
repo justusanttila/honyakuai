@@ -19,6 +19,7 @@ check.
 - **Review and Edit**: A Review tab that steps through flagged passages, hand edits with undo, translating flagged passages again, and an assistant whose edits you approve.
 - **Glossary**: Edit it, import and export it as YAML, and take the AI's suggestions.
 - **Built-In Honorifics**: Aniki, aneki and more spellings of onii-chan and onee-chan are in the built-in glossary, and a line where the AI left one out gets a note in Review. Your own entry for the same term goes before the built-in one.
+- **Fewer False Glossary Notes**: A family name on its own no longer gets a note for every relative in the glossary, and the AI adds the family name as an entry of its own. A kanji name inside a verb, such as 歩 in 歩く, isn't taken for the name, and a term of one kanji or only hiragana, such as 光 or さくら, is checked only where the text makes clear it is a person, as in 光さん.
 - **Translating Again Starts Fresh**: A chapter you reset or translate again is translated without the AI seeing its old translation. HTML tags such as `<p>` and text repeated from the batch before no longer end up on the page.
 - **Long Web Novel Chapters Split Cleanly**: A chapter too long for one batch is split between lines. It could be cut in the middle of a sentence or an HTML tag, which left marks such as `p>` in the original and made the AI repeat text. Untranslated chapters are split again when the book opens.
 - **An Assistant That Knows Its Own Work**: The assistant and Explain speak of the translation as their own, and an edit to a line of dialogue keeps its quotation marks.
