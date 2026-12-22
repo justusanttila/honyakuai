@@ -809,8 +809,10 @@ constructors and are tested without Flutter where possible.
 
 ## 14. Builds and tests
 
-- `CI` (pull requests) runs `flutter analyze` and `flutter test`, with
-  one rerun when the run ended only in a `flutter_tester` segfault.
+- `CI` (pull requests) runs `flutter analyze` and a smoke set of test
+  files, one from each step of a translation; started by hand it runs the
+  full suite instead, which is otherwise run locally before a pull request.
+  A file that ended only in a `flutter_tester` segfault is run again.
 - `Build` (manual) makes an Android APK, a Windows installer and a Linux
   bundle. Both check out the two packages beside the app with the
   `PACKAGES_TOKEN` secret; signing secrets are listed in the README.
