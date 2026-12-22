@@ -26,6 +26,7 @@ import 'package:honyakuai/features/reader/presentation/reader_view.dart';
 import 'package:honyakuai/features/reader/domain/reader_flags.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/review/presentation/review_providers.dart';
+import 'package:honyakuai/features/translation/presentation/providers/translation_queue_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/queue_backend.dart';
@@ -1118,6 +1119,63 @@ void main() {
       [...backend.requests, ...backend.textRequests].first.last.content,
       contains('魔王が来た。'),
     );
+    await tester.pump(const Duration(seconds: 10));
+    await unmount(tester);
+  });
+
+  testWidgets('a page says which chapters are missing and queues them', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(() async {
+      final db = AppDatabase.connect(
+        DatabaseConnection(NativeDatabase.memory()),
+      );
+      await db.seedBook('book', title: '本');
+      await db.seedChapter('book', 0, [('一。', 'One.')], translatedTitle: 'A');
+      await db.seedChapter('book', 1, [('二。', null)], title: '第二章');
+      await db.seedChapter('book', 2, [('三。', null)], title: '第三章');
+      await db.seedChapter('book', 3, [('四。', 'Four.')], translatedTitle: 'D');
+      return db;
+    });
+    addTearDown(db!.close);
+    await pump(tester, db);
+    expect(find.textContaining('Chapter 1 of 2'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Contents'));
+    await tester.pumpAndSettle();
+    expect(find.text('第三章'), findsOneWidget);
+    expect(find.text('Not translated'), findsNWidgets(2));
+    await tester.tap(find.byKey(const ValueKey('reader-missing-3')));
+    await tester.pumpAndSettle();
+    expect(find.text('Chapters 2 to 3 are not translated.'), findsOneWidget);
+
+    // Paused, so the queue only takes them in.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReaderView)),
+    );
+    final queue = container.read(translationQueueProvider.notifier)..pause();
+    await tester.tap(find.byKey(const Key('reader-translate-missing')));
+    await settle(tester);
+    expect(
+      container.read(translationQueueProvider).items.single.chapterIndices,
+      [1],
+    );
+    expect(find.text('Waiting in the translation queue'), findsOneWidget);
+    expect(find.text('Translate chapter 3'), findsOneWidget);
+    queue.clear();
+
+    // Once the first is translated, the reader is in it.
+    await tester.runAsync(
+      () => db.customStatement(
+        "UPDATE paragraphs SET translation = 'Two.' WHERE source = '二。'",
+      ),
+    );
+    db.notifyUpdates({const TableUpdate('paragraphs')});
+    await settle(tester);
+    expect(find.text('Two.'), findsOneWidget);
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    expect(find.text('Chapter 3 is not translated.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
     await unmount(tester);
   });

@@ -49,8 +49,10 @@ final _heading = RegExp(r'^(#{1,6})\s+(.*)$');
 
 /// Builds the book the reader shows from its chapters, in order.
 ///
-/// Chapters with nothing translated are left out and counted. In the
-/// others, a paragraph without a translation shows its original. An
+/// Chapters in a row with nothing translated share one page that says so
+/// ([ReaderChapter.missing]); without any translation at all the book is
+/// empty. In the others, a paragraph without a translation shows its
+/// original. An
 /// [original] book (read as is) comes with the original text in place of a
 /// translation (see `originalText`).
 ReaderBook buildReaderBook({
@@ -59,13 +61,28 @@ ReaderBook buildReaderBook({
   bool original = false,
 }) {
   final result = <ReaderChapter>[];
-  var skipped = 0;
+  var missing = <MissingChapter>[];
+  void addMissing() {
+    if (missing.isNotEmpty) result.add(ReaderChapter.missing(missing));
+    missing = [];
+  }
+
   for (final chapter in chapters) {
     final blocks = _chapterBlocks(chapter);
     if (blocks.isEmpty) {
-      skipped++;
+      // A cover or an empty page is nothing to miss.
+      if (!original && chapter.paragraphs.any((p) => !p.isPicture)) {
+        missing.add(
+          MissingChapter(
+            id: chapter.id,
+            chapterIndex: chapter.paragraphs.first.chapterIndex,
+            title: chapter.displayTitle,
+          ),
+        );
+      }
       continue;
     }
+    addMissing();
     final displayTitle = chapter.displayTitle;
     result.add(
       ReaderChapter(
@@ -86,10 +103,11 @@ ReaderBook buildReaderBook({
       ),
     );
   }
+  if (result.isEmpty) missing = [];
+  addMissing();
   return ReaderBook(
     title: title,
-    chapters: result,
-    untranslatedChapters: skipped,
+    chapters: result.every((c) => c.isMissing) ? const [] : result,
     original: original,
   );
 }

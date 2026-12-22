@@ -19,6 +19,7 @@ import '../../review/presentation/widgets/ask_panel.dart';
 import '../../review/presentation/widgets/editor_chat_panel.dart'
     show assistantTabIndex;
 import '../../review/presentation/widgets/passage_fix_dialog.dart';
+import '../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/utils/open_link.dart';
@@ -39,6 +40,7 @@ part 'reader_bars.dart';
 part 'reader_page_content.dart';
 part 'reader_contents_sheet.dart';
 part 'reader_flag_dialog.dart';
+part 'reader_missing_page.dart';
 part 'reader_page_physics.dart';
 part 'reader_search.dart';
 
@@ -1067,7 +1069,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       _chapter = index;
       _target = _Anchor(saved!.block, saved.offset, keepSaved: true);
     } else {
-      _chapter = 0;
+      // A new book opens on its first page of text.
+      _chapter = book.chapters.indexWhere((c) => !c.isMissing);
       _target = const _FirstPage();
     }
   }
@@ -1256,7 +1259,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final pages = _pages[_chapter];
     final status = pages == null
         ? ''
-        : 'Chapter ${_chapter + 1} of ${book.chapters.length}'
+        : chapter.isMissing
+        ? 'Not translated'
+        : 'Chapter ${_ordinal(book, _chapter)} of '
+              '${_ordinal(book, book.chapters.length - 1)}'
               ' · ${_pagesLabel(page ?? 0, pages.length)}';
 
     return Focus(
@@ -1297,7 +1303,14 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       child: _layout(
         colors: colors,
         topBar: _TopBar(
-          title: chapter.title.isEmpty ? book.title : chapter.title,
+          title: chapter.isMissing
+              ? _missingLabel(
+                  chapter.missing,
+                  ref.watch(chapterNumberOffsetProvider(widget.bookId)),
+                )
+              : chapter.title.isEmpty
+              ? book.title
+              : chapter.title,
           colors: colors,
           // A book read as is has no translation to flag.
           hasSelection: _selected != null && !book.original,
@@ -1484,6 +1497,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _ => false,
   };
 
+  /// Which of the chapters with something to read the one at [index] is,
+  /// from 1.
+  static int _ordinal(ReaderBook book, int index) =>
+      book.chapters.take(index + 1).where((c) => !c.isMissing).length;
+
   /// "page 3 of 12", or "pages 3–4 of 12" for two side by side.
   String _pagesLabel(int page, int pageCount) {
     final last = math.min(page + _per, pageCount);
@@ -1501,7 +1519,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     ReaderColors colors,
     EdgeInsets padding,
   ) {
-    if (_per == 1) {
+    if (_per == 1 || chapter.isMissing) {
       return _pageView(chapter, layouts.single, typography, colors, padding);
     }
     return Row(
@@ -1532,6 +1550,20 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     ReaderColors colors,
     EdgeInsets padding,
   ) {
+    if (chapter.isMissing) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: _pageTapped,
+        child: Padding(
+          padding: padding,
+          child: _MissingPage(
+            bookId: widget.bookId,
+            missing: chapter.missing,
+            colors: colors,
+          ),
+        ),
+      );
+    }
     final content = _PageContent(
       registry: _pageContents,
       chapter: chapter,
@@ -1606,28 +1638,37 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             setState(_clearSelection);
             return;
           }
-          // Measured across the whole reader, as one of two pages side by
-          // side has only half of it.
-          final box = context.findRenderObject() as RenderBox?;
-          final width = box?.size.width ?? 0;
-          final x =
-              box?.globalToLocal(details.globalPosition).dx ??
-              details.localPosition.dx;
-          final touch = details.kind != PointerDeviceKind.mouse;
-          if (touch && x < width * 0.3) {
-            _turn(-1);
-          } else if (touch && x > width * 0.7) {
-            _turn(1);
-          } else if (_searching) {
-            // Puts the keyboard away to read around the match.
-            _focus.requestFocus();
-          } else {
-            _setChrome(!_chrome);
+          if (_pageTapped(details)) {
             _offerTranslation(layout, details.globalPosition);
           }
         },
         child: page,
       ),
     );
+  }
+
+  /// A tap on the page: at a side it turns the page, in the middle it
+  /// shows or hides the bars. Returns whether it did the latter.
+  bool _pageTapped(TapUpDetails details) {
+    // Measured across the whole reader, as one of two pages side by side
+    // has only half of it.
+    final box = context.findRenderObject() as RenderBox?;
+    final width = box?.size.width ?? 0;
+    final x =
+        box?.globalToLocal(details.globalPosition).dx ??
+        details.localPosition.dx;
+    final touch = details.kind != PointerDeviceKind.mouse;
+    if (touch && x < width * 0.3) {
+      _turn(-1);
+    } else if (touch && x > width * 0.7) {
+      _turn(1);
+    } else if (_searching) {
+      // Puts the keyboard away to read around the match.
+      _focus.requestFocus();
+    } else {
+      _setChrome(!_chrome);
+      return true;
+    }
+    return false;
   }
 }

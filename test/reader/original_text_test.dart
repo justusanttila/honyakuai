@@ -37,7 +37,7 @@ void main() {
       ],
     );
     expect(book.original, isTrue);
-    expect(book.untranslatedChapters, 0);
+    expect(book.chapters.any((c) => c.isMissing), isFalse);
     final blocks = book.chapters.single.blocks.whereType<ReaderTextBlock>();
     expect(blocks.map((b) => b.text.plain), [
       '第一話',

@@ -91,19 +91,31 @@ void main() {
       ],
     );
     expect(book.chapters, isEmpty);
-    expect(book.untranslatedChapters, 1);
   });
 
-  test('leaves out chapters with nothing translated and counts them', () {
+  test('chapters in a row with nothing translated share a page', () {
     final book = buildReaderBook(
       title: 'Book',
       chapters: [
         chapter(1, 'One', [('あ', null)]),
         chapter(2, 'Two', [('い', 'I.')]),
+        chapter(3, 'Three', [('う', null)]),
+        // A picture has nothing to translate, so nothing is missing.
+        chapter(4, '', [('{{IMG:0}}', null)]),
+        chapter(5, 'Five', [('え', null)]),
       ],
     );
-    expect(book.chapters.map((c) => c.key), ['c2']);
-    expect(book.untranslatedChapters, 1);
+    expect(book.chapters.map((c) => c.key), ['c1', 'c2', 'c3']);
+    expect(
+      [for (final c in book.chapters) c.missing.map((m) => m.title)],
+      [
+        ['One'],
+        <String>[],
+        ['Three', 'Five'],
+      ],
+    );
+    // A place in a chapter that is missing now is its page.
+    expect(book.indexOfKey('c5'), 2);
   });
 
   test('a page that is only a picture fills a page; one in the text does '

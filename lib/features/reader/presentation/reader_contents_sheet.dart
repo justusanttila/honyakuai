@@ -28,11 +28,23 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet> {
     // chapters before it show too.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_list.isAttached) return;
-      final index = widget.current;
+      final index = _rows(
+        widget.book,
+      ).indexWhere((row) => row.$1 == widget.current);
       if (index <= 0 || index >= _list.numberOfItems) return;
       _list.jumpToItem(index: index, scrollController: _scroll, alignment: 0.3);
     });
   }
+
+  /// The rows: each chapter by its index in the book, and in the place of
+  /// a page of missing chapters one for each of them.
+  static List<(int, MissingChapter?)> _rows(ReaderBook book) => [
+    for (final (i, chapter) in book.chapters.indexed)
+      if (chapter.isMissing)
+        for (final missing in chapter.missing) (i, missing)
+      else
+        (i, null),
+  ];
 
   @override
   void dispose() {
@@ -52,6 +64,7 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet> {
     final numberStyle = theme.textTheme.bodyMedium?.copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+    final rows = _rows(book);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -64,22 +77,33 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet> {
             controller: _scroll,
             listController: _list,
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-            itemCount: book.chapters.length,
-            itemBuilder: (context, i) {
+            itemCount: rows.length,
+            itemBuilder: (context, row) {
+              final (i, missing) = rows[row];
               final chapter = book.chapters[i];
-              final number = (chapter.number ?? i + 1) + offset;
-              final current = i == widget.current;
+              final number =
+                  (missing?.number ?? chapter.number ?? i + 1) + offset;
+              final title = missing?.title ?? chapter.title;
+              final current = i == widget.current && missing == null;
               final flags = chapter.blocks
                   .whereType<ReaderTextBlock>()
                   .where((b) => b.flagged)
                   .map((b) => b.ref)
                   .toSet()
                   .length;
-              final color = current ? scheme.onPrimaryContainer : null;
+              final color = current
+                  ? scheme.onPrimaryContainer
+                  : missing != null
+                  ? theme.disabledColor
+                  : null;
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 1),
                 child: ListTile(
-                  key: ValueKey('reader-contents-$i'),
+                  key: ValueKey(
+                    missing == null
+                        ? 'reader-contents-$i'
+                        : 'reader-missing-$number',
+                  ),
                   selected: current,
                   selectedTileColor: scheme.primaryContainer,
                   selectedColor: scheme.onPrimaryContainer,
@@ -102,13 +126,16 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet> {
                     ),
                   ),
                   title: Text(
-                    chapter.title.isEmpty ? 'Chapter $number' : chapter.title,
-                    style: current
-                        ? const TextStyle(fontWeight: FontWeight.w700)
-                        : null,
+                    title.isEmpty ? 'Chapter $number' : title,
+                    style: TextStyle(
+                      color: missing == null ? null : color,
+                      fontWeight: current ? FontWeight.w700 : null,
+                    ),
                   ),
                   subtitle: current
                       ? Text('Reading now', style: TextStyle(color: color))
+                      : missing != null
+                      ? Text('Not translated', style: TextStyle(color: color))
                       : null,
                   trailing: flags > 0
                       ? Tooltip(
@@ -128,16 +155,6 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet> {
             },
           ),
         ),
-        if (book.untranslatedChapters > 0)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-            child: Text(
-              '${book.untranslatedChapters} chapter'
-              '${book.untranslatedChapters == 1 ? ' is' : 's are'} not '
-              'translated yet and not shown.',
-              style: theme.textTheme.bodySmall,
-            ),
-          ),
       ],
     );
   }

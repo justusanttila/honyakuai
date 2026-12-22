@@ -239,6 +239,22 @@ class ReaderImageBlock extends ReaderBlock {
   final bool fullPage;
 }
 
+/// A chapter with nothing translated, which has no pages of its own.
+class MissingChapter {
+  const MissingChapter({
+    required this.id,
+    required this.chapterIndex,
+    required this.title,
+  });
+
+  final int id;
+  final int chapterIndex;
+  final String title;
+
+  int get number => chapterIndex + 1;
+  String get key => 'c$id';
+}
+
 class ReaderChapter {
   ReaderChapter({
     required this.key,
@@ -246,7 +262,19 @@ class ReaderChapter {
     required List<ReaderBlock> blocks,
     this.sourceUrl,
     this.number,
-  }) : blocks = List.unmodifiable(blocks);
+  }) : blocks = List.unmodifiable(blocks),
+       missing = const [];
+
+  /// The page in the place of [missing] chapters. It goes by the first
+  /// one's key, so a reader waiting on it is in that chapter once it is
+  /// translated.
+  ReaderChapter.missing(List<MissingChapter> missing)
+    : missing = List.unmodifiable(missing),
+      key = missing.first.key,
+      title = '',
+      blocks = const [],
+      sourceUrl = null,
+      number = missing.first.number;
 
   /// Stable name for saving the reading position (`c<chapter id>`).
   final String key;
@@ -256,16 +284,19 @@ class ReaderChapter {
   /// The chapter's page on a web novel site, for opening the original.
   final String? sourceUrl;
 
-  /// The chapter's number in the book (counting chapters the reader
-  /// leaves out), or null when not known.
+  /// The chapter's number in the book, or null when not known.
   final int? number;
+
+  /// The untranslated chapters this page stands for; empty for a chapter
+  /// there is something of to read.
+  final List<MissingChapter> missing;
+  bool get isMissing => missing.isNotEmpty;
 }
 
 class ReaderBook {
   ReaderBook({
     required this.title,
     required List<ReaderChapter> chapters,
-    this.untranslatedChapters = 0,
     this.original = false,
   }) : chapters = List.unmodifiable(chapters);
 
@@ -276,12 +307,12 @@ class ReaderBook {
   /// no translation to review, flag or discuss.
   final bool original;
 
-  /// Chapters left out because nothing in them is translated yet.
-  final int untranslatedChapters;
-
   bool get isEmpty => chapters.isEmpty;
 
-  int indexOfKey(String key) => chapters.indexWhere((c) => c.key == key);
+  /// The chapter named [key], or the page that stands in for it.
+  int indexOfKey(String key) => chapters.indexWhere(
+    (c) => c.key == key || c.missing.any((m) => m.key == key),
+  );
 }
 
 /// The database id of the chapter a [ReaderChapter.key] names, or null.
