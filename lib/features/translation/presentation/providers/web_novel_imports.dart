@@ -393,12 +393,6 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         repository: _ref.read(translationRepositoryProvider),
         bookId: bookId,
         parsed: parsed,
-        measure: await batchMeasureForBook(
-          _ref.read(translationRepositoryProvider).db,
-          bookId,
-          settings: _ref.read(translationContextSettingsProvider),
-          targetLanguage: _ref.read(targetLanguageProvider),
-        ),
       );
     } catch (e, st) {
       AppLogger().w(

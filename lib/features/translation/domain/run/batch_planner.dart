@@ -50,6 +50,7 @@ class BatchPlanner {
               chapterId: part.first.chapterId,
               chapterIndex: part.first.chapterIndex,
               rows: {for (final unit in part) unit.id},
+              again: again.contains(part.first.chapterIndex),
             ),
         ],
         answerTokens: parts.fold(0, (sum, part) => sum + _size(part)),

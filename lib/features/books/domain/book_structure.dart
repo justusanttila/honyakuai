@@ -6,11 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers/translation_providers.dart';
 
-import '../../epub/domain/services/epub_batch_builder.dart';
 import '../../input/domain/input_style_registry.dart';
-import '../../translation/data/models/translation_batch.dart';
 import '../../translation/data/repositories/translation_repository.dart';
-import '../../translation/domain/session/batch_sizing.dart';
 import '../data/book_image_store.dart';
 
 final bookStructureProvider = Provider<BookStructure>(
@@ -21,8 +18,7 @@ final bookStructureProvider = Provider<BookStructure>(
 );
 
 /// Reads a book's file once and stores everything the app needs from it:
-/// its chapters, the batches they are translated in, and an EPUB's
-/// pictures. From then on the book is read, translated, reviewed and
+/// its chapters with their text, and an EPUB's pictures. From then on the book is read, translated, reviewed and
 /// exported from the database, so the file may move or go, and a book
 /// arriving from another device needs no file at all.
 class BookStructure {
@@ -31,13 +27,12 @@ class BookStructure {
   final TranslationRepository repository;
   final BookImageStore images;
 
-  /// Parses the file at [path] and stores [bookId]'s chapters and batches
-  /// (and pictures). Returns the batches. Throws when the file is missing
-  /// or of a kind the app can't read.
-  Future<List<TranslationBatch>> storeFromFile({
+  /// Parses the file at [path] and stores [bookId]'s chapters (and
+  /// pictures). Throws when the file is missing or of a kind the app can't
+  /// read.
+  Future<void> storeFromFile({
     required String bookId,
     required String path,
-    required BatchMeasure measure,
   }) async {
     final file = File(path);
     if (!await file.exists()) {
@@ -75,26 +70,12 @@ class BookStructure {
       metadata['author'] = epub.Author ?? 'Unknown Author';
     }
 
-    final batches = await EpubBatchBuilder().buildTranslationBatches(
-      allPages: chapters,
-      bookTitle: metadata['title'] ?? 'Unknown',
-      bookAuthor: metadata['author'] ?? 'Unknown',
-      oneChapterPerContentBatch: parser.id == 'syosetu_html',
-      measure: measure,
-    );
-
-    final chapterIdMap = await repository.saveChaptersBulk(
+    await repository.saveChaptersBulk(
       bookId: bookId,
       chapters: chapters,
       bookMetadata: metadata,
     );
-    await repository.saveBatchesBulk(
-      bookId: bookId,
-      batches: batches,
-      chapterIdMap: chapterIdMap,
-    );
     if (epub != null) await images.storeFromBook(bookId, epub);
-    return batches;
   }
 
   /// [storeFromFile] for a book that has no chapters stored yet; a stored
@@ -102,16 +83,11 @@ class BookStructure {
   Future<bool> storeIfMissing({
     required String bookId,
     required String path,
-    required BatchMeasure measure,
   }) async {
-    if (await repository.db.chapterBatchJunctionDao.bookHasChapters(bookId)) {
+    if (await repository.db.paragraphsDao.bookHasChapters(bookId)) {
       return false;
     }
-    await storeFromFile(
-      bookId: bookId,
-      path: path,
-      measure: measure,
-    );
+    await storeFromFile(bookId: bookId, path: path);
     return true;
   }
 }

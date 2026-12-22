@@ -212,16 +212,7 @@ class ProjectController {
     try {
       await ref
           .read(bookStructureProvider)
-          .storeIfMissing(
-            bookId: book.id,
-            path: path,
-            measure: await batchMeasureForBook(
-              ref.read(translationRepositoryProvider).db,
-              book.id,
-              settings: ref.read(translationContextSettingsProvider),
-              targetLanguage: ref.read(targetLanguageProvider),
-            ),
-          );
+          .storeIfMissing(bookId: book.id, path: path);
     } catch (e, st) {
       // The book page tries again when it opens.
       AppLogger().w(

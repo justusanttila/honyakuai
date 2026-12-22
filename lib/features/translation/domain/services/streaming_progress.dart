@@ -5,9 +5,8 @@
 /// glossary entries and metadata (titles, author) never move the bar.
 library;
 
-import 'dart:math' show exp;
+import 'dart:math' show exp, max, min;
 
-import 'batch_estimates.dart';
 
 /// Counts the characters of translated text inside a streamed answer.
 ///
@@ -104,7 +103,7 @@ class _Frame {
 
 /// Turns the translated text streamed so far into a share of the running
 /// batch, by comparing the tokens written with the tokens the batch was
-/// expected to take ([BatchEstimates]).
+/// expected to take.
 ///
 /// The written text arrives as characters; [tokensPerCharacter] of the
 /// target language turns them into tokens. The estimate is corrected by
@@ -202,47 +201,46 @@ class BatchProgressEstimator {
 
 /// How far a translation run is, as a percentage: the expected tokens of
 /// the batches it is done with, plus the share of the running batch,
-/// against the expected tokens of all its batches ([BatchEstimates]).
-/// Until the batches are measured, each batch counts the same.
+/// against the expected tokens of all its batches.
 class RunProgress {
-  RunProgress(this.batches);
+  RunProgress(this.expectedTokens)
+    : _average = _averageOf(expectedTokens.values);
 
-  /// The run's batch numbers.
-  final List<int> batches;
+  /// The tokens of translation each batch of the run is expected to take,
+  /// by its number. A batch it is not known for (the book details, 0) counts
+  /// as an average one.
+  final Map<int, int> expectedTokens;
+  final int _average;
 
-  /// The batches the run is done with: translated, failed or found
-  /// translated already.
+  static int _averageOf(Iterable<int> tokens) {
+    final known = tokens.where((t) => t > 0);
+    return known.isEmpty ? 1 : known.reduce((a, b) => a + b) ~/ known.length;
+  }
+
+  /// The batches the run is done with, translated or failed.
   final Set<int> done = {};
 
   /// The running batch's number.
   int? running;
 
-  /// Expected tokens per batch; null until measured.
-  BatchEstimates? estimates;
-
   double _shown = 0;
 
-  /// The tokens of translation the running batch is expected to take; 0
-  /// while that is not known.
-  int get expected {
-    final batch = running;
-    final known = estimates;
-    return batch == null || known == null ? 0 : known.of(batch);
-  }
+  int _of(int batch) => switch (expectedTokens[batch]) {
+    final tokens? when tokens > 0 => tokens,
+    _ => _average,
+  };
+
+  /// The tokens of translation the running batch is expected to take.
+  int get expected => running == null ? 0 : _of(running!);
 
   /// The percentage with [share] of the running batch done. It never goes
-  /// back, also when the estimates arrive after the run started.
+  /// back.
   double percent(double share) {
-    final known = estimates;
-    final total = known?.total(batches) ?? 0;
-    var percent = known != null && total > 0
-        ? (known.total(done) + expected * share) / total * 100
-        : batches.isEmpty
-        ? 0.0
-        : (done.length + share) / batches.length * 100;
-    if (percent < _shown) percent = _shown;
-    if (percent > 100) percent = 100;
-    _shown = percent;
-    return percent;
+    final total = expectedTokens.keys.fold(0, (sum, b) => sum + _of(b));
+    if (total > 0) {
+      final past = done.fold(0, (sum, b) => sum + _of(b));
+      _shown = max(_shown, min(100, (past + expected * share) / total * 100));
+    }
+    return _shown;
   }
 }

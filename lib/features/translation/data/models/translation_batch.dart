@@ -4,6 +4,7 @@ class BatchPart {
     required this.chapterId,
     required this.chapterIndex,
     required this.rows,
+    this.again = false,
   });
 
   final int chapterId;
@@ -11,6 +12,10 @@ class BatchPart {
 
   /// The first row of each paragraph to translate.
   final Set<int> rows;
+
+  /// Whether they are translated anew: otherwise a paragraph that has got
+  /// its translation meanwhile (from another device) is left as it is.
+  final bool again;
 }
 
 /// What one request of a run asks the AI for. Batches exist only while a
@@ -46,6 +51,31 @@ class TranslationBatch {
   Set<int> get chapterIndices => isBookDetails
       ? const {bookDetailsIndex}
       : {for (final part in parts) part.chapterIndex};
+
+  /// The batch with only the paragraphs whose first row is in [rows].
+  TranslationBatch only(Set<int> rows) => TranslationBatch(
+    number: number,
+    label: label,
+    parts: [
+      for (final part in parts)
+        if (part.rows.intersection(rows) case final left when left.isNotEmpty)
+          BatchPart(
+            chapterId: part.chapterId,
+            chapterIndex: part.chapterIndex,
+            rows: left,
+            again: part.again,
+          ),
+    ],
+    answerTokens: answerTokens,
+  );
+
+  /// The same batch as the one numbered [number] of a run.
+  TranslationBatch withNumber(int number) => TranslationBatch(
+    number: number,
+    label: label,
+    parts: parts,
+    answerTokens: answerTokens,
+  );
 
   @override
   String toString() => label;
