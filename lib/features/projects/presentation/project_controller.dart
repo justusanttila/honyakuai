@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../books/presentation/book_titles_jobs.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/language/book_language_detection.dart';
 import '../../../core/language/languages.dart';
@@ -175,6 +176,7 @@ class ProjectController {
       inputStyle: ref.read(inputStyleIdProvider),
       readAsIs: readAsIs,
     );
+    ref.read(bookTitlesProvider.notifier).onBookAdded(book.id);
     await openBook(book);
     return book;
   }

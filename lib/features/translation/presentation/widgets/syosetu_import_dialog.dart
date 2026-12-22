@@ -10,6 +10,7 @@ import '../../../../core/utils/platform_files.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../books/presentation/book_navigation.dart';
+import '../../../books/presentation/book_titles_jobs.dart';
 import '../../../books/presentation/library_layout.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
 export '../../../input/domain/syosetu/syosetu_importer.dart'
@@ -472,6 +473,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                     value: _seriesId,
                     onChanged: (id) => setState(() => _seriesId = id),
                   ),
+                  _titleSwitch(),
                 ],
                 const SizedBox(height: 8),
                 _EpisodeLimit(
@@ -649,6 +651,16 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     subtitle: const Text('You can translate it later.'),
   );
 
+  /// Whether every new book gets a translated title as it arrives.
+  Widget _titleSwitch() => SwitchListTile(
+    key: const Key('import-translate-title'),
+    contentPadding: EdgeInsets.zero,
+    value: ref.watch(translateNewTitlesProvider),
+    onChanged: ref.read(translateNewTitlesProvider.notifier).set,
+    title: const Text('Translate the titles of new books'),
+    subtitle: const Text('Asks the AI for the title alone.'),
+  );
+
   /// Settings for adding a book file: its format.
   List<Widget> _fileOptions(BuildContext context) {
     final inputStyleId = ref.watch(inputStyleIdProvider);
@@ -676,6 +688,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         onChanged: (id) => setState(() => _seriesId = id),
       ),
       _readAsIsSwitch(),
+      if (!_readAsIs) _titleSwitch(),
       const SizedBox(height: 4),
       Wrap(
         spacing: 12,

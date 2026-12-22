@@ -178,14 +178,22 @@ class TranslationRepository {
       db.booksDao.getTranslatedMetadata(bookId);
 
   /// Whether the book's title, its synopsis and tags, and every chapter
-  /// title worth translating have their translation.
-  Future<bool> bookDetailsTranslated(String bookId) async {
+  /// title worth translating have their translation; with [chapters], only
+  /// the book's title and the titles of those, by index.
+  Future<bool> bookDetailsTranslated(
+    String bookId, {
+    Set<int>? chapters,
+  }) async {
     final book = await getBook(bookId);
     if (book == null) return false;
-    return bookDetailsDone(book, [
+    final titles = [
       for (final chapter in await getChaptersByBook(bookId))
-        (title: chapter.title, translated: chapter.translatedTitle),
-    ]);
+        if (chapters == null || chapters.contains(chapter.chapterIndex))
+          (title: chapter.title, translated: chapter.translatedTitle),
+    ];
+    return chapters == null
+        ? bookDetailsDone(book, titles)
+        : (book.translatedTitle ?? '').trim().isNotEmpty && titlesDone(titles);
   }
 
   /// [bookDetailsTranslated] for a book and chapter titles at hand.
@@ -195,9 +203,14 @@ class TranslationRepository {
   ) =>
       (book.translatedTitle ?? '').trim().isNotEmpty &&
       !book.detailsNeedTranslation &&
-      titles.every(
-        (t) => t.translated.trim().isNotEmpty || !isTitleToTranslate(t.title),
-      );
+      titlesDone(titles);
+
+  /// Whether none of the chapter [titles] waits for its translation.
+  static bool titlesDone(
+    Iterable<({String title, String translated})> titles,
+  ) => titles.every(
+    (t) => t.translated.trim().isNotEmpty || !isTitleToTranslate(t.title),
+  );
 
   static final _shortNumber = RegExp(r'^\d{1,2}$');
 
@@ -240,22 +253,17 @@ class TranslationRepository {
 
   /// Takes the translation off the whole text and every chapter title. The
   /// book keeps its translated title until the next run gives it a new one.
-  Future<void> resetAllTranslations(String bookId) =>
-      db.transaction(() async {
-        final chapters = await getChaptersByBook(bookId);
-        await db.paragraphsDao.clearTranslations([
-          for (final chapter in chapters) chapter.id,
-        ]);
-        await _clearTitles(chapters);
-      });
+  Future<void> resetAllTranslations(String bookId) => db.transaction(() async {
+    final chapters = await getChaptersByBook(bookId);
+    await db.paragraphsDao.clearTranslations([
+      for (final chapter in chapters) chapter.id,
+    ]);
+    await _clearTitles(chapters);
+  });
 
-  /// Takes the translation off the book's title, author, synopsis, tags
-  /// and chapter titles.
-  Future<void> resetMetadataTranslation(String bookId) =>
-      db.transaction(() async {
-        await db.booksDao.clearTranslatedDetails(bookId);
-        await _clearTitles(await getChaptersByBook(bookId));
-      });
+  /// Takes the translation off every chapter title.
+  Future<void> resetChapterTitles(String bookId) =>
+      db.transaction(() async => _clearTitles(await getChaptersByBook(bookId)));
 
   Future<void> _clearTitles(List<Chapter> chapters) async {
     for (final chapter in chapters) {

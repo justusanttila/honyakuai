@@ -20,7 +20,6 @@ class ChapterRunMarks {
     this.waiting = const {},
     this.queuedChapters = const {},
     this.allUntranslatedQueued = false,
-    this.metadataQueued = false,
   });
 
   static const none = ChapterRunMarks();
@@ -38,15 +37,11 @@ class ChapterRunMarks {
   /// Whether a queue item takes every untranslated chapter of the book.
   final bool allUntranslatedQueued;
 
-  /// Whether a queue item takes the title and chapter titles too.
-  final bool metadataQueued;
-
   bool get isEmpty =>
       current.isEmpty &&
       waiting.isEmpty &&
       queuedChapters.isEmpty &&
-      !allUntranslatedQueued &&
-      !metadataQueued;
+      !allUntranslatedQueued;
 
   /// The mark of the chapter at [chapterIndex]; one that is [translated] is
   /// never queued.
@@ -57,13 +52,6 @@ class ChapterRunMarks {
             (allUntranslatedQueued || queuedChapters.contains(chapterIndex))
         ? ChapterRunMark.queued
         : null;
-  }
-
-  /// The metadata row's mark; [translated] says whether it is done.
-  ChapterRunMark? ofMetadata({required bool translated}) {
-    if (current.contains(bookDetailsIndex)) return ChapterRunMark.translating;
-    if (waiting.contains(bookDetailsIndex)) return ChapterRunMark.queued;
-    return metadataQueued && !translated ? ChapterRunMark.queued : null;
   }
 
   /// Those of [chapters] that are untranslated and queued or being
@@ -83,8 +71,7 @@ class ChapterRunMarks {
       setEquals(other.current, current) &&
       setEquals(other.waiting, waiting) &&
       setEquals(other.queuedChapters, queuedChapters) &&
-      other.allUntranslatedQueued == allUntranslatedQueued &&
-      other.metadataQueued == metadataQueued;
+      other.allUntranslatedQueued == allUntranslatedQueued;
 
   @override
   int get hashCode => Object.hash(
@@ -92,7 +79,6 @@ class ChapterRunMarks {
     waiting.length,
     queuedChapters.length,
     allUntranslatedQueued,
-    metadataQueued,
   );
 }
 
@@ -120,7 +106,6 @@ final chapterRunMarksProvider = Provider.family<ChapterRunMarks, String>((
 
   final queued = <int>{};
   var all = false;
-  var metadata = false;
   for (final item in items) {
     final chapters = item.chapterIndices;
     if (chapters == null) {
@@ -128,7 +113,6 @@ final chapterRunMarksProvider = Provider.family<ChapterRunMarks, String>((
     } else {
       queued.addAll(chapters);
     }
-    if (item.translateMetadata) metadata = true;
   }
 
   return ChapterRunMarks(
@@ -136,6 +120,5 @@ final chapterRunMarksProvider = Provider.family<ChapterRunMarks, String>((
     waiting: pending.difference(current),
     queuedChapters: queued,
     allUntranslatedQueued: all,
-    metadataQueued: metadata,
   );
 });

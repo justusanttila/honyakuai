@@ -15,6 +15,8 @@ import 'package:honyakuai/features/books/domain/book_details_service.dart';
 import 'package:honyakuai/features/books/presentation/book_details_jobs.dart';
 import 'package:honyakuai/features/books/presentation/book_providers.dart';
 import 'package:honyakuai/features/books/presentation/book_screen.dart';
+import 'package:honyakuai/features/translation/domain/services/translation_orchestrator.dart'
+    show BookDetailsPart;
 import 'package:honyakuai/features/translation/presentation/widgets/run_status_bar.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,6 +27,8 @@ class _Details extends BookDetailsService {
   _Details(super.db);
 
   final asked = <String>[];
+  final parts = <BookDetailsPart>[];
+  final announced = <bool>[];
   final _answers = <String, Completer<void>>{};
 
   @override
@@ -36,8 +40,12 @@ class _Details extends BookDetailsService {
     AIService ai, {
     String targetLanguage = Languages.english,
     CancelToken? cancelToken,
+    Set<BookDetailsPart> parts = const {...BookDetailsPart.values},
+    bool announce = true,
   }) {
     asked.add(bookId);
+    this.parts.add(parts.single);
+    announced.add(announce);
     final answer = _answers[bookId] = Completer<void>();
     unawaited(
       cancelToken?.whenCancel.then((e) {
@@ -51,6 +59,8 @@ class _Details extends BookDetailsService {
   void fail(String bookId, String why) =>
       _answers[bookId]!.completeError(StateError(why));
 }
+
+const _title = {BookDetailsPart.title};
 
 void main() {
   late AppDatabase db;
@@ -99,9 +109,9 @@ void main() {
         container.read(bookDetailsJobProvider(id));
 
     test('a book is asked for once, and books go one after another', () async {
-      expect(jobs().start('a', title: 'A'), isTrue);
-      expect(jobs().start('a', title: 'A'), isFalse);
-      expect(jobs().start('b', title: 'B'), isTrue);
+      expect(jobs().start('a', title: 'A', parts: _title), isTrue);
+      expect(jobs().start('a', title: 'A', parts: _title), isFalse);
+      expect(jobs().start('b', title: 'B', parts: _title), isTrue);
       await pumpEventQueue();
       expect(details.asked, ['a']);
       expect(job('a')!.stage, BookDetailsStage.running);
@@ -116,15 +126,34 @@ void main() {
       expect(container.read(bookDetailsJobsProvider), isEmpty);
     });
 
-    test('a failure stays with its reason until it is tried again', () async {
+    test('the parts of a book go one after another, and one that fails '
+        'leaves the others', () async {
       jobs().start('a', title: 'A');
+      await pumpEventQueue();
+      details.fail('a', 'No title');
+      await pumpEventQueue();
+      expect(details.parts.last, BookDetailsPart.about);
+      expect(job('a')!.part, BookDetailsPart.about);
+      details.finish('a');
+      await pumpEventQueue();
+      details.finish('a');
+      await pumpEventQueue();
+      expect(details.parts, BookDetailsPart.values);
+      // Only the last says that the book is done.
+      expect(details.announced, [false, false, true]);
+      expect(job('a')!.part, BookDetailsPart.title);
+      expect(job('a')!.error, 'No title');
+    });
+
+    test('a failure stays with its reason until it is tried again', () async {
+      jobs().start('a', title: 'A', parts: _title);
       await pumpEventQueue();
       details.fail('a', 'No credit left');
       await pumpEventQueue();
       expect(job('a')!.stage, BookDetailsStage.failed);
       expect(job('a')!.error, 'No credit left');
 
-      expect(jobs().start('a', title: 'A'), isTrue);
+      expect(jobs().start('a', title: 'A', parts: _title), isTrue);
       await pumpEventQueue();
       expect(job('a')!.error, isNull);
       details.finish('a');
@@ -134,8 +163,8 @@ void main() {
 
     test('stopping ends the running one and starts no other', () async {
       jobs()
-        ..start('a', title: 'A')
-        ..start('b', title: 'B');
+        ..start('a', title: 'A', parts: _title)
+        ..start('b', title: 'B', parts: _title);
       await pumpEventQueue();
       await jobs().stopAll();
       expect(details.asked, ['a']);
@@ -168,34 +197,42 @@ void main() {
     void open() => appNavigatorKey.currentState!.push(
       MaterialPageRoute<void>(builder: (_) => const BookScreen(bookId: 'a')),
     );
-    final button = find.byKey(const Key('translate-details'));
+    final button = find.byKey(const Key('details-and-titles'));
     final bar = find.byKey(const Key('details-status-bar'));
+    Finder translate(String part) => find.byKey(Key('details-translate-$part'));
 
     open();
     await settle();
     expect(bar, findsNothing);
     await tester.tap(button);
     await settle();
-    expect(details.asked, ['a']);
+    expect(find.text('Not translated: 本'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('details-translate-all')));
+    await settle();
+    expect(details.parts, [BookDetailsPart.title]);
+    expect(tester.widget<TextButton>(translate('title')).onPressed, isNull);
 
-    appNavigatorKey.currentState!.pop();
+    details.fail('a', 'No credit left');
+    await settle();
+    expect(details.parts, [BookDetailsPart.title, BookDetailsPart.about]);
+    expect(find.text('Not translated: No credit left'), findsOneWidget);
+    expect(tester.widget<TextButton>(translate('title')).onPressed, isNotNull);
+    expect(tester.widget<TextButton>(translate('about')).onPressed, isNull);
+
+    appNavigatorKey.currentState!
+      ..pop()
+      ..pop();
     await settle();
     expect(find.text('home'), findsOneWidget);
     expect(bar, findsOneWidget);
 
     open();
     await settle();
-    expect(find.text('Translating book details…'), findsOneWidget);
-    expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
-    await tester.tap(button, warnIfMissed: false);
-    await settle();
-    expect(details.asked, ['a']);
-
-    details.fail('a', 'No credit left');
+    expect(find.textContaining('Translating: '), findsOneWidget);
+    details.finish('a');
     await settle();
     expect(bar, findsNothing);
     expect(find.text('Not translated: No credit left'), findsOneWidget);
-    expect(tester.widget<OutlinedButton>(button).onPressed, isNotNull);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(Duration.zero);

@@ -15,7 +15,6 @@ import '../../../../core/presentation/app_snack_bar.dart';
 
 class ActionButtonsWidget extends HookConsumerWidget {
   final ValueNotifier<Set<int>> selectedChapters;
-  final ValueNotifier<bool> selectedMetadata;
 
   /// On a phone the buttons sit in a bar pinned under the chapter list:
   /// Start takes the width and Export EPUB shrinks to an icon.
@@ -24,7 +23,6 @@ class ActionButtonsWidget extends HookConsumerWidget {
   const ActionButtonsWidget({
     super.key,
     required this.selectedChapters,
-    required this.selectedMetadata,
     this.compact = false,
   });
 
@@ -61,7 +59,7 @@ class ActionButtonsWidget extends HookConsumerWidget {
     final canStart =
         epubPath != null &&
         epubPathValid &&
-        (selectedChapters.value.isNotEmpty || selectedMetadata.value) &&
+        selectedChapters.value.isNotEmpty &&
         (!requiresApiKey || (apiKey != null && apiKey.isNotEmpty)) &&
         hasModels;
     final isTranslatingNow =
@@ -266,19 +264,12 @@ class ActionButtonsWidget extends HookConsumerWidget {
     final chapters = selectedChapters.value.toList();
     await ref
         .read(translationQueueProvider.notifier)
-        .add(
-          bookId: bookId,
-          chapterIndices: chapters,
-          translateMetadata: selectedMetadata.value,
-        );
+        .add(bookId: bookId, chapterIndices: chapters);
     selectedChapters.value = {};
-    selectedMetadata.value = false;
     snacks.success(
-      chapters.isEmpty
-          ? 'Queued the book\'s title and chapter titles.'
-          : 'Queued ${chapters.length} '
-                'chapter${chapters.length == 1 ? '' : 's'}. They are '
-                'translated after the current run.',
+      'Queued ${chapters.length} '
+      'chapter${chapters.length == 1 ? '' : 's'}. They are '
+      'translated after the current run.',
     );
   }
 
@@ -292,7 +283,6 @@ class ActionButtonsWidget extends HookConsumerWidget {
           epubPath: epubPath!,
           yamlPath: null,
           selectedChapterIndices: selectedChapters.value.toList(),
-          translateMetadata: selectedMetadata.value,
         );
   }
 

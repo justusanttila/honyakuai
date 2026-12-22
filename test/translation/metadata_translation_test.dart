@@ -224,67 +224,90 @@ void main() {
       expect(await detailsTranslated(), isTrue);
     });
 
-    test('the book page translates the first ten titles too, under '
-        'background work, and the run does the rest', () async {
-      final backend = QueueBackend([answer(1, 11, details: true)])
-        ..hold = Completer<void>();
+    test('each part is translated on its own, under background '
+        'work', () async {
+      final service = BookDetailsService(db);
       final key = BookDetailsService.backgroundWorkKey(bookId);
-      final done = BookDetailsService(db).translate(bookId, ai(backend));
+      final backend = QueueBackend([
+        answer(1, 1),
+        answer(1, 1, details: true),
+        answer(1, 101),
+        answer(101, 201),
+        answer(201, 251),
+      ])..hold = Completer<void>();
+      final title = service.translate(
+        bookId,
+        ai(backend),
+        parts: {BookDetailsPart.title},
+      );
       await pumpEventQueue();
       expect(BackgroundWork.instance.isHeld(key), isTrue);
-
       backend.hold!.complete();
-      await done;
+      await title;
       expect(BackgroundWork.instance.isHeld(key), isFalse);
-      expect((await book()).translatedSynopsis, 'Yuki sets out.');
       expect((await book()).translatedTitle, 'Test Novel');
-      expect(backend.requests, hasLength(1));
-      expect(backend.requests[0].last.content, contains('10. 第10話'));
-      expect(backend.requests[0].last.content, isNot(contains('第11話')));
-      final saved = await titles();
-      expect(saved.take(11), [for (var n = 1; n <= 10; n++) 'Episode $n', '']);
-      expect(await detailsTranslated(), isFalse);
+      expect((await book()).translatedAuthor, 'Taro Yamada');
+      expect((await book()).translatedSynopsis, isNull);
+      expect((await titles()).first, '');
 
-      // The run asks for only the other 240 titles.
-      final rest = QueueBackend([
-        answer(11, 111),
-        answer(111, 211),
-        answer(211, 251),
-      ]);
-      await run(rest);
-      expect(rest.requests, hasLength(3));
-      expect(rest.requests[0].last.content, contains('1. 第11話'));
+      await service.translate(
+        bookId,
+        ai(backend),
+        parts: {BookDetailsPart.about},
+      );
+      expect((await book()).translatedSynopsis, 'Yuki sets out.');
+      expect((await titles()).first, '');
+
+      await service.translate(bookId, ai(backend));
+      expect(backend.requests, hasLength(5));
       // The synopsis now only sets the tone; it is not asked for again.
-      expect(rest.requests[0].last.content, contains('Yuki sets out.'));
+      expect(backend.requests[2].last.content, contains('Yuki sets out.'));
       expect(
-        rest.requests[0].last.content,
+        backend.requests[2].last.content,
         isNot(contains('Also translate the synopsis')),
       );
       expect(await titles(), [for (var n = 1; n <= 250; n++) 'Episode $n']);
       expect(await detailsTranslated(), isTrue);
+
+      // Nothing left: no request.
+      await service.translate(bookId, ai(backend));
+      expect(backend.requests, hasLength(5));
     });
 
-    test(
-      'a book with ten titles or fewer is done from the book page',
-      () async {
-        final chapters = await repo.getChaptersByBook(bookId);
-        for (final ch in chapters.skip(5)) {
-          await repo.updateChapterTranslatedTitle(
-            ch.id,
-            'Done ${ch.chapterIndex}',
-          );
-        }
-        await repo.updateTranslatedMetadata(
-          bookId,
-          'Test Novel',
-          'Taro Yamada',
-        );
-        final backend = QueueBackend([answer(1, 6, details: true)]);
-        await BookDetailsService(db).translate(bookId, ai(backend));
-        expect(backend.requests[0].last.content, contains('5. 第5話'));
-        expect(await detailsTranslated(), isTrue);
-      },
-    );
+    test('a title written by hand stays when the book is translated for the '
+        'first time', () async {
+      await db.booksDao.setTranslatedTitle(bookId, 'My own title');
+      await run(
+        QueueBackend([
+          answer(1, 101, details: true),
+          answer(101, 201),
+          answer(201, 251),
+        ]),
+      );
+      expect((await book()).translatedTitle, 'My own title');
+      expect((await book()).translatedAuthor, 'Taro Yamada');
+      expect((await titles()).first, 'Episode 1');
+    });
+
+    test('a run over some chapters asks for their titles only', () async {
+      final backend = QueueBackend([answer(3, 5)]);
+      await translateBookMetadata(
+        repo: repo,
+        ai: ai(backend),
+        bookId: bookId,
+        originalTitle: 'テスト小説',
+        originalAuthor: '山田太郎',
+        parts: {BookDetailsPart.title, BookDetailsPart.chapterTitles},
+        onlyChapters: {2, 3},
+      );
+      expect(backend.requests.single.last.content, contains('2. 第4話'));
+      expect(
+        await repo.bookDetailsTranslated(bookId, chapters: {2, 3}),
+        isTrue,
+      );
+      expect(await repo.bookDetailsTranslated(bookId), isFalse);
+      expect((await titles()).take(5), ['', '', 'Episode 3', 'Episode 4', '']);
+    });
 
     test('a failed book page translation lets go of background work', () async {
       final backend = QueueBackend([

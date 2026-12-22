@@ -63,10 +63,17 @@ class OpenChapter extends ReviewChapter {
 
 /// A book's original title and its translated one (empty when not set).
 class BookTitles {
-  const BookTitles({required this.original, required this.translated});
+  const BookTitles({
+    required this.original,
+    required this.translated,
+    this.synopsis = '',
+    this.tags = const [],
+  });
 
   final String original;
   final String translated;
+  final String synopsis;
+  final List<String> tags;
 }
 
 /// Thrown when text was changed by something else since it was read, so

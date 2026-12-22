@@ -8,6 +8,7 @@ import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/background_work.dart';
 import '../../../../services/work_notices.dart';
+import '../../../books/presentation/book_titles_jobs.dart';
 import '../../../books/data/book_image_store.dart';
 import '../../../books/presentation/book_providers.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
@@ -345,7 +346,13 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
             (_) {},
             onError: (Object e) =>
                 AppLogger().w('Could not look up the novel\'s details: $e'),
-          ),
+          )
+          // After its synopsis is there, so the title fits the story.
+          .then((_) {
+            if (result.keptEpisodes == 0 && mounted) {
+              _ref.read(bookTitlesProvider.notifier).onBookAdded(bookId);
+            }
+          }),
     );
   }
 

@@ -7,6 +7,7 @@ import '../../../core/language/language_profile.dart';
 import '../../../core/language/languages.dart';
 import '../../../core/text/furigana.dart';
 import '../../ai/domain/services/ai_service.dart';
+import '../../books/domain/book_details_service.dart' show BookDetailsOf;
 import '../../glossary/data/models/glossary.dart';
 import '../../paragraphs/data/chapter_texts.dart';
 import '../../paragraphs/data/save_request.dart';
@@ -130,13 +131,19 @@ class ReviewRepository {
             : OpenChapter(text, await database.issuesOf(text));
       });
 
-  /// The book's original and translated titles.
+  /// The book's original and translated titles, with what the story is
+  /// about, translated where it is.
   Future<BookTitles> bookTitles(String bookId) async {
     final book = await database.booksDao.getBook(bookId);
     if (book == null) throw ArgumentError('The book is gone.');
+    final synopsis = (book.translatedSynopsis ?? '').trim();
     return BookTitles(
       original: book.title,
       translated: (book.translatedTitle ?? '').trim(),
+      synopsis: synopsis.isEmpty ? (book.synopsis ?? '').trim() : synopsis,
+      tags: book.translatedTagList.isEmpty
+          ? book.tagList
+          : book.translatedTagList,
     );
   }
 

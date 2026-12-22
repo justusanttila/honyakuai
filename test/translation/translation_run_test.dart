@@ -238,15 +238,15 @@ void main() {
     expect(shown.last, lessThan(100 / 3));
   });
 
-  test('the book details batch goes first when asked for, and only while '
+  test('the titles of the chapters a run covers go first, and only while '
       'untranslated', () async {
     final run = await _book((_, _) => null);
     await run.start(chapters: [1], metadata: true);
-    expect(run.orchestrator.attempts, ['Book details', 'Chapter 2']);
+    expect(run.orchestrator.attempts, ['Titles', 'Chapter 2']);
 
     run.orchestrator.attempts.clear();
-    await run.start(chapters: [0], metadata: true);
-    expect(run.orchestrator.attempts, ['Chapter 1']);
+    await run.start(chapters: [1], metadata: true);
+    expect(run.orchestrator.attempts, ['Chapter 2']);
   });
 
   test('a chosen translated batch is translated again, unless the run skips '

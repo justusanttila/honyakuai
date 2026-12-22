@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -5,7 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/providers/ai_service_provider.dart';
 import '../../../core/providers/project_provider.dart';
+import '../../../core/providers/settings_provider.dart';
+import '../../../core/presentation/app_snack_bar.dart';
 import '../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../projects/presentation/book_title_dialog.dart';
 import '../../projects/presentation/honorifics_dialog.dart';
@@ -26,11 +30,13 @@ import '../../translation/presentation/widgets/translation_queue_panel.dart';
 import '../../translation/presentation/widgets/web_novel_imports_list.dart';
 import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
+import '../domain/book_titles.dart';
 import '../domain/library_filter.dart';
 import '../domain/library_order.dart';
 import '../domain/shelves.dart';
 import 'book_cover.dart';
 import 'book_details_jobs.dart';
+import 'book_titles_jobs.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
 import 'book_screen.dart';
@@ -261,9 +267,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     icon: const FindNovelIcon(),
                     label: const Text('Find a novel'),
                   ),
+                  _TranslateTitlesButton(
+                    books: [
+                      for (final project in ordered) ...?byProject[project.id],
+                    ],
+                  ),
                 ],
               ),
             ),
+            const _TitlesError(),
             const WebNovelImportsList(),
             const SizedBox(height: 8),
             if (last != null && !searching) _LastRead(book: last),
@@ -377,6 +389,84 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       hint: 'The series name',
     );
     if (name != null) await ref.read(projectControllerProvider).create(name);
+  }
+}
+
+/// "Translate titles (12)": gives the books shown in their own language a
+/// title the reader can read. Not there when every one of [books], those
+/// the library lists now, has one.
+class _TranslateTitlesButton extends ConsumerWidget {
+  const _TranslateTitlesButton({required this.books});
+
+  final List<Book> books;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final titles = ref.watch(bookTitlesProvider);
+    final target = ref.watch(targetLanguageProvider);
+    final missing = [
+      for (final book in books)
+        if (titleNeedsTranslation(book, target)) book.id,
+    ];
+    if (titles.busy) {
+      return OutlinedButton.icon(
+        key: const Key('translate-titles'),
+        onPressed: null,
+        icon: const SizedBox.square(
+          dimension: 16,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        label: Text(
+          titles.total == 1
+              ? 'Translating a title'
+              : 'Translating titles: ${titles.done} of ${titles.total}',
+        ),
+      );
+    }
+    if (missing.isEmpty) return const SizedBox.shrink();
+    return OutlinedButton.icon(
+      key: const Key('translate-titles'),
+      onPressed: () => ref.read(aiServiceProvider) == null
+          ? Snacks.of(context).warning('Choose a model in Settings first.')
+          : unawaited(ref.read(bookTitlesProvider.notifier).translate(missing)),
+      icon: const Icon(Icons.translate, size: 18),
+      label: Text('Translate titles (${missing.length})'),
+    );
+  }
+}
+
+/// Why the last Translate titles left some books without one.
+class _TitlesError extends ConsumerWidget {
+  const _TitlesError();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final error = ref.watch(bookTitlesProvider.select((t) => t.error));
+    if (error == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Titles not translated: $error',
+              key: const Key('translate-titles-error'),
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Close',
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: ref.read(bookTitlesProvider.notifier).dismissError,
+          ),
+        ],
+      ),
+    );
   }
 }
 

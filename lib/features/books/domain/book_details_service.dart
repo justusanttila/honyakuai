@@ -13,7 +13,7 @@ import '../../glossary/data/repositories/glossary_repository.dart';
 import '../../input/domain/syosetu/syosetu_importer.dart';
 import '../../translation/data/repositories/translation_repository.dart';
 import '../../translation/domain/services/translation_orchestrator.dart'
-    show translateBookMetadata;
+    show BookDetailsPart, translateBookMetadata;
 import 'web_novel_details.dart';
 
 /// The details of a book as the book page shows them.
@@ -95,40 +95,40 @@ class BookDetailsService {
   static Future<int?> _listedInFile(Book book) =>
       listedEpisodesOfFile(book.epubPath);
 
-  /// How many chapter titles Translate book details does, the first ones
-  /// still untranslated: enough for the book page's list to read in the
-  /// translation, while the rest wait for a run's book details.
-  static const detailsChapterTitles = 10;
-
   /// Names the translation of [bookId]'s details to [BackgroundWork].
   static Object backgroundWorkKey(String bookId) => ('book details', bookId);
 
-  /// Translates the book's title, author, synopsis, tags and first
-  /// [detailsChapterTitles] chapter titles into [targetLanguage] (English
-  /// when not given) with [ai], with the request a run makes for them.
+  /// Translates what is missing of the book's [parts] into
+  /// [targetLanguage] (English when not given) with [ai], with the request
+  /// a run makes for them.
   ///
   /// Like a translation run, it keeps going with the app in the background
   /// under the background work notification, and says when it finished or
-  /// failed if nobody was looking.
+  /// failed if nobody was looking. Without [announce] it keeps quiet about
+  /// finishing, for a part that others of the same book follow.
   Future<void> translate(
     String bookId,
     AIService ai, {
     String targetLanguage = Languages.english,
     CancelToken? cancelToken,
+    Set<BookDetailsPart> parts = const {...BookDetailsPart.values},
+    bool announce = true,
   }) async {
     final book = await _db.booksDao.getBook(bookId);
     if (book == null) return;
     final key = backgroundWorkKey(bookId);
     BackgroundWork.instance.hold(key, 'Translating the book details');
     try {
-      await _translate(book, ai, targetLanguage, cancelToken);
-      unawaited(
-        WorkNotices.instance.show(
-          id: WorkNotices.bookDetails,
-          title: 'Book details translated',
-          message: book.shownTitle,
-        ),
-      );
+      await _translate(book, ai, targetLanguage, cancelToken, parts);
+      if (announce) {
+        unawaited(
+          WorkNotices.instance.show(
+            id: WorkNotices.bookDetails,
+            title: 'Book details translated',
+            message: book.shownTitle,
+          ),
+        );
+      }
     } catch (e) {
       // Stopped as the account's library closes: nothing to tell.
       if (cancelToken?.isCancelled ?? false) rethrow;
@@ -150,6 +150,7 @@ class BookDetailsService {
     AIService ai,
     String targetLanguage,
     CancelToken? cancelToken,
+    Set<BookDetailsPart> parts,
   ) async {
     final glossary = await GlossaryRepository(
       database: _db,
@@ -162,7 +163,7 @@ class BookDetailsService {
       originalAuthor: book.author ?? 'Unknown Author',
       glossary: glossary,
       languages: await languagesOfBook(_db, book.id, targetLanguage),
-      maxTitles: detailsChapterTitles,
+      parts: parts,
       cancelToken: cancelToken,
     );
   }

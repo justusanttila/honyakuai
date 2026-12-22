@@ -12,6 +12,7 @@ import 'chapter_selection/chapter_list_view.dart';
 import 'chapter_selection/chapter_run_marks.dart';
 import 'chapter_selection/selection_actions_bar.dart';
 import '../../../books/domain/book_details_service.dart';
+import '../../../books/presentation/details_and_titles_sheet.dart';
 import '../../../books/presentation/book_providers.dart';
 import '../providers/translation_queue_provider.dart';
 import '../providers/web_novel_imports.dart';
@@ -22,14 +23,12 @@ import '../../../../core/presentation/app_snack_bar.dart';
 class ChapterSelectionWidget extends HookConsumerWidget {
   final String epubPath;
   final ValueNotifier<Set<int>> selectedChapters;
-  final ValueNotifier<bool> selectedMetadata;
   final String bookId;
 
   const ChapterSelectionWidget({
     super.key,
     required this.epubPath,
     required this.selectedChapters,
-    required this.selectedMetadata,
     required this.bookId,
   });
 
@@ -48,7 +47,6 @@ class ChapterSelectionWidget extends HookConsumerWidget {
       },
       [stored],
     );
-    final metadataTranslated = ref.watch(bookDetailsTranslatedProvider(bookId));
 
     // Chapters that failed in the latest run and are shown in red.
     final failedChapters = ref.watch(failedChaptersProvider(bookId));
@@ -60,7 +58,6 @@ class ChapterSelectionWidget extends HookConsumerWidget {
           runMarks.busyChapters(stored.map((c) => c.chapterIndex), translated),
       [runMarks, stored],
     );
-    final metadataBusy = runMarks.ofMetadata(translated: false) != null;
 
     // Chapters that are translated, queued or being translated can't stay
     // chosen.
@@ -77,14 +74,6 @@ class ChapterSelectionWidget extends HookConsumerWidget {
       }
       return null;
     }, [stored, busyChapters, selectedChapters.value]);
-    useEffect(() {
-      if (selectedMetadata.value && (metadataTranslated || metadataBusy)) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          selectedMetadata.value = false;
-        });
-      }
-      return null;
-    }, [metadataTranslated, metadataBusy]);
 
     Future<void> load() async {
       isLoading.value = true;
@@ -163,7 +152,13 @@ class ChapterSelectionWidget extends HookConsumerWidget {
                   hasTranslation: stored.any((c) => c.hasText),
                 ),
                 actions: SelectionActionsBar(
-                  extra: [_LoadNewChaptersButton(bookId, epubPath)],
+                  extra: [
+                    DetailsAndTitlesButton(
+                      bookId: bookId,
+                      style: SelectionActionsBar.buttonStyle,
+                    ),
+                    _LoadNewChaptersButton(bookId, epubPath),
+                  ],
                   onSelectRange: displayItems.isEmpty
                       ? null
                       : () async {
@@ -190,16 +185,12 @@ class ChapterSelectionWidget extends HookConsumerWidget {
                   onToggleSelectAll: () {
                     if (selectAll.value) {
                       selectedChapters.value = {};
-                      selectedMetadata.value = false;
                     } else {
                       selectedChapters.value = {
                         for (final c in stored)
                           if (!notToChoose.contains(c.chapterIndex))
                             c.chapterIndex,
                       };
-                      if (!metadataTranslated && !metadataBusy) {
-                        selectedMetadata.value = true;
-                      }
                     }
                     selectAll.value = !selectAll.value;
                   },
@@ -242,34 +233,22 @@ class ChapterSelectionWidget extends HookConsumerWidget {
               ChapterListView(
                 items: pageItems,
                 numbers: pageNumbers,
-                metadataTranslated: metadataTranslated,
                 failedChapters: failedChapters,
                 runMarks: runMarks,
-                metadataStarted:
-                    ref.watch(hasTranslatedMetadataProvider(bookId)).value ??
-                    false,
                 selectedChapters: selectedChapters,
-                selectedMetadata: selectedMetadata,
-                onReset: (item) => switch (item.chapter) {
-                  null => ChapterSelectionResetDialogs.showResetMetadataDialog(
-                    context,
-                    ref,
-                    bookId,
-                  ),
-                  final chapter =>
+                onReset: (item) =>
                     ChapterSelectionResetDialogs.showResetChapterDialog(
                       context,
                       ref,
                       bookId,
                       item.label,
-                      chapter.chapterIndex,
-                      hasText: chapter.hasText,
+                      item.chapterIndex,
+                      hasText: item.chapter.hasText,
                     ),
-                },
                 onEditTitle: (item) => editChapterTitle(
                   context,
                   bookId: bookId,
-                  chapterIndex: item.chapterIndex!,
+                  chapterIndex: item.chapterIndex,
                 ),
               ),
               if (pages.length > 1) SliverToBoxAdapter(child: pageBar()),

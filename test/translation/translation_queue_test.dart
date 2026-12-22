@@ -41,7 +41,7 @@ class _FakeRuns extends TranslationStateNotifier {
     required String epubPath,
     required String? yamlPath,
     required List<int> selectedChapterIndices,
-    required bool translateMetadata,
+    bool translateMetadata = true,
     List<TranslationBatch>? retry,
     bool allChapters = false,
     bool skipTranslated = false,

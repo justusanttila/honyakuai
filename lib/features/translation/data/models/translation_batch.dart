@@ -26,11 +26,13 @@ class TranslationBatch {
     required this.label,
     required this.parts,
     required this.answerTokens,
-  });
+  }) : titlesOf = null;
 
-  /// The book's title, author, chapter titles, synopsis and tags.
-  const TranslationBatch.bookDetails({required this.number})
-    : label = 'Book details',
+  /// The book's title and author, and the titles of [titlesOf], as far as
+  /// they are missing. With [titlesOf] null, every chapter's title, and the
+  /// synopsis and tags.
+  const TranslationBatch.bookDetails({required this.number, this.titlesOf})
+    : label = titlesOf == null ? 'Book details' : 'Titles',
       parts = const [],
       answerTokens = 0;
 
@@ -44,6 +46,9 @@ class TranslationBatch {
 
   /// How many tokens its translation is expected to take.
   final int answerTokens;
+
+  /// The chapters whose titles book details take, by index; null for all.
+  final Set<int>? titlesOf;
 
   bool get isBookDetails => parts.isEmpty;
 
@@ -70,12 +75,14 @@ class TranslationBatch {
   );
 
   /// The same batch as the one numbered [number] of a run.
-  TranslationBatch withNumber(int number) => TranslationBatch(
-    number: number,
-    label: label,
-    parts: parts,
-    answerTokens: answerTokens,
-  );
+  TranslationBatch withNumber(int number) => isBookDetails
+      ? TranslationBatch.bookDetails(number: number, titlesOf: titlesOf)
+      : TranslationBatch(
+          number: number,
+          label: label,
+          parts: parts,
+          answerTokens: answerTokens,
+        );
 
   @override
   String toString() => label;

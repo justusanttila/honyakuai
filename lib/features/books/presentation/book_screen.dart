@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
-import '../../../core/providers/ai_service_provider.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/language/book_language_detection.dart';
@@ -34,7 +33,7 @@ import '../../account/domain/library_sync.dart';
 import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
 import 'book_cover.dart';
-import 'book_details_jobs.dart';
+import 'details_and_titles_sheet.dart';
 import 'book_navigation.dart';
 import 'book_queue_card.dart';
 import 'book_settings_screen.dart';
@@ -188,18 +187,6 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     }
   }
 
-  void _translateDetails(Book book) {
-    if (ref.read(aiServiceProvider) == null) {
-      Snacks.of(context).warning('Choose a model in Settings first.');
-      return;
-    }
-    // Shown once it is there, whatever was looked at before.
-    setState(() => _showOriginal = false);
-    ref
-        .read(bookDetailsJobsProvider.notifier)
-        .start(book.id, title: book.shownTitle);
-  }
-
   bool _downloading = false;
   String? _downloadError;
 
@@ -251,7 +238,6 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
-    final detailsJob = ref.watch(bookDetailsJobProvider(book.id));
     final novel = book.isWebNovel
         ? ref.watch(syosetuNovelOfBookProvider(book.epubPath)).value
         : null;
@@ -437,13 +423,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
           ],
         ),
       ],
-      if (book.detailsNeedTranslation || detailsJob != null) ...[
-        const SizedBox(height: 12),
-        _TranslateDetails(
-          job: detailsJob,
-          onTranslate: () => _translateDetails(book),
-        ),
-      ],
+      const SizedBox(height: 12),
+      DetailsAndTitlesButton(bookId: book.id, showsNote: true),
     ];
 
     return Scaffold(
@@ -681,55 +662,6 @@ class _Pill extends StatelessWidget {
           color: theme.colorScheme.onSecondaryContainer,
         ),
       ),
-    );
-  }
-}
-
-/// The Translate book details button, and in its place how far that is while
-/// it runs. The work belongs to the app, not to this page, so it shows the
-/// same when the page is opened again.
-class _TranslateDetails extends StatelessWidget {
-  const _TranslateDetails({required this.job, required this.onTranslate});
-
-  final BookDetailsJob? job;
-  final VoidCallback onTranslate;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final job = this.job;
-    final busy = job?.busy ?? false;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        OutlinedButton.icon(
-          key: const Key('translate-details'),
-          onPressed: busy ? null : onTranslate,
-          icon: busy
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.auto_awesome, size: 18),
-          label: Text(
-            busy ? 'Translating book details…' : 'Translate book details',
-          ),
-        ),
-        if (job != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            busy ? job.activity : 'Not translated: ${job.error}',
-            key: const Key('translate-details-note'),
-            maxLines: 4,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: busy
-                  ? theme.colorScheme.onSurfaceVariant
-                  : theme.colorScheme.error,
-            ),
-          ),
-        ],
-      ],
     );
   }
 }

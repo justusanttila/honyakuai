@@ -1,25 +1,19 @@
 import '../../../../../core/database/daos/paragraphs_dao.dart';
 
-/// A row of the chapter list: a chapter, or the book's own details.
+/// A row of the chapter list.
 class ChapterListItem {
-  const ChapterListItem(ChapterCounts this.chapter);
-  const ChapterListItem.bookDetails() : chapter = null;
+  const ChapterListItem(this.chapter);
 
-  /// Null for the book's details.
-  final ChapterCounts? chapter;
+  final ChapterCounts chapter;
 
-  bool get isMetadata => chapter == null;
+  /// The chapter's index in the book.
+  int get chapterIndex => chapter.chapterIndex;
 
-  /// The chapter's index in the book; null for the book's details.
-  int? get chapterIndex => chapter?.chapterIndex;
-
-  String get label =>
-      chapter?.shownTitle ?? 'Book Metadata (titles, synopsis, tags)';
+  String get label => chapter.shownTitle;
 }
 
-/// The rows for a book's [chapters]: its details first, then each chapter.
+/// The rows for a book's [chapters].
 List<ChapterListItem> chapterListItems(List<ChapterCounts> chapters) => [
-  if (chapters.isNotEmpty) const ChapterListItem.bookDetails(),
   for (final chapter in chapters) ChapterListItem(chapter),
 ];
 
@@ -42,24 +36,20 @@ class ChapterListPage {
   final int lastChapter;
 }
 
-/// Splits [items] into pages of [pageSize] rows. The metadata row, when
-/// there is one, counts as a row but holds no chapter.
+/// Splits [items] into pages of [pageSize] rows.
 List<ChapterListPage> chapterListPages(
   List<ChapterListItem> items, {
   int pageSize = chapterListPageSize,
 }) {
   final pages = <ChapterListPage>[];
-  var counted = 0;
   for (var start = 0; start < items.length; start += pageSize) {
     final end = (start + pageSize).clamp(0, items.length);
-    final first = counted + 1;
-    counted += items.sublist(start, end).where((i) => !i.isMetadata).length;
     pages.add(
       ChapterListPage(
         start: start,
         end: end,
-        firstChapter: first > counted ? counted : first,
-        lastChapter: counted,
+        firstChapter: start + 1,
+        lastChapter: end,
       ),
     );
   }
@@ -75,8 +65,7 @@ int firstUntranslatedPage(
 ) {
   for (final (p, page) in pages.indexed) {
     for (var i = page.start; i < page.end; i++) {
-      final chapter = items[i].chapterIndex;
-      if (chapter != null && !translated.contains(chapter)) return p;
+      if (!translated.contains(items[i].chapterIndex)) return p;
     }
   }
   return pages.isEmpty ? 0 : pages.length - 1;
@@ -91,7 +80,7 @@ Set<int> untranslatedChaptersBetween(
   int from,
   int? to,
 ) {
-  final ordered = [for (final item in items) ?item.chapterIndex];
+  final ordered = [for (final item in items) item.chapterIndex];
   final last = to == null ? ordered.length : to.clamp(0, ordered.length);
   return {
     for (var i = from < 1 ? 0 : from - 1; i < last; i++)
@@ -101,17 +90,15 @@ Set<int> untranslatedChaptersBetween(
 
 /// Each row's chapter number, counted from 1 in the list's order (the order
 /// range selection counts in) with [offset] added (a web novel imported
-/// from a later chapter). Null for the metadata row.
-List<String?> chapterNumbersOf(List<ChapterListItem> items, int offset) {
-  var counted = offset;
-  return [for (final item in items) item.isMetadata ? null : '${++counted}'];
-}
+/// from a later chapter).
+List<String> chapterNumbersOf(List<ChapterListItem> items, int offset) => [
+  for (var i = 0; i < items.length; i++) '${offset + i + 1}',
+];
 
 /// The titles of the book's chapters in the list's order, the order
 /// "Select from chapter" counts in.
 List<String> orderedChapterTitles(List<ChapterListItem> items) => [
-  for (final item in items)
-    if (!item.isMetadata) item.label,
+  for (final item in items) item.label,
 ];
 
 /// "First title – last title" for the rows of [page], or the one title

@@ -138,9 +138,10 @@ class DetailsStatusBar extends ConsumerWidget {
     final job = busy.first;
     final theme = Theme.of(context);
     final heading = 'Translating the details of ${job.title}';
+    final books = {for (final job in busy) job.bookId}.length;
     final detail = [
       job.activity,
-      if (busy.length > 1) '${busy.length - 1} queued',
+      if (books > 1) '${books - 1} queued',
     ].join(' · ');
     return Semantics(
       button: true,
