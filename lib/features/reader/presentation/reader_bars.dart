@@ -109,6 +109,7 @@ class _TopBar extends StatelessWidget {
     required this.hasSelection,
     required this.onFlag,
     required this.onContents,
+    required this.onSearch,
     required this.onSettings,
     required this.onClose,
   });
@@ -118,6 +119,7 @@ class _TopBar extends StatelessWidget {
   final bool hasSelection;
   final VoidCallback onFlag;
   final VoidCallback onContents;
+  final VoidCallback onSearch;
   final VoidCallback onSettings;
   final VoidCallback onClose;
 
@@ -182,6 +184,12 @@ class _TopBar extends StatelessWidget {
               label: const Text('Flag'),
               style: TextButton.styleFrom(foregroundColor: colors.text),
             ),
+          IconButton(
+            tooltip: 'Find in the book',
+            icon: const Icon(Icons.search),
+            color: colors.muted,
+            onPressed: onSearch,
+          ),
           IconButton(
             tooltip: 'Text and page settings',
             icon: const Icon(Icons.text_fields),

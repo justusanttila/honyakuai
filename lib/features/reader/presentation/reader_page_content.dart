@@ -8,6 +8,7 @@ class _PageContent extends StatefulWidget {
     required this.typography,
     required this.colors,
     required this.images,
+    this.search,
   });
 
   final ReaderChapter chapter;
@@ -15,6 +16,9 @@ class _PageContent extends StatefulWidget {
   final ReaderTypography typography;
   final ReaderColors colors;
   final ReaderImageLoader images;
+
+  /// The search whose matches the page marks, while one is open.
+  final TextSearchController? search;
 
   /// Where the page puts itself, under its layout, while it is built.
   final Map<ReaderPageLayout, _PageContentState>? registry;
@@ -89,6 +93,46 @@ class _PageContentState extends State<_PageContent> {
     return result;
   }
 
+  /// The marks of each text item, by item index.
+  final _marks = <int, GlobalKey>{};
+
+  /// Where the match the search is at lies, in [ancestor]'s coordinates, or
+  /// null when it isn't on this page.
+  Rect? currentMatchIn(RenderObject ancestor) {
+    for (final key in _marks.values) {
+      final render = key.currentContext?.findRenderObject();
+      if (render is! _RenderMatchMarks || !render.hasSize) continue;
+      final rect = render.currentRect;
+      if (rect == null) continue;
+      return MatrixUtils.transformRect(render.getTransformTo(ancestor), rect);
+    }
+    return null;
+  }
+
+  /// What the search found in [item]. A paragraph can run over two pages,
+  /// and so can a match: each page marks its own part.
+  _PieceMatches? _matchesIn(TextSlice item, ReaderTextBlock block) {
+    final search = widget.search;
+    final pattern = search?.pattern;
+    final id = (widget.chapter.key, item.block);
+    if (search == null || pattern == null || !search.hasMatchesIn(id)) {
+      return null;
+    }
+    final at = search.currentOrdinalIn(id);
+    final ranges = <(int, int)>[];
+    int? current;
+    for (final (ordinal, match)
+        in pattern.allMatches(block.text.plain).indexed) {
+      if (match.end <= item.start || match.start >= item.end) continue;
+      if (ordinal == at) current = ranges.length;
+      ranges.add((
+        math.max(match.start, item.start) - item.start,
+        math.min(match.end, item.end) - item.start,
+      ));
+    }
+    return ranges.isEmpty ? null : (ranges: ranges, current: current);
+  }
+
   @override
   Widget build(BuildContext context) {
     final layout = widget.layout;
@@ -103,11 +147,16 @@ class _PageContentState extends State<_PageContent> {
       switch (item) {
         case TextSlice():
           final text = block as ReaderTextBlock;
-          final widget = Text.rich(
-            typography.span(text, text.text.slice(item.start, item.end)),
-            textAlign: typography.alignFor(text),
-            textScaler: typography.textScaler,
-            textDirection: TextDirection.ltr,
+          final widget = _MatchMarks(
+            key: _marks.putIfAbsent(index, GlobalKey.new),
+            matches: _matchesIn(item, text),
+            colors: colors,
+            child: Text.rich(
+              typography.span(text, text.text.slice(item.start, item.end)),
+              textAlign: typography.alignFor(text),
+              textScaler: typography.textScaler,
+              textDirection: TextDirection.ltr,
+            ),
           );
           // Keyed, so the listener keeps its place (and its one
           // registration) when the page around it changes.

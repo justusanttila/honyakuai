@@ -161,6 +161,8 @@ class ReaderColors {
     required this.muted,
     required this.flag,
     required this.selection,
+    required this.match,
+    required this.currentMatch,
     required this.brightness,
   });
 
@@ -178,6 +180,10 @@ class ReaderColors {
   /// Behind selected text. The app's own colour follows its theme, not the
   /// page's, and can vanish on the page.
   final Color selection;
+
+  /// Behind the words a search found, and behind the ones it is at.
+  final Color match;
+  final Color currentMatch;
   final Brightness brightness;
 
   static const light = ReaderColors(
@@ -187,6 +193,8 @@ class ReaderColors {
     muted: Color(0xFF77736C),
     flag: Color(0x33F5A623),
     selection: Color(0x664A90D9),
+    match: Color(0xFFFFE69A),
+    currentMatch: Color(0xFFFFB74D),
     brightness: Brightness.light,
   );
 
@@ -197,6 +205,8 @@ class ReaderColors {
     muted: Color(0xFF735B40),
     flag: Color(0x4DD9702B),
     selection: Color(0x66527FA8),
+    match: Color(0xFFF7D368),
+    currentMatch: Color(0xFFF0994A),
     brightness: Brightness.light,
   );
 
@@ -207,6 +217,8 @@ class ReaderColors {
     muted: Color(0xFF8D8A85),
     flag: Color(0x40F5A623),
     selection: Color(0x805B8FC7),
+    match: Color(0x59FFC107),
+    currentMatch: Color(0xB3E65100),
     brightness: Brightness.dark,
   );
 
@@ -218,6 +230,8 @@ class ReaderColors {
     muted: Color(0xFF7D7A75),
     flag: Color(0x40F5A623),
     selection: Color(0x805B8FC7),
+    match: Color(0x59FFC107),
+    currentMatch: Color(0xB3E65100),
     brightness: Brightness.dark,
   );
 
