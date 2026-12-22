@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/features/paragraphs/data/batch_upgrade.dart';
 
 const _schema26 = '''
   CREATE TABLE books (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL,
@@ -308,7 +309,7 @@ void main() {
     expect(await column('SELECT scope FROM sync_rows'), ['library']);
     expect(await column('SELECT scope FROM sync_scopes'), ['library']);
     expect(await column('SELECT seq FROM sync_outbox'), isEmpty);
-    expect(await column('SELECT value FROM sync_meta'), ['edited']);
+    expect(await column('SELECT value FROM sync_meta'), [movedHere]);
     expect(
       await column(
         "SELECT name FROM pragma_table_info('glossary_entries') "
