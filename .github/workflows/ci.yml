@@ -63,7 +63,7 @@ jobs:
           SMOKE: >-
             test/widget_test.dart
             test/syosetu_importer_test.dart
-            test/epub_batch_builder_test.dart
+            test/paragraphs/batch_upgrade_test.dart
             test/translation/translation_run_test.dart
             test/translation_engine_json_repair_test.dart
             test/review/translation_checks_test.dart
