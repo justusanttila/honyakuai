@@ -33,6 +33,19 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
         .get();
   }
 
+  /// Whether the book's title, synopsis, tags or any chapter title is
+  /// translated.
+  Stream<bool> watchHasTranslatedMetadata(String bookId) => customSelect(
+    "SELECT EXISTS(SELECT 1 FROM books WHERE id = ?1 AND ("
+    "COALESCE(translated_title, '') <> '' "
+    "OR COALESCE(translated_synopsis, '') <> '' "
+    "OR COALESCE(translated_tags, '') NOT IN ('', '[]'))) "
+    "OR EXISTS(SELECT 1 FROM chapters WHERE book_id = ?1 "
+    "AND translated_title <> '') AS has",
+    variables: [Variable.withString(bookId)],
+    readsFrom: {chapters, attachedDatabase.books},
+  ).watchSingle().map((row) => row.read<bool>('has')).distinct();
+
   /// Get specific chapter by book and index
   Future<Chapter?> getChapterByBookAndIndex(
       String bookId, int chapterIndex) async {

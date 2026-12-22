@@ -34,6 +34,16 @@ final hasTranslatedChaptersProvider = StreamProvider.family<bool, String>((
   return db.chapterBatchJunctionDao.watchHasTranslatedContent(bookId);
 });
 
+/// Whether any of the book's metadata is translated: its title, synopsis or
+/// tags, or some chapter titles, though the rest may still wait.
+final hasTranslatedMetadataProvider = StreamProvider.family<bool, String>((
+  ref,
+  bookId,
+) {
+  final db = ref.watch(translationRepositoryProvider).db;
+  return db.chaptersDao.watchHasTranslatedMetadata(bookId);
+});
+
 /// Bumped when chapters are added to a book that is already loaded (a
 /// Syosetu novel loaded in parts), so the chapter list reads them again.
 final bookStructureRevisionProvider = StateProvider<int>((ref) => 0);

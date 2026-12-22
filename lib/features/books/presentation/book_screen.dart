@@ -37,6 +37,7 @@ import '../../account/domain/library_sync.dart';
 import '../domain/book_details_service.dart';
 import '../domain/book_download.dart';
 import 'book_cover.dart';
+import 'book_details_jobs.dart';
 import 'book_navigation.dart';
 import 'book_queue_card.dart';
 import 'library_layout.dart';
@@ -61,7 +62,6 @@ class BookScreen extends ConsumerStatefulWidget {
 
 class _BookScreenState extends ConsumerState<BookScreen> {
   bool _lookingUp = false;
-  bool _translating = false;
   bool _showOriginal = false;
 
   /// How long details looked up on the site count as fresh. After that,
@@ -196,28 +196,16 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     }
   }
 
-  Future<void> _translateDetails() async {
-    final ai = ref.read(aiServiceProvider);
-    final snacks = Snacks.of(context);
-    if (ai == null) {
-      snacks.warning('Choose a model in Settings first.');
+  void _translateDetails(Book book) {
+    if (ref.read(aiServiceProvider) == null) {
+      Snacks.of(context).warning('Choose a model in Settings first.');
       return;
     }
-    setState(() => _translating = true);
-    try {
-      await ref
-          .read(bookDetailsServiceProvider)
-          .translate(
-            widget.bookId,
-            ai,
-            targetLanguage: ref.read(targetLanguageProvider),
-          );
-      if (mounted) setState(() => _showOriginal = false);
-    } catch (e) {
-      snacks.error('Could not translate the details: $e');
-    } finally {
-      if (mounted) setState(() => _translating = false);
-    }
+    // Shown once it is there, whatever was looked at before.
+    setState(() => _showOriginal = false);
+    ref
+        .read(bookDetailsJobsProvider.notifier)
+        .start(book.id, title: book.shownTitle);
   }
 
   bool _downloading = false;
@@ -271,6 +259,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
+    final detailsJob = ref.watch(bookDetailsJobProvider(book.id));
     final novel = book.isWebNovel
         ? ref.watch(syosetuNovelOfBookProvider(book.epubPath)).value
         : null;
@@ -459,20 +448,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
           ],
         ),
       ],
-      if (book.detailsNeedTranslation) ...[
+      if (book.detailsNeedTranslation || detailsJob != null) ...[
         const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
-            onPressed: _translating ? null : _translateDetails,
-            icon: _translating
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.auto_awesome, size: 18),
-            label: const Text('Translate book details'),
-          ),
+        _TranslateDetails(
+          job: detailsJob,
+          onTranslate: () => _translateDetails(book),
         ),
       ],
     ];
@@ -713,6 +693,55 @@ class _Pill extends StatelessWidget {
           color: theme.colorScheme.onSecondaryContainer,
         ),
       ),
+    );
+  }
+}
+
+/// The Translate book details button, and in its place how far that is while
+/// it runs. The work belongs to the app, not to this page, so it shows the
+/// same when the page is opened again.
+class _TranslateDetails extends StatelessWidget {
+  const _TranslateDetails({required this.job, required this.onTranslate});
+
+  final BookDetailsJob? job;
+  final VoidCallback onTranslate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final job = this.job;
+    final busy = job?.busy ?? false;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        OutlinedButton.icon(
+          key: const Key('translate-details'),
+          onPressed: busy ? null : onTranslate,
+          icon: busy
+              ? const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.auto_awesome, size: 18),
+          label: Text(
+            busy ? 'Translating book details…' : 'Translate book details',
+          ),
+        ),
+        if (job != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            busy ? job.activity : 'Not translated: ${job.error}',
+            key: const Key('translate-details-note'),
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: busy
+                  ? theme.colorScheme.onSurfaceVariant
+                  : theme.colorScheme.error,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

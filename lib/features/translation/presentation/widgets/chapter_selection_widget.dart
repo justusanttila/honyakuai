@@ -389,6 +389,11 @@ class BatchSelectionWidget extends HookConsumerWidget {
                     translatedBatches: translatedBatches,
                     failedBatches: failedBatches,
                     runMarks: runMarks,
+                    metadataStarted:
+                        ref
+                            .watch(hasTranslatedMetadataProvider(bookId))
+                            .value ??
+                        false,
                     selectedChapters: selectedChapters,
                     selectedMetadata: selectedMetadata,
                     onResetBatch: (item) {

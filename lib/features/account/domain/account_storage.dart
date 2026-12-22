@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/database/daos/projects_dao.dart';
+import '../../../core/sync/lost_series.dart';
 import '../../../core/sync/sync_tables.dart';
 import 'library_sync.dart';
 
@@ -193,7 +194,8 @@ const _alias = 'merged_db';
 /// in [from] into [db]: the books added signed out into the account signing
 /// in, or a deleted account's into the signed-out library. A book both have
 /// (the same id, which names the book on every device) stays as [db] has
-/// it.
+/// it, in the series it has there; the other library's series for it,
+/// which would come in empty, isn't kept.
 ///
 /// The synced tables go as if another device had sent them, so an account
 /// syncs what came in. A book that came in keeps where its file is, whether
@@ -213,10 +215,26 @@ Future<void> mergeLibrary(AppDatabase db, File from) async {
     for (final row in await db.customSelect('SELECT id FROM books').get())
       row.read<String>('id'),
   };
+  final hadSeries = {
+    for (final project in await db.projectsDao.getProjects()) project.id,
+  };
   await db.customStatement('ATTACH DATABASE ? AS $_alias', [from.path]);
   try {
-    await copyRowsFrom(db, honyakuSyncTables(), alias: _alias);
+    final copied = await copyRowsFrom(db, honyakuSyncTables(), alias: _alias);
     await db.transaction(() async {
+      final placed = await db
+          .customSelect(
+            'SELECT theirs.project_id AS theirs, ours.project_id AS ours '
+            'FROM $_alias.books theirs JOIN main.books ours '
+            'ON ours.id = theirs.id WHERE theirs.project_id IS NOT NULL '
+            'AND ours.project_id IS NOT NULL',
+          )
+          .get();
+      for (final row in placed) {
+        final came = copied.keys['projects']?[row.read<int>('theirs')];
+        if (came is! int || hadSeries.contains(came)) continue;
+        await foldEmptySeries(db, from: came, into: row.read<int>('ours'));
+      }
       final local = await db
           .customSelect(
             'SELECT id, epub_path, yaml_path, images_stored_at, '

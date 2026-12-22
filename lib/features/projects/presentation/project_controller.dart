@@ -137,6 +137,26 @@ class ProjectController {
     return true;
   }
 
+  /// Opens the series the open book is in now, when a sync round moved the
+  /// book to another or deleted the open series: the glossary in use is
+  /// always the open book's.
+  Future<void> followOpenBook() async {
+    final current = ref.read(currentProjectIdProvider);
+    if (current == null) return;
+    final path = ref.read(epubPathProvider);
+    final book = path == null
+        ? null
+        : await _db.booksDao.getBook(bookIdForPath(path));
+    final projectId =
+        book?.projectId ??
+        (await _db.projectsDao.getProject(current) == null
+            ? await _db.projectsDao.ensureProject()
+            : current);
+    if (projectId == current) return;
+    ref.read(currentProjectIdProvider.notifier).state = projectId;
+    await ref.read(settingsServiceProvider).setCurrentProjectId(projectId);
+  }
+
   /// Adds the file at [path] as a book of [projectId], or of a series of
   /// its own when that is null, and opens it. A file that is a book
   /// already opens as that book. Throws [BookInOtherProjectException] when

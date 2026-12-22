@@ -26,6 +26,7 @@ order: 17
   <li>On your first device, save the <strong>recovery code</strong> it shows. Without it, losing every device loses the synced copy of your library.</li>
   <li>On each further device, sign in with the same account. Approve the new device on one that already syncs by checking that both show the same code, or use your recovery code.</li>
 </ol>
+<p>If you imported the same book on two devices before they synced, it comes together as one book, and what is translated on either stays.</p>
 
 <h3>Encrypted on Your Device</h3>
 <p>Everything is encrypted on your device before it is uploaded, book titles included, and the keys never leave your devices. The server only stores data it can't read, so nobody but you can read your library, the developer included.</p>

@@ -705,6 +705,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
             try {
               _attemptWritten = 0;
+              // A sync round can move the book to another series while it
+              // is translated: new terms go to the one it is in now.
+              final series =
+                  (await translationRepo.getBook(bookId))?.projectId ??
+                  projectId;
               batchResult = await withGenerationProgress(
                 _reportActivity,
                 onWritten: (tokens) => _attemptWritten += tokens,
@@ -717,7 +722,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
                   cancelToken,
                   ref,
                   temperature: ref.read(aiTemperatureProvider),
-                  projectId: projectId,
+                  projectId: series,
                 ),
               );
               succeeded = true;
@@ -1192,6 +1197,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Reset metadata translation
       await repository.resetMetadataTranslation(bookId);
       clearFailedBatches(bookId, const [0]);
+      // The chapter list shows the titles it read when it loaded.
+      ref.read(bookStructureRevisionProvider.notifier).state++;
 
       // Reset translation state to idle
       _idleUnlessRunning();

@@ -639,6 +639,10 @@ takes follow-up questions, which resend the turns so far.
   to the book. The UI says "chapters" throughout; the sites' word
   "episode" survives only in code names (`SyosetuEpisode`, the
   `episodes` import phase, the `data-episode` file attribute).
+  A Syosetu contents page lists 100 chapters, so an import starts at the
+  page of the last chapter held, stops at the page with the last one
+  asked for, and reads the final page only for the total. When the
+  chapters have moved it reads from the first page instead.
 - **Details**: after an import, `BookDetailsService`
   (books/domain/book_details_service.dart) stores the chapter total the
   table of contents listed, then looks up the synopsis, tags, status and
@@ -649,6 +653,14 @@ takes follow-up questions, which resend the turns so far.
   (`translateBookMetadata`) for the title, synopsis, tags and the first
   ten untranslated chapter titles (`maxTitles`), and marks that batch
   translated only when no titles are left; a run's batch does the rest.
+  These requests are jobs of `bookDetailsJobsProvider`
+  (books/presentation/book_details_jobs.dart), one at a time and apart
+  from the page, so the book page, the library row and
+  `DetailsStatusBar` (above the run bar) show the same job; a failure
+  stays with its reason until it is tried again.
+- **Resetting the metadata** is offered once any of it is translated
+  (`hasTranslatedMetadataProvider`), whether or not its batch is done,
+  and clears the title, author, synopsis, tags and chapter titles.
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
   any dialog. A novel that is being translated waits for its run, then
@@ -741,7 +753,13 @@ term found only inside a longer katakana or kanji word
     `<book>/batch/<index>`, `<series uid>/term/<term>`, honorifics
     `honorific-<term>`), so the same book imported on two devices before
     they synced comes together as one, and a deleted book imported again
-    comes back everywhere. A row from another device carries only synced
+    comes back everywhere. On such a first meeting an untranslated field
+    never replaces a translated one (`blanks`), whichever is newer. The
+    book can be in one series, so the other device's series for it is
+    folded into that one when it is left empty (core/sync/lost_series.dart,
+    also used by `mergeLibrary`). A book whose series was deleted
+    elsewhere gets a series of its own (`ProjectsDao.adoptLeftBooks`, after
+    each round and at start). A row from another device carries only synced
     columns, so every NOT NULL column without a default must be in the
     registry (test/core/sync_tables_test.dart checks this).
   - Server names (`LibraryNames`): the account's library project has the

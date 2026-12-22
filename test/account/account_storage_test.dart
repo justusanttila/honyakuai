@@ -162,6 +162,29 @@ void main() {
     expect(await books(), isEmpty);
   });
 
+  test(
+    'merging a book the account has leaves no empty series behind',
+    () async {
+      final storage = await start();
+      Future<int> own(String series) async {
+        await addBook(AppDatabase(), 'both');
+        final id = await AppDatabase().projectsDao.createProject(series);
+        await AppDatabase().booksDao.setProject('both', id);
+        return id;
+      }
+
+      await own('Signed out');
+      await storage.signedIn('a');
+      final ours = await own('Account');
+      await storage.mergeUnsigned();
+
+      expect(await books(), ['both']);
+      expect((await AppDatabase().booksDao.getBook('both'))!.projectId, ours);
+      final series = await AppDatabase().projectsDao.getProjects();
+      expect(series.map((s) => s.name), isNot(contains('Signed out')));
+    },
+  );
+
   test('a new library, with only the honorifics, asks nothing', () async {
     await start();
 
