@@ -8,10 +8,10 @@ const libraryScope = 'library';
 
 /// Which lines of a web novel wait for their translation, as SQL over the
 /// paragraph named {p}: Narou and Kakuyomu have them for any device. Lines
-/// joined by hand and pictures, which are never translated, sync at once.
+/// joined by hand, which get no translation of their own, sync at once.
 const _untranslatedNovel =
     "{p}.translation = '' AND {p}.joined = 0 "
-    "AND instr({p}.source, '{{IMG:') = 0 AND EXISTS "
+    'AND EXISTS '
     '(SELECT 1 FROM chapters c WHERE c.id = {p}.chapter_id '
     "AND (c.book_id LIKE 'syosetu-%' OR c.book_id LIKE 'kakuyomu-%'))";
 

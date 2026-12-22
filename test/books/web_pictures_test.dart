@@ -4,7 +4,6 @@ import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
@@ -20,7 +19,8 @@ final _jpg = Uint8List.fromList([0xFF, 0xD8, 0xFF, 9, 9]);
 const _pic1 = 'https://1.mitemin.net/userpageimage/viewimagebig/icode/i1/';
 const _pic2 = 'https://2.mitemin.net/userpageimage/viewimagebig/icode/i2/';
 
-String _novel() => '''
+String _novel() =>
+    '''
 <html><head><title>T</title>
 <link rel="canonical" href="https://ncode.syosetu.com/n1234/">
 </head><body>
@@ -83,7 +83,7 @@ void main() {
     await BookStructure(
       repository: TranslationRepository(db: db),
       images: images,
-    ).storeFromFile(bookId: book.id, path: file.path, measure: BatchMeasure(maxAnswerTokens: 6000));
+    ).storeFromFile(bookId: book.id, path: file.path);
     return book.id;
   }
 
@@ -143,33 +143,32 @@ void main() {
     expect(await images.missingWebRefs(bookId), [_pic2]);
   });
 
-  test('pictures the reader kept before are moved in, not downloaded', () async {
-    final old = Directory('${tmp.path}/reader_images')..createSync();
-    File(
-      '${old.path}/${BookImageStore.webCacheName(_pic1)}',
-    ).writeAsBytesSync(_png);
-    final images = store(oldCache: old);
-    final bookId = await addNovel(images);
+  test(
+    'pictures the reader kept before are moved in, not downloaded',
+    () async {
+      final old = Directory('${tmp.path}/reader_images')..createSync();
+      File(
+        '${old.path}/${BookImageStore.webCacheName(_pic1)}',
+      ).writeAsBytesSync(_png);
+      final images = store(oldCache: old);
+      final bookId = await addNovel(images);
 
-    await images.storeFromWeb(bookId);
+      await images.storeFromWeb(bookId);
 
-    expect(fetched.map((u) => u.toString()), [_pic2]);
-    expect(pauses, isEmpty);
-    expect(await images.findWeb(bookId, _pic1), _png);
-  });
+      expect(fetched.map((u) => u.toString()), [_pic2]);
+      expect(pauses, isEmpty);
+      expect(await images.findWeb(bookId, _pic1), _png);
+    },
+  );
 
   test('an export carries the web pictures', () async {
     final images = store();
     final bookId = await addNovel(images);
     await images.storeFromWeb(bookId);
-    await (db.update(db.batches)
-          ..where((b) => b.batchType.equals('content')))
-        .write(
-          const BatchesCompanion(
-            translatedText: Value('<p>Morning.</p><p>{{IMG:0}}</p>'),
-            isTranslated: Value(true),
-          ),
-        );
+    await db.customStatement(
+      "UPDATE paragraphs SET translation = CASE WHEN source LIKE '{{IMG%' "
+      "THEN source ELSE 'Morning.' END",
+    );
     final out = '${tmp.path}/out.epub';
 
     await ExportTranslationUsecase(
@@ -198,7 +197,12 @@ void main() {
     final chapter = String.fromCharCodes(
       zip.files.firstWhere((f) => f.name.endsWith('chapter_0.xhtml')).content,
     );
-    expect(chapter, contains('src="../${pngs.single.replaceFirst(RegExp(r'^.*?(?=Images/)'), '')}"'));
+    expect(
+      chapter,
+      contains(
+        'src="../${pngs.single.replaceFirst(RegExp(r'^.*?(?=Images/)'), '')}"',
+      ),
+    );
     expect(chapter, isNot(contains('mitemin')));
   });
 
@@ -222,7 +226,9 @@ void main() {
 
   test('a book from before gets its pages from its file', () async {
     final bookId = await addNovel(store());
-    await db.update(db.books).write(const BooksCompanion(sourceUrl: Value(null)));
+    await db
+        .update(db.books)
+        .write(const BooksCompanion(sourceUrl: Value(null)));
     await db
         .update(db.chapters)
         .write(const ChaptersCompanion(sourceUrl: Value(null)));

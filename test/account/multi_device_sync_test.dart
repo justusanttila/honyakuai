@@ -12,7 +12,6 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:encrypted_sync/testing/fake_cloud.dart';
 import 'package:encrypted_sync/testing/fake_keys.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/sync/sync_tables.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
@@ -57,46 +56,37 @@ extension on LibraryDevice {
     await BookStructure(
       repository: TranslationRepository(db: db),
       images: pictures,
-    ).storeFromFile(
-      bookId: book.id,
-      path: file.path,
-      measure: BatchMeasure(maxAnswerTokens: 6000),
-    );
+    ).storeFromFile(bookId: book.id, path: file.path);
     return book.id;
   }
 
-  /// The batches of [book] that hold its text, in order.
+  /// The lines of [book]'s text, in order.
   Future<List<Map<String, Object?>>> passages(String book) => rows(
-    'batches',
-    "book_id = '$book' AND batch_type <> 'metadata'",
-    'batch_index',
+    'paragraphs p JOIN chapters c ON c.id = p.chapter_id',
+    "c.book_id = '$book' AND p.source NOT LIKE '{{IMG%'",
+    'c.chapter_index, p.position',
   );
 
-  /// Stores a translation of the [index]th passage of [book], as a run does.
+  /// Stores a translation of the [index]th passage of [book], as a run and
+  /// an edit do.
   Future<void> translate(String book, int index, String text) async {
-    final batch = (await passages(book))[index];
-    await db.batchesDao.markBatchAsTranslated(batch['id']! as int, text);
+    final line = await db
+        .customSelect(
+          'SELECT p.id FROM paragraphs p JOIN chapters c '
+          "ON c.id = p.chapter_id WHERE c.book_id = '$book' "
+          "AND p.source NOT LIKE '{{IMG%' ORDER BY c.chapter_index, p.position "
+          'LIMIT 1 OFFSET $index',
+        )
+        .getSingle();
+    await db.paragraphsDao.saveTranslations({line.read<int>('id'): text});
   }
 
-  /// Edits the translation of the [index]th passage of [book] in the
-  /// review screen.
-  Future<void> edit(String book, int index, String text) async {
-    final batch = (await passages(book))[index];
-    final saved = await db.batchesDao.saveEditedTranslation(
-      batch['id']! as int,
-      expectedRevision: batch['revision']! as int,
-      translatedText: text,
-      translatedMarkdown: text,
-      reviewStatus: 'edited',
-      issues: '[]',
-      isTranslated: true,
-    );
-    expect(saved, isTrue);
-  }
+  Future<void> edit(String book, int index, String text) =>
+      translate(book, index, text);
 
   Future<List<String?>> translation(String book) async => [
-    for (final batch in await passages(book))
-      batch['translated_text'] as String?,
+    for (final line in await passages(book))
+      if (line['translation'] != '') line['translation'] as String?,
   ];
 
   /// A glossary term of the series [name], as the glossary page saves it.
@@ -371,7 +361,6 @@ void main() {
       await round(laptop);
 
       expect(await laptop.translation(book), ['Polished.']);
-      expect((await laptop.passages(book)).single['review_status'], 'edited');
       expect(
         [for (final p in await laptop.rows('projects')) p['name']],
         ['Saga of Light'],
@@ -459,7 +448,7 @@ void main() {
         for (final d in [laptop, phone, tablet]) {
           expect(await d.books(), isEmpty);
           expect(await d.glossary(), isEmpty);
-          expect(await d.rows('batches'), isEmpty);
+          expect(await d.rows('paragraphs'), isEmpty);
           expect([for (final p in await d.rows('projects')) p['name']], ['S']);
         }
         await expectSame([laptop, phone, tablet]);
@@ -514,7 +503,7 @@ void main() {
         await settle([phone, laptop]);
         for (final d in [laptop, phone]) {
           expect(await d.books(), isEmpty);
-          expect(await d.rows('batches'), isEmpty);
+          expect(await d.rows('paragraphs'), isEmpty);
         }
         await expectSame([laptop, phone]);
       },
@@ -789,7 +778,6 @@ void main() {
       await settle(devices);
       for (final d in devices) {
         expect(await d.translation(book), ['Pass 8 by tablet.']);
-        expect((await d.passages(book)).single['revision'], 9);
       }
       await expectSame(devices);
     });

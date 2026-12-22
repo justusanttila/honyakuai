@@ -10,10 +10,15 @@ import 'package:encrypted_sync/testing/fake_cloud.dart';
 import 'package:encrypted_sync/testing/fake_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/account/domain/library_names.dart';
 import 'package:honyakuai/features/account/domain/library_sync.dart';
+import 'package:honyakuai/features/account/domain/old_book_log.dart';
+import 'package:honyakuai/features/paragraphs/data/batch_upgrade.dart';
+import 'package:honyakuai/features/paragraphs/data/chapter_texts.dart';
+import 'package:honyakuai/features/paragraphs/domain/source_lines.dart';
+import 'package:drift_row_sync/drift_row_sync.dart';
+import 'package:encrypted_sync/crypto/encrypted_cloud.dart';
 import 'package:honyakuai/features/account/presentation/account_card.dart';
 import 'package:honyakuai/features/books/domain/book_download.dart';
 import 'package:honyakuai/features/books/domain/book_structure.dart';
@@ -22,6 +27,7 @@ import 'package:honyakuai/features/input/domain/web_novel_source_refill.dart';
 import 'package:honyakuai/features/projects/domain/project_library.dart';
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
 
+import '../helpers/texts.dart';
 import '../helpers/tiny_epub.dart';
 import 'library_device.dart';
 
@@ -119,15 +125,15 @@ void main() {
     // The library lists the book; its content stays in the cloud until
     // the book is opened.
     expect(await phone.titles(), await laptop.titles());
-    expect(await phone.count('SELECT count(*) FROM batches'), 0);
+    expect(await phone.count('SELECT count(*) FROM paragraphs'), 0);
     expect(await phone.sync.isDownloaded(book.id), isFalse);
     expect(await phone.downloadState(book.id), BookDownload.cloud);
 
     await phone.sync.download(book.id);
     expect(await phone.sync.isDownloaded(book.id), isTrue);
     expect(
-      await phone.count('SELECT count(*) FROM batches'),
-      await laptop.count('SELECT count(*) FROM batches'),
+      await phone.count('SELECT count(*) FROM paragraphs'),
+      await laptop.count('SELECT count(*) FROM paragraphs'),
     );
     expect(await phone.pictures.bytesOfHash(hash), isNotNull);
     expect(
@@ -195,10 +201,13 @@ void main() {
     final phone = await device('phone');
     await phone.join(laptop.keys.keptRecoveryCode!);
     await phone.sync.download(book.id);
-    expect(await phone.count('SELECT count(*) FROM batches'), greaterThan(0));
+    expect(
+      await phone.count('SELECT count(*) FROM paragraphs'),
+      greaterThan(0),
+    );
 
     await phone.sync.removeDownload(book.id);
-    expect(await phone.count('SELECT count(*) FROM batches'), 0);
+    expect(await phone.count('SELECT count(*) FROM paragraphs'), 0);
     expect(await phone.count('SELECT count(*) FROM chapters'), 0);
     expect(await phone.downloadState(book.id), BookDownload.cloud);
     expect(await phone.titles(), await laptop.titles());
@@ -212,13 +221,16 @@ void main() {
     // Nothing of the removal reaches the laptop.
     await phone.sync.syncNow();
     await laptop.sync.syncNow();
-    expect(await laptop.count('SELECT count(*) FROM batches'), greaterThan(0));
+    expect(
+      await laptop.count('SELECT count(*) FROM paragraphs'),
+      greaterThan(0),
+    );
 
     // Opening it again brings it back.
     await phone.sync.download(book.id);
     expect(
-      await phone.count('SELECT count(*) FROM batches'),
-      await laptop.count('SELECT count(*) FROM batches'),
+      await phone.count('SELECT count(*) FROM paragraphs'),
+      await laptop.count('SELECT count(*) FROM paragraphs'),
     );
 
     // Deleting the book on the laptop deletes its log in the cloud and the
@@ -245,11 +257,12 @@ void main() {
     await BookStructure(
       repository: TranslationRepository(db: laptop.db),
       images: laptop.pictures,
-    ).storeFromFile(
-      bookId: book.id,
-      path: file.path,
-      measure: BatchMeasure(maxAnswerTokens: 6000),
-    );
+    ).storeFromFile(bookId: book.id, path: file.path);
+    // A translated line goes with its original, whatever the site does.
+    final chapter = (await laptop.db.chapterTexts(book.id)).first;
+    await laptop.db.paragraphsDao.saveTranslations({
+      chapter.paragraphs[1].id: 'The second line.',
+    });
     await laptop.signIn();
     await laptop.sync.syncNow();
     expect(laptop.sync.status, LibrarySyncStatus.synced);
@@ -257,17 +270,18 @@ void main() {
     final phone = await device('phone');
     await phone.join(laptop.keys.keptRecoveryCode!);
     await phone.sync.download(book.id);
-    const sql =
-        "SELECT original_text AS t FROM batches WHERE batch_type <> 'metadata' "
-        'ORDER BY batch_index';
     Future<List<String>> texts(LibraryDevice d) async => [
-      for (final row in await d.db.customSelect(sql).get())
-        row.read<String>('t'),
+      for (final chapter in await d.db.chapterTexts(book.id))
+        for (final p in chapter.paragraphs)
+          '${p.alias} ${p.source}=${p.translation ?? ''}',
     ];
     final laptopTexts = await texts(laptop);
-    expect(laptopTexts, hasLength(2));
-    expect(laptopTexts.every((t) => t.contains('本文')), isTrue);
-    expect(await texts(phone), ['', '']);
+    expect(laptopTexts, [
+      'c1.1 第一話の本文。=',
+      'c1.2 二行目。=The second line.',
+      'c2.1 第二話の本文。=',
+    ]);
+    expect(await texts(phone), ['c1.2 二行目。=The second line.']);
 
     // The phone's download (here: the novel's file, as the site gives it).
     final phoneSites = Directory('${tmp.path}/phone/syosetu')
@@ -291,6 +305,195 @@ void main() {
     final before = server.commitCalls;
     await phone.sync.syncNow();
     expect(server.commitCalls, before);
+
+    // Translated on the phone, a line finds its place on the laptop.
+    final second = (await phone.db.chapterTexts(book.id)).last;
+    await phone.db.paragraphsDao.saveTranslations({
+      second.paragraphs.single.id: 'Chapter two.',
+    });
+    await phone.sync.syncNow();
+    await laptop.sync.syncNow();
+    expect((await texts(laptop)).last, 'c2.1 第二話の本文。=Chapter two.');
+    expect(await texts(laptop), await texts(phone));
+
+    // Taking the book off the phone takes the lines that never synced too.
+    await phone.sync.removeDownload(book.id);
+    expect(await phone.count('SELECT count(*) FROM paragraphs'), 0);
+    await laptop.sync.syncNow();
+    expect(await texts(laptop), hasLength(3));
+  });
+
+  test('a line the author added, taken from the site by two devices, stays '
+      'one line when one of them translates it', () async {
+    final laptop = await device('laptop');
+    await laptop.db.seedBook('syosetu-n1', title: '小説');
+    await laptop.db.seedChapter('syosetu-n1', 0, [
+      ('一。', 'One.'),
+      ('三。', 'T.'),
+    ]);
+    await laptop.signIn();
+    await laptop.sync.syncNow();
+    final phone = await device('phone');
+    await phone.join(laptop.keys.keptRecoveryCode!);
+    await phone.sync.download('syosetu-n1');
+    const site = [SourceLine('一。'), SourceLine('二。'), SourceLine('三。')];
+    for (final d in [laptop, phone]) {
+      final id = (await d.db.chapterTexts('syosetu-n1')).single.chapterId;
+      expect(await WebNovelSourceRefill.fillChapter(d.db, id, site), isTrue);
+    }
+    final added = (await laptop.db.chapterTexts('syosetu-n1')).single;
+    await laptop.db.paragraphsDao.saveTranslations({
+      added.paragraphs[1].id: 'Two.',
+    });
+    await laptop.sync.syncNow();
+    await phone.sync.syncNow();
+    await laptop.sync.syncNow();
+    for (final d in [laptop, phone]) {
+      expect(await d.db.translationsOf('syosetu-n1', 0), [
+        'One.',
+        'Two.',
+        'T.',
+      ]);
+    }
+  });
+
+  group('books that synced in batches', () {
+    /// Puts [bookId]'s log from before in the cloud, as an older build of
+    /// [device] left it: one translated chapter and one that is not.
+    Future<String> oldLog(LibraryDevice device, String bookId) async {
+      final names = LibraryNames(device.keys, device.auth.account!.id);
+      final script = await names.oldScriptOf(bookId);
+      final directory = EncryptedDirectory(device.cloud, device.keys);
+      final store = EncryptedDocumentStore(device.cloud, device.keys);
+      await directory.addScript(script, names.libraryId, bookId);
+      await store.registerPeer(script, peerId: 'old', deviceId: 'old');
+      final db = OldBookDatabase();
+      for (final statement in oldBookTables) {
+        await db.customStatement(statement);
+      }
+      final sync = RowSync(
+        db,
+        oldBookSyncTables,
+        device: 'old',
+        log: _ScriptLog(bookId, script, store),
+      );
+      await sync.install();
+      await db.customStatement('INSERT INTO books (id) VALUES (?)', [bookId]);
+      for (final (i, translated) in ['Morning.', ''].indexed) {
+        await db.customStatement(
+          'INSERT INTO chapters (book_id, chapter_index, title, '
+          'translated_title, html_prefix, html_suffix, source_href, '
+          "image_refs) VALUES (?, ?, '話', '', '', '', '', '[]')",
+          [bookId, i],
+        );
+        await db.customStatement(
+          'INSERT INTO batches (book_id, batch_index, batch_type, '
+          'original_text, translated_text, is_translated, source_markdown, '
+          'translated_markdown, issues) '
+          "VALUES (?, ?, 'content', '<p>朝。</p>', ?, ?, ?, ?, '[]')",
+          [
+            bookId,
+            i,
+            translated,
+            translated.isEmpty ? 0 : 1,
+            translated.isEmpty ? '[]' : '["朝。"]',
+            translated.isEmpty ? '[]' : '["$translated"]',
+          ],
+        );
+        await db.customStatement(
+          'INSERT INTO chapter_batch_junction (chapter_id, batch_id, '
+          'sequence_order) VALUES (?, ?, 0)',
+          [i + 1, i + 1],
+        );
+      }
+      await sync.push();
+      await db.close();
+      return script;
+    }
+
+    /// Marks [bookId] as the upgrade does with a synced book it converted.
+    Future<void> converted(LibraryDevice device, String bookId) async {
+      await device.db.customStatement(
+        'CREATE TABLE IF NOT EXISTS sync_meta '
+        '(key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+      );
+      await device.db.customStatement(
+        'INSERT INTO sync_meta (key, value) VALUES (?, ?)',
+        [movedKey(bookId), movedHere],
+      );
+    }
+
+    test('one only the cloud has becomes paragraphs when it is downloaded, '
+        'and its old log goes', () async {
+      final laptop = await device('laptop');
+      await laptop.signIn();
+      await laptop.sync.syncNow();
+      final old = await oldLog(laptop, 'file-1');
+      await laptop.db.seedBook('file-1');
+      await laptop.db.customStatement(
+        "UPDATE books SET download_state = 'cloud'",
+      );
+      await laptop.sync.syncNow();
+      expect(server.scripts, hasLength(2), reason: 'nothing moves unasked');
+
+      await laptop.sync.download('file-1');
+      expect(
+        laptop.sync.status,
+        LibrarySyncStatus.synced,
+        reason: '${laptop.sync.error}',
+      );
+      expect(await laptop.sync.isDownloaded('file-1'), isTrue);
+      expect(await laptop.db.translationsOf('file-1', 0), ['Morning.']);
+      expect(await laptop.db.translationsOf('file-1', 1), ['']);
+      expect(server.scripts[old]!.deleted, isTrue);
+      expect(await booksToRecheck(laptop.db), ['file-1']);
+
+      final phone = await device('phone');
+      await phone.join(laptop.keys.keptRecoveryCode!);
+      await phone.sync.download('file-1');
+      expect(await phone.db.translationsOf('file-1', 0), ['Morning.']);
+    });
+
+    test('converted on two devices, the first one\'s later edit stays and '
+        'what only the second had arrives', () async {
+      final laptop = await device('laptop');
+      await laptop.signIn();
+      await laptop.sync.syncNow();
+      final old = await oldLog(laptop, 'file-1');
+      final phone = await device('phone');
+      for (final d in [laptop, phone]) {
+        await d.db.seedBook('file-1');
+        await d.db.seedChapter('file-1', 0, [('朝。', 'Morning.')]);
+        await converted(d, 'file-1');
+      }
+      // Synced from the phone to the old log after the laptop last looked.
+      await laptop.db.seedChapter('file-1', 1, [('夜。', null)]);
+      await phone.db.seedChapter('file-1', 1, [('夜。', 'Night.')]);
+
+      await laptop.sync.syncNow();
+      expect(server.scripts[old]!.deleted, isTrue);
+      final line = (await laptop.db.chapterTexts('file-1')).first.paragraphs;
+      await laptop.db.paragraphsDao.saveTranslations({line.single.id: 'Dawn.'});
+      await laptop.sync.syncNow();
+
+      await phone.join(laptop.keys.keptRecoveryCode!);
+      expect(
+        phone.sync.status,
+        LibrarySyncStatus.synced,
+        reason: '${phone.sync.error}',
+      );
+      await laptop.sync.syncNow();
+      for (final d in [laptop, phone]) {
+        expect(await d.db.translationsOf('file-1', 0), ['Dawn.']);
+        expect(await d.db.translationsOf('file-1', 1), ['Night.']);
+        expect(
+          await d.count(
+            "SELECT count(*) FROM sync_meta WHERE key LIKE 'moved:%'",
+          ),
+          0,
+        );
+      }
+    });
   });
 
   test('an account without a sync subscription keeps its library on the '
@@ -885,6 +1088,32 @@ void main() {
       ),
     );
   });
+}
+
+/// Commits one book's rows to a script chosen by the test.
+class _ScriptLog implements RowLog {
+  _ScriptLog(this.scope, this.script, this.store);
+
+  final String scope;
+  final String script;
+  final EncryptedDocumentStore store;
+
+  @override
+  Future<int> commit(String scope, String id, Uint8List bytes) async =>
+      scope != this.scope
+      ? 0
+      : store.commitBatch(
+          script,
+          batchId: id,
+          peerId: 'old',
+          framingVersion: rowBatchFormat,
+          changeVersion: rowBatchFormat,
+          changeCount: 1,
+          payload: bytes,
+        );
+
+  @override
+  Future<List<LoggedBatch>> after(String scope, int position) async => const [];
 }
 
 const _novelHtml = '''<!DOCTYPE html>

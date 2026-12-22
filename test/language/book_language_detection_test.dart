@@ -7,31 +7,15 @@ import 'package:honyakuai/core/language/book_languages.dart';
 import 'package:honyakuai/core/language/languages.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/texts.dart';
+
 void main() {
   late AppDatabase db;
   late SharedPreferences prefs;
 
   Future<void> addBook(String id, String language, String text) async {
-    await db
-        .into(db.books)
-        .insert(
-          BooksCompanion.insert(
-            id: id,
-            title: id,
-            language: language,
-            createdAt: DateTime(2026),
-            lastAccessedAt: DateTime(2026),
-          ),
-        );
-    await db.batchesDao.insertBatch(
-      BatchesCompanion.insert(
-        bookId: id,
-        batchIndex: 1,
-        batchType: 'content',
-        originalText: text,
-        translatedText: '',
-      ),
-    );
+    await db.seedBook(id, title: id, language: language);
+    await db.seedChapter(id, 0, [(text, null)]);
   }
 
   setUp(() async {
@@ -78,7 +62,7 @@ void main() {
       'j',
       'ja',
       '<p>俺は<ruby>東城<rt>とうじょう</rt></ruby>刃更。どこにでもいる普通の高校生'
-      'だったはずなのに、ある日突然、異世界に召喚されてしまった。</p>',
+          'だったはずなのに、ある日突然、異世界に召喚されてしまった。</p>',
     );
     expect(await BookLanguageDetection.ensure(db, prefs, 'j'), 'ja');
   });

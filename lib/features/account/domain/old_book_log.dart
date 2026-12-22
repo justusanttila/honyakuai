@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:drift_row_sync/drift_row_sync.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../../core/database/app_database.dart';
 import '../../../core/sync/sync_tables.dart';
@@ -21,15 +22,15 @@ class OldBookLog {
   /// with the books on the device. The rows are this device's own, so they
   /// go to the book's new log. Returns false when the log has no chapters.
   Future<bool> writeTo(AppDatabase db) async {
-    final old = _OldDatabase();
+    final old = OldBookDatabase();
     try {
-      for (final statement in _oldTables) {
+      for (final statement in oldBookTables) {
         await old.customStatement(statement);
       }
       await old.customStatement('INSERT INTO books (id) VALUES (?)', [bookId]);
       final sync = RowSync(
         old,
-        _oldSyncTables,
+        oldBookSyncTables,
         device: 'reader',
         log: _ReadOnlyLog(bookId, batches),
       );
@@ -116,7 +117,8 @@ const _batchColumns = [
 ];
 
 /// The tables of database version 26, as far as a book's log fills them.
-const _oldTables = [
+@visibleForTesting
+const oldBookTables = [
   'CREATE TABLE books (id TEXT NOT NULL PRIMARY KEY)',
   'CREATE TABLE chapters (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT, '
       'book_id TEXT NOT NULL, chapter_index INTEGER NOT NULL, '
@@ -141,7 +143,8 @@ const _oldTables = [
 
 /// How those builds synced them. A web novel's Japanese came without its
 /// `original_text`.
-const _oldSyncTables = [
+@visibleForTesting
+const oldBookSyncTables = [
   SyncedTable(
     'books',
     uid: 'id',
@@ -191,8 +194,9 @@ const _oldSyncTables = [
   ),
 ];
 
-class _OldDatabase extends GeneratedDatabase {
-  _OldDatabase() : super(NativeDatabase.memory());
+@visibleForTesting
+class OldBookDatabase extends GeneratedDatabase {
+  OldBookDatabase() : super(NativeDatabase.memory());
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];

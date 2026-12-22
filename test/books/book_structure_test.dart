@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/features/translation/domain/session/batch_sizing.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
@@ -54,17 +53,15 @@ void main() {
       final book = await addEpub('tiny.epub');
 
       expect(
-        await structure.storeIfMissing(
-          bookId: book.id,
-          path: book.epubPath!,
-          measure: BatchMeasure(maxAnswerTokens: 6000),
-        ),
+        await structure.storeIfMissing(bookId: book.id, path: book.epubPath!),
         isTrue,
       );
 
       expect(await db.chaptersDao.getChaptersByBook(book.id), isNotEmpty);
-      final batches = await db.batchesDao.getBatchesByBook(book.id);
-      expect(batches.map((b) => b.originalText).join(), contains('朝が来た'));
+      expect(
+        (await db.paragraphsDao.firstSources(book.id)).join(),
+        contains('朝が来た'),
+      );
       final stored = await db.booksDao.getBook(book.id);
       expect(stored!.imagesStoredAt, isNotNull);
 
@@ -84,11 +81,7 @@ void main() {
 
       // Stored once: opening it again reads nothing.
       expect(
-        await structure.storeIfMissing(
-          bookId: book.id,
-          path: book.epubPath!,
-          measure: BatchMeasure(maxAnswerTokens: 6000),
-        ),
+        await structure.storeIfMissing(bookId: book.id, path: book.epubPath!),
         isFalse,
       );
     },

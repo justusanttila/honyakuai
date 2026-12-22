@@ -18,6 +18,7 @@ import 'package:honyakuai/features/translation/data/repositories/translation_rep
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/tiny_epub.dart';
+import '../helpers/texts.dart';
 
 AppDatabase memoryDatabase() =>
     AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
@@ -39,16 +40,8 @@ Future<ProviderContainer> container(
   return container;
 }
 
-Future<void> addBatch(AppDatabase db, String bookId) =>
-    db.batchesDao.insertBatch(
-      BatchesCompanion.insert(
-        bookId: bookId,
-        batchIndex: 1,
-        batchType: 'content',
-        originalText: '<p>一。</p>',
-        translatedText: '<p>One.</p>',
-      ),
-    );
+Future<void> addText(AppDatabase db, String bookId) =>
+    db.seedChapter(bookId, 0, [('一。', 'One.')]);
 
 void main() {
   late AppDatabase db;
@@ -75,7 +68,9 @@ void main() {
       final repo = GlossaryRepository(database: db);
 
       c.read(currentProjectIdProvider.notifier).state = first;
-      await manager.addEntry(GlossaryEntry(term: '勇者', preferredEnglish: 'Hero'));
+      await manager.addEntry(
+        GlossaryEntry(term: '勇者', preferredEnglish: 'Hero'),
+      );
       c.read(currentProjectIdProvider.notifier).state = second;
       await manager.addEntry(
         GlossaryEntry(term: '勇者', preferredEnglish: 'the Brave'),
@@ -96,33 +91,37 @@ void main() {
       // stream's future would wait forever; the screen listens.
       final screen = c.listen(userGlossaryEntriesProvider, (_, _) {});
       addTearDown(screen.close);
-      expect(
-        userTerms(await c.read(userGlossaryEntriesProvider.future)),
-        ['勇者=the Brave'],
-      );
-    });
-
-    test('changing a loaded term changes it instead of adding a copy', () async {
-      final c = await container(db);
-      final project = await db.projectsDao.ensureProject();
-      c.read(currentProjectIdProvider.notifier).state = project;
-      final manager = c.read(glossaryManagerProvider.notifier);
-      final repo = GlossaryRepository(database: db);
-      await manager.addEntry(GlossaryEntry(term: '魔王', preferredEnglish: 'Demon King'));
-
-      final loaded = (await repo.fetchGlossary(
-        projectId: project,
-      )).firstWhere((e) => e.term == '魔王');
-      expect(loaded.id, isNotNull);
-      await manager.updateEntry(
-        loaded.id!,
-        GlossaryEntry(term: '魔王', preferredEnglish: 'Demon Lord'),
-      );
-
-      expect(userTerms(await repo.fetchGlossary(projectId: project)), [
-        '魔王=Demon Lord',
+      expect(userTerms(await c.read(userGlossaryEntriesProvider.future)), [
+        '勇者=the Brave',
       ]);
     });
+
+    test(
+      'changing a loaded term changes it instead of adding a copy',
+      () async {
+        final c = await container(db);
+        final project = await db.projectsDao.ensureProject();
+        c.read(currentProjectIdProvider.notifier).state = project;
+        final manager = c.read(glossaryManagerProvider.notifier);
+        final repo = GlossaryRepository(database: db);
+        await manager.addEntry(
+          GlossaryEntry(term: '魔王', preferredEnglish: 'Demon King'),
+        );
+
+        final loaded = (await repo.fetchGlossary(
+          projectId: project,
+        )).firstWhere((e) => e.term == '魔王');
+        expect(loaded.id, isNotNull);
+        await manager.updateEntry(
+          loaded.id!,
+          GlossaryEntry(term: '魔王', preferredEnglish: 'Demon Lord'),
+        );
+
+        expect(userTerms(await repo.fetchGlossary(projectId: project)), [
+          '魔王=Demon Lord',
+        ]);
+      },
+    );
 
     test('adding a term the project has changes that term', () async {
       final c = await container(db);
@@ -131,11 +130,17 @@ void main() {
       final manager = c.read(glossaryManagerProvider.notifier);
       final repo = GlossaryRepository(database: db);
       c.read(currentProjectIdProvider.notifier).state = second;
-      await manager.addEntry(GlossaryEntry(term: '魔王', preferredEnglish: 'Maou'));
+      await manager.addEntry(
+        GlossaryEntry(term: '魔王', preferredEnglish: 'Maou'),
+      );
       c.read(currentProjectIdProvider.notifier).state = first;
-      await manager.addEntry(GlossaryEntry(term: '魔王', preferredEnglish: 'Demon King'));
+      await manager.addEntry(
+        GlossaryEntry(term: '魔王', preferredEnglish: 'Demon King'),
+      );
 
-      await manager.addEntry(GlossaryEntry(term: '魔王', preferredEnglish: 'Demon Lord'));
+      await manager.addEntry(
+        GlossaryEntry(term: '魔王', preferredEnglish: 'Demon Lord'),
+      );
 
       expect(userTerms(await repo.fetchGlossary(projectId: first)), [
         '魔王=Demon Lord',
@@ -180,7 +185,7 @@ void main() {
         projectId: project,
         path: '/books/one.epub',
       );
-      await addBatch(db, book.id);
+      await addText(db, book.id);
       await db.glossaryDao.upsertEntry(
         GlossaryEntriesCompanion.insert(
           term: '聖女',
@@ -194,10 +199,12 @@ void main() {
       await TranslationRepository(db: db).deleteBook(book.id);
 
       expect(await db.booksDao.getBook(book.id), isNull);
-      expect(await db.batchesDao.getBatchesByBook(book.id), isEmpty);
+      expect(await db.paragraphsDao.rowsOfBook(book.id), isEmpty);
       expect(
         userTerms(
-          await GlossaryRepository(database: db).fetchGlossary(projectId: project),
+          await GlossaryRepository(
+            database: db,
+          ).fetchGlossary(projectId: project),
         ),
         ['聖女=Saint'],
       );
@@ -205,34 +212,37 @@ void main() {
   });
 
   group('books', () {
-    test('a project holds several books; a file belongs to one project', () async {
-      final first = await db.projectsDao.ensureProject();
-      final second = await db.projectsDao.createProject('Other series');
-      final one = await library.addOrOpenFile(
-        projectId: first,
-        path: '/books/one.epub',
-        inputStyle: 'epub',
-      );
-      await library.addOrOpenFile(projectId: first, path: '/books/two.epub');
+    test(
+      'a project holds several books; a file belongs to one project',
+      () async {
+        final first = await db.projectsDao.ensureProject();
+        final second = await db.projectsDao.createProject('Other series');
+        final one = await library.addOrOpenFile(
+          projectId: first,
+          path: '/books/one.epub',
+          inputStyle: 'epub',
+        );
+        await library.addOrOpenFile(projectId: first, path: '/books/two.epub');
 
-      expect(
-        [for (final b in await db.booksDao.getProjectBooks(first)) b.title],
-        ['one', 'two'],
-      );
-      // Adding the same file again opens the same book.
-      final again = await library.addOrOpenFile(
-        projectId: first,
-        path: '/books/one.epub',
-      );
-      expect(again.id, one.id);
-      expect(await db.booksDao.getProjectBooks(first), hasLength(2));
+        expect(
+          [for (final b in await db.booksDao.getProjectBooks(first)) b.title],
+          ['one', 'two'],
+        );
+        // Adding the same file again opens the same book.
+        final again = await library.addOrOpenFile(
+          projectId: first,
+          path: '/books/one.epub',
+        );
+        expect(again.id, one.id);
+        expect(await db.booksDao.getProjectBooks(first), hasLength(2));
 
-      await expectLater(
-        library.addOrOpenFile(projectId: second, path: '/books/one.epub'),
-        throwsA(isA<BookInOtherProjectException>()),
-      );
-      expect(await db.booksDao.getProjectBooks(second), isEmpty);
-    });
+        await expectLater(
+          library.addOrOpenFile(projectId: second, path: '/books/one.epub'),
+          throwsA(isA<BookInOtherProjectException>()),
+        );
+        expect(await db.booksDao.getProjectBooks(second), isEmpty);
+      },
+    );
 
     test('a book whose file moved keeps its translation', () async {
       final project = await db.projectsDao.ensureProject();
@@ -240,7 +250,7 @@ void main() {
         projectId: project,
         path: '/books/one.epub',
       );
-      await addBatch(db, book.id);
+      await addText(db, book.id);
 
       await library.locate(book, '/elsewhere/renamed.epub');
 
@@ -250,7 +260,7 @@ void main() {
       await library.loadPaths();
       expect(bookIdForPath('/elsewhere/renamed.epub'), book.id);
       expect(
-        await db.batchesDao.getBatchesByBook(
+        await db.paragraphsDao.rowsOfBook(
           bookIdForPath('/elsewhere/renamed.epub'),
         ),
         hasLength(1),
@@ -273,8 +283,8 @@ void main() {
         projectId: second,
         path: '/books/two.epub',
       );
-      await addBatch(db, kept.id);
-      await addBatch(db, gone.id);
+      await addText(db, kept.id);
+      await addText(db, gone.id);
       for (final project in [first, second]) {
         await db.glossaryDao.upsertEntry(
           GlossaryEntriesCompanion.insert(
@@ -290,8 +300,8 @@ void main() {
       await library.deleteProject(second);
 
       expect(await db.projectsDao.getProjects(), hasLength(1));
-      expect(await db.batchesDao.getBatchesByBook(gone.id), isEmpty);
-      expect(await db.batchesDao.getBatchesByBook(kept.id), hasLength(1));
+      expect(await db.paragraphsDao.rowsOfBook(gone.id), isEmpty);
+      expect(await db.paragraphsDao.rowsOfBook(kept.id), hasLength(1));
       expect(await db.glossaryDao.getProjectUserEntries(second), isEmpty);
       expect(await db.glossaryDao.getProjectUserEntries(first), hasLength(1));
       expect(await db.glossaryDao.getSystemEntries(), isNotEmpty);
@@ -338,13 +348,19 @@ void main() {
       expect(await db.projectsDao.getProjects(), hasLength(2));
     });
 
-    test('a series of several books is not renamed after one of them', () async {
-      final first = await db.projectsDao.createProject('one');
-      final a = await library.addOrOpenFile(projectId: first, path: '/b/one.epub');
-      await library.addOrOpenFile(projectId: first, path: '/b/two.epub');
-      await db.booksDao.updateTranslatedMetadata(a.id, 'One', '');
-      expect((await db.projectsDao.getProject(first))!.name, 'one');
-    });
+    test(
+      'a series of several books is not renamed after one of them',
+      () async {
+        final first = await db.projectsDao.createProject('one');
+        final a = await library.addOrOpenFile(
+          projectId: first,
+          path: '/b/one.epub',
+        );
+        await library.addOrOpenFile(projectId: first, path: '/b/two.epub');
+        await db.booksDao.updateTranslatedMetadata(a.id, 'One', '');
+        expect((await db.projectsDao.getProject(first))!.name, 'one');
+      },
+    );
 
     test('moving a book to a new series copies the glossary', () async {
       final first = await db.projectsDao.ensureProject();
@@ -362,13 +378,13 @@ void main() {
       final id = await library.moveToNewSeries(book, 'One');
       expect((await db.booksDao.getBook(book.id))!.projectId, id);
       expect((await db.projectsDao.getProject(id))!.name, 'One');
-      final copied = await GlossaryRepository(database: db).fetchGlossary(
-        projectId: id,
-      );
+      final copied = await GlossaryRepository(
+        database: db,
+      ).fetchGlossary(projectId: id);
       expect(userTerms(copied), ['勇者=Hero']);
-      final kept = await GlossaryRepository(database: db).fetchGlossary(
-        projectId: first,
-      );
+      final kept = await GlossaryRepository(
+        database: db,
+      ).fetchGlossary(projectId: first);
       expect(userTerms(kept), ['勇者=Hero']);
     });
 
@@ -405,10 +421,7 @@ void main() {
       expect({first, twoSeries, threeSeries}, hasLength(3));
       expect((await db.projectsDao.getProject(twoSeries))!.name, 'Two');
       // The app's own "My books" is named after the book it keeps.
-      expect(
-        (await db.projectsDao.getProject(first))!.name,
-        isNot('My books'),
-      );
+      expect((await db.projectsDao.getProject(first))!.name, isNot('My books'));
       for (final id in [first, twoSeries, threeSeries]) {
         final glossary = await GlossaryRepository(
           database: db,
@@ -426,10 +439,7 @@ void main() {
       final controller = c.read(projectControllerProvider);
       await controller.start();
       final first = c.read(currentProjectIdProvider)!;
-      final one = await controller.addFile(
-        '/books/one.epub',
-        projectId: first,
-      );
+      final one = await controller.addFile('/books/one.epub', projectId: first);
       expect(c.read(currentBookIdProvider), one.id);
 
       final second = await controller.create('Other series');
