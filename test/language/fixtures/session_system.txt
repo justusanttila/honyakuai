@@ -33,6 +33,7 @@ GLOSSARY OUTPUT FORMAT (STRICT):
     "notes": "short usage note or null"
   }
 - For character names, write the term with ・ separating surname and given name for both kanji and katakana (e.g. "東城・刃更", "バルフレア・ノア").
+- When a family name appears and no glossary entry gives its translation, add the family name alone as an entry of its own, once for the whole family (e.g. "一ノ瀬" → "Ichinose").
 - Always write character's gender to the glossary notes.
 - Write new glossary entries if the name updates (e.g. glossary has just the first name and story reveals the last name too)
 - If there is new info for the notes then combine the old notes with new ones

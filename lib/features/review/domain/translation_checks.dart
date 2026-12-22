@@ -1,6 +1,7 @@
 import '../../../core/language/language_profile.dart';
 import '../../../core/language/language_text.dart';
 import '../../glossary/data/models/glossary.dart';
+import '../../glossary/domain/services/glossary_names.dart';
 import 'batch_document.dart';
 import 'translation_issue.dart';
 
@@ -278,7 +279,8 @@ abstract final class TranslationChecks {
         if (!entry.isSystem) entry.term.trim(),
     };
     final familyEntries = <GlossaryEntry>[];
-    for (final entry in glossary) {
+    final names = GlossaryNames(glossary, language);
+    for (final entry in [...glossary, ...names.sharedNames]) {
       final term = entry.term.trim();
       final english = entry.preferredEnglish.trim();
       if (term.isEmpty || english.isEmpty) continue;
@@ -292,37 +294,11 @@ abstract final class TranslationChecks {
         }
         continue;
       }
-      final parts = term
-          .split(RegExp(r'[・･·•]'))
-          .where((part) => part.isNotEmpty)
-          .toList();
       for (final p in checked) {
         final translation = p.translation;
         if (translation == null || p.source.isEmpty) continue;
-        final full =
-            containsTerm(p.source, term) ||
-            (parts.length > 1 && containsTerm(p.source, parts.join()));
-        final partial =
-            !full &&
-            parts.length > 1 &&
-            parts.any(
-              (part) => part.length > 1 && containsTerm(p.source, part),
-            );
-        if (!full && !partial) continue;
-        final lower = translation.toLowerCase();
-        final used = full
-            ? lower.contains(english.toLowerCase()) ||
-                  // A full name may be shortened after first mention.
-                  (english.contains(' ') &&
-                      english
-                          .toLowerCase()
-                          .split(' ')
-                          .any((w) => w.length > 1 && lower.contains(w)))
-            : english
-                  .toLowerCase()
-                  .split(RegExp(r'[\s-]+'))
-                  .any((w) => w.length > 1 && lower.contains(w));
-        if (!used && reported.add('${entry.term}|${p.alias}')) {
+        final missing = names.isMissing(entry, p.source, translation);
+        if (missing && reported.add('${entry.term}|${p.alias}')) {
           issues.add(
             TranslationIssue(
               code: 'glossary',

@@ -53,6 +53,8 @@ abstract final class TranslationPrompts {
     ].join('\n');
     final glossaryRules = [
       ...pair.source.glossaryRules.map((r) => '- $r'),
+      if (pair.source.isJapanese)
+        '- When a family name appears and no glossary entry gives its translation, add the family name alone as an entry of its own, once for the whole family.',
     ].join('\n');
     return '''You are an expert $t translator of $s web novels and light novels. Translate naturally and fluently while preserving the original tone, emotion, and speaking style. Translate all descriptive terms and sound effects into natural $t rather than leaving them untranslated. Respond ONLY with valid JSON.
 
