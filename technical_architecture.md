@@ -240,8 +240,9 @@ closed first. Opening any of them makes the book the open book
      the queue line (`TranslationQueueLine`: waiting count, Resume, Show
      queue) and the run report.
   2. **Review**: `ReviewView`, the list of chapters plus the open chapter
-     with its notes and arrows to step through the paragraphs that have
-     some. Chapters go by their translated titles, the original where none.
+     with its notes. A bar over both (`_NotesBar`) counts the passages
+     flagged while reading and has the arrows through every paragraph with
+     a note. Chapters go by their translated titles, the original where none.
   3. **Assistant**: the editing assistant (`EditorChatPanel`). Asking the
      assistant from Review (`showAssistant`) switches to this tab, or
      opens its pane beside the others on a wide window.

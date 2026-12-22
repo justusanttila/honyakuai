@@ -3,16 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/database_provider.dart';
-import '../../translation/presentation/widgets/novel_search_page.dart'
-    show askLibraryChat;
 import '../domain/shelves.dart';
 import 'book_screen.dart' show confirmDelete;
 import 'library_screen.dart' show askName;
 
 /// The library's row of shelves: All, then each shelf. Tapping one shows
 /// only the series on it; a long press (or right click) renames or deletes
-/// it. The chips after them make a new shelf and ask the library chat to
-/// sort the books.
+/// it. The chip after them makes a new shelf.
 class ShelfBar extends ConsumerWidget {
   const ShelfBar({super.key});
 
@@ -61,15 +58,6 @@ class ShelfBar extends ConsumerWidget {
               final id = await newShelf(context, ref);
               if (id != null) notifier.show(id);
             },
-          ),
-          const SizedBox(width: 8),
-          ActionChip(
-            key: const Key('shelf-sort-ai'),
-            avatar: const Icon(Icons.auto_awesome_outlined, size: 18),
-            label: const Text('Sort with AI'),
-            tooltip: 'Ask the library chat to sort your books onto shelves',
-            onPressed: () =>
-                askLibraryChat(context, ref, 'Sort my library onto shelves'),
           ),
         ],
       ),

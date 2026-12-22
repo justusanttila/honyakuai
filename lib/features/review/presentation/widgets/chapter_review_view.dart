@@ -21,7 +21,7 @@ import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
 import '../../domain/added_paragraphs.dart';
-import '../../domain/note_navigation.dart';
+import '../../domain/editor_tools.dart' show EditorMode;
 import '../../domain/passage_retranslator.dart';
 import '../../domain/review_position.dart';
 import '../../domain/review_repository.dart';
@@ -52,8 +52,7 @@ class ChapterReviewView extends ConsumerStatefulWidget {
   final OpenChapter chapter;
 
   /// The chapter picker of narrow windows. Given, the header is one bar:
-  /// the picker, the note arrows and the chapter's buttons, with no title
-  /// of its own (the picker already names the chapter).
+  /// the picker and the chapter's buttons, with no title of its own (the picker already names the chapter).
   final Widget? picker;
 
   @override
@@ -69,9 +68,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
   /// The paragraphs opened from the reader (all that were selected there),
   /// or the one last worked on, marked until others are.
   List<String> _marked = const [];
-
-  /// The first of them, where the note arrows go on from.
-  String? get _highlight => _marked.firstOrNull;
 
   bool _working = false;
   bool _showSource = true;
@@ -99,7 +95,8 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
       ..ensureVisualUpdate();
   }
 
-  /// Tells the assistant which chapter and paragraphs are on screen. Runs
+  /// Tells the assistant which chapter and paragraphs are on screen, and the
+  /// bar over Review which one its arrows go on from. Runs
   /// after layout, on scroll and when the marked or edited paragraph
   /// changes; the provider only changes when the position does.
   void _reportPosition() {
@@ -128,6 +125,8 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     );
     final notifier = ref.read(reviewPositionProvider(widget.bookId).notifier);
     if (notifier.state != position) notifier.state = position;
+    ref.read(reviewMarkedProvider(widget.bookId).notifier).state =
+        _marked.firstOrNull;
   }
 
   @override
@@ -138,28 +137,15 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     }
   }
 
-  final _keys = FocusNode(debugLabel: 'review notes keys');
-
-  /// Whether a text field has the keyboard, so letters are typing and a tap
-  /// leaves the keyboard where it is. The focus sits on a widget inside the
-  /// field, so the field is looked for above it. Text that can only be
-  /// selected, as the paragraph labels, is a field too but takes no typing.
-  bool get _typing {
-    final field = FocusManager.instance.primaryFocus?.context
-        ?.findAncestorWidgetOfExactType<EditableText>();
-    return field != null && !field.readOnly;
-  }
-
   @override
   void dispose() {
-    _keys.dispose();
     _editController.dispose();
     _scroll.dispose();
     _list.dispose();
     super.dispose();
   }
 
-  /// Marks [aliases] (asked for by the reader or a note arrow) and scrolls
+  /// Marks [aliases] (asked for by the reader or the bar's arrows) and scrolls
   /// to the first, row [index]. The list knows where each row is, even rows it has not
   /// built yet, so this lands on the row itself.
   void _focus(List<String> aliases, int index) {
@@ -177,37 +163,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
   }
 
   static const _focusAlignment = 0.1;
-
-  /// Moves to the next (or previous) paragraph with notes, going on to the
-  /// following (or earlier) chapters once this one has no more.
-  void _goToNote({required bool forward}) {
-    final chapters =
-        ref.read(reviewChaptersProvider(widget.bookId)).value ??
-        [widget.chapter];
-    final stop = nextNote(
-      chapters,
-      widget.chapter.chapterIndex,
-      _highlight,
-      forward: forward,
-    );
-    if (stop == null) {
-      Snacks.of(context).info(
-        forward ? 'No more notes after this one.' : 'No notes before this one.',
-        duration: const Duration(seconds: 2),
-      );
-      return;
-    }
-    if (stop.chapterIndex == widget.chapter.chapterIndex) {
-      final index = widget.chapter.document.paragraphs.indexWhere(
-        (p) => p.alias == stop.alias,
-      );
-      _focus([stop.alias], index);
-      return;
-    }
-    ref.read(selectedReviewChapterProvider(widget.bookId).notifier).state =
-        stop.chapterIndex;
-    ref.read(reviewFocusProvider(widget.bookId).notifier).state = [stop.alias];
-  }
 
   ReviewRepository get _repo => ref.read(reviewRepositoryProvider);
 
@@ -364,6 +319,35 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     );
     if (alias == null || !mounted) return;
     ref.read(reviewFocusProvider(widget.bookId).notifier).state = [alias];
+  }
+
+  /// Has the assistant check the chapter against the original, and shows
+  /// it at work. It only flags problems. While it is still busy, or waits
+  /// for an answer about its edits, the chat opens as it is: a new message
+  /// would close those.
+  void _reviewChapter() {
+    final chat = ref.read(editorChatProvider(widget.bookId));
+    final snacks = Snacks.of(context);
+    if (chat == null) {
+      snacks.warning('Choose a model that supports tool calls in Settings.');
+      return;
+    }
+    showAssistant(context, ref);
+    if (chat.busy || chat.pendingProposals.isNotEmpty) {
+      snacks.info(
+        chat.pendingProposals.isNotEmpty
+            ? 'Decide on the edits waiting in the chat first.'
+            : 'The assistant is still working. Try again once it is done.',
+      );
+      return;
+    }
+    chat.setMode(EditorMode.discuss);
+    chat.send(
+      'Review chapter ${widget.chapter.number} against the original: look for '
+      'mistranslations, mixed-up who does what to whom, omissions, wrong '
+      'names or terms, and breaks in tone. Flag each real problem with a '
+      'suggested fix. Do not edit.',
+    );
   }
 
   void _translateAgain(Set<String> aliases) {
@@ -533,14 +517,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
             ?.locks(widget.bookId, chapter.chapterIndex) ??
         false;
     final paragraphs = chapter.document.paragraphs;
-    final noted = notedAliases(chapter);
-    final bookHasNotes =
-        noted.isNotEmpty ||
-        (ref
-                .watch(reviewChaptersProvider(widget.bookId))
-                .value
-                ?.any((c) => notedAliases(c).isNotEmpty) ??
-            false);
 
     final added = ref.watch(addedParagraphsProvider(widget.bookId));
     final focus = ref.watch(reviewFocusProvider(widget.bookId));
@@ -557,15 +533,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
 
     final compact = widget.picker != null;
     final density = compact ? VisualDensity.compact : null;
-    final noteNavigator = bookHasNotes
-        ? _NoteNavigator(
-            noted: noted,
-            current: _highlight,
-            compact: compact,
-            onPrevious: () => _goToNote(forward: false),
-            onNext: () => _goToNote(forward: true),
-          )
-        : null;
     final actions = <Widget>[
       if (_working)
         const Padding(
@@ -605,6 +572,8 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
               await _showSummary();
             case 'translate':
               await _chooseTranslation(hasFlagged: hasFlagged);
+            case 'review':
+              _reviewChapter();
           }
         },
         itemBuilder: (context) => [
@@ -612,6 +581,11 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
           const PopupMenuItem(value: 'checks', child: Text('Run checks')),
           if (chapter.hasText)
             const PopupMenuItem(value: 'summary', child: Text('Summary')),
+          if (chapter.hasText)
+            const PopupMenuItem(
+              value: 'review',
+              child: Text('Review this chapter'),
+            ),
         ],
       ),
     ];
@@ -622,7 +596,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
             child: Row(
               children: [
                 Expanded(child: widget.picker!),
-                ?noteNavigator,
                 ...actions,
               ],
             ),
@@ -647,7 +620,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                               '${paragraphs.length} paragraphs',
                               style: theme.textTheme.bodySmall,
                             ),
-                          ?noteNavigator,
                         ],
                       ),
                     ],
@@ -658,131 +630,100 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
             ),
           );
 
-    // J and K step to the next and previous note, as the arrows do, while
-    // the keyboard is on the review rather than in a text field.
-    return Listener(
-      onPointerDown: (_) {
-        if (!_typing) _keys.requestFocus();
-      },
-      child: Focus(
-        focusNode: _keys,
-        onKeyEvent: (node, event) {
-          if (event is! KeyDownEvent || _typing) return KeyEventResult.ignored;
-          if (HardwareKeyboard.instance.isControlPressed ||
-              HardwareKeyboard.instance.isMetaPressed ||
-              HardwareKeyboard.instance.isAltPressed) {
-            return KeyEventResult.ignored;
-          }
-          if (event.logicalKey == LogicalKeyboardKey.keyJ) {
-            _goToNote(forward: true);
-            return KeyEventResult.handled;
-          }
-          if (event.logicalKey == LogicalKeyboardKey.keyK) {
-            _goToNote(forward: false);
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            header,
-            if (busy)
-              Container(
-                color: theme.colorScheme.secondaryContainer,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        if (busy)
+          Container(
+            color: theme.colorScheme.secondaryContainer,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.hourglass_top,
+                  size: 18,
+                  color: theme.colorScheme.onSecondaryContainer,
                 ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.hourglass_top,
-                      size: 18,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'This chapter is being translated right now. It can be '
+                    'edited once the run has translated it.',
+                    style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSecondaryContainer,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'This chapter is being translated right now. It can be '
-                        'edited once the run has translated it.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSecondaryContainer,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            if (chapter.document.suggestedTitle case final suggested?)
-              _TitleSuggestion(
-                suggested: suggested,
-                onUse: () => _settleTitle(suggested),
-                onKeep: () => _settleTitle(chapter.document.translatedTitle),
-              ),
-            const Divider(height: 1),
-            Expanded(
-              child: !chapter.hasText
-                  ? _EmptyChapter(chapter: chapter, onTranslate: _retranslate)
-                  : SuperListView.builder(
-                      controller: _scroll,
-                      listController: _list,
-                      padding: const EdgeInsets.only(bottom: 48),
-                      itemCount: paragraphs.length,
-                      itemBuilder: (context, i) {
-                        final p = paragraphs[i];
-                        // A paragraph that goes on with the sentence before it
-                        // joins that one; a chapter's first cannot.
-                        final joinable = i > 0;
-                        final row = _ParagraphRow(
-                          highlighted: _marked.contains(p.alias),
-                          added: added.any((a) => a.alias == p.alias),
-                          paragraph: p,
-                          showSource: _showSource,
-                          issues: byAlias[p.alias] ?? const [],
-                          editing: _editing == p.number,
-                          controller: _editController,
-                          enabled: !_working && !busy,
-                          onEdit: () => setState(() {
-                            _editing = p.number;
-                            _editController.text = p.translation ?? '';
-                          }),
-                          onCancel: () => setState(() => _editing = null),
-                          onSave: (text) => _replace(p.number, text),
-                          onApplySuggestion: (issue) => _replace(
-                            p.number,
-                            issue.suggestion!,
-                            description:
-                                'Applied the suggestion for ${p.alias}',
-                          ),
-                          onDismiss: _dismiss,
-                          onIgnore: _ignore,
-                          onJoin: joinable
-                              ? () => _join(paragraphs[i - 1].number)
-                              : null,
-                          onSplit: p.isJoined ? () => _split(p) : null,
-                          onShift: p.isPicture || paragraphs.length < 2
-                              ? null
-                              : () => _shift(p),
-                          onFixMisaligned: () => _fixMisaligned(p),
-                          onNote: () => _note(p),
-                          onAddWords: (words) => _addWords(p, words),
-                          onRetranslate: () => _retranslateParagraph(p),
-                          onToggleAdded: () => _toggleAdded(p),
-                        );
-                        if (_editing == p.number) return row;
-                        return _AddSwipe(
-                          key: ValueKey(('add-swipe', p.alias)),
-                          added: added.any((a) => a.alias == p.alias),
-                          onSwiped: () => _toggleAdded(p),
-                          child: row,
-                        );
-                      },
-                    ),
+              ],
             ),
-          ],
+          ),
+        if (chapter.document.suggestedTitle case final suggested?)
+          _TitleSuggestion(
+            suggested: suggested,
+            onUse: () => _settleTitle(suggested),
+            onKeep: () => _settleTitle(chapter.document.translatedTitle),
+          ),
+        const Divider(height: 1),
+        Expanded(
+          child: !chapter.hasText
+              ? _EmptyChapter(chapter: chapter, onTranslate: _retranslate)
+              : SuperListView.builder(
+                  controller: _scroll,
+                  listController: _list,
+                  padding: const EdgeInsets.only(bottom: 48),
+                  itemCount: paragraphs.length,
+                  itemBuilder: (context, i) {
+                    final p = paragraphs[i];
+                    // A paragraph that goes on with the sentence before it
+                    // joins that one; a chapter's first cannot.
+                    final joinable = i > 0;
+                    final row = _ParagraphRow(
+                      highlighted: _marked.contains(p.alias),
+                      added: added.any((a) => a.alias == p.alias),
+                      paragraph: p,
+                      showSource: _showSource,
+                      issues: byAlias[p.alias] ?? const [],
+                      editing: _editing == p.number,
+                      controller: _editController,
+                      enabled: !_working && !busy,
+                      onEdit: () => setState(() {
+                        _editing = p.number;
+                        _editController.text = p.translation ?? '';
+                      }),
+                      onCancel: () => setState(() => _editing = null),
+                      onSave: (text) => _replace(p.number, text),
+                      onApplySuggestion: (issue) => _replace(
+                        p.number,
+                        issue.suggestion!,
+                        description: 'Applied the suggestion for ${p.alias}',
+                      ),
+                      onDismiss: _dismiss,
+                      onIgnore: _ignore,
+                      onJoin: joinable
+                          ? () => _join(paragraphs[i - 1].number)
+                          : null,
+                      onSplit: p.isJoined ? () => _split(p) : null,
+                      onShift: p.isPicture || paragraphs.length < 2
+                          ? null
+                          : () => _shift(p),
+                      onFixMisaligned: () => _fixMisaligned(p),
+                      onNote: () => _note(p),
+                      onAddWords: (words) => _addWords(p, words),
+                      onRetranslate: () => _retranslateParagraph(p),
+                      onToggleAdded: () => _toggleAdded(p),
+                    );
+                    if (_editing == p.number) return row;
+                    return _AddSwipe(
+                      key: ValueKey(('add-swipe', p.alias)),
+                      added: added.any((a) => a.alias == p.alias),
+                      onSwiped: () => _toggleAdded(p),
+                      child: row,
+                    );
+                  },
+                ),
         ),
-      ),
+      ],
     );
   }
 
@@ -856,77 +797,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
           i.message == issue.message,
     ),
   );
-}
-
-/// Previous / next arrows that step through the paragraphs with notes.
-class _NoteNavigator extends StatelessWidget {
-  const _NoteNavigator({
-    required this.noted,
-    required this.current,
-    required this.onPrevious,
-    required this.onNext,
-    this.compact = false,
-  });
-
-  final List<String> noted;
-  final String? current;
-
-  /// Short label ("2/5") for the one-bar header of phones.
-  final bool compact;
-  final VoidCallback onPrevious;
-  final VoidCallback onNext;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final at = current == null ? -1 : noted.indexOf(current!);
-    final label = compact
-        ? noted.isEmpty
-              ? '0'
-              : at >= 0
-              ? '${at + 1}/${noted.length}'
-              : '${noted.length}'
-        : noted.isEmpty
-        ? 'No notes here'
-        : at >= 0
-        ? 'Note ${at + 1} of ${noted.length}'
-        : noted.length == 1
-        ? '1 note'
-        : '${noted.length} notes';
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: 'Previous note',
-            visualDensity: VisualDensity.compact,
-            iconSize: 20,
-            icon: const Icon(Icons.keyboard_arrow_up),
-            onPressed: onPrevious,
-          ),
-          Tooltip(
-            message: noted.isEmpty
-                ? 'No notes in this chapter'
-                : noted.length == 1
-                ? '1 note in this chapter'
-                : '${noted.length} notes in this chapter',
-            child: Text(label, style: theme.textTheme.labelMedium),
-          ),
-          IconButton(
-            tooltip: 'Next note',
-            visualDensity: VisualDensity.compact,
-            iconSize: 20,
-            icon: const Icon(Icons.keyboard_arrow_down),
-            onPressed: onNext,
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _EmptyChapter extends StatelessWidget {

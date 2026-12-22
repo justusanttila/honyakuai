@@ -60,6 +60,12 @@ final reviewPositionProvider = StateProvider.family<ReviewPosition?, String>(
   (ref, bookId) => null,
 );
 
+/// The paragraph (`c12.3`) marked in the open chapter, per book, where the
+/// arrows through the notes go on from. Null when none is.
+final reviewMarkedProvider = StateProvider.family<String?, String>(
+  (ref, bookId) => null,
+);
+
 /// Paragraphs added to the assistant's next message, per book, oldest
 /// first. Kept while the reader or the Review tab closes; cleared when the
 /// message is sent.

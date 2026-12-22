@@ -21,7 +21,7 @@ order: 6
 
 <h3>Have It Do Things</h3>
 <ul>
-  <li>"Sort my library onto shelves", or tap <strong>Sort with AI</strong> beside the shelves.</li>
+  <li>"Sort my library onto shelves".</li>
   <li>"Translate the titles of my books", or "Call this one The Lazy Dungeon Master".</li>
   <li>"Translate the next 20 chapters of the villainess one": it adds them to the queue.</li>
 </ul>

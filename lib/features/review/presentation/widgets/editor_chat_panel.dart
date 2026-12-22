@@ -6,7 +6,6 @@ import '../../../paragraphs/domain/chapter_text.dart';
 import '../../domain/added_paragraphs.dart';
 import '../../domain/editor_chat.dart';
 import '../../domain/editor_tools.dart';
-import '../../domain/review_position.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
 import '../../../translation/presentation/widgets/context_meter.dart';
@@ -78,19 +77,6 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
     pinSentMessage(() => _lastUserEntryId(chat));
   }
 
-  /// Asks for a review of the chapter open in Review, as a message of its
-  /// own. It only flags problems.
-  void _reviewChapter(EditorChat chat, ReviewPosition open) {
-    chat.setMode(EditorMode.discuss);
-    _send(
-      chat,
-      'Review chapter ${open.chapterIndex + 1} against the original: look for '
-      'mistranslations, mixed-up who does what to whom, omissions, wrong '
-      'names or terms, and breaks in tone. Flag each real problem with a '
-      'suggested fix. Do not edit.',
-    );
-  }
-
   static String? _lastUserEntryId(EditorChat chat) =>
       chat.entries.whereType<UserEntry>().lastOrNull?.id;
 
@@ -131,13 +117,6 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
     ];
     final pending = chat.pendingProposals;
     final added = ref.watch(addedParagraphsProvider(widget.bookId));
-    final open = ref.watch(reviewPositionProvider(widget.bookId));
-    final canReview =
-        open != null &&
-        open.paragraphCount > 0 &&
-        added.isEmpty &&
-        pending.isEmpty &&
-        !chat.busy;
 
     return _Shell(
       child: Column(
@@ -263,7 +242,7 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                 submitOnEnter: true,
                 onSubmit: (text) => _send(chat, text),
                 onCancel: chat.cancel,
-                above: pending.length > 1 || added.isNotEmpty || canReview
+                above: pending.length > 1 || added.isNotEmpty
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -271,12 +250,6 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                           if (added.isNotEmpty)
                             _AddedChips(bookId: widget.bookId, added: added),
                           if (pending.length > 1) ApproveAllRow(chat: chat),
-                          if (canReview)
-                            _Suggestion(
-                              typed: _text,
-                              label: 'Review this chapter',
-                              onSend: () => _reviewChapter(chat, open),
-                            ),
                         ],
                       )
                     : null,
@@ -287,39 +260,6 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
       ),
     );
   }
-}
-
-/// A message ready to send with a tap, over the field while nothing is
-/// typed.
-class _Suggestion extends StatelessWidget {
-  const _Suggestion({
-    required this.typed,
-    required this.label,
-    required this.onSend,
-  });
-
-  final TextEditingController typed;
-  final String label;
-  final VoidCallback onSend;
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: typed,
-    builder: (context, value, chip) =>
-        value.text.isEmpty ? chip! : const SizedBox.shrink(),
-    child: Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-        child: ActionChip(
-          key: const ValueKey('assistant-suggestion'),
-          visualDensity: VisualDensity.compact,
-          label: Text(label),
-          onPressed: onSend,
-        ),
-      ),
-    ),
-  );
 }
 
 /// Brings [aliases], paragraphs of one chapter, into view in Review.

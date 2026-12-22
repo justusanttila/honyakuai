@@ -309,7 +309,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                   if (running) const _Pill('Translating now'),
                 ],
               ),
-              if (book.isWebNovel) FollowButton(book: book),
+              if (book.isWebNovel) FollowHiddenNote(book: book),
               if (dates != null) ...[
                 const SizedBox(height: 6),
                 Text(
@@ -403,6 +403,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     return Scaffold(
       appBar: AppBar(
         actions: [
+          if (book.isWebNovel) FollowButton(book: book),
           _BookMenu(
             book: book,
             webNovel: novel != null,

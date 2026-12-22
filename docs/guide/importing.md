@@ -23,7 +23,7 @@ order: 5
 <p>When the author posts new chapters, the book's chapter list shows <strong>Load N new</strong>. <strong>Check for new chapters</strong> in the book page's ⋮ menu looks right away, and <strong>Load more chapters</strong> in the chapter list's ⋮ menu brings in chapters you skipped at import, reading only the part of the contents they are on. New chapters can be loaded even while the book is being translated.</p>
 
 <h3>Follow a Novel</h3>
-<p><strong>Follow</strong> on the book page checks for you. The Library shows how many new chapters there are until you open the book, and a notification tells you when you aren't in the app. Following syncs to your other devices.</p>
+<p><strong>Follow</strong> at the top of the book page checks for you. The Library shows how many new chapters there are until you open the book, and a notification tells you when you aren't in the app. Following syncs to your other devices.</p>
 <ul>
   <li>HonyakuAI checks when it starts and every six hours while it is open. On Android it also checks about twice a day while closed, and on iPhone and iPad when the system lets it. On a computer it checks only while it is open.</li>
   <li>If you had every chapter loaded, the new ones are loaded too, unless ten or more loaded chapters are still untranslated. They are never translated on their own.</li>

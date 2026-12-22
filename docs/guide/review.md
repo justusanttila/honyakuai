@@ -8,7 +8,7 @@ order: 12
 <p>The <strong>Review</strong> tab shows a book chapter by chapter, each paragraph's original above its translation. Pick a chapter from the list (or the menu at the top on a phone); <strong>Needs attention</strong> shows only the chapters with something to look at.</p>
 
 <h3>Notes and Flags</h3>
-<p>Paragraphs the <a href="#checks" data-doc-go="checks">checks</a> found a problem in, passages you flagged in the reader, and notes the assistant left are marked beside the paragraph. The arrows at the top step from one noted paragraph to the next.</p>
+<p>Paragraphs the <a href="#checks" data-doc-go="checks">checks</a> found a problem in, passages you flagged in the reader, and notes the assistant left are marked beside the paragraph. The bar at the top says how many there are, and its arrows step from one noted paragraph to the next. For passages you flagged in the reader it can also list them, translate them again or have the assistant recheck them.</p>
 
 <h3>Fixing a Paragraph</h3>
 <p>Tap a paragraph to edit its translation by hand. The editor can also:</p>
@@ -33,6 +33,9 @@ order: 12
 
 <h3>Translate Flagged Passages Again</h3>
 <p><strong>Translate…</strong> in the chapter's menu asks what to translate: what is missing, the flagged passages of the chapter or of the whole book, or the whole chapter. Translating flagged passages sends just those passages back to the model, with the reason they were flagged, and puts the new translation in their place.</p>
+
+<h3>Have the Assistant Review a Chapter</h3>
+<p><strong>Review this chapter</strong> in the chapter's menu opens the <a href="#assistant" data-doc-go="assistant">assistant</a>, which checks the chapter against the original and leaves a note at each problem it finds. It changes nothing by itself.</p>
 
 <h3>Ask the Assistant About a Paragraph</h3>
 <p>Swipe a paragraph sideways to add it to your next message to the <a href="#assistant" data-doc-go="assistant">assistant</a>. The added paragraphs show as chips over the message box. Selecting words of the original offers <strong>Add to chat</strong> too. The assistant can explain a paragraph, change it or translate it again.</p>

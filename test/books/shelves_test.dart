@@ -197,13 +197,6 @@ void main() {
     expect(find.byKey(const ValueKey('library-book-one')), findsOneWidget);
     expect(prefs.getStringList(FoldedShelvesNotifier.key), ['$calm']);
 
-    await tester.tap(find.byKey(const Key('shelf-sort-ai')));
-    await settle();
-    expect(
-      find.widgetWithText(TextField, 'Sort my library onto shelves'),
-      findsOneWidget,
-    );
-
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 10));
   });
