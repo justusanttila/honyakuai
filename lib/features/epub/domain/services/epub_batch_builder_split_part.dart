@@ -237,9 +237,15 @@ List<String> packBlocksIntoPartsImpl(
   return parts;
 }
 
-/// Cuts [text], a line with no break in it, into pieces of at most
-/// [maxSize]: by characters, in proportion when [size] counts something
-/// else.
+/// Cuts [text], a line with no break in it, into pieces of about equal
+/// length and at most [maxSize]: by characters, in proportion when [size]
+/// counts something else.
+///
+/// A web novel chapter is one such line, so each cut goes between two
+/// paragraphs when it can, else after a line break or a sentence, and
+/// never inside a tag: half a tag would show as text (`p>`) on both sides,
+/// and a model given half a sentence makes up or repeats the rest. The
+/// pieces put together are [text] again.
 List<String> forceSplitLongTextImpl(
   String text,
   int maxSize, [
@@ -251,10 +257,56 @@ List<String> forceSplitLongTextImpl(
 
   final parts = <String>[];
   var start = 0;
-  while (start < text.length) {
-    final end = (start + chars > text.length) ? text.length : start + chars;
+  while (text.length - start > chars) {
+    final left = text.length - start;
+    final target = start + (left / (left / chars).ceil()).ceil();
+    final end = _cutNear(text, start, target, start + chars);
     parts.add(text.substring(start, end));
     start = end;
   }
+  if (start < text.length) parts.add(text.substring(start));
   return parts;
+}
+
+/// Where a piece of a page may end, best first: after a paragraph, a line
+/// break, a sentence.
+final _cutPoints = [
+  RegExp('</(?:p|div|h[1-6]|li)>', caseSensitive: false),
+  RegExp('<br[^<>]*>', caseSensitive: false),
+  RegExp('[。！？」』!?]'),
+];
+
+/// What a cut must not go through: a tag, an entity, a picture's
+/// placeholder.
+final _unbreakable = RegExp(r'<[^<>]*>|&#?\w+;|\{\{IMG:\d+\}\}');
+
+/// The place to end the piece of [text] from [start], near [target] and
+/// not past [limit] unless a tag there is longer than the piece.
+int _cutNear(String text, int start, int target, int limit) {
+  final earliest = start + (target - start) ~/ 2;
+  final window = text.substring(start, limit);
+  final whole = [
+    for (final m
+        in _unbreakable
+            .allMatches(text, start)
+            .takeWhile((m) => m.start < limit))
+      (m.start, m.end),
+  ];
+  bool inside(int at) => whole.any((w) => at > w.$1 && at < w.$2);
+
+  for (final point in _cutPoints) {
+    int? best;
+    for (final m in point.allMatches(window)) {
+      final at = start + m.end;
+      if (at < earliest || inside(at)) continue;
+      if (best == null || (at - target).abs() < (best - target).abs()) {
+        best = at;
+      }
+    }
+    if (best != null) return best;
+  }
+  for (final (from, to) in whole) {
+    if (target > from && target < to) return from > start ? from : to;
+  }
+  return target;
 }

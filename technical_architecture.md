@@ -354,7 +354,10 @@ each line is measured once; measuring a long novel still takes seconds,
 so with a measure it runs in another isolate. Title batches are still sized in
 characters. Web novels (`oneChapterPerContentBatch`) never put two
 chapters in a batch; a chapter too long for one is split into parts,
-each its own batch. The thinking room is an eighth of the context
+each its own batch. Such a chapter is one line of HTML, so
+`forceSplitLongTextImpl` cuts it after a paragraph, a `<br>` or a sentence,
+never in a tag; `CutTags` mends what versions before that cut in a tag.
+The thinking room is an eighth of the context
 length (4k to 16k), and the answer limit is 1.6 times the batch's
 source characters (4k to 32k).
 

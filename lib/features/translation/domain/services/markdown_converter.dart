@@ -1,6 +1,8 @@
 import 'package:html/parser.dart' as html_parser;
 import 'package:html/dom.dart' as dom;
 
+import 'cut_tags.dart';
+
 /// Bidirectional converter between HTML (XHTML EPUB content) and Markdown
 /// (for LLM translation input/output).
 ///
@@ -66,7 +68,7 @@ class MarkdownConverter {
     // with harmless sentinel tokens (control-char wrapped to avoid collisions).
     int phIdx = 0;
     final phMap = <String, String>{};
-    final protectedHtml = html.replaceAllMapped(_imgRegex, (m) {
+    final protectedHtml = CutTags.mend(html).replaceAllMapped(_imgRegex, (m) {
       final marker = '\x01PH${phIdx++}\x01';
       phMap[marker] = m.group(0)!;
       return marker;
