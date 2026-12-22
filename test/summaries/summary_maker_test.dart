@@ -115,11 +115,59 @@ void main() {
     },
   );
 
+  test('a chapter with no usable line is asked for once more', () async {
+    final asked = <String>[];
+    final failed = await SummaryMaker(
+      db: db,
+      languages: LanguagePair.japaneseToEnglish,
+      model: (_, prompt, {required maxTokens, cancelToken}) async {
+        asked.add(prompt);
+        return [
+          {'chapter': 1, 'paragraph': 1, 'line': 'Rin wins.'},
+          {'chapter': 2, 'paragraph': 99, 'line': 'Nowhere.'},
+          if (asked.length > 1)
+            {'chapter': 4, 'paragraph': 1, 'line': 'Rin returns.'},
+        ];
+      },
+    ).run('book');
+    expect(asked, hasLength(2));
+    expect(asked.last, isNot(contains('Chapter 1:')));
+    expect(failed, 1);
+    expect(await lines(), ['c1.1 Rin wins.', 'c4.1 Rin returns.']);
+  });
+
+  test('a list saved on one paragraph is made again', () async {
+    final first = (await db.paragraphsDao.rowsOf(chapters[0])).single.id;
+    final second = (await db.paragraphsDao.rowsOf(chapters[1])).single.id;
+    await db.summariesDao.setLine(first, "'- 6 Rin wins.\n- 19 As Guardian");
+    await db.summariesDao.setLine(second, 'Kaito leaves.\nMio follows.');
+    final now = await counts();
+    expect((now.translated, now.summarized), (3, 1));
+    await SummaryMaker(
+      db: db,
+      languages: LanguagePair.japaneseToEnglish,
+      model: (_, _, {required maxTokens, cancelToken}) async => [
+        {'chapter': 1, 'paragraph': 1, 'line': 'Rin wins.'},
+        {'chapter': 4, 'paragraph': 1, 'line': 'Rin returns.'},
+      ],
+    ).run('book');
+    expect(await lines(), [
+      'c1.1 Rin wins.',
+      'c2.1 Kaito leaves.\nMio follows.',
+      'c4.1 Rin returns.',
+    ]);
+    expect((await counts()).summarized, 3);
+  });
+
   test('an answer is read with or without words around the JSON', () {
     expect(summariesIn(jsonObjectIn('Here: {"summaries": {"3": "- 1 A."}}')), {
       '3': '- 1 A.',
     });
     expect(summariesIn(jsonObjectIn('{"3": "- 1 A."}')), {'3': '- 1 A.'});
-    expect(summariesIn(jsonObjectIn('I cannot.')), isEmpty);
+    expect(
+      summariesIn(jsonObjectIn('{"3": "- 1 The "Stick", they say, is gone."}')),
+      {'3': '- 1 The "Stick", they say, is gone.'},
+    );
+    expect(summariesIn(jsonObjectIn('I cannot.')), isNull);
   });
 }

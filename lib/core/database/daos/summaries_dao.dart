@@ -72,6 +72,14 @@ class SummariesDao extends DatabaseAccessor<AppDatabase>
   Stream<List<SummaryLine>> watchChapter(int chapterId) =>
       _lines('c.id = ?', [Variable.withInt(chapterId)]).watch();
 
+  /// Whether chapter `c` has a summary it can keep. Build 28 could save the
+  /// whole list on one paragraph, its lines still marked "- 12": such a
+  /// chapter counts as without one, so it is made again.
+  static const _hasSummary = '''
+    (SELECT COUNT(*) > 0 AND SUM(s.body LIKE '%' || char(10) || '- %') = 0
+       FROM summary_lines s JOIN paragraphs q ON q.id = s.paragraph_id
+       WHERE q.chapter_id = c.id)''';
+
   /// How many translated chapters [bookId] has, how many of them have a
   /// summary, and the characters of translation in those that have none.
   /// Chapters with no text but pictures don't count.
@@ -84,9 +92,7 @@ class SummariesDao extends DatabaseAccessor<AppDatabase>
           COALESCE(SUM(CASE WHEN summarized THEN 0 ELSE length END), 0)
             AS characters
         FROM (
-          SELECT EXISTS (SELECT 1 FROM summary_lines s JOIN paragraphs q
-                   ON q.id = s.paragraph_id WHERE q.chapter_id = c.id)
-                   AS summarized,
+          SELECT $_hasSummary AS summarized,
                  SUM(length(p.translation)) AS length
           FROM chapters c JOIN paragraphs p ON p.chapter_id = c.id
           WHERE c.book_id = ? GROUP BY c.id
@@ -110,8 +116,7 @@ class SummariesDao extends DatabaseAccessor<AppDatabase>
   Future<List<int>> chaptersWithout(String bookId) => customSelect(
     '''
     SELECT c.id FROM chapters c JOIN paragraphs p ON p.chapter_id = c.id
-    WHERE c.book_id = ? AND NOT EXISTS (SELECT 1 FROM summary_lines s
-      JOIN paragraphs q ON q.id = s.paragraph_id WHERE q.chapter_id = c.id)
+    WHERE c.book_id = ? AND NOT $_hasSummary
     GROUP BY c.id
     HAVING SUM(p.joined = 0 AND p.translation = '') = 0
        AND SUM(p.translation <> '' AND p.source NOT LIKE '%{{IMG:%') > 0

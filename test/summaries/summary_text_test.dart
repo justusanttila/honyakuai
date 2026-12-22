@@ -9,38 +9,130 @@ import '../helpers/texts.dart';
 void main() {
   const ja = LanguagePair.japaneseToEnglish;
 
-  test('lines are read however the model marks them', () {
-    final rows = {for (var n = 1; n <= 20; n++) n: 100 + n};
-    expect(
+  Map<int, String> read(Object? answer, {int wanted = 5, int chapter = 1}) =>
       SummaryText.parse(
-        '- 3 Rin lends Kaito the sword.\n'
-        '* ⟦7⟧ Kaito swears to return it.\n'
-        '- [12]: Mio overhears them.\n'
-        '- It is unclear who took it.\n'
-        '- 99 Nothing is there.\n\n',
-        rows: rows,
-        wanted: 5,
-      ),
+        SummaryText.linesOf(answer, chapter),
+        rows: {for (var n = 1; n <= 400; n++) n: 1000 + n},
+        wanted: wanted,
+      );
+
+  test('each line is an item with its chapter and paragraph', () {
+    final answer = [
+      {'chapter': 1, 'paragraph': 3, 'line': 'Rin lends Kaito the sword.'},
+      {'chapter': 2, 'paragraph': 3, 'line': 'Mio leaves.'},
+      {'chapter': '1', 'paragraph': 'c1.7', 'line': '- 7 Kaito swears.'},
+      {'chapter': 1, 'paragraph': 9999, 'line': 'Nowhere.'},
+      {'chapter': 1, 'line': 'Without a place.'},
+      'nonsense',
+    ];
+    expect(read(answer), {
+      1003: 'Rin lends Kaito the sword.',
+      1007: 'Kaito swears.',
+    });
+    expect(read(answer, chapter: 2), {1003: 'Mio leaves.'});
+  });
+
+  test('lines under the chapter number are read too', () {
+    expect(
+      read({
+        '1':
+            '- 3 Rin lends Kaito the sword.\n'
+            '* ⟦7⟧ Kaito swears to return it.\n'
+            '- [12]: Mio overhears them.\n'
+            '- A line without a paragraph.\n'
+            '- 9999 Nothing is there.\n\n',
+      }),
       {
-        103: 'Rin lends Kaito the sword.',
-        107: 'Kaito swears to return it.',
-        112:
-            'Mio overhears them.\nIt is unclear who took it.\n'
-            '99 Nothing is there.',
+        1003: 'Rin lends Kaito the sword.',
+        1007: 'Kaito swears to return it.',
+        1012: 'Mio overhears them.',
       },
     );
     expect(
-      SummaryText.parse(['- 2 One.', 5, '- 4 Two.'], rows: rows, wanted: 2),
-      {102: 'One.', 104: 'Two.'},
+      read({
+        '1': ['- 2 One.', 5, '- 4 Two.'],
+      }),
+      {1002: 'One.', 1004: 'Two.'},
     );
-    expect(SummaryText.parse({'a': 1}, rows: rows, wanted: 1), isEmpty);
-    expect(SummaryText.parse(null, rows: rows, wanted: 1), isEmpty);
+    expect(read({'1': 5}), isEmpty);
+    expect(read(null), isEmpty);
+  });
+
+  test('text that arrives split at its commas is put together again', () {
+    expect(
+      read({
+        '1': [
+          "'- 6 Haruka finds four otaku.\n"
+              "- 19 Haruka identifies the otaku's jobs as Guardian",
+          'Shinobi',
+          'Saint',
+          'and Mage.\n- 208 Some sought the "Puppeteer" and "Charm" skills.\'',
+        ],
+      }),
+      {
+        1006: 'Haruka finds four otaku.',
+        1019:
+            "Haruka identifies the otaku's jobs as Guardian, Shinobi, Saint, "
+            'and Mage.',
+        1208: 'Some sought the "Puppeteer" and "Charm" skills.',
+      },
+    );
+    expect(
+      read({
+        '1': [
+          '- 2 ${'Haruka is summoned with the class. ' * 8}\n'
+              '- 120 ${'The god gives everyone a skill. ' * 8}\n'
+              '- 210 Haruka takes the "Wooden Stick',
+          '" which possesses a "Life-saving" effect.\n'
+              '- 325 Haruka learns Fire Magic.',
+        ],
+      }).entries.skip(2).map((e) => (e.key, e.value)),
+      [
+        (
+          1210,
+          'Haruka takes the "Wooden Stick," which possesses a "Life-saving" '
+              'effect.',
+        ),
+        (1325, 'Haruka learns Fire Magic.'),
+      ],
+    );
+    expect(
+      read([
+        {
+          'chapter': 1,
+          'paragraph': 4,
+          'line': ['Rin', 'Mio and Kaito leave.'],
+        },
+      ]),
+      {1004: 'Rin, Mio and Kaito leave.'},
+    );
+  });
+
+  test('a line cut at a quotation mark is left out', () {
+    expect(
+      read({
+        '1': '- 2 Rin wins.\n- 4 Haruka takes the ',
+        'Wooden Stick': 'which possesses',
+        '2': '- 1 Mio leaves.',
+      }),
+      {1002: 'Rin wins.'},
+    );
   });
 
   test('a model that writes the text again is cut off', () {
-    final rows = {for (var n = 1; n <= 20; n++) n: n};
     final lines = [for (var n = 1; n <= 20; n++) '- $n Line.'].join('\n');
-    expect(SummaryText.parse(lines, rows: rows, wanted: 2), hasLength(4));
+    expect(read({'1': lines}, wanted: 2), hasLength(4));
+  });
+
+  test('a line of its own is one short sentence', () {
+    expect(SummaryText.single('- 12 Rin wins.'), 'Rin wins.');
+    expect(SummaryText.single('1,000 soldiers fall.'), '1,000 soldiers fall.');
+    expect(SummaryText.single(null), '');
+    expect(
+      () => SummaryText.single('- 1 Rin wins.\n- 3 Kaito leaves.'),
+      throwsArgumentError,
+    );
+    expect(() => SummaryText.single('x' * 401), throwsArgumentError);
   });
 
   test('about a line is asked for each thousand tokens, and at least one', () {

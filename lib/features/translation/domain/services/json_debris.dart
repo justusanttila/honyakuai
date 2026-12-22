@@ -82,8 +82,8 @@ abstract final class JsonDebris {
     if (glossary is List && (current is! List || current.isEmpty)) {
       out['glossary_entries'] = glossary;
     }
-    if (recovered['summaries'] case final Map summaries
-        when out['summaries'] is! Map) {
+    if (recovered['summaries'] case final summaries?
+        when out['summaries'] == null) {
       out['summaries'] = summaries;
     }
     return out;

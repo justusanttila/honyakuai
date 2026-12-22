@@ -139,7 +139,7 @@ String? _summaryQuestion(
   );
   if (question == null || aiService.supportsToolCalls) return question;
   return '$question Give them beside "pages" as '
-      '"summaries": {"<chapter number>": "- ...\\n- ..."}. '
+      '${SummaryText.example}. '
       '${SummaryText.instructions(languages)}';
 }
 

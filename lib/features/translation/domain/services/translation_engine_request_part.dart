@@ -247,6 +247,17 @@ class RequestProgress {
               'source says something else';
       }
     }
+    // The text ended at a quotation mark there, so the last paragraph that
+    // came is cut short: it is used only when nothing better comes.
+    for (final page in _brokenPages(answer)) {
+      final numbers = [
+        for (final number in given.keys)
+          if (request.asked[number]!.page == page) number,
+      ];
+      if (numbers.isEmpty) continue;
+      weak[numbers.reduce((a, b) => a > b ? a : b)] =
+          'was cut off at a quotation mark';
+    }
     if (stopReason != null &&
         TranslationChecks.truncationStopReasons.contains(stopReason)) {
       problems.add('The reply stopped at the output token limit.');
@@ -443,6 +454,22 @@ Map<int, String> _pagesFromAnswer(Map<String, dynamic> parsed, int pageCount) {
   return pages;
 }
 
+/// The pages whose string a decoder ended at a quotation mark inside the
+/// text: the rest of it follows them as keys that are no page.
+Set<int> _brokenPages(Map<String, dynamic> answer) {
+  const fields = {'glossary_entries', 'summaries', 'better_titles'};
+  final broken = <int>{};
+  int? page;
+  for (final key in (_extractPagesLikeField(answer) ?? const {}).keys) {
+    if (RegExp(r'^p\d+$').hasMatch(key)) {
+      page = int.parse(key.substring(1));
+    } else if (page != null && !fields.contains(key)) {
+      broken.add(page);
+    }
+  }
+  return broken;
+}
+
 List<GlossaryEntry> _glossaryEntriesFromObject(Map<String, dynamic> parsed) {
   parsed = JsonDebris.repairAnswer(parsed);
   final entries = <GlossaryEntry>[];
@@ -541,13 +568,12 @@ Map<int, Map<int, String>> _summariesFromObject(
   LanguagePair languages,
 ) {
   final raw = answer['summaries'];
-  if (raw is! Map) return const {};
   final result = <int, Map<int, String>>{};
   for (final (page, part) in request.parts.indexed) {
     final wanted = part.summaryLines(languages);
     if (wanted == 0) continue;
     final lines = SummaryText.parse(
-      raw['${part.chapter.number}'],
+      SummaryText.linesOf(raw, part.chapter.number),
       rows: {
         for (final MapEntry(key: number, value: asked) in request.asked.entries)
           if (asked.page == page) number: asked.paragraph.id,

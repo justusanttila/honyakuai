@@ -595,8 +595,12 @@ because they reject forced tool choice.
 - **Chapter summaries** (`summaries/`): for finding an earlier event, not
   for reading instead of the text. The batch message asks for a number of
   lines per chapter (`TranslationRequest.summaryQuestion`, about one per
-  1,000 tokens of translation) and the answer has them in `summaries`,
-  keyed by chapter number. They never fail an answer: a batch without them
+  1,000 tokens of translation) and the answer has them in `summaries`, an
+  item with chapter, paragraph and sentence for each. Schemas are only a
+  request to most providers, so `SummaryText` checks every line, reads the
+  older form (text under the chapter's number) too, and puts text a
+  provider split at its commas together again. A line that names no
+  paragraph is dropped. They never fail an answer: a batch without them
   is saved as it is. `saveRequest` replaces the lines of the paragraphs it
   asked for. `SummaryMaker` makes missing ones from the finished
   translation, saving after each request (`summaryJobProvider`, from Book
