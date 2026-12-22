@@ -512,6 +512,151 @@ void main() {
       });
     });
 
+    group('the cards of a chat opened again', () {
+      mpa.ToolCall edit(String id, String at, String line) => mpa.ToolCall(
+        id: id,
+        name: 'edit_translation',
+        arguments: {
+          'from': at,
+          'lines': [line],
+          'reason': 'Spanish',
+        },
+      );
+      Future<EditorChat> reopen(QueueBackend backend) async {
+        final chat = chatWith(backend, []);
+        await chat.load();
+        return chat;
+      }
+
+      List<EditProposal> cards(EditorChat chat) => [
+        for (final e in chat.entries)
+          if (e is ProposalEntry) e.proposal,
+      ];
+
+      test('still wait, and the model goes on once they are decided', () async {
+        final chat = chatWith(
+          QueueBackend([
+            mpa.ToolTurn(
+              text: 'Two changes.',
+              toolCalls: [
+                mpa.ToolCall(
+                  id: 'c0',
+                  name: 'read_chapter',
+                  arguments: {'chapter': 1},
+                ),
+                edit('c1', 'c1.1', 'Uno.'),
+                edit('c2', 'c1.2', 'Dos.'),
+              ],
+            ),
+          ]),
+          [],
+        );
+        await chat.send('Make it Spanish.');
+        await chat.approve('c1');
+
+        final backend = QueueBackend([say('Done.')]);
+        final again = await reopen(backend);
+        expect(
+          again.entries.map((e) => e.runtimeType),
+          chat.entries.map((e) => e.runtimeType),
+        );
+        expect(again.awaitingApproval, isTrue);
+        expect(cards(again).first.approved, isTrue);
+        final waiting = again.pendingProposals.single;
+        expect(waiting.preview.rows.single.after, 'Dos.');
+        expect(waiting.preview.reason, 'Spanish');
+
+        await again.approve('c2');
+        expect(await db.translationsOf('book', 0), ['Uno.', 'Dos.']);
+        final results = [
+          for (final m in backend.requests.single)
+            if (m.toolCallId != null) (m.toolCallId, m.content),
+        ];
+        expect(results.map((r) => r.$1), ['c0', 'c1', 'c2']);
+        expect(results.skip(1).map((r) => r.$2), everyElement(startsWith('Applied')));
+
+        // Both edits are undone together, also after another reopening.
+        final last = await reopen(QueueBackend([]));
+        expect(last.awaitingApproval, isFalse);
+        await last.undoTurn(last.entries.whereType<TurnEditsEntry>().single);
+        expect(await db.translationsOf('book', 0), ['One.', '二です。']);
+        final undone = await reopen(QueueBackend([]));
+        expect(undone.entries.whereType<TurnEditsEntry>().single.undone, isTrue);
+      });
+
+      test('keep what was decided, and the one passed over can be applied', () async {
+        final chat = chatWith(
+          QueueBackend([
+            mpa.ToolTurn(
+              toolCalls: [
+                edit('c1', 'c1.1', 'Uno.'),
+                edit('c2', 'c1.2', 'Dos.'),
+              ],
+            ),
+            say('Ok.'),
+          ]),
+          [],
+        );
+        await chat.send('Make it Spanish.');
+        await chat.reject('c1', reason: 'too short');
+        expect(cards(await reopen(QueueBackend([]))).first.approved, isFalse);
+        await chat.send('What about the second?');
+
+        final again = await reopen(QueueBackend([]));
+        expect(cards(again).first.rejectReason, 'too short');
+        expect(cards(again).last.skipped, isTrue);
+        await again.applySkipped('c2');
+        expect(await db.translationsOf('book', 0), ['One.', 'Dos.']);
+        final last = await reopen(QueueBackend([]));
+        expect(cards(last).last.approved, isTrue);
+
+        await last.clear();
+        expect((await reopen(QueueBackend([]))).entries, isEmpty);
+      });
+
+      test('are not applied over text that changed since', () async {
+        final chat = chatWith(
+          QueueBackend([
+            mpa.ToolTurn(toolCalls: [edit('c1', 'c1.1', 'Uno.')]),
+          ]),
+          [],
+        );
+        await chat.send('Make it Spanish.');
+        await repo.replaceParagraphs(
+          bookId: 'book',
+          chapterIndex: 0,
+          from: 1,
+          to: 1,
+          lines: ['By hand.'],
+          glossary: glossary,
+        );
+        final again = await reopen(QueueBackend([say('Ok.')]));
+        await again.approve('c1');
+        expect(await db.translationsOf('book', 0), ['By hand.', '二です。']);
+        expect(again.entries.whereType<ErrorEntry>(), hasLength(1));
+      });
+
+      test('stay when their turn no longer fits the model\'s context', () async {
+        final chat = chatWith(
+          QueueBackend([
+            mpa.ToolTurn(toolCalls: [edit('c1', 'c1.1', 'Uno.')]),
+            for (var i = 0; i < 6; i++) say('word ' * 4000),
+          ]),
+          [],
+          contextLength: 16000,
+        );
+        await chat.send('Make it Spanish.');
+        await chat.approve('c1');
+        for (var i = 0; i < 5; i++) {
+          await chat.send('Go on.');
+        }
+        expect(chat.contextUsage.dropped, greaterThan(0));
+        final again = await reopen(QueueBackend([]));
+        expect(cards(again).single.approved, isTrue);
+        expect(again.entries.whereType<UserEntry>(), hasLength(6));
+      });
+    });
+
     test('a new message while an edit waits gets one answer, after it', () async {
       final backend = QueueBackend([
         call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),
