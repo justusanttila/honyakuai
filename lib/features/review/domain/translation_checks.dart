@@ -1,34 +1,34 @@
 import '../../../core/language/language_profile.dart';
 import '../../../core/language/language_text.dart';
 import '../../glossary/data/models/glossary.dart';
-import 'batch_document.dart';
+import '../../paragraphs/domain/chapter_text.dart';
 import 'translation_issue.dart';
 
-/// Checks run on every translated batch, with no model call.
+/// Checks run on every translation, with no model call.
 ///
-/// They catch what the old pipeline let through silently: pages the model
-/// left out, replies cut off at the output limit, source text left in the
-/// translation, lost image placeholders, merged or split paragraphs, text that
-/// is far shorter or longer than its source, glossary terms not used, and
-/// characters the provider broke in half while streaming.
+/// They catch what would otherwise go through silently: replies cut off at
+/// the output limit, source text left in the translation, lost image
+/// placeholders, text that is far shorter or longer than its source,
+/// glossary terms not used, and characters the provider broke in half while
+/// streaming.
 abstract final class TranslationChecks {
   static final RegExp _imagePlaceholder = RegExp(r'\{\{IMG:(\d+)\}\}');
 
   /// Stop reasons that mean the reply hit the output token limit.
   static const truncationStopReasons = {'length', 'max_tokens', 'MAX_TOKENS'};
 
-  /// Source pages shorter than this are not length-checked; short pages
+  /// Source text shorter than this is not length-checked; short pieces
   /// vary too much.
   static const _minCharsForRatio = 150;
 
-  /// English characters per Japanese character outside which a page is
+  /// English characters per Japanese character outside which a text is
   /// flagged. Japanese packs about two to four times more per character.
   /// Other languages scale these by their expected length ratio
   /// ([LanguagePair.lengthRatio]).
   static const minLengthRatio = 0.9;
 
-  /// Below this a page has lost most of its text: an error, not a warning,
-  /// so the batch is asked for again.
+  /// Below this a text has lost most of itself: an error, not a warning, so
+  /// its thin paragraphs are asked for again.
   static const minLengthRatioError = 0.4;
 
   /// A paragraph with at least this many source letters, and no more
@@ -40,129 +40,44 @@ abstract final class TranslationChecks {
   /// other bounds are written for it.
   static const _japaneseRatio = 2.5;
 
-  /// Runs the checks on a batch translated between [languages].
+  /// Runs the checks on [paragraphs], translated between [languages]:
+  /// a chapter's, or those of one answer. Untranslated ones are passed over.
   ///
   /// The issue for text left in the source language keeps the code
-  /// `leftover_japanese` whatever the language, since stored reviews and
+  /// `leftover_japanese` whatever the language, since stored notes and
   /// reading flags already use it.
   static List<TranslationIssue> run(
-    BatchDocument doc, {
+    List<ChapterParagraph> paragraphs, {
     List<GlossaryEntry> glossary = const [],
-    String? stopReason,
     LanguagePair languages = LanguagePair.japaneseToEnglish,
   }) {
     final issues = <TranslationIssue>[];
-    final scale = languages.lengthRatio / _japaneseRatio;
     final sourceName = languages.source.name;
 
-    if (stopReason != null && truncationStopReasons.contains(stopReason)) {
+    for (final p in paragraphs) {
+      final translation = p.translation;
+      if (translation == null) continue;
+      final lost = lostImages(p.source, translation);
+      if (lost.isEmpty) continue;
       issues.add(
-        const TranslationIssue(
-          code: 'truncated',
+        TranslationIssue(
+          code: 'image_placeholder',
           severity: IssueSeverity.error,
-          message:
-              'The reply stopped at the output token limit, so the end of the batch is missing.',
+          alias: p.alias,
+          message: 'The picture ${lost.join(', ')} was lost here.',
         ),
       );
     }
 
-    final paragraphs = doc.paragraphs;
-    for (var page = 0; page < doc.sourcePages.length; page++) {
-      if (doc.isPreserved(page)) continue;
-      final source = doc.sourcePages[page];
-      final translated = page < doc.translatedPages.length
-          ? doc.translatedPages[page] ?? ''
-          : '';
-      final pageParagraphs = paragraphs.where((p) => p.page == page).toList();
-      final firstAlias = pageParagraphs.isEmpty
-          ? null
-          : pageParagraphs.first.alias;
-
-      if (source.trim().isNotEmpty && translated.trim().isEmpty) {
-        issues.add(
-          TranslationIssue(
-            code: 'missing_page',
-            severity: IssueSeverity.error,
-            alias: firstAlias,
-            message: 'Page ${page + 1} of the batch has no translation.',
-          ),
-        );
-        continue;
+    final byChapter = <int, List<ChapterParagraph>>{};
+    for (final p in paragraphs) {
+      if (p.isTranslated && !p.isPicture) {
+        (byChapter[p.chapterIndex] ??= []).add(p);
       }
-
-      final sourceImages = _imagePlaceholder
-          .allMatches(source)
-          .map((m) => m.group(0)!)
-          .toSet();
-      final translatedImages = _imagePlaceholder
-          .allMatches(translated)
-          .map((m) => m.group(0)!)
-          .toSet();
-      final lostImages = sourceImages.difference(translatedImages);
-      if (lostImages.isNotEmpty) {
-        issues.add(
-          TranslationIssue(
-            code: 'image_placeholder',
-            severity: IssueSeverity.error,
-            alias: firstAlias,
-            message:
-                'Page ${page + 1} lost image placeholder(s) ${lostImages.join(', ')}.',
-          ),
-        );
-      }
-
-      final sourceCount = BatchDocument.contentLines(source).length;
-      final translatedCount = BatchDocument.contentLines(translated).length;
-      if (sourceCount != translatedCount) {
-        final firstOff = pageParagraphs.firstWhere(
-          (p) => p.translation == null || p.source.isEmpty,
-          orElse: () => pageParagraphs.last,
-        );
-        issues.add(
-          TranslationIssue(
-            code: 'paragraph_count',
-            severity: IssueSeverity.warning,
-            alias: firstOff.alias,
-            message:
-                'Page ${page + 1} has $sourceCount source paragraphs but '
-                '$translatedCount translated ones, so from here on the '
-                'translations may sit next to the wrong source paragraph. '
-                'Translate the batch again to line them up.',
-          ),
-        );
-      }
-
-      final sourceChars = LanguageText.sourceLetters(languages.source, source);
-      if (sourceChars >= _minCharsForRatio) {
-        final measured =
-            LanguageText.translatedLetters(languages, translated) / sourceChars;
-        // Shown on the Japanese scale, so the numbers in messages mean the
-        // same whatever the languages.
-        final ratio = measured / scale;
-        if (ratio < minLengthRatio) {
-          final lost = ratio < minLengthRatioError;
-          issues.add(
-            TranslationIssue(
-              code: 'too_short',
-              severity: lost ? IssueSeverity.error : IssueSeverity.warning,
-              alias: firstAlias,
-              message: lost
-                  ? 'Page ${page + 1} is far shorter than its source (ratio ${ratio.toStringAsFixed(1)}); most of its text is missing.'
-                  : 'Page ${page + 1} is much shorter than its source (ratio ${ratio.toStringAsFixed(1)}); text may be missing.',
-            ),
-          );
-        } else if (ratio > maxLengthRatio) {
-          issues.add(
-            TranslationIssue(
-              code: 'too_long',
-              severity: IssueSeverity.warning,
-              alias: firstAlias,
-              message:
-                  'Page ${page + 1} is much longer than its source (ratio ${ratio.toStringAsFixed(1)}); text may have been added.',
-            ),
-          );
-        }
-      }
+    }
+    for (final part in byChapter.values) {
+      final issue = _lengthIssue(part, languages);
+      if (issue != null) issues.add(issue);
     }
 
     for (final p in paragraphs) {
@@ -171,12 +86,15 @@ abstract final class TranslationChecks {
       final spans = LanguageText.leftoverSpans(languages, translation);
       if (spans.isNotEmpty) {
         final left = LanguageText.sourceLetters(languages.source, translation);
-        final untranslated = left >= _untranslatedMinChars &&
+        final untranslated =
+            left >= _untranslatedMinChars &&
             left >= LanguageText.translatedLetters(languages, translation);
         issues.add(
           TranslationIssue(
             code: 'leftover_japanese',
-            severity: untranslated ? IssueSeverity.error : IssueSeverity.warning,
+            severity: untranslated
+                ? IssueSeverity.error
+                : IssueSeverity.warning,
             alias: p.alias,
             quote: spans.join(' '),
             message: untranslated
@@ -206,10 +124,69 @@ abstract final class TranslationChecks {
       );
     }
 
-    issues.addAll(
-      _glossaryIssues(doc, paragraphs, glossary, languages.source),
-    );
+    issues.addAll(_glossaryIssues(paragraphs, glossary, languages.source));
     return issues;
+  }
+
+  /// The pictures of [source] that [translation] does not have.
+  static Set<String> lostImages(String source, String translation) {
+    if (!source.contains('{{IMG:')) return const {};
+    Set<String> of(String text) => {
+      for (final m in _imagePlaceholder.allMatches(text)) m.group(0)!,
+    };
+    return of(source).difference(of(translation));
+  }
+
+  /// How long the translation of [paragraphs] is against their source, on
+  /// the scale of Japanese into English, so that numbers mean the same
+  /// whatever the languages. Null when there is too little text to tell.
+  static double? lengthRatio(
+    List<ChapterParagraph> paragraphs,
+    LanguagePair languages, {
+    int minSource = _minCharsForRatio,
+  }) {
+    var source = 0;
+    var translated = 0;
+    for (final p in paragraphs) {
+      source += LanguageText.sourceLetters(languages.source, p.source);
+      translated += LanguageText.translatedLetters(
+        languages,
+        p.translation ?? '',
+      );
+    }
+    if (source < minSource) return null;
+    return translated / source / (languages.lengthRatio / _japaneseRatio);
+  }
+
+  static TranslationIssue? _lengthIssue(
+    List<ChapterParagraph> paragraphs,
+    LanguagePair languages,
+  ) {
+    final ratio = lengthRatio(paragraphs, languages);
+    if (ratio == null) return null;
+    final shown = ratio.toStringAsFixed(1);
+    if (ratio < minLengthRatio) {
+      final lost = ratio < minLengthRatioError;
+      return TranslationIssue(
+        code: 'too_short',
+        severity: lost ? IssueSeverity.error : IssueSeverity.warning,
+        alias: paragraphs.first.alias,
+        message: lost
+            ? 'From here on the translation is far shorter than its source '
+                  '(ratio $shown); most of the text is missing.'
+            : 'From here on the translation is much shorter than its source '
+                  '(ratio $shown); text may be missing.',
+      );
+    }
+    if (ratio <= maxLengthRatio) return null;
+    return TranslationIssue(
+      code: 'too_long',
+      severity: IssueSeverity.warning,
+      alias: paragraphs.first.alias,
+      message:
+          'From here on the translation is much longer than its source '
+          '(ratio $shown); text may have been added.',
+    );
   }
 
   /// The Unicode replacement character. Providers send it when they cut a
@@ -234,8 +211,7 @@ abstract final class TranslationChecks {
   }
 
   static List<TranslationIssue> _glossaryIssues(
-    BatchDocument doc,
-    List<BatchParagraph> paragraphs,
+    List<ChapterParagraph> checked,
     List<GlossaryEntry> glossary,
     LanguageProfile language,
   ) {
@@ -243,36 +219,6 @@ abstract final class TranslationChecks {
         LanguageText.containsTerm(language, text, term);
     final issues = <TranslationIssue>[];
     final reported = <String>{};
-    // On a page whose paragraphs do not line up, a paragraph's translation
-    // may belong to another source paragraph, so terms are checked against
-    // the whole page there instead.
-    final misaligned = <int>{
-      for (var page = 0; page < doc.sourcePages.length; page++)
-        if (!doc.isPreserved(page) &&
-            BatchDocument.contentLines(doc.sourcePages[page]).length !=
-                BatchDocument.contentLines(
-                  page < doc.translatedPages.length
-                      ? doc.translatedPages[page] ?? ''
-                      : '',
-                ).length)
-          page,
-    };
-    final checked = [
-      for (final p in paragraphs)
-        if (!misaligned.contains(p.page)) p,
-      for (final page in misaligned)
-        if (page < doc.translatedPages.length &&
-            (doc.translatedPages[page] ?? '').trim().isNotEmpty)
-          BatchParagraph(
-            alias: paragraphs.firstWhere((p) => p.page == page).alias,
-            number: paragraphs.firstWhere((p) => p.page == page).number,
-            page: page,
-            source: BatchDocument.contentLines(
-              doc.sourcePages[page],
-            ).join('\n'),
-            translation: doc.translatedPages[page],
-          ),
-    ];
     final ownTerms = {
       for (final entry in glossary)
         if (!entry.isSystem) entry.term.trim(),
@@ -298,7 +244,7 @@ abstract final class TranslationChecks {
           .toList();
       for (final p in checked) {
         final translation = p.translation;
-        if (translation == null || p.source.isEmpty) continue;
+        if (translation == null) continue;
         final full =
             containsTerm(p.source, term) ||
             (parts.length > 1 && containsTerm(p.source, parts.join()));
@@ -397,25 +343,25 @@ abstract final class TranslationChecks {
   static String _squeezed(String text) =>
       text.toLowerCase().replaceAll(RegExp(r'[\s\-‐‑–]'), '');
 
-  /// Paragraphs of [document] whose translation holds one of [previous],
-  /// the batch before it, though their source is another: the model copied
-  /// text it had in front of it. One can be chance and is only noted; more
-  /// send the batch back.
+  /// Those of [paragraphs] whose translation holds one of [earlier]'s, the
+  /// text translated before them, though their source is another: the model
+  /// copied text it had in front of it. One can be chance and is only
+  /// noted; more are errors, to be asked for again.
   static List<TranslationIssue> repeatedFrom(
-    BatchDocument previous,
-    BatchDocument document,
+    List<ChapterParagraph> earlier,
+    List<ChapterParagraph> paragraphs,
   ) {
     const minLength = 40;
-    final earlier = [
-      for (final p in previous.paragraphs)
+    final long = [
+      for (final p in earlier)
         if ((p.translation?.trim().length ?? 0) >= minLength) p,
     ];
-    if (earlier.isEmpty) return const [];
+    if (long.isEmpty) return const [];
     final found = <(String, String)>[];
-    for (final p in document.paragraphs) {
+    for (final p in paragraphs) {
       final translation = p.translation;
       if (translation == null || translation.length < minLength) continue;
-      final copied = earlier
+      final copied = long
           .where(
             (e) =>
                 translation.contains(e.translation!.trim()) &&
@@ -433,8 +379,8 @@ abstract final class TranslationChecks {
               : IssueSeverity.warning,
           alias: alias,
           message:
-              'This paragraph repeats the translation of $copied from the '
-              'batch before, but its source says something else.',
+              'This paragraph repeats the translation of $copied, but its '
+              'source says something else.',
         ),
     ];
   }
@@ -465,4 +411,3 @@ abstract final class TranslationChecks {
     ];
   }
 }
-
