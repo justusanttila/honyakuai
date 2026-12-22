@@ -142,10 +142,11 @@ final editorChatProvider =
   return chat;
 });
 
-/// A paragraph (`b12.3`) the review screen should scroll to and mark, set
-/// when the reader opens a passage in Review & edit.
+/// The paragraphs (`b12.3`) the review screen should mark, scrolling to the
+/// first, set when the reader opens a passage in Review & edit. Empty once
+/// the screen has done so.
 final reviewFocusProvider =
-    StateProvider.family<String?, String>((ref, bookId) => null);
+    StateProvider.family<List<String>, String>((ref, bookId) => const []);
 
 /// Asks the main screen to switch to a tab (0 Translate, 1 Review & edit,
 /// 2 Read). The screen clears it once done.

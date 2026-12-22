@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/review/domain/batch_document.dart';
+import 'package:honyakuai/features/review/domain/paragraph_join.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:honyakuai/features/translation/domain/services/constants.dart';
@@ -137,4 +138,105 @@ void main() {
       );
     },
   );
+
+  group('splitting', () {
+    Future<void> join({int number = 2}) => repo.joinParagraphs(
+      bookId: 'book',
+      batchIndex: 1,
+      number: number,
+      glossary: glossary,
+    );
+
+    Future<List<String>> split({JoinedHalves? halves}) => repo.splitParagraph(
+      bookId: 'book',
+      batchIndex: 1,
+      number: 2,
+      glossary: glossary,
+      halves: halves,
+    );
+
+    test('a join taken back leaves the batch as it was', () async {
+      final before = await repo.batch('book', 1);
+      final was = before.document.paragraphs;
+      await join();
+      expect(await split(halves: JoinedHalves.of(was[1], was[2])), [
+        'b1.2',
+        'b1.3',
+      ]);
+      final after = await repo.batch('book', 1);
+      expect(after.document.sourcePages, before.document.sourcePages);
+      expect(after.document.translatedPages, before.document.translatedPages);
+      expect(after.row.originalText, before.row.originalText);
+      expect(
+        {for (final i in after.issues) i.alias: i.message},
+        {'b1.4': 'Odd', 'b1.5': 'Next chapter note'},
+      );
+    });
+
+    test('a join made long ago splits its English by the original', () async {
+      await join();
+      final joined = await repo.batch('book', 1);
+      expect(
+        joinedParagraphs(
+          originalText: joined.row.originalText,
+          document: joined.document,
+        ),
+        {2},
+      );
+      await split();
+      final batch = await repo.batch('book', 1);
+      final paragraphs = batch.document.paragraphs;
+      expect(paragraphs, hasLength(5));
+      expect(paragraphs[1].source, _broken);
+      expect(paragraphs[2].source, _rest);
+      expect(
+        '${paragraphs[1].translation} ${paragraphs[2].translation}',
+        "She was friends with the Minazuki Girls' girl beside her.",
+      );
+      expect(
+        joinedParagraphs(
+          originalText: batch.row.originalText,
+          document: batch.document,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('three lines joined come apart into three', () async {
+      await join();
+      await join();
+      final page = (await repo.batch('book', 1)).document.paragraphs;
+      expect(page, hasLength(3));
+      expect(await split(), ['b1.2', 'b1.3', 'b1.4']);
+      final batch = await repo.batch('book', 1);
+      expect(batch.document.paragraphs.map((p) => p.source), [
+        '僕は眺めていた。',
+        _broken,
+        _rest,
+        '「またね！」',
+        '次の章。',
+      ]);
+      expect(batch.row.originalText, '$page1$batchPageSeparator$page2');
+    });
+
+    test('a paragraph that is one line is not split', () {
+      expect(split, throwsArgumentError);
+    });
+
+    test('the translation is cut at the end of a sentence near the place', () {
+      expect(
+        divideTranslation('He left. "Wait!" she cried after him.', [
+          '彼は去った。',
+          '「待って！」と彼女は叫んだ。',
+        ]),
+        ['He left.', '"Wait!" she cried after him.'],
+      );
+      expect(divideTranslation('彼は去った。彼女は残った。', ['He left.', 'She stayed.']), [
+        '彼は去った。',
+        '彼女は残った。',
+      ]);
+      expect(divideTranslation('No', ['い', 'や']), ['N', 'o']);
+      expect(() => divideTranslation('X', ['い', 'や']), throwsArgumentError);
+    });
+  });
 }

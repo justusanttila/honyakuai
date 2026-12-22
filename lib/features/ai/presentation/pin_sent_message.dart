@@ -8,8 +8,9 @@ import 'package:flutter/widgets.dart';
 /// message can sit at the top even when little has been written below it,
 /// and never follows new content to the bottom on its own ([behaviorFor]):
 /// the reply grows below the message and the view stays put, also when the
-/// reply ends. The space is given up once the reader drags the list away
-/// from its end, or a new message is pinned in its place.
+/// reply ends. The space stays until a new message is pinned in its place,
+/// also when the reader scrolls up: taking it away would move the list
+/// under their finger and keep them from scrolling back to where they were.
 mixin PinSentMessage<T extends StatefulWidget> on State<T> {
   /// Where the sent message is pinned: a fraction of the viewport height
   /// from its top.
@@ -18,15 +19,11 @@ mixin PinSentMessage<T extends StatefulWidget> on State<T> {
   ConversationController get pinController;
 
   bool _pinned = false;
-  bool _draggedSincePinned = false;
 
   /// Call after sending. [lastUserItemId] is read after the next frames, once
   /// the sent message is in the list.
   void pinSentMessage(String? Function() lastUserItemId) {
-    setState(() {
-      _pinned = true;
-      _draggedSincePinned = false;
-    });
+    setState(() => _pinned = true);
     _scrollToSent(lastUserItemId, 6);
   }
 
@@ -53,27 +50,4 @@ mixin PinSentMessage<T extends StatefulWidget> on State<T> {
         followStreamingWhenNearBottom: false,
         releaseReserveWhenStreamEnds: false,
       );
-
-  /// Wrap the chat with this, to notice the reader dragging the list.
-  Widget pinScrollListener({required Widget child}) =>
-      NotificationListener<ScrollNotification>(
-        onNotification: (notification) {
-          if (notification is ScrollUpdateNotification &&
-              notification.dragDetails != null) {
-            _draggedSincePinned = true;
-          }
-          return false;
-        },
-        child: child,
-      );
-
-  /// Pass as the chat's `onNearBottomChanged`. Sending moves the end away
-  /// from the scroll position until the scroll lands, so only a drag by the
-  /// reader drops the reserved space.
-  void onPinNearBottomChanged(bool nearBottom) {
-    if (nearBottom || !_pinned || !_draggedSincePinned) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _pinned) setState(() => _pinned = false);
-    });
-  }
 }

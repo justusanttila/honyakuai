@@ -15,6 +15,7 @@ order: 12
 <ul>
   <li><strong>Add note</strong> or <strong>Edit note</strong>, to remember something for later.</li>
   <li><strong>Join with previous</strong>, for a sentence the website broke over two lines.</li>
+  <li><strong>Split joined lines</strong>, on a paragraph that was joined, to take it apart again. Check where the translation is divided, unless you split it right after joining.</li>
   <li>Ignore a check's warning on that paragraph, when the translation is right after all.</li>
   <li><strong>Explain</strong> selected words of the original; see <a href="#reader" data-doc-go="reader">the reader</a>.</li>
 </ul>

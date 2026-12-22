@@ -5,7 +5,7 @@ icon: local_library
 order: 3
 ---
 
-<p>HonyakuAI opens on your <strong>Library</strong>. The book you opened last sits at the top, ready to <strong>Continue reading</strong>. Sort the rest by when you last read them or by title.</p>
+<p>HonyakuAI opens on your <strong>Library</strong>. The book you read last sits at the top, ready to <strong>Continue reading</strong>. Sort the rest by when you last read them or by title. Opening a book to look at it doesn't count as reading; turning a page does.</p>
 
 <h3>Series</h3>
 <p>Books belong to a <strong>series</strong>, and each series has its own <a href="#glossary" data-doc-go="glossary">glossary</a> that all its books share. Every imported novel or book file gets a series of its own, named after it, unless you choose an existing one under <strong>Add to</strong> on the Import screen. Put the volumes of one story in one series, so the names you settle on in the first book carry over to the next.</p>

@@ -181,12 +181,13 @@ class _ParagraphRow extends StatelessWidget {
     required this.onExplainSource,
     required this.onToggleAdded,
     this.onJoin,
+    this.onSplit,
   });
 
   /// Adds the paragraph to the assistant's next message, or takes it out.
   final VoidCallback onToggleAdded;
 
-  /// Opened from the reader.
+  /// Opened from the reader, or worked on last.
   final bool highlighted;
 
   /// Goes with the assistant's next message.
@@ -219,6 +220,10 @@ class _ParagraphRow extends StatelessWidget {
   /// first.
   final VoidCallback? onJoin;
 
+  /// Splits the paragraph into the original's lines again; null unless it
+  /// was joined.
+  final VoidCallback? onSplit;
+
   /// What a right click on the translation offers: the row's actions that
   /// otherwise sit behind a tap, a swipe or the editor's buttons.
   Future<void> _menu(BuildContext context, Offset at) async {
@@ -232,6 +237,7 @@ class _ParagraphRow extends StatelessWidget {
         'Explain the Japanese': () => onExplainSource(paragraph.source.trim()),
       'Translate again': onRetranslate,
       'Join with previous': ?onJoin,
+      'Split joined lines': ?onSplit,
     };
     final labels = actions.keys.toList();
     final chosen = await showMenuAt<int>(context, at, [
@@ -264,6 +270,7 @@ class _ParagraphRow extends StatelessWidget {
             onSave: onSave,
             onCancel: onCancel,
             onJoin: onJoin,
+            onSplit: onSplit,
             onNote: onNote,
             onExplain: onExplain,
             hasNote: issues.any((i) => i.code == readerFlagCode),
@@ -290,14 +297,14 @@ class _ParagraphRow extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: highlighted
-            ? theme.colorScheme.primaryContainer.withValues(alpha: 0.35)
-            : null,
+        color: highlighted ? theme.colorScheme.primaryContainer : null,
         border: Border(
           left: BorderSide(
-            color: worst == null
-                ? Colors.transparent
-                : issueColor(context, worst),
+            color: worst != null
+                ? issueColor(context, worst)
+                : highlighted
+                ? theme.colorScheme.primary
+                : Colors.transparent,
             width: 3,
           ),
           bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.4)),
@@ -504,6 +511,7 @@ class _Editor extends StatelessWidget {
     required this.onExplain,
     required this.hasNote,
     this.onJoin,
+    this.onSplit,
   });
 
   final TextEditingController controller;
@@ -519,6 +527,9 @@ class _Editor extends StatelessWidget {
 
   /// Joins the paragraph to the one before it.
   final VoidCallback? onJoin;
+
+  /// Splits a joined paragraph again.
+  final VoidCallback? onSplit;
 
   void _save() {
     final text = controller.text.replaceAll('\n', ' ').trim();
@@ -572,6 +583,13 @@ class _Editor extends StatelessWidget {
                   onPressed: onJoin,
                   icon: const Icon(Icons.merge, size: 18),
                   label: const Text('Join with previous'),
+                ),
+              if (onSplit != null)
+                TextButton.icon(
+                  key: const ValueKey('review-split'),
+                  onPressed: onSplit,
+                  icon: const Icon(Icons.call_split, size: 18),
+                  label: const Text('Split joined lines'),
                 ),
               TextButton.icon(
                 key: const ValueKey('review-explain'),

@@ -475,111 +475,108 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                               FocusScope.of(context).unfocus();
                             }
                           },
-                          child: pinScrollListener(
-                            child: ChatConversationView(
-                              theme: ConversationThemeData(
-                                viewportPadding: EdgeInsets.symmetric(
-                                  horizontal: narrow ? 8 : 16,
-                                  vertical: 12,
-                                ),
-                                itemPadding: const EdgeInsets.only(bottom: 4),
+                          child: ChatConversationView(
+                            theme: ConversationThemeData(
+                              viewportPadding: EdgeInsets.symmetric(
+                                horizontal: narrow ? 8 : 16,
+                                vertical: 12,
                               ),
-                              items: items,
-                              controller: _conversation,
-                              streamingItemId: search.busy && rounds.isNotEmpty
-                                  ? 'a${rounds.length - 1}'
-                                  : null,
-                              behavior: behaviorFor(busy: search.busy),
-                              reserveTrailingViewport: reserveFor(
-                                busy: search.busy,
+                              itemPadding: const EdgeInsets.only(bottom: 4),
+                            ),
+                            items: items,
+                            controller: _conversation,
+                            streamingItemId: search.busy && rounds.isNotEmpty
+                                ? 'a${rounds.length - 1}'
+                                : null,
+                            behavior: behaviorFor(busy: search.busy),
+                            reserveTrailingViewport: reserveFor(
+                              busy: search.busy,
+                            ),
+                            reserveAnchorItemId: rounds.isEmpty
+                                ? null
+                                : 'u${rounds.length - 1}',
+                            reserveAnchorAlignment: PinSentMessage.alignment,
+                            builders: ConversationBuilders(
+                              itemBuilder: (context, item, _) =>
+                                  entry(item.metadata! as _Entry),
+                              emptyBuilder: (context) =>
+                                  _Intro(onExample: _send),
+                            ),
+                            composer: ChatComposerConfig(
+                              textController: _text,
+                              focusNode: _focus,
+                              mode: search.busy
+                                  ? ComposerMode.busy
+                                  : editing != null
+                                  ? ComposerMode.edit
+                                  : ComposerMode.compose,
+                              hintText: editing != null
+                                  ? 'Edit your message…'
+                                  : rounds.isEmpty
+                                  ? 'What do you want to read?'
+                                  : 'Reply, refine or ask about a result…',
+                              submitInsideField: true,
+                              decoration: ChatComposerStyle.decoration(
+                                context,
                               ),
-                              reserveAnchorItemId: rounds.isEmpty
+                              actionBuilder: ChatComposerStyle.action,
+                              submitOnEnter: true,
+                              onSubmit: _send,
+                              onCancel: search.stop,
+                              above: editing != null
+                                  ? _EditBar(onCancel: _cancelEdit)
+                                  : search.attached.isEmpty &&
+                                        search.attachedBooks.isEmpty
                                   ? null
-                                  : 'u${rounds.length - 1}',
-                              reserveAnchorAlignment: PinSentMessage.alignment,
-                              onNearBottomChanged: onPinNearBottomChanged,
-                              builders: ConversationBuilders(
-                                itemBuilder: (context, item, _) =>
-                                    entry(item.metadata! as _Entry),
-                                emptyBuilder: (context) =>
-                                    _Intro(onExample: _send),
-                              ),
-                              composer: ChatComposerConfig(
-                                textController: _text,
-                                focusNode: _focus,
-                                mode: search.busy
-                                    ? ComposerMode.busy
-                                    : editing != null
-                                    ? ComposerMode.edit
-                                    : ComposerMode.compose,
-                                hintText: editing != null
-                                    ? 'Edit your message…'
-                                    : rounds.isEmpty
-                                    ? 'What do you want to read?'
-                                    : 'Reply, refine or ask about a result…',
-                                submitInsideField: true,
-                                decoration: ChatComposerStyle.decoration(
-                                  context,
-                                ),
-                                actionBuilder: ChatComposerStyle.action,
-                                submitOnEnter: true,
-                                onSubmit: _send,
-                                onCancel: search.stop,
-                                above: editing != null
-                                    ? _EditBar(onCancel: _cancelEdit)
-                                    : search.attached.isEmpty &&
-                                          search.attachedBooks.isEmpty
-                                    ? null
-                                    : Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          12,
-                                          0,
-                                          12,
-                                          6,
-                                        ),
-                                        child: Wrap(
-                                          spacing: 6,
-                                          runSpacing: 4,
-                                          children: [
-                                            for (final pick in search.attached)
-                                              InputChip(
-                                                key: Key(
-                                                  'attached-${pick.novel.ncode}',
-                                                ),
-                                                avatar: const Icon(
-                                                  Icons.menu_book,
-                                                  size: 16,
-                                                ),
-                                                label: Text(
-                                                  pick.englishTitle,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                                onDeleted: () =>
-                                                    search.detach(pick),
-                                              ),
-                                            for (final book
-                                                in search.attachedBooks)
-                                              InputChip(
-                                                key: Key(
-                                                  'attached-book-${book.title}',
-                                                ),
-                                                avatar: const Icon(
-                                                  Icons.local_library_outlined,
-                                                  size: 16,
-                                                ),
-                                                label: Text(
-                                                  book.title,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                                onDeleted: () =>
-                                                    search.detachBook(book),
-                                              ),
-                                          ],
-                                        ),
+                                  : Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        0,
+                                        12,
+                                        6,
                                       ),
-                              ),
+                                      child: Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          for (final pick in search.attached)
+                                            InputChip(
+                                              key: Key(
+                                                'attached-${pick.novel.ncode}',
+                                              ),
+                                              avatar: const Icon(
+                                                Icons.menu_book,
+                                                size: 16,
+                                              ),
+                                              label: Text(
+                                                pick.englishTitle,
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                              ),
+                                              onDeleted: () =>
+                                                  search.detach(pick),
+                                            ),
+                                          for (final book
+                                              in search.attachedBooks)
+                                            InputChip(
+                                              key: Key(
+                                                'attached-book-${book.title}',
+                                              ),
+                                              avatar: const Icon(
+                                                Icons.local_library_outlined,
+                                                size: 16,
+                                              ),
+                                              label: Text(
+                                                book.title,
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                              ),
+                                              onDeleted: () =>
+                                                  search.detachBook(book),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
                             ),
                           ),
                         ),
