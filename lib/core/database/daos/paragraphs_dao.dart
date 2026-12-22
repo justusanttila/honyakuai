@@ -106,16 +106,18 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
     int chapterId,
     List<({String text, bool gapBefore})> lines,
   ) => transaction(() async {
+    final here = {for (final row in await rowsOf(chapterId)) row.position};
     await batch((b) {
       b.insertAll(paragraphs, [
         for (final (i, line) in lines.indexed)
-          ParagraphsCompanion.insert(
-            chapterId: chapterId,
-            position: i,
-            gapBefore: Value(line.gapBefore),
-            source: line.text,
-          ),
-      ], mode: InsertMode.insertOrIgnore);
+          if (!here.contains(i))
+            ParagraphsCompanion.insert(
+              chapterId: chapterId,
+              position: i,
+              gapBefore: Value(line.gapBefore),
+              source: line.text,
+            ),
+      ]);
     });
     await (update(chapters)..where((c) => c.id.equals(chapterId))).write(
       ChaptersCompanion(paragraphCount: Value(lines.length)),
@@ -124,19 +126,13 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
 
   /// Moves rows to other places in their chapter, by id. The rest keep
   /// theirs, so the new places have to be free or left by these.
-  Future<void> renumber(Map<int, int> places) => transaction(() async {
-    if (places.isEmpty) return;
-    // A place holds one row, so they step aside first.
-    for (final aside in [true, false]) {
-      await batch((b) {
-        for (final MapEntry(key: id, value: place) in places.entries) {
-          b.update(
-            paragraphs,
-            ParagraphsCompanion(position: Value(aside ? -1 - place : place)),
-            where: (p) => p.id.equals(id),
-          );
-        }
-      });
+  Future<void> renumber(Map<int, int> places) => batch((b) {
+    for (final MapEntry(key: id, value: place) in places.entries) {
+      b.update(
+        paragraphs,
+        ParagraphsCompanion(position: Value(place)),
+        where: (p) => p.id.equals(id),
+      );
     }
   });
 
@@ -393,6 +389,23 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
     await (delete(
       translationEdits,
     )..where((e) => e.bookId.equals(bookId))).go();
+  });
+
+  /// Deletes the text whose chapters are gone: what sync left here of a
+  /// book it took off the device, as those lines never synced.
+  Future<void> deleteOrphans() => transaction(() async {
+    await customUpdate(
+      'DELETE FROM paragraphs WHERE chapter_id NOT IN '
+      '(SELECT id FROM chapters)',
+      updates: {paragraphs},
+      updateKind: UpdateKind.delete,
+    );
+    await customUpdate(
+      'DELETE FROM paragraph_notes WHERE paragraph_id NOT IN '
+      '(SELECT id FROM paragraphs)',
+      updates: {paragraphNotes},
+      updateKind: UpdateKind.delete,
+    );
   });
 
   static const _countsOf = '''

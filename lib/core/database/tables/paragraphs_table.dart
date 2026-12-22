@@ -15,7 +15,9 @@ class Paragraphs extends Table {
   IntColumn get chapterId =>
       integer().references(Chapters, #id, onDelete: KeyAction.cascade)();
 
-  /// The line's place in the chapter, from 0.
+  /// The line's place in the chapter, from 0. No two lines share one, but
+  /// the table doesn't insist: when an author adds a line, the places after
+  /// it move one by one, here and as they come from another device.
   IntColumn get position => integer()();
 
   /// Whether the author left a break between scenes before the line.
@@ -34,13 +36,9 @@ class Paragraphs extends Table {
   TextColumn get translation => text().withDefault(const Constant(''))();
 
   /// The row's id on every device, for sync (`drift_row_sync`):
-  /// `<book>/<chapter>/<position>`. Filled when sync is installed.
+  /// `<book>/<chapter>/<position>` from where the line was first. Filled
+  /// when sync is installed.
   TextColumn get uid => text().nullable()();
-
-  @override
-  List<Set<Column>> get uniqueKeys => [
-    {chapterId, position},
-  ];
 }
 
 /// What was noted about a paragraph: problems the checks found, the AI

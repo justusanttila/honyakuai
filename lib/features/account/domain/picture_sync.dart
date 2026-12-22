@@ -25,6 +25,7 @@ class PictureSync {
     required this.log,
     required this.names,
     required this.store,
+    this.live = const {},
   });
 
   final AppDatabase db;
@@ -34,6 +35,10 @@ class PictureSync {
   final BookRowLog log;
   final LibraryNames names;
   final BookImageStore store;
+
+  /// The ids of the account's scripts, as the round found them: a book no
+  /// device has moved to its new log yet has its pictures with the old one.
+  final Set<String> live;
 
   /// The pictures this device has sent, by book and hash. Kept beside the
   /// sync bookkeeping, outside the app's own tables.
@@ -115,12 +120,21 @@ class PictureSync {
       final book = row.read<String>('book');
       final hash = row.read<String>('hash');
       if (await store.hasBytes(hash)) continue;
-      final Uint8List? bytes;
+      Uint8List? bytes;
+      var fromOld = false;
       try {
-        bytes = await files.getFile(
-          await log.join(book),
-          await names.pictureName(hash),
-        );
+        final name = await names.pictureName(hash);
+        final old = await names.oldScriptOf(book);
+        final hasOld = live.contains(old);
+        // Joining makes the script, and a book is moved by the first device
+        // that finds none.
+        if (!hasOld || live.contains(await names.scriptOf(book))) {
+          bytes = await files.getFile(await log.join(book), name);
+        }
+        if (bytes == null && hasOld) {
+          bytes = await files.getFile(old, name);
+          fromOld = true;
+        }
       } on CloudUnavailable {
         rethrow;
       } on CloudException catch (e) {
@@ -131,7 +145,7 @@ class PictureSync {
       if (bytes == null) continue;
       if (await store.keepSynced(hash, bytes)) {
         // It is in the cloud already: nothing to send back.
-        await _markSent(book, hash);
+        if (!fromOld) await _markSent(book, hash);
         fetched++;
       } else {
         AppLogger().w('A picture of $book came damaged; skipped');
@@ -139,6 +153,10 @@ class PictureSync {
     }
     return fetched;
   }
+
+  /// Whether every picture of [bookId] is with its log in the cloud.
+  Future<bool> allSent(String bookId) async =>
+      (await _unsent()).every((picture) => picture.book != bookId);
 
   Future<void> _markSent(String book, String hash) => db.customStatement(
     'INSERT OR IGNORE INTO sync_sent_pictures (book_id, sha256) VALUES (?, ?)',

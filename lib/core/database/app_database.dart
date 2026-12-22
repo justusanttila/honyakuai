@@ -131,13 +131,21 @@ LazyDatabase _openConnection() {
 /// (version 27), beside it: the upgrade deletes what it converts.
 const beforeParagraphsFileName = 'app_database.before-paragraphs.sqlite';
 
-/// Copies the database at [path] before the upgrade to version 27.
+/// How long that copy is kept.
+const _copyKept = Duration(days: 30);
+
+/// Copies the database at [path] before the upgrade to version 27, and
+/// deletes the copy once it is old.
 void Function(CommonDatabase db) _keepCopyBeforeParagraphs(String path) {
   final copy = p.join(p.dirname(path), beforeParagraphsFileName);
   return (db) {
     final version = db.userVersion;
-    if (version < 6 || version >= 27) return;
     final file = File(copy);
+    if (version >= 27 && file.existsSync()) {
+      final age = DateTime.now().difference(file.lastModifiedSync());
+      if (age > _copyKept) file.deleteSync();
+    }
+    if (version < 6 || version >= 27) return;
     if (file.existsSync()) file.deleteSync();
     db.execute('VACUUM INTO ?', [copy]);
   };

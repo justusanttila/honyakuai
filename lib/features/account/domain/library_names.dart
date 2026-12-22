@@ -37,6 +37,12 @@ class LibraryNames {
 
   /// The script id of book [bookId].
   Future<String> scriptOf(String bookId) async =>
+      uuidFrom(await _mac('paragraphs', bookId));
+
+  /// The script that held [bookId] when books synced in batches, before
+  /// each paragraph was a row (database version 27). Builds from then only
+  /// know this one, so nothing they write reaches the book's new log.
+  Future<String> oldScriptOf(String bookId) async =>
       uuidFrom(await _mac('book', bookId));
 
   /// The file name of the picture whose bytes hash to [sha256].

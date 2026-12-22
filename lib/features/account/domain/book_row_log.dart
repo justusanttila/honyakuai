@@ -66,6 +66,11 @@ class BookRowLog implements RowLog {
     } on CloudGone {
       return const [];
     }
+    return read(script, position);
+  }
+
+  /// The batches of [script] after [position], in order.
+  Future<List<LoggedBatch>> read(String script, int position) async {
     final batches = <LoggedBatch>[];
     for (var from = position; ;) {
       final List<CommittedBatch> page;

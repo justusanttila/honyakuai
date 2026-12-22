@@ -41,9 +41,10 @@ class AccountStorage extends ChangeNotifier {
 
   static const databaseFile = 'app_database.sqlite';
 
-  /// The database and the folders kept beside it.
+  /// The database, the copy from before its last large upgrade, and the
+  /// folders kept beside them.
   static const layout = DatabaseLayout(
-    files: [databaseFile],
+    files: [databaseFile, beforeParagraphsFileName],
     folders: ['book_images', 'reader_images'],
   );
 

@@ -68,7 +68,7 @@ dependencies:
   drift_row_sync:
     git:
       url: https://github.com/justusanttila/drift_row_sync.git
-      ref: 3fc9dc4d7abb366546cfc0a75a022132d6e72f0f
+      ref: 9aa5525a9a6de8061687154598ba17bfddba0006
 
   # Accounts, device keys and the sealed change log on Supabase (sync)
   encrypted_sync:

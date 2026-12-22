@@ -144,6 +144,11 @@ Future<void> convertAllBatches(DatabaseConnectionUser db) async {
   final has = await _tables(db);
   await _detachSync(db, has);
   if (has.contains('batches')) {
+    await db.customStatement(_uncheckedTable);
+    await db.customStatement(
+      'INSERT OR IGNORE INTO unchecked_books (book_id) '
+      'SELECT DISTINCT book_id FROM batches WHERE is_translated = 1',
+    );
     for (final book in await db.customSelect('SELECT id FROM books').get()) {
       await writeConverted(
         db,
@@ -165,11 +170,44 @@ Future<void> convertAllBatches(DatabaseConnectionUser db) async {
   }
 }
 
-/// In `sync_meta`: the books converted here whose new log this device has
-/// not looked for yet, by [convertedKey]. The value is `edited` where
-/// something written here had not reached the old log.
-const convertedPrefix = 'converted:';
-String convertedKey(String bookId) => '$convertedPrefix$bookId';
+/// The books whose translation was checked before the upgrade, by rules and
+/// a glossary that have changed since: each is checked again once
+/// (`UpgradeRecheck`). Beside the app's own tables, as it is only needed
+/// until then.
+const _uncheckedTable =
+    'CREATE TABLE IF NOT EXISTS unchecked_books '
+    '(book_id TEXT NOT NULL PRIMARY KEY)';
+
+/// Has [bookId]'s translation checked again when the app is next idle.
+Future<void> noteForRecheck(DatabaseConnectionUser db, String bookId) async {
+  await db.customStatement(_uncheckedTable);
+  await db.customStatement(
+    'INSERT OR IGNORE INTO unchecked_books (book_id) VALUES (?)',
+    [bookId],
+  );
+}
+
+/// The books [noteForRecheck] and the upgrade noted.
+Future<List<String>> booksToRecheck(DatabaseConnectionUser db) async {
+  await db.customStatement(_uncheckedTable);
+  return [
+    for (final row
+        in await db.customSelect('SELECT book_id FROM unchecked_books').get())
+      row.read<String>('book_id'),
+  ];
+}
+
+Future<void> recheckDone(DatabaseConnectionUser db, String bookId) => db
+    .customStatement('DELETE FROM unchecked_books WHERE book_id = ?', [bookId]);
+
+/// In `sync_meta`: the synced books converted here, by [movedKey], until
+/// they are settled in their new logs. The value is [movedHere] from when
+/// their rows were made, and [movedUp] once this device was the first to
+/// send them, until the old log is deleted.
+const movedPrefix = 'moved:';
+const movedHere = 'here';
+const movedUp = 'up';
+String movedKey(String bookId) => '$movedPrefix$bookId';
 
 /// Takes the sync triggers off, as they name columns that go (the next
 /// `install` makes today's), and forgets the books' old logs: their rows go
@@ -191,14 +229,7 @@ Future<void> _detachSync(DatabaseConnectionUser db, Set<String> has) async {
       "'book_images')";
   await db.customStatement('''
     INSERT OR REPLACE INTO sync_meta (key, value)
-    SELECT '$convertedPrefix' || b.id, CASE
-      WHEN EXISTS (SELECT 1 FROM sync_pending p WHERE p.scope = b.id)
-        OR EXISTS (
-          SELECT 1 FROM sync_outbox o WHERE o.tbl IN $perBook
-          AND substr(o.uid, 1, length(b.id) + 1) = b.id || '/'
-        )
-      THEN 'edited' ELSE 'same' END
-    FROM books b
+    SELECT '$movedPrefix' || b.id, '$movedHere' FROM books b
     WHERE EXISTS (SELECT 1 FROM sync_rows r WHERE r.scope = b.id)
   ''');
   await db.customStatement('DELETE FROM sync_outbox WHERE tbl IN $perBook');
@@ -211,6 +242,10 @@ Future<void> _detachSync(DatabaseConnectionUser db, Set<String> has) async {
   }
   for (final table in ['sync_pending', 'sync_parked', 'sync_scopes']) {
     await db.customStatement("DELETE FROM $table WHERE scope <> 'library'");
+  }
+  // Pictures are kept with the book's log, so they go up again too.
+  if (has.contains('sync_sent_pictures')) {
+    await db.customStatement('DELETE FROM sync_sent_pictures');
   }
 }
 

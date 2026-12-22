@@ -30,6 +30,7 @@ import 'features/account/account_providers.dart';
 import 'features/account/account_switching.dart';
 import 'features/account/presentation/account_database_questions.dart';
 import 'core/providers/database_provider.dart';
+import 'features/review/presentation/upgrade_recheck.dart';
 import 'features/settings/presentation/app_update.dart';
 import 'features/settings/presentation/eula_dialog.dart';
 
@@ -192,6 +193,7 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     ref.watch(translationQueueProvider.select((_) => null));
     // Sync runs while the app does, not only once Settings opened.
     ref.watch(librarySyncProvider.select((_) => null));
+    ref.watch(upgradeRecheckProvider.select((_) => null));
 
     // Initialize settings
     ref.watch(apiKeyInitializerProvider);

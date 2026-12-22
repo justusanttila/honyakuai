@@ -15,9 +15,11 @@ import '../../../core/sync/sync_tables.dart';
 import '../../../services/app_logger.dart';
 import '../../books/data/book_image_store.dart';
 import '../../books/domain/book_download.dart';
+import '../../paragraphs/data/batch_upgrade.dart';
 import 'book_row_log.dart';
 import 'cloud_config.dart';
 import 'library_names.dart';
+import 'old_book_log.dart';
 import 'picture_sync.dart';
 
 /// The preference holding the account this device's library syncs with.
@@ -119,7 +121,7 @@ class LibrarySync extends ChangeNotifier {
   final AppDatabase db;
   final CloudAuth auth;
 
-  /// The sealing wrappers: titles, batches and files go through them.
+  /// The sealing wrappers: titles, rows and files go through them.
   final CloudDirectory sealedDirectory;
   final CloudDocumentStore store;
   final CloudFileStore files;
@@ -391,18 +393,27 @@ class LibrarySync extends ChangeNotifier {
       if (bound == null) await bindAccount(account.id);
       await _log!.claimLibrary();
       final scripts = await sealedDirectory.scripts();
+      final live = {
+        for (final script in scripts)
+          if (script.projectId == account.id && script.deletedAt == null)
+            script.id,
+      };
+      await _moveBooks(sync, live);
       await sync.sync(await _scopes(account.id, scripts));
       await db.projectsDao.adoptLeftBooks();
       await _finishDownloads();
-      await _deleteGoneBooks(account.id, scripts);
-      final arrived = await PictureSync(
+      await _deleteGoneBooks(live);
+      final pictureSync = PictureSync(
         db: db,
         files: files,
         log: _log!,
         names: _names!,
         store: pictures,
-      ).run();
+        live: live,
+      );
+      final arrived = await pictureSync.run();
       if (arrived > 0) _pulledScopes.add(picturesArrived);
+      await _deleteOldLogs(pictureSync, live);
       _lastSynced = clock();
       await readStorage();
       _set(LibrarySyncStatus.synced);
@@ -478,6 +489,9 @@ class LibrarySync extends ChangeNotifier {
       onApplied: (db, changes) async {
         if (await _scopeOf(changes.first) case final scope?) {
           _pulledScopes.add(scope);
+          if (changes.any((change) => change.table == 'paragraphs')) {
+            await _dropDoubles(scope);
+          }
         }
         for (final change in changes) {
           if (change.table != 'books') continue;
@@ -486,7 +500,7 @@ class LibrarySync extends ChangeNotifier {
             // in the cloud until it is opened.
             await db.customStatement(
               'UPDATE books SET download_state = ? WHERE id = ? AND NOT '
-              'EXISTS (SELECT 1 FROM batches WHERE book_id = books.id)',
+              'EXISTS (SELECT 1 FROM chapters WHERE book_id = books.id)',
               [BookDownload.cloud, change.uid],
             );
           }
@@ -505,6 +519,107 @@ class LibrarySync extends ChangeNotifier {
     _log = log;
     return _sync = sync;
   }
+
+  /// Drops the lines of web novel [bookId] that wait for their translation
+  /// here where another device's has come for the same place: both devices
+  /// took a line the author added, each as a row of its own.
+  Future<void> _dropDoubles(String bookId) => db.customStatement(
+    '''
+    DELETE FROM paragraphs WHERE translation = '' AND joined = 0
+      AND chapter_id IN (SELECT id FROM chapters WHERE book_id = ?)
+      AND NOT EXISTS (SELECT 1 FROM sync_rows r
+        WHERE r.tbl = 'paragraphs' AND r.uid = paragraphs.uid)
+      AND EXISTS (SELECT 1 FROM paragraphs o
+        JOIN sync_rows r ON r.tbl = 'paragraphs' AND r.uid = o.uid
+        WHERE o.chapter_id = paragraphs.chapter_id
+        AND o.position = paragraphs.position AND o.id <> paragraphs.id)
+    ''',
+    [bookId],
+  );
+
+  /// Settles the books that synced in batches before their text became
+  /// paragraphs, whose logs start anew.
+  ///
+  /// A book the upgrade converted here joins its new log if another device
+  /// was first, and otherwise goes up with this round. A book only the
+  /// cloud has is converted from its old log when it is downloaded here,
+  /// unless a device moved it before.
+  Future<void> _moveBooks(RowSync sync, Set<String> live) async {
+    final names = _names!;
+    final joining = <String>[];
+    for (final bookId in await _moved(movedHere)) {
+      if (live.contains(await names.scriptOf(bookId))) {
+        joining.add(bookId);
+      } else {
+        await _setMoved(bookId, movedUp);
+      }
+    }
+    if (joining.isNotEmpty) {
+      await sync.joinLate(joining, settle: _dropBeyondEnd);
+      for (final bookId in joining) {
+        await _setMoved(bookId, null);
+      }
+    }
+    for (final bookId in await _downloading()) {
+      if (live.contains(await names.scriptOf(bookId))) continue;
+      final old = await names.oldScriptOf(bookId);
+      if (!live.contains(old) ||
+          await db.paragraphsDao.bookHasChapters(bookId)) {
+        continue;
+      }
+      final log = OldBookLog(bookId, await _log!.read(old, 0));
+      if (await log.writeTo(db)) await _setMoved(bookId, movedUp);
+    }
+  }
+
+  /// Lines after the end of their chapter, as the device that moved book
+  /// [bookId] counts them: this one had split the original otherwise.
+  Future<void> _dropBeyondEnd(String bookId) => db.customStatement(
+    'DELETE FROM paragraphs WHERE chapter_id IN '
+    '(SELECT id FROM chapters WHERE book_id = ?) AND position >= '
+    '(SELECT paragraph_count FROM chapters WHERE id = chapter_id)',
+    [bookId],
+  );
+
+  /// Deletes the old logs of the books this device moved, once their text
+  /// and pictures are with the new ones.
+  Future<void> _deleteOldLogs(PictureSync pictures, Set<String> live) async {
+    for (final bookId in await _moved(movedUp)) {
+      final waiting = await db
+          .customSelect(
+            'SELECT 1 FROM sync_pending WHERE scope = ? LIMIT 1',
+            variables: [Variable.withString(bookId)],
+          )
+          .get();
+      if (waiting.isNotEmpty || !await pictures.allSent(bookId)) continue;
+      final old = await _names!.oldScriptOf(bookId);
+      if (live.contains(old)) await _deleteScript(old, bookId);
+      await _setMoved(bookId, null);
+    }
+  }
+
+  Future<List<String>> _moved(String state) async => [
+    for (final row
+        in await db
+            .customSelect(
+              'SELECT key FROM sync_meta WHERE key LIKE ? AND value = ?',
+              variables: [
+                Variable.withString('$movedPrefix%'),
+                Variable.withString(state),
+              ],
+            )
+            .get())
+      row.read<String>('key').substring(movedPrefix.length),
+  ];
+
+  Future<void> _setMoved(String bookId, String? state) => state == null
+      ? db.customStatement('DELETE FROM sync_meta WHERE key = ?', [
+          movedKey(bookId),
+        ])
+      : db.customStatement(
+          'INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)',
+          [movedKey(bookId), state],
+        );
 
   /// The scope a pulled change went into. One application is one scope's
   /// batches, so its first change names them all.
@@ -564,7 +679,7 @@ class LibrarySync extends ChangeNotifier {
     return scopes;
   }
 
-  /// Downloads book [bookId] at once: its chapters, batches and pictures
+  /// Downloads book [bookId] at once: its chapters, paragraphs and pictures
   /// come with the next round, which this starts. Returns when it ran;
   /// [isDownloaded] tells whether the book came.
   Future<void> download(String bookId) async {
@@ -590,7 +705,7 @@ class LibrarySync extends ChangeNotifier {
 
   /// Frees this device of book [bookId]'s content, keeping it in the cloud
   /// and in the library: what waits to go up goes first, then its
-  /// chapters, batches and pictures are deleted here only, and the cloud is
+  /// chapters, paragraphs and pictures are deleted here only, and the cloud is
   /// asked to move its log to the archive, as no device may need it soon.
   /// Throws [CloudException] when the cloud can't be reached or the book
   /// isn't in it, and leaves the book as it was.
@@ -608,6 +723,12 @@ class LibrarySync extends ChangeNotifier {
     final script = await _names!.scriptOf(bookId);
     await sync.forget(bookId);
     await db.transaction(() async {
+      // The lines that never went up: the site has them.
+      await db.paragraphsDao.deleteOrphans();
+      await db.customStatement(
+        'DELETE FROM translation_edits WHERE book_id = ?',
+        [bookId],
+      );
       await db.customStatement('DELETE FROM ai_sessions WHERE book_id = ?', [
         bookId,
       ]);
@@ -619,7 +740,8 @@ class LibrarySync extends ChangeNotifier {
     db.notifyUpdates({
       const TableUpdate('books'),
       const TableUpdate('chapters'),
-      const TableUpdate('batches'),
+      const TableUpdate('paragraphs'),
+      const TableUpdate('paragraph_notes'),
     });
     await pictures.removeUnused();
     try {
@@ -633,20 +755,14 @@ class LibrarySync extends ChangeNotifier {
   /// The books whose download was asked for and whose log came in this
   /// round: they are here now.
   Future<void> _finishDownloads() async {
-    final done = await db
-        .customSelect(
-          'SELECT id FROM books WHERE download_state = ?',
-          variables: [Variable.withString(BookDownload.downloading)],
-        )
-        .get();
+    final done = await _downloading();
     if (done.isEmpty) return;
     await db.customStatement(
       'UPDATE books SET download_state = NULL WHERE download_state = ?',
       [BookDownload.downloading],
     );
     db.notifyUpdates({const TableUpdate('books')});
-    for (final row in done) {
-      final id = row.read<String>('id');
+    for (final id in done) {
       _pulledScopes
         ..add(id)
         // Its reading place can be taken now that its chapters are here.
@@ -654,35 +770,45 @@ class LibrarySync extends ChangeNotifier {
     }
   }
 
+  /// The books whose download was asked for.
+  Future<List<String>> _downloading() async => [
+    for (final row
+        in await db
+            .customSelect(
+              'SELECT id FROM books WHERE download_state = ?',
+              variables: [Variable.withString(BookDownload.downloading)],
+            )
+            .get())
+      row.read<String>('id'),
+  ];
+
   /// Deletes in the cloud the books deleted from the library (on any
   /// device), so their logs and pictures stop taking room. The cloud
-  /// removes them for good a week later.
-  Future<void> _deleteGoneBooks(
-    String accountId,
-    List<CloudScript> scripts,
-  ) async {
+  /// removes them for good a week later. [live] are the account's scripts.
+  Future<void> _deleteGoneBooks(Set<String> live) async {
     final gone = await db
         .customSelect("SELECT uid FROM sync_tombstones WHERE tbl = 'books'")
         .get();
-    if (gone.isEmpty) return;
-    final live = {
-      for (final script in scripts)
-        if (script.projectId == accountId && script.deletedAt == null)
-          script.id,
-    };
     for (final row in gone) {
       final bookId = row.read<String>('uid');
       // Imported again since: the book is back.
       if (await db.booksDao.getBook(bookId) != null) continue;
-      final script = await _names!.scriptOf(bookId);
-      if (!live.contains(script)) continue;
-      try {
-        await sealedDirectory.deleteScript(script);
-      } on CloudUnavailable {
-        rethrow;
-      } on CloudException catch (e) {
-        AppLogger().w('Could not delete $bookId in the cloud: $e');
+      for (final script in [
+        await _names!.scriptOf(bookId),
+        await _names!.oldScriptOf(bookId),
+      ]) {
+        if (live.contains(script)) await _deleteScript(script, bookId);
       }
+    }
+  }
+
+  Future<void> _deleteScript(String script, String bookId) async {
+    try {
+      await sealedDirectory.deleteScript(script);
+    } on CloudUnavailable {
+      rethrow;
+    } on CloudException catch (e) {
+      AppLogger().w('Could not delete a log of $bookId in the cloud: $e');
     }
   }
 

@@ -3415,10 +3415,6 @@ class $ParagraphsTable extends Paragraphs
   @override
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
-  List<Set<GeneratedColumn>> get uniqueKeys => [
-    {chapterId, position},
-  ];
-  @override
   ParagraphRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return ParagraphRow(
@@ -3467,7 +3463,9 @@ class ParagraphRow extends DataClass implements Insertable<ParagraphRow> {
   final int id;
   final int chapterId;
 
-  /// The line's place in the chapter, from 0.
+  /// The line's place in the chapter, from 0. No two lines share one, but
+  /// the table doesn't insist: when an author adds a line, the places after
+  /// it move one by one, here and as they come from another device.
   final int position;
 
   /// Whether the author left a break between scenes before the line.
@@ -3486,7 +3484,8 @@ class ParagraphRow extends DataClass implements Insertable<ParagraphRow> {
   final String translation;
 
   /// The row's id on every device, for sync (`drift_row_sync`):
-  /// `<book>/<chapter>/<position>`. Filled when sync is installed.
+  /// `<book>/<chapter>/<position>` from where the line was first. Filled
+  /// when sync is installed.
   final String? uid;
   const ParagraphRow({
     required this.id,
@@ -4498,8 +4497,7 @@ class TranslationEditRow extends DataClass
   /// undone together.
   final String? turnId;
 
-  /// The rows changed: a JSON array of `{id, joined, before, after}` (see
-  /// `TranslationEdit`).
+  /// The rows changed: JSON, see `TranslationEdit`.
   final String changes;
   final DateTime at;
   const TranslationEditRow({
