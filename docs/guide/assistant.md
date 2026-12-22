@@ -22,6 +22,9 @@ order: 13
 <p>Each change the assistant suggests, to a paragraph or a chapter title, appears as a card with the old and new words marked. Tap <strong>Approve</strong> to apply it or <strong>Reject</strong> to drop it, and optionally say why, so the assistant can try again. Turn on auto-approve (✅ in the Discuss/Edit row) to apply its changes as it makes them.</p>
 <p>The assistant can also leave notes on paragraphs that need your eye; they appear in the Review tab.</p>
 
+<h3>Look at a Paragraph</h3>
+<p>The assistant names paragraphs by chapter and number, such as c12.3. Tap one to see its original and its translation over the chat, and <strong>Open in Review</strong> to go there. The paragraphs you added show the same way when you tap them, before and after the message is sent.</p>
+
 <h3>Good to Know</h3>
 <ul>
   <li>The ring in the top bar shows how full the chat's context is. Start a <strong>New conversation</strong> when it gets full.</li>

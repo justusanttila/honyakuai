@@ -95,6 +95,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: AskPanel(
+            bookId: 'book',
             passage: explain,
             explainer: PassageExplainer(ai: ai, context: explain),
           ),
@@ -146,6 +147,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: AskPanel(
+            bookId: 'book',
             passage: explain,
             explainer: PassageExplainer(ai: ai, context: explain),
           ),

@@ -2,6 +2,7 @@ import 'package:conversation_ui/conversation_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../paragraphs/domain/chapter_text.dart';
 import '../../domain/added_paragraphs.dart';
 import '../../domain/editor_chat.dart';
 import '../../domain/editor_tools.dart';
@@ -12,6 +13,7 @@ import '../../../translation/presentation/widgets/context_meter.dart';
 import '../../../translation/presentation/widgets/work_panes.dart';
 import '../review_providers.dart';
 import 'editor_entry_view.dart';
+import 'paragraph_peek.dart';
 
 /// The book screen's tab that holds the assistant.
 const assistantTabIndex = 2;
@@ -236,6 +238,8 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                 itemBuilder: (context, item, _) => EditorEntryView(
                   entry: item.metadata! as EditorEntry,
                   chat: chat,
+                  onOpenInReview: (aliases) =>
+                      _openInReview(ref, widget.bookId, aliases),
                   openGroups: _openToolGroups,
                   onToggleGroup: (id) => setState(() {
                     if (!_openToolGroups.remove(id)) _openToolGroups.add(id);
@@ -318,8 +322,16 @@ class _Suggestion extends StatelessWidget {
   );
 }
 
+/// Brings [aliases], paragraphs of one chapter, into view in Review.
+void _openInReview(WidgetRef ref, String bookId, List<String> aliases) {
+  ref.read(selectedReviewChapterProvider(bookId).notifier).state =
+      ChapterText.parseAlias(aliases.first)!.chapterIndex;
+  ref.read(reviewFocusProvider(bookId).notifier).state = aliases;
+  ref.read(mainTabRequestProvider.notifier).state = 1;
+}
+
 /// The paragraphs added to the next message, as chips over the field. A
-/// chip opens its paragraph in Review; its x takes it out.
+/// chip shows its paragraph; its x takes it out.
 class _AddedChips extends ConsumerWidget {
   const _AddedChips({required this.bookId, required this.added});
 
@@ -353,7 +365,7 @@ class _AddedChips extends ConsumerWidget {
                         key: ValueKey('added-${p.alias}'),
                         visualDensity: VisualDensity.compact,
                         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        tooltip: 'Open ${p.alias} in Review',
+                        tooltip: 'Show ${p.alias}',
                         label: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 220),
                           child: Text.rich(
@@ -374,17 +386,20 @@ class _AddedChips extends ConsumerWidget {
                             style: theme.textTheme.labelMedium,
                           ),
                         ),
-                        onPressed: () {
-                          ref
-                              .read(
-                                selectedReviewChapterProvider(bookId).notifier,
-                              )
-                              .state = p
-                              .chapterIndex;
-                          ref.read(reviewFocusProvider(bookId).notifier).state =
-                              [p.alias];
-                          ref.read(mainTabRequestProvider.notifier).state = 1;
-                        },
+                        onPressed: () => showParagraphs(
+                          context,
+                          bookId: bookId,
+                          spans: [
+                            (
+                              chapterIndex: p.chapterIndex,
+                              from: p.number,
+                              to: p.number,
+                            ),
+                          ],
+                          words: {p.alias: p.words},
+                          onOpenInReview: (aliases) =>
+                              _openInReview(ref, bookId, aliases),
+                        ),
                         deleteButtonTooltipMessage: 'Remove',
                         onDeleted: () => remove(p),
                       ),

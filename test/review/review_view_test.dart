@@ -12,6 +12,7 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
+import 'package:honyakuai/features/review/domain/added_paragraphs.dart';
 import 'package:honyakuai/features/review/domain/review_position.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
@@ -440,6 +441,98 @@ void main() {
     expect(find.text('Translate chapter 1 again?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
+    await unmount(tester, db);
+  });
+
+  testWidgets('tapping a paragraph named in the chat shows it', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend([
+      mpa.ToolTurn(text: 'Look at `c1.1` first, then c9.9.'),
+    ]);
+    final container = ValueNotifier<ProviderContainer?>(null);
+    await pump(
+      tester,
+      const Size(900, 900),
+      db!,
+      backend: backend,
+      view: Builder(
+        builder: (context) {
+          container.value = ProviderScope.containerOf(context);
+          return const EditorChatPanel(bookId: 'book');
+        },
+      ),
+    );
+    container.value!.read(addedParagraphsProvider('book').notifier).state =
+        const [
+          AddedParagraph(chapterIndex: 0, number: 2, words: '二'),
+          AddedParagraph(chapterIndex: 1, number: 1),
+        ];
+    await tester.pump();
+
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// Taps [words] in an answer, whose text can be selected.
+    Future<void> tapWords(String words) async {
+      final state = tester
+          .stateList<EditableTextState>(find.byType(EditableText))
+          .firstWhere((s) => s.textEditingValue.text.contains(words));
+      final at = state.textEditingValue.text.indexOf(words);
+      final box = state.renderEditable
+          .getBoxesForSelection(
+            TextSelection(baseOffset: at, extentOffset: at + words.length),
+          )
+          .first;
+      await tester.tapAt(
+        state.renderEditable.localToGlobal(box.toRect().center),
+      );
+    }
+
+    // A chip shows what goes along before it is sent.
+    await tester.tap(find.byKey(const ValueKey('added-c1.2')));
+    await settle();
+    expect(find.text('Selected: 二'), findsOneWidget);
+    await tester.tapAt(const Offset(450, 40));
+    await settle();
+
+    await tester.enterText(
+      find.byKey(const Key('conversation-composer-field')),
+      'What is wrong here?',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+    await settle();
+
+    // So does the sent message, for all of them.
+    await tester.tap(find.byKey(const ValueKey('sent-paragraphs')));
+    await settle();
+    expect(find.text('Three.'), findsOneWidget);
+    expect(find.text('Selected: 二'), findsOneWidget);
+    await tester.tapAt(const Offset(450, 40));
+    await settle();
+    expect(find.text('Three.'), findsNothing);
+
+    await tapWords('c9.9');
+    await settle();
+    expect(find.text('c9.9 is not in the book.'), findsOneWidget);
+    expect(find.text('Open in Review'), findsNothing);
+    await tester.tapAt(const Offset(450, 40));
+    await settle();
+
+    await tapWords('c1.1');
+    await settle();
+    expect(find.text('一。'), findsOneWidget);
+    expect(find.text('One.'), findsOneWidget);
+    await tester.tap(find.text('Open in Review'));
+    await settle();
+    expect(find.text('One.'), findsNothing);
+    expect(container.value!.read(reviewFocusProvider('book')), ['c1.1']);
+    expect(container.value!.read(mainTabRequestProvider), 1);
     await unmount(tester, db);
   });
 

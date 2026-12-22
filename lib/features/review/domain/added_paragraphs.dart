@@ -100,6 +100,27 @@ class AddedParagraphsBlock {
 
   static String _oneLine(String text) => text.replaceAll('\n', ' ').trim();
 
+  static final _selectedLine = RegExp(r'^Selected in it: "(.*)"$');
+
+  /// The words of the original that were selected in the paragraphs of the
+  /// block [text] starts with, by alias.
+  static Map<String, String> wordsIn(String text) {
+    final (_, aliases) = strip(text);
+    final words = <String, String>{};
+    if (aliases.isEmpty) return words;
+    String? alias;
+    for (final line in text.split('\n').skip(1)) {
+      if (line == end) break;
+      if (aliases.contains(line)) {
+        alias = line;
+      } else if (_selectedLine.firstMatch(line) case final m?
+          when alias != null) {
+        words[alias] = m.group(1)!;
+      }
+    }
+    return words;
+  }
+
   /// [text] without a leading block, and the aliases the block named.
   static (String, List<String>) strip(String text) {
     if (!text.startsWith(tag)) return (text, const []);
