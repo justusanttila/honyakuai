@@ -13,6 +13,8 @@ order: 13
   <li><strong>Edit</strong>: ask for changes. "Fix the leftover Japanese in chapter 3." "Call her Yuki everywhere, not Yukki." "Check chapter 12 against the original." "From c12.8 on, every translation is one paragraph too early."</li>
 </ul>
 
+<p>Tap <strong>Review this chapter</strong> over the message box to have it check the chapter open in Review against the original.</p>
+
 <h3>You Approve Every Change</h3>
 <p>Each change the assistant suggests, to a paragraph or a chapter title, appears as a card with the old and new words marked. Tap <strong>Approve</strong> to apply it or <strong>Reject</strong> to drop it, and optionally say why, so the assistant can try again. Turn on auto-approve (✅ in the Discuss/Edit row) to apply its changes as it makes them.</p>
 <p>The assistant can also leave notes on paragraphs that need your eye; they appear in the Review tab.</p>
@@ -22,6 +24,6 @@ order: 13
   <li>The ring in the top bar shows how full the chat's context is. Start a <strong>New conversation</strong> when it gets full.</li>
   <li>On Android the assistant keeps working when you leave the app, and a notification says when it replied or needs your approval.</li>
   <li>Sending a new message while changes wait for approval, to ask about them say, leaves them unapplied. <strong>Apply</strong> on the card still applies one afterwards, unless its paragraph has changed since.</li>
-  <li>A conversation from <strong>Ask</strong> in the reader or the Review tab can go on here: choose <strong>Continue in Assistant</strong> in its ⋮ menu.</li>
+  <li>A conversation from <strong>Ask</strong> in the reader can go on here: choose <strong>Continue in Assistant</strong> in its ⋮ menu.</li>
   <li>On a wide window, open the assistant beside the Review tab with <strong>Side by side</strong>.</li>
 </ul>

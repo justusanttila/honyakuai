@@ -8,8 +8,8 @@ The current app supports:
 
 - Multi-provider AI translation (OpenAI, Anthropic, Venice, OpenRouter, Grok, KoboldCPP, FakeAI) through the `multi_provider_ai` package, with tool calls where the model has them
 - Long-context translation: a book's batches share one growing conversation, served from the provider's prompt cache, with a context length setting and pruning of old batches
-- Any source language: the book's language is detected at import (asked only when unsure, and changeable from the book's menu); Settings has a single Translation language
-- Checks on every batch (missing pages, cut-off answers, untranslated text left over, lost paragraphs, length, glossary use) with automatic retries, and clear reasons when a batch fails
+- Any source language: the book's language is detected at import (asked only when unsure, and changeable in the book's settings); honorifics can be kept or dropped per series; Settings has a single Translation language
+- Checks on every batch (missing pages, cut-off answers, untranslated text left over, lost paragraphs, length, glossary use, translations one paragraph off) with automatic retries, and clear reasons when a batch fails
 - A library of series and books, and a page per book with its synopsis and tags (translated on request), chapters on the site / loaded / translated, Continue reading, and a Translate button into the book's Translate / Review screen
 - Read as is: add a book just to read it in its own language (or the original, for learners, with Ask explaining selected words); books already in your translation language are read as is automatically, and translating later is one tap
 - Shelves (Reading, To read, or your own) to organize the library; a series or book can be on several
@@ -18,7 +18,7 @@ The current app supports:
 - Browsing other books and series during a run, and a queue that translates books one after another
 - Review tab: notes per chapter, arrows to step through the paragraphs with notes, hand edits with undo, and "Translate flagged passages again"
 - Assistant tab: an editing assistant (Discuss/Edit) whose changes you approve
-- A full screen paged reader with themes, page slider, reader flags and (on Android) volume button page turns
+- A full screen paged reader with themes, page slider, bookmarks, reader flags, an Ask panel that explains and fixes the selected words, and (on Android) volume button page turns
 - Side by side views on wide windows
 - Web novel import (Narou, Nocturne/Moonlight/Midnight, Kakuyomu), first N chapters now (or from a later chapter, skipping ones read elsewhere) and more later, and an AI-assisted "Find a novel" search chat, where books from the library can be attached to ask about them or find similar ones
 - Glossary editor with YAML import/export per series, and AI-suggested glossary entries

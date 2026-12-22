@@ -17,4 +17,4 @@ order: 6
 </ul>
 
 <h3>Find More Like a Book</h3>
-<p>On a book page, choose <strong>Add to search chat</strong> from the ⋮ menu. The book is attached to your next message, so you can ask about it or ask for more like it.</p>
+<p>On a book page, open <strong>Book settings</strong> from the ⋮ menu and choose <strong>Add to search chat</strong>. The book is attached to your next message, so you can ask about it or ask for more like it.</p>

@@ -14,6 +14,7 @@ order: 10
   <li><strong>Untranslated text left over</strong> in the original language.</li>
   <li><strong>Length</strong>: a translation much shorter or longer than expected.</li>
   <li><strong>Glossary</strong>: a term in the original whose translation wasn't used, including the built-in words for siblings, such as onee-chan. A family name on its own is checked against the family name's entry, not every relative's, and a term of one kanji or only hiragana, which is often an ordinary word, only where a word such as さん follows it.</li>
+  <li><strong>Translations one paragraph off</strong>: a stretch where the translations seem to belong to the paragraph beside them, judged by quotation marks, questions, numbers, names and length. <strong>Move…</strong> on the note puts them right.</li>
   <li><strong>Repeated text</strong>: a paragraph that repeats the translation from just before it.</li>
   <li><strong>Broken characters</strong> a provider sent as "?" boxes.</li>
 </ul>

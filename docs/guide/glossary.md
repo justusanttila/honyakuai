@@ -14,7 +14,7 @@ order: 9
   <li><strong>Import glossary</strong> reads a YAML file, such as one exported from another series; terms the series already has are skipped.</li>
 </ul>
 
-<p>Japanese honorifics and words such as onii-chan, onee-chan and aniki are built in for every series. To have one translated differently, add your own entry for the same term: it goes before the built-in one.</p>
+<p>Japanese honorifics and words such as onii-chan, onee-chan and aniki are built in for every series. To have one translated differently, add your own entry for the same term: it goes before the built-in one. A series that drops <a href="#languages" data-doc-go="languages">honorifics</a> doesn't use them.</p>
 
 <h3>Opening the Glossary</h3>
 <p>Choose the glossary button at the top of a book's Translate, Review and Assistant tabs, or <strong>Glossary…</strong> from the series' menu in the Library. Search entries at the top, and use <strong>Export glossary</strong> to save it as a YAML file.</p>

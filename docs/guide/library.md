@@ -12,7 +12,7 @@ order: 3
 <ul>
   <li><strong>New series</strong> at the bottom of the Library makes an empty one.</li>
   <li>A series' <strong>⋮</strong> menu renames or deletes it, opens its glossary, or gives each of its books a series of its own, each with a copy of the glossary.</li>
-  <li><strong>Series</strong>, under <strong>Edit details…</strong> in a book's menu, moves it to another series or a new one.</li>
+  <li><strong>Series</strong>, under <strong>Book settings</strong> in a book's ⋮ menu, moves it to another series or a new one.</li>
 </ul>
 
 <h3>The Book Page</h3>
@@ -20,7 +20,6 @@ order: 3
 <ul>
   <li><strong>Start reading</strong> or <strong>Continue reading</strong> where you left off.</li>
   <li><strong>Translate</strong> to open the book's Translate, Review and Assistant tabs.</li>
-  <li>Use <strong>⋮</strong> to <strong>Check for new chapters</strong>, <strong>Open original page</strong>, or read the book without translating it.</li>
-  <li><strong>Edit details…</strong>, in the same menu, holds the title, the cover (from a picture file or one of the book's own pictures), the language, the series and the shelves.</li>
-  <li><strong>Storage…</strong> finds a file you moved, removes the download from this device, or deletes the book's data.</li>
+  <li>Use <strong>⋮</strong> to <strong>Check for new chapters</strong>, <strong>Open original page</strong>, or open <strong>Book settings</strong>.</li>
+  <li><strong>Book settings</strong> is a page with the title, the cover (from a picture file or one of the book's own pictures), the language, the series and the shelves, and <strong>Read without translating</strong>. At the bottom you can find a file you moved, remove the download from this device, or delete the book.</li>
 </ul>

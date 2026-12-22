@@ -79,6 +79,7 @@ lib/
 | `paragraph_notes` | What was noted about a paragraph: what the checks found, the assistant's and the reader's notes, ignored warnings. |
 | `translation_edits` | The latest changes with the text from before them, so undo survives a restart. Never synced. |
 | `glossary_entries` | Term, preferred English, reading, gender, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
+| `bookmarks` | A paragraph marked in the reader, by its row, so it holds when the chapter is translated again. |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
 | `book_images` | The pictures a book carries (an EPUB's images, keyed by their path in the book, and a web novel's illustrations, keyed by their https address): book, path, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 
@@ -116,6 +117,14 @@ Rules worth knowing:
 - A chapter is translated when every paragraph is; the book details
   (title, author, chapter titles, synopsis, tags) are when
   `TranslationRepository.bookDetailsTranslated` finds nothing left.
+- `chapters.suggested_title` is a better title the model has for a chapter
+  it finished (`TranslationRequest.titleQuestion`, answered in
+  `better_titles`). Nothing uses it until the user takes it; setting any
+  title clears it (`ChaptersDao.updateTranslatedTitle`).
+- `projects.honorifics` is a series' choice to keep or drop them; null goes
+  by Settings (`Honorifics`, core/language/honorifics.dart).
+  `languagesOfBook` puts it on the `LanguagePair`, which the prompts, the
+  glossary and the checks read.
 - A book that gains chapters (a web novel loaded in parts) gets the new
   ones after the old by `appendNewChapters`
   (translation/domain/services/book_chapter_appender.dart).
@@ -203,11 +212,10 @@ closed first. Opening any of them makes the book the open book
   reader was left at, one Translate button (opens the Translate /
   Review / Assistant screen), the whole synopsis and tags (English once translated,
   with a switch back to the Japanese), and a menu (Check
-  for new chapters, which says what it found, Open original page, Read
-  without translating / Read the translation, Add to search chat, and two
-  sheets in `book_menu_sheets.dart`: Edit details… with title, cover,
-  language, series and shelves, and Storage… with Locate file, Remove
-  download and Delete). Opening it stores the chapters of a book never
+  for new chapters, which says what it found, Open original page, and
+  Book settings: `BookSettingsScreen`, a page with title, cover, language,
+  honorifics, series, shelves, Read without translating and Add to search
+  chat, and Locate file, Remove download and Delete at the bottom). Opening it stores the chapters of a book never
   opened before, and looks a web novel's details up again when they are
   more than 6 hours old (`BookDetailsService.refresh`).
 - **Translate / Review / Assistant** (`TranslationScreen`): the book's
@@ -464,6 +472,11 @@ the same request loop; warnings are stored as notes on their paragraph
 marked failed, and its retry asks for only those. A translated paragraph
 that fails when done again keeps the translation it had.
 
+`Misalignment.find` (review/domain/misalignment.dart) looks for stretches
+where the translations fit the original one paragraph on clearly better than
+their own, by quotation marks, questions, numbers, glossary names and length.
+The note (`misaligned`) opens Move translations with the move filled in.
+
 Around that, the run retries a batch up to three times (`BatchRetryPolicy`). Provider
 errors are told apart in `ai_service_model_fetch.dart`:
 
@@ -592,8 +605,9 @@ because they reject forced tool choice.
 ## 8. Reader
 
 `readerBookProvider` builds a `ReaderBook` from the book's
-chapters (reader/domain/reader_book_builder.dart); chapters with nothing
-translated are skipped, and in the others a paragraph without a translation
+chapters (reader/domain/reader_book_builder.dart); a run of chapters with nothing
+translated is one page that says so and can translate them
+(`ReaderChapter.missing`, reader_missing_page.dart), and in the others a paragraph without a translation
 shows its original in the muted colour (`ReaderTextBlock.untranslated`; the
 EPUB export does the same with the class `untranslated`). A book read as is (`readAsIsProvider`) is built
 from each chapter's original instead (`originalText`,
@@ -657,8 +671,12 @@ Readers can flag a paragraph with a note (`reader_flags.dart`, issue code
 `reader_flag`); flags show up in Review, and editing a flagged paragraph
 clears its flag.
 
-**Ask** (reader selection menu; Review paragraph editor button and
-selection menus) opens `AskPanel` (review/presentation/widgets/ask_panel.dart)
+**Bookmarks** are rows of their own (`BookmarksDao`), placed in the open book
+by `placeBookmarks` (reader/domain/reader_bookmarks.dart); the page's ribbon
+and the list beside Contents read `readerBookmarksProvider`.
+
+**Ask** (reader selection menu only; Review adds paragraphs or words to the
+assistant's chat instead) opens `AskPanel` (review/presentation/widgets/ask_panel.dart)
 through `askAboutSelection`. It explains first: what the selected words mean
 or why they were translated so. That answer is one plain streamed text
 request, no tools: `ExplainContext` (review/domain/passage_explainer.dart)
@@ -671,8 +689,7 @@ assistant's chat, going on from the explanation (`PassageExplainer.opening`),
 with a prompt of its own (`followUpPromptFor`), only `followUpTools`, and
 nothing stored. Its changes are the assistant's proposal cards
 (`EditorEntryView`). **Continue in Assistant** appends it to the book's
-stored chat (`EditorChat.continueFrom`). Without tool calling, in a book read
-as is, or while Review holds an unsaved draft of the paragraph, follow-ups
+stored chat (`EditorChat.continueFrom`). Without tool calling, or in a book read as is, follow-ups
 stay plain text and resend the turns so far. A follow-up moves to the top of
 the panel and its answer grows below it.
 
