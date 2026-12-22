@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import '../../../../core/language/language_profile.dart';
 import '../../../../core/text/furigana.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
+import '../../../summaries/domain/summary_text.dart';
 import '../services/paragraph_markers.dart';
 
 /// The paragraphs of one chapter that a request asks for.
@@ -9,6 +11,7 @@ class RequestPart {
   RequestPart({
     required this.chapter,
     required Iterable<ChapterParagraph> paragraphs,
+    this.hasSummary = false,
   }) : paragraphs = [
          for (final p in paragraphs)
            if (!p.isPicture) p,
@@ -20,12 +23,32 @@ class RequestPart {
 
   final ChapterText chapter;
 
+  /// Whether the chapter has summary lines already.
+  final bool hasSummary;
+
   /// The paragraphs to translate.
   final List<ChapterParagraph> paragraphs;
 
   /// Paragraphs that are only a picture: they are the same in the
   /// translation, so no model is asked for them.
   final List<ChapterParagraph> pictures;
+
+  /// How many summary lines to ask for: about one for each thousand tokens
+  /// of translation, and at least one. A few paragraphs missing from a
+  /// chapter that has a summary need none.
+  int summaryLines(LanguagePair languages) {
+    if (paragraphs.isEmpty) return 0;
+    final tokens = SummaryText.tokensOf(paragraphs, languages);
+    if (hasSummary && tokens < _summaryTokens && !_isWholeChapter) return 0;
+    return SummaryText.linesFor(tokens);
+  }
+
+  static const _summaryTokens = 400;
+
+  bool get _isWholeChapter {
+    final asked = {for (final p in paragraphs) p.id};
+    return chapter.paragraphs.every((p) => p.isPicture || asked.contains(p.id));
+  }
 }
 
 /// A paragraph with its number in a request.
@@ -111,6 +134,23 @@ class TranslationRequest {
         'If a title turns out to miss the point now that you know the whole '
         'chapter, give a better one in better_titles under the chapter\'s '
         'number. Most titles are fine: leave those out.';
+  }
+
+  /// Asks for summary lines, or null when none are wanted. Chapters in
+  /// [except] (by row id) have theirs.
+  String? summaryQuestion(
+    LanguagePair languages, {
+    Set<int> except = const {},
+  }) {
+    final wanted = [
+      for (final part in parts)
+        if (!except.contains(part.chapter.chapterId))
+          if (part.summaryLines(languages) case final count when count > 0)
+            'chapter ${part.chapter.number}: $count',
+    ];
+    return wanted.isEmpty
+        ? null
+        : 'Summary lines wanted (summaries): ${wanted.join(', ')}.';
   }
 
   /// Where in the book it starts.

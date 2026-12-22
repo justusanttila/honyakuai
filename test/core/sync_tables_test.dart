@@ -481,6 +481,7 @@ void main() {
           NativeDatabase(
             file,
             setup: (raw) => raw.execute('''
+            DROP TABLE summary_lines;
             DROP TABLE bookmarks;
             ALTER TABLE projects DROP COLUMN honorifics;
             ALTER TABLE chapters DROP COLUMN suggested_title;
@@ -497,6 +498,60 @@ void main() {
       expect(text.paragraphs.single.translation, 'One.');
     },
   );
+
+  test(
+    'a database from version 28 gets summaries, and keeps its text',
+    () async {
+      final file = File('${tmp.path}/v28.sqlite');
+      final first = AppDatabase.connect(
+        DatabaseConnection(NativeDatabase(file)),
+      );
+      await first.seedBook('book');
+      await first.seedChapter('book', 0, [('一。', 'One.')]);
+      await first.close();
+
+      final db = AppDatabase.connect(
+        DatabaseConnection(
+          NativeDatabase(
+            file,
+            setup: (raw) => raw.execute(
+              'DROP TABLE summary_lines; PRAGMA user_version = 28;',
+            ),
+          ),
+        ),
+      );
+      addTearDown(db.close);
+      final text = (await db.chapterTexts('book')).single;
+      expect(text.paragraphs.single.translation, 'One.');
+      await db.summariesDao.setLine(text.paragraphs.single.id, 'It begins.');
+      expect((await db.summariesDao.linesOf('book')).single.text, 'It begins.');
+    },
+  );
+
+  test('summary lines reach the other device; one written on both for the '
+      'same paragraph is one line, and one deleted goes from both', () async {
+    final a = await device('a');
+    final b = await device('b');
+    final book = await importBook(a);
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    for (final d in [a, b]) {
+      final row = (await d.db.chapterTexts(book.id)).first.paragraphs.first.id;
+      await d.db.summariesDao.setLine(row, 'Seen on ${d == a ? 'a' : 'b'}.');
+    }
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    await a.sync.sync([libraryScope, book.id]);
+    final onA = await a.db.summariesDao.linesOf(book.id);
+    final onB = await b.db.summariesDao.linesOf(book.id);
+    expect(onA, hasLength(1));
+    expect(onB.map((l) => l.text), onA.map((l) => l.text));
+
+    await b.db.summariesDao.setLine(onB.single.rowId, null);
+    await b.sync.sync([libraryScope, book.id]);
+    await a.sync.sync([libraryScope, book.id]);
+    expect(await a.db.summariesDao.linesOf(book.id), isEmpty);
+  });
 
   test('shelves, what is on them and read as is reach the other device; '
       'a shelf made on both by the same name is one shelf', () async {

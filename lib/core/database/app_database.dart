@@ -17,6 +17,7 @@ import 'daos/glossary_dao.dart';
 import 'daos/paragraphs_dao.dart';
 import 'daos/projects_dao.dart';
 import 'daos/shelves_dao.dart';
+import 'daos/summaries_dao.dart';
 import 'tables/ai_sessions_table.dart';
 import 'tables/book_images_table.dart';
 import 'tables/books_table.dart';
@@ -39,6 +40,7 @@ part 'app_database_maintenance.dart';
     Paragraphs,
     ParagraphNotes,
     Bookmarks,
+    SummaryLines,
     TranslationEdits,
     AiSessions,
     Projects,
@@ -55,6 +57,7 @@ part 'app_database_maintenance.dart';
     ProjectsDao,
     ShelvesDao,
     BookmarksDao,
+    SummariesDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -70,7 +73,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   @override
-  int get schemaVersion => 28;
+  int get schemaVersion => 29;
 
   @override
   MigrationStrategy get migration => buildAppDatabaseMigration(this);

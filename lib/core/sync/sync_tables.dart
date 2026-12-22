@@ -28,7 +28,7 @@ const _added = LocalWhen('0');
 /// it was in each book. Each book's content is a log of its own, named by
 /// its id (which names the book on every device: `syosetu-n9669bk`,
 /// `file-<hash>`): its chapters, its paragraphs with their translation,
-/// notes and bookmarks, and its pictures, one row each, so editing one paragraph sends
+/// notes, bookmarks and summary lines, and its pictures, one row each, so editing one paragraph sends
 /// that paragraph and nothing else. A device only pulls the logs of the
 /// books it keeps (`books.download_state` is null); the others show a cloud
 /// mark and download when opened, and a log nobody writes to goes to the
@@ -234,6 +234,19 @@ List<SyncedTable> honyakuSyncTables() => [
         '(SELECT uid FROM paragraphs WHERE id = {row}.paragraph_id) '
         "|| '/bookmark'",
     // Like the notes, a bookmark waits until its line can go.
+    heldWhen:
+        'EXISTS (SELECT 1 FROM paragraphs p WHERE p.id = {row}.paragraph_id '
+        'AND ${_untranslatedNovel.replaceAll('{p}', 'p')})',
+  ),
+  SyncedTable(
+    'summary_lines',
+    columns: ['paragraph_id', 'body', 'outdated'],
+    scope: const RowScope.via('paragraph_id'),
+    references: {'paragraph_id': 'paragraphs'},
+    // A paragraph has one, whichever device made it.
+    uidFrom:
+        '(SELECT uid FROM paragraphs WHERE id = {row}.paragraph_id) '
+        "|| '/summary'",
     heldWhen:
         'EXISTS (SELECT 1 FROM paragraphs p WHERE p.id = {row}.paragraph_id '
         'AND ${_untranslatedNovel.replaceAll('{p}', 'p')})',

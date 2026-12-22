@@ -28,6 +28,9 @@ order: 12
 <h3>Suggested Titles</h3>
 <p>When a chapter's title turns out to miss the point once the chapter is translated, the AI may suggest a better one. It shows at the top of the chapter: <strong>Use it</strong>, or <strong>Keep the old one</strong>.</p>
 
+<h3>The Chapter's Summary</h3>
+<p><strong>Summary</strong> in the chapter's menu lists what happens in the chapter. The assistant uses these lines to find earlier events. Tap a line to go to its paragraph, or the pencil to correct or delete it. After you edit a paragraph by hand, the line it belongs to says it may be outdated; saving the line, changed or not, clears that.</p>
+
 <h3>Translate Flagged Passages Again</h3>
 <p><strong>Translate…</strong> in the chapter's menu asks what to translate: what is missing, the flagged passages of the chapter or of the whole book, or the whole chapter. Translating flagged passages sends just those passages back to the model, with the reason they were flagged, and puts the new translation in their place.</p>
 

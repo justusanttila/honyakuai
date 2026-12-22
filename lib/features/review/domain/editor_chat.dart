@@ -134,6 +134,7 @@ class EditorChat extends ChangeNotifier {
     this.position,
   }) : _contextLength = contextLength ?? (() => defaultContextLength),
        aside = false,
+       summariesBefore = null,
        _systemPrompt = editorSystemPromptFor,
        _toolNames = null,
        _opening = const [];
@@ -151,6 +152,7 @@ class EditorChat extends ChangeNotifier {
     required String Function(LanguagePair pair) systemPrompt,
     required Set<String> toolNames,
     required List<mpa.ChatMessage> opening,
+    this.summariesBefore,
     int Function()? contextLength,
   }) : _contextLength = contextLength ?? (() => defaultContextLength),
        position = null,
@@ -163,6 +165,9 @@ class EditorChat extends ChangeNotifier {
       ...opening,
     ];
   }
+
+  /// Where the summaries the model may read end: the passage asked about.
+  final ({int chapterIndex, int number})? summariesBefore;
 
   /// Whether this conversation is beside the Assistant tab's.
   final bool aside;
@@ -615,6 +620,7 @@ class EditorChat extends ChangeNotifier {
         retranslatePassages: ws.retranslatePassages,
         onTitlesChanged: ws.onTitlesChanged,
         shownBefore: ws.shownBefore,
+        summariesBefore: summariesBefore,
         onEdit: (edit) {
           (edits ?? _turnEdits).add(edit);
           ws.onEdit(edit);
@@ -1018,6 +1024,11 @@ String toolLabel(mpa.ToolCall call) {
           : 'Chapter ${a['chapter']} title → ${a['title']}',
     'read_chapter' =>
       'Read chapter ${a['chapter']}${a['from'] != null ? ' from ${a['from']}' : ''}',
+    'read_summaries' =>
+      (a['about'] ?? '').toString().isEmpty
+          ? 'Read the summaries'
+          : 'Looked for “${a['about']}” in the summaries',
+    'edit_summary' => 'Correct the summary at ${a['paragraph']}',
     'search' => 'Searched for “${a['query']}”',
     'list_issues' =>
       a['chapter'] == null

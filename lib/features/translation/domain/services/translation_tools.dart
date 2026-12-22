@@ -1,6 +1,7 @@
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../../core/language/language_profile.dart';
+import '../../../summaries/domain/summary_text.dart';
 import 'translation_prompts.dart';
 
 /// Provider-neutral tool definitions for structured model output.
@@ -97,6 +98,16 @@ TranslationToolSpec submitTranslationToolFor(LanguagePair languages) =>
             'description':
                 'Translated Markdown for each input page, with every ⟦n⟧ '
                 'paragraph marker kept.',
+            'additionalProperties': {'type': 'string'},
+          },
+          'summaries': {
+            'type': 'object',
+            'description':
+                'What happens in this text, for the chapters the message '
+                'names under "Summary lines wanted" and with that many lines '
+                "for each, under the chapter's number. "
+                '${SummaryText.instructions(languages)} '
+                'Leave it out when the message asks for none.',
             'additionalProperties': {'type': 'string'},
           },
           'glossary_entries': glossaryEntriesSchemaFor(languages),

@@ -18,11 +18,11 @@ abstract final class JsonDebris {
 
   /// Where the rest of the tool call starts inside a page string. The
   /// `glossary_entries` key is cut with any quotes, braces, commas and
-  /// space before it, in any order. Page keys only count after a closing
+  /// space before it, in any order. Page keys and `summaries` only count after a closing
   /// quote or brace and a comma, so prose like "p2: …" is left alone.
   static final RegExp _leak = RegExp(
     '(?:(?:$_q|[\\s},])*$_q?(glossary_entries)$_q?'
-    '|(?:$_q\\s*\\}?|\\})\\s*,\\s*$_q(p\\d+)$_q)\\s*:',
+    '|(?:$_q\\s*\\}?|\\})\\s*,\\s*$_q(p\\d+|summaries)$_q)\\s*:',
   );
 
   /// Tokens that end or start a tool call in Gemma's format (and similar
@@ -81,6 +81,10 @@ abstract final class JsonDebris {
     final current = out['glossary_entries'];
     if (glossary is List && (current is! List || current.isEmpty)) {
       out['glossary_entries'] = glossary;
+    }
+    if (recovered['summaries'] case final Map summaries
+        when out['summaries'] is! Map) {
+      out['summaries'] = summaries;
     }
     return out;
   }

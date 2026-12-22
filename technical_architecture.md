@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, iOS, Windows, macOS and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 26),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 29),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
@@ -56,6 +56,8 @@ lib/
                        request's answer, moving older books to it
     translation/       orchestration, long-context session, checks, queue,
                        the book's Translate/Review screen and Translate tab
+    summaries/         what happens in each chapter: how it is asked for and
+                       read, making missing ones, the list in Review
     review/            checks, review repository, editing
                        assistant, passage retranslation, the Review tab
     reader/            reader book model, paginator, the full screen reader
@@ -80,6 +82,7 @@ lib/
 | `translation_edits` | The latest changes with the text from before them, so undo survives a restart. Never synced. |
 | `glossary_entries` | Term, preferred English, reading, gender, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
 | `bookmarks` | A paragraph marked in the reader, by its row, so it holds when the chapter is translated again. |
+| `summary_lines` | What happens in a chapter, a line on the paragraph it is about (schema 29). `outdated` marks one whose text was edited by hand since. |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
 | `book_images` | The pictures a book carries (an EPUB's images, keyed by their path in the book, and a web novel's illustrations, keyed by their https address): book, path, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 
@@ -577,9 +580,25 @@ because they reject forced tool choice.
   split a paragraph, everything after it is one off. `shift`
   (translation_shift.dart) moves the translations along the paragraphs
   with their notes, as one edit with one undo.
+- **Chapter summaries** (`summaries/`): for finding an earlier event, not
+  for reading instead of the text. The batch message asks for a number of
+  lines per chapter (`TranslationRequest.summaryQuestion`, about one per
+  1,000 tokens of translation) and the answer has them in `summaries`,
+  keyed by chapter number. They never fail an answer: a batch without them
+  is saved as it is. `saveRequest` replaces the lines of the paragraphs it
+  asked for. `SummaryMaker` makes missing ones from the finished
+  translation, saving after each request (`summaryJobProvider`, from Book
+  settings). A hand edit marks the line at or before the paragraph
+  outdated; edits by the assistant carry the corrected line instead, and
+  both are in the edit, so undo covers them. A name changed in a series'
+  glossary changes in its lines (`SummariesDao.rename`). The assistant's
+  `read_summaries` gives the last lines first when the book is too long
+  for one answer; from Ask it ends before the passage, so nothing later in
+  the book is given away.
 - **Editing assistant**: `EditorChat` (review/domain/editor_chat.dart)
   runs a tool loop with Discuss and Edit modes. Its tools
-  (`editor_tools.dart`) are `list_chapters`, `read_chapter`, `search`,
+  (`editor_tools.dart`) are `list_chapters`, `read_chapter`,
+  `read_summaries`, `edit_summary`, `search`,
   `list_issues`, `run_checks`, `find_leftover_japanese`, `flag_issue`,
   `edit_translation`, `update_glossary`, `shift_translations`,
   `edit_title`, `retranslate_chapters` and `retranslate_passages`. Edits arrive as proposals to approve or reject,
