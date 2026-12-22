@@ -94,16 +94,19 @@ const editorMutatingTools = {
 
 /// [editorSystemPrompt] for a book translated between [pair].
 String editorSystemPromptFor(LanguagePair pair) {
-  if (pair.isJapaneseToEnglish) return editorSystemPrompt;
   var out = editorSystemPrompt;
+  if (pair.source.isJapanese && pair.dropsHonorifics) {
+    out = '$out\n- ${pair.source.dropHonorificsRule}';
+  }
+  if (pair.isJapaneseToEnglish) return out;
   if (!pair.source.isJapanese) {
     out = out.replaceFirst(
       ' Render -tachi (たち/達) naturally ("Kazuto and his friends", '
       '"Kazuto\'s group", "they", or names when the scene makes clear who is '
       'meant), not as "X and others", and never guess names.',
-      pair.source.translationRules.isEmpty
+      pair.translationRules.isEmpty
           ? ''
-          : ' ${pair.source.translationRules.join(' ')}',
+          : ' ${pair.translationRules.join(' ')}',
     );
     out = out.replaceAll(' light novels', ' novels');
   }

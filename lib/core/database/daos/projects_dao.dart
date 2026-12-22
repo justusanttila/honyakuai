@@ -34,6 +34,13 @@ class ProjectsDao extends DatabaseAccessor<AppDatabase>
         ProjectsCompanion(name: Value(name)),
       );
 
+  /// Sets what the series' translations do with honorifics (`Honorifics`
+  /// by name); null goes by the choice in Settings.
+  Future<void> setHonorifics(int id, String? honorifics) =>
+      (update(projects)..where((p) => p.id.equals(id))).write(
+        ProjectsCompanion(honorifics: Value(honorifics)),
+      );
+
   /// Makes sure there is a project to work in and that no book or glossary
   /// entry is left outside one. Returns the first project's id.
   ///

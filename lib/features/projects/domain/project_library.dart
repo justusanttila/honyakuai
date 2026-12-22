@@ -123,7 +123,8 @@ class ProjectLibrary {
       db.booksDao.setProject(book.id, projectId);
 
   /// Moves [book] into a new series of its own, named after it, with a copy
-  /// of its old series' glossary so its names keep their English, on the
+  /// of its old series' glossary and choices so its names keep their
+  /// English, on the
   /// shelves the old series is on. Returns
   /// the new series' id.
   Future<int> moveToNewSeries(Book book, String name) =>
@@ -138,6 +139,8 @@ class ProjectLibrary {
                   .toCompanion(false)
                   .copyWith(id: const Value.absent(), projectId: Value(id)),
           ]);
+          final series = await db.projectsDao.getProject(from);
+          await db.projectsDao.setHonorifics(id, series?.honorifics);
           // The book stays on the shelves it was on.
           await db.shelvesDao.copyShelves(from, id);
         }

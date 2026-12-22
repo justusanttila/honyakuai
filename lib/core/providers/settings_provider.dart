@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
 import 'dart:io';
+import '../language/honorifics.dart';
 import '../../features/settings/domain/services/settings_service.dart';
 import '../../services/app_logger.dart';
 import '../utils/book_id.dart';
@@ -211,6 +212,28 @@ final targetLanguageInitializerProvider = FutureProvider<void>((ref) async {
     AppLogger().e('Failed to initialize target language', error: e);
   }
 });
+
+/// What translations do with honorifics in every series that has no choice
+/// of its own, kept in the preferences.
+final honorificsDefaultProvider =
+    StateNotifierProvider<HonorificsDefaultNotifier, Honorifics>(
+      (ref) => HonorificsDefaultNotifier(ref.watch(sharedPreferencesProvider)),
+    );
+
+class HonorificsDefaultNotifier extends StateNotifier<Honorifics> {
+  HonorificsDefaultNotifier(this._prefs)
+    : super(Honorifics.stored(_prefs.getString(_key)) ?? Honorifics.keep) {
+    Honorifics.byDefault = state;
+  }
+
+  final SharedPreferences _prefs;
+  static const _key = 'honorifics';
+
+  void set(Honorifics value) {
+    state = Honorifics.byDefault = value;
+    _prefs.setString(_key, value.name);
+  }
+}
 
 /// Selected input style identifier (e.g. `'epub'`, `'syosetu_html'`).
 final inputStyleIdProvider = StateProvider<String>((ref) => 'epub');

@@ -117,7 +117,7 @@ Future<void> confirmResetSettings(BuildContext context, WidgetRef ref) async {
     builder: (c) => AlertDialog(
       title: const Text('Reset settings?'),
       content: const Text(
-        'The translation language, sampling, context, appearance and '
+        'The translation language, honorifics, sampling, context, appearance and '
         'novel search options go back to their defaults. Your providers, '
         'API keys, model, account and books stay.',
       ),
@@ -146,6 +146,7 @@ Future<void> resetSettings(WidgetRef ref) async {
   ref.read(aiTemperatureProvider.notifier).state = 0.3;
   ref.read(aiSamplingProvider.notifier).state = mpa.SamplingSettings.none;
   ref.read(targetLanguageProvider.notifier).state = Languages.english;
+  ref.read(honorificsDefaultProvider.notifier).set(Honorifics.keep);
   ref.read(themeModeProvider.notifier).state = ThemeMode.system;
   ref.read(novelSearchIncludeR18Provider.notifier).set(false);
   await ref

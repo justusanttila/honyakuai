@@ -48,7 +48,35 @@ Widget buildTranslationOptionsSection(
       ),
       const SizedBox(height: 4),
       Text(
-        "Each book's own language is detected; change it in the book's menu.",
+        "Each book's own language is detected; change it in the book's settings.",
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      const SizedBox(height: 16),
+      DropdownButtonFormField<Honorifics>(
+        key: const Key('settings-honorifics'),
+        isExpanded: true,
+        initialValue: ref.watch(honorificsDefaultProvider),
+        decoration: const InputDecoration(
+          labelText: 'Honorifics (Japanese and Korean)',
+          border: OutlineInputBorder(),
+        ),
+        items: [
+          for (final h in Honorifics.values)
+            DropdownMenuItem(
+              value: h,
+              child: Text('${h.label} (${h.example})'),
+            ),
+        ],
+        onChanged: (value) {
+          if (value != null) {
+            ref.read(honorificsDefaultProvider.notifier).set(value);
+          }
+        },
+      ),
+      const SizedBox(height: 4),
+      Text(
+        'A series can have its own choice, in its menu in the library. '
+        'Chapters already translated stay as they are.',
         style: Theme.of(context).textTheme.bodySmall,
       ),
     ],

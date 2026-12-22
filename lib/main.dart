@@ -201,6 +201,7 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     ref.watch(selectedModelInitializerProvider);
     ref.watch(sourceLanguageInitializerProvider);
     ref.watch(targetLanguageInitializerProvider);
+    ref.watch(honorificsDefaultProvider.select((_) => null));
     ref.watch(filePathInitializerProvider);
     ref.watch(projectInitializerProvider);
     ref.watch(aiTemperatureInitializerProvider);

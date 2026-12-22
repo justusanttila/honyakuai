@@ -161,7 +161,7 @@ class BookDetailsService {
       originalTitle: book.title,
       originalAuthor: book.author ?? 'Unknown Author',
       glossary: glossary,
-      languages: languagesOf(book, targetLanguage),
+      languages: await languagesOfBook(_db, book.id, targetLanguage),
       maxTitles: detailsChapterTitles,
       cancelToken: cancelToken,
     );

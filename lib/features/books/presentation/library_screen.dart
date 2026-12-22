@@ -8,6 +8,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/providers/project_provider.dart';
 import '../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../projects/presentation/book_title_dialog.dart';
+import '../../projects/presentation/honorifics_dialog.dart';
 import '../../projects/presentation/project_controller.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/utils/platform_files.dart';
@@ -551,6 +552,8 @@ class _SeriesCard extends ConsumerWidget {
             context: context,
             builder: (_) => const GlossaryEditorDialog(),
           );
+        case 'honorifics':
+          await chooseHonorifics(context, ref, project);
         case 'title':
           // A series of one book is that book: renaming it renames the
           // book, and the series follows.
@@ -614,6 +617,13 @@ class _SeriesCard extends ConsumerWidget {
         child: Text('Shelves…'),
       ),
       const PopupMenuItem(value: 'glossary', child: Text('Glossary…')),
+      if (haveHonorifics(books))
+        PopupMenuItem(
+          key: const Key('series-honorifics'),
+          value: 'honorifics',
+          enabled: project.id != runningProject,
+          child: const Text('Honorifics…'),
+        ),
       if (sorted.length == 1)
         const PopupMenuItem(value: 'title', child: Text('Edit title…'))
       else

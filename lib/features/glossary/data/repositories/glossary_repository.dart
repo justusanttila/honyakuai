@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../../../core/language/honorifics.dart';
 import '../../../../core/database/app_database.dart';
 import '../models/glossary.dart';
 import '../../domain/services/glossary_yaml.dart';
@@ -94,12 +95,20 @@ class GlossaryRepository {
     await file.writeAsString(yamlContent);
   }
 
-  /// A project's glossary: its own entries and the built-in honorifics.
+  /// A project's glossary: its own entries and the built-in honorifics,
+  /// which only say how to keep them, so a project that drops honorifics
+  /// goes without.
   Future<List<GlossaryEntry>> fetchGlossary({int? projectId}) async {
     final dbEntries = await database.glossaryDao.getProjectEntries(projectId);
+    final project = projectId == null
+        ? null
+        : await database.projectsDao.getProject(projectId);
+    final drops = Honorifics.of(project?.honorifics) == Honorifics.drop;
 
-    return dbEntries.map(entryOf)
-        .toList();
+    return [
+      for (final entry in dbEntries)
+        if (!(drops && entry.isSystem)) entryOf(entry),
+    ];
   }
 
   /// Fetch glossary entries ordered by priority

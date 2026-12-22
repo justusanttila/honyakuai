@@ -10,6 +10,7 @@ import '../../../core/utils/platform_files.dart';
 import '../../account/account_providers.dart';
 import '../../input/domain/input_style_registry.dart';
 import '../../projects/presentation/book_title_dialog.dart';
+import '../../projects/presentation/honorifics_dialog.dart';
 import '../../projects/presentation/project_controller.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart'
@@ -94,6 +95,19 @@ class BookSettingsScreen extends ConsumerWidget {
           enabled: !running,
           onTap: () => chooseBookLanguage(context, ref, book),
         ),
+        if (series != null && haveHonorifics([book]))
+          ListTile(
+            key: const Key('book-honorifics'),
+            leading: const Icon(Icons.badge_outlined),
+            title: const Text('Honorifics'),
+            subtitle: Text(
+              alone
+                  ? honorificsSummary(series)
+                  : '${honorificsSummary(series)}, for the whole series',
+            ),
+            enabled: !running,
+            onTap: () => chooseHonorifics(context, ref, series),
+          ),
         if (!alone || projects.length > 1)
           ListTile(
             key: const Key('book-move'),

@@ -1,3 +1,4 @@
+import 'honorifics.dart';
 import 'languages.dart';
 
 /// The writing systems the app tells apart. Japanese is its own: kana and
@@ -117,6 +118,8 @@ class LanguageProfile {
     required this.script,
     this.translationRules = const [],
     this.glossaryRules = const [],
+    this.keepHonorificsRule,
+    this.dropHonorificsRule,
     this.charsPerEnglishChar,
   });
 
@@ -148,6 +151,13 @@ class LanguageProfile {
   /// Rules for how glossary terms in this language are written.
   final List<String> glossaryRules;
 
+  /// The rule about honorifics in the prompts, and what takes its place in
+  /// a series that drops them. Null for a language without honorifics.
+  final String? keepHonorificsRule;
+  final String? dropHonorificsRule;
+
+  bool get hasHonorifics => keepHonorificsRule != null;
+
   final double? charsPerEnglishChar;
 
   bool get isJapanese => Languages.baseOf(code) == Languages.japanese;
@@ -166,6 +176,8 @@ class LanguageProfile {
           script: script,
           translationRules: translationRules,
           glossaryRules: glossaryRules,
+          keepHonorificsRule: keepHonorificsRule,
+          dropHonorificsRule: dropHonorificsRule,
           charsPerEnglishChar: charsPerEnglishChar,
         );
 
@@ -182,6 +194,10 @@ class LanguageProfile {
     code: 'ja',
     name: 'Japanese',
     script: WritingScript.japanese,
+    keepHonorificsRule:
+        'Honorifics: Preserve honorifics for names (e.g. Maria-chan, Takumi-kun, onii-san), but do it ONLY on personal names (e.g., "Wilbert-sama" stays "Wilbert-sama"). Translate titles/roles to English (e.g., "maou-sama" → "demon lord"). Honorifics go AFTER names.',
+    dropHonorificsRule:
+        'Honorifics: Do NOT keep Japanese honorifics: write "Maria", not "Maria-chan", and never leave -san, -chan, -kun, -sama, -senpai or -dono after a name. Where one says something the scene needs (respect, closeness, a tease), show it through word choice and tone, or a natural English form of address such as "Lady Maria". Translate titles/roles and words for family to English (e.g., "maou-sama" → "demon lord", "onii-san" → "big brother" or the name).',
   );
 
   static const chinese = LanguageProfile(
@@ -199,19 +215,25 @@ class LanguageProfile {
     ],
   );
 
+  static const _keepKorean =
+      'Honorifics and address: keep -ssi, -nim, hyung, noona, oppa and unnie after names when they carry the relationship; translate titles and roles (선배 → senior, 사장님 → the boss) into English.';
+
   static const korean = LanguageProfile(
     code: 'ko',
     name: 'Korean',
     script: WritingScript.hangul,
     translationRules: [
       'Names: romanize Korean names as the story makes them read naturally in English (e.g. 김독자 → Kim Dokja, 유중혁 → Yoo Joonghyuk), family name first, and keep them consistent.',
-      'Honorifics and address: keep -ssi, -nim, hyung, noona, oppa and unnie after names when they carry the relationship; translate titles and roles (선배 → senior, 사장님 → the boss) into English.',
+      _keepKorean,
       'Speech levels: show formal and casual speech through word choice and tone, not by explaining them.',
       'Status windows and system messages [like this] keep their brackets and are translated.',
     ],
     glossaryRules: [
       'For character names, write the term without particles (김독자, not 김독자는).',
     ],
+    keepHonorificsRule: _keepKorean,
+    dropHonorificsRule:
+        'Honorifics and address: do NOT keep Korean honorifics: write the name alone, without -ssi, -nim, hyung, noona, oppa or unnie, and show the relationship through word choice and tone or a natural English form of address; translate titles and roles (선배 → senior, 사장님 → the boss) into English.',
   );
 }
 
@@ -255,7 +277,11 @@ WritingScript scriptOfLanguage(String code) {
 
 /// The language a book is written in and the one it is translated into.
 class LanguagePair {
-  const LanguagePair(this.source, this.target);
+  const LanguagePair(
+    this.source,
+    this.target, {
+    this.honorifics = Honorifics.keep,
+  });
 
   factory LanguagePair.of(String? source, String? target) => LanguagePair(
     LanguageProfile.of(source),
@@ -272,6 +298,29 @@ class LanguagePair {
 
   final LanguageProfile source;
   final LanguageProfile target;
+
+  /// What the book's series does with honorifics, where [source] has them.
+  final Honorifics honorifics;
+
+  LanguagePair withHonorifics(Honorifics honorifics) =>
+      LanguagePair(source, target, honorifics: honorifics);
+
+  bool get dropsHonorifics =>
+      source.hasHonorifics && honorifics == Honorifics.drop;
+
+  /// [text] with the rule about honorifics this pair goes by, where it has
+  /// the one for keeping them.
+  String honorificsIn(String text) => dropsHonorifics
+      ? text.replaceFirst(
+          source.keepHonorificsRule!,
+          source.dropHonorificsRule!,
+        )
+      : text;
+
+  /// The source language's rules for the prompts.
+  List<String> get translationRules => [
+    for (final rule in source.translationRules) honorificsIn(rule),
+  ];
 
   /// Japanese into English: every prompt reads exactly as it did before
   /// other languages existed.
@@ -290,10 +339,11 @@ class LanguagePair {
   bool operator ==(Object other) =>
       other is LanguagePair &&
       other.source.code == source.code &&
-      other.target.code == target.code;
+      other.target.code == target.code &&
+      other.dropsHonorifics == dropsHonorifics;
 
   @override
-  int get hashCode => Object.hash(source.code, target.code);
+  int get hashCode => Object.hash(source.code, target.code, dropsHonorifics);
 
   @override
   String toString() => '${source.code}→${target.code}';
