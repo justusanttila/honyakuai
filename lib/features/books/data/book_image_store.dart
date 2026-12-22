@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../services/app_logger.dart';
+import '../../translation_file/domain/translation_file.dart';
 
 final bookImageStoreProvider = Provider<BookImageStore>(
   (ref) => BookImageStore(ref.watch(databaseProvider)),
@@ -141,6 +142,27 @@ class BookImageStore {
     await part.rename(file.path);
     return true;
   }
+
+  /// Every picture of [bookId] on this device, for a translation file.
+  Future<List<FilePicture>> filePicturesOf(String bookId) async => [
+    for (final row in await (db.select(
+      db.bookImages,
+    )..where((i) => i.bookId.equals(bookId))).get())
+      if (await bytesOfHash(row.sha256) case final bytes?)
+        FilePicture(path: row.path, mediaType: row.mediaType, bytes: bytes),
+  ];
+
+  /// Keeps the bytes of a translation file's [pictures] and returns the
+  /// rows that make them [bookId]'s, for [addRows].
+  Future<List<BookImagesCompanion>> keepFilePictures(
+    String bookId,
+    List<FilePicture> pictures,
+  ) async => [
+    for (final picture in pictures)
+      await _writeFile(bookId, picture.path, picture.bytes, picture.mediaType),
+  ];
+
+  Future<void> addRows(List<BookImagesCompanion> rows) => _insertRows(rows);
 
   Future<void> _insertRows(List<BookImagesCompanion> rows) => db.batch((b) {
     for (final row in rows) {

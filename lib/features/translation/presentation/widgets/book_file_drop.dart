@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../../../../core/navigation/top_page.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 import '../../../input/domain/input_style_registry.dart';
+import '../../../translation_file/domain/translation_file.dart';
 import 'syosetu_import_dialog.dart';
 
 /// Whether this platform lets files be dragged onto the window.
@@ -58,14 +59,16 @@ void bookFileDropped(List<String> paths) {
   final context = appNavigatorKey.currentContext;
   if (context == null || paths.isEmpty) return;
   for (final path in paths) {
-    if (InputStyleRegistry.findForFile(path) != null) {
+    if (InputStyleRegistry.findForFile(path) != null ||
+        TranslationFile.isPath(path)) {
       showImportDialog(context, droppedFile: path);
       return;
     }
   }
   Snacks.of(context).warning(
     '${p.basename(paths.first)} is not a book file HonyakuAI reads. '
-    'Drop an EPUB or a saved Syosetu page (.html).',
+    'Drop an EPUB, a translation file (.honyaku) or a saved Syosetu page '
+    '(.html).',
   );
 }
 
@@ -102,7 +105,7 @@ class DropHint extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'EPUB or a saved Syosetu page',
+                  'EPUB, translation file or a saved Syosetu page',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ],

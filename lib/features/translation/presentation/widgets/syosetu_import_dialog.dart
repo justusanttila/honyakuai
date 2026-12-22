@@ -20,6 +20,7 @@ import '../../domain/services/book_chapter_appender.dart';
 import '../providers/web_novel_imports.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
+import '../../../translation_file/domain/translation_file.dart';
 import 'book_file_import.dart';
 import 'find_novel_icon.dart';
 import 'novel_search_page.dart';
@@ -689,35 +690,40 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
           ],
         )
       else
-        const Text('An EPUB or a saved Syosetu page.'),
+        const Text(
+          'An EPUB, a translation file (.honyaku) or a saved Syosetu page.',
+        ),
       const SizedBox(height: 12),
       SeriesPicker(
         value: _seriesId,
         onChanged: (id) => setState(() => _seriesId = id),
       ),
-      _readAsIsSwitch(),
-      if (!_readAsIs) _titleSwitch(),
-      const SizedBox(height: 4),
-      Wrap(
-        spacing: 12,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          const Text('Format'),
-          DropdownButton<String>(
-            key: const Key('import-format'),
-            value: inputStyleId,
-            items: [
-              for (final p in InputStyleRegistry.all)
-                DropdownMenuItem(value: p.id, child: Text(p.displayName)),
-            ],
-            onChanged: (value) {
-              if (value != null) {
-                ref.read(inputStyleIdProvider.notifier).state = value;
-              }
-            },
-          ),
-        ],
-      ),
+      // A translation file brings its translation and its format.
+      if (dropped == null || !TranslationFile.isPath(dropped)) ...[
+        _readAsIsSwitch(),
+        if (!_readAsIs) _titleSwitch(),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const Text('Format'),
+            DropdownButton<String>(
+              key: const Key('import-format'),
+              value: inputStyleId,
+              items: [
+                for (final p in InputStyleRegistry.all)
+                  DropdownMenuItem(value: p.id, child: Text(p.displayName)),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  ref.read(inputStyleIdProvider.notifier).state = value;
+                }
+              },
+            ),
+          ],
+        ),
+      ],
     ];
   }
 
