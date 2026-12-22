@@ -8,13 +8,13 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, iOS, Windows, macOS and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 29),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 30),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
   plus Dio for model lists and web novel downloads.
 - **Chat surfaces**: the [`conversation_ui`](https://github.com/justusanttila/conversation_ui)
-  package (editing assistant, novel search).
+  package (editing assistant, library chat).
 - **Books**: `epubx` and `archive` for EPUB, `html` for HTML parsing.
 - **Phones**: `flutter_foreground_task` and `flutter_local_notifications`
   for background runs.
@@ -52,6 +52,10 @@ lib/
                        importers + the novel search agent (input/domain/syosetu)
     books/             the library (home), book pages, web novel details
                        (synopsis, tags, chapter total) and book navigation
+    follow/            followed web novels: checking the sites, the count of
+                       new chapters, loading them, the background check
+    library_chat/      what the library chat can read and propose
+    translation_file/  the .honyaku file: writing, reading, merging
     paragraphs/        the book's text by paragraph: reading it, saving a
                        request's answer, moving older books to it
     translation/       orchestration, long-context session, checks, queue,
@@ -75,7 +79,7 @@ lib/
 | Table | What it holds |
 | --- | --- |
 | `projects` | One per series (the UI says "series"; code says project). Its books share a glossary no other series sees. |
-| `books` | Title, author, translated title/author, source path, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. |
+| `books` | Title, author, translated title/author, source path, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. `followedAt` and `seenChapters` (schema 30) say it is followed and how many chapters the reader has seen listed; both sync. |
 | `chapters` | Original and translated title, the file in the EPUB, picture refs, the page on the site, `paragraph_count` (how many lines the original has, also when this device holds only some). |
 | `paragraphs` | The text: one row per line of the original (`position`, `source` as Markdown, `gap_before` for a break between scenes) with its `translation` beside it. `joined` says the line goes on with the paragraph above. |
 | `paragraph_notes` | What was noted about a paragraph: what the checks found, the assistant's and the reader's notes, ignored warnings. |
@@ -167,7 +171,9 @@ Rules worth knowing:
   several, and a series of one book is that book. `ShelvesDao`; deleting
   a series takes it off its shelves, "Move to a new series" keeps the
   book on the old series' shelves (`copyShelves`). The library shows one
-  shelf at a time (prefs `library_shelf`, `libraryShelfProvider`).
+  shelf at a time (prefs `library_shelf`, `libraryShelfProvider`), or
+  all of them as sections that fold (`libraryByShelfProvider`,
+  `foldedShelvesProvider`, `shelfSections` in books/domain/shelves.dart).
 - **Read as is** (`books.readAsIs`, schema 25): the book is read in its
   own language, untranslated. It is stored exactly like any book, so
   translating later is one tap ("Translate this book" on the book page
@@ -199,7 +205,7 @@ book already on the stack is gone back to, and another book's screens are
 closed first. Opening any of them makes the book the open book
 (`ProjectController.showBook`), so its series is the open project.
 
-- **Library** (`LibraryScreen`, the home): Import and Find a novel, the
+- **Library** (`LibraryScreen`, the home): Import and Library chat, the
   running imports, the book opened last with Continue reading, a row of
   shelves (`ShelfBar` in books/presentation/shelves_ui.dart: All, each
   shelf with its count, + Shelf; long press renames, moves or deletes
@@ -217,9 +223,9 @@ closed first. Opening any of them makes the book the open book
   Review / Assistant screen), the whole synopsis and tags (English once translated,
   with a switch back to the Japanese), and a menu (Check
   for new chapters, which says what it found, Open original page, and
+  Ask in the library chat, Export and
   Book settings: `BookSettingsScreen`, a page with title, cover, language,
-  honorifics, series, shelves, Read without translating and Add to search
-  chat, and Locate file, Remove download and Delete at the bottom). Opening it stores the chapters of a book never
+  honorifics, series, shelves and Read without translating, and Locate file, Remove download and Delete at the bottom). Opening it stores the chapters of a book never
   opened before, and looks a web novel's details up again when they are
   more than 6 hours old (`BookDetailsService.refresh`).
 - **Translate / Review / Assistant** (`TranslationScreen`): the book's
@@ -249,7 +255,7 @@ panel under the chapter list.
 ## Desktop layouts
 
 - **Library** (≥ 1000 px, `librarySplits`): the list stays on the left and
-  the book page or Find a novel shows on the right
+  the book page or the library chat shows on the right
   (`libraryPaneProvider`, books/presentation/library_layout.dart).
   `BookRoutes` and `findAndImportNovel` go there instead of pushing pages
   while `LibrarySplit.on`; narrowing the window opens the shown book as
@@ -263,11 +269,11 @@ panel under the chapter list.
   queue at the window's right side (`QueueDockHost` around the navigator
   in `MaterialApp.builder`, `queueDockedProvider`); it stays across pages
   until closed and steps aside in the reader.
-- **Find a novel** ≥ 900 px keeps the saved searches open on the right
+- **Library chat** ≥ 900 px keeps the saved chats open on the right
   (prefs `saved_searches_docked`).
 - **Settings** keep to a 760 px column (`settingsMaxWidth`), in two tabs:
   AI (provider and model, translation options with the Sampling page,
-  context, Find a novel) and App & Data (appearance, background, the
+  context, the library chat) and App & Data (appearance, background, the
   account card, Backup & Restore, Delete & Reset). The update check is in
   the About dialog (`UpdateTile`).
 - **Dividers**: the line beside the library list and the lines between
@@ -451,10 +457,10 @@ takes its place:
   reports the prompt but not the answer, counts the answer with tiktoken;
   session/context_usage.dart), whether that was the provider's count, the
   cache read and how many batches were pruned. The book Assistant
-  (`EditorChat`) and Find a novel (`NovelSearchAgent`) keep the same
+  (`EditorChat`) and the library chat (`NovelSearchAgent`) keep the same
   numbers with `ChatContextMeter`. The Assistant tab's Discuss/Edit bar
   shows a ring (`AssistantContextMeterButton`, widgets/context_meter.dart)
-  that opens a details sheet; Find a novel has its own. The translation
+  that opens a details sheet; the library chat has its own. The translation
   conversation has no ring (the user cannot act on it); its numbers still
   drive pruning. The Assistant ring reads the session row through
   `AiSessionsDao.watchActiveState` (state column and message length
@@ -750,30 +756,52 @@ the selection menu) runs `translatePassagesAgain` on it.
   total through `WebNovelDetailsFetcher`: the Narou API by ncode
   (`NarouSearchApi.lookup`, also for Nocturne) or Kakuyomu's work page
   data (`parseKakuyomuWorkDetails`, which also gives a cover). The book
-  page's Translate book details runs a run's book details request
-  (`translateBookMetadata`) for the title, synopsis, tags and the first
-  ten untranslated chapter titles (`maxTitles`); a run does the rest.
-  These requests are jobs of `bookDetailsJobsProvider`
+  page's Details and titles sheet (`DetailsAndTitlesSheet`) translates
+  or resets each part alone: title and author, synopsis and tags, chapter
+  titles (all of them, in requests of 100). A run does whatever is
+  missing. These requests are jobs of `bookDetailsJobsProvider`
   (books/presentation/book_details_jobs.dart), one at a time and apart
   from the page, so the book page, the library row and
   `DetailsStatusBar` (above the run bar) show the same job; a failure
   stays with its reason until it is tried again.
-- **Resetting the metadata** is offered once any of it is translated
-  (`hasTranslatedMetadataProvider`), whether or not all of it is,
-  and clears the title, author, synopsis, tags and chapter titles.
+- **Titles across the library**: `bookTitlesProvider`
+  (books/presentation/book_titles_jobs.dart) translates the titles of
+  many books in one request, from the library's menu or as books arrive
+  (prefs `translate_new_titles`).
+- **Already in English**: `EnglishReleaseLookup`
+  (books/domain/english_release.dart) asks MangaUpdates' API by the
+  Japanese title, one request at a time, and counts only a novel of the
+  same title. Answers are kept 30 days in the preferences.
+- **Following** (features/follow): `Follower` checks 8 s after the start,
+  every 6 h while the app is open and when it comes back after that long.
+  Syosetu's API answers for many novels at once; Kakuyomu's pages are read
+  one at a time. `FollowBackground` (workmanager; Android about every
+  12 h, iOS when it allows) runs without the database: it reads what to
+  check from a file the app writes (`FollowFiles`) and leaves its
+  findings in another, so it can't get in the way of the account's
+  library. `ChapterNotices` shows the notification, only while the app
+  isn't in front. New chapters load by themselves only when the book had
+  every chapter before, has fewer than 10 loaded ones untranslated, and
+  has its download on this device.
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
   any dialog. A novel that is being translated waits for its run, then
   gets its new chapters.
-- **Find a novel**: `NovelSearchPage` is a chat (one per saved search)
+- **Library chat**: `NovelSearchPage` is a chat (one per saved chat)
   over `NovelSearchAgent` (input/domain/syosetu/novel_search_agent.dart).
-  The model calls `search_novels` against the Narou APIs
-  (`NarouSearchApi`, up to 15 searches per request), `read_novel` for a
+  The model calls `search_novels` (`NovelSiteSearch`: the Narou APIs,
+  and Kakuyomu's and AlphaPolis's search pages, read slowly; a change to
+  a page breaks only that site; up to 15 searches per request), `read_novel` for a
   synopsis or a chapter's text, `ask_reader` for a clarifying question on vague
   requests, and `submit_results` with ranked picks and a name for the
   search. Picks import with one tap. Searches are saved as JSON per
-  search (`NovelSearchStore`). It needs a model with tool calling. A
-  book page menu's Add to search chat attaches the book (`LibraryBookContext`,
+  search (`NovelSearchStore`). It needs a model with tool calling. `LibraryTools` (features/library_chat)
+  adds `list_library` and `read_library_books`, and tools that propose a
+  change (`propose_shelves`, `propose_titles`, `propose_import`,
+  `propose_translation`): each becomes a `LibraryProposal`, saved with
+  the chat and shown as a card, and `LibraryProposals` carries it out
+  only when the card is approved. The
+  book page menu's Ask in the library chat attaches the book (`LibraryBookContext`,
   `NovelSearch.attachBook`) to the open chat's next message; the new
   search button (`startNew(keepAttachments: true)`) takes attached
   novels and books along to a fresh chat. The agent knows the library's
@@ -797,6 +825,12 @@ the selection menu) runs `translatePassagesAgain` on it.
 
 ## 10. Export
 
+Export… on the book page opens `ExportDialog` (`BookExport`,
+books/domain/book_export.dart): EPUB, EPUB with the original, text,
+Markdown, or a translation file, for all translated chapters or a range.
+An original a synced web novel lacks is downloaded first when the format
+needs it.
+
 `ExportTranslationUsecase` loads translated chapters and metadata,
 builds each chapter's XHTML from its paragraphs (`XhtmlBuilder`),
 and writes an EPUB (`EpubZipBuilder`) with
@@ -805,6 +839,20 @@ of the text is translated. A web novel's kept pictures go in under
 `Images/web/<hash>.<ext>`; any still missing are left out. File names go through
 `safeFileName` (core/utils/file_names.dart). On phones, export goes
 through the system save dialog.
+
+**Translation files** (features/translation_file): a zip with
+`book.json` (`format: honyaku-translation`, `version: 1`) and the
+pictures. `translationFileOf` writes the whole book: every line with its
+translation, notes, summaries, the glossary without the built-in
+honorifics, titles and details; not the reading place, bookmarks or
+following. A change of the format raises `version`, and version 1 stays
+readable (`TranslationFile.decode`; a newer one is refused with a
+message). Importing goes through the Import screen's book file or a
+drop (`importTranslationFile`). `TranslationFileImport` creates the book
+under its own id, or merges: chapters pair up by their page on the site,
+else by place, and lines by their original (longest common subsequence),
+so a line the author changed is listed, not overwritten. New chapters go
+only after the last one here.
 
 ## 11. Glossary
 
@@ -882,7 +930,7 @@ term found only inside a longer katakana or kanji word
     follows drift's table streams.
   - Reset database replaces the file, so it is local only: the next round
     pulls the account's library again. Not synced yet: the reader's place
-    (prefs, local chapter ids), saved Find a novel searches, the combined
+    (prefs, local chapter ids), saved library chats, the combined
     web novel files (Load more chapters on a device that got the book by
     sync).
   - Tests: test/account/library_sync_test.dart runs two devices on

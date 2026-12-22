@@ -11,7 +11,7 @@ order: 4
 <ul>
   <li><strong>Chapters</strong>, in the book's own order, with their titles.</li>
   <li><strong>Pictures</strong>: the cover and every illustration, each kept where it was in the text. The reader shows them, and so does the exported EPUB.</li>
-  <li><strong>Title and author</strong>, shown on the book page. They are translated together with the chapter titles when a run starts.</li>
+  <li><strong>Title and author</strong>, shown on the book page. A run translates them with the chapter titles, or do it on the book page under <strong>Details and titles</strong>.</li>
 </ul>
 <p>Everything is stored in the app, so the original file can be moved or deleted afterwards. On a phone, the book is copied into the app's own storage.</p>
 
@@ -22,7 +22,7 @@ order: 4
 <p>A book is recognised by its contents, not its file name, so the same EPUB imported on two devices is the same book for <a href="#sync" data-doc-go="sync">sync</a>.</p>
 
 <h3>Getting It Back as an EPUB</h3>
-<p>When you're done, or partway through, export a translated EPUB for any e-reader; see <a href="#export" data-doc-go="export">Exporting an EPUB</a>.</p>
+<p>When you're done, or partway through, export a translated EPUB for any e-reader; see <a href="#export" data-doc-go="export">Exporting a Book</a>.</p>
 
 <div class="tip-box">
   <strong>💡 Tip:</strong> Choose your own cover with <strong>Cover</strong> under <strong>Book settings</strong> in the book's ⋮ menu, from a picture file or from one of the book's own pictures.

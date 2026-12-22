@@ -19,7 +19,7 @@ order: 1
   <li><strong>Book file</strong>: pick an EPUB. Its chapters, cover and pictures come along. See <a href="#book-files" data-doc-go="book-files">EPUB Books</a>.</li>
   <li><strong>Web novel</strong>: paste the link to a novel on Syosetu or Kakuyomu, choose how many chapters to start with, and tap <strong>Import</strong>. See <a href="#importing" data-doc-go="importing">Importing Web Novels</a>.</li>
 </ul>
-<p>Not sure what to read? Try <a href="#find-a-novel" data-doc-go="find-a-novel">Find a novel</a>.</p>
+<p>Not sure what to read? Try <a href="#find-a-novel" data-doc-go="find-a-novel">asking the library chat</a>.</p>
 
 <h3>Step 4: Translate</h3>
 <p>Open the book and tap <strong>Translate</strong>. Choose chapters with <strong>Select all</strong> or <strong>From–to…</strong>, then start the translation. The progress bar moves as the translation streams in, and you can leave the screen and keep browsing your library while it runs.</p>

@@ -11,6 +11,9 @@ order: 20
 <h3>AI Providers</h3>
 <p>The text being translated, with the glossary and context it needs, goes straight from your device to the provider you chose. Honyaku AI never sits in between. Read your provider's privacy policy for what it does with it.</p>
 
+<h3>Novel Sites and MangaUpdates</h3>
+<p>Searches, imports and checks for new chapters go from your device to the novel's site. To say whether a web novel already has an English version, the app asks MangaUpdates for its original title. Neither is told anything about you.</p>
+
 <h3>Account and Sync</h3>
 <p>If you sync, your anttila.dev account keeps your email address, your devices (their platform and name) and the state of your Anttila Sync subscription. Your books and translations, their pictures and titles included, are encrypted on your device before they are uploaded, and the keys never leave your devices, so neither the server nor the developer can read them. A subscription bought in Google Play is bought with your account's id attached, and the server asks Google Play for its product, when it renews or ends, and whether it is a trial; Google Play never learns your email address or anything in your library.</p>
 

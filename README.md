@@ -20,9 +20,10 @@ The current app supports:
 - Assistant tab: an editing assistant (Discuss/Edit) whose changes you approve
 - A full screen paged reader with themes, page slider, bookmarks, reader flags, an Ask panel that explains and fixes the selected words, and (on Android) volume button page turns
 - Side by side views on wide windows
-- Web novel import (Narou, Nocturne/Moonlight/Midnight, Kakuyomu), first N chapters now (or from a later chapter, skipping ones read elsewhere) and more later, and an AI-assisted "Find a novel" search chat, where books from the library can be attached to ask about them or find similar ones
+- Web novel import (Narou, Nocturne/Moonlight/Midnight, Kakuyomu), first N chapters now (or from a later chapter, skipping ones read elsewhere) and more later, and Follow, which checks for new chapters, tells you and loads them
+- A library chat that finds novels on Syosetu, Kakuyomu and AlphaPolis, answers questions about your books, and sorts shelves, translates titles or queues books once you approve; novels that already have an English version say so
 - Glossary editor with YAML import/export per series, and AI-suggested glossary entries
-- Partial or full translated EPUB export
+- Export as EPUB (also with the original), text or Markdown, the whole book or some chapters, and translation files that carry a book to another device or merge into one already there
 - Backup and restore of all app data
 - Sync between your devices with an anttila.dev account (Settings → Sync): series, books, translations, glossaries and pictures, end-to-end encrypted
 - On Android: translation runs and imports keep going with the screen off or the app in the background, behind a notification, and a second notification says when they finished
