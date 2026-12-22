@@ -139,9 +139,15 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
 
   final _keys = FocusNode(debugLabel: 'review notes keys');
 
-  /// Whether a text field has the keyboard, so letters are typing.
-  bool get _typing =>
-      FocusManager.instance.primaryFocus?.context?.widget is EditableText;
+  /// Whether a text field has the keyboard, so letters are typing and a tap
+  /// leaves the keyboard where it is. The focus sits on a widget inside the
+  /// field, so the field is looked for above it. Text that can only be
+  /// selected, as the paragraph labels, is a field too but takes no typing.
+  bool get _typing {
+    final field = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<EditableText>();
+    return field != null && !field.readOnly;
+  }
 
   @override
   void dispose() {
