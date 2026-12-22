@@ -18,6 +18,9 @@ order: 14
 <h3>Reading Settings</h3>
 <p>The <strong>Text and page settings</strong> button in the top bar opens the settings: text size, line spacing, margins, font (Merriweather or the system font), justified text, and the theme: <strong>Auto</strong>, <strong>Light</strong>, <strong>Sepia</strong>, <strong>Dark</strong> or <strong>Black</strong>. The reader keeps your place while you change them.</p>
 
+<h3>Missing Translations</h3>
+<p>In a chapter that is only partly translated, a paragraph without a translation shows the original in gray. Chapters with nothing translated are left out.</p>
+
 <h3>Selecting Text</h3>
 <p>Long-press to select words, then choose from the menu:</p>
 <ul>

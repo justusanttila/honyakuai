@@ -112,7 +112,7 @@ Rules worth knowing:
 - Readings printed over words are kept in the source as `{野中|のなか}`
   (`Furigana`, core/text/furigana.dart). Search, the glossary and the
   checks read the text without them; the model gets them (a plain reading
-  once per chapter, `Furigana.forModel`), and a book read as is shows them.
+  once per chapter, `Furigana.forModel`). The reader leaves them out.
 - A chapter is translated when every paragraph is; the book details
   (title, author, chapter titles, synopsis, tags) are when
   `TranslationRepository.bookDetailsTranslated` finds nothing left.
@@ -591,10 +591,12 @@ because they reject forced tool choice.
 
 `readerBookProvider` builds a `ReaderBook` from the book's
 chapters (reader/domain/reader_book_builder.dart); chapters with nothing
-translated are skipped. A book read as is (`readAsIsProvider`) is built
+translated are skipped, and in the others a paragraph without a translation
+shows its original in the muted colour (`ReaderTextBlock.untranslated`; the
+EPUB export does the same with the class `untranslated`). A book read as is (`readAsIsProvider`) is built
 from each chapter's original instead (`originalText`,
 reader/domain/original_text.dart: the source standing in as its
-translation, readings drawn over their words), with the chapters' own titles;
+translation, without its readings), with the chapters' own titles;
 `ReaderBook.original` hides Flag, Assistant and Review in the selection
 menu, and Explain sends the original paragraphs only with a prompt for
 reading the original (`ExplainContext.untranslated`,

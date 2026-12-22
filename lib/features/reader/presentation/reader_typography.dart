@@ -30,7 +30,11 @@ class ReaderTypography {
   /// Space above a paragraph that follows another on the same page.
   double get paragraphGap => settings.fontSize * 0.55;
 
-  TextStyle styleFor(ReaderTextBlock block) => switch (block.kind) {
+  TextStyle styleFor(ReaderTextBlock block) => block.untranslated
+      ? _styleOf(block).copyWith(color: colors.muted)
+      : _styleOf(block);
+
+  TextStyle _styleOf(ReaderTextBlock block) => switch (block.kind) {
     TextBlockKind.chapterTitle => body.copyWith(
       fontSize: settings.fontSize * 1.45,
       fontWeight: FontWeight.w700,

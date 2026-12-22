@@ -106,8 +106,17 @@ class ChapterText {
   /// The chapter's number as people count: from 1.
   int get number => chapterIndex + 1;
 
-  bool get hasTranslation => paragraphs.any((p) => p.isTranslated);
+  bool get hasTranslation => anyTranslated(paragraphs);
   bool get isTranslated => paragraphs.every((p) => p.isTranslated);
+
+  /// Whether there is a translation to read in [paragraphs]. A picture
+  /// counts only in a chapter that is nothing but pictures.
+  static bool anyTranslated(List<ChapterParagraph> paragraphs) {
+    final onlyPictures = paragraphs.every((p) => p.isPicture);
+    return paragraphs.any(
+      (p) => p.isTranslated && (onlyPictures || !p.isPicture),
+    );
+  }
 
   static String aliasFor(int chapterIndex, int number) =>
       'c${chapterIndex + 1}.$number';
@@ -158,27 +167,27 @@ class ChapterText {
     paragraphs: paragraphs,
   );
 
-  /// The translation as exports show it, as XHTML. Paragraphs with none
-  /// are left out, as in the reader.
-  String renderTranslation() => TranslationEngine.renderPage(
-    markdownOf([
-      for (final p in paragraphs)
-        if (p.isTranslated) p,
-    ], (p) => p.translation!),
-  );
-
-  /// [paragraphs] as one Markdown page, with the breaks between scenes.
-  static String markdownOf(
-    List<ChapterParagraph> paragraphs,
-    String Function(ChapterParagraph) text,
-  ) {
-    final out = StringBuffer();
-    for (final (i, p) in paragraphs.indexed) {
-      if (i > 0) out.write(p.gapBefore ? '\n\n\n' : '\n');
-      out.write(text(p));
+  /// The translation as exports show it, as XHTML. A paragraph with none
+  /// shows its original, in the class `untranslated`, which is gray.
+  String renderTranslation() {
+    final out = <String>[];
+    for (final p in paragraphs) {
+      final page = TranslationEngine.renderPage(p.translation ?? p.source);
+      if (page.isEmpty) continue;
+      if (p.gapBefore && out.isNotEmpty) out.add('<br/>\n<br/>');
+      out.add(
+        p.isTranslated || p.isPicture
+            ? page
+            : page.replaceAllMapped(
+                _blockStart,
+                (m) => '<${m.group(1)} class="untranslated">',
+              ),
+      );
     }
-    return out.toString();
+    return out.join('\n');
   }
+
+  static final _blockStart = RegExp(r'^<(p|h[1-6])>', multiLine: true);
 
   /// The chapter as a model reads it: one block of name, original and
   /// translation per paragraph. [from] and [to] limit it to some numbers.

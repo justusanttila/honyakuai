@@ -35,6 +35,21 @@ List<ReaderPageLayout> paginate(Size size, {double fontSize = 16}) =>
     ).paginate(longChapter());
 
 void main() {
+  test('the original of an untranslated paragraph is gray', () {
+    final typography = ReaderTypography(
+      const ReaderSettings(),
+      ReaderColors.light,
+      TextScaler.noScaling,
+    );
+    Color? colorOf({required bool untranslated}) => typography
+        .styleFor(
+          ReaderTextBlock(StyledText.plain('あ'), untranslated: untranslated),
+        )
+        .color;
+    expect(colorOf(untranslated: true), ReaderColors.light.muted);
+    expect(colorOf(untranslated: false), ReaderColors.light.text);
+  });
+
   testWidgets('pages fit and cover every word once, in order', (tester) async {
     const size = Size(320, 480);
     final pages = paginate(size);

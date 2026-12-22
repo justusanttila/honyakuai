@@ -49,7 +49,8 @@ final _heading = RegExp(r'^(#{1,6})\s+(.*)$');
 
 /// Builds the book the reader shows from its chapters, in order.
 ///
-/// Chapters with nothing translated are left out and counted. An
+/// Chapters with nothing translated are left out and counted. In the
+/// others, a paragraph without a translation shows its original. An
 /// [original] book (read as is) comes with the original text in place of a
 /// translation (see `originalText`).
 ReaderBook buildReaderBook({
@@ -95,6 +96,7 @@ ReaderBook buildReaderBook({
 
 /// What of [chapter] there is to read; empty when nothing is translated.
 List<ReaderBlock> _chapterBlocks(ReaderSourceChapter chapter) {
+  if (!ChapterText.anyTranslated(chapter.paragraphs)) return const [];
   final blocks = <ReaderBlock>[];
   // A page of the book that is only a picture fills a page here too.
   final onlyPictures = chapter.paragraphs.every((p) => p.isPicture);
@@ -113,7 +115,9 @@ List<ReaderBlock> _chapterBlocks(ReaderSourceChapter chapter) {
 
   for (final paragraph in chapter.paragraphs) {
     final lines = [
-      for (final line in (paragraph.translation ?? '').split('\n'))
+      for (final line in (paragraph.translation ?? paragraph.source).split(
+        '\n',
+      ))
         if (line.trim().isNotEmpty) line,
     ];
     if (lines.isEmpty) continue;
@@ -126,6 +130,7 @@ List<ReaderBlock> _chapterBlocks(ReaderSourceChapter chapter) {
           chapter,
           ref,
           flagged: chapter.flagged.contains(ref.alias),
+          untranslated: !paragraph.isTranslated,
           fullPage: onlyPictures,
         ),
       );
@@ -152,6 +157,7 @@ List<ReaderBlock> _lineBlocks(
   ReaderSourceChapter chapter,
   ParagraphRef ref, {
   required bool flagged,
+  required bool untranslated,
   required bool fullPage,
 }) {
   final result = <ReaderBlock>[];
@@ -180,6 +186,7 @@ List<ReaderBlock> _lineBlocks(
         headingLevel: level,
         ref: ref,
         flagged: flagged,
+        untranslated: untranslated,
       ),
     );
   }

@@ -818,6 +818,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       for (final p in passages)
         if (p.ref.chapterIndex == chapterIndex) p.ref.number,
     ];
+    final untranslated = {
+      for (final block in _book!.chapters[_chapter].blocks)
+        if (block is ReaderTextBlock && block.untranslated) ?block.ref,
+    };
     setState(_clearSelection);
     explainSelection(
       context,
@@ -827,6 +831,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       first: inChapter.reduce(math.min),
       last: inChapter.reduce(math.max),
       selection: selected,
+      // The original shows where there is no translation.
+      inSource:
+          !original && passages.every((p) => untranslated.contains(p.ref)),
       original: original,
     );
   }

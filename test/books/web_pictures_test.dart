@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -160,6 +161,39 @@ void main() {
       expect(await images.findWeb(bookId, _pic1), _png);
     },
   );
+
+  test('an export shows the original in gray where nothing is '
+      'translated', () async {
+    final bookId = await addNovel(store());
+    final first = (await db.chaptersDao.getChaptersByBook(bookId)).first;
+    await db.customStatement(
+      'INSERT INTO paragraphs (chapter_id, position, source, translation) '
+      "VALUES (?, 2, '昼が来た。', 'Noon.')",
+      [first.id],
+    );
+    final out = '${tmp.path}/out.epub';
+
+    await ExportTranslationUsecase(
+      repository: TranslationRepository(db: db),
+    ).exportAsEpub(bookId: bookId, outputPath: out);
+
+    final zip = ZipDecoder().decodeBytes(File(out).readAsBytesSync());
+    String read(String end) => utf8.decode(
+      zip.files.firstWhere((f) => f.name.endsWith(end)).content as List<int>,
+    );
+    expect(
+      read('chapter_0.xhtml'),
+      matches(
+        RegExp(
+          r'<p class="untranslated">朝が来た。</p>.*<p>Noon\.</p>',
+          dotAll: true,
+        ),
+      ),
+    );
+    expect(read('book.css'), contains('.untranslated'));
+    // The chapter with nothing translated stays out.
+    expect(zip.files.where((f) => f.name.endsWith('chapter_1.xhtml')), isEmpty);
+  });
 
   test('an export carries the web pictures', () async {
     final images = store();

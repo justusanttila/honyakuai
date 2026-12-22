@@ -207,6 +207,7 @@ class ReaderTextBlock extends ReaderBlock {
     this.headingLevel = 0,
     this.ref,
     this.flagged = false,
+    this.untranslated = false,
   });
 
   final StyledText text;
@@ -216,6 +217,9 @@ class ReaderTextBlock extends ReaderBlock {
 
   /// Marked while reading as needing another look.
   final bool flagged;
+
+  /// The original, shown in gray because there is no translation of it.
+  final bool untranslated;
 }
 
 /// A break between scenes that the source marks only with blank lines. It

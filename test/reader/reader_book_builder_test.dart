@@ -58,6 +58,42 @@ void main() {
     expect(refs, ['c2.1', 'c2.2', 'c2.4', 'c2.4']);
   });
 
+  test('shows the original where a paragraph has no translation', () {
+    final book = buildReaderBook(
+      title: 'Book',
+      chapters: [
+        chapter(
+          1,
+          'One',
+          [('あ', 'A.'), ('{野中|のなか}', null), ('う', null), ('え', 'E.')],
+          joined: {3},
+          gaps: {2},
+        ),
+      ],
+    );
+    final blocks = book.chapters.single.blocks;
+    expect(texts(book.chapters.single), ['One', 'A.', '野中う', 'E.']);
+    expect(blocks[2], isA<ReaderSceneGap>());
+    expect(
+      [
+        for (final b in blocks)
+          if (b is ReaderTextBlock && b.untranslated) b.ref!.alias,
+      ],
+      ['c1.2'],
+    );
+  });
+
+  test('a picture alone does not make a chapter translated', () {
+    final book = buildReaderBook(
+      title: 'Book',
+      chapters: [
+        chapter(1, 'One', [('{{IMG:0}}', '{{IMG:0}}'), ('あ', null)]),
+      ],
+    );
+    expect(book.chapters, isEmpty);
+    expect(book.untranslatedChapters, 1);
+  });
+
   test('leaves out chapters with nothing translated and counts them', () {
     final book = buildReaderBook(
       title: 'Book',
