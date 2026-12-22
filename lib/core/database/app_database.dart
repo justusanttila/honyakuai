@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -70,6 +71,18 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   MigrationStrategy get migration => buildAppDatabaseMigration(this);
+
+  /// Closes the file without waiting for screens that are covered by
+  /// another. Riverpod pauses what a covered screen watches, and Drift's own
+  /// close waits until every paused stream has heard of it: signing in from
+  /// the settings waited for the screen under them, so the account's
+  /// database never opened. Those streams end when they are resumed or let
+  /// go.
+  @override
+  Future<void> close() async {
+    unawaited(super.close());
+    await executor.close();
+  }
 
   Future<void> clearAllData() => clearAllDataImpl(this);
 
