@@ -12,7 +12,6 @@ import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../services/app_logger.dart';
 import '../../books/data/book_image_store.dart';
-import '../../input/presentation/scene_gaps_provider.dart';
 import '../../paragraphs/data/chapter_texts.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
@@ -29,8 +28,6 @@ import '../domain/reader_flags.dart';
 final readerBookProvider = FutureProvider.autoDispose
     .family<ReaderBook, String>((ref, bookId) async {
       ref.watch(bookStructureRevisionProvider);
-      // An older web novel import gets its scene breaks first.
-      await ref.watch(sceneGapsProvider(bookId).future);
       final flags = {
         for (final flag in readingFlags(
           await ref.watch(reviewChaptersProvider(bookId).future),
@@ -117,20 +114,12 @@ List<String> _imageRefs(String json) {
 final readerImageLoaderProvider = Provider.autoDispose
     .family<ReaderImageLoader, String>((ref, bookId) {
       final store = ref.watch(bookImageStoreProvider);
-      // A book stored before pictures were kept gets them on first use.
-      Future<void>? kept;
-      final loader = ReaderImageLoader(
-        sourcePath: ref.watch(epubPathProvider),
+      return ReaderImageLoader(
         cacheDirectory: _imageCache,
-        stored: (path) async {
-          await (kept ??= store.ensureStored(bookId));
-          return store.find(bookId, path);
-        },
+        stored: (path) => store.find(bookId, path),
         storedWeb: (url) => store.findWeb(bookId, url),
         keepWeb: (url, bytes) => store.keepWebPicture(bookId, url, bytes),
       );
-      ref.onDispose(loader.dispose);
-      return loader;
     });
 
 Future<Directory?> _imageCache() async {

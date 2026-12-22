@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:isolate';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,8 +14,6 @@ import '../../../core/providers/translation_providers.dart';
 import '../../../core/utils/open_link.dart';
 import '../../../core/utils/story_dates.dart';
 import '../../../services/app_logger.dart';
-import '../../input/domain/syosetu_html_parser.dart';
-import '../../input/presentation/scene_gaps_provider.dart';
 import '../../projects/presentation/book_title_dialog.dart';
 import '../../reader/domain/reader_document.dart';
 import '../../reader/presentation/reader_providers.dart';
@@ -133,38 +129,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
         AppLogger().w('Could not find the cover of ${book.id}: $e');
       }
     }
-    if (book.isWebNovel && book.sourceUrl == null) {
-      await _keepSourceUrls(book);
-    }
-    // An older import gets back the scene breaks it lost.
-    if (book.isWebNovel) {
-      unawaited(ref.read(sceneGapsProvider(book.id).future));
-    }
     final checked = book.detailsUpdatedAt;
     if (book.isWebNovel &&
         (checked == null ||
             DateTime.now().difference(checked) > _detailsKeep)) {
       await _refresh(quiet: true);
-    }
-  }
-
-  /// Notes the site pages of a web novel imported before they were kept,
-  /// from its file, so "Open original page" works for it too.
-  Future<void> _keepSourceUrls(Book book) async {
-    final path = book.epubPath;
-    if (path == null || !await File(path).exists()) return;
-    try {
-      // Parsed on a worker isolate: the file holds every chapter.
-      final parsed = await Isolate.run(() => SyosetuHtmlParser().parse(path));
-      await ref
-          .read(translationRepositoryProvider)
-          .fillSourceUrls(
-            bookId: book.id,
-            bookUrl: parsed.sourceUrl,
-            chapters: parsed.chapters,
-          );
-    } catch (e) {
-      AppLogger().w('Could not note the pages of ${book.id}: $e');
     }
   }
 
@@ -242,7 +211,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
     final novel = book.isWebNovel
-        ? ref.watch(syosetuNovelOfBookProvider(book.epubPath)).value
+        ? ref.watch(syosetuNovelOfBookProvider(book.id))
         : null;
     final position = ref.watch(readerPositionProvider(book.id));
     final dates = storyDatesLabel(
@@ -273,9 +242,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     // A novel imported from a later chapter goes on after its last one.
     final range = novel == null
         ? null
-        : ref
-              .watch(webNovelChapterRangeProvider((book.epubPath, stored)))
-              .value;
+        : ref.watch(webNovelChapterRangeProvider(book.id)).value;
 
     final synopsis = _showOriginal
         ? book.synopsis

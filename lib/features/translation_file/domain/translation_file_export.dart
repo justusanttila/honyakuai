@@ -83,6 +83,7 @@ Future<TranslationFile> translationFileOf(
           originalFilename: chapter.originalFilename,
           imageRefs: chapter.imageRefs,
           sourceUrl: chapter.sourceUrl,
+          siteNumber: chapter.siteNumber,
           lineCount: chapter.paragraphCount,
           lines: [
             for (final row in rows[chapter.id] ?? const <ParagraphRow>[])

@@ -7,7 +7,7 @@ import '../../../../services/app_logger.dart';
 import 'syosetu_pages.dart';
 
 /// Kakuyomu (kakuyomu.jp) pages, read into the same shapes as Narou's so
-/// the importer and the combined file treat both sites alike.
+/// the importer treats both sites alike.
 ///
 /// A work page (`/works/<work id>`) is a Next.js page: the whole table of
 /// contents sits in its `__NEXT_DATA__` JSON (Apollo cache), while the

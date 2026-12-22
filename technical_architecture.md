@@ -79,8 +79,8 @@ lib/
 | Table | What it holds |
 | --- | --- |
 | `projects` | One per series (the UI says "series"; code says project). Its books share a glossary no other series sees. |
-| `books` | Title, author, translated title/author, source path, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. `followedAt` and `seenChapters` (schema 30) say it is followed and how many chapters the reader has seen listed; both sync. |
-| `chapters` | Original and translated title, the file in the EPUB, picture refs, the page on the site, `paragraph_count` (how many lines the original has, also when this device holds only some). |
+| `books` | Title, author, translated title/author, the file while it still has to be read, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. `followedAt` and `seenChapters` (schema 30) say it is followed and how many chapters the reader has seen listed; both sync. |
+| `chapters` | Original and translated title, the file in the EPUB, picture refs, the page on the site, `site_number` (schema 30; the chapter's number there when neither its page nor its place says it, see `siteNumberOf`), `paragraph_count` (how many lines the original has, also when this device holds only some). |
 | `paragraphs` | The text: one row per line of the original (`position`, `source` as Markdown, `gap_before` for a break between scenes) with its `translation` beside it. `joined` says the line goes on with the paragraph above. |
 | `paragraph_notes` | What was noted about a paragraph: what the checks found, the assistant's and the reader's notes, ignored warnings. |
 | `translation_edits` | The latest changes with the text from before them, so undo survives a restart. Never synced. |
@@ -92,16 +92,19 @@ lib/
 
 Rules worth knowing:
 
-- A book needs its file only once. Adding it (`ProjectController.addFileTo`,
-  used by the Import screen and web novel imports) stores its chapters,
-  paragraphs and an EPUB's pictures right away (`BookStructure`,
-  books/domain/book_structure.dart). Reading, translating, reviewing and
-  exporting then work from the database: a book whose file is gone is
-  still "usable" (`ProjectLibrary.isUsable`), the reader takes pictures
-  from `BookImageStore` (copying them out of the EPUB the first time for
-  books stored before pictures were kept), and an export without the
-  file builds the EPUB from the stored chapters and pictures. Only
-  loading more chapters of a web novel reads its download cache again.
+- **There is one original of a book, in the database.** Adding a file
+  (`ProjectController.addFileTo`) stores its chapters, paragraphs and an
+  EPUB's pictures right away (`BookStructure`,
+  books/domain/book_structure.dart), and web novel imports write their
+  chapters there directly. Everything else works from the database.
+  `books.epub_path` is set only while a file still has to be read; a
+  stored book is opened by a stand-in that names it (`missingFilePath`).
+  The user's own file is left alone. The app's copies (a phone's picked
+  files, the files older versions made of web novels) are deleted once no
+  library on the device needs them (`OwnBookFiles`). For books from older
+  versions, `bookFilesCleanupProvider` first stores what only the file
+  has: pictures, cover, site pages and numbers, scene breaks, and Japanese
+  that sync left out.
 
 - **Paragraphs are the unit of everything stored.** Batches exist only
   while a run is on, as what one request asks for. A row is always one
@@ -188,8 +191,9 @@ Rules worth knowing:
   paragraph has changed since, it is refused (`StaleEditException`).
 
 Files outside the database: kept pictures (`book_images`, by hash, in
-the support folder), imported books, the web novel cache
-(`Documents/HonyakuAI/syosetu`) and saved novel searches
+the support folder), the pages of a web novel import until its chapters are
+stored (`Documents/HonyakuAI/syosetu`; a stopped import's stay 30 days) and
+saved novel searches
 (`Documents/HonyakuAI/novel_searches`) live under the documents folder;
 the database, the app log (`logs/honyakuai.log`) and reader data live in
 the app support folder.
@@ -225,7 +229,7 @@ closed first. Opening any of them makes the book the open book
   for new chapters, which says what it found, Open original page, and
   Ask in the library chat, Export and
   Book settings: `BookSettingsScreen`, a page with title, cover, language,
-  honorifics, series, shelves and Read without translating, and Locate file, Remove download and Delete at the bottom). Opening it stores the chapters of a book never
+  honorifics, series, shelves and Read without translating, and Remove download and Delete at the bottom). Opening it stores the chapters of a book never
   opened before, and looks a web novel's details up again when they are
   more than 6 hours old (`BookDetailsService.refresh`).
 - **Translate / Review / Assistant** (`TranslationScreen`): the book's
@@ -663,10 +667,7 @@ pause, error pages rejected by their bytes), when a web novel's book
 page opens (for books imported before), and before an export.
 
 Web novels keep their pages on the site: `books.sourceUrl` (the table of
-contents, from the combined file's canonical link) and
-`chapters.sourceUrl` (each article's `data-source`), schema 21. Books
-imported before fill them from their file when their book page opens
-(`TranslationRepository.fillSourceUrls`). The book menu has "Open
+contents) and `chapters.sourceUrl`. The book menu has "Open
 original page" and the reader's top bar an "Open original chapter"
 button (`openInBrowser`, core/utils/open_link.dart, url_launcher).
 
@@ -737,15 +738,16 @@ the selection menu) runs `translatePassagesAgain` on it.
 - **Import screen**: one Import button opens a screen with a Web novel /
   Book file switch (`SyosetuImportDialog`, `book_file_import.dart`).
 - **Web novels**: `SyosetuImporter` (input/domain/syosetu) downloads a
-  novel from a link, ncode or saved page into one HTML file, cached per
-  novel. It handles Narou, Nocturne / Moonlight / Midnight
+  novel's chapters from a link, ncode or saved page, and
+  `WebNovelImports` stores them. It handles Narou, Nocturne / Moonlight / Midnight
   (novel18.syosetu.com) and Kakuyomu (`kakuyomu_pages.dart`, table of
   contents from the page's Next.js data). Requests are 0.5 s apart.
   Imports can stop after the first N chapters; "Load more chapters"
-  later adds only the chapters after the last one stored and appends them
-  to the book. The UI says "chapters" throughout; the sites' word
+  later downloads only those after the last one stored (`HeldChapters`;
+  on Kakuyomu, whose numbers move, after that chapter's page) and appends
+  them to the book. The UI says "chapters" throughout; the sites' word
   "episode" survives only in code names (`SyosetuEpisode`, the
-  `episodes` import phase, the `data-episode` file attribute).
+  `episodes` import phase).
   A Syosetu contents page lists 100 chapters, so an import starts at the
   page of the last chapter held, stops at the page with the last one
   asked for, and reads the final page only for the total. When the
@@ -781,8 +783,7 @@ the selection menu) runs `translatePassagesAgain` on it.
   findings in another, so it can't get in the way of the account's
   library. `ChapterNotices` shows the notification, only while the app
   isn't in front. New chapters load by themselves only when the book had
-  every chapter before, has fewer than 10 loaded ones untranslated, and
-  has its download on this device.
+  every chapter before and has fewer than 10 loaded ones untranslated.
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
   any dialog. A novel that is being translated waits for its run, then
@@ -901,7 +902,8 @@ term found only inside a longer katakana or kanji word
     `books.read_as_is` syncs. Left on the device: file paths, `images_stored_at`,
     `translation_edits` and the model conversations. A web novel's lines
     stay on the device until they are translated (`heldWhen`): the site has
-    them, and `WebNovelSourceRefill` brings them on another device. Rows with a natural
+    them, and `WebNovelSourceRefill` brings them on another device, from the page
+    of each chapter that lacks some. Rows with a natural
     key get their uid from it (`uidFrom`: `<book>/chapter/<index>`,
     `<book>/<chapter>/<line>`, `<series uid>/term/<term>`, honorifics
     `honorific-<term>`), so the same book imported on two devices before
@@ -930,9 +932,7 @@ term found only inside a longer katakana or kanji word
     follows drift's table streams.
   - Reset database replaces the file, so it is local only: the next round
     pulls the account's library again. Not synced yet: the reader's place
-    (prefs, local chapter ids), saved library chats, the combined
-    web novel files (Load more chapters on a device that got the book by
-    sync).
+    (prefs, local chapter ids), saved library chats.
   - Tests: test/account/library_sync_test.dart runs two devices on
     encrypted_sync's fake cloud and keys.
 

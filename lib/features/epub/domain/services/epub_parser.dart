@@ -32,8 +32,10 @@ class EpubParser {
       final navDir = p.dirname(navItem.Href!);
 
       // Parse <a> tags in nav
-      final aRegex = RegExp(r'<a[^>]+href="([^"]+)"[^>]*>([^<]+)</a>',
-          caseSensitive: false);
+      final aRegex = RegExp(
+        r'<a[^>]+href="([^"]+)"[^>]*>([^<]+)</a>',
+        caseSensitive: false,
+      );
       for (final match in aRegex.allMatches(navContent)) {
         final href = match.group(1)?.split('#').first;
         final title = stripHtmlTags(match.group(2) ?? '').trim();
@@ -65,7 +67,7 @@ class EpubParser {
     // Build ID-to-Href map
     final idToHref = <String, String>{
       for (final item in manifestItems)
-        if (item.Id != null && item.Href != null) item.Id!: item.Href!
+        if (item.Id != null && item.Href != null) item.Id!: item.Href!,
     };
 
     // Get spine order
@@ -108,7 +110,8 @@ class EpubParser {
       htmlContent = placeImages(htmlContent, imageRefs);
 
       // Extract title from TOC
-      String? title = tocTitles[href] ??
+      String? title =
+          tocTitles[href] ??
           tocTitles[p.normalize(href)] ??
           tocTitles[file.FileName];
 
@@ -121,17 +124,19 @@ class EpubParser {
         htmlContent = removeTitleFromContent(htmlContent, title);
       }
 
-      chapters.add(TranslatableChapter(
-        id: 'ch_${chapterIndex.toString().padLeft(3, '0')}',
-        title: title,
-        htmlContent: htmlContent,
-        htmlPrefix: split['prefix'] ?? '',
-        htmlSuffix: split['suffix'] ?? '',
-        imageRefs: imageRefs,
-        originalFilename: file.FileName,
-        pageType: 'chapter',
-        sourceHref: href,
-      ));
+      chapters.add(
+        TranslatableChapter(
+          id: 'ch_${chapterIndex.toString().padLeft(3, '0')}',
+          title: title,
+          htmlContent: htmlContent,
+          htmlPrefix: split['prefix'] ?? '',
+          htmlSuffix: split['suffix'] ?? '',
+          imageRefs: imageRefs,
+          originalFilename: file.FileName,
+          pageType: 'chapter',
+          sourceHref: href,
+        ),
+      );
 
       chapterIndex++;
     }
@@ -186,17 +191,19 @@ class EpubParser {
       final imageRefs = <String>[];
       htmlContent = placeImages(htmlContent, imageRefs);
 
-      frontMatterPages.add(TranslatableChapter(
-        id: 'front_${frontIndex.toString().padLeft(3, '0')}',
-        title: 'Front Matter ${frontIndex + 1}',
-        htmlContent: htmlContent,
-        htmlPrefix: split['prefix'] ?? '',
-        htmlSuffix: split['suffix'] ?? '',
-        imageRefs: imageRefs,
-        originalFilename: file.FileName,
-        pageType: 'frontmatter',
-        sourceHref: href,
-      ));
+      frontMatterPages.add(
+        TranslatableChapter(
+          id: 'front_${frontIndex.toString().padLeft(3, '0')}',
+          title: 'Front Matter ${frontIndex + 1}',
+          htmlContent: htmlContent,
+          htmlPrefix: split['prefix'] ?? '',
+          htmlSuffix: split['suffix'] ?? '',
+          imageRefs: imageRefs,
+          originalFilename: file.FileName,
+          pageType: 'frontmatter',
+          sourceHref: href,
+        ),
+      );
 
       frontIndex++;
     }
@@ -204,7 +211,9 @@ class EpubParser {
     return frontMatterPages;
   }
 
-  /// Find front matter file hrefs (TOC, copyright, dedication, etc.)
+  /// The pages before the text that hold none of it: contents, copyright,
+  /// title and cover pages. The app makes its own of these. A foreword or a
+  /// prologue is text, and is read and translated like a chapter.
   Set<String> findFrontMatterHrefs() {
     try {
       final pkg = book.Schema?.Package;
@@ -213,15 +222,16 @@ class EpubParser {
 
       final idToHref = <String, String>{
         for (final item in manifestItems)
-          if (item.Id != null && item.Href != null) item.Id!: item.Href!
+          if (item.Id != null && item.Href != null) item.Id!: item.Href!,
       };
 
       final frontHrefs = <String>{};
       final htmlFiles = book.Content?.Html ?? {};
 
       for (final spineItem in spineItems) {
-        final href =
-            spineItem.IdRef != null ? idToHref[spineItem.IdRef!] : null;
+        final href = spineItem.IdRef != null
+            ? idToHref[spineItem.IdRef!]
+            : null;
         if (href == null || !htmlFiles.containsKey(href)) continue;
 
         final file = htmlFiles[href];
@@ -230,15 +240,10 @@ class EpubParser {
         final rawHtml = file.Content ?? '';
         final contentLower = rawHtml.toLowerCase();
 
-        // Identify front matter by epub:type attributes or content patterns
-        final isFrontMatter = contentLower.contains('epub:type="toc"') ||
+        // Told by epub:type attributes or content patterns
+        final isFrontMatter =
+            contentLower.contains('epub:type="toc"') ||
             contentLower.contains('epub:type="copyright-page"') ||
-            contentLower.contains('epub:type="dedication"') ||
-            contentLower.contains('epub:type="acknowledgments"') ||
-            contentLower.contains('epub:type="foreword"') ||
-            contentLower.contains('epub:type="preface"') ||
-            contentLower.contains('epub:type="introduction"') ||
-            contentLower.contains('epub:type="prologue"') ||
             contentLower.contains('epub:type="titlepage"') ||
             contentLower.contains('epub:type="cover"') ||
             // More restrictive fallback: only very short content that looks like TOC
@@ -266,14 +271,15 @@ class EpubParser {
 
       final idToHref = <String, String>{
         for (final item in manifestItems)
-          if (item.Id != null && item.Href != null) item.Id!: item.Href!
+          if (item.Id != null && item.Href != null) item.Id!: item.Href!,
       };
 
       // Check first spine item
       if (spineItems.isNotEmpty) {
         final firstItem = spineItems.first;
-        final href =
-            firstItem.IdRef != null ? idToHref[firstItem.IdRef!] : null;
+        final href = firstItem.IdRef != null
+            ? idToHref[firstItem.IdRef!]
+            : null;
         if (href != null) {
           final file = book.Content?.Html?[href];
           if (file != null) {
@@ -334,21 +340,29 @@ class EpubParser {
   /// Remove title from content to avoid duplication
   static String removeTitleFromContent(String htmlContent, String title) {
     final titleWords = title
-      .split(RegExp(r'\s+'))
-      .where((w) => w.isNotEmpty)
-      .map(RegExp.escape)
-      .join(r'\s+');
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .map(RegExp.escape)
+        .join(r'\s+');
 
     final patterns = [
-      RegExp(r'<h[1-6][^>]*>\s*' + titleWords + r'\s*</h[1-6]>',
-          caseSensitive: false),
+      RegExp(
+        r'<h[1-6][^>]*>\s*' + titleWords + r'\s*</h[1-6]>',
+        caseSensitive: false,
+      ),
       RegExp(r'<p[^>]*>\s*' + titleWords + r'\s*</p>', caseSensitive: false),
-      RegExp(r'<div[^>]*>\s*' + titleWords + r'\s*</div>',
-          caseSensitive: false),
-      RegExp(r'<span[^>]*>\s*' + titleWords + r'\s*</span>',
-          caseSensitive: false),
-      RegExp(r'<strong[^>]*>\s*' + titleWords + r'\s*</strong>',
-          caseSensitive: false),
+      RegExp(
+        r'<div[^>]*>\s*' + titleWords + r'\s*</div>',
+        caseSensitive: false,
+      ),
+      RegExp(
+        r'<span[^>]*>\s*' + titleWords + r'\s*</span>',
+        caseSensitive: false,
+      ),
+      RegExp(
+        r'<strong[^>]*>\s*' + titleWords + r'\s*</strong>',
+        caseSensitive: false,
+      ),
       RegExp(r'<b[^>]*>\s*' + titleWords + r'\s*</b>', caseSensitive: false),
     ];
 
@@ -395,7 +409,8 @@ class EpubParser {
 
       if (rebaseRelative) {
         final lower = src.toLowerCase();
-        final isAbsolute = lower.startsWith('http://') ||
+        final isAbsolute =
+            lower.startsWith('http://') ||
             lower.startsWith('https://') ||
             lower.startsWith('data:') ||
             src.startsWith('/');

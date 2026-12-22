@@ -178,10 +178,11 @@ List<SyncedTable> honyakuSyncTables() => [
       // The chapter's page on the site, which the Japanese is fetched
       // from again on another device.
       'source_url',
+      'site_number',
     ],
     scope: RowScope.under('book_id'),
     references: {'book_id': 'books'},
-    localWhen: {'suggested_title': _added},
+    localWhen: {'suggested_title': _added, 'site_number': _added},
     uidFrom: "{row}.book_id || '/chapter/' || {row}.chapter_index",
     blanks: {},
   ),

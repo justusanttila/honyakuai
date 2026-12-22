@@ -152,14 +152,18 @@ class BookSettingsScreen extends ConsumerWidget {
         ),
         if (!book.readAsIs) SummariesTile(bookId: book.id),
         const Divider(),
-        ListTile(
-          key: const Key('book-locate'),
-          leading: const Icon(Icons.folder_open),
-          title: const Text('Locate file…'),
-          subtitle: const Text('When the book\'s file was moved'),
-          enabled: !running,
-          onTap: () => _locate(context, ref, book),
-        ),
+        // Only a book that was never read from its file needs it.
+        if (book.epubPath != null && book.downloadState == null)
+          ListTile(
+            key: const Key('book-locate'),
+            leading: const Icon(Icons.folder_open),
+            title: const Text('Locate file…'),
+            subtitle: const Text(
+              'The book could not be read from its file yet',
+            ),
+            enabled: !running,
+            onTap: () => _locate(context, ref, book),
+          ),
         if (syncs && book.downloadState == null)
           ListTile(
             key: const Key('book-remove-download'),
@@ -341,9 +345,10 @@ class BookSettingsScreen extends ConsumerWidget {
     if (path == null) return;
     try {
       await container.read(projectControllerProvider).locate(book, path);
-      container.invalidate(bookFileExistsProvider);
     } on ArgumentError catch (e) {
       snacks.error('${e.message}');
+    } catch (e) {
+      snacks.error('Could not read the file: $e');
     }
   }
 }

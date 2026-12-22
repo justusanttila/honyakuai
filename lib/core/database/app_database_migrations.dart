@@ -318,6 +318,11 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
             await m.addColumn(db.books, column);
           }
         }
+        // A chapter's number on its site, once only in the novel's file.
+        final number = db.chapters.siteNumber;
+        if (await _lacksColumn(db, 'chapters', number.name)) {
+          await m.addColumn(db.chapters, number);
+        }
       }
     },
   );

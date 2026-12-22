@@ -72,7 +72,7 @@ void main() {
     final project = await d.db.projectsDao.createProject('Saga');
     final book = await ProjectLibrary(
       d.db,
-    ).addOrOpenFile(projectId: project, path: file.path);
+    ).addOrOpen(projectId: project, path: file.path);
     await BookStructure(
       repository: TranslationRepository(db: d.db),
       images: BookImageStore(
@@ -487,6 +487,7 @@ void main() {
             ALTER TABLE books DROP COLUMN seen_chapters;
             ALTER TABLE projects DROP COLUMN honorifics;
             ALTER TABLE chapters DROP COLUMN suggested_title;
+            ALTER TABLE chapters DROP COLUMN site_number;
             PRAGMA user_version = 27;
           '''),
           ),
@@ -520,6 +521,7 @@ void main() {
               'DROP TABLE summary_lines; '
               'ALTER TABLE books DROP COLUMN followed_at; '
               'ALTER TABLE books DROP COLUMN seen_chapters; '
+              'ALTER TABLE chapters DROP COLUMN site_number; '
               'PRAGMA user_version = 28;',
             ),
           ),
@@ -546,6 +548,7 @@ void main() {
           setup: (raw) => raw.execute(
             'ALTER TABLE books DROP COLUMN followed_at; '
             'ALTER TABLE books DROP COLUMN seen_chapters; '
+            'ALTER TABLE chapters DROP COLUMN site_number; '
             'PRAGMA user_version = 29;',
           ),
         ),
@@ -553,6 +556,11 @@ void main() {
     );
     addTearDown(db.close);
     expect((await db.booksDao.getBook('book'))!.followedAt, isNull);
+    await db.seedChapter('book', 0, [('一。', null)]);
+    expect(
+      (await db.chaptersDao.getChaptersByBook('book')).single.siteNumber,
+      isNull,
+    );
     await db.booksDao.setFollowed('book', true, seen: 3);
     expect((await db.booksDao.getBook('book'))!.seenChapters, 3);
 

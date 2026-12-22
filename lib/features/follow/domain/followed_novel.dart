@@ -5,8 +5,8 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/database/app_database.dart';
 import '../../books/domain/book_details_service.dart';
+import '../../input/domain/syosetu/chapter_numbers.dart';
 import '../../input/domain/syosetu/syosetu_pages.dart';
-import '../../input/domain/web_novel_source_refill.dart';
 
 /// How many chapters of a followed [book] came out since the reader last
 /// opened it, on any device. 0 for a book that isn't followed.
@@ -18,9 +18,8 @@ int newChaptersOf(Book book) {
 }
 
 /// The web novel [book] comes from, or null for a book file.
-SyosetuNovelRef? novelOf(Book book) => book.isWebNovel
-    ? WebNovelSourceRefill.novelOfBook(book.id, book.sourceUrl)
-    : null;
+SyosetuNovelRef? novelOf(Book book) =>
+    book.isWebNovel ? novelOfBook(book.id, book.sourceUrl) : null;
 
 /// One followed novel, with what a check needs to know of it.
 class FollowedNovel {

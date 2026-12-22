@@ -211,13 +211,6 @@ void main() {
       bool cloud = false,
     }) async {
       final id = 'syosetu-$code';
-      final file = File('${tmp.path}/$code.html');
-      await file.writeAsString(
-        '<html><head><link rel="canonical" '
-        'href="https://ncode.syosetu.com/$code/"></head><body>'
-        '${[for (var i = 1; i <= chapters; i++) '<section data-episode="$i">'
-              '</section>'].join()}</body></html>',
-      );
       await db
           .into(db.books)
           .insert(
@@ -226,7 +219,6 @@ void main() {
               title: code,
               language: 'ja',
               inputStyle: const Value('syosetu_html'),
-              epubPath: Value(file.path),
               sourceUrl: Value('https://ncode.syosetu.com/$code/'),
               totalChapters: Value(total ?? chapters),
               downloadState: Value(cloud ? 'cloud' : null),

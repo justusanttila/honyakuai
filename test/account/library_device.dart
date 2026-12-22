@@ -97,7 +97,7 @@ class LibraryDevice {
     final project = await db.projectsDao.createProject('Saga');
     final book = await ProjectLibrary(
       db,
-    ).addOrOpenFile(projectId: project, path: file.path);
+    ).addOrOpen(projectId: project, path: file.path);
     await BookStructure(
       repository: TranslationRepository(db: db),
       images: pictures,

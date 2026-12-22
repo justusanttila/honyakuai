@@ -52,7 +52,7 @@ extension on LibraryDevice {
   Future<String> importInto(String name, File file) async {
     final book = await ProjectLibrary(
       db,
-    ).addOrOpenFile(projectId: await series(name), path: file.path);
+    ).addOrOpen(projectId: await series(name), path: file.path);
     await BookStructure(
       repository: TranslationRepository(db: db),
       images: pictures,

@@ -34,6 +34,31 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
         .get();
   }
 
+  /// The book's first and last chapter and how many there are, or null when
+  /// it has none.
+  Future<({Chapter first, Chapter last, int count})?> endsOf(
+    String bookId,
+  ) async {
+    Future<Chapter?> end(OrderingMode mode) =>
+        (select(chapters)
+              ..where((c) => c.bookId.equals(bookId))
+              ..orderBy([
+                (c) => OrderingTerm(expression: c.chapterIndex, mode: mode),
+              ])
+              ..limit(1))
+            .getSingleOrNull();
+    final first = await end(OrderingMode.asc);
+    final last = await end(OrderingMode.desc);
+    if (first == null || last == null) return null;
+    final count = chapters.id.count();
+    final row =
+        await (selectOnly(chapters)
+              ..addColumns([count])
+              ..where(chapters.bookId.equals(bookId)))
+            .getSingle();
+    return (first: first, last: last, count: row.read(count)!);
+  }
+
   /// The chapters of the book up to and including [chapterIndex], the last
   /// one first.
   Future<List<Chapter>> chaptersUpTo(String bookId, int chapterIndex) =>

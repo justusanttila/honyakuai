@@ -7,16 +7,15 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../../../core/utils/platform_files.dart';
+import '../../../../core/providers/database_provider.dart';
+import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../core/providers/project_provider.dart';
 import '../../../books/presentation/book_navigation.dart';
 import '../../../books/presentation/book_titles_jobs.dart';
 import '../../../books/presentation/library_layout.dart';
-import '../../../input/domain/syosetu/syosetu_importer.dart';
-export '../../../input/domain/syosetu/syosetu_importer.dart'
-    show syosetuNovelOfFile;
+import '../../../input/domain/syosetu/chapter_numbers.dart';
 import '../../../input/domain/syosetu/syosetu_pages.dart';
-import '../../domain/services/book_chapter_appender.dart';
 import '../providers/web_novel_imports.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
@@ -26,7 +25,7 @@ import 'find_novel_icon.dart';
 import 'novel_search_page.dart';
 import '../providers/novel_search.dart';
 
-/// Folder holding downloaded episodes and the combined input files.
+/// Where an import keeps the pages it downloaded until they are stored.
 Future<Directory> syosetuImportDirectory() async {
   final docs = await getApplicationDocumentsDirectory();
   final dir = Directory(p.join(docs.path, 'HonyakuAI', 'syosetu'));
@@ -167,8 +166,8 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   /// Add the book to read untranslated (`books.read_as_is`).
   bool _readAsIs = false;
 
-  /// The earlier import of the novel typed in, if there is one.
-  SyosetuCombinedFile? _previous;
+  /// What the library has of the novel typed in, if it is there.
+  HeldChapters? _previous;
   String? _previousFor;
 
   /// The import this dialog started; it keeps running when the dialog
@@ -211,15 +210,15 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     final ncode = SyosetuNovelRef.fromUserInput(_controller.text)?.fileKey;
     if (ncode == _previousFor) return;
     _previousFor = ncode;
-    SyosetuCombinedFile? previous;
+    HeldChapters? previous;
     if (ncode != null) {
       try {
-        final dir = await syosetuImportDirectory();
-        previous = await SyosetuCombinedFile.read(
-          File(p.join(dir.path, '$ncode.html')),
+        previous = await HeldChapters.of(
+          ref.read(databaseProvider),
+          webNovelBookId(ncode),
         );
       } catch (e) {
-        AppLogger().w('Could not read an earlier Syosetu import', error: e);
+        AppLogger().w('Could not look the novel up', error: e);
       }
     }
     if (!mounted || _previousFor != ncode) return;
@@ -389,7 +388,6 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     final error = _error ?? job?.error;
     final result = job?.stage == WebNovelImportStage.done ? job?.result : null;
     final previous = result == null ? _previous : null;
-    final appended = job?.appended;
 
     final fromFile = _fromFile && widget.initialInput == null;
     final showSource = widget.initialInput == null && !running;
@@ -466,8 +464,8 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                 if (previous != null) ...[
                   const SizedBox(height: 8),
                   Text(
-                    'Already imported: ${previous.episodes.length} chapters'
-                    '${previous.listedEpisodes == null ? '' : ' of ${previous.listedEpisodes} listed at the last import'}'
+                    'Already imported: ${previous.count} chapters'
+                    '${previous.listed == null ? '' : ' of ${previous.listed} listed at the last import'}'
                     '. New chapters are added after them, and the '
                     'translation so far stays.',
                     style: theme.textTheme.bodySmall,
@@ -482,7 +480,8 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                     value: _seriesId,
                     onChanged: (id) => setState(() => _seriesId = id),
                   ),
-                  _titleSwitch(),
+                  _readAsIsSwitch(),
+                  if (!_readAsIs) _titleSwitch(),
                 ],
                 const SizedBox(height: 8),
                 _EpisodeLimit(
@@ -565,7 +564,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                       'They are left out of the book.',
                       style: TextStyle(color: theme.colorScheme.error),
                     ),
-                  if (appended is ChaptersAppended && appended.added > 0)
+                  if (result.keptEpisodes > 0 && result.addedEpisodes > 0)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Text(
@@ -573,18 +572,6 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
-                  if (appended is ChaptersDoNotMatch) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      "The book's stored chapters differ from the downloaded "
-                      'ones from chapter ${appended.firstDifference} on, so the '
-                      'new chapters were not added to it. To use them, delete '
-                      "the book data (book menu) and open it again. That resets "
-                      "this book's translation.",
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                    _readAsIsSwitch(),
-                  ],
                 ],
               ],
             ],

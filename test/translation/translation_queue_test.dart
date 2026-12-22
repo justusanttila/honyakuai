@@ -18,6 +18,8 @@ import 'package:honyakuai/features/translation/presentation/providers/translatio
 import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/texts.dart';
+
 /// One call to [_FakeRuns.startTranslation].
 class _Run {
   _Run(this.path, this.chapters, this.allChapters, this.skipTranslated);
@@ -144,8 +146,8 @@ void main() {
     final first = await db.projectsDao.ensureProject();
     final second = await db.projectsDao.createProject('Slime series');
     final library = ProjectLibrary(db);
-    await library.addOrOpenFile(projectId: first, path: knight);
-    await library.addOrOpenFile(projectId: second, path: slime);
+    await library.addOrOpen(projectId: first, path: knight);
+    await library.addOrOpen(projectId: second, path: slime);
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
     container = makeContainer();
@@ -155,6 +157,15 @@ void main() {
     container.dispose();
     await db.close();
     await dir.delete(recursive: true);
+  });
+
+  test('a stored book runs without a file', () async {
+    await db.seedBook('file-synced');
+    await db.seedChapter('file-synced', 0, [('朝。', null)]);
+    await queue().add(bookId: 'file-synced');
+    await _settle();
+    expect(runs().runs.single.path, missingFilePath('file-synced'));
+    expect(statuses(), [QueueItemStatus.running]);
   });
 
   test('queued books of different projects run one after another', () async {
@@ -215,7 +226,7 @@ void main() {
     expect(runs().runs, isEmpty);
     final item = container.read(translationQueueProvider).items.single;
     expect(item.status, QueueItemStatus.failed);
-    expect(item.message, contains('File not found'));
+    expect(item.message, contains('Locate file'));
   });
 
   test('stopping a run pauses the queue until it is resumed', () async {

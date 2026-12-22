@@ -1,10 +1,9 @@
-import 'dart:io';
-
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/input/domain/scene_gap_backfill.dart';
+import 'package:honyakuai/features/input/domain/syosetu_html_parser.dart';
 import 'package:honyakuai/features/paragraphs/data/chapter_texts.dart';
 
 import '../helpers/texts.dart';
@@ -25,26 +24,23 @@ void main() {
   test('an older translated chapter gets its break in source, '
       'translation and export', () async {
     final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
-    final dir = await Directory.systemTemp.createTemp('gaps');
     try {
       await db.seedBook('b');
       final chapter = await db.seedChapter('b', 0, [
         ('朝だった。', 'It was morning.'),
         ('夜になった。', 'Night came.'),
       ]);
-      final path = '${dir.path}/novel.html';
-      await File(path).writeAsString(_file);
+      final chapters = SyosetuHtmlParser().parseContent(_file).chapters;
 
-      expect(await SceneGapBackfill.run(db, 'b', path), 1);
+      expect(await SceneGapBackfill.run(db, 'b', chapters), 1);
       final rows = await db.paragraphsDao.rowsOf(chapter);
       expect([for (final row in rows) row.gapBefore], [false, true]);
       final text = await db.chapterText(chapter);
       expect(text!.renderTranslation(), contains('<br/>\n<br/>'));
       // Running again changes nothing.
-      expect(await SceneGapBackfill.run(db, 'b', path), 0);
+      expect(await SceneGapBackfill.run(db, 'b', chapters), 0);
     } finally {
       await db.close();
-      await dir.delete(recursive: true);
     }
   });
 }

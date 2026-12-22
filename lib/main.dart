@@ -17,6 +17,7 @@ import 'features/projects/presentation/project_controller.dart';
 import 'features/translation/presentation/providers/translation_state.dart';
 import 'features/translation/presentation/providers/translation_queue_provider.dart';
 import 'features/translation/presentation/providers/translation_state_provider.dart';
+import 'features/books/presentation/book_files_cleanup.dart';
 import 'features/books/presentation/library_screen.dart';
 import 'core/navigation/top_page.dart';
 import 'core/presentation/app_theme.dart';
@@ -218,6 +219,7 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     ref.watch(honorificsDefaultProvider.select((_) => null));
     ref.watch(filePathInitializerProvider);
     ref.watch(projectInitializerProvider);
+    ref.watch(bookFilesCleanupProvider);
     ref.watch(aiTemperatureInitializerProvider);
 
     // Auto-fetch and validate models on startup

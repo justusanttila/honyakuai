@@ -14,12 +14,11 @@ import '../../../../services/work_notices.dart';
 import '../../../books/presentation/book_titles_jobs.dart';
 import '../../../books/data/book_image_store.dart';
 import '../../../books/presentation/book_providers.dart';
+import '../../../input/domain/syosetu/chapter_numbers.dart';
 import '../../../input/domain/syosetu/syosetu_importer.dart';
 import '../../../input/domain/syosetu/syosetu_pages.dart';
-import '../../../input/domain/syosetu_html_parser.dart';
 import '../../../projects/domain/project_library.dart';
 import '../../../projects/presentation/project_controller.dart';
-import '../../domain/services/book_chapter_appender.dart';
 import '../widgets/syosetu_import_dialog.dart' show syosetuImportDirectory;
 import 'chapter_status_provider.dart';
 
@@ -47,7 +46,6 @@ class WebNovelImport {
     this.stage = WebNovelImportStage.downloading,
     this.progress,
     this.result,
-    this.appended,
     this.error,
     this.bookId,
     this.otherProject,
@@ -69,8 +67,6 @@ class WebNovelImport {
   final SyosetuImportProgress? progress;
   final SyosetuImportResult? result;
 
-  /// What adding new episodes did to a book that was imported before.
-  final AppendChaptersOutcome? appended;
   final String? error;
 
   /// The book it made or extended, once added.
@@ -109,7 +105,6 @@ class WebNovelImport {
     WebNovelImportStage? stage,
     SyosetuImportProgress? progress,
     SyosetuImportResult? result,
-    AppendChaptersOutcome? appended,
     String? error,
     String? bookId,
     String? otherProject,
@@ -121,7 +116,6 @@ class WebNovelImport {
     stage: stage ?? this.stage,
     progress: progress ?? this.progress,
     result: result ?? this.result,
-    appended: appended ?? this.appended,
     error: error ?? this.error,
     bookId: bookId ?? this.bookId,
     otherProject: otherProject ?? this.otherProject,
@@ -266,28 +260,28 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
   }) async {
     _holdBackgroundWork(id);
     try {
-      final importer = await _ref.read(syosetuImporterFactoryProvider)();
+      final importer = await _ref.read(syosetuImporterFactoryProvider)()
+        ..held = _held;
       final result = await run(importer, cancel, (progress) {
         _update(id, (j) => j.copyWith(progress: progress));
         _holdBackgroundWork(id);
       });
-      _update(id, (j) => j.copyWith(result: result));
+      _update(id, (j) => j.copyWith(result: result.withoutText()));
 
       // New chapters go in right away, even while the book is being
       // translated: a run translates the batches it was started with, and
       // the new ones come after them, so they can be chosen or queued at
       // once.
       final bookId = webNovelBookId(result.novel.fileKey);
-      final appended = await _extendBook(result.outputPath, bookId);
+      await _store(bookId, result);
+      await importer.clearPages(result.novel);
       final controller = _ref.read(projectControllerProvider);
       String? otherProject;
       try {
-        await controller.addFileTo(
+        await controller.addNovel(
           projectId,
-          result.outputPath,
-          inputStyle: 'syosetu_html',
-          seriesName: result.title,
           bookId: bookId,
+          title: result.title,
           readAsIs: readAsIs,
         );
       } on BookInOtherProjectException catch (e) {
@@ -296,14 +290,13 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       if (!readAsIs) await _keepTitle(bookId, englishTitle);
       await _recordDetails(bookId, result);
       await _storePictures(id, bookId, cancel);
-      if (appended is ChaptersAppended && appended.added > 0) {
+      if (result.episodes.isNotEmpty) {
         _ref.read(bookStructureRevisionProvider.notifier).state++;
       }
       _update(
         id,
         (j) => j.copyWith(
           stage: WebNovelImportStage.done,
-          appended: appended,
           bookId: bookId,
           otherProject: otherProject,
         ),
@@ -435,23 +428,38 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     }
   }
 
-  /// Adds chapters that the file now has after the ones a loaded book
-  /// already has, keeping its translation.
-  Future<AppendChaptersOutcome?> _extendBook(String path, String bookId) async {
-    try {
-      final parsed = await SyosetuHtmlParser().parse(path);
-      return await appendNewChapters(
-        repository: _ref.read(translationRepositoryProvider),
-        bookId: bookId,
-        parsed: parsed,
+  /// What the library has of [bookId]. A novel whose chapters are only in
+  /// the cloud would get them a second time.
+  Future<HeldChapters?> _held(String bookId) async {
+    final db = _ref.read(databaseProvider);
+    final book = await db.booksDao.getBook(bookId);
+    if (book?.downloadState != null) {
+      throw SyosetuImportException(
+        'This novel is in your library, but only in the cloud. Open its page '
+        'to download it here first.',
       );
-    } catch (e, st) {
-      AppLogger().w(
-        'Could not add the new chapters to the book',
-        error: e,
-        stackTrace: st,
-      );
-      return null;
     }
+    return HeldChapters.of(db, bookId);
+  }
+
+  /// Stores the chapters downloaded, after the ones the book has. Those
+  /// stay as they are, with their translation.
+  Future<void> _store(String bookId, SyosetuImportResult result) async {
+    if (result.episodes.isEmpty) return;
+    final held = await _held(bookId);
+    final parsed = await result.parsed(
+      from: held == null ? 0 : held.lastIndex + 1,
+    );
+    await _ref
+        .read(translationRepositoryProvider)
+        .saveChaptersBulk(
+          bookId: bookId,
+          chapters: parsed.chapters,
+          bookMetadata: {
+            'title': parsed.title,
+            'author': parsed.author,
+            'sourceUrl': ?parsed.sourceUrl,
+          },
+        );
   }
 }

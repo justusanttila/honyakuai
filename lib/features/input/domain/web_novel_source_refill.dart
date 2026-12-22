@@ -1,16 +1,12 @@
-import 'dart:io';
-import 'dart:isolate';
-
 import 'package:drift/drift.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/text/furigana.dart';
-import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
 import '../../paragraphs/domain/source_lines.dart';
+import '../../translation/data/models/translatable_chapter.dart';
+import 'syosetu/chapter_numbers.dart';
 import 'syosetu/syosetu_importer.dart';
-import 'syosetu/syosetu_pages.dart';
-import 'syosetu_html_parser.dart';
 
 /// What [WebNovelSourceRefill.run] did.
 class SourceRefillResult {
@@ -32,11 +28,10 @@ class SourceRefillResult {
 /// the device that imported it (see `honyakuSyncTables`): the site has it,
 /// and it would be most of what the cloud holds of the novel. Another
 /// device gets the chapters with only their translated paragraphs, and this
-/// brings the rest: the novel's chapters are downloaded as the import does
-/// (into the novel's combined file, which the book then uses), parsed the
-/// same way, and each chapter gets the lines it lacks. A chapter is found by
-/// its page on the site, or by its place and title for books imported
-/// before chapters kept their page.
+/// brings the rest: each chapter that lacks lines is downloaded from its page
+/// on the site, read as an import reads it, and gets them. Chapters stored
+/// before they kept their page are found in the novel's contents, by their
+/// place and title.
 class WebNovelSourceRefill {
   WebNovelSourceRefill({required this.db, required this.importer});
 
@@ -50,7 +45,7 @@ class WebNovelSourceRefill {
 
   /// Whether book [bookId] has chapters waiting for their Japanese.
   Future<bool> needsSource(String bookId) async {
-    return (await _lacking(bookId)).isNotEmpty;
+    return (await _lacking(db, bookId)).isNotEmpty;
   }
 
   /// Fills book [bookId]'s chapters from its site. Runs once at a
@@ -68,64 +63,46 @@ class WebNovelSourceRefill {
     if (book == null) return SourceRefillResult.nothing;
     final novel = novelOfBook(bookId, book.sourceUrl);
     if (novel == null) return SourceRefillResult.nothing;
-    final wanted = await _lacking(bookId);
+    final wanted = await _lacking(db, bookId);
     if (wanted.isEmpty) return SourceRefillResult.nothing;
 
-    // The combined file starts at the book's first chapter, as an import
-    // from that chapter makes it, so loading more chapters later lines up.
-    final ends = await db
-        .customSelect(
-          'SELECT MAX(chapter_index) AS last, (SELECT source_url FROM '
-          'chapters WHERE book_id = ?1 ORDER BY chapter_index LIMIT 1) '
-          'AS first FROM chapters WHERE book_id = ?1',
-          variables: [Variable.withString(bookId)],
-        )
-        .getSingle();
-    final first = episodeNumberOf(ends.readNullable<String>('first'));
-    final count = (ends.readNullable<int>('last') ?? 0) + 1;
-
+    AppLogger().i('Downloading the Japanese of $bookId from its site');
     final sites = await importer();
-    var path = sites.combinedFile(novel.fileKey).path;
-    var parsed = await _parse(path);
-    if (!_hasAll(parsed, wanted)) {
-      AppLogger().i('Downloading the Japanese of $bookId from its site');
+    var filled = 0;
+    final unplaced = <_Chapter>[];
+    for (final chapter in wanted) {
+      final url = chapter.sourceUrl;
+      final page = url == null ? null : Uri.tryParse(url);
+      if (page == null || !novel.isKakuyomu && episodeNumberOf(url) == null) {
+        unplaced.add(chapter);
+        continue;
+      }
+      final episode = await sites.chapterAt(novel, page);
+      if (episode == null) continue;
+      final read = await SyosetuImportResult(
+        novel: novel,
+        title: book.title,
+        author: book.author,
+        episodes: [(chapter.index + 1, episode)],
+        episodeCount: 1,
+        missingEpisodes: const [],
+        cachedEpisodes: 0,
+      ).parsed();
+      if (read.chapters.isEmpty) continue;
+      if (await _fill(db, chapter, read.chapters.first.htmlContent)) filled++;
+    }
+    if (unplaced.isNotEmpty) {
+      final ends = (await db.chaptersDao.endsOf(bookId))!;
       final result = await sites.importNovel(
         novel,
-        firstEpisode: first ?? 1,
-        // As many chapters as the book has.
-        maxNewEpisodes: count,
+        firstEpisode: siteNumberOf(ends.first),
+        maxNewEpisodes: ends.last.chapterIndex + 1,
       );
-      path = result.outputPath;
-      parsed = await _parse(path);
-      if (!_hasAll(parsed, wanted) &&
-          result.listedEpisodes > result.episodeCount) {
-        // Started too early (a Kakuyomu novel names no chapter numbers):
-        // the rest of the novel.
-        final rest = await sites.importNovel(novel);
-        path = rest.outputPath;
-        parsed = await _parse(path);
-      }
+      final chapters = (await result.parsed()).chapters;
+      filled += await _fillFrom(db, chapters, unplaced);
+      await sites.clearPages(result.novel);
     }
-
-    var filled = 0;
-    var missing = 0;
-    await db.transaction(() async {
-      for (final chapter in wanted) {
-        final html = _find(parsed, chapter);
-        if (html == null ||
-            html.isEmpty ||
-            !await fillChapter(db, chapter.id, sourceLinesOf(html))) {
-          missing++;
-          continue;
-        }
-        filled++;
-      }
-      final file = book.epubPath;
-      if (file == null || isMissingFilePath(file) || !File(file).existsSync()) {
-        await db.booksDao.setPath(bookId, path);
-        BookPaths.remember(path, bookId);
-      }
-    });
+    final missing = wanted.length - filled;
     if (filled > 0) {
       db.notifyUpdates({
         const TableUpdate('paragraphs'),
@@ -140,6 +117,46 @@ class WebNovelSourceRefill {
     }
     return SourceRefillResult(filled: filled, missing: missing);
   }
+
+  /// Fills book [bookId]'s chapters from [chapters], read from a file it has
+  /// on this device. Returns how many were filled.
+  static Future<int> fillFrom(
+    AppDatabase db,
+    String bookId,
+    List<TranslatableChapter> chapters,
+  ) async => _fillFrom(db, chapters, await _lacking(db, bookId));
+
+  static Future<int> _fillFrom(
+    AppDatabase db,
+    List<TranslatableChapter> chapters,
+    List<_Chapter> wanted,
+  ) async {
+    final byPage = {
+      for (final c in chapters)
+        if (c.sourceUrl case final url?) pageKey(url): c,
+    };
+    var filled = 0;
+    for (final chapter in wanted) {
+      final url = chapter.sourceUrl;
+      final byPlace = chapters.elementAtOrNull(chapter.index);
+      final found =
+          (url == null ? null : byPage[pageKey(url)]) ??
+          (byPlace?.title.trim() == chapter.title.trim() ? byPlace : null);
+      if (found == null) continue;
+      if (await _fill(db, chapter, found.htmlContent)) filled++;
+    }
+    return filled;
+  }
+
+  static Future<bool> _fill(
+    AppDatabase db,
+    _Chapter chapter,
+    String html,
+  ) async =>
+      html.isNotEmpty &&
+      await db.transaction(
+        () => fillChapter(db, chapter.id, sourceLinesOf(html)),
+      );
 
   /// Gives the chapter in row [chapterId] the lines of [lines] it lacks.
   ///
@@ -209,32 +226,6 @@ class WebNovelSourceRefill {
     return find(keepPlaces: true) ?? find(keepPlaces: false);
   }
 
-  /// The novel book [bookId] was imported from: its page on the site, or
-  /// its id.
-  static SyosetuNovelRef? novelOfBook(String bookId, String? sourceUrl) {
-    if (sourceUrl != null) {
-      final ref = SyosetuNovelRef.fromUserInput(sourceUrl);
-      if (ref != null) return ref;
-    }
-    if (bookId.startsWith('syosetu-')) {
-      return SyosetuNovelRef.fromUserInput(bookId.substring(8));
-    }
-    if (bookId.startsWith('kakuyomu-')) {
-      return SyosetuNovelRef.fromUserInput(bookId.substring(9));
-    }
-    return null;
-  }
-
-  /// A Narou chapter's number from its page (`…/n9669bk/12/`), or null
-  /// (Kakuyomu's pages name episodes by id).
-  static int? episodeNumberOf(String? url) {
-    final uri = url == null ? null : Uri.tryParse(url);
-    if (uri == null || uri.host.contains('kakuyomu')) return null;
-    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-    if (segments.length < 2) return null;
-    return int.tryParse(segments.last);
-  }
-
   /// A page's address without its host and slashes at the end, so the
   /// same chapter matches on Narou and its R18 host.
   static String pageKey(String url) {
@@ -243,40 +234,8 @@ class WebNovelSourceRefill {
     return path.replaceAll(RegExp(r'/+$'), '').toLowerCase();
   }
 
-  bool _hasAll(_Parsed? parsed, Iterable<_Chapter> chapters) =>
-      parsed != null && chapters.every((c) => _find(parsed, c) != null);
-
-  String? _find(_Parsed? parsed, _Chapter chapter) {
-    if (parsed == null) return null;
-    final url = chapter.sourceUrl;
-    if (url != null && url.isNotEmpty) return parsed.byPage[pageKey(url)];
-    // Before chapters kept their page: same place, same title.
-    if (chapter.index < parsed.titles.length &&
-        parsed.titles[chapter.index].trim() == chapter.title.trim()) {
-      return parsed.texts[chapter.index];
-    }
-    return null;
-  }
-
-  static Future<_Parsed?> _parse(String path) async {
-    if (!await File(path).exists()) return null;
-    return Isolate.run(() async {
-      final result = SyosetuHtmlParser().parseContent(
-        await File(path).readAsString(),
-      );
-      return _Parsed(
-        byPage: {
-          for (final c in result.chapters)
-            if (c.sourceUrl != null) pageKey(c.sourceUrl!): c.htmlContent,
-        },
-        titles: [for (final c in result.chapters) c.title],
-        texts: [for (final c in result.chapters) c.htmlContent],
-      );
-    });
-  }
-
   /// The chapters some of whose original is not on this device.
-  Future<List<_Chapter>> _lacking(String bookId) async {
+  static Future<List<_Chapter>> _lacking(AppDatabase db, String bookId) async {
     final lacking = {
       for (final c in await db.paragraphsDao.countsOf(bookId))
         if (c.lacksSource) c.chapterId,
@@ -306,15 +265,4 @@ class _Chapter {
   final int index;
   final String title;
   final String? sourceUrl;
-}
-
-class _Parsed {
-  const _Parsed({
-    required this.byPage,
-    required this.titles,
-    required this.texts,
-  });
-  final Map<String, String> byPage;
-  final List<String> titles;
-  final List<String> texts;
 }

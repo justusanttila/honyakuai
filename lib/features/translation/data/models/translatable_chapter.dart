@@ -13,6 +13,9 @@ class TranslatableChapter {
   /// The chapter's page on a web novel site, when it came from one.
   final String? sourceUrl;
 
+  /// Its number on that site.
+  final int? siteNumber;
+
   const TranslatableChapter({
     required this.id,
     required this.title,
@@ -24,6 +27,7 @@ class TranslatableChapter {
     required this.pageType,
     required this.sourceHref,
     this.sourceUrl,
+    this.siteNumber,
   });
 
   TranslatableChapter copyWith({
@@ -37,6 +41,7 @@ class TranslatableChapter {
     String? pageType,
     String? sourceHref,
     String? sourceUrl,
+    int? siteNumber,
   }) {
     return TranslatableChapter(
       id: id ?? this.id,
@@ -49,6 +54,7 @@ class TranslatableChapter {
       pageType: pageType ?? this.pageType,
       sourceHref: sourceHref ?? this.sourceHref,
       sourceUrl: sourceUrl ?? this.sourceUrl,
+      siteNumber: siteNumber ?? this.siteNumber,
     );
   }
 }

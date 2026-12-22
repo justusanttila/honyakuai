@@ -383,7 +383,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         author: storedBook.author,
         // The book keeps the language it was added with.
         language: Languages.unknown,
-        epubPath: epubPath,
       );
 
       final session = TranslationSession(sessionId: bookId, totalBatches: 0);

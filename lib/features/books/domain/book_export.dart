@@ -1,8 +1,3 @@
-import 'dart:io';
-import 'dart:typed_data';
-
-import 'package:epubx/epubx.dart';
-
 import '../../../core/language/languages.dart';
 import '../../../services/app_logger.dart';
 import '../../translation/domain/usecases/export_translation_usecase.dart';
@@ -112,26 +107,11 @@ class BookExport {
   }) async {
     final book = await usecase.repository.getBook(bookId);
     if (book == null) throw Exception('Book not found');
-    // An EPUB's own file gives its pictures and cover page. Without it, or
-    // for a web novel, the pictures kept at import go in instead.
-    final source = book.epubPath;
-    final file =
-        source != null &&
-            source.toLowerCase().endsWith('.epub') &&
-            await File(source).exists()
-        ? File(source)
-        : null;
-    final sourceBook = file == null
-        ? null
-        : await EpubReader.readBook(await file.readAsBytes());
     await _storeWebPictures(bookId);
     await usecase.exportAsEpub(
       bookId: bookId,
       outputPath: path,
-      sourceBook: sourceBook,
-      images: sourceBook == null
-          ? await images.allOf(bookId)
-          : const <String, Uint8List>{},
+      images: await images.allOf(bookId),
       webImages: await images.webOf(bookId),
       cover: await images.coverOf(book),
       chapters: chapters,

@@ -4,10 +4,12 @@ import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
-import 'package:html/parser.dart' as html_parser;
 import 'package:path/path.dart' as p;
 
-import '../../../../services/app_logger.dart';
+import '../../../../core/utils/book_id.dart';
+import '../book_input_parser.dart';
+import '../syosetu_html_parser.dart';
+import 'chapter_numbers.dart';
 import 'kakuyomu_pages.dart';
 import 'syosetu_pages.dart';
 
@@ -116,9 +118,10 @@ class SyosetuImportResult {
   final String title;
   final String? author;
 
-  /// The combined HTML file in the app's Syosetu HTML format, ready to be
-  /// opened as a translation job.
-  final String outputPath;
+  /// The chapters this import downloaded, with their numbers on the site.
+  final List<(int, SyosetuEpisode)> episodes;
+
+  /// How many chapters the book has with them.
   final int episodeCount;
 
   /// Episodes listed on the index that could not be downloaded.
@@ -127,13 +130,13 @@ class SyosetuImportResult {
   /// Episodes served from the local cache rather than downloaded again.
   final int cachedEpisodes;
 
-  /// Episodes taken over unchanged from an earlier import of the novel.
+  /// Chapters the library had already.
   final int keptEpisodes;
 
   /// Episodes listed on the novel's table of contents.
   final int listedEpisodes;
 
-  /// Listed episodes before the first one in the file, left out on
+  /// Listed episodes before the book's first one, left out on
   /// purpose by starting the import at a later chapter.
   final int skippedEpisodes;
 
@@ -141,7 +144,7 @@ class SyosetuImportResult {
     required this.novel,
     required this.title,
     required this.author,
-    required this.outputPath,
+    this.episodes = const [],
     required this.episodeCount,
     required this.missingEpisodes,
     required this.cachedEpisodes,
@@ -150,95 +153,62 @@ class SyosetuImportResult {
     int? listedEpisodes,
   }) : listedEpisodes = listedEpisodes ?? episodeCount;
 
-  /// Episodes this import added to the file.
+  /// The same without the chapters' text, to keep once they are stored.
+  SyosetuImportResult withoutText() => SyosetuImportResult(
+    novel: novel,
+    title: title,
+    author: author,
+    episodeCount: episodeCount,
+    missingEpisodes: missingEpisodes,
+    cachedEpisodes: cachedEpisodes,
+    keptEpisodes: keptEpisodes,
+    skippedEpisodes: skippedEpisodes,
+    listedEpisodes: listedEpisodes,
+  );
+
+  /// The chapters as the app stores them, placed in the book from [from] on.
+  /// Read on a worker isolate: parsing a whole novel here would stall the
+  /// screen.
+  Future<BookParseResult> parsed({int from = 0}) {
+    final (novel, title, author, episodes) = (
+      this.novel,
+      this.title,
+      this.author,
+      this.episodes,
+    );
+    return Isolate.run(
+      () => SyosetuHtmlParser().parseContent(
+        buildCombinedHtml(
+          novel: novel,
+          title: title,
+          author: author,
+          episodes: episodes,
+        ),
+        from: from,
+      ),
+    );
+  }
+
+  /// Episodes this import added to the book.
   int get addedEpisodes => episodeCount - keptEpisodes;
 
-  /// Listed episodes after the last one in the file, still to be loaded.
+  /// Listed episodes after the book's last one, still to be loaded.
   /// Episodes that failed to download are not counted.
   int get remainingEpisodes =>
       (listedEpisodes - episodeCount - missingEpisodes.length - skippedEpisodes)
           .clamp(0, listedEpisodes);
 }
 
-/// What an earlier import wrote: the episodes in the combined file, in
-/// order, and how many the table of contents listed then.
-class SyosetuCombinedFile {
-  final List<(int, SyosetuEpisode)> episodes;
-  final int? listedEpisodes;
-
-  const SyosetuCombinedFile({required this.episodes, this.listedEpisodes});
-
-  int get lastEpisode => episodes.isEmpty
-      ? 0
-      : episodes.map((e) => e.$1).reduce((a, b) => a > b ? a : b);
-
-  /// Reads a file written by [buildCombinedHtml].
-  static SyosetuCombinedFile parse(String html) {
-    final doc = html_parser.parse(html);
-    final episodes = <(int, SyosetuEpisode)>[];
-    for (final article in doc.querySelectorAll('article.p-novel')) {
-      final number = int.tryParse(article.attributes['data-episode'] ?? '');
-      final body = article.querySelector('div.p-novel__body');
-      if (number == null || body == null) continue;
-      episodes.add((
-        number,
-        SyosetuEpisode(
-          title: article.querySelector('h1.p-novel__title')?.text.trim() ?? '',
-          bodyHtml: body.innerHtml,
-          source: article.attributes['data-source'],
-        ),
-      ));
-    }
-    final listed = int.tryParse(
-      doc
-              .querySelector('meta[name="$listedEpisodesMeta"]')
-              ?.attributes['content'] ??
-          '',
-    );
-    return SyosetuCombinedFile(episodes: episodes, listedEpisodes: listed);
-  }
-
-  /// Reads [file] on a worker isolate: a novel's file holds every
-  /// chapter, and parsing it here would stall the screen.
-  static Future<SyosetuCombinedFile?> read(File file) async {
-    if (!await file.exists()) return null;
-    final path = file.path;
-    try {
-      return await Isolate.run(() => _readSync(path));
-    } catch (e, stack) {
-      AppLogger().w(
-        'Could not read the imported novel file $path; '
-        'treating it as not imported',
-        error: e,
-        stackTrace: stack,
-      );
-      return null;
-    }
-  }
-
-  static SyosetuCombinedFile? _readSync(String path) {
-    final parsed = parse(File(path).readAsStringSync());
-    return parsed.episodes.isEmpty ? null : parsed;
-  }
-}
-
-/// Meta tag in the combined file holding the table of contents' episode
-/// count at the last import.
-const listedEpisodesMeta = 'honyakuai-listed-episodes';
-
-/// Collects the episodes of a Narou novel and writes them into one HTML
-/// file that [SyosetuHtmlParser] reads, so the rest of the app treats the
-/// novel like any other Syosetu HTML input.
+/// Downloads the episodes of a novel for the library to store.
 ///
-/// An import can stop after the first few episodes. When the novel was
-/// imported before, the episodes already in its file are kept as they are
-/// and only later episodes are added after them, so the chapters of a book
-/// made from the file keep their numbers and translations.
+/// An import can stop after the first few episodes. When the library has the
+/// novel already ([held]), only the episodes after its last one are
+/// downloaded, so its chapters keep their places and translations.
 ///
 /// It fetches politely: one request at a time with [requestDelay] between
-/// requests, a few retries with backoff on 429/5xx/network errors, and a
-/// per-novel cache of downloaded episodes so a rerun only fetches what is
-/// new or failed last time.
+/// requests and a few retries with backoff on 429/5xx/network errors. The
+/// pages it downloaded wait in [workDir] until the chapters are stored
+/// ([clearPages]), so an import that was stopped goes on where it was.
 class SyosetuImporter {
   final SyosetuFetch fetch;
   final Directory workDir;
@@ -246,11 +216,15 @@ class SyosetuImporter {
   final int maxAttempts;
   final Future<void> Function(Duration) sleep;
 
+  /// What the library has of a book, by its id.
+  Future<HeldChapters?> Function(String bookId)? held;
+
   SyosetuImporter({
     required this.fetch,
     required this.workDir,
     this.requestDelay = const Duration(milliseconds: 500),
     this.maxAttempts = 4,
+    this.held,
     Future<void> Function(Duration)? sleep,
   }) : sleep = sleep ?? Future.delayed;
 
@@ -310,18 +284,41 @@ class SyosetuImporter {
     );
   }
 
-  /// The combined file of the novel named by [fileKey]
-  /// ([SyosetuNovelRef.fileKey]), where every import writes it.
-  File combinedFile(String fileKey) =>
-      File(p.join(workDir.path, '$fileKey.html'));
+  /// Deletes the pages downloaded for [novel], once its chapters are
+  /// stored.
+  Future<void> clearPages(SyosetuNovelRef novel) async {
+    final dir = Directory(p.join(workDir.path, novel.fileKey));
+    if (await dir.exists()) await dir.delete(recursive: true);
+  }
 
-  /// What an earlier import of [fileKey] holds, or `null` when there is
-  /// none.
-  Future<SyosetuCombinedFile?> previousImport(String fileKey) =>
-      SyosetuCombinedFile.read(combinedFile(fileKey));
+  /// The chapter of [novel] at [page], or null when the site no longer has
+  /// it. Throws [SyosetuImportException] when the site can't be reached.
+  Future<SyosetuEpisode?> chapterAt(SyosetuNovelRef novel, Uri page) async {
+    _unreachable = false;
+    final res = await _get(page, () {});
+    if (res == null) {
+      if (_unreachable) {
+        throw SyosetuImportException(
+          'Could not open $page. Check your connection and try again.',
+        );
+      }
+      return null;
+    }
+    final episode = parseEpisodePageOf(novel, res.body);
+    return episode == null
+        ? null
+        : SyosetuEpisode(
+            title: episode.title,
+            bodyHtml: episode.bodyHtml,
+            source: '$page',
+          );
+  }
+
+  /// Whether the last request got no answer after every retry.
+  bool _unreachable = false;
 
   /// Imports [novel]. [maxNewEpisodes] stops after that many episodes not
-  /// yet in the novel's file (the first ones of a new import); `null`
+  /// yet in the library (the first ones of a new import); `null`
   /// takes them all. A new import with [firstEpisode] above 1 skips the
   /// chapters before it (ones the reader has read elsewhere); the chapters
   /// keep their numbers, and loading more later goes on after the last.
@@ -354,9 +351,8 @@ class SyosetuImporter {
 
     // ── Table of contents ────────────────────────────────────────────────
     report('index', 0, 0, 'Reading the table of contents…');
-    final previous = await previousImport(novel.fileKey);
-    var kept = previous?.episodes ?? const <(int, SyosetuEpisode)>[];
-    final after = previous?.lastEpisode ?? 0;
+    final previous = await held?.call(webNovelBookId(novel.fileKey));
+    var after = previous?.last ?? 0;
     final from = previous == null ? firstEpisode : 1;
     bool isNew(SyosetuEpisodeLink l) => l.number > after && l.number >= from;
 
@@ -407,6 +403,17 @@ class SyosetuImporter {
     final allLinks = <SyosetuEpisodeLink>[
       for (final pg in pages) ...pg.episodes,
     ];
+    // Kakuyomu's numbers move when a chapter is put in between or taken
+    // out; the last chapter's page says where to go on.
+    final lastUrl = previous?.lastUrl;
+    if (novel.isKakuyomu && lastUrl != null) {
+      after =
+          allLinks
+              .where((link) => '${novel.episodeUriOf(link)}' == lastUrl)
+              .firstOrNull
+              ?.number ??
+          after;
+    }
     // How many chapters the novel has. Narou numbers them without gaps, so
     // where the reading stopped early, the last page's last number says it.
     var listed = allLinks.fold(0, (n, link) => math.max(n, link.number));
@@ -430,13 +437,11 @@ class SyosetuImporter {
     final cacheDir = Directory(p.join(workDir.path, novel.fileKey));
     await cacheDir.create(recursive: true);
 
-    final episodes = <(int, SyosetuEpisode)>[...kept];
+    final episodes = <(int, SyosetuEpisode)>[];
     final missing = <int>[];
     var cached = 0;
 
     if (allLinks.isEmpty) {
-      kept = const [];
-      episodes.clear();
       final story = pages.first.shortStory;
       if (story == null) {
         throw SyosetuImportException(
@@ -444,7 +449,7 @@ class SyosetuImporter {
           'deleted, or the page layout has changed.',
         );
       }
-      episodes.add((1, story));
+      if (previous == null) episodes.add((1, story));
     } else if (links.isNotEmpty) {
       // ── Episodes ─────────────────────────────────────────────────────────
       for (var i = 0; i < links.length; i++) {
@@ -490,39 +495,28 @@ class SyosetuImporter {
       report('episodes', links.length, links.length, 'Downloaded chapters');
     }
 
-    if (episodes.length == kept.length && links.isNotEmpty) {
+    if (episodes.isEmpty && links.isNotEmpty) {
       throw SyosetuImportException(
         'None of the ${links.length} chapters could be downloaded. '
         'Check your connection and try again; finished downloads are kept.',
       );
     }
 
-    // ── Combined file ──────────────────────────────────────────────────────
-    report('writing', 0, 0, 'Writing the translation input…');
-    final out = combinedFile(novel.fileKey);
-    await out.writeAsString(
-      buildCombinedHtml(
-        novel: novel,
-        title: title,
-        author: author,
-        episodes: episodes,
-        listedEpisodes: allLinks.isEmpty ? null : listed,
-      ),
-    );
-
+    final kept = previous?.count ?? 0;
+    final total = kept + episodes.length;
+    report('writing', 0, 0, 'Adding the chapters to the library…');
     return SyosetuImportResult(
       novel: novel,
       title: title,
       author: author,
-      outputPath: out.path,
-      episodeCount: episodes.length,
+      episodes: episodes,
+      episodeCount: total,
       missingEpisodes: missing,
       cachedEpisodes: cached,
-      keptEpisodes: kept.length,
-      skippedEpisodes: episodes.isEmpty
-          ? 0
-          : episodes.map((e) => e.$1).reduce(math.min) - 1,
-      listedEpisodes: allLinks.isEmpty ? episodes.length : listed,
+      keptEpisodes: kept,
+      skippedEpisodes:
+          (previous?.first ?? episodes.map((e) => e.$1).firstOrNull ?? 1) - 1,
+      listedEpisodes: allLinks.isEmpty ? total : listed,
     );
   }
 
@@ -626,6 +620,7 @@ class SyosetuImporter {
         await sleep(Duration(seconds: 3 * (1 << (attempt - 1))));
       }
     }
+    _unreachable = true;
     return null;
   }
 }
@@ -635,14 +630,13 @@ String _escapeText(String s) =>
 
 String _escapeAttr(String s) => _escapeText(s).replaceAll('"', '&quot;');
 
-/// Builds the single-file Syosetu HTML that [SyosetuHtmlParser] reads: one
+/// Puts [episodes] together as [SyosetuHtmlParser] reads them: one
 /// `article.p-novel` per episode with the episode's original body divs.
 String buildCombinedHtml({
   required SyosetuNovelRef novel,
   required String title,
   required String? author,
   required List<(int, SyosetuEpisode)> episodes,
-  int? listedEpisodes,
 }) {
   final b = StringBuffer()
     ..writeln('<!DOCTYPE html>')
@@ -652,9 +646,6 @@ String buildCombinedHtml({
     ..writeln('<title>${_escapeText(title)}</title>');
   if (author != null) {
     b.writeln('<meta name="author" content="${_escapeAttr(author)}">');
-  }
-  if (listedEpisodes != null) {
-    b.writeln('<meta name="$listedEpisodesMeta" content="$listedEpisodes">');
   }
   b
     ..writeln('<link rel="canonical" href="${novel.indexUri()}">')
@@ -679,132 +670,4 @@ String buildCombinedHtml({
     ..writeln('</body>')
     ..writeln('</html>');
   return b.toString();
-}
-
-/// The novel a book made by a Syosetu import comes from, read from its
-/// file; `null` for any other book.
-Future<SyosetuNovelRef?> syosetuNovelOfFile(String? path) {
-  if (path == null || !path.toLowerCase().endsWith('.html')) {
-    return Future.value();
-  }
-  return _fileFact('novel', path, _novelOfFileSync);
-}
-
-SyosetuNovelRef? _novelOfFileSync(String path) {
-  final html = File(path).readAsStringSync();
-  if (!html.contains(listedEpisodesMeta) && !html.contains('data-episode=')) {
-    return null;
-  }
-  // A file the app wrote names the novel in its head; the rest is chapters.
-  final head = _headOf(html);
-  if (head != null) {
-    final canonical = RegExp(
-      r'<link rel="canonical" href="([^"]+)"',
-    ).firstMatch(head);
-    final ref = canonical == null
-        ? null
-        : SyosetuNovelRef.fromUserInput(canonical.group(1)!);
-    // Files written before R18 novels moved hosts may name the general
-    // one; the full read below finds the right host for them.
-    if (ref != null &&
-        (ref.isR18 ||
-            ref.isKakuyomu ||
-            !html.contains(SyosetuNovelRef.r18Host))) {
-      return ref;
-    }
-  }
-  return SyosetuNovelRef.fromHtml(html);
-}
-
-/// The `<head>` of a file [buildCombinedHtml] wrote, or `null`.
-String? _headOf(String html) {
-  final end = html.indexOf('</head>');
-  if (end < 0 || end > 64 * 1024) return null;
-  return html.substring(0, end);
-}
-
-/// The first and last chapter numbers in a web novel's combined file, or
-/// `null` when [path] is not one. A novel imported from a later chapter
-/// starts above 1.
-Future<({int first, int last})?> webNovelChapterRange(String? path) {
-  if (path == null || !path.toLowerCase().endsWith('.html')) {
-    return Future.value();
-  }
-  return _fileFact('range', path, _chapterRangeSync);
-}
-
-({int first, int last})? _chapterRangeSync(String path) {
-  final html = File(path).readAsStringSync();
-  int? first;
-  var last = 0;
-  for (final m in RegExp(r'data-episode="(\d+)"').allMatches(html)) {
-    final n = int.parse(m.group(1)!);
-    if (first == null || n < first) first = n;
-    if (n > last) last = n;
-  }
-  return first == null ? null : (first: first, last: last);
-}
-
-/// How many chapters the site listed when a web novel's combined file was
-/// last written, or `null` when [path] does not say.
-Future<int?> listedEpisodesOfFile(String? path) {
-  if (path == null || !path.toLowerCase().endsWith('.html')) {
-    return Future.value();
-  }
-  return _fileFact('listed', path, _listedEpisodesSync);
-}
-
-int? _listedEpisodesSync(String path) {
-  final html = File(path).readAsStringSync();
-  final head = _headOf(html);
-  if (head != null) {
-    final meta = RegExp(
-      '<meta name="$listedEpisodesMeta" content="(\\d+)"',
-    ).firstMatch(head);
-    if (meta != null) return int.parse(meta.group(1)!);
-  }
-  return SyosetuCombinedFile.parse(html).listedEpisodes;
-}
-
-/// What was read from web novel files, by kind and path, with the file's
-/// size and time when read. A novel's file holds every chapter, so reading
-/// it again each time a book opens made big books slow to open.
-final _fileFacts =
-    <String, ({DateTime modified, int size, Future<Object?> value})>{};
-
-/// [read] of the file at [path], worked out on a worker isolate so the
-/// screen never waits for it, and kept until the file changes. `null` when
-/// the file is missing or cannot be read.
-Future<T?> _fileFact<T extends Object>(
-  String kind,
-  String path,
-  T? Function(String path) read,
-) async {
-  try {
-    final stat = await FileStat.stat(path);
-    if (stat.type == FileSystemEntityType.notFound) return null;
-    final key = '$kind\n$path';
-    final known = _fileFacts[key];
-    if (known != null &&
-        known.modified == stat.modified &&
-        known.size == stat.size) {
-      return await known.value as T?;
-    }
-    final value = Isolate.run(() => read(path));
-    _fileFacts[key] = (modified: stat.modified, size: stat.size, value: value);
-    try {
-      return await value;
-    } catch (e, stack) {
-      if (identical(_fileFacts[key]?.value, value)) _fileFacts.remove(key);
-      AppLogger().w(
-        'Could not read the $kind of $path',
-        error: e,
-        stackTrace: stack,
-      );
-      return null;
-    }
-  } catch (e, stack) {
-    AppLogger().w('Could not look at $path', error: e, stackTrace: stack);
-    return null;
-  }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../books/domain/book_structure.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../services/app_logger.dart';
@@ -85,6 +86,11 @@ Future<void> importTranslationFile(
       stackTrace: st,
     );
     snacks.error('Could not import the translation file: $e');
+  } finally {
+    // On a phone the picker handed over a copy; it is all stored now.
+    await container
+        .read(ownBookFilesProvider)
+        .removeUnused(container.read(databaseProvider), stored: path);
   }
 }
 

@@ -75,7 +75,7 @@ void main() {
   Future<String> addNovel(BookImageStore images) async {
     final file = File('${tmp.path}/n1234.html')..writeAsStringSync(_novel());
     final project = await db.projectsDao.ensureProject();
-    final book = await ProjectLibrary(db).addOrOpenFile(
+    final book = await ProjectLibrary(db).addOrOpen(
       projectId: project,
       path: file.path,
       inputStyle: 'syosetu_html',

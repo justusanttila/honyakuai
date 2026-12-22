@@ -4,8 +4,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/database/daos/paragraphs_dao.dart';
 import '../../books/domain/book_details_service.dart';
 import '../../input/domain/syosetu/narou_search_api.dart';
-import '../../input/domain/syosetu/syosetu_importer.dart'
-    show webNovelChapterRange;
+import '../../input/domain/syosetu/chapter_numbers.dart';
 import '../../input/domain/syosetu/syosetu_pages.dart';
 import 'library_book.dart';
 import 'library_proposal.dart';
@@ -393,9 +392,7 @@ class LibraryTools {
     int? number(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
     // A novel imported from a later chapter keeps its site's numbers.
     final offset =
-        (book.isWebNovel
-            ? (await webNovelChapterRange(book.epubPath))?.first ?? 1
-            : 1) -
+        (book.isWebNovel ? (await HeldChapters.of(_db, id))?.first ?? 1 : 1) -
         1;
     final from = number(args['from_chapter']) ?? 1;
     final to = number(args['to_chapter']);

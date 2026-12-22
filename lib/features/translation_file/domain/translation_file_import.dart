@@ -559,6 +559,7 @@ class TranslationFileImport {
             originalFilename: Value(chapter.originalFilename),
             imageRefs: chapter.imageRefs,
             sourceUrl: Value(chapter.sourceUrl),
+            siteNumber: Value(chapter.siteNumber),
             paragraphCount: Value(chapter.lineCount ?? chapter.lines.length),
           ),
         );

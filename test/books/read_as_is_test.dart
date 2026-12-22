@@ -30,7 +30,7 @@ void main() {
     final series = await db.projectsDao.createProject('Saga');
     final book = await ProjectLibrary(
       db,
-    ).addOrOpenFile(projectId: series, path: file.path);
+    ).addOrOpen(projectId: series, path: file.path);
     await BookStructure(
       repository: TranslationRepository(db: db),
       images: BookImageStore(

@@ -1,28 +1,56 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:epubx/epubx.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/providers/settings_provider.dart';
 import '../../../core/providers/translation_providers.dart';
-
+import '../../../core/utils/book_id.dart';
 import '../../input/domain/input_style_registry.dart';
+import '../../input/domain/scene_gap_backfill.dart';
+import '../../input/domain/syosetu_html_parser.dart';
+import '../../input/domain/web_novel_source_refill.dart';
 import '../../translation/data/repositories/translation_repository.dart';
 import '../data/book_image_store.dart';
+import '../data/own_book_files.dart';
+import 'book_details_service.dart';
 
 final bookStructureProvider = Provider<BookStructure>(
   (ref) => BookStructure(
     repository: ref.watch(translationRepositoryProvider),
     images: ref.watch(bookImageStoreProvider),
+    ownFiles: ref.watch(ownBookFilesProvider),
+    onStored: (bookId) {
+      // The open book is known by its id from here on.
+      final open = ref.read(epubPathProvider);
+      if (open == null || bookIdForPath(open) != bookId) return;
+      ref.read(epubPathProvider.notifier).state = missingFilePath(bookId);
+      ref.read(epubPathValidProvider.notifier).state = true;
+    },
   ),
 );
 
+final ownBookFilesProvider = Provider((ref) => const OwnBookFiles());
+
 /// Reads a book's file once and stores everything the app needs from it:
-/// its chapters with their text, and an EPUB's pictures. From then on the book is read, translated, reviewed and
-/// exported from the database, so the file may move or go, and a book
-/// arriving from another device needs no file at all.
+/// its chapters with their text, and an EPUB's pictures. From then on the
+/// book is read, translated, reviewed and exported from the database alone:
+/// it no longer names a file (`books.epub_path`), and a copy the app had of
+/// it is deleted, so there is one original of every book.
 class BookStructure {
-  BookStructure({required this.repository, required this.images});
+  BookStructure({
+    required this.repository,
+    required this.images,
+    this.ownFiles = const OwnBookFiles(),
+    this.onStored,
+  });
+
+  final OwnBookFiles ownFiles;
+
+  /// Called with a book's id once it no longer needs its file.
+  final void Function(String bookId)? onStored;
 
   final TranslationRepository repository;
   final BookImageStore images;
@@ -76,18 +104,62 @@ class BookStructure {
       bookMetadata: metadata,
     );
     if (epub != null) await images.storeFromBook(bookId, epub);
+    await _done(bookId, path);
   }
 
-  /// [storeFromFile] for a book that has no chapters stored yet; a stored
-  /// book is left as it is. Returns whether it stored anything.
-  Future<bool> storeIfMissing({
-    required String bookId,
-    required String path,
-  }) async {
-    if (await repository.db.paragraphsDao.bookHasChapters(bookId)) {
-      return false;
+  /// Stores what is still only in the file of book [bookId], and lets go of
+  /// the file. For a book never opened that is everything; one stored by an
+  /// older version may lack its pictures, its pages on the site, or the
+  /// breaks between its scenes. Throws when the file is needed and can't be
+  /// read; the book then keeps it for another try.
+  Future<void> takeFromFile(String bookId) async {
+    final db = repository.db;
+    final book = await db.booksDao.getBook(bookId);
+    final path = book?.epubPath;
+    if (book == null || path == null) return;
+    final file = await ownFiles.find(path);
+    if (!await db.paragraphsDao.bookHasChapters(bookId)) {
+      return storeFromFile(bookId: bookId, path: file ?? path);
     }
-    await storeFromFile(bookId: bookId, path: path);
-    return true;
+    if (file != null) {
+      final isEpub = file.toLowerCase().endsWith('.epub');
+      if (book.isWebNovel) {
+        await _takeFromNovel(bookId, file);
+      } else if (isEpub && book.imagesStoredAt == null) {
+        await images.storeFromEpub(bookId, file);
+      } else if (isEpub && book.coverPicture == null) {
+        await images.ensureCover(bookId, epub: file);
+      }
+    }
+    await _done(bookId, file ?? path);
+  }
+
+  Future<void> _takeFromNovel(String bookId, String file) async {
+    final db = repository.db;
+    final parsed = await Isolate.run(() => SyosetuHtmlParser().parse(file));
+    final titles = {
+      for (final c in await db.chaptersDao.getChaptersByBook(bookId))
+        c.chapterIndex: c.title.trim(),
+    };
+    // Only where the file has the chapter the book has in that place.
+    final chapters = [
+      for (final (i, c) in parsed.chapters.indexed)
+        if (titles[TranslationRepository.chapterIndexOf(c.id) ?? i] ==
+            c.title.trim())
+          c,
+    ];
+    await repository.fillSourceUrls(
+      bookId: bookId,
+      bookUrl: parsed.sourceUrl,
+      chapters: chapters,
+    );
+    await WebNovelSourceRefill.fillFrom(db, bookId, parsed.chapters);
+    await SceneGapBackfill.run(db, bookId, chapters);
+  }
+
+  Future<void> _done(String bookId, String path) async {
+    await repository.db.booksDao.clearPath(bookId);
+    onStored?.call(bookId);
+    await ownFiles.removeUnused(repository.db, stored: path);
   }
 }

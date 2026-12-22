@@ -60,6 +60,12 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
     return rows.isEmpty ? null : rows.first;
   }
 
+  Future<void> setInputStyle(String bookId, String inputStyle) =>
+      (update(books)..where((b) => b.id.equals(bookId))).write(
+        BooksCompanion(inputStyle: Value(inputStyle)),
+      );
+
+  /// Notes the file the book still has to be read from.
   Future<void> setPath(String bookId, String path, {String? inputStyle}) =>
       (update(books)..where((b) => b.id.equals(bookId))).write(
         BooksCompanion(
@@ -68,6 +74,12 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
               ? const Value.absent()
               : Value(inputStyle),
         ),
+      );
+
+  /// Notes that the book needs its file no longer: all of it is stored.
+  Future<void> clearPath(String bookId) =>
+      (update(books)..where((b) => b.id.equals(bookId))).write(
+        const BooksCompanion(epubPath: Value(null)),
       );
 
   /// Sets the language the book is written in (a BCP 47 code).

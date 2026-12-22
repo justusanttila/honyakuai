@@ -10,7 +10,7 @@ import '../../../services/background_work.dart';
 import '../../../services/work_notices.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/repositories/glossary_repository.dart';
-import '../../input/domain/syosetu/syosetu_importer.dart';
+import '../../input/domain/syosetu/chapter_numbers.dart';
 import '../../translation/data/repositories/translation_repository.dart';
 import '../../translation/domain/services/translation_orchestrator.dart'
     show BookDetailsPart, translateBookMetadata;
@@ -59,12 +59,12 @@ class BookDetailsService {
   WebNovelDetailsFetcher get fetcher => _fetcher ??= WebNovelDetailsFetcher();
 
   /// Asks a web novel's site for its details and stores them. Without an
-  /// answer, the chapter total falls back to the one the last import saw.
+  /// answer, the chapter total stays the one the last import saw.
   /// Returns false when the book is no web novel.
   Future<bool> refresh(String bookId) async {
     final book = await _db.booksDao.getBook(bookId);
     if (book == null) return false;
-    final novel = await syosetuNovelOfFile(book.epubPath);
+    final novel = novelOfBook(bookId, book.sourceUrl);
     if (novel == null) return false;
     WebNovelDetails? details;
     try {
@@ -72,12 +72,11 @@ class BookDetailsService {
     } catch (_) {
       details = null;
     }
-    final listed = details?.totalChapters ?? await _listedInFile(book);
     await _db.booksDao.saveDetails(
       bookId,
       synopsis: details?.synopsis,
       tags: details?.tags,
-      totalChapters: listed,
+      totalChapters: details?.totalChapters,
       storyStatus: details?.status,
       coverUrl: details?.coverUrl,
       startedAt: details?.startedAt,
@@ -91,9 +90,6 @@ class BookDetailsService {
   /// listed.
   Future<void> recordImport(String bookId, int listedChapters) =>
       _db.booksDao.saveDetails(bookId, totalChapters: listedChapters);
-
-  static Future<int?> _listedInFile(Book book) =>
-      listedEpisodesOfFile(book.epubPath);
 
   /// Names the translation of [bookId]'s details to [BackgroundWork].
   static Object backgroundWorkKey(String bookId) => ('book details', bookId);

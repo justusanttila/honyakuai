@@ -7,6 +7,7 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/language/languages.dart';
 import '../../../../services/app_logger.dart';
 import '../../../books/domain/book_details_service.dart' show BookDetailsOf;
+import '../../../input/domain/syosetu/chapter_numbers.dart';
 import '../../../paragraphs/domain/source_lines.dart';
 import '../models/translatable_chapter.dart';
 
@@ -21,7 +22,6 @@ class TranslationRepository {
     required String title,
     String? author,
     required String language,
-    String? epubPath,
     String? yamlPath,
   }) async {
     final existing = await db.booksDao.getBook(bookId);
@@ -33,9 +33,7 @@ class TranslationRepository {
         // A book keeps the language it was added with (detected, or chosen
         // by hand); only a new row takes [language].
         language: existing?.language ?? language,
-        // Storing the chapters passes no path; the one the book was added
-        // with stays.
-        epubPath: Value(epubPath ?? existing?.epubPath),
+        epubPath: Value(existing?.epubPath),
         yamlPath: Value(yamlPath),
         translatedTitle: Value(existing?.translatedTitle),
         translatedAuthor: Value(existing?.translatedAuthor),
@@ -80,6 +78,7 @@ class TranslationRepository {
             originalFilename: Value(chapter.originalFilename),
             imageRefs: jsonEncode(chapter.imageRefs),
             sourceUrl: Value(chapter.sourceUrl),
+            siteNumber: Value(_siteNumber(index, chapter)),
           ),
         );
         await db.paragraphsDao.insertLines(id, lines[i]);
@@ -87,6 +86,15 @@ class TranslationRepository {
       await _fillBookSourceUrl(bookId, bookMetadata['sourceUrl']);
       return ids;
     });
+  }
+
+  /// The chapter's number on its site, when that has to be kept because
+  /// nothing else says it.
+  static int? _siteNumber(int index, TranslatableChapter chapter) {
+    final number = chapter.siteNumber;
+    return number == impliedSiteNumber(index, chapter.sourceUrl)
+        ? null
+        : number;
   }
 
   /// Text enough to notice while it is read into paragraphs: a whole book
@@ -119,9 +127,10 @@ class TranslationRepository {
         .write(BooksCompanion(sourceUrl: Value(url)));
   }
 
-  /// Notes the site pages of a web novel stored before they were kept:
-  /// the book's from [bookUrl], each chapter's from the chapter parsed
-  /// from the same file at its place. Only empty ones are filled.
+  /// Notes the site pages and numbers of a web novel stored before they
+  /// were kept: the book's page from [bookUrl], each chapter's from the
+  /// chapter parsed from its file at the same place. Only empty ones are
+  /// filled.
   Future<void> fillSourceUrls({
     required String bookId,
     String? bookUrl,
@@ -129,9 +138,19 @@ class TranslationRepository {
   }) => db.transaction(() async {
     await _fillBookSourceUrl(bookId, bookUrl);
     for (final (i, chapter) in chapters.indexed) {
+      final index = chapterIndexOf(chapter.id) ?? i;
+      final number = _siteNumber(index, chapter);
+      if (number != null) {
+        await (db.update(db.chapters)..where(
+              (c) =>
+                  c.bookId.equals(bookId) &
+                  c.chapterIndex.equals(index) &
+                  c.siteNumber.isNull(),
+            ))
+            .write(ChaptersCompanion(siteNumber: Value(number)));
+      }
       final url = chapter.sourceUrl;
       if (url == null) continue;
-      final index = chapterIndexOf(chapter.id) ?? i;
       await (db.update(db.chapters)..where(
             (c) =>
                 c.bookId.equals(bookId) &

@@ -87,6 +87,7 @@ class FileChapter {
     this.originalFilename,
     this.imageRefs = '[]',
     this.sourceUrl,
+    this.siteNumber,
     this.lineCount,
   });
 
@@ -103,6 +104,9 @@ class FileChapter {
   /// A JSON list, as the chapters table keeps it.
   final String imageRefs;
   final String? sourceUrl;
+
+  /// Its number on its site, when its place and page don't say it.
+  final int? siteNumber;
 
   /// How many lines the original has; more than [lines] when the file was
   /// made without some.
@@ -125,6 +129,7 @@ class FileChapter {
     'original_filename': ?originalFilename,
     'image_refs': imageRefs,
     'source_url': ?sourceUrl,
+    'site_number': ?siteNumber,
     'line_count': ?lineCount,
     'lines': [for (final line in lines) line.toJson()],
   };
@@ -140,6 +145,7 @@ class FileChapter {
     originalFilename: json['original_filename'] as String?,
     imageRefs: json['image_refs'] as String? ?? '[]',
     sourceUrl: json['source_url'] as String?,
+    siteNumber: json['site_number'] as int?,
     lineCount: json['line_count'] as int?,
     lines: [
       for (final line in json['lines'] as List)

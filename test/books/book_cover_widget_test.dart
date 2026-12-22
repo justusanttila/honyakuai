@@ -199,7 +199,8 @@ void main() {
     await settle();
     await tester.tap(find.byKey(const Key('book-settings')));
     await settle();
-    expect(find.byKey(const Key('book-locate')), findsOneWidget);
+    // The book is stored, so there is no file to look for.
+    expect(find.byKey(const Key('book-locate')), findsNothing);
     expect(find.byKey(const Key('book-remove-download')), findsNothing);
     await tester.tap(find.byKey(const Key('book-delete')));
     await settle();

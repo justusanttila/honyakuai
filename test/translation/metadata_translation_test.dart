@@ -58,7 +58,6 @@ void main() {
       title: 'テスト小説',
       author: '山田太郎',
       language: 'ja',
-      epubPath: null,
     );
     await db.transaction(() async {
       for (var i = 0; i < 250; i++) {

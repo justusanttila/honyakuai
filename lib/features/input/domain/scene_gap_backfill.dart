@@ -1,9 +1,9 @@
-import 'dart:io';
 import 'dart:isolate';
 
 import '../../../core/database/app_database.dart';
 import '../../paragraphs/domain/source_lines.dart';
-import 'syosetu_html_parser.dart';
+import '../../translation/data/models/translatable_chapter.dart';
+import '../../translation/data/repositories/translation_repository.dart';
 import 'web_novel_source_refill.dart';
 
 /// Puts the breaks between scenes back into web novels imported before
@@ -11,36 +11,36 @@ import 'web_novel_source_refill.dart';
 ///
 /// The import used to treat any run of blank lines as one paragraph
 /// boundary, so a break the author made with two or more blank lines was
-/// lost. The novel's combined file still has them: it is parsed again, and
-/// the stored lines that follow a break there are marked.
+/// lost. The file such an import left still has them: the stored lines that
+/// follow a break there are marked.
 abstract final class SceneGapBackfill {
-  /// Bump to run the backfill again on every book.
-  static const version = 2;
+  /// The lines of each of [parsed] with a break, by the chapter's index.
+  static Map<int, List<SourceLine>> _withBreaks(
+    List<TranslatableChapter> parsed,
+  ) {
+    final result = <int, List<SourceLine>>{};
+    for (final (i, chapter) in parsed.indexed) {
+      final lines = sourceLinesOf(chapter.htmlContent);
+      if (!lines.any((line) => line.gapBefore)) continue;
+      result[TranslationRepository.chapterIndexOf(chapter.id) ?? i] = lines;
+    }
+    return result;
+  }
 
-  static String prefsKey(String bookId) => 'scene_gaps_v${version}_$bookId';
+  /// [_withBreaks] off the UI thread, on its own so the isolate gets the
+  /// chapters and nothing else.
+  static Future<Map<int, List<SourceLine>>> _readBreaks(
+    List<TranslatableChapter> parsed,
+  ) => Isolate.run(() => _withBreaks(parsed));
 
-  /// The lines of each chapter with a break, by the chapter's index, from
-  /// the combined file at [path]. Runs off the UI thread.
-  static Future<Map<int, List<SourceLine>>> chaptersOfFile(String path) =>
-      Isolate.run(() async {
-        final parsed = SyosetuHtmlParser().parseContent(
-          await File(path).readAsString(),
-        );
-        final result = <int, List<SourceLine>>{};
-        for (final (i, chapter) in parsed.chapters.indexed) {
-          final lines = sourceLinesOf(chapter.htmlContent);
-          if (!lines.any((line) => line.gapBefore)) continue;
-          final number = RegExp(r'chapter_(\d+)$').firstMatch(chapter.id);
-          result[int.tryParse(number?.group(1) ?? '') ?? i] = lines;
-        }
-        return result;
-      });
-
-  /// Marks the breaks in book [bookId] from its combined file at [path].
-  /// Returns how many chapters changed.
-  static Future<int> run(AppDatabase db, String bookId, String path) async {
-    if (!await File(path).exists()) return 0;
-    final chapters = await chaptersOfFile(path);
+  /// Marks the breaks in book [bookId] from its chapters as [parsed] from
+  /// its file. Returns how many chapters changed.
+  static Future<int> run(
+    AppDatabase db,
+    String bookId,
+    List<TranslatableChapter> parsed,
+  ) async {
+    final chapters = await _readBreaks(parsed);
     if (chapters.isEmpty) return 0;
 
     var changed = 0;

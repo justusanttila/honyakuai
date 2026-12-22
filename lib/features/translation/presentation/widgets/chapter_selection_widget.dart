@@ -148,7 +148,6 @@ class ChapterSelectionWidget extends HookConsumerWidget {
               child: ChapterSelectionHeader(
                 menu: _ChapterMenu(
                   bookId: bookId,
-                  epubPath: epubPath,
                   hasTranslation: stored.any((c) => c.hasText),
                 ),
                 actions: SelectionActionsBar(
@@ -157,7 +156,7 @@ class ChapterSelectionWidget extends HookConsumerWidget {
                       bookId: bookId,
                       style: SelectionActionsBar.buttonStyle,
                     ),
-                    _LoadNewChaptersButton(bookId, epubPath),
+                    _LoadNewChaptersButton(bookId),
                   ],
                   onSelectRange: displayItems.isEmpty
                       ? null
@@ -583,17 +582,12 @@ class _PageBar extends StatelessWidget {
   }
 }
 
-/// Opens Load more chapters for the web novel in [epubPath], or the
+/// Opens Load more chapters for the web novel [bookId], or the
 /// download of its chapters that is still going.
-Future<void> _loadMore(
-  BuildContext context,
-  WidgetRef ref,
-  String bookId,
-  String? epubPath,
-) {
+Future<void> _loadMore(BuildContext context, WidgetRef ref, String bookId) {
   final loading = _loadingJob(ref.read(webNovelImportsProvider), bookId);
   if (loading != null) return showWebNovelImport(context, loading);
-  final novel = ref.read(syosetuNovelOfBookProvider(epubPath)).value;
+  final novel = ref.read(syosetuNovelOfBookProvider(bookId));
   if (novel == null) return Future.value();
   return showSyosetuImportDialog(
     context,
@@ -608,15 +602,14 @@ WebNovelImport? _loadingJob(List<WebNovelImport> jobs, String bookId) =>
 
 /// "Load 3 new chapters", shown when the site has chapters not loaded yet.
 class _LoadNewChaptersButton extends ConsumerWidget {
-  const _LoadNewChaptersButton(this.bookId, this.epubPath);
+  const _LoadNewChaptersButton(this.bookId);
 
   final String bookId;
-  final String epubPath;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final more = ref.watch(newChaptersOnSiteProvider(bookId));
-    final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).value;
+    final novel = ref.watch(syosetuNovelOfBookProvider(bookId));
     final loading = ref.watch(
       webNovelImportsProvider.select((jobs) => _loadingJob(jobs, bookId)),
     );
@@ -638,7 +631,7 @@ class _LoadNewChaptersButton extends ConsumerWidget {
       style: SelectionActionsBar.buttonStyle,
       icon: const Icon(Icons.download, size: 18),
       label: Text('Load $more new'),
-      onPressed: () => _loadMore(context, ref, bookId, epubPath),
+      onPressed: () => _loadMore(context, ref, bookId),
     );
   }
 }
@@ -646,21 +639,16 @@ class _LoadNewChaptersButton extends ConsumerWidget {
 /// The ⋮ menu of the chapter list: load more chapters (web novels), queue
 /// the untranslated ones, reset every translation.
 class _ChapterMenu extends ConsumerWidget {
-  const _ChapterMenu({
-    required this.bookId,
-    required this.epubPath,
-    required this.hasTranslation,
-  });
+  const _ChapterMenu({required this.bookId, required this.hasTranslation});
 
   final String bookId;
-  final String epubPath;
 
   /// Whether any of the text is translated.
   final bool hasTranslation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final novel = ref.watch(syosetuNovelOfBookProvider(epubPath)).value;
+    final novel = ref.watch(syosetuNovelOfBookProvider(bookId));
     final more = ref.watch(newChaptersOnSiteProvider(bookId));
     final counts = ref.watch(chapterCountsProvider).value?[bookId];
     final canQueue = counts != null && counts.translated < counts.stored;
@@ -675,7 +663,7 @@ class _ChapterMenu extends ConsumerWidget {
       onSelected: (action) async {
         switch (action) {
           case 'load':
-            await _loadMore(context, ref, bookId, epubPath);
+            await _loadMore(context, ref, bookId);
           case 'queue':
             final snacks = Snacks.of(context);
             await ref

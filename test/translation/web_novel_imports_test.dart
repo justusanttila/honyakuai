@@ -39,6 +39,7 @@ void main() {
   late AppDatabase db;
   late ProviderContainer container;
   late int projectId;
+  late Map<String, SyosetuResponse> routes;
 
   setUp(() async {
     tmp = await Directory.systemTemp.createTemp('web_imports');
@@ -46,7 +47,7 @@ void main() {
     db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final routes = {
+    routes = {
       '$base/': SyosetuResponse(
         200,
         indexPage(episodes: [(1, '一話'), (2, '二話')]),
@@ -82,13 +83,14 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  int start({int? into}) {
+  int start({int? into, int first = 1}) {
     return container
         .read(webNovelImportsProvider.notifier)
         .start(
           base,
           (importer, cancel, onProgress) => importer.importFromInput(
             '$base/',
+            firstEpisode: first,
             cancel: cancel,
             onProgress: onProgress,
           ),
@@ -152,6 +154,68 @@ void main() {
       expect(await db.projectsDao.getProjects(), hasLength(1));
     },
   );
+
+  test('loading more adds the new chapters after the ones here, and no file '
+      'is kept', () async {
+    final id = start(first: 2);
+    await until(() => !job(id).running);
+    final bookId = job(id).bookId!;
+    expect((await db.booksDao.getBook(bookId))!.epubPath, isNull);
+    // Nothing downloaded is left beside the library.
+    expect(tmp.listSync(), isEmpty);
+    container.listen(bookProvider(bookId), (_, _) {});
+    await container.read(bookProvider(bookId).future);
+    container.listen(webNovelChapterRangeProvider(bookId), (_, _) {});
+    expect(await container.read(webNovelChapterRangeProvider(bookId).future), (
+      first: 2,
+      last: 2,
+    ));
+    expect(
+      container.read(syosetuNovelOfBookProvider(bookId))!.ncode,
+      'n1234ab',
+    );
+    final before = (await db.chaptersDao.getChaptersByBook(bookId)).single;
+    final line = (await db.paragraphsDao.rowsOf(before.id)).first;
+    await db.paragraphsDao.saveTranslations({line.id: 'Text two.'});
+
+    routes['$base/'] = SyosetuResponse(
+      200,
+      indexPage(episodes: [(1, '一話'), (2, '二話'), (3, '三話')]),
+    );
+    routes['$base/3/'] = SyosetuResponse(200, episodePage(3, '三話', '本文三'));
+    final more = start();
+    await until(() => !job(more).running);
+    expect(job(more).result!.keptEpisodes, 1);
+    expect(job(more).result!.addedEpisodes, 1);
+
+    final chapters = await db.chaptersDao.getChaptersByBook(bookId);
+    expect(chapters.map((c) => c.title), ['二話', '三話']);
+    expect(chapters.map((c) => c.chapterIndex), [0, 1]);
+    expect(chapters.map((c) => c.sourceUrl), ['$base/2/', '$base/3/']);
+    // The page's address says the number, so nothing else has to.
+    expect(chapters.map((c) => c.siteNumber), [null, null]);
+    expect(chapters.first.id, before.id);
+    expect(
+      (await db.paragraphsDao.rowsOf(before.id)).first.translation,
+      'Text two.',
+    );
+    expect(tmp.listSync(), isEmpty);
+  });
+
+  test('a novel that is only in the cloud is not imported a second '
+      'time', () async {
+    final id = start();
+    await until(() => !job(id).running);
+    final bookId = job(id).bookId!;
+    await db.paragraphsDao.deleteByBook(bookId);
+    await db.chaptersDao.deleteChaptersByBook(bookId);
+    await db.customStatement("UPDATE books SET download_state = 'cloud'");
+    final again = start();
+    await until(() => !job(again).running);
+    expect(job(again).stage, WebNovelImportStage.failed);
+    expect(job(again).error, contains('only in the cloud'));
+    expect(await db.chaptersDao.getChaptersByBook(bookId), isEmpty);
+  });
 
   test('a novel being translated gets its chapters at once', () async {
     final path = '${tmp.path}/n1234ab.html';

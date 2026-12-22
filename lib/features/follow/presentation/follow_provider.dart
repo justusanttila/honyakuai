@@ -9,11 +9,12 @@ import 'package:path_provider/path_provider.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
+import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
 import '../../../services/chapter_notices.dart';
 import '../../books/domain/book_details_service.dart';
 import '../../books/presentation/book_providers.dart';
-import '../../input/domain/syosetu/syosetu_importer.dart';
+import '../../input/domain/syosetu/chapter_numbers.dart';
 import '../../translation/presentation/providers/web_novel_imports.dart';
 import '../domain/follow_background.dart';
 import '../domain/follow_check.dart';
@@ -249,20 +250,20 @@ class Follower extends StateNotifier<FollowState> {
     final stored =
         (await _db.paragraphsDao.watchChapterCounts().first)[book.id]?.stored ??
         0;
-    final range = await webNovelChapterRange(book.epubPath);
-    return range == null || range.last < stored ? stored : range.last;
+    final held = await HeldChapters.of(_db, book.id);
+    return held == null || held.last < stored ? stored : held.last;
   }
 
   /// Loads [bookId]'s new chapters, so they are ready to translate. Not for
-  /// a book that is only in the cloud, whose novel isn't on this device,
-  /// that never had all its chapters, or with enough waiting already.
+  /// a book that is only in the cloud, that never had all its chapters, or
+  /// with enough waiting already.
   Future<void> _loadNew(String bookId) async {
     final book = await _db.booksDao.getBook(bookId);
     if (book == null || book.downloadState != null) return;
     final total = book.totalChapters;
     final novel = novelOf(book);
-    if (total == null || novel == null || !_caughtUp.contains(bookId)) return;
-    if (await webNovelChapterRange(book.epubPath) == null) return;
+    if (total == null || novel == null || !isWebNovelId(bookId)) return;
+    if (!_caughtUp.contains(bookId)) return;
     if (await _loadedUpTo(book) >= total) return;
     final counts = (await _db.paragraphsDao.watchChapterCounts().first)[bookId];
     if (counts == null) return;

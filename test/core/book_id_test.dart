@@ -70,14 +70,8 @@ void main() {
       final a = File('${tmp.path}/a.epub')..writeAsBytesSync([1, 2, 3]);
       final b = File('${tmp.path}/b.epub')..writeAsBytesSync([1, 2, 3]);
 
-      final first = await library.addOrOpenFile(
-        projectId: project,
-        path: a.path,
-      );
-      final second = await library.addOrOpenFile(
-        projectId: project,
-        path: b.path,
-      );
+      final first = await library.addOrOpen(projectId: project, path: a.path);
+      final second = await library.addOrOpen(projectId: project, path: b.path);
 
       expect(second.id, first.id);
       expect(await db.booksDao.getAllBooks(), hasLength(1));

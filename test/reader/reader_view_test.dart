@@ -835,7 +835,6 @@ void main() {
       extra: [
         readerImageLoaderProvider('book').overrideWith(
           (ref) => ReaderImageLoader(
-            sourcePath: null,
             cacheDirectory: () async => null,
             storedWeb: (_) => never.future,
             timeout: const Duration(seconds: 20),
@@ -879,7 +878,6 @@ void main() {
       extra: [
         readerImageLoaderProvider('book').overrideWith(
           (ref) => ReaderImageLoader(
-            sourcePath: null,
             cacheDirectory: () async => null,
             storedWeb: (_) => Completer<Uint8List?>().future,
             timeout: const Duration(seconds: 2),

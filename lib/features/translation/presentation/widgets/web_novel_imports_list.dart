@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../books/presentation/book_navigation.dart';
-import '../../domain/services/book_chapter_appender.dart';
 import '../providers/web_novel_imports.dart';
 import 'syosetu_import_dialog.dart';
 
@@ -49,7 +48,6 @@ class _ImportTile extends ConsumerWidget {
     final theme = Theme.of(context);
     final imports = ref.read(webNovelImportsProvider.notifier);
     final result = job.result;
-    final appended = job.appended;
 
     final String status;
     switch (job.stage) {
@@ -58,10 +56,6 @@ class _ImportTile extends ConsumerWidget {
       case WebNovelImportStage.done:
         if (job.otherProject != null) {
           status = 'Already in the series "${job.otherProject}".';
-        } else if (appended is ChaptersDoNotMatch) {
-          status =
-              'Downloaded, but the stored chapters differ from chapter '
-              '${appended.firstDifference} on, so nothing was added.';
         } else if (result != null && result.keptEpisodes > 0) {
           status = result.addedEpisodes == 0
               ? 'No new chapters.'
@@ -74,9 +68,7 @@ class _ImportTile extends ConsumerWidget {
       case WebNovelImportStage.failed:
         status = job.error ?? 'Import stopped.';
     }
-    final failed =
-        job.stage == WebNovelImportStage.failed ||
-        appended is ChaptersDoNotMatch;
+    final failed = job.stage == WebNovelImportStage.failed;
 
     final Widget leading = switch (job.stage) {
       WebNovelImportStage.downloading => const SizedBox(

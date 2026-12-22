@@ -60,7 +60,9 @@ class SyosetuHtmlParser extends BookInputParser {
   static final RegExp _tagPrefixRegExp = RegExp(r'^(<[^>]+>\s*)+');
 
   bool _isDialogueLine(String htmlLine) {
-    final withoutLeadingTags = htmlLine.replaceFirst(_tagPrefixRegExp, '').trim();
+    final withoutLeadingTags = htmlLine
+        .replaceFirst(_tagPrefixRegExp, '')
+        .trim();
     if (withoutLeadingTags.isEmpty) return false;
 
     // Common dialogue markers in JP/EN text exports.
@@ -152,8 +154,9 @@ class SyosetuHtmlParser extends BookInputParser {
     );
   }
 
-  /// Parse raw HTML [content] — extracted for unit-testability.
-  BookParseResult parseContent(String content) {
+  /// Parses raw HTML [content]. Its chapters are numbered from [from], for
+  /// ones that come after those a book has.
+  BookParseResult parseContent(String content, {int from = 0}) {
     final doc = html_parser.parse(content);
 
     // ── Book title ────────────────────────────────────────────────────────────
@@ -169,12 +172,13 @@ class SyosetuHtmlParser extends BookInputParser {
 
     // ── Chapters ──────────────────────────────────────────────────────────────
     final chapters = <TranslatableChapter>[];
-    int chapterIndex = 0;
+    var chapterIndex = from;
 
     void tryAppendChapter(
       String chapterTitle,
       dom.Element bodyDiv, {
       String? sourceUrl,
+      int? siteNumber,
     }) {
       // Only parse the plain main-body class form requested by user:
       // div class="js-novel-text p-novel__text"
@@ -196,18 +200,21 @@ class SyosetuHtmlParser extends BookInputParser {
 
       if (htmlContent.isEmpty) return;
 
-      chapters.add(TranslatableChapter(
-        id: 'chapter_$chapterIndex',
-        title: chapterTitle,
-        htmlContent: htmlContent,
-        htmlPrefix: '',
-        htmlSuffix: '',
-        imageRefs: imageRefs,
-        originalFilename: 'chapter_$chapterIndex.xhtml',
-        pageType: 'chapter',
-        sourceHref: 'chapter_$chapterIndex.xhtml',
-        sourceUrl: sourceUrl,
-      ));
+      chapters.add(
+        TranslatableChapter(
+          id: 'chapter_$chapterIndex',
+          title: chapterTitle,
+          htmlContent: htmlContent,
+          htmlPrefix: '',
+          htmlSuffix: '',
+          imageRefs: imageRefs,
+          originalFilename: 'chapter_$chapterIndex.xhtml',
+          pageType: 'chapter',
+          sourceHref: 'chapter_$chapterIndex.xhtml',
+          sourceUrl: sourceUrl,
+          siteNumber: siteNumber,
+        ),
+      );
 
       chapterIndex++;
     }
@@ -225,6 +232,7 @@ class SyosetuHtmlParser extends BookInputParser {
           h1.text.trim(),
           bodyDiv,
           sourceUrl: _webAddress(container.attributes['data-source']),
+          siteNumber: int.tryParse(container.attributes['data-episode'] ?? ''),
         );
       }
     } else {

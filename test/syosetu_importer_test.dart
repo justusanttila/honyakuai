@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/input/domain/syosetu/chapter_numbers.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_pages.dart';
-import 'package:honyakuai/features/input/domain/syosetu_html_parser.dart';
 
 String indexPage({
   required List<(int, String)> episodes,
@@ -60,6 +60,17 @@ String episodePage(int n, String title, String body) =>
   </div>
 </article>
 </body></html>''';
+
+/// What the library has once [result] is stored after [before].
+HeldChapters heldAfter(SyosetuImportResult result, HeldChapters? before) =>
+    HeldChapters(
+      count: result.episodeCount,
+      first: before?.first ?? result.episodes.first.$1,
+      last: result.episodes.last.$1,
+      lastIndex: result.episodeCount - 1,
+      lastUrl: result.episodes.last.$2.source,
+      listed: result.listedEpisodes,
+    );
 
 void main() {
   group('SyosetuNovelRef', () {
@@ -235,16 +246,23 @@ void main() {
     late List<Uri> requests;
     late List<Duration> sleeps;
 
+    /// What the library has of the novel.
+    HeldChapters? library;
+    void keep(SyosetuImportResult result) =>
+        library = heldAfter(result, library);
+
     setUp(() async {
       tmp = await Directory.systemTemp.createTemp('syosetu_test');
       requests = [];
       sleeps = [];
+      library = null;
     });
     tearDown(() => tmp.delete(recursive: true));
 
     SyosetuImporter importer(Map<String, List<SyosetuResponse>> routes) {
       return SyosetuImporter(
         workDir: tmp,
+        held: (_) async => library,
         sleep: (d) async => sleeps.add(d),
         fetch: (uri) async {
           requests.add(uri);
@@ -278,67 +296,61 @@ void main() {
       // Episode 3 is gone (404).
     };
 
-    test(
-      'follows pagination, retries, skips missing and writes a parsable file',
-      () async {
-        final progress = <SyosetuImportProgress>[];
-        final result = await importer(novelRoutes()).importFromInput(
-          'https://ncode.syosetu.com/n1234ab/2/',
-          onProgress: progress.add,
-        );
+    test('follows pagination, retries and skips missing', () async {
+      final progress = <SyosetuImportProgress>[];
+      final result = await importer(novelRoutes()).importFromInput(
+        'https://ncode.syosetu.com/n1234ab/2/',
+        onProgress: progress.add,
+      );
 
-        expect(result.title, 'テスト小説');
-        expect(result.author, '山田太郎');
-        expect(result.episodeCount, 2);
-        expect(result.missingEpisodes, [3]);
-        expect(requests.map((u) => u.toString()), [
-          '$base/',
-          '$base/?p=2',
-          '$base/1/',
-          '$base/2/',
-          '$base/2/',
-          '$base/3/',
-        ]);
-        // A delay before every request after the first, plus one backoff.
-        expect(
-          sleeps.where((d) => d == const Duration(milliseconds: 500)),
-          hasLength(5),
-        );
-        expect(sleeps, contains(const Duration(seconds: 3)));
-        expect(progress.last.phase, 'writing');
+      expect(result.title, 'テスト小説');
+      expect(result.author, '山田太郎');
+      expect(result.episodeCount, 2);
+      expect(result.missingEpisodes, [3]);
+      expect(requests.map((u) => u.toString()), [
+        '$base/',
+        '$base/?p=2',
+        '$base/1/',
+        '$base/2/',
+        '$base/2/',
+        '$base/3/',
+      ]);
+      // A delay before every request after the first, plus one backoff.
+      expect(
+        sleeps.where((d) => d == const Duration(milliseconds: 500)),
+        hasLength(5),
+      );
+      expect(sleeps, contains(const Duration(seconds: 3)));
+      expect(progress.last.phase, 'writing');
 
-        final parsed = await SyosetuHtmlParser().parse(result.outputPath);
-        expect(parsed.title, 'テスト小説');
-        expect(parsed.author, '山田太郎');
-        expect(parsed.chapters.map((c) => c.title), ['一話', '二話']);
-        expect(parsed.chapters.first.htmlContent, contains('本文一'));
-        expect(parsed.chapters.first.htmlContent, isNot(contains('前書き')));
-      },
-    );
+      final parsed = await result.parsed();
+      expect(parsed.title, 'テスト小説');
+      expect(parsed.author, '山田太郎');
+      expect(parsed.chapters.map((c) => c.title), ['一話', '二話']);
+      expect(parsed.chapters.first.htmlContent, contains('本文一'));
+      expect(parsed.chapters.first.htmlContent, isNot(contains('前書き')));
+    });
 
-    test(
-      'a rerun uses cached episodes and only fetches what is missing',
-      () async {
-        await importer(novelRoutes()).importFromInput('n1234ab');
-        requests.clear();
+    test('a rerun only fetches what comes after the chapters stored', () async {
+      keep(await importer(novelRoutes()).importFromInput('n1234ab'));
+      requests.clear();
 
-        final routes = novelRoutes()
-          ..['$base/3/'] = [SyosetuResponse(200, episodePage(3, '三話', '本文三'))];
-        final result = await importer(routes).importFromInput('n1234ab');
+      final routes = novelRoutes()
+        ..['$base/3/'] = [SyosetuResponse(200, episodePage(3, '三話', '本文三'))];
+      final result = await importer(routes).importFromInput('n1234ab');
 
-        // The two episodes in the file are kept as they are; only the
-        // episode after them is downloaded.
-        expect(result.keptEpisodes, 2);
-        expect(result.addedEpisodes, 1);
-        expect(result.episodeCount, 3);
-        expect(result.missingEpisodes, isEmpty);
-        expect(requests.map((u) => u.toString()), [
-          '$base/',
-          '$base/?p=2',
-          '$base/3/',
-        ]);
-      },
-    );
+      // The two chapters stored stay as they are; only the
+      // episode after them is downloaded.
+      expect(result.keptEpisodes, 2);
+      expect(result.addedEpisodes, 1);
+      expect(result.episodeCount, 3);
+      expect(result.missingEpisodes, isEmpty);
+      expect(requests.map((u) => u.toString()), [
+        '$base/',
+        '$base/?p=2',
+        '$base/3/',
+      ]);
+    });
 
     test('a new import can start at a later chapter', () async {
       Map<String, List<SyosetuResponse>> routes() => {
@@ -363,9 +375,10 @@ void main() {
         '$base/3/',
         '$base/4/',
       ]);
-      final book = await SyosetuHtmlParser().parse(first.outputPath);
+      final book = await first.parsed();
       expect(book.chapters.map((c) => c.title), ['3話', '4話']);
-      expect(await webNovelChapterRange(first.outputPath), (first: 3, last: 4));
+      expect(first.episodes.map((e) => e.$1), [3, 4]);
+      keep(first);
 
       // Loading more goes on after the last chapter, not back to 1.
       requests.clear();
@@ -418,9 +431,11 @@ void main() {
       });
 
       test('the next ten are read from their own page on', () async {
-        await importer(
-          routes(),
-        ).importFromInput('n1234ab', maxNewEpisodes: 5, firstEpisode: 1191);
+        keep(
+          await importer(
+            routes(),
+          ).importFromInput('n1234ab', maxNewEpisodes: 5, firstEpisode: 1191),
+        );
         expect(contents(), ['$base/?p=12', '$base/?p=33']);
 
         requests.clear();
@@ -434,16 +449,16 @@ void main() {
         expect(more.author, '山田太郎');
         expect(more.skippedEpisodes, 1190);
         expect(more.remainingEpisodes, 3300 - 1205);
-        expect(await webNovelChapterRange(more.outputPath), (
-          first: 1191,
-          last: 1205,
-        ));
+        expect(more.episodes.first.$1, 1196);
+        expect(more.episodes.last.$1, 1205);
       });
 
       test('after the last chapter there is nothing more to load', () async {
-        await importer(
-          routes(),
-        ).importFromInput('n1234ab', maxNewEpisodes: 5, firstEpisode: 3296);
+        keep(
+          await importer(
+            routes(),
+          ).importFromInput('n1234ab', maxNewEpisodes: 5, firstEpisode: 3296),
+        );
         requests.clear();
         final more = await importer(
           routes(),
@@ -512,13 +527,10 @@ void main() {
         '$base/1/',
         '$base/2/',
       ]);
-      final sample = await SyosetuHtmlParser().parse(first.outputPath);
+      final sample = await first.parsed();
       expect(sample.chapters.map((c) => c.title), ['1話', '2話']);
 
-      // Episode 1 is gone from the cache: it must still come from the
-      // file, not from the site, so the book's first chapters stay as
-      // they were.
-      File('${tmp.path}/n1234ab/1.html').deleteSync();
+      keep(first);
       requests.clear();
       final more = await importer(
         routes(),
@@ -531,20 +543,61 @@ void main() {
         '$base/3/',
         '$base/4/',
       ]);
-      final parsed = await SyosetuHtmlParser().parse(more.outputPath);
-      expect(parsed.chapters.map((c) => c.title), ['1話', '2話', '3話', '4話']);
-      expect(parsed.chapters.first.htmlContent, contains('本文1'));
-      for (var i = 0; i < 2; i++) {
-        expect(parsed.chapters[i].htmlContent, sample.chapters[i].htmlContent);
-      }
+      // The new chapters come after the ones the book has.
+      final parsed = await more.parsed(from: 2);
+      expect(parsed.chapters.map((c) => c.title), ['3話', '4話']);
+      expect(parsed.chapters.map((c) => c.id), ['chapter_2', 'chapter_3']);
+      expect(parsed.chapters.map((c) => c.siteNumber), [3, 4]);
+      keep(more);
 
       final rest = await importer(routes()).importFromInput('n1234ab');
       expect(rest.addedEpisodes, 1);
       expect(rest.remainingEpisodes, 0);
+      expect(library!.listed, 5);
+    });
 
-      final previous = await importer(routes()).previousImport('n1234ab');
-      expect(previous!.episodes.map((e) => e.$1), [1, 2, 3, 4, 5]);
-      expect(previous.listedEpisodes, 5);
+    test('a stopped import goes on with the pages it downloaded, until '
+        'they are stored', () async {
+      final token = SyosetuCancelToken();
+      await expectLater(
+        importer(novelRoutes()).importFromInput(
+          'n1234ab',
+          cancel: token,
+          onProgress: (p) {
+            if (p.phase == 'episodes' && p.done == 1) token.cancel();
+          },
+        ),
+        throwsA(isA<SyosetuImportCancelled>()),
+      );
+      requests.clear();
+      final sites = importer(novelRoutes());
+      final result = await sites.importFromInput('n1234ab');
+      expect(result.cachedEpisodes, 1);
+      expect(requests.map((u) => '$u'), isNot(contains('$base/1/')));
+
+      await sites.clearPages(result.novel);
+      expect(tmp.listSync(), isEmpty);
+    });
+
+    test('a chapter gone from the site is told from a site that does not '
+        'answer', () async {
+      const novel = SyosetuNovelRef(
+        host: 'ncode.syosetu.com',
+        ncode: 'n1234ab',
+      );
+      final sites = importer({
+        '$base/1/': [SyosetuResponse(200, episodePage(1, '一話', '本文一'))],
+        '$base/2/': [const SyosetuResponse(503, 'busy')],
+      });
+      expect(
+        (await sites.chapterAt(novel, Uri.parse('$base/1/')))!.title,
+        '一話',
+      );
+      expect(await sites.chapterAt(novel, Uri.parse('$base/3/')), isNull);
+      await expectLater(
+        sites.chapterAt(novel, Uri.parse('$base/2/')),
+        throwsA(isA<SyosetuImportException>()),
+      );
     });
 
     test('a saved index page is used as the first page', () async {
@@ -573,7 +626,7 @@ void main() {
       final result = await importer({
         '$base/': [const SyosetuResponse(200, tanpen)],
       }).importFromInput('n1234ab');
-      final parsed = await SyosetuHtmlParser().parse(result.outputPath);
+      final parsed = await result.parsed();
       expect(parsed.chapters, hasLength(1));
       expect(parsed.chapters.single.title, '短編');
     });
@@ -603,13 +656,9 @@ void main() {
         sleeps.where((d) => d == const Duration(milliseconds: 500)),
         hasLength(3),
       );
-      final file = await File(result.outputPath).readAsString();
-      expect(file, contains('<link rel="canonical" href="$r18/">'));
-      expect(file, contains('data-source="$r18/2/"'));
-      expect(
-        SyosetuNovelRef.fromHtml(file),
-        const SyosetuNovelRef(host: 'novel18.syosetu.com', ncode: 'n1234ab'),
-      );
+      final parsed = await result.parsed();
+      expect(parsed.sourceUrl, '$r18/');
+      expect(parsed.chapters.last.sourceUrl, '$r18/2/');
     });
 
     test('an age check redirect gives a readable error', () async {
@@ -660,69 +709,6 @@ void main() {
       );
       await expectLater(future, throwsA(isA<SyosetuImportCancelled>()));
       expect(requests.where((u) => u.path.endsWith('/1/')), isEmpty);
-    });
-  });
-
-  group('facts read from a combined file', () {
-    late Directory tmp;
-    setUp(() async {
-      tmp = await Directory.systemTemp.createTemp('syosetu_facts');
-    });
-    tearDown(() => tmp.delete(recursive: true));
-
-    String combined(SyosetuNovelRef novel, int last, {int? listed}) =>
-        buildCombinedHtml(
-          novel: novel,
-          title: '本',
-          author: null,
-          episodes: [
-            for (var i = 1; i <= last; i++)
-              (i, SyosetuEpisode(title: '$i話', bodyHtml: '<p>本文$i</p>')),
-          ],
-          listedEpisodes: listed,
-        );
-
-    test('are read from the file and follow its changes', () async {
-      const novel = SyosetuNovelRef(
-        host: 'ncode.syosetu.com',
-        ncode: 'n1234ab',
-      );
-      final file = File('${tmp.path}/n1234ab.html')
-        ..writeAsStringSync(combined(novel, 2, listed: 5));
-      expect(await syosetuNovelOfFile(file.path), novel);
-      expect(await webNovelChapterRange(file.path), (first: 1, last: 2));
-      expect(await listedEpisodesOfFile(file.path), 5);
-
-      // Loading more chapters rewrites the file; the facts follow it.
-      file.writeAsStringSync(combined(novel, 4, listed: 9));
-      expect(await webNovelChapterRange(file.path), (first: 1, last: 4));
-      expect(await listedEpisodesOfFile(file.path), 9);
-
-      await file.delete();
-      expect(await syosetuNovelOfFile(file.path), isNull);
-      expect(await webNovelChapterRange(file.path), isNull);
-    });
-
-    test('keep the host of an R18 or Kakuyomu novel', () async {
-      for (final novel in const [
-        SyosetuNovelRef(host: SyosetuNovelRef.r18Host, ncode: 'n9999zz'),
-        SyosetuNovelRef(
-          host: SyosetuNovelRef.kakuyomuHost,
-          ncode: '16816927860000000000',
-        ),
-      ]) {
-        final file = File('${tmp.path}/${novel.fileKey}.html')
-          ..writeAsStringSync(combined(novel, 1));
-        expect(await syosetuNovelOfFile(file.path), novel);
-      }
-    });
-
-    test('are not looked for in other files', () async {
-      final file = File('${tmp.path}/notes.html')
-        ..writeAsStringSync('<html><body><p>No novel</p></body></html>');
-      expect(await syosetuNovelOfFile(file.path), isNull);
-      expect(await webNovelChapterRange(file.path), isNull);
-      expect(await syosetuNovelOfFile('${tmp.path}/book.epub'), isNull);
     });
   });
 }

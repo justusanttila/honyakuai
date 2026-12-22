@@ -2675,6 +2675,17 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _siteNumberMeta = const VerificationMeta(
+    'siteNumber',
+  );
+  @override
+  late final GeneratedColumn<int> siteNumber = GeneratedColumn<int>(
+    'site_number',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _paragraphCountMeta = const VerificationMeta(
     'paragraphCount',
   );
@@ -2709,6 +2720,7 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     originalFilename,
     imageRefs,
     sourceUrl,
+    siteNumber,
     paragraphCount,
     uid,
   ];
@@ -2821,6 +2833,12 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
         sourceUrl.isAcceptableOrUnknown(data['source_url']!, _sourceUrlMeta),
       );
     }
+    if (data.containsKey('site_number')) {
+      context.handle(
+        _siteNumberMeta,
+        siteNumber.isAcceptableOrUnknown(data['site_number']!, _siteNumberMeta),
+      );
+    }
     if (data.containsKey('paragraph_count')) {
       context.handle(
         _paragraphCountMeta,
@@ -2897,6 +2915,10 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
         DriftSqlType.string,
         data['${effectivePrefix}source_url'],
       ),
+      siteNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}site_number'],
+      ),
       paragraphCount: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}paragraph_count'],
@@ -2953,6 +2975,11 @@ class Chapter extends DataClass implements Insertable<Chapter> {
   /// opened. Null for a chapter from a file.
   final String? sourceUrl;
 
+  /// A web novel chapter's number on its site, where neither its page's
+  /// address nor its place in the book says it: a Kakuyomu novel imported
+  /// from a later chapter. Null otherwise (see `siteNumberOf`).
+  final int? siteNumber;
+
   /// How many lines the original has: the chapter's paragraph rows once
   /// they are all here. A web novel's untranslated lines stay on the device
   /// that has them, so another device sees from this that it lacks some.
@@ -2975,6 +3002,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     this.originalFilename,
     required this.imageRefs,
     this.sourceUrl,
+    this.siteNumber,
     this.paragraphCount,
     this.uid,
   });
@@ -2998,6 +3026,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     map['image_refs'] = Variable<String>(imageRefs);
     if (!nullToAbsent || sourceUrl != null) {
       map['source_url'] = Variable<String>(sourceUrl);
+    }
+    if (!nullToAbsent || siteNumber != null) {
+      map['site_number'] = Variable<int>(siteNumber);
     }
     if (!nullToAbsent || paragraphCount != null) {
       map['paragraph_count'] = Variable<int>(paragraphCount);
@@ -3028,6 +3059,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       sourceUrl: sourceUrl == null && nullToAbsent
           ? const Value.absent()
           : Value(sourceUrl),
+      siteNumber: siteNumber == null && nullToAbsent
+          ? const Value.absent()
+          : Value(siteNumber),
       paragraphCount: paragraphCount == null && nullToAbsent
           ? const Value.absent()
           : Value(paragraphCount),
@@ -3053,6 +3087,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       originalFilename: serializer.fromJson<String?>(json['originalFilename']),
       imageRefs: serializer.fromJson<String>(json['imageRefs']),
       sourceUrl: serializer.fromJson<String?>(json['sourceUrl']),
+      siteNumber: serializer.fromJson<int?>(json['siteNumber']),
       paragraphCount: serializer.fromJson<int?>(json['paragraphCount']),
       uid: serializer.fromJson<String?>(json['uid']),
     );
@@ -3073,6 +3108,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       'originalFilename': serializer.toJson<String?>(originalFilename),
       'imageRefs': serializer.toJson<String>(imageRefs),
       'sourceUrl': serializer.toJson<String?>(sourceUrl),
+      'siteNumber': serializer.toJson<int?>(siteNumber),
       'paragraphCount': serializer.toJson<int?>(paragraphCount),
       'uid': serializer.toJson<String?>(uid),
     };
@@ -3091,6 +3127,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     Value<String?> originalFilename = const Value.absent(),
     String? imageRefs,
     Value<String?> sourceUrl = const Value.absent(),
+    Value<int?> siteNumber = const Value.absent(),
     Value<int?> paragraphCount = const Value.absent(),
     Value<String?> uid = const Value.absent(),
   }) => Chapter(
@@ -3110,6 +3147,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
         : this.originalFilename,
     imageRefs: imageRefs ?? this.imageRefs,
     sourceUrl: sourceUrl.present ? sourceUrl.value : this.sourceUrl,
+    siteNumber: siteNumber.present ? siteNumber.value : this.siteNumber,
     paragraphCount: paragraphCount.present
         ? paragraphCount.value
         : this.paragraphCount,
@@ -3143,6 +3181,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           : this.originalFilename,
       imageRefs: data.imageRefs.present ? data.imageRefs.value : this.imageRefs,
       sourceUrl: data.sourceUrl.present ? data.sourceUrl.value : this.sourceUrl,
+      siteNumber: data.siteNumber.present
+          ? data.siteNumber.value
+          : this.siteNumber,
       paragraphCount: data.paragraphCount.present
           ? data.paragraphCount.value
           : this.paragraphCount,
@@ -3165,6 +3206,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           ..write('originalFilename: $originalFilename, ')
           ..write('imageRefs: $imageRefs, ')
           ..write('sourceUrl: $sourceUrl, ')
+          ..write('siteNumber: $siteNumber, ')
           ..write('paragraphCount: $paragraphCount, ')
           ..write('uid: $uid')
           ..write(')'))
@@ -3185,6 +3227,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     originalFilename,
     imageRefs,
     sourceUrl,
+    siteNumber,
     paragraphCount,
     uid,
   );
@@ -3204,6 +3247,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           other.originalFilename == this.originalFilename &&
           other.imageRefs == this.imageRefs &&
           other.sourceUrl == this.sourceUrl &&
+          other.siteNumber == this.siteNumber &&
           other.paragraphCount == this.paragraphCount &&
           other.uid == this.uid);
 }
@@ -3221,6 +3265,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
   final Value<String?> originalFilename;
   final Value<String> imageRefs;
   final Value<String?> sourceUrl;
+  final Value<int?> siteNumber;
   final Value<int?> paragraphCount;
   final Value<String?> uid;
   const ChaptersCompanion({
@@ -3236,6 +3281,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.originalFilename = const Value.absent(),
     this.imageRefs = const Value.absent(),
     this.sourceUrl = const Value.absent(),
+    this.siteNumber = const Value.absent(),
     this.paragraphCount = const Value.absent(),
     this.uid = const Value.absent(),
   });
@@ -3252,6 +3298,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.originalFilename = const Value.absent(),
     required String imageRefs,
     this.sourceUrl = const Value.absent(),
+    this.siteNumber = const Value.absent(),
     this.paragraphCount = const Value.absent(),
     this.uid = const Value.absent(),
   }) : bookId = Value(bookId),
@@ -3275,6 +3322,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Expression<String>? originalFilename,
     Expression<String>? imageRefs,
     Expression<String>? sourceUrl,
+    Expression<int>? siteNumber,
     Expression<int>? paragraphCount,
     Expression<String>? uid,
   }) {
@@ -3291,6 +3339,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       if (originalFilename != null) 'original_filename': originalFilename,
       if (imageRefs != null) 'image_refs': imageRefs,
       if (sourceUrl != null) 'source_url': sourceUrl,
+      if (siteNumber != null) 'site_number': siteNumber,
       if (paragraphCount != null) 'paragraph_count': paragraphCount,
       if (uid != null) 'uid': uid,
     });
@@ -3309,6 +3358,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Value<String?>? originalFilename,
     Value<String>? imageRefs,
     Value<String?>? sourceUrl,
+    Value<int?>? siteNumber,
     Value<int?>? paragraphCount,
     Value<String?>? uid,
   }) {
@@ -3325,6 +3375,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       originalFilename: originalFilename ?? this.originalFilename,
       imageRefs: imageRefs ?? this.imageRefs,
       sourceUrl: sourceUrl ?? this.sourceUrl,
+      siteNumber: siteNumber ?? this.siteNumber,
       paragraphCount: paragraphCount ?? this.paragraphCount,
       uid: uid ?? this.uid,
     );
@@ -3369,6 +3420,9 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     if (sourceUrl.present) {
       map['source_url'] = Variable<String>(sourceUrl.value);
     }
+    if (siteNumber.present) {
+      map['site_number'] = Variable<int>(siteNumber.value);
+    }
     if (paragraphCount.present) {
       map['paragraph_count'] = Variable<int>(paragraphCount.value);
     }
@@ -3393,6 +3447,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
           ..write('originalFilename: $originalFilename, ')
           ..write('imageRefs: $imageRefs, ')
           ..write('sourceUrl: $sourceUrl, ')
+          ..write('siteNumber: $siteNumber, ')
           ..write('paragraphCount: $paragraphCount, ')
           ..write('uid: $uid')
           ..write(')'))
@@ -9108,6 +9163,7 @@ typedef $$ChaptersTableCreateCompanionBuilder =
       Value<String?> originalFilename,
       required String imageRefs,
       Value<String?> sourceUrl,
+      Value<int?> siteNumber,
       Value<int?> paragraphCount,
       Value<String?> uid,
     });
@@ -9125,6 +9181,7 @@ typedef $$ChaptersTableUpdateCompanionBuilder =
       Value<String?> originalFilename,
       Value<String> imageRefs,
       Value<String?> sourceUrl,
+      Value<int?> siteNumber,
       Value<int?> paragraphCount,
       Value<String?> uid,
     });
@@ -9230,6 +9287,11 @@ class $$ChaptersTableFilterComposer
 
   ColumnFilters<String> get sourceUrl => $composableBuilder(
     column: $table.sourceUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get siteNumber => $composableBuilder(
+    column: $table.siteNumber,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9356,6 +9418,11 @@ class $$ChaptersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get siteNumber => $composableBuilder(
+    column: $table.siteNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get paragraphCount => $composableBuilder(
     column: $table.paragraphCount,
     builder: (column) => ColumnOrderings(column),
@@ -9445,6 +9512,11 @@ class $$ChaptersTableAnnotationComposer
 
   GeneratedColumn<String> get sourceUrl =>
       $composableBuilder(column: $table.sourceUrl, builder: (column) => column);
+
+  GeneratedColumn<int> get siteNumber => $composableBuilder(
+    column: $table.siteNumber,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get paragraphCount => $composableBuilder(
     column: $table.paragraphCount,
@@ -9543,6 +9615,7 @@ class $$ChaptersTableTableManager
                 Value<String?> originalFilename = const Value.absent(),
                 Value<String> imageRefs = const Value.absent(),
                 Value<String?> sourceUrl = const Value.absent(),
+                Value<int?> siteNumber = const Value.absent(),
                 Value<int?> paragraphCount = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
               }) => ChaptersCompanion(
@@ -9558,6 +9631,7 @@ class $$ChaptersTableTableManager
                 originalFilename: originalFilename,
                 imageRefs: imageRefs,
                 sourceUrl: sourceUrl,
+                siteNumber: siteNumber,
                 paragraphCount: paragraphCount,
                 uid: uid,
               ),
@@ -9575,6 +9649,7 @@ class $$ChaptersTableTableManager
                 Value<String?> originalFilename = const Value.absent(),
                 required String imageRefs,
                 Value<String?> sourceUrl = const Value.absent(),
+                Value<int?> siteNumber = const Value.absent(),
                 Value<int?> paragraphCount = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
               }) => ChaptersCompanion.insert(
@@ -9590,6 +9665,7 @@ class $$ChaptersTableTableManager
                 originalFilename: originalFilename,
                 imageRefs: imageRefs,
                 sourceUrl: sourceUrl,
+                siteNumber: siteNumber,
                 paragraphCount: paragraphCount,
                 uid: uid,
               ),

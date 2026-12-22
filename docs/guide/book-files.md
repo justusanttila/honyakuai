@@ -13,7 +13,7 @@ order: 4
   <li><strong>Pictures</strong>: the cover and every illustration, each kept where it was in the text. The reader shows them, and so does the exported EPUB.</li>
   <li><strong>Title and author</strong>, shown on the book page. A run translates them with the chapter titles, or do it on the book page under <strong>Details and titles</strong>.</li>
 </ul>
-<p>Everything is stored in the app, so the original file can be moved or deleted afterwards. On a phone, the book is copied into the app's own storage.</p>
+<p>Everything is stored in the app, so your file isn't needed again: move or delete it as you like. The app keeps no second copy of it.</p>
 
 <h3>Volumes of a Series</h3>
 <p>Each book file gets a series of its own unless you choose one under <strong>Add to</strong> on the Import screen. Import the volumes of a light novel into the <strong>same series</strong>: they share one <a href="#glossary" data-doc-go="glossary">glossary</a>, so the names settled in volume 1 are used in volume 5. A book you already imported can join a series with <strong>Series</strong> under <strong>Book settings</strong> in its ⋮ menu.</p>

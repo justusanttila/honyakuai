@@ -9,6 +9,7 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/project_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
+import 'package:honyakuai/features/books/presentation/book_files_cleanup.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/glossary/data/repositories/glossary_repository.dart';
 import 'package:honyakuai/features/glossary/presentation/providers/glossary_provider.dart';
@@ -181,7 +182,7 @@ void main() {
 
     test('deleting a book keeps the project glossary', () async {
       final project = await db.projectsDao.ensureProject();
-      final book = await library.addOrOpenFile(
+      final book = await library.addOrOpen(
         projectId: project,
         path: '/books/one.epub',
       );
@@ -217,19 +218,19 @@ void main() {
       () async {
         final first = await db.projectsDao.ensureProject();
         final second = await db.projectsDao.createProject('Other series');
-        final one = await library.addOrOpenFile(
+        final one = await library.addOrOpen(
           projectId: first,
           path: '/books/one.epub',
           inputStyle: 'epub',
         );
-        await library.addOrOpenFile(projectId: first, path: '/books/two.epub');
+        await library.addOrOpen(projectId: first, path: '/books/two.epub');
 
         expect(
           [for (final b in await db.booksDao.getProjectBooks(first)) b.title],
           ['one', 'two'],
         );
         // Adding the same file again opens the same book.
-        final again = await library.addOrOpenFile(
+        final again = await library.addOrOpen(
           projectId: first,
           path: '/books/one.epub',
         );
@@ -237,7 +238,7 @@ void main() {
         expect(await db.booksDao.getProjectBooks(first), hasLength(2));
 
         await expectLater(
-          library.addOrOpenFile(projectId: second, path: '/books/one.epub'),
+          library.addOrOpen(projectId: second, path: '/books/one.epub'),
           throwsA(isA<BookInOtherProjectException>()),
         );
         expect(await db.booksDao.getProjectBooks(second), isEmpty);
@@ -246,7 +247,7 @@ void main() {
 
     test('a book whose file moved keeps its translation', () async {
       final project = await db.projectsDao.ensureProject();
-      final book = await library.addOrOpenFile(
+      final book = await library.addOrOpen(
         projectId: project,
         path: '/books/one.epub',
       );
@@ -265,7 +266,7 @@ void main() {
         ),
         hasLength(1),
       );
-      final reopened = await library.addOrOpenFile(
+      final reopened = await library.addOrOpen(
         projectId: project,
         path: '/elsewhere/renamed.epub',
       );
@@ -275,11 +276,11 @@ void main() {
     test('deleting a project deletes its books and glossary only', () async {
       final first = await db.projectsDao.ensureProject();
       final second = await db.projectsDao.createProject('Other series');
-      final kept = await library.addOrOpenFile(
+      final kept = await library.addOrOpen(
         projectId: first,
         path: '/books/one.epub',
       );
-      final gone = await library.addOrOpenFile(
+      final gone = await library.addOrOpen(
         projectId: second,
         path: '/books/two.epub',
       );
@@ -352,11 +353,11 @@ void main() {
       'a series of several books is not renamed after one of them',
       () async {
         final first = await db.projectsDao.createProject('one');
-        final a = await library.addOrOpenFile(
+        final a = await library.addOrOpen(
           projectId: first,
           path: '/b/one.epub',
         );
-        await library.addOrOpenFile(projectId: first, path: '/b/two.epub');
+        await library.addOrOpen(projectId: first, path: '/b/two.epub');
         await db.booksDao.updateTranslatedMetadata(a.id, 'One', '');
         expect((await db.projectsDao.getProject(first))!.name, 'one');
       },
@@ -364,11 +365,11 @@ void main() {
 
     test('moving a book to a new series copies the glossary', () async {
       final first = await db.projectsDao.ensureProject();
-      final book = await library.addOrOpenFile(
+      final book = await library.addOrOpen(
         projectId: first,
         path: '/b/one.epub',
       );
-      await library.addOrOpenFile(projectId: first, path: '/b/two.epub');
+      await library.addOrOpen(projectId: first, path: '/b/two.epub');
       final c = await container(db);
       c.read(currentProjectIdProvider.notifier).state = first;
       await c
@@ -390,15 +391,15 @@ void main() {
 
     test('splitting a series gives each book but the first its own', () async {
       final first = await db.projectsDao.ensureProject();
-      final one = await library.addOrOpenFile(
+      final one = await library.addOrOpen(
         projectId: first,
         path: '/b/one.epub',
       );
-      final two = await library.addOrOpenFile(
+      final two = await library.addOrOpen(
         projectId: first,
         path: '/b/two.epub',
       );
-      final three = await library.addOrOpenFile(
+      final three = await library.addOrOpen(
         projectId: first,
         path: '/b/three.epub',
       );
@@ -456,10 +457,38 @@ void main() {
       expect(c.read(currentBookIdProvider), one.id);
     });
 
+    test('a book from an older version lets go of its file at the start and '
+        'stays open', () async {
+      final tmp = await Directory.systemTemp.createTemp('cleanup');
+      addTearDown(() => tmp.delete(recursive: true));
+      final file = await writeTinyEpub('${tmp.path}/old.epub');
+      final book = await library.addOrOpen(
+        projectId: await db.projectsDao.ensureProject(),
+        path: file.path,
+      );
+      await addText(db, book.id);
+      await db.customStatement(
+        "UPDATE books SET images_stored_at = '2026-01-01T00:00:00Z', "
+        "cover_picture = ''",
+      );
+      final c = await container(db);
+      await c.read(projectControllerProvider).openBook(book);
+      expect(c.read(epubPathProvider), file.path);
+
+      await c.read(bookFilesCleanupProvider.future);
+
+      expect((await db.booksDao.getBook(book.id))!.epubPath, isNull);
+      expect(c.read(epubPathProvider), missingFilePath(book.id));
+      expect(c.read(currentBookIdProvider), book.id);
+      expect(c.read(epubPathValidProvider), isTrue);
+      // It is the user's own file.
+      expect(file.existsSync(), isTrue);
+    });
+
     test('the app reopens the project of the book that was open', () async {
       final first = await db.projectsDao.ensureProject();
       final second = await db.projectsDao.createProject('Other series');
-      await library.addOrOpenFile(projectId: second, path: '/books/two.epub');
+      await library.addOrOpen(projectId: second, path: '/books/two.epub');
       final c = await container(
         db,
         prefs: {'epub_path': '/books/two.epub', 'current_project_id': first},

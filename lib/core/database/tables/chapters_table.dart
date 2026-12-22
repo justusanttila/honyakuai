@@ -43,6 +43,11 @@ class Chapters extends Table {
   /// opened. Null for a chapter from a file.
   TextColumn get sourceUrl => text().nullable()();
 
+  /// A web novel chapter's number on its site, where neither its page's
+  /// address nor its place in the book says it: a Kakuyomu novel imported
+  /// from a later chapter. Null otherwise (see `siteNumberOf`).
+  IntColumn get siteNumber => integer().nullable()();
+
   /// How many lines the original has: the chapter's paragraph rows once
   /// they are all here. A web novel's untranslated lines stay on the device
   /// that has them, so another device sees from this that it lacks some.
@@ -55,6 +60,6 @@ class Chapters extends Table {
 
   @override
   List<Set<Column>> get uniqueKeys => [
-        {bookId, chapterIndex},
-      ];
+    {bookId, chapterIndex},
+  ];
 }
