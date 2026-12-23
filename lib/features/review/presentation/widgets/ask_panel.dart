@@ -15,6 +15,7 @@ import '../../../../core/utils/open_link.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
+import '../../../ai/presentation/keep_end_scroll_controller.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../reader/domain/original_text.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
@@ -255,7 +256,7 @@ class _AskPanelState extends State<AskPanel> {
   final _turns = <ExplainTurn>[];
   final _question = TextEditingController();
   final _focus = FocusNode();
-  final _scroll = ScrollController();
+  final _scroll = KeepEndScrollController();
   StreamSubscription<String>? _subscription;
   CancelToken? _cancel;
   GenerationPhase _phase = GenerationPhase.waiting;

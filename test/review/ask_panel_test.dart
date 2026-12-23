@@ -126,6 +126,80 @@ void main() {
     expect(second.last.content, 'Why not Maou?');
   });
 
+  testWidgets('the end of the answer moves up with the keyboard, unless '
+      'reading further up', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ai = AIService(
+      apiKey: 'x',
+      provider: AIProvider.anthropic,
+      model: 'test',
+      backend: _TextBackend([
+        [for (var i = 0; i < 40; i++) 'Point $i.'].join('\n\n'),
+      ]),
+    );
+    final explain = ExplainContext.fromDocument(
+      paired('魔王が来た。', 'The Demon King came.'),
+      first: 1,
+      selection: 'Demon King',
+    )!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showAskPanel(
+                context,
+                AskPanel(
+                  bookId: 'book',
+                  passage: explain,
+                  explainer: PassageExplainer(ai: ai, context: explain),
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('conversation-composer-field'));
+    final list = find
+        .ancestor(
+          of: find.textContaining('Point 39.'),
+          matching: find.byType(SingleChildScrollView),
+        )
+        .first;
+    ScrollPosition position() =>
+        tester.widget<SingleChildScrollView>(list).controller!.position;
+    Future<void> keyboard(double from, double to) async {
+      for (var i = 1; i <= 10; i++) {
+        tester.view.viewInsets = FakeViewPadding(
+          bottom: from + (to - from) * i / 10,
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    position().jumpTo(position().maxScrollExtent);
+    await tester.pump();
+    for (var i = 0; i < 2; i++) {
+      await keyboard(0, 350);
+      expect(tester.getRect(field).bottom, lessThan(450));
+      expect(position().pixels, position().maxScrollExtent);
+      await keyboard(350, 0);
+      expect(position().pixels, position().maxScrollExtent);
+    }
+
+    position().jumpTo(100);
+    await tester.pump();
+    await keyboard(0, 350);
+    expect(position().pixels, 100);
+  });
+
   testWidgets('a follow-up moves to the top, its answer below it', (
     tester,
   ) async {
