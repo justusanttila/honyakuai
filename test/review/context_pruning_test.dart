@@ -79,6 +79,44 @@ void main() {
     expect(fitted.droppedGroups, 3);
   });
 
+  test('a small context keeps the newest group even when the new text takes '
+      'the whole target', () {
+    final c = conversation(4); // 900 tokens
+    final fitted = ContextPruner.fit(
+      messages: c.messages,
+      groupStarts: c.starts,
+      limit: 1000,
+      incoming: 500,
+    );
+    expect(fitted.droppedGroups, 3);
+    expect(fitted.messages, [c.messages.first, ...c.messages.sublist(7)]);
+  });
+
+  test('long tool results are left out oldest first, and only as many as '
+      'needed', () {
+    mpa.ChatMessage read(String id) => mpa.ChatMessage.toolResult(
+        toolCallId: id, content: 'x' * 1000); // 400 tokens
+    final messages = [
+      msg('system', 100),
+      msg('user', 100),
+      read('a'),
+      read('b'),
+      msg('assistant', 100),
+      read('c'),
+    ];
+    expect(
+      ContextPruner.shedResults(messages: messages, limit: 2000, incoming: 100),
+      same(messages),
+    );
+    final shed = ContextPruner.shedResults(
+        messages: messages, limit: 1500, incoming: 100);
+    expect([for (final m in shed) if (m.toolCallId != null) m.content],
+        [ContextPruner.shedNote, ContextPruner.shedNote, 'x' * 1000]);
+    expect([for (final m in shed) m.toolCallId],
+        [null, null, 'a', 'b', null, 'c']);
+    expect(shed[4], same(messages[4]));
+  });
+
   test('the provider\'s token count corrects the estimate', () {
     final c = conversation(2); // estimated 500
     final fitted = ContextPruner.fit(

@@ -114,7 +114,8 @@ class AssistantContextSheet extends ConsumerWidget {
           details: assistant == null
               ? const []
               : [
-                  'When full, the oldest messages are left out'
+                  'When full, the chapters it read earlier are left out '
+                      'first, then the oldest messages'
                       '${assistant.dropped > 0 ? ' (${assistant.dropped} '
                                 'so far)' : ''}.',
                   ..._cacheAndSource(assistant),

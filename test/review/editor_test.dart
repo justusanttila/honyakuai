@@ -152,6 +152,105 @@ void main() {
           database: db,
         );
 
+    test('many chapters read do not push out what was said, in Ask or after '
+        'moving to the Assistant', () async {
+      await db.seedBook('long');
+      await db.seedChapter('long', 0, [
+        for (var i = 0; i < 150; i++)
+          (
+            '彼女は静かに部屋に入ってきて、何も言わずに椅子に座った。$i',
+            'She came quietly into the room and sat down on the chair. $i',
+          ),
+      ]);
+      mpa.ToolTurn read(String id) => call(id, 'read_chapter', {'chapter': 1});
+      final backend = QueueBackend([
+        read('r1'),
+        say('Second answer.'),
+        // Never done reading: this message ends at the limit of steps.
+        for (var i = 0; i < 24; i++) read('s$i'),
+        say('Fourth answer.'),
+        say('Fifth answer.'),
+      ]);
+      final workspace = EditorWorkspace(
+        bookId: 'long',
+        repository: repo,
+        loadGlossary: () async => glossary,
+        saveGlossary: (_) async {},
+        retranslate: (_, _, _, {onlyMissing = false}) async => 'done',
+        onEdit: (_) {},
+      );
+      final aside = EditorChat.aside(
+        workspace: workspace,
+        backend: backend,
+        model: 'm',
+        database: db,
+        contextLength: () => 32000,
+        systemPrompt: PassageExplainer.followUpPromptFor,
+        toolNames: PassageExplainer.followUpTools,
+        opening: PassageExplainer(
+          ai: AIService(apiKey: 'k', provider: AIProvider.openai, model: 'm'),
+          context: ExplainContext.fromDocument(
+            (await repo.chapter('long', 0)).document,
+            first: 1,
+            selection: 'quietly',
+          )!,
+        ).opening([ExplainTurn(null)..answer = 'First answer.']),
+      );
+      void expectSent(List<String> texts) {
+        final sent = backend.requests.last.map((m) => m.content).join('\n');
+        for (final text in texts) {
+          expect(sent, contains(text));
+        }
+      }
+
+      await aside.send('Second question');
+      await aside.send('Third question');
+      expect((aside.entries.last as ErrorEntry).message,
+          startsWith('Stopped after too many steps'));
+      await aside.send('Fourth question');
+      const said = [
+        'First answer.',
+        'Second question',
+        'Second answer.',
+        'Third question',
+        'Fourth question',
+      ];
+      expectSent(said);
+
+      final chat = EditorChat(
+        workspace: workspace,
+        backend: backend,
+        model: 'm',
+        database: db,
+        contextLength: () => 32000,
+      );
+      await chat.load();
+      await chat.continueFrom(aside);
+      await chat.send('Fifth question');
+      expectSent([...said, 'Fourth answer.', 'Fifth question']);
+    });
+
+    test('calls over the limit are answered as not run', () async {
+      final backend = QueueBackend([
+        for (var turn = 0; turn < 5; turn++)
+          mpa.ToolTurn(toolCalls: [
+            for (var i = 0; i < 16; i++)
+              mpa.ToolCall(
+                  id: 't$turn-$i', name: 'list_chapters', arguments: const {}),
+          ]),
+        say('Done.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Look at everything');
+      await chat.send('Go on');
+      final answers = {
+        for (final m in backend.requests.last)
+          if (m.toolCallId != null) m.toolCallId!: m.content,
+      };
+      expect(answers, hasLength(80));
+      expect(answers['t4-0'], startsWith('Not run: too many tool calls'));
+    });
+
     test('a conversation taken along from Ask is a chat of its own and is '
         'read back short', () async {
       final chat = chatWith(QueueBackend([say('Hello.')]), []);

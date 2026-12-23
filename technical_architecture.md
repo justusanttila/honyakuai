@@ -450,7 +450,8 @@ takes its place:
   batches only when the next request would not fit, down to 60% of the
   context length, so requests between prunes stay append-only. Japanese
   is counted at one token per character. Glossary entries are given again
-  after a prune.
+  after a prune. In a small context the newest batches keep at least half
+  of the room the new text leaves.
 - A new session can be seeded with the text before the request in the book
   (English only, or source and English; `earlierText`), cut from the front to at most a quarter of the
   context.
@@ -629,8 +630,11 @@ because they reject forced tool choice.
   the model, checked against the text shown, and the model is told in the
   conversation. The conversation is stored in
   `ai_sessions`, with the chat as shown (its cards, what waits for the
-  user, undo) in the `state` column (`StoredChat`), and pruned whole turns at a time to fit the context
-  length. A book keeps its 20 chats used last (`EditorChat.keptChats`), one
+  user, undo) in the `state` column (`StoredChat`). When it outgrows the context
+  length, the chapters and other long tool results in it are replaced with
+  a short note first, oldest first (`ContextPruner.shedResults`), as the
+  model can read them again; only then are the oldest turns dropped, whole.
+  This happens before each message, not between the steps of one answer. A book keeps its 20 chats used last (`EditorChat.keptChats`), one
   of them active; `recentChatsProvider` lists them by the `title` in their
   state, written by the model after the first answer (`writeChatTitle`,
   review/domain/chat_title.dart), or by their first question. The chat UI comes from `conversation_ui`. Each user message

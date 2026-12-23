@@ -634,7 +634,11 @@ class EditorChat extends ChangeNotifier {
   /// Gives every tool call that has no result yet one, so the provider
   /// accepts the next user message. Happens when proposals were waiting
   /// as the app closed, or a mutation timed out.
-  void _answerOpenCalls() {
+  void _answerOpenCalls([
+    String answer =
+        'Not applied: the user wrote a new message instead of '
+        'deciding on this change.',
+  ]) {
     final answered = {
       for (final m in _messages)
         if (m.toolCallId != null) m.toolCallId!,
@@ -652,9 +656,7 @@ class EditorChat extends ChangeNotifier {
       _messages.add(
         mpa.ChatMessage.toolResult(
           toolCallId: call.id,
-          content:
-              'Not applied: the user wrote a new message instead of '
-              'deciding on this change.',
+          content: answer,
           isError: true,
         ),
       );
@@ -780,12 +782,27 @@ class EditorChat extends ChangeNotifier {
     );
   }
 
-  /// Drops the oldest turns, whole, when the conversation would not fit
-  /// the context length with the new message and room for the work it
-  /// starts. The system message always stays. The chat on screen keeps
+  /// Makes the conversation shorter when it would not fit the context
+  /// length with the new message and room for the work it starts: first
+  /// without the chapters and other text the model read earlier, then, if
+  /// that is not enough, without the oldest turns, whole. The system
+  /// message always stays. The chat on screen keeps
   /// showing everything; only what the model is sent gets shorter.
   void _makeRoom(String incoming) {
     final limit = _contextLength();
+    // Room for reading and an answer, but no more than a third of a small
+    // context, so the conversation itself keeps a place in it.
+    final work = 2 * ContextPruner.outputReserve(limit ~/ 2, _wantedOutput);
+    final room = ContextPruner.estimateText(incoming) + work + _margin;
+    final shed = ContextPruner.shedResults(
+      messages: _messages,
+      limit: limit,
+      incoming: room,
+    );
+    if (!identical(shed, _messages)) {
+      _messages = shed;
+      _meter.invalidate();
+    }
     final fitted = ContextPruner.fit(
       messages: _messages,
       groupStarts: [
@@ -793,10 +810,7 @@ class EditorChat extends ChangeNotifier {
           if (_messages[i].role == 'user') i,
       ],
       limit: limit,
-      incoming:
-          ContextPruner.estimateText(incoming) +
-          2 * ContextPruner.outputReserve(limit, _wantedOutput) +
-          _margin,
+      incoming: room,
     );
     if (!fitted.pruned) return;
     AppLogger().i(
@@ -1044,6 +1058,20 @@ class EditorChat extends ChangeNotifier {
         _endTurn();
         if (outcome.cancelled) {
           entries.add(ErrorEntry(_id('error'), 'Stopped.'));
+        } else if (outcome.failure is mpa.ToolLimitExceededFailure) {
+          // The calls over the limit never ran, so the model is not told
+          // that the user passed over a change.
+          _answerOpenCalls(
+            'Not run: too many tool calls for one message. Call it again if '
+            'you still need it.',
+          );
+          entries.add(
+            ErrorEntry(
+              _id('error'),
+              'Stopped after too many steps for one message. Send another '
+              'message, such as "go on", to continue from here.',
+            ),
+          );
         } else if (outcome.failure != null) {
           entries.add(ErrorEntry(_id('error'), outcome.failure!.message));
         }

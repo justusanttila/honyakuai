@@ -134,7 +134,12 @@ class ContextPruner {
 
     final head = messages.sublist(0, starts.first);
     final headTokens = tokensOf(head);
-    final target = (limit * keepRatio).floor();
+    final room = limit - headTokens - incoming;
+    final target = (limit * keepRatio).floor() - headTokens - incoming;
+    // In a small context the new text and its answer take most of the
+    // target, or all of it: the newest groups still get half of what is
+    // left, or every request would start from nothing.
+    final budget = target > room ~/ 2 ? target : room ~/ 2;
 
     // Walk back from the newest group, keeping groups while they fit.
     var kept = starts.length;
@@ -142,7 +147,7 @@ class ContextPruner {
     for (var g = starts.length - 1; g >= 0; g--) {
       final end = g + 1 < starts.length ? starts[g + 1] : messages.length;
       final size = tokensOf(messages.getRange(starts[g], end));
-      if (headTokens + keptTokens + size + incoming > target) break;
+      if (keptTokens + size > budget) break;
       keptTokens += size;
       kept = g;
     }
@@ -152,6 +157,43 @@ class ContextPruner {
       droppedGroups: kept,
       tokens: headTokens + keptTokens,
     );
+  }
+
+  /// What stands in for a tool result left out by [shedResults].
+  static const shedNote =
+      '[Left out to make room in the conversation. Read it again if you '
+      'need it.]';
+
+  /// Leaves the long tool results out of [messages], oldest first, until
+  /// what is left and [incoming] fit [keepRatio] of [limit]; [messages]
+  /// itself when they fit the limit as they are. In a chat about a book
+  /// nearly all of the context is text the model read, which it can read
+  /// again; what was said takes little and can't be had back, so this goes
+  /// before dropping any turn.
+  static List<mpa.ChatMessage> shedResults({
+    required List<mpa.ChatMessage> messages,
+    required int limit,
+    required int incoming,
+  }) {
+    var tokens = estimate(messages) + incoming;
+    if (tokens <= limit) return messages;
+    final target = (limit * keepRatio).floor();
+    final note = estimateText(shedNote);
+    return [
+      for (final m in messages)
+        if (m.toolCallId case final id?
+            when tokens > target && estimateText(m.content) > 4 * note)
+          () {
+            tokens -= estimateText(m.content) - note;
+            return mpa.ChatMessage.toolResult(
+              toolCallId: id,
+              content: shedNote,
+              isError: m.toolResultIsError,
+            );
+          }()
+        else
+          m,
+    ];
   }
 
   /// How many tokens the answer may take: [wanted], or less when the
