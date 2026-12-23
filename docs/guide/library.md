@@ -16,7 +16,7 @@ order: 3
 </ul>
 
 <h3>Shelves</h3>
-<p>A shelf holds any series you put on it, and a series can be on several. Tap a shelf at the top of the Library to see only its books, or turn on <strong>Group by shelf</strong> in the menu to see all shelves as sections that fold. <strong>Sort with AI</strong> asks the <a href="#find-a-novel" data-doc-go="find-a-novel">library chat</a> to suggest shelves for your books.</p>
+<p>A shelf holds any series you put on it, and a series can be on several. Tap a shelf at the top of the Library to see only its books, or turn on <strong>Group by shelf</strong> in the menu to see all shelves as sections that fold. The <a href="#find-a-novel" data-doc-go="find-a-novel">library chat</a> can sort your books onto shelves too: ask it to, and approve what it suggests.</p>
 
 <h3>Titles You Can Read</h3>
 <p><strong>Translate titles</strong> in the Library's menu translates the titles of every book that still has only its original one. <strong>Translate the titles of new books</strong> on the Import screen does it for each book as you add it.</p>

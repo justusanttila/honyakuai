@@ -41,5 +41,5 @@ order: 13
   <li>On Android the assistant keeps working when you leave the app, and a notification says when it replied or needs your approval.</li>
   <li>Sending a new message while changes wait for approval, to ask about them say, leaves them unapplied; the ones you already approved stay applied. <strong>Apply</strong> on the card still applies one afterwards, unless its paragraph has changed since.</li>
   <li>A conversation from <strong>Ask</strong> in the reader can go on here, as a chat of its own: choose <strong>Continue in Assistant</strong> in its ⋮ menu.</li>
-  <li>On a wide window, open the assistant beside the Review tab with <strong>Side by side</strong>.</li>
+  <li>On a wide window, <strong>Translate</strong>, <strong>Review</strong> and <strong>Assistant</strong> at the top open and close beside each other, so you can have the assistant next to the text. On a computer, Ctrl+1, 2 and 3 do the same.</li>
 </ul>
