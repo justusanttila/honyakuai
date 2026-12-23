@@ -22,6 +22,8 @@ class GlossaryNames {
     }
   }
 
+  static final _brackets = RegExp(r'[<>\[\]]');
+
   final List<GlossaryEntry> glossary;
   final LanguageProfile language;
 
@@ -99,7 +101,12 @@ class GlossaryNames {
   /// English.
   bool isMissing(GlossaryEntry entry, String source, String translation) {
     final term = entry.term.trim();
-    final english = entry.preferredEnglish.trim().toLowerCase();
+    // "<Fireball>" in the glossary is right as "Fireball" too: the brackets
+    // follow the original, not the entry.
+    final english = entry.preferredEnglish
+        .replaceAll(_brackets, '')
+        .trim()
+        .toLowerCase();
     if (term.isEmpty || english.isEmpty) return false;
     final parts = partsOf(term);
     var text = source;
@@ -120,7 +127,7 @@ class GlossaryNames {
         language.isJapanese && _alsoAWord.hasMatch(name)
         ? _personSuffixes.any((suffix) => contains('$name$suffix'))
         : contains(name);
-    final lower = translation.toLowerCase();
+    final lower = translation.replaceAll(_brackets, '').toLowerCase();
     if (mentions(term) || (parts.length > 1 && contains(parts.join()))) {
       return !lower.contains(english) &&
           // A full name may be shortened after first mention.

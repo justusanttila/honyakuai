@@ -46,6 +46,16 @@ Return ONLY the translated title, no JSON, no extra text.
 
 Chapter Title: \$originalTitle''';
 
+/// Brackets are the author's choice: a skill shown as it is used often has
+/// them and one mentioned in passing doesn't, so the translation has them
+/// only where the original does. Every prompt that writes translated text
+/// says so. 《 》 reaches the model as < > already in stored text.
+const String bracketsRule =
+    'Brackets around skills, techniques and system messages follow the original: '
+    'write <...> where it has <>, 〈〉 or 《》, [...] where it has [] or 【】, and add none where it has none. '
+    'Capital letters are enough to mark a skill name without brackets ("He used Shadow Step."). '
+    'This holds even where the glossary or earlier translated text has brackets the original lacks.';
+
 /// System prompt for the Markdown translation path (non-Grok, default).
 ///
 /// Input is Markdown converted from the source HTML.  The AI returns Markdown
@@ -65,9 +75,9 @@ TRANSLATION RULES (ALWAYS FOLLOW):
 7. -tachi (たち/達) after a name or pronoun: never write "X and others". Translate it naturally from context: "Kazuto and his friends", "Kazuto's group", "they", or name the people when the scene makes clear who they are. Never guess names that aren't clearly present or meant.
 
 LIGHT NOVEL CONVENTIONS:
-- System messages [Skill Activated] → keep brackets, translate.
+- System messages are translated too, e.g. [Skill Activated].
+- $bracketsRule
 - Inner thoughts → *italics* (wrap in * markers).
-- Skills/techniques → enclosed in <>.
 - Onomatopoeia/sound effects: Translate to English (e.g., あん → 'ahn', ん → 'mm', ぴくん → 'twitch', つ → 'tsu' or ''). Never leave untranslated.
 
 MARKDOWN CONVENTIONS (CRITICAL):

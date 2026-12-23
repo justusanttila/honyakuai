@@ -62,6 +62,7 @@ check.
 
 ### Fixed
 - **Broken Chapter Summaries**: A summary no longer ends up as one block on the chapter's first paragraph, with commas or its start missing. Chapters where that happened count as missing under Chapter summaries in Book settings, so one tap makes them again. The assistant also knows how long a summary should be.
+- **Brackets Around Skill Names**: The AI no longer puts <> around every skill name. Brackets are where the original has them, and a skill that is only mentioned reads as He used Shadow Step. Chapters already translated keep theirs until you translate them again.
 - **Quotation Marks in Translations**: With models that don't call tools, a paragraph could be cut off at a quotation mark the model didn't escape. It is saved whole now.
 - **Swiping Between Chapters**: Swipes back and forth over a chapter's end all count, also before the page has settled, and a swipe settles as fast as a tap turns the page.
 - **Sepia and Selected Text**: Sepia is clearly warmer than Light, and selected text shows in every reader theme.

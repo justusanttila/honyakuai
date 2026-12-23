@@ -51,7 +51,8 @@ Map<String, dynamic> glossaryEntriesSchemaFor(LanguagePair pair) => {
       'preferred_en': {
         'type': 'string',
         'description':
-            'Preferred ${pair.target.name} rendering, without notes in brackets.',
+            'Preferred ${pair.target.name} rendering, without notes in brackets '
+            'or brackets around it.',
       },
       'reading': {
         'type': ['string', 'null'],
