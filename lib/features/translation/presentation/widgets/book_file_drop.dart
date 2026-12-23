@@ -59,16 +59,14 @@ void bookFileDropped(List<String> paths) {
   final context = appNavigatorKey.currentContext;
   if (context == null || paths.isEmpty) return;
   for (final path in paths) {
-    if (InputStyleRegistry.findForFile(path) != null ||
-        TranslationFile.isPath(path)) {
+    if (InputStyleRegistry.canImport(path) || TranslationFile.isPath(path)) {
       showImportDialog(context, droppedFile: path);
       return;
     }
   }
   Snacks.of(context).warning(
     '${p.basename(paths.first)} is not a book file HonyakuAI reads. '
-    'Drop an EPUB, a translation file (.honyaku) or a saved Syosetu page '
-    '(.html).',
+    'Drop an EPUB or a translation file (.honyaku).',
   );
 }
 
@@ -105,7 +103,7 @@ class DropHint extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'EPUB, translation file or a saved Syosetu page',
+                  'EPUB or translation file',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ],

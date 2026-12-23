@@ -256,34 +256,6 @@ class SyosetuImporter {
     );
   }
 
-  /// Imports the novel that a saved page (index or any episode) belongs to.
-  /// A saved index page is used as page 1 of the table of contents.
-  Future<SyosetuImportResult> importFromSavedHtml(
-    String html, {
-    int? maxNewEpisodes,
-    int firstEpisode = 1,
-    void Function(SyosetuImportProgress)? onProgress,
-    SyosetuCancelToken? cancel,
-  }) {
-    final ref = SyosetuNovelRef.fromHtml(html);
-    if (ref == null) {
-      throw SyosetuImportException(
-        'Could not find which novel this page belongs to. Save the page '
-        'straight from ncode.syosetu.com, novel18.syosetu.com or '
-        'kakuyomu.jp, or paste its link.',
-      );
-    }
-    final page = parseIndexPageOf(ref, html);
-    return importNovel(
-      ref,
-      firstIndexPage: page.episodes.isNotEmpty ? page : null,
-      maxNewEpisodes: maxNewEpisodes,
-      firstEpisode: firstEpisode,
-      onProgress: onProgress,
-      cancel: cancel,
-    );
-  }
-
   /// Deletes the pages downloaded for [novel], once its chapters are
   /// stored.
   Future<void> clearPages(SyosetuNovelRef novel) async {
@@ -324,7 +296,6 @@ class SyosetuImporter {
   /// keep their numbers, and loading more later goes on after the last.
   Future<SyosetuImportResult> importNovel(
     SyosetuNovelRef requested, {
-    SyosetuIndexPage? firstIndexPage,
     int? maxNewEpisodes,
     int firstEpisode = 1,
     void Function(SyosetuImportProgress)? onProgress,
@@ -336,8 +307,7 @@ class SyosetuImporter {
       if (cancel?.isCancelled ?? false) throw SyosetuImportCancelled();
     }
 
-    // A bare ncode is tried on Narou, and a saved R18 page may name its
-    // Narou address; the site redirects, and later requests go straight to
+    // A bare ncode is tried on Narou; for an R18 novel the site redirects, and later requests go straight to
     // the host that answered.
     var novel = requested;
     void follow(SyosetuResponse res) {
@@ -378,9 +348,7 @@ class SyosetuImporter {
     }
     final visited = {pages.isEmpty ? 1 : startPage};
     if (pages.isEmpty) {
-      pages.add(
-        firstIndexPage ?? await _fetchIndex(novel, 1, checkCancel, follow),
-      );
+      pages.add(await _fetchIndex(novel, 1, checkCancel, follow));
     }
     bool enough() =>
         maxNewEpisodes != null &&

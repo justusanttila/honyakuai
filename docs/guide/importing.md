@@ -13,14 +13,13 @@ order: 5
   <li><strong>Nocturne, Moonlight and Midnight</strong>, Syosetu's 18+ sites. The library chat searches them once <strong>Include 18+ sites</strong> is on in Settings. The app from Google Play, the App Store or the Microsoft Store doesn't search them, and asks whether you're 18 or older before it imports a link to one.</li>
   <li><strong>Kakuyomu</strong></li>
 </ul>
-<p>You can also use a page you saved from Syosetu (.html) with <strong>Or use a saved page</strong>.</p>
 
 <h3>How Many Chapters</h3>
-<p>Leave <strong>Only the first</strong> on to import a sample, such as ten chapters, and load more once you know you like the story. <strong>Start at chapter</strong> skips chapters you've already read elsewhere; chapters keep the numbers they have on the site.</p>
+<p>Pick <strong>10</strong>, <strong>25</strong>, <strong>50</strong> or <strong>All</strong>, or <strong>Custom</strong> to type a number. Start with a few, and load more once you know you like the story. <strong>Start at chapter</strong> skips chapters you've already read elsewhere; chapters keep the numbers they have on the site.</p>
 <p>Imports run in the background. A bar over the book page shows how far one has come, and you can go on reading or translating while it downloads.</p>
 
 <h3>New Chapters</h3>
-<p>When the author posts new chapters, the book's chapter list shows <strong>Load N new</strong>. <strong>Check for new chapters</strong> in the book page's ⋮ menu looks right away, and <strong>Load more chapters</strong> in the chapter list's ⋮ menu brings in chapters you skipped at import, reading only the part of the contents they are on. New chapters can be loaded even while the book is being translated.</p>
+<p>When the author posts new chapters, the book's chapter list shows <strong>Load N new</strong>. <strong>Check for new chapters</strong> in the book page's ⋮ menu looks right away, and <strong>Load more chapters</strong> in the chapter list's ⋮ menu brings in chapters you skipped at import, reading only the part of the contents they are on. Both ask only how many chapters to load. New chapters can be loaded even while the book is being translated.</p>
 
 <h3>Follow a Novel</h3>
 <p><strong>Follow</strong> at the top of the book page checks for you. The Library shows how many new chapters there are until you open the book, and a notification tells you when you aren't in the app. Following syncs to your other devices.</p>

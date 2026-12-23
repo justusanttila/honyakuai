@@ -21,7 +21,7 @@ void main() {
     await tester.pump(Duration.zero);
   }
 
-  testWidgets('dialog offers a link field, saved-page option and Import', (
+  testWidgets('dialog offers a link field, chapter counts and Import', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -41,9 +41,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Web novel'), findsOneWidget);
-    // The link, how many chapters to take (the first 10 by default), and
-    // the chapter to start at (1 unless chapters were read elsewhere).
-    expect(find.byType(TextField), findsNWidgets(3));
+    // The link, and the chapter to start at (1 unless chapters were read elsewhere).
+    expect(find.byType(TextField), findsNWidgets(2));
     expect(
       tester
           .widget<TextField>(find.byKey(const Key('syosetu-start-chapter')))
@@ -51,13 +50,13 @@ void main() {
           .text,
       '1',
     );
-    expect(find.text('Only the first'), findsOneWidget);
-    final limit = tester.widget<Checkbox>(
-      find.byKey(const Key('syosetu-limit')),
-    );
-    expect(limit.value, isTrue);
-    expect(find.widgetWithText(TextField, '10'), findsOneWidget);
-    expect(find.text('Or use a saved page (.html)'), findsOneWidget);
+    ChoiceChip chip(String label) =>
+        tester.widget(find.widgetWithText(ChoiceChip, label));
+    expect(chip('10').selected, isTrue);
+    for (final label in ['25', '50', 'All', 'Custom']) {
+      expect(chip(label).selected, isFalse);
+    }
+    expect(find.textContaining('.html'), findsNothing);
     expect(find.widgetWithText(FilledButton, 'Import'), findsOneWidget);
 
     await tester.tap(find.text('Cancel'));
@@ -91,7 +90,9 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Import'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(
-      tester.widget<Checkbox>(find.byKey(const Key('syosetu-limit'))).onChanged,
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '25'))
+          .onSelected,
       isNotNull,
     );
     await unmount(tester);

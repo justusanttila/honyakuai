@@ -767,8 +767,14 @@ the selection menu) runs `translatePassagesAgain` on it.
   it was added with.
 - **Import screen**: one Import button opens a screen with a Web novel /
   Book file switch (`SyosetuImportDialog`, `book_file_import.dart`).
+  "Load more chapters" of a book has a small dialog of its own
+  (`LoadChaptersDialog`) that asks only how many: the novel's page is
+  known, so its link can't be changed there. Both pick the number with
+  `ChapterCountPicker`. Only EPUBs and translation files are imported as
+  files (`InputStyleRegistry.canImport`); `SyosetuHtmlParser` reads
+  downloaded chapters and the files older versions kept.
 - **Web novels**: `SyosetuImporter` (input/domain/syosetu) downloads a
-  novel's chapters from a link, ncode or saved page, and
+  novel's chapters from a link or ncode, and
   `WebNovelImports` stores them. It handles Narou, Nocturne / Moonlight / Midnight
   (novel18.syosetu.com) and Kakuyomu (`kakuyomu_pages.dart`, table of
   contents from the page's Next.js data). Requests are 0.5 s apart.

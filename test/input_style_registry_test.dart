@@ -71,6 +71,13 @@ void main() {
       });
     });
 
+    test('only book files are imported, not saved web pages', () {
+      expect(InputStyleRegistry.canImport('novel.EPUB'), isTrue);
+      expect(InputStyleRegistry.canImport('n1234ab.html'), isFalse);
+      expect(InputStyleRegistry.canImport('novel.txt'), isFalse);
+      expect(InputStyleRegistry.importExtensions, ['.epub']);
+    });
+
     // ── displayNames ────────────────────────────────────────────────────────
 
     group('displayNames', () {

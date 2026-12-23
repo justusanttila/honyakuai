@@ -14,6 +14,23 @@ class InputStyleRegistry {
     SyosetuHtmlParser(),
   ];
 
+  /// The formats a new book can be imported from. Web novels come from
+  /// their link; [SyosetuHtmlParser] only reads the files older versions
+  /// kept of them.
+  static final List<BookInputParser> _importable = [
+    for (final p in _parsers)
+      if (p is! SyosetuHtmlParser) p,
+  ];
+
+  /// The extensions of book files that can be imported.
+  static List<String> get importExtensions => [
+    for (final p in _importable) ...p.supportedExtensions,
+  ];
+
+  /// Whether the file at [filePath] can be imported as a new book.
+  static bool canImport(String filePath) =>
+      _importable.any((p) => p.canParse(filePath));
+
   /// All registered parsers.
   static List<BookInputParser> get all => List.unmodifiable(_parsers);
 

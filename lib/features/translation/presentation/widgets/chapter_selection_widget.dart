@@ -11,12 +11,12 @@ import 'chapter_selection/chapter_selection_loader.dart';
 import 'chapter_selection/chapter_list_view.dart';
 import 'chapter_selection/chapter_run_marks.dart';
 import 'chapter_selection/selection_actions_bar.dart';
-import '../../../books/domain/book_details_service.dart';
 import '../../../books/presentation/details_and_titles_sheet.dart';
 import '../../../books/presentation/book_providers.dart';
 import '../providers/translation_queue_provider.dart';
 import '../providers/web_novel_imports.dart';
 import 'chapter_title_dialog.dart';
+import 'load_chapters_dialog.dart';
 import 'syosetu_import_dialog.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 
@@ -582,18 +582,14 @@ class _PageBar extends StatelessWidget {
   }
 }
 
-/// Opens Load more chapters for the web novel [bookId], or the
-/// download of its chapters that is still going.
+/// Asks how many more chapters of the web novel [bookId] to load, or shows
+/// the download of its chapters that is still going.
 Future<void> _loadMore(BuildContext context, WidgetRef ref, String bookId) {
   final loading = _loadingJob(ref.read(webNovelImportsProvider), bookId);
   if (loading != null) return showWebNovelImport(context, loading);
   final novel = ref.read(syosetuNovelOfBookProvider(bookId));
   if (novel == null) return Future.value();
-  return showSyosetuImportDialog(
-    context,
-    initialInput: novel.toString(),
-    bookTitle: ref.read(bookProvider(bookId)).value?.shownTitle,
-  );
+  return showLoadChaptersDialog(context, bookId: bookId, novel: novel);
 }
 
 /// A download of [bookId]'s chapters that is still going.

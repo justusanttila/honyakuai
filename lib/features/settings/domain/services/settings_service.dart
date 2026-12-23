@@ -16,7 +16,6 @@ class SettingsService {
   static const String _yamlPathKey = 'yaml_path';
   static const String _temperatureKey = 'ai_temperature';
   static const String _samplingKey = 'ai_sampling';
-  static const String _inputStyleIdKey = 'input_style_id';
   static const String _customProvidersKey = 'custom_ai_providers';
 
   final SharedPreferences prefs;
@@ -156,12 +155,6 @@ class SettingsService {
       prefs.setInt('current_project_id', id);
 
   int? getCurrentProjectId() => prefs.getInt('current_project_id');
-
-  // Input style preference (stored in SharedPreferences)
-  Future<void> setInputStyleId(String id) =>
-      prefs.setString(_inputStyleIdKey, id);
-
-  String? getInputStyleId() => prefs.getString(_inputStyleIdKey);
 
   /// 'system', 'light' or 'dark'.
   Future<void> setThemeMode(String mode) => prefs.setString('theme_mode', mode);

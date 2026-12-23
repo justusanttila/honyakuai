@@ -14,6 +14,7 @@ import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
 import '../../../services/chapter_notices.dart';
 import '../../books/domain/book_structure.dart';
+import '../../input/domain/input_style_registry.dart';
 import '../domain/project_library.dart';
 
 final projectLibraryProvider = Provider<ProjectLibrary>(
@@ -77,7 +78,7 @@ class ProjectController {
           await _library.addOrOpen(
             projectId: current,
             path: path,
-            inputStyle: settings.getInputStyleId(),
+            inputStyle: InputStyleRegistry.findForFile(path)?.id,
           );
         }
       }
@@ -126,10 +127,6 @@ class ProjectController {
   Future<void> openBook(Book book) async {
     final path = ProjectLibrary.pathOf(book);
     BookPaths.remember(path, book.id);
-    final style = book.inputStyle;
-    if (style != null) {
-      ref.read(inputStyleIdProvider.notifier).state = style;
-    }
     ref.read(epubPathValidProvider.notifier).state =
         await ProjectLibrary.isUsable(_db, path);
     ref.read(epubPathProvider.notifier).state = path;
@@ -185,7 +182,7 @@ class ProjectController {
     final book = await addFileTo(
       projectId,
       path,
-      inputStyle: ref.read(inputStyleIdProvider),
+      inputStyle: InputStyleRegistry.findForFile(path)?.id,
       readAsIs: readAsIs,
     );
     ref.read(bookTitlesProvider.notifier).onBookAdded(book.id);
@@ -281,7 +278,7 @@ class ProjectController {
     await _library.locate(
       book,
       path,
-      inputStyle: ref.read(inputStyleIdProvider),
+      inputStyle: InputStyleRegistry.findForFile(path)?.id,
     );
     try {
       await ref.read(bookStructureProvider).takeFromFile(book.id);

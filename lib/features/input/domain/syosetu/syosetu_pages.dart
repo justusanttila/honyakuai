@@ -87,14 +87,6 @@ class SyosetuNovelRef {
 
   /// Kakuyomu work ids are long numbers, like `1177354055027317076`.
   static final RegExp _workId = RegExp(r'^\d{10,25}$');
-  static final RegExp _kakuyomuWork = RegExp(
-    r'kakuyomu\.jp/works/(\d{10,25})',
-    caseSensitive: false,
-  );
-  static final RegExp _absoluteUrl = RegExp(
-    r'https?://(ncode|novel18)\.syosetu\.com/(n\d{4}[a-z]{1,3})(?=[/?#"\x27\s]|$)',
-    caseSensitive: false,
-  );
 
   /// Reads a URL or a bare ncode typed by the user. Takes the novel's
   /// pages on ncode.syosetu.com and novel18.syosetu.com (table of
@@ -143,72 +135,6 @@ class SyosetuNovelRef {
     return null;
   }
 
-  /// Finds which novel a saved page belongs to: the canonical link and
-  /// `og:url` first, then any absolute link to the novel, then a relative
-  /// link like `/n9669bk/` (assumed to be on ncode.syosetu.com unless the
-  /// page says it is an R18 page).
-  ///
-  /// R18 pages give their Narou address in `og:url`, so a novel found on
-  /// ncode.syosetu.com is moved to novel18 when the page links to it there.
-  static SyosetuNovelRef? fromHtml(String html) {
-    final ref = _fromHtml(html);
-    if (ref == null || ref.isR18) return ref;
-    final onR18 = RegExp(
-      'novel18\\.syosetu\\.com/(?:[^"\x27\\s<>]*/)?${ref.ncode}(?=[/?#"\x27\\s]|\$)',
-      caseSensitive: false,
-    );
-    return onR18.hasMatch(html) ? ref.onHost(r18Host) : ref;
-  }
-
-  static SyosetuNovelRef? _fromHtml(String html) {
-    final doc = html_parser.parse(html);
-    final candidates = <String?>[
-      doc.querySelector('link[rel="canonical"]')?.attributes['href'],
-      doc.querySelector('meta[property="og:url"]')?.attributes['content'],
-    ];
-    for (final c in candidates) {
-      if (c == null) continue;
-      final ref = fromUserInput(c);
-      if (ref != null) return ref;
-    }
-
-    // A Kakuyomu page links to its work as /works/<id> (relative).
-    if (html.contains('kakuyomu.jp') ||
-        doc.querySelector('.widget-episodeBody') != null) {
-      final work =
-          _kakuyomuWork.firstMatch(html) ??
-          RegExp(r'href="/works/(\d{10,25})').firstMatch(html);
-      if (work != null) {
-        return SyosetuNovelRef(host: kakuyomuHost, ncode: work.group(1)!);
-      }
-    }
-
-    final abs = _absoluteUrl.firstMatch(html);
-    if (abs != null) {
-      return SyosetuNovelRef(
-        host: '${abs.group(1)!.toLowerCase()}.syosetu.com',
-        ncode: abs.group(2)!.toLowerCase(),
-      );
-    }
-
-    final isR18 = html.contains(r18Host);
-    for (final a in doc.querySelectorAll('a[href]')) {
-      final ep = parseEpisodeHref(a.attributes['href']!);
-      final ncode = ep?.ncode ?? _relativeIndexNcode(a.attributes['href']!);
-      if (ncode != null) {
-        return SyosetuNovelRef(
-          host: isR18 ? r18Host : generalHost,
-          ncode: ncode,
-        );
-      }
-    }
-    return null;
-  }
-
-  static String? _relativeIndexNcode(String href) {
-    final m = RegExp(r'^/(n\d{4}[a-z]{1,3})/?(\?.*)?$').firstMatch(href);
-    return m?.group(1);
-  }
 }
 
 /// `/n9669bk/12/` or `https://ncode.syosetu.com/n9669bk/12/` -> (n9669bk, 12).

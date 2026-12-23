@@ -129,36 +129,6 @@ void main() {
       );
     });
 
-    test('a saved R18 page whose og:url names Narou is put on novel18', () {
-      // As served by novel18: og:url points at ncode.syosetu.com.
-      const page = '''
-<html><head>
-<meta property="og:url" content="https://ncode.syosetu.com/n1294if/">
-</head><body>
-<a href="https://novel18.syosetu.com/novelview/infotop/ncode/n1294if/">情報</a>
-<a href="https://novel18.syosetu.com/n8307hb/">おすすめ</a>
-</body></html>''';
-      expect(
-        SyosetuNovelRef.fromHtml(page),
-        const SyosetuNovelRef(host: 'novel18.syosetu.com', ncode: 'n1294if'),
-      );
-      // A Narou page stays on Narou.
-      expect(
-        SyosetuNovelRef.fromHtml(episodePage(1, 't', 'b'))?.isR18,
-        isFalse,
-      );
-    });
-
-    test('finds the novel in a saved episode page', () {
-      expect(
-        SyosetuNovelRef.fromHtml(episodePage(2, 't', 'b'))?.ncode,
-        'n1234ab',
-      );
-      // No canonical link: falls back to relative links.
-      const bare = '<html><body><a href="/n5555cd/3/">next</a></body></html>';
-      expect(SyosetuNovelRef.fromHtml(bare)?.ncode, 'n5555cd');
-    });
-
     test('index page URLs carry the page number', () {
       const ref = SyosetuNovelRef(host: 'ncode.syosetu.com', ncode: 'n1234ab');
       expect(ref.indexUri().toString(), 'https://ncode.syosetu.com/n1234ab/');
@@ -598,23 +568,6 @@ void main() {
         sites.chapterAt(novel, Uri.parse('$base/2/')),
         throwsA(isA<SyosetuImportException>()),
       );
-    });
-
-    test('a saved index page is used as the first page', () async {
-      final saved = indexPage(episodes: [(1, '一話')]);
-      final result = await importer({
-        '$base/1/': [SyosetuResponse(200, episodePage(1, '一話', '本文一'))],
-      }).importFromSavedHtml(saved);
-      expect(result.episodeCount, 1);
-      expect(requests.map((u) => u.toString()), ['$base/1/']);
-    });
-
-    test('a saved episode page leads to the whole novel', () async {
-      final result = await importer(
-        novelRoutes(),
-      ).importFromSavedHtml(episodePage(2, '二話', '本文二'));
-      expect(result.novel.ncode, 'n1234ab');
-      expect(result.episodeCount, 2);
     });
 
     test('short story becomes one chapter', () async {
