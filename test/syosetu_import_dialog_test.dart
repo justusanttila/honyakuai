@@ -65,7 +65,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a novel picked in the search is filled in, not started', (
+  testWidgets('a novel picked in the search shows its link, not started', (
     tester,
   ) async {
     const link = 'https://ncode.syosetu.com/n0821go/';
@@ -85,7 +85,11 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    expect(find.widgetWithText(TextField, link), findsOneWidget);
+    // The link is there to see, not to change.
+    expect(find.text('From $link'), findsOneWidget);
+    expect(find.widgetWithText(TextField, link), findsNothing);
+    expect(find.byKey(const Key('find-novel')), findsNothing);
+    expect(find.text('Book file'), findsNothing);
     // The options can still be set: nothing has started.
     expect(find.widgetWithText(FilledButton, 'Import'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
@@ -132,14 +136,6 @@ void main() {
     expect(titles, findsOneWidget);
     await open(title: 'The Lamp Keeper');
     expect(titles, findsNothing);
-
-    // The title isn't the one of another novel.
-    await tester.enterText(
-      find.byType(TextField).first,
-      'https://ncode.syosetu.com/n1234ab/',
-    );
-    await tester.pumpAndSettle();
-    expect(titles, findsOneWidget);
 
     // An English title is no help to a reader of another language.
     await open(title: 'The Lamp Keeper', language: 'fi');

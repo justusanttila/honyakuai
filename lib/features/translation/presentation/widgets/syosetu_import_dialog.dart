@@ -119,7 +119,7 @@ class SyosetuImportDialog extends ConsumerStatefulWidget {
   /// An import already running (or done), shown again.
   final int? jobId;
 
-  /// A novel link to fill in (picked in the novel search). Nothing starts
+  /// The link of the novel picked in the novel search. Nothing starts
   /// until Import is pressed, so the options can be set first.
   final String? link;
 
@@ -176,7 +176,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   Future<void> _lookUpPrevious() async {
     final ncode = SyosetuNovelRef.fromUserInput(_controller.text)?.fileKey;
     if (ncode == _previousFor) return;
-    // What was known, and the chat's title, were another novel's.
+    // What was known was another novel's.
     setState(() {
       _previousFor = ncode;
       _previous = null;
@@ -204,19 +204,16 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     return n == null || n < 1 ? 1 : n;
   }
 
-  /// The library chat's title for the novel, unless the link was changed to
-  /// another novel's.
-  String? get _givenTitle {
-    final title = widget.englishTitle?.trim() ?? '';
-    final asked = SyosetuNovelRef.fromUserInput(widget.link ?? '')?.fileKey;
-    final now = SyosetuNovelRef.fromUserInput(_controller.text)?.fileKey;
-    return title.isEmpty || asked != now ? null : title;
-  }
+  /// Whether the novel is settled (picked in the library chat, or an import
+  /// shown again), so its link is shown but can't be changed. A link that
+  /// names no novel can still be corrected.
+  late final bool _linkFixed =
+      SyosetuNovelRef.fromUserInput(widget.link ?? '') != null;
 
   /// Whether the book comes with a title in the translation language, which
   /// leaves nothing to translate.
   bool get _hasTitle =>
-      _givenTitle != null &&
+      (widget.englishTitle?.trim().isNotEmpty ?? false) &&
       Languages.baseOf(ref.watch(targetLanguageProvider)) == Languages.english;
 
   WebNovelImports get _imports => ref.read(webNovelImportsProvider.notifier);
@@ -229,7 +226,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         run,
         projectId: _seriesId,
         readAsIs: _readAsIs,
-        englishTitle: _givenTitle,
+        englishTitle: widget.englishTitle,
       );
     });
     widget.onStarted?.call();
@@ -359,7 +356,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (!running) ...[
+              if (!running && !_linkFixed) ...[
                 SegmentedButton<bool>(
                   key: const Key('import-source'),
                   showSelectedIcon: false,
@@ -384,29 +381,39 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
               if (fromFile)
                 ..._fileOptions(context)
               else ...[
-                const Text(
-                  'A link to any page of the novel, or its code. Narou, '
-                  'Nocturne, Moonlight, Midnight and Kakuyomu.',
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _controller,
-                  enabled: !running,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Novel link or code',
-                    hintText: 'https://ncode.syosetu.com/n1234ab/',
-                    border: OutlineInputBorder(),
+                if (_linkFixed)
+                  Text(
+                    'From ${widget.link}',
+                    key: const Key('import-link'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  )
+                else ...[
+                  const Text(
+                    'A link to any page of the novel, or its code. Narou, '
+                    'Nocturne, Moonlight, Midnight and Kakuyomu.',
                   ),
-                  onSubmitted: (_) => running ? null : _importLink(),
-                ),
-                if (!running)
-                  TextButton.icon(
-                    key: const Key('find-novel'),
-                    onPressed: _findNovel,
-                    icon: const FindNovelIcon(),
-                    label: const Text("Don't have a link? Find a novel"),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _controller,
+                    enabled: !running,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Novel link or code',
+                      hintText: 'https://ncode.syosetu.com/n1234ab/',
+                      border: OutlineInputBorder(),
+                    ),
+                    onSubmitted: (_) => running ? null : _importLink(),
                   ),
+                  if (!running)
+                    TextButton.icon(
+                      key: const Key('find-novel'),
+                      onPressed: _findNovel,
+                      icon: const FindNovelIcon(),
+                      label: const Text("Don't have a link? Find a novel"),
+                    ),
+                ],
                 if (previous != null) ...[
                   const SizedBox(height: 8),
                   Text(
