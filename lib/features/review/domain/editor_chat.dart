@@ -151,6 +151,7 @@ class EditorChat extends ChangeNotifier {
   }) : _contextLength = contextLength ?? (() => defaultContextLength),
        aside = false,
        summariesBefore = null,
+       _passage = null,
        _systemPrompt = editorSystemPromptFor,
        _toolNames = null,
        _opening = const [];
@@ -159,7 +160,8 @@ class EditorChat extends ChangeNotifier {
   /// reader writes back. It goes on from [opening] (what was asked about a
   /// passage and the explanation of it), works by [systemPrompt] with only
   /// the tools in [toolNames], and isn't stored unless it goes on in the
-  /// Assistant tab ([continueFrom]).
+  /// Assistant tab ([continueFrom]). Without an [opening], the first
+  /// message takes the [passage] along: a question asked straight away.
   EditorChat.aside({
     required this.workspace,
     required this.backend,
@@ -168,6 +170,7 @@ class EditorChat extends ChangeNotifier {
     required String Function(LanguagePair pair) systemPrompt,
     required Set<String> toolNames,
     required List<mpa.ChatMessage> opening,
+    ({List<String> aliases, String text})? passage,
     this.summariesBefore,
     int Function()? contextLength,
   }) : _contextLength = contextLength ?? (() => defaultContextLength),
@@ -176,6 +179,7 @@ class EditorChat extends ChangeNotifier {
        aside = true,
        _systemPrompt = systemPrompt,
        _toolNames = toolNames,
+       _passage = passage,
        _opening = opening {
     _messages = [
       mpa.ChatMessage(role: 'system', content: systemPrompt(_languages)),
@@ -197,6 +201,9 @@ class EditorChat extends ChangeNotifier {
   /// What was said before this conversation started, which the panel shows
   /// itself.
   final List<mpa.ChatMessage> _opening;
+
+  /// What the first message is about, until it is sent.
+  ({List<String> aliases, String text})? _passage;
 
   static const kind = 'editor';
 
@@ -533,12 +540,14 @@ class EditorChat extends ChangeNotifier {
     if (trimmed.isEmpty || busy) return;
     // The message shows at once, so the panel can scroll to it, and it
     // follows anything already on screen.
+    final passage = _passage;
+    _passage = null;
     entries.add(
       UserEntry(
         _id('user'),
         trimmed,
         mode: mode,
-        added: [for (final p in added) p.alias],
+        added: [...?passage?.aliases, for (final p in added) p.alias],
         words: {
           for (final p in added)
             if (p.words.isNotEmpty) p.alias: p.words,
@@ -578,6 +587,7 @@ class EditorChat extends ChangeNotifier {
     final prefix =
         '${tasks?.describe() ?? ''}'
         '${where == null ? '' : '${where.describe()}\n'}'
+        '${passage == null ? '' : AddedParagraphsBlock.wrap(passage.aliases, passage.text)}'
         '$addedBlock'
         '${mode == EditorMode.discuss ? '[Discuss mode: do not edit.]\n' : ''}';
     _answerOpenCalls();

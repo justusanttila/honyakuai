@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/presentation/app_theme.dart';
 import '../../../core/providers/settings_provider.dart';
 
 /// The bundled reading font.
@@ -185,6 +186,31 @@ class ReaderColors {
   final Color match;
   final Color currentMatch;
   final Brightness brightness;
+
+  static final _panelThemes = <ReaderColors, ThemeData>{};
+
+  /// The app's look in the page's colours, for a panel over the page.
+  ThemeData get panelTheme => _panelThemes[this] ??=
+      AppTheme.from(
+        AppTheme.scheme(brightness).copyWith(
+          surface: background,
+          onSurface: text,
+          onSurfaceVariant: muted,
+          outlineVariant: muted.withValues(alpha: 0.35),
+          primaryContainer: bar,
+          onPrimaryContainer: text,
+          surfaceContainerLow: Color.lerp(background, bar, 0.45),
+          surfaceContainer: Color.lerp(background, bar, 0.7),
+          surfaceContainerHigh: bar,
+          surfaceContainerHighest: Color.lerp(bar, muted, 0.12),
+        ),
+      ).copyWith(
+        textSelectionTheme: TextSelectionThemeData(
+          selectionColor: selection,
+          cursorColor: text,
+          selectionHandleColor: muted,
+        ),
+      );
 
   static const light = ReaderColors(
     background: Color(0xFFFCFBF8),

@@ -11,6 +11,9 @@ import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
+import 'package:honyakuai/features/reader/domain/reader_document.dart';
+import 'package:honyakuai/features/reader/domain/reader_flags.dart';
+import 'package:honyakuai/features/reader/presentation/selection_panel.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 import 'package:honyakuai/features/review/presentation/widgets/ask_panel.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
@@ -100,6 +103,8 @@ void main() {
             bookId: 'book',
             passage: explain,
             explainer: PassageExplainer(ai: ai, context: explain),
+            onBack: () {},
+            onClose: (_) {},
           ),
         ),
       ),
@@ -149,22 +154,28 @@ void main() {
         home: Scaffold(
           resizeToAvoidBottomInset: false,
           body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showAskPanel(
-                context,
-                AskPanel(
-                  bookId: 'book',
-                  passage: explain,
-                  explainer: PassageExplainer(ai: ai, context: explain),
+            builder: (context) => Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 640),
+                  child: AskPanel(
+                    bookId: 'book',
+                    passage: explain,
+                    explainer: PassageExplainer(ai: ai, context: explain),
+                    onBack: () {},
+                    onClose: (_) {},
+                  ),
                 ),
               ),
-              child: const Text('Open'),
             ),
           ),
         ),
       ),
     );
-    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     final field = find.byKey(const Key('conversation-composer-field'));
     final list = find
@@ -227,6 +238,8 @@ void main() {
             bookId: 'book',
             passage: explain,
             explainer: PassageExplainer(ai: ai, context: explain),
+            onBack: () {},
+            onClose: (_) {},
           ),
         ),
       ),
@@ -266,11 +279,11 @@ void main() {
     /// How often the panel asked for the Assistant tab.
     var assistantOpened = 0;
 
-    /// A page with a button that opens the panel on c1.1.
+    /// A page with the reader's panel on c1.1, whose [button] is tapped.
     Future<AppDatabase> pump(
       WidgetTester tester,
       QueueBackend? backend, {
-      bool startEditing = false,
+      String? button = 'Explain',
     }) async {
       assistantOpened = 0;
       final db = (await tester.runAsync(() async {
@@ -304,27 +317,13 @@ void main() {
           ],
           child: MaterialApp(
             home: Scaffold(
-              body: Consumer(
-                builder: (context, ref, _) => TextButton(
-                  onPressed: () => askAboutSelection(
-                    context,
-                    ref,
-                    bookId: 'book',
-                    chapterIndex: 0,
-                    first: 1,
-                    selection: 'Demon King',
-                    canEdit: true,
-                    startEditing: startEditing,
-                    openAssistant: () => assistantOpened++,
-                  ),
-                  child: const Text('Open'),
-                ),
-              ),
+              body: _PanelHost(onAssistant: () => assistantOpened++),
             ),
           ),
         ),
       );
-      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      if (button != null) await tester.tap(find.text(button));
       return db;
     }
 
@@ -340,7 +339,10 @@ void main() {
     }
 
     Future<void> ask(WidgetTester tester, String text) async {
-      await tester.enterText(find.byKey(const Key('conversation-composer-field')), text);
+      await tester.enterText(
+        find.byKey(const Key('conversation-composer-field')),
+        text,
+      );
       await tester.pump();
       await tester.tap(find.byKey(const Key('conversation-composer-submit')));
       await settle(tester);
@@ -432,9 +434,10 @@ void main() {
 
     testWidgets('the message field is the Assistant\'s: Enter sends, and it '
         'says what the model is doing until Stop', (tester) async {
-      final backend = QueueBackend([
-        mpa.ToolTurn(text: 'Because it fits.'),
-      ], texts: ['It means demon king.']);
+      final backend = QueueBackend(
+        [mpa.ToolTurn(text: 'Because it fits.')],
+        texts: ['It means demon king.'],
+      );
       final db = await pump(tester, backend);
       await settle(tester);
       final hold = backend.hold = Completer<void>();
@@ -477,7 +480,7 @@ void main() {
       await settle(tester);
       await ask(tester, 'Use Maou here');
       final container = ProviderScope.containerOf(
-        tester.element(find.text('Open')),
+        tester.element(find.byType(_PanelHost)),
       );
       await tester.tap(find.byKey(const ValueKey('ask-more')));
       await tester.pumpAndSettle();
@@ -503,7 +506,7 @@ void main() {
       tester,
     ) async {
       // Works without a model too.
-      final db = await pump(tester, null, startEditing: true);
+      final db = await pump(tester, null, button: 'Edit');
       await settle(tester);
       expect(find.text('魔王が来た。'), findsOneWidget);
       final field = find.byKey(const ValueKey('ask-field-c1.1'));
@@ -526,46 +529,157 @@ void main() {
 
     testWidgets('typed text is not lost by closing the panel', (tester) async {
       final backend = QueueBackend([], texts: ['It means demon king.']);
-      final db = await pump(tester, backend, startEditing: true);
+      final db = await pump(tester, backend, button: 'Edit');
       await settle(tester);
       expect(backend.textRequests, isEmpty);
       final field = find.byKey(const ValueKey('ask-field-c1.1'));
       await tester.enterText(field, 'The Maou came.');
       await tester.pump();
 
-      // Pulled down, it stays; tapped outside, it asks.
+      // Pulled down or tapped beside, it asks.
       await tester.fling(find.text('“Demon King”'), const Offset(0, 400), 2000);
       await tester.pumpAndSettle();
-      expect(find.byType(AskPanel), findsOneWidget);
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Keep editing'));
       await tester.pumpAndSettle();
-
-      // Explaining keeps it as well.
-      await tester.tap(find.text('Explain'));
-      await settle(tester);
-      expect(find.text('It means demon king.'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('ask-edit')));
-      await settle(tester);
       expect(find.text('The Maou came.'), findsOneWidget);
 
-      await tester.tapAt(const Offset(10, 10));
+      // Back leads to the buttons, for something else to do with the words.
+      await tester.tap(find.byKey(const ValueKey('ask-back')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Discard'));
       await tester.pumpAndSettle();
       expect(find.byType(AskPanel), findsNothing);
       expect((await translations(tester, db)).first, 'The Demon King came.');
+      await tester.tap(find.text('Explain'));
+      await settle(tester);
+      expect(find.text('It means demon king.'), findsOneWidget);
+
+      // From the explanation, the pencil and Back keep what was typed.
+      await tester.tap(find.byKey(const ValueKey('ask-edit')));
+      await settle(tester);
+      await tester.enterText(field, 'The Maou came.');
+      await tester.tap(find.byKey(const ValueKey('ask-back')));
+      await settle(tester);
+      expect(find.text('It means demon king.'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ask-edit')));
+      await settle(tester);
+      expect(find.text('The Maou came.'), findsOneWidget);
+      await unmount(tester, db);
+    });
+
+    testWidgets('a question of one\'s own is asked right away, with the '
+        'passage and the tools, and no explanation first', (tester) async {
+      final backend = QueueBackend([
+        change,
+        mpa.ToolTurn(text: 'It says Maou now.'),
+      ]);
+      final db = await pump(tester, backend, button: null);
+      expect(find.text('Ask about this…'), findsOneWidget);
+      await ask(tester, 'Use Maou here');
+      expect(backend.textRequests, isEmpty);
+      final sent = backend.requests.single;
+      expect(sent.map((m) => m.role), ['system', 'user']);
+      expect(sent.first.content, isNot(contains('From the second message')));
+      expect(sent.last.content, contains('Selected words: "Demon King"'));
+      expect(sent.last.content, contains('JA: 魔王が来た。'));
+      expect(sent.last.content, endsWith('Use Maou here'));
+      expect(backend.offered.toSet(), PassageExplainer.followUpTools);
+      expect(find.text('Use Maou here'), findsOneWidget);
+      // Only as tall as it needs to be.
+      expect(tester.getSize(find.byType(AskPanel)).height, lessThan(400));
+
+      await tester.tap(find.text('Approve'));
+      await settle(tester);
+      expect((await translations(tester, db)).first, 'The Maou came.');
+
+      // Taken along, it shows the question with its paragraph.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(_PanelHost)),
+      );
+      await tester.tap(find.byKey(const ValueKey('ask-more')));
+      await tester.pumpAndSettle();
+      final sub = container.listen(editorChatProvider('book'), (_, _) {});
+      await tester.tap(find.text('Continue in Assistant'));
+      await settle(tester);
+      final first = sub.read()!.entries.first as UserEntry;
+      expect(first.text, 'Use Maou here');
+      expect(first.added, ['c1.1']);
+      sub.close();
+      await unmount(tester, db);
+    });
+
+    testWidgets('pulling the small panel down closes it, a little pull '
+        'does not', (tester) async {
+      final db = await pump(tester, null, button: null);
+      await tester.drag(find.text('Explain'), const Offset(0, 40));
+      await tester.pumpAndSettle();
+      expect(find.byType(SelectionPanel), findsOneWidget);
+      await tester.fling(find.text('Explain'), const Offset(0, 80), 1500);
+      await tester.pumpAndSettle();
+      expect(find.byType(SelectionPanel), findsNothing);
+      await unmount(tester, db);
+    });
+
+    testWidgets('without a model a question stays typed', (tester) async {
+      final db = await pump(tester, null, button: null);
+      await ask(tester, 'Why?');
+      expect(find.text('Choose a model in Settings first.'), findsOneWidget);
+      expect(find.text('Why?'), findsOneWidget);
+      expect(find.byType(AskPanel), findsNothing);
+      await unmount(tester, db);
+    });
+
+    testWidgets('Flag takes a note in the panel, and changes or removes it '
+        'later', (tester) async {
+      final db = await pump(tester, null, button: 'Flag');
+      await settle(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(_PanelHost)),
+      );
+      final note = find.byKey(const ValueKey('flag-note'));
+      Future<String?> stored() async => tester.runAsync<String?>(
+        () => flagNoteOf(
+          container.read(reviewRepositoryProvider),
+          'book',
+          const ParagraphRef(0, 1),
+        ),
+      );
+      // Back leaves it unflagged.
+      await tester.tap(find.byKey(const ValueKey('flag-back')));
+      await tester.pumpAndSettle();
+      expect(find.text('Explain'), findsOneWidget);
+      await tester.tap(find.text('Flag'));
+      await settle(tester);
+      await tester.enterText(note, 'Wrong name');
+      await tester.tap(find.byKey(const ValueKey('flag-save')));
+      await settle(tester);
+      expect(find.byType(SelectionPanel), findsNothing);
+      expect(await stored(), 'Wrong name');
+
+      tester
+          .state<_PanelHostState>(find.byType(_PanelHost))
+          .open(flagged: true);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Flag'));
+      await settle(tester);
+      expect(find.text('Wrong name'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('flag-remove')));
+      await settle(tester);
+      expect(await stored(), isNull);
       await unmount(tester, db);
     });
 
     testWidgets('an edit is refused when the paragraph changed meanwhile', (
       tester,
     ) async {
-      final db = await pump(tester, null, startEditing: true);
+      final db = await pump(tester, null, button: 'Edit');
       await settle(tester);
       final container = ProviderScope.containerOf(
-        tester.element(find.text('Open')),
+        tester.element(find.byType(_PanelHost)),
       );
       await tester.runAsync(
         () => container
@@ -590,4 +704,50 @@ void main() {
       await unmount(tester, db);
     });
   });
+}
+
+/// Holds the reader's panel until it closes.
+class _PanelHost extends StatefulWidget {
+  const _PanelHost({required this.onAssistant});
+
+  final VoidCallback onAssistant;
+
+  @override
+  State<_PanelHost> createState() => _PanelHostState();
+}
+
+class _PanelHostState extends State<_PanelHost> {
+  final _focus = FocusNode();
+  bool _shown = true;
+  bool _flagged = false;
+
+  void open({required bool flagged}) => setState(() {
+    _shown = true;
+    _flagged = flagged;
+  });
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => !_shown
+      ? const SizedBox.expand()
+      : SelectionPanel(
+          bookId: 'book',
+          selection: PanelSelection(
+            text: 'Demon King',
+            passages: const [SelectedPassage(ParagraphRef(0, 1), 'Demon King')],
+            flagged: {if (_flagged) const ParagraphRef(0, 1)},
+          ),
+          focusNode: _focus,
+          onHold: () {},
+          onExpanded: (_) {},
+          onClosed: () => setState(() => _shown = false),
+          onTranslate: () {},
+          onReview: () {},
+          openAssistant: widget.onAssistant,
+        );
 }

@@ -339,11 +339,13 @@ class PassageExplainer {
 
   /// The system prompt once the reader writes back and the model gets
   /// [followUpTools]: still explaining first, with the rules for changes.
-  static String followUpPromptFor(LanguagePair pair) {
+  /// With [fromStart] the reader wrote the first message themselves, and
+  /// the tools are there for it too.
+  static String followUpPromptFor(LanguagePair pair, {bool fromStart = false}) {
     final target = pair.target.name;
     final source = pair.source.name;
     return '${systemPromptFor(pair)}\n\n'
-        'From the second message on you also have tools:\n'
+        '${fromStart ? 'You also have tools:' : 'From the second message on you also have tools:'}\n'
         '- Answer questions in words. Change the translation only when the '
         'reader asks for a change or agrees to one you suggested.\n'
         '- Paragraphs have names like c12.3 (chapter 12, paragraph 3). Use '
@@ -378,7 +380,7 @@ class PassageExplainer {
         role: 'user',
         content: i == 0
             ? '${AddedParagraphsBlock.wrap(context.target.map((p) => p.alias), context.prompt())}'
-                  'Explain “${context.selection}”.'
+                  '${turn.question ?? 'Explain “${context.selection}”.'}'
             : turn.question ?? '',
       ),
       mpa.ChatMessage(

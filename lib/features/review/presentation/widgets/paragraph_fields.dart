@@ -33,7 +33,6 @@ class ParagraphFields extends StatefulWidget {
     required this.onDraft,
     required this.onSaved,
     required this.onBack,
-    this.backLabel,
   });
 
   final ParagraphEditor editor;
@@ -52,9 +51,6 @@ class ParagraphFields extends StatefulWidget {
   final ValueChanged<TranslationEdit?> onSaved;
 
   final VoidCallback onBack;
-
-  /// What the button that leaves the fields says; null for no button.
-  final String? backLabel;
 
   @override
   State<ParagraphFields> createState() => _ParagraphFieldsState();
@@ -223,12 +219,11 @@ class _ParagraphFieldsState extends State<ParagraphFields> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                if (widget.backLabel != null)
-                  TextButton(
-                    key: const ValueKey('ask-back'),
-                    onPressed: widget.onBack,
-                    child: Text(widget.backLabel!),
-                  ),
+                TextButton(
+                  key: const ValueKey('ask-back'),
+                  onPressed: widget.onBack,
+                  child: const Text('Back'),
+                ),
                 const SizedBox(width: 8),
                 FilledButton(
                   key: const ValueKey('ask-save'),

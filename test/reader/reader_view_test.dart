@@ -23,10 +23,12 @@ import 'package:honyakuai/features/reader/presentation/reader_providers.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings_sheet.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
+import 'package:honyakuai/features/reader/presentation/selection_panel.dart';
 import 'package:honyakuai/features/reader/domain/reader_flags.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/review/presentation/review_providers.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_queue_provider.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/queue_backend.dart';
@@ -1017,7 +1019,7 @@ void main() {
 
     // "opening" is in every paragraph on the page; select it in the third.
     await select(tester, 'Paragraph 3 of the opening', 'opening');
-    await tester.tap(find.text('Ask'));
+    await tester.tap(find.text('Explain'));
     await settle(tester);
 
     expect(find.text('The start.'), findsOneWidget);
@@ -1051,20 +1053,16 @@ void main() {
     );
     expect(
       [for (final item in toolbar.buttonItems!) item.label ?? item.type.name],
-      [
-        'Ask',
-        'Edit',
-        'Flag',
-        'copy',
-        'Search the web',
-        'Open in Review',
-        'selectAll',
-      ],
+      ['copy', 'Search the web', 'selectAll'],
     );
+    // The rest is in the panel.
+    for (final label in ['Explain', 'Edit', 'Flag', 'Review']) {
+      expect(find.text(label), findsOneWidget);
+    }
     await unmount(tester);
   });
 
-  testWidgets('Edit in the selection menu changes the page', (tester) async {
+  testWidgets('Edit in the selection panel changes the page', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
     await pump(tester, db, bars: false);
@@ -1083,6 +1081,112 @@ void main() {
     await settle(tester);
     expect(find.text('A new third paragraph.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
+    await unmount(tester);
+  });
+
+  /// The box of the piece of text on the page starting with [start].
+  Rect textRect(WidgetTester tester, String start) => tester.getRect(
+    find.byWidgetPredicate(
+      (w) => w is RichText && w.text.toPlainText().startsWith(start),
+    ),
+  );
+
+  testWidgets('the page moves up only as far as the panel would cover the '
+      'selection, and back after it', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false, screen: true);
+    final panel = find.byType(SelectionPanel);
+    const high = 'Paragraph 2 of the opening';
+    final highAt = textRect(tester, high);
+    await select(tester, high, 'opening');
+    expect(panel, findsOneWidget);
+    expect(textRect(tester, high), highAt);
+    // Another tap on the page ends it.
+    await tester.tapAt(const Offset(200, 20));
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+
+    // The last paragraph on the page.
+    final pageBottom = tester.getRect(find.byType(PageView)).bottom;
+    var last = 1;
+    while (find
+        .textContaining('Paragraph ${last + 1} of the opening')
+        .evaluate()
+        .isNotEmpty) {
+      last++;
+    }
+    final low = 'Paragraph $last of';
+    final lowAt = textRect(tester, low);
+    expect(lowAt.bottom, greaterThan(pageBottom - 110));
+    // A word on its last line here: it may go on on the next page.
+    final words = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .map((w) => w.text.toPlainText().trim())
+        .firstWhere((text) => text.startsWith(low))
+        .split(' ');
+    await select(tester, low, words.last);
+    final top = tester
+        .getRect(find.byKey(const ValueKey('selection-edit')))
+        .top;
+    expect(textRect(tester, low).top, lessThan(lowAt.top));
+    expect(textRect(tester, low).bottom, lessThan(top));
+    await tester.tapAt(const Offset(200, 20));
+    await tester.pumpAndSettle();
+    expect(textRect(tester, low), lowAt);
+    await unmount(tester);
+  });
+
+  testWidgets('typing a question keeps the words marked and the page where '
+      'it was; Back leaves the panel before the book', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    final backend = QueueBackend([mpa.ToolTurn(text: 'It just does.')]);
+    await pump(tester, db, bars: false, screen: true, extra: [model(backend)]);
+    addTearDown(tester.view.resetViewInsets);
+    Iterable<Element> marked() => find
+        .byWidgetPredicate((w) => '${w.runtimeType}' == '_MatchMarks')
+        .evaluate()
+        .where((e) => (e.widget as dynamic).held != null);
+    await select(tester, 'Paragraph 3 of the opening', 'opening');
+    final pageView = find.byType(PageView);
+    final before = tester.getSize(pageView);
+    final field = find.byKey(const Key('conversation-composer-field'));
+    await tester.tap(field);
+    await slideKeyboard(tester, up: true);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(pageView), before);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    // The buttons make room; the field is over the keyboard.
+    expect(find.text('Explain'), findsNothing);
+    expect(tester.getRect(field).bottom, lessThan(640 - 300));
+    expect(marked(), hasLength(1));
+    await tester.enterText(field, 'Why this word?');
+    // Arrows move the cursor, not the page.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectionPanel), findsOneWidget);
+
+    // New pages, the same words.
+    ProviderScope.containerOf(tester.element(find.byType(ReaderView)))
+        .read(readerSettingsProvider.notifier)
+        .update((s) => s.copyWith(fontSize: s.fontSize + 1));
+    await tester.pumpAndSettle();
+    expect(marked(), hasLength(1));
+    expect(find.text('Why this word?'), findsOneWidget);
+
+    await slideKeyboard(tester, up: false);
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+    await settle(tester);
+    await settle(tester);
+    expect(backend.requests.single.last.content, contains('They are in c1.3.'));
+    expect(find.text('It just does.'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectionPanel), findsNothing);
+    expect(find.byType(ReaderView), findsOneWidget);
+    expect(find.textContaining('Paragraph 3 of the opening'), findsOneWidget);
     await unmount(tester);
   });
 

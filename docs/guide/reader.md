@@ -26,17 +26,18 @@ order: 14
 <p>In a chapter that is only partly translated, a paragraph without a translation shows the original in gray. Tap it and choose <strong>Translate</strong> to have it translated on the spot. Where whole chapters have no translation, a page in their place says which, with a button to translate the next one or all of them. They are gray in the Contents.</p>
 
 <h3>Selecting Text</h3>
-<p>Long-press to select words, then choose from the menu. On a phone, what doesn't fit is behind its ⋮ button.</p>
+<p>Long-press to select words, and a small panel comes up at the bottom. If it would cover the words, the page moves up a little until you are done. Type a question in <strong>Ask about this…</strong>, or use a button; nothing goes to the AI until you do.</p>
 <ul>
-  <li><strong>Ask</strong>: a panel explains what the original says there, what the translation changes or loses, and any wordplay, honorifics or slang.</li>
+  <li><strong>Explain</strong>: the panel grows and explains what the original says there, what the translation changes or loses, and any wordplay, honorifics or slang.</li>
   <li><strong>Edit</strong>: type in the paragraph yourself, with its original above it. No AI is used.</li>
   <li><strong>Translate</strong>, in place of Edit, when what you selected has no translation yet.</li>
   <li><strong>Flag</strong>: mark a passage that reads wrong, with a note if you like, and fix it later in the Review tab.</li>
-  <li><strong>Copy</strong>, <strong>Search the web</strong> for the words, <strong>Open in Review</strong> with the paragraphs marked, and <strong>Select all</strong>.</li>
+  <li><strong>Review</strong>: open the Review tab with the paragraphs marked.</li>
 </ul>
+<p>The menu by the words has <strong>Copy</strong>, <strong>Search the web</strong> and <strong>Select all</strong>. Tap the page, pull the panel down or go Back to close it.</p>
 
 <h3>Asking and Fixing</h3>
-<p>The first answer in the Ask panel is always just an explanation. Write back to ask more, or to have something changed: "Use her first name here." "Translate this again, it sounds stiff." "Always call it the Holy Capital." Each change comes as a card with the old and new words, which you approve or reject, and you can undo it afterwards.</p>
+<p>Explain only explains. Write back, or ask in your own words from the start, to know more or to have something changed: "Use her first name here." "Translate this again, it sounds stiff." "Always call it the Holy Capital." Each change comes as a card with the old and new words, which you approve or reject, and you can undo it afterwards.</p>
 <ul>
   <li><strong>Fix this</strong>, over the message box after an explanation, asks for the fix without typing.</li>
   <li>The pencil switches to typing in the paragraph yourself.</li>

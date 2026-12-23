@@ -681,8 +681,8 @@ EPUB export does the same with the class `untranslated`). A book read as is (`re
 from each chapter's original instead (`originalText`,
 reader/domain/original_text.dart: the source standing in as its
 translation, without its readings), with the chapters' own titles;
-`ReaderBook.original` leaves only Ask, Copy and Search the web in the selection
-menu, and Ask sends the original paragraphs only with a prompt for
+`ReaderBook.original` leaves only the question field and Explain in the
+selection panel, and Ask sends the original paragraphs only with a prompt for
 reading the original (`ExplainContext.untranslated`,
 `PassageExplainer.untranslatedPromptFor`). `ReaderPaginator` lays out pages per chapter with
 `TextPainter`, lazily. Settings live in prefs `reader_settings`, the
@@ -740,16 +740,27 @@ clears its flag.
 by `placeBookmarks` (reader/domain/reader_bookmarks.dart); the page's ribbon
 and the list beside Contents read `readerBookmarksProvider`.
 
-**Ask** (reader selection menu only; Review adds paragraphs or words to the
-assistant's chat instead) opens `AskPanel` (review/presentation/widgets/ask_panel.dart)
-through `askAboutSelection`. It explains first: what the selected words mean
+**The selection panel** (`SelectionPanel`, reader/presentation/selection_panel.dart)
+comes up small at the bottom of the reader when a selection settles (the
+finger is up), and grows in place into Ask, the paragraphs of Edit or the
+flag's note. It is part of the reader's own stack, not a modal sheet, so the
+page can still be used under it while it is small. A selection area loses its
+selection with the focus, so `ReaderView` keeps the selected ranges by block
+(`_HeldRange`) and paints them itself once the panel takes over
+(`_holdSelection`); they also survive a new layout. `_liftSoon` moves the page
+up when the panel or the keyboard would cover them, as it does for a search.
+
+**Ask** (reader only; Review adds paragraphs or words to the
+assistant's chat instead) is `AskPanel` (review/presentation/widgets/ask_panel.dart),
+made by `loadAskPanel`. Explain asks what the selected words mean
 or why they were translated so. That answer is one plain streamed text
 request, no tools: `ExplainContext` (review/domain/passage_explainer.dart)
 sends the selection's paragraphs with one paragraph either side (same
 chapter), each with its Japanese, plus glossary entries whose term is in the
 source or whose English is in the selection.
 
-When the reader writes back, the panel starts an `EditorChat.aside`: the
+When the reader writes back, or asks a question of their own first (the
+passage then goes along with it, and no explanation is asked for), the panel starts an `EditorChat.aside`: the
 assistant's chat, going on from the explanation (`PassageExplainer.opening`),
 with a prompt of its own (`followUpPromptFor`), only `followUpTools`, and
 nothing stored. Its changes are the assistant's proposal cards
@@ -758,10 +769,10 @@ chat of the book's and opens that, waiting cards included (`EditorChat.continueF
 stay plain text and resend the turns so far. A follow-up moves to the top of
 the panel and its answer grows below it.
 
-**Edit** in the same menu opens the panel on `ParagraphFields`: the
+**Edit** in the selection panel opens it on `ParagraphFields`: the
 paragraphs ready to type in, saved with `replaceLines` against the text they
 were read from. It needs no model. Tapping a gray paragraph (or Translate in
-the selection menu) runs `translatePassagesAgain` on it.
+the selection panel) runs `translatePassagesAgain` on it.
 
 ## 9. Input and imports
 
