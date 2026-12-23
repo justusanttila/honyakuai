@@ -29,6 +29,9 @@ import 'translation_shift.dart';
 export 'review_chapter.dart';
 export 'translation_edit.dart';
 
+/// A chapter as it was before it was translated again, for Undo.
+typedef ChapterBefore = ({OpenChapter chapter, List<SummaryLine> summary});
+
 /// Reads, edits and checks the translated chapters.
 class ReviewRepository {
   ReviewRepository({
@@ -689,6 +692,53 @@ class ReviewRepository {
     );
   }
 
+  /// How the chapters [chapterIndices] are now, to be given to
+  /// [rememberTranslated] once they are translated again. One with no
+  /// translation yet has nothing to undo and is left out.
+  Future<List<ChapterBefore>> beforeTranslation(
+    String bookId,
+    Iterable<int> chapterIndices,
+  ) async => [
+    for (final index in chapterIndices)
+      if (await chapter(bookId, index) case final now when now.hasText)
+        (
+          chapter: now,
+          summary: await database.summariesDao.linesOfChapter(
+            now.document.chapterId,
+          ),
+        ),
+  ];
+
+  /// Lets Undo take back what translating did to a chapter that was as
+  /// [before]: all of it, or with [onlyMissing] what it still lacked.
+  Future<void> rememberTranslated(
+    String bookId,
+    ChapterBefore before, {
+    required bool onlyMissing,
+    String? turnId,
+  }) async {
+    final document = before.chapter.document;
+    final index = before.chapter.chapterIndex;
+    final after = await chapter(bookId, index);
+    final rows = _changes(document, after.document);
+    if (rows.isEmpty) return;
+    await _remember(
+      bookId,
+      TranslationEdit(
+        chapterIndex: index,
+        rows: rows,
+        summaries: SummaryChange.between(
+          before.summary,
+          await database.summariesDao.linesOfChapter(document.chapterId),
+        ),
+        description: onlyMissing
+            ? 'Translated the rest of chapter ${index + 1}'
+            : 'Translated chapter ${index + 1} again',
+        turnId: turnId,
+      ),
+    );
+  }
+
   /// Translates a chapter again and saves the result with its checks, or
   /// with [onlyMissing] only what is not translated yet. A long chapter
   /// takes several requests. What the model gives no translation for keeps
@@ -703,10 +753,10 @@ class ReviewRepository {
     String? turnId,
     CancelToken? cancelToken,
   }) async {
-    final before = await _writable(bookId, chapterIndex);
-    final summaryBefore = await database.summariesDao.linesOfChapter(
-      before.document.chapterId,
-    );
+    await _writable(bookId, chapterIndex);
+    final before = (await beforeTranslation(bookId, [
+      chapterIndex,
+    ])).firstOrNull;
     final pair = await languages(bookId);
     final measure = await batchMeasureForBook(
       database,
@@ -742,25 +792,12 @@ class ReviewRepository {
             request.nothingToTranslate;
       }
     } finally {
-      final after = await chapter(bookId, chapterIndex);
-      final rows = _changes(before.document, after.document);
-      if (before.hasText && rows.isNotEmpty) {
-        await _remember(
+      if (before != null) {
+        await rememberTranslated(
           bookId,
-          TranslationEdit(
-            chapterIndex: chapterIndex,
-            rows: rows,
-            summaries: SummaryChange.between(
-              summaryBefore,
-              await database.summariesDao.linesOfChapter(
-                before.document.chapterId,
-              ),
-            ),
-            description: onlyMissing
-                ? 'Translated the rest of chapter ${chapterIndex + 1}'
-                : 'Translated chapter ${chapterIndex + 1} again',
-            turnId: turnId,
-          ),
+          before,
+          onlyMissing: onlyMissing,
+          turnId: turnId,
         );
       }
     }

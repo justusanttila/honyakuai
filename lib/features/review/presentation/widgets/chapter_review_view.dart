@@ -17,7 +17,7 @@ import '../../../reader/domain/reader_document.dart' show ParagraphRef;
 import '../../../reader/domain/reader_flags.dart';
 import '../../../summaries/presentation/chapter_summary_sheet.dart';
 import '../../../translation/presentation/widgets/chapter_title_dialog.dart';
-import '../../../translation/domain/session/translation_context_settings.dart';
+import '../../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../../translation/presentation/providers/translation_state_provider.dart'
     show activeRunProvider;
 import '../../domain/added_paragraphs.dart';
@@ -390,55 +390,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     });
   }
 
-  /// Asks what to translate: what is missing, flagged passages here or in
-  /// the whole book, or the chapter.
-  Future<void> _chooseTranslation({required bool hasFlagged}) async {
-    final chapter = widget.chapter;
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (context) {
-        Widget option(String value, String title, [String? detail]) => ListTile(
-          key: ValueKey('translate-$value'),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-          title: Text(title),
-          subtitle: detail == null ? null : Text(detail),
-          onTap: () => Navigator.pop(context, value),
-        );
-        return SimpleDialog(
-          title: Text('Translate in chapter ${chapter.number}'),
-          children: [
-            if (chapter.hasText && !chapter.isTranslated)
-              option('missing', 'What is missing'),
-            if (hasFlagged)
-              option('passages', 'Flagged passages', 'Only in this chapter'),
-            option(
-              'retranslate',
-              chapter.hasText ? 'The whole chapter again' : 'The whole chapter',
-              chapter.hasText ? 'Replaces its translation' : null,
-            ),
-            option('book_passages', 'Flagged passages in the whole book'),
-          ],
-        );
-      },
-    );
-    if (choice == null || !mounted) return;
-    switch (choice) {
-      case 'missing':
-        await _retranslate(onlyMissing: true);
-      case 'passages':
-        await translatePassagesAgain(
-          context,
-          ref,
-          widget.bookId,
-          onlyChapter: chapter.chapterIndex,
-        );
-      case 'retranslate':
-        await _retranslate();
-      case 'book_passages':
-        await translatePassagesAgain(context, ref, widget.bookId);
-    }
-  }
-
   /// Translates paragraph [p] again. Its open editor is closed first, as it
   /// would hold the old text.
   void _retranslateParagraph(ChapterParagraph p) {
@@ -446,14 +397,16 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     _translateAgain({p.alias});
   }
 
-  /// Translates the chapter: what is missing in it, or all of it anew
-  /// once the user agrees to lose what is there.
-  Future<void> _retranslate({bool onlyMissing = false}) async {
-    if (widget.chapter.hasText && !onlyMissing) {
+  /// Translates the chapter with a run of the Translate tab: what is
+  /// missing in it, or all of it anew once the user agrees to lose what is
+  /// there. The run shows at the bottom of the page.
+  Future<void> _translateChapter() async {
+    final chapter = widget.chapter;
+    if (chapter.isTranslated) {
       final ok = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text('Translate chapter ${widget.chapter.number} again?'),
+          title: Text('Translate chapter ${chapter.number} again?'),
           content: const Text(
             'This replaces the current translation of the whole chapter, '
             'including any edits. It can be undone.',
@@ -472,21 +425,31 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
       );
       if (ok != true || !mounted) return;
     }
-    final ai = ref.read(aiServiceProvider);
-    if (ai == null) {
-      Snacks.of(context).warning('Choose a model in Settings first.');
+    final snacks = Snacks.of(context);
+    if (ref.read(aiServiceProvider) == null) {
+      snacks.warning('Choose a model in Settings first.');
       return;
     }
-    await _run(() async {
-      await _repo.retranslate(
-        bookId: widget.bookId,
-        chapterIndex: widget.chapter.chapterIndex,
-        aiService: ai,
-        glossary: await _glossary(),
-        settings: ref.read(translationContextSettingsProvider),
-        onlyMissing: onlyMissing,
+    if (_editing != null) setState(() => _editing = null);
+    final queue = ref.read(translationQueueProvider.notifier);
+    final (:started, :problem) = await queue.translateNow(
+      bookId: widget.bookId,
+      chapterIndices: [chapter.chapterIndex],
+      again: chapter.isTranslated,
+    );
+    if (problem != null) {
+      snacks.warning(problem);
+    } else if (!started && mounted) {
+      // A paused queue stays paused: other books may be waiting in it.
+      final paused = ref.read(translationQueueProvider).paused;
+      snacks.info(
+        paused
+            ? 'Queued, but the translation queue is paused.'
+            : 'Queued. It is translated after the current run.',
+        actionLabel: paused ? 'Resume' : null,
+        onAction: paused ? queue.resume : null,
       );
-    });
+    }
   }
 
   @override
@@ -506,9 +469,16 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     for (final issue in chapter.issues) {
       if (issue.alias != null) (byAlias[issue.alias!] ??= []).add(issue);
     }
-    final hasFlagged = chapter.issues.any(
-      (i) => i.alias != null && PassageFlagKind.all.contains(i.code),
-    );
+    final hasFlagged =
+        ref
+            .watch(reviewChaptersProvider(widget.bookId))
+            .value
+            ?.any(
+              (c) => c.issues.any(
+                (i) => i.alias != null && PassageFlagKind.all.contains(i.code),
+              ),
+            ) ??
+        false;
     // A chapter the running translation has still to do can't be changed
     // until the run has translated it.
     final busy =
@@ -571,13 +541,34 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
             case 'summary':
               await _showSummary();
             case 'translate':
-              await _chooseTranslation(hasFlagged: hasFlagged);
+              await _translateChapter();
+            case 'passages':
+              await translatePassagesAgain(
+                context,
+                ref,
+                widget.bookId,
+                onlyChapter: chapter.chapterIndex,
+              );
             case 'review':
               _reviewChapter();
           }
         },
         itemBuilder: (context) => [
-          const PopupMenuItem(value: 'translate', child: Text('Translate…')),
+          PopupMenuItem(
+            value: 'translate',
+            child: Text(
+              chapter.isTranslated
+                  ? 'Translate again…'
+                  : chapter.hasText
+                  ? 'Translate what is missing'
+                  : 'Translate',
+            ),
+          ),
+          if (hasFlagged)
+            const PopupMenuItem(
+              value: 'passages',
+              child: Text('Translate flagged passages…'),
+            ),
           const PopupMenuItem(value: 'checks', child: Text('Run checks')),
           if (chapter.hasText)
             const PopupMenuItem(value: 'summary', child: Text('Summary')),
@@ -667,7 +658,7 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
         const Divider(height: 1),
         Expanded(
           child: !chapter.hasText
-              ? _EmptyChapter(chapter: chapter, onTranslate: _retranslate)
+              ? _EmptyChapter(chapter: chapter, onTranslate: _translateChapter)
               : SuperListView.builder(
                   controller: _scroll,
                   listController: _list,

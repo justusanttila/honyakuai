@@ -21,6 +21,10 @@ final translationQueueProvider =
       (ref) => TranslationQueueController(ref),
     );
 
+/// What came of [TranslationQueueController.translateNow]: the run
+/// started, the chapters wait in the queue, or [problem] says why neither.
+typedef TranslateNow = ({bool started, String? problem});
+
 /// Runs queued books one at a time.
 ///
 /// Whenever no translation runs and the queue isn't paused, the first
@@ -108,10 +112,12 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
   /// starts right away when nothing else runs and the queue isn't paused.
   ///
   /// With [chapterIndices] null, every chapter not yet translated goes.
+  /// With [again], chosen chapters that have a translation get a new one.
   Future<void> add({
     required String bookId,
     List<int>? chapterIndices,
     bool translateMetadata = true,
+    bool again = false,
     String? chapterLabel,
   }) async {
     final db = ref.read(databaseProvider);
@@ -136,12 +142,43 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
                 ? null
                 : (chapterIndices.toSet().toList()..sort()),
             translateMetadata: translateMetadata,
+            again: again,
             chapterLabel: chapterLabel,
           ),
         ],
       ),
     );
     Timer.run(_pump);
+  }
+
+  /// Translates [chapterIndices] of a book as Start on its Translate tab
+  /// does: the run starts now, before anything waiting here. While another
+  /// run goes they wait in the queue instead, as with Add to queue.
+  Future<TranslateNow> translateNow({
+    required String bookId,
+    required List<int> chapterIndices,
+    bool again = false,
+  }) async {
+    final problem = await _bookProblem(bookId);
+    if (problem != null) return (started: false, problem: problem);
+    if (ref.read(isTranslatingProvider)) {
+      await add(bookId: bookId, chapterIndices: chapterIndices, again: again);
+      return (started: false, problem: null);
+    }
+    final book = (await ref.read(databaseProvider).booksDao.getBook(bookId))!;
+    final path = ProjectLibrary.pathOf(book);
+    BookPaths.remember(path, book.id);
+    unawaited(
+      ref
+          .read(translationStateProvider.notifier)
+          .startTranslation(
+            epubPath: path,
+            yamlPath: null,
+            selectedChapterIndices: chapterIndices,
+            skipTranslated: !again,
+          ),
+    );
+    return (started: true, problem: null);
   }
 
   /// Takes an item out. A running one is stopped, and the queue goes on
@@ -239,7 +276,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
       (i) => i.copyWith(status: QueueItemStatus.running, clearMessage: true),
     );
 
-    final failure = await _bookProblem(item);
+    final failure = await _bookProblem(item.bookId);
     if (failure != null) {
       _finish(item.id, QueueItemStatus.failed, failure);
       return;
@@ -258,7 +295,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
       selectedChapterIndices: item.chapterIndices ?? const [],
       translateMetadata: item.translateMetadata,
       allChapters: item.chapterIndices == null,
-      skipTranslated: true,
+      skipTranslated: !item.again,
     );
     if (!mounted) return;
 
@@ -308,10 +345,10 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
     }
   }
 
-  /// Why [item]'s book can't be translated now, or null when it can.
-  Future<String?> _bookProblem(QueueItem item) async {
+  /// Why book [bookId] can't be translated now, or null when it can.
+  Future<String?> _bookProblem(String bookId) async {
     final db = ref.read(databaseProvider);
-    final book = await db.booksDao.getBook(item.bookId);
+    final book = await db.booksDao.getBook(bookId);
     if (book == null) return 'The book was deleted.';
     if (book.downloadState != null) {
       return 'The book is only in the cloud. Open its page to download it.';

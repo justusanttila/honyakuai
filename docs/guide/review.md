@@ -31,8 +31,11 @@ order: 12
 <h3>The Chapter's Summary</h3>
 <p><strong>Summary</strong> in the chapter's menu lists what happens in the chapter. The assistant uses these lines to find earlier events. Tap a line to go to its paragraph, or the pencil to correct or delete it. After you edit a paragraph by hand, the line it belongs to says it may be outdated; saving the line, changed or not, clears that.</p>
 
+<h3>Translate a Chapter</h3>
+<p><strong>Translate</strong> in the chapter's menu starts the same run as the <strong>Translate</strong> tab, for that chapter: all of it, or only what is missing. For a chapter that is translated already it is <strong>Translate again…</strong>, which asks first and can be undone. The bar at the bottom shows the run. While another translation runs, the chapter waits in the queue.</p>
+
 <h3>Translate Flagged Passages Again</h3>
-<p><strong>Translate…</strong> in the chapter's menu asks what to translate: what is missing, the flagged passages of the chapter or of the whole book, or the whole chapter. Translating flagged passages sends just those passages back to the model, with the reason they were flagged, and puts the new translation in their place.</p>
+<p><strong>Translate flagged passages…</strong> in the same menu is for the flagged passages of the chapter, or of the whole book. It sends just those passages back to the model, with the reason they were flagged, and puts the new translation in their place.</p>
 
 <h3>Have the Assistant Review a Chapter</h3>
 <p><strong>Review this chapter</strong> in the chapter's menu opens the <a href="#assistant" data-doc-go="assistant">assistant</a>, which checks the chapter against the original and leaves a note at each problem it finds. It changes nothing by itself.</p>

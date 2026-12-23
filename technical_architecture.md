@@ -243,6 +243,9 @@ closed first. Opening any of them makes the book the open book
      with its notes. A bar over both (`_NotesBar`) counts the passages
      flagged while reading and has the arrows through every paragraph with
      a note. Chapters go by their translated titles, the original where none.
+     Translate there starts a normal run for the chapter, or queues it
+     (`TranslationQueueController.translateNow`). Every run writes Undo
+     for the chapters that had a translation (`rememberTranslated`).
   3. **Assistant**: the editing assistant (`EditorChatPanel`). Asking the
      assistant from Review (`showAssistant`) switches to this tab, or
      opens its pane beside the others on a wide window.
@@ -646,7 +649,7 @@ because they reject forced tool choice.
   (review/domain/passage_retranslator.dart) sends only the paragraphs
   that carry chosen kinds of flags, with the reason for each, and puts
   the new English back by alias. It is reachable from the chapter
-  menu's Translate…, per issue, from the reader flags banner, and as the assistant's
+  menu's Translate flagged passages…, per issue, from the reader flags banner, and as the assistant's
   `retranslate_passages` tool.
 
 ## 8. Reader

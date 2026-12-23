@@ -14,6 +14,7 @@ class QueueItem {
     this.projectName,
     this.chapterIndices,
     this.translateMetadata = true,
+    this.again = false,
     this.status = QueueItemStatus.waiting,
     this.message,
     this.chapterLabel,
@@ -28,12 +29,16 @@ class QueueItem {
 
   /// The chapters to translate, or null for every chapter not yet
   /// translated. Chapters that are already translated are left out either
-  /// way: a queue never translates anything twice.
+  /// way, unless [again].
   final List<int>? chapterIndices;
 
   /// Whether the title, author and chapter titles go too (skipped when
   /// they are already translated).
   final bool translateMetadata;
+
+  /// Whether the chosen chapters are translated anew where they have a
+  /// translation, as the user asked for in Review.
+  final bool again;
 
   final QueueItemStatus status;
 
@@ -53,7 +58,9 @@ class QueueItem {
     final chapters = chapterIndices;
     if (chapters == null) return 'All untranslated chapters';
     if (chapters.isEmpty) return 'Title and chapter titles';
-    final count = chapters.length == 1 ? '1 chapter' : '${chapters.length} chapters';
+    final count = chapters.length == 1
+        ? '1 chapter'
+        : '${chapters.length} chapters';
     final label = chapterLabel;
     return label == null || label.isEmpty ? count : '$count: $label';
   }
@@ -69,6 +76,7 @@ class QueueItem {
     projectName: projectName,
     chapterIndices: chapterIndices,
     translateMetadata: translateMetadata,
+    again: again,
     status: status ?? this.status,
     message: clearMessage ? null : message ?? this.message,
     chapterLabel: chapterLabel,
@@ -81,6 +89,7 @@ class QueueItem {
     'projectName': projectName,
     'chapters': chapterIndices,
     'metadata': translateMetadata,
+    'again': again,
     'status': status.name,
     'message': message,
     'chapterLabel': chapterLabel,
@@ -105,7 +114,9 @@ class QueueItem {
             ]
           : null,
       translateMetadata: json['metadata'] != false,
-      status: QueueItemStatus.values
+      again: json['again'] == true,
+      status:
+          QueueItemStatus.values
               .where((s) => s.name == json['status'])
               .firstOrNull ??
           QueueItemStatus.waiting,
@@ -122,9 +133,7 @@ class QueueItem {
     try {
       final list = jsonDecode(text);
       if (list is! List) return const [];
-      return [
-        for (final entry in list) ?QueueItem.fromJson(entry),
-      ];
+      return [for (final entry in list) ?QueueItem.fromJson(entry)];
     } on FormatException {
       return const [];
     }

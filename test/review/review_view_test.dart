@@ -21,12 +21,35 @@ import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:honyakuai/features/review/presentation/review_providers.dart';
 import 'package:honyakuai/features/review/presentation/review_view.dart';
 import 'package:honyakuai/features/review/presentation/widgets/editor_chat_panel.dart';
+import 'package:honyakuai/features/translation/data/models/translation_batch.dart';
+import 'package:honyakuai/features/translation/domain/services/translation_progress_tracker.dart';
+import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../helpers/queue_backend.dart';
 import '../helpers/scene.dart';
 import '../helpers/texts.dart';
+
+typedef _Run = ({List<int> chapters, bool skipTranslated});
+
+/// Notes the runs asked for instead of translating.
+class _FakeRuns extends TranslationStateNotifier {
+  _FakeRuns(Ref ref, this.runs) : super(ref: ref, progressTracker: TranslationProgressTracker());
+
+  final List<_Run> runs;
+
+  @override
+  Future<void> startTranslation({
+    required String epubPath,
+    required String? yamlPath,
+    required List<int> selectedChapterIndices,
+    bool translateMetadata = true,
+    List<TranslationBatch>? retry,
+    bool allChapters = false,
+    bool skipTranslated = false,
+  }) async => runs.add((chapters: selectedChapterIndices, skipTranslated: skipTranslated));
+}
 
 /// A book of two translated chapters; the second paragraph kept its
 /// Japanese.
@@ -98,6 +121,7 @@ void main() {
     AppDatabase db, {
     Widget view = const ReviewView(bookId: 'book'),
     QueueBackend? backend,
+    List<_Run>? runs,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -108,6 +132,7 @@ void main() {
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         databaseProvider.overrideWithValue(db),
+        if (runs != null) translationStateProvider.overrideWith((ref) => _FakeRuns(ref, runs)),
         aiServiceProvider.overrideWith((ref) => AIService(
               apiKey: 'k',
               provider: AIProvider.openai,
@@ -471,9 +496,10 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('the chapter menu has one Translate, which asks what', (tester) async {
+  testWidgets('Translate in the chapter menu starts a run of the Translate tab', (tester) async {
     final db = await tester.runAsync(seededDatabase);
-    await pump(tester, const Size(390, 800), db!);
+    final runs = <_Run>[];
+    await pump(tester, const Size(390, 800), db!, runs: runs);
     await tester.tap(find.byTooltip('Chapter actions'));
     await tester.pumpAndSettle();
     expect(
@@ -483,17 +509,59 @@ void main() {
         ))
           item.value,
       ],
-      ['translate', 'checks', 'summary', 'review'],
+      ['translate', 'passages', 'checks', 'summary', 'review'],
     );
-    await tester.tap(find.text('Translate…'));
-    await tester.pumpAndSettle();
-    // Everything is translated, and c1.2 is flagged.
-    expect(find.text('What is missing'), findsNothing);
-    expect(find.text('Flagged passages'), findsOneWidget);
-    expect(find.text('Flagged passages in the whole book'), findsOneWidget);
-    await tester.tap(find.text('The whole chapter again'));
+    // Everything is translated, so it asks before replacing that.
+    await tester.tap(find.text('Translate again…'));
     await tester.pumpAndSettle();
     expect(find.text('Translate chapter 1 again?'), findsOneWidget);
+    expect(runs, isEmpty);
+    await tester.tap(find.text('Translate again'));
+    await settleSave(tester);
+    expect(runs.single.chapters, [0]);
+    expect(runs.single.skipTranslated, isFalse);
+    await unmount(tester, db);
+  });
+
+  testWidgets('a chapter with no translation starts at a tap', (tester) async {
+    final db = await tester.runAsync(() async {
+      final db = await seededDatabase();
+      await db.seedChapter('book', 2, [('四。', null)], title: 'Chapter 2');
+      return db;
+    });
+    final runs = <_Run>[];
+    await pump(tester, const Size(1400, 900), db!, runs: runs);
+    ProviderScope.containerOf(tester.element(find.byType(ReviewView)))
+            .read(selectedReviewChapterProvider('book').notifier)
+            .state =
+        2;
+    await settleSave(tester);
+    await tester.tap(find.text('Translate this chapter'));
+    await settleSave(tester);
+    expect(runs.single.chapters, [2]);
+    expect(runs.single.skipTranslated, isTrue);
+    await unmount(tester, db);
+  });
+
+  testWidgets('flagged passages of the chapter or the whole book', (tester) async {
+    final db = await tester.runAsync(() async {
+      final db = await seededDatabase();
+      await flagPassages(ReviewRepository(database: db), 'book', const [
+        SelectedPassage(ParagraphRef(1, 1), 'Three.'),
+      ], note: 'odd');
+      return db;
+    });
+    await pump(tester, const Size(390, 800), db!);
+    await tester.tap(find.byTooltip('Chapter actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Translate flagged passages…'));
+    await settleSave(tester);
+    expect(find.text('Translate flagged passages of chapter 1 again'), findsOneWidget);
+    expect(find.text('Flagged while reading'), findsNothing);
+    await tester.tap(find.byKey(const Key('passages-whole-book')));
+    await tester.pumpAndSettle();
+    expect(find.text('Translate flagged passages again'), findsOneWidget);
+    expect(find.text('Flagged while reading'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     await unmount(tester, db);

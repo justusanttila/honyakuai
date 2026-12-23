@@ -38,6 +38,7 @@ class _Queue extends TranslationQueueController {
     required String bookId,
     List<int>? chapterIndices,
     bool translateMetadata = true,
+    bool again = false,
     String? chapterLabel,
   }) async => added.add((bookId, chapterIndices));
 }
