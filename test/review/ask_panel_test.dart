@@ -583,7 +583,7 @@ void main() {
       expect(backend.textRequests, isEmpty);
       final sent = backend.requests.single;
       expect(sent.map((m) => m.role), ['system', 'user']);
-      expect(sent.first.content, isNot(contains('From the second message')));
+      expect(sent.first.content, contains('You have tools:'));
       expect(sent.last.content, contains('Selected words: "Demon King"'));
       expect(sent.last.content, contains('JA: 魔王が来た。'));
       expect(sent.last.content, endsWith('Use Maou here'));

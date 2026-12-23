@@ -769,21 +769,23 @@ up when the panel or the keyboard would cover them, as it does for a search.
 
 **Ask** (reader only; Review adds paragraphs or words to the
 assistant's chat instead) is `AskPanel` (review/presentation/widgets/ask_panel.dart),
-made by `loadAskPanel`. Explain asks what the selected words mean
-or why they were translated so. That answer is one plain streamed text
-request, no tools: `ExplainContext` (review/domain/passage_explainer.dart)
-sends the selection's paragraphs with one paragraph either side (same
-chapter), each with its Japanese, plus glossary entries whose term is in the
+made by `loadAskPanel`. Explain asks for a footnote to the selected words:
+what they mean, why they are used and what they refer to, with a doubt about
+the translation last (`PassageExplainer.systemPromptFor`). That answer is one
+plain streamed text request, no tools: `ExplainContext`
+(review/domain/passage_explainer.dart) sends the selection's paragraphs with
+up to five before and one after (same chapter), each with its Japanese, plus glossary entries whose term is in the
 source or whose English is in the selection.
 
 When the reader writes back, or asks a question of their own first (the
 passage then goes along with it, and no explanation is asked for), the panel starts an `EditorChat.aside`: the
 assistant's chat, going on from the explanation (`PassageExplainer.opening`),
-with a prompt of its own (`followUpPromptFor`), only `followUpTools`, and
+with a prompt of its own that is about getting the line right
+(`followUpPromptFor`), only `followUpTools`, and
 nothing stored. Its changes are the assistant's proposal cards
 (`EditorEntryView`). **Continue in Assistant** stores it as a new
 chat of the book's and opens that, waiting cards included (`EditorChat.continueFrom`). Without tool calling, or in a book read as is, follow-ups
-stay plain text and resend the turns so far. A follow-up moves to the top of
+stay plain text and resend the turns so far (`conversationPromptFor`). A follow-up moves to the top of
 the panel and its answer grows below it.
 
 **Edit** in the selection panel opens it on `ParagraphFields`: the

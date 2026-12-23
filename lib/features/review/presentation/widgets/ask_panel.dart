@@ -157,10 +157,7 @@ Future<AskPanel?> loadAskPanel(
             backend: ai.toolBackend!,
             model: ai.model,
             database: database,
-            systemPrompt: (pair) => PassageExplainer.followUpPromptFor(
-              pair,
-              fromStart: opening.isEmpty,
-            ),
+            systemPrompt: PassageExplainer.followUpPromptFor,
             toolNames: PassageExplainer.followUpTools,
             // Nothing from after the passage: it would give away what
             // comes later.

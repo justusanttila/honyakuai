@@ -29,7 +29,7 @@ order: 14
 <h3>Selecting Text</h3>
 <p>Long-press to select words, and a small panel comes up at the bottom. If it would cover the words, the page moves up a little until you are done. Type a question in <strong>Ask about this…</strong>, or use a button; nothing goes to the AI until you do.</p>
 <ul>
-  <li><strong>Explain</strong>: the panel grows and explains what the original says there, what the translation changes or loses, and any wordplay, honorifics or slang.</li>
+  <li><strong>Explain</strong>: the panel grows with a footnote to the words: what they mean, why they are used, and what they refer to, if anything. If the translation looks wrong there, it says so at the end.</li>
   <li><strong>Edit</strong>: type in the paragraph yourself, with its original above it. No AI is used. <strong>Flag</strong>, under the text, marks the passage to fix later in the Review tab instead, with a note if you like.</li>
   <li><strong>Translate</strong>, in place of Edit, when what you selected has no translation yet.</li>
   <li><strong>Review</strong>: open the Review tab with the paragraphs marked.</li>
@@ -37,7 +37,7 @@ order: 14
 <p>The menu by the words has <strong>Copy</strong>, <strong>Search the web</strong> and <strong>Select all</strong>. Tap the page, pull the panel down or go Back to close it.</p>
 
 <h3>Asking and Fixing</h3>
-<p>Explain only explains. Write back, or ask in your own words from the start, to know more or to have something changed: "Use her first name here." "Translate this again, it sounds stiff." "Always call it the Holy Capital." Each change comes as a card with the old and new words, which you approve or reject, and you can undo it afterwards.</p>
+<p>Explain only explains. Write back, or ask in your own words from the start, to know more or to get the line right. The AI goes back to the original, tells you when your own idea doesn't fit it, and offers a fix when the line is wrong. You can also just say what to change: "Use her first name here." "Translate this again, it sounds stiff." "Always call it the Holy Capital." Each change comes as a card with the old and new words, which you approve or reject, and you can undo it afterwards.</p>
 <ul>
   <li><strong>Fix this</strong>, over the message box after an explanation, asks for the fix without typing.</li>
   <li>The pencil switches to typing in the paragraph yourself.</li>
