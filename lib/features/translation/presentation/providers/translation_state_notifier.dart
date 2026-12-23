@@ -227,9 +227,42 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         skipTranslated: skipTranslated,
       );
     } finally {
+      // What a stopped run did to a chapter can be undone too.
+      await _rememberUndo(ref.read(lastRunBookIdProvider)!);
       ref.read(activeRunProvider.notifier).state = null;
       if (ref.read(isTranslatingProvider)) {
         ref.read(isTranslatingProvider.notifier).state = false;
+      }
+    }
+  }
+
+  /// How the chapters the run still has to do were before it, where they
+  /// had a translation, so Undo in Review can bring it back.
+  final _before = <ChapterBefore>[];
+
+  /// Writes Undo for the chapters the run is done with: all but those in
+  /// [left]. Called while they are still locked, so no edit gets between.
+  Future<void> _rememberUndo(
+    String bookId, [
+    Iterable<TranslationBatch> left = const [],
+  ]) async {
+    final waiting = {for (final batch in left) ...batch.chapterIndices};
+    final done = [
+      for (final before in _before)
+        if (!waiting.contains(before.chapter.chapterIndex)) before,
+    ];
+    for (final before in done) {
+      _before.remove(before);
+      try {
+        await ref
+            .read(reviewRepositoryProvider)
+            .rememberTranslated(
+              bookId,
+              before,
+              onlyMissing: !before.chapter.isTranslated,
+            );
+      } catch (e) {
+        AppLogger().w('Could not keep the old translation for Undo', error: e);
       }
     }
   }
@@ -434,6 +467,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         for (final batch in batches) batch.number: batch.answerTokens,
       });
       _setPending(batches);
+      _before
+        ..clear()
+        ..addAll(
+          await ref.read(reviewRepositoryProvider).beforeTranslation(bookId, {
+            for (final batch in batches)
+              if (!batch.isBookDetails) ...batch.chapterIndices,
+          }),
+        );
 
       if (batches.isEmpty) {
         AppLogger().i('Nothing to translate');
@@ -611,6 +652,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           _cancelTokens.remove(batch.number.toString());
           _clearActivity();
           _progress.done.add(batch.number);
+          await _rememberUndo(bookId, batches.skip(at + 1));
           _setPending(batches.skip(at + 1));
         }
       }

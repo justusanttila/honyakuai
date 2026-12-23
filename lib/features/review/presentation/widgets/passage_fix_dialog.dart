@@ -11,8 +11,8 @@ import '../../../../core/presentation/app_snack_bar.dart';
 
 /// Translates flagged paragraphs again: asks which kinds of flags to use
 /// (unless [aliases] names the paragraphs), runs with a progress dialog
-/// and reports the result. [onlyChapter] limits it
-/// to the chapter at that index. [first] says so when the paragraphs have
+/// and reports the result. [onlyChapter] limits it to the chapter at that
+/// index; where it asks, the user can take the whole book instead. [first] says so when the paragraphs have
 /// no translation yet.
 Future<void> translatePassagesAgain(
   BuildContext context,
@@ -34,29 +34,32 @@ Future<void> translatePassagesAgain(
   if (!context.mounted) return;
 
   var chosen = kinds ?? PassageFlagKind.all;
+  var scope = onlyChapter;
   if (aliases == null && kinds == null) {
-    final counts = flaggedCounts(chapters, onlyChapter: onlyChapter);
-    if (counts.isEmpty) {
+    final inBook = flaggedCounts(chapters);
+    if (inBook.isEmpty) {
       snacks.info('No flagged passages to translate again.');
       return;
     }
-    final picked = await showDialog<Set<String>>(
+    final picked = await showDialog<({Set<String> kinds, bool wholeBook})>(
       context: context,
       builder: (_) => _KindsDialog(
-        counts: counts,
-        title: onlyChapter == null
-            ? 'Translate flagged passages again'
-            : 'Translate flagged passages of chapter ${onlyChapter + 1} again',
+        inBook: inBook,
+        inChapter: onlyChapter == null
+            ? const {}
+            : flaggedCounts(chapters, onlyChapter: onlyChapter),
+        chapterNumber: onlyChapter == null ? null : onlyChapter + 1,
       ),
     );
-    if (picked == null || picked.isEmpty || !context.mounted) return;
-    chosen = picked;
+    if (picked == null || picked.kinds.isEmpty || !context.mounted) return;
+    chosen = picked.kinds;
+    if (picked.wholeBook) scope = null;
   }
 
   final targets = flaggedPassages(
     chapters,
     kinds: chosen,
-    onlyChapter: onlyChapter,
+    onlyChapter: scope,
     aliases: aliases,
   );
   if (targets.isEmpty) {
@@ -93,26 +96,46 @@ Future<void> translatePassagesAgain(
 }
 
 class _KindsDialog extends StatefulWidget {
-  const _KindsDialog({required this.counts, required this.title});
+  const _KindsDialog({
+    required this.inBook,
+    required this.inChapter,
+    required this.chapterNumber,
+  });
 
-  final Map<String, int> counts;
-  final String title;
+  /// How many paragraphs have each kind of flag, in the book and in the
+  /// chapter it was opened from.
+  final Map<String, int> inBook;
+  final Map<String, int> inChapter;
+
+  /// Null when it is about the whole book.
+  final int? chapterNumber;
 
   @override
   State<_KindsDialog> createState() => _KindsDialogState();
 }
 
 class _KindsDialogState extends State<_KindsDialog> {
+  late bool _wholeBook = widget.inChapter.isEmpty;
+
+  Map<String, int> get _counts => _wholeBook ? widget.inBook : widget.inChapter;
+
+  late Set<String> _picked = _usual();
+
   // Glossary flags are off by default: they are often fine as they are.
-  late final Set<String> _picked = {
-    for (final kind in widget.counts.keys)
-      if (kind != PassageFlagKind.glossary || widget.counts.length == 1) kind,
+  Set<String> _usual() => {
+    for (final kind in _counts.keys)
+      if (kind != PassageFlagKind.glossary || _counts.length == 1) kind,
   };
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.title),
+      title: Text(
+        _wholeBook
+            ? 'Translate flagged passages again'
+            : 'Translate flagged passages of chapter '
+                  '${widget.chapterNumber} again',
+      ),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -125,20 +148,31 @@ class _KindsDialogState extends State<_KindsDialog> {
             ),
             const SizedBox(height: 8),
             for (final kind in PassageFlagKind.all)
-              if (widget.counts.containsKey(kind))
+              if (_counts.containsKey(kind))
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _picked.contains(kind),
                   title: Text(PassageFlagKind.label(kind)),
                   subtitle: Text(
-                    widget.counts[kind] == 1
+                    _counts[kind] == 1
                         ? '1 paragraph'
-                        : '${widget.counts[kind]} paragraphs',
+                        : '${_counts[kind]} paragraphs',
                   ),
                   onChanged: (on) => setState(
                     () => on == true ? _picked.add(kind) : _picked.remove(kind),
                   ),
                 ),
+            if (widget.inChapter.isNotEmpty)
+              SwitchListTile(
+                key: const Key('passages-whole-book'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('In the whole book'),
+                value: _wholeBook,
+                onChanged: (on) => setState(() {
+                  _wholeBook = on;
+                  _picked = _usual();
+                }),
+              ),
           ],
         ),
       ),
@@ -150,7 +184,10 @@ class _KindsDialogState extends State<_KindsDialog> {
         FilledButton(
           onPressed: _picked.isEmpty
               ? null
-              : () => Navigator.pop(context, _picked),
+              : () => Navigator.pop(context, (
+                  kinds: _picked,
+                  wholeBook: _wholeBook,
+                )),
           child: const Text('Translate again'),
         ),
       ],

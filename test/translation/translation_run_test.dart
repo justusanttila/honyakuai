@@ -12,6 +12,7 @@ import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
+import 'package:honyakuai/features/review/presentation/review_providers.dart';
 import 'package:honyakuai/features/translation/data/models/translation_batch.dart';
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_orchestrator.dart';
@@ -261,6 +262,26 @@ void main() {
     await run.start(chapters: [1]);
     expect(run.orchestrator.attempts, ['Chapter 2']);
     expect(run.stats.completedBatches, 1);
+  });
+
+  test('a chapter a run translated again can be put back with Undo', () async {
+    final run = await _book((_, _) => null);
+    await run.markTranslated(0);
+    await run.markTranslated(1);
+    // Stopped in the second chapter, after the first is done.
+    run.orchestrator.before = (batch) {
+      if (batch.label == 'Chapter 2') run.notifier.cancelTranslation();
+    };
+    await run.start(chapters: [0, 1]);
+    expect(await run.db.translationsOf(run.bookId, 0), ['New.', 'New.']);
+    expect(await run.db.translationsOf(run.bookId, 1), ['Old.', 'Old.']);
+
+    final review = run.container.read(reviewRepositoryProvider);
+    // The second chapter did not change, and the third had nothing before.
+    final edit = (await review.watchEdits(run.bookId).first).single;
+    expect(edit.description, 'Translated chapter 1 again');
+    await review.undo(run.bookId, edit, const []);
+    expect(await run.db.translationsOf(run.bookId, 0), ['Old.', 'Old.']);
   });
 
   test('a book opened without its file still translates after the file was '

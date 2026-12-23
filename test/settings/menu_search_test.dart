@@ -37,9 +37,13 @@ Finder _panelOf(Finder entry) => find
     )
     .first;
 
-Future<WidgetRef> _open(WidgetTester tester) async {
+Future<WidgetRef> _open(
+  WidgetTester tester, {
+  List<String> models = _models,
+  Size size = const Size(800, 2400),
+}) async {
   tester.view
-    ..physicalSize = const Size(800, 2400)
+    ..physicalSize = size
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   SharedPreferences.setMockInitialValues({
@@ -56,7 +60,7 @@ Future<WidgetRef> _open(WidgetTester tester) async {
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         databaseProvider.overrideWithValue(db),
-        availableModelsProvider.overrideWith((ref) => _Fetched(ref, _models)),
+        availableModelsProvider.overrideWith((ref) => _Fetched(ref, models)),
       ],
       child: MaterialApp(
         home: Consumer(
@@ -149,5 +153,39 @@ void main() {
     await tester.enterText(_search, 'claude');
     await tester.pumpAndSettle();
     expect(find.text('No model matches'), findsOneWidget);
+  });
+
+  testWidgets('the model menu opens around the chosen model, its search box '
+      'in view', (tester) async {
+    // Short enough for the settings to scroll behind the menu.
+    final ref = await _open(
+      tester,
+      models: [
+        for (var i = 0; i < 100; i++) 'model-${'$i'.padLeft(2, '0')}',
+      ],
+      size: const Size(800, 900),
+    );
+    ref.read(selectedModelProvider.notifier).state = 'model-60';
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('model-field'));
+    await tester.ensureVisible(field);
+    await tester.pumpAndSettle();
+    final before = tester.getTopLeft(field);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    Finder entry(String model) =>
+        find.widgetWithText(MenuItemButton, model).hitTestable();
+    expect(_search.hitTestable(), findsOneWidget);
+    for (final model in ['model-58', 'model-60', 'model-62']) {
+      expect(entry(model), findsOneWidget);
+    }
+    expect(entry('model-00'), findsNothing);
+    expect(tester.getTopLeft(field), before);
+
+    // Results start from the top, wherever the list was.
+    await tester.enterText(_search, 'model');
+    await tester.pumpAndSettle();
+    expect(entry('model-00'), findsOneWidget);
+    expect(entry('model-60'), findsNothing);
   });
 }

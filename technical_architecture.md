@@ -240,8 +240,12 @@ closed first. Opening any of them makes the book the open book
      the queue line (`TranslationQueueLine`: waiting count, Resume, Show
      queue) and the run report.
   2. **Review**: `ReviewView`, the list of chapters plus the open chapter
-     with its notes and arrows to step through the paragraphs that have
-     some. Chapters go by their translated titles, the original where none.
+     with its notes. A bar over both (`_NotesBar`) counts the passages
+     flagged while reading and has the arrows through every paragraph with
+     a note. Chapters go by their translated titles, the original where none.
+     Translate there starts a normal run for the chapter, or queues it
+     (`TranslationQueueController.translateNow`). Every run writes Undo
+     for the chapters that had a translation (`rememberTranslated`).
   3. **Assistant**: the editing assistant (`EditorChatPanel`). Asking the
      assistant from Review (`showAssistant`) switches to this tab, or
      opens its pane beside the others on a wide window.
@@ -446,7 +450,8 @@ takes its place:
   batches only when the next request would not fit, down to 60% of the
   context length, so requests between prunes stay append-only. Japanese
   is counted at one token per character. Glossary entries are given again
-  after a prune.
+  after a prune. In a small context the newest batches keep at least half
+  of the room the new text leaves.
 - A new session can be seeded with the text before the request in the book
   (English only, or source and English; `earlierText`), cut from the front to at most a quarter of the
   context.
@@ -594,8 +599,12 @@ because they reject forced tool choice.
 - **Chapter summaries** (`summaries/`): for finding an earlier event, not
   for reading instead of the text. The batch message asks for a number of
   lines per chapter (`TranslationRequest.summaryQuestion`, about one per
-  1,000 tokens of translation) and the answer has them in `summaries`,
-  keyed by chapter number. They never fail an answer: a batch without them
+  1,000 tokens of translation) and the answer has them in `summaries`, an
+  item with chapter, paragraph and sentence for each. Schemas are only a
+  request to most providers, so `SummaryText` checks every line, reads the
+  older form (text under the chapter's number) too, and puts text a
+  provider split at its commas together again. A line that names no
+  paragraph is dropped. They never fail an answer: a batch without them
   is saved as it is. `saveRequest` replaces the lines of the paragraphs it
   asked for. `SummaryMaker` makes missing ones from the finished
   translation, saving after each request (`summaryJobProvider`, from Book
@@ -611,18 +620,35 @@ because they reject forced tool choice.
   (`editor_tools.dart`) are `list_chapters`, `read_chapter`,
   `read_summaries`, `edit_summary`, `search`,
   `list_issues`, `run_checks`, `find_leftover_japanese`, `flag_issue`,
-  `edit_translation`, `update_glossary`, `shift_translations`,
+  `edit_translation`, `replace_text`, `update_glossary`, `shift_translations`,
   `edit_title`, `retranslate_chapters` and `retranslate_passages`. Edits arrive as proposals to approve or reject,
   and each turn can be undone. An approved one is applied and stored at
   once, also while others of the same reply wait; the model answers when
   all are decided. One that would change nothing goes back to the model
-  without a card. A proposal passed over with a new message
+  without a card. `replace_text` (`TextReplacement`) finds and replaces
+  words in named paragraphs, chapters or the whole book as one card, with
+  an edit for each chapter; approved, it changes only the paragraphs that
+  still read as they did when the card was made. A proposal passed over with a new message
   can still be applied (`EditorChat.applySkipped`): the tool runs without
   the model, checked against the text shown, and the model is told in the
   conversation. The conversation is stored in
   `ai_sessions`, with the chat as shown (its cards, what waits for the
-  user, undo) in the `state` column (`StoredChat`), and pruned whole turns at a time to fit the context
-  length. The chat UI comes from `conversation_ui`. Each user message
+  user, undo) in the `state` column (`StoredChat`). When it outgrows the context
+  length, the chapters and other long tool results in it are replaced with
+  a short note first, oldest first (`ContextPruner.shedResults`), as the
+  model can read them again; only then are the oldest turns dropped, whole.
+  This happens before each message, not between the steps of one answer.
+  `search` lists 25 matches, long paragraphs only around the match, and
+  counts the rest by chapter, so one search takes little of the context.
+  `read_chapter` needs the first and last paragraph; the counts are in
+  `list_chapters`, the position line and every read.
+  For a longer job the model keeps a task list with notes
+  (`update_tasks`, `EditorTaskList`), stored in the chat's state, shown over
+  the field and put before each user message while steps are open, so it
+  outlives the turns that are dropped. Ask doesn't have it. A book keeps its 20 chats used last (`EditorChat.keptChats`), one
+  of them active; `recentChatsProvider` lists them by the `title` in their
+  state, written by the model after the first answer (`writeChatTitle`,
+  review/domain/chat_title.dart), or by their first question. The chat UI comes from `conversation_ui`. Each user message
   starts with an `[Open in Review: …]` line (`ReviewPosition`,
   review/domain/review_position.dart) naming the open chapter,
   the paragraphs on screen and the selected one. Review's
@@ -638,7 +664,7 @@ because they reject forced tool choice.
   (review/domain/passage_retranslator.dart) sends only the paragraphs
   that carry chosen kinds of flags, with the reason for each, and puts
   the new English back by alias. It is reachable from the chapter
-  menu's Translate…, per issue, from the reader flags banner, and as the assistant's
+  menu's Translate flagged passages…, per issue, from the reader flags banner, and as the assistant's
   `retranslate_passages` tool.
 
 ## 8. Reader
@@ -724,8 +750,8 @@ When the reader writes back, the panel starts an `EditorChat.aside`: the
 assistant's chat, going on from the explanation (`PassageExplainer.opening`),
 with a prompt of its own (`followUpPromptFor`), only `followUpTools`, and
 nothing stored. Its changes are the assistant's proposal cards
-(`EditorEntryView`). **Continue in Assistant** appends it to the book's
-stored chat (`EditorChat.continueFrom`). Without tool calling, or in a book read as is, follow-ups
+(`EditorEntryView`). **Continue in Assistant** stores it as a new
+chat of the book's and opens that, waiting cards included (`EditorChat.continueFrom`). Without tool calling, or in a book read as is, follow-ups
 stay plain text and resend the turns so far. A follow-up moves to the top of
 the panel and its answer grows below it.
 

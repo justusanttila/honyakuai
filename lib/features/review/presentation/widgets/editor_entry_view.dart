@@ -299,6 +299,13 @@ const rejectReasonPicks = [
 class _ProposalCardState extends State<_ProposalCard> {
   /// Showing the "why" box after Reject was tapped.
   bool _asking = false;
+
+  /// Showing every paragraph of a long replacement.
+  bool _allRows = false;
+
+  /// How many paragraphs a replacement shows before "Show all": it can
+  /// change a hundred, and its buttons should stay within reach.
+  static const _fewRows = 3;
   final _reason = TextEditingController();
 
   EditProposal get proposal => widget.proposal;
@@ -372,6 +379,12 @@ class _ProposalCardState extends State<_ProposalCard> {
     final theme = Theme.of(context);
     final preview = proposal.preview;
     final decided = proposal.approved;
+    final folds =
+        proposal.call.name == 'replace_text' &&
+        preview.rows.length > _fewRows + 1;
+    final rows = folds && !_allRows
+        ? preview.rows.take(_fewRows)
+        : preview.rows;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -391,7 +404,7 @@ class _ProposalCardState extends State<_ProposalCard> {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(preview.reason!, style: theme.textTheme.bodySmall),
               ),
-            for (final row in preview.rows) ...[
+            for (final row in rows) ...[
               const SizedBox(height: 8),
               InkWell(
                 borderRadius: BorderRadius.circular(6),
@@ -408,6 +421,18 @@ class _ProposalCardState extends State<_ProposalCard> {
               const SizedBox(height: 2),
               EditDiffText(before: row.before, after: row.after),
             ],
+            if (folds)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => setState(() => _allRows = !_allRows),
+                  child: Text(
+                    _allRows
+                        ? 'Show fewer'
+                        : 'Show all ${preview.rows.length} paragraphs',
+                  ),
+                ),
+              ),
             if (preview.error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),

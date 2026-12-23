@@ -12,7 +12,9 @@ import '../../../services/work_notices.dart';
 import '../../translation/domain/session/context_pruning.dart';
 import '../../translation/domain/session/context_usage.dart';
 import 'added_paragraphs.dart';
+import 'chat_title.dart';
 import 'editor_chat_store.dart';
+import 'editor_tasks.dart';
 import 'editor_tools.dart';
 import 'review_position.dart';
 import 'review_repository.dart';
@@ -145,6 +147,7 @@ class EditorChat extends ChangeNotifier {
     required this.database,
     int Function()? contextLength,
     this.position,
+    this.writeTitle,
   }) : _contextLength = contextLength ?? (() => defaultContextLength),
        aside = false,
        summariesBefore = null,
@@ -155,8 +158,8 @@ class EditorChat extends ChangeNotifier {
   /// A conversation of its own beside the Assistant tab's: Ask, once the
   /// reader writes back. It goes on from [opening] (what was asked about a
   /// passage and the explanation of it), works by [systemPrompt] with only
-  /// the tools in [toolNames], and isn't stored unless it is taken along to
-  /// the Assistant tab ([continueFrom]).
+  /// the tools in [toolNames], and isn't stored unless it goes on in the
+  /// Assistant tab ([continueFrom]).
   EditorChat.aside({
     required this.workspace,
     required this.backend,
@@ -169,6 +172,7 @@ class EditorChat extends ChangeNotifier {
     int Function()? contextLength,
   }) : _contextLength = contextLength ?? (() => defaultContextLength),
        position = null,
+       writeTitle = null,
        aside = true,
        _systemPrompt = systemPrompt,
        _toolNames = toolNames,
@@ -196,6 +200,10 @@ class EditorChat extends ChangeNotifier {
 
   static const kind = 'editor';
 
+  /// How many chats a book keeps, the ones used last. They stay on this
+  /// device.
+  static const keptChats = 20;
+
   /// The answer length asked for when the context has room for it.
   static const _wantedOutput = 8000;
 
@@ -213,7 +221,14 @@ class EditorChat extends ChangeNotifier {
   /// Where the user is in the Review tab, read as each message is sent.
   final ReviewPosition? Function()? position;
 
+  /// Has the model name a chat from what was said in it. Until it has, or
+  /// without this, the chat goes by its first question.
+  final Future<String?> Function(List<EditorEntry> entries)? writeTitle;
+
   final List<EditorEntry> entries = [];
+
+  /// The steps of the job the assistant is on; null when it keeps none.
+  EditorTaskList? tasks;
 
   /// The book's languages, read again as each message is sent.
   LanguagePair _languages = LanguagePair.japaneseToEnglish;
@@ -222,6 +237,18 @@ class EditorChat extends ChangeNotifier {
     mpa.ChatMessage(role: 'system', content: editorSystemPrompt),
   ];
   int? _sessionId;
+  String? _title;
+
+  /// The chats a title is being written for, and how often that failed.
+  final Set<int> _naming = {};
+  final Map<int, int> _failedTitles = {};
+
+  /// The open chat among the stored ones; null until it is stored.
+  int? get sessionId => _sessionId;
+
+  /// Counts the chats shown here one after the other, so the panel can
+  /// tell another one from more of the same.
+  int conversation = 0;
 
   EditorMode mode = EditorMode.edit;
   bool autoApprove = false;
@@ -253,7 +280,7 @@ class EditorChat extends ChangeNotifier {
   List<EditProposal> get pendingProposals =>
       _proposals.values.where((p) => p.approved == null).toList();
 
-  String _id(String prefix) => '$prefix-${_ids++}';
+  static String _id(String prefix) => '$prefix-${_ids++}';
 
   final ChatContextMeter _meter = ChatContextMeter();
 
@@ -284,11 +311,20 @@ class EditorChat extends ChangeNotifier {
       kind,
     );
     if (row == null) return;
+    _show(row);
+    notifyListeners();
+  }
+
+  /// Puts the stored conversation [row] on screen.
+  void _show(AiSessionRow row) {
     _sessionId = row.id;
     Object? state;
     try {
       state = jsonDecode(row.state);
-      if (state is Map) _meter.restore(Map<String, dynamic>.from(state));
+      if (state is Map) {
+        _meter.restore(Map<String, dynamic>.from(state));
+        _title = state['title'] as String?;
+      }
     } catch (e) {
       // The conversation still loads; only its context meter starts over.
       AppLogger().w('Could not read the editor chat\'s context meter: $e');
@@ -318,7 +354,6 @@ class EditorChat extends ChangeNotifier {
     } else {
       _takeUp(stored);
     }
-    notifyListeners();
   }
 
   /// Puts the chat back as it was left, with its cards: the ones that
@@ -327,6 +362,7 @@ class EditorChat extends ChangeNotifier {
     entries
       ..clear()
       ..addAll(stored.entries);
+    tasks = stored.tasks;
     final cards = [
       for (final e in entries)
         if (e is ProposalEntry) e.proposal,
@@ -359,6 +395,8 @@ class EditorChat extends ChangeNotifier {
       );
       _turnId = _id('turn');
       _turnEdits.addAll(stored.turnEdits);
+      // Discuss has no tools to apply them with.
+      mode = EditorMode.edit;
     } else if (stored.turnEdits.isNotEmpty) {
       entries.add(TurnEditsEntry(_id('edits'), stored.turnEdits));
     }
@@ -376,20 +414,67 @@ class EditorChat extends ChangeNotifier {
     }
   }
 
-  /// Starts over with an empty conversation.
-  Future<void> clear() async {
-    if (busy) return;
+  /// Leaves the open chat, which stays among the recent ones, for an empty
+  /// one.
+  Future<void> startNew() async {
+    if (!await _settled()) return;
+    _reset();
+    notifyListeners();
+    await database.aiSessionsDao.closeSessions(workspace.bookId, kind);
+  }
+
+  /// Leaves the open chat for the stored one [id], as it was left: the
+  /// cards that waited there can still be decided on.
+  Future<void> open(int id) async {
+    if (id == _sessionId) return;
+    final row = await database.aiSessionsDao.session(id);
+    if (row == null || !await _settled()) return;
+    _reset();
+    _show(row);
+    notifyListeners();
+    await database.aiSessionsDao.activate(workspace.bookId, kind, id);
+  }
+
+  /// Deletes the stored chat [id]; deleting the open one leaves an empty
+  /// one.
+  Future<void> delete(int id) async {
+    if (id == _sessionId) {
+      if (!await _settled()) return;
+      if (id == _sessionId) {
+        _reset();
+        notifyListeners();
+      }
+    }
+    await database.aiSessionsDao.deleteSession(id);
+  }
+
+  /// Waits for the changes being applied or undone, whose outcome belongs
+  /// to the open chat. False while the assistant is working: then the chat
+  /// has to stay.
+  Future<bool> _settled() async {
+    await _loading;
+    Future<void> last;
+    do {
+      last = _applying;
+      await last;
+    } while (!identical(last, _applying));
+    return !busy && !_disposed;
+  }
+
+  void _reset() {
+    conversation++;
     _messages = [
       mpa.ChatMessage(role: 'system', content: _systemPrompt(_languages)),
     ];
     _meter.reset();
     entries.clear();
+    tasks = null;
     _proposals.clear();
     _heldNotes.clear();
+    _turnEdits.clear();
     _paused = null;
-    await database.aiSessionsDao.closeSessions(workspace.bookId, kind);
     _sessionId = null;
-    notifyListeners();
+    _title = null;
   }
 
   /// Reads the book's languages and puts the matching rules in the system
@@ -424,6 +509,19 @@ class EditorChat extends ChangeNotifier {
   }
 
   void cancel() => _cancel?.cancel();
+
+  /// Takes the task list away, when the user is done with the job before
+  /// the assistant is.
+  Future<void> dropTasks() async {
+    if (tasks == null || busy) return;
+    final open = !tasks!.isDone;
+    tasks = null;
+    if (open) _tellModel(_droppedTasks);
+    notifyListeners();
+    await _store();
+  }
+
+  static const _droppedTasks = '[The user removed your task list.]';
 
   /// Sends [text], with the Japanese and English of the [added]
   /// paragraphs put before it.
@@ -476,7 +574,9 @@ class EditorChat extends ChangeNotifier {
     // Goes in the user turn, not the system message, so the cached prefix
     // stays the same whatever the user has open.
     final where = position?.call();
+    if (tasks?.isDone ?? false) tasks = null;
     final prefix =
+        '${tasks?.describe() ?? ''}'
         '${where == null ? '' : '${where.describe()}\n'}'
         '$addedBlock'
         '${mode == EditorMode.discuss ? '[Discuss mode: do not edit.]\n' : ''}';
@@ -555,7 +655,11 @@ class EditorChat extends ChangeNotifier {
   /// Gives every tool call that has no result yet one, so the provider
   /// accepts the next user message. Happens when proposals were waiting
   /// as the app closed, or a mutation timed out.
-  void _answerOpenCalls() {
+  void _answerOpenCalls([
+    String answer =
+        'Not applied: the user wrote a new message instead of '
+        'deciding on this change.',
+  ]) {
     final answered = {
       for (final m in _messages)
         if (m.toolCallId != null) m.toolCallId!,
@@ -573,9 +677,7 @@ class EditorChat extends ChangeNotifier {
       _messages.add(
         mpa.ChatMessage.toolResult(
           toolCallId: call.id,
-          content:
-              'Not applied: the user wrote a new message instead of '
-              'deciding on this change.',
+          content: answer,
           isError: true,
         ),
       );
@@ -701,12 +803,27 @@ class EditorChat extends ChangeNotifier {
     );
   }
 
-  /// Drops the oldest turns, whole, when the conversation would not fit
-  /// the context length with the new message and room for the work it
-  /// starts. The system message always stays. The chat on screen keeps
+  /// Makes the conversation shorter when it would not fit the context
+  /// length with the new message and room for the work it starts: first
+  /// without the chapters and other text the model read earlier, then, if
+  /// that is not enough, without the oldest turns, whole. The system
+  /// message always stays. The chat on screen keeps
   /// showing everything; only what the model is sent gets shorter.
   void _makeRoom(String incoming) {
     final limit = _contextLength();
+    // Room for reading and an answer, but no more than a third of a small
+    // context, so the conversation itself keeps a place in it.
+    final work = 2 * ContextPruner.outputReserve(limit ~/ 2, _wantedOutput);
+    final room = ContextPruner.estimateText(incoming) + work + _margin;
+    final shed = ContextPruner.shedResults(
+      messages: _messages,
+      limit: limit,
+      incoming: room,
+    );
+    if (!identical(shed, _messages)) {
+      _messages = shed;
+      _meter.invalidate();
+    }
     final fitted = ContextPruner.fit(
       messages: _messages,
       groupStarts: [
@@ -714,10 +831,7 @@ class EditorChat extends ChangeNotifier {
           if (_messages[i].role == 'user') i,
       ],
       limit: limit,
-      incoming:
-          ContextPruner.estimateText(incoming) +
-          2 * ContextPruner.outputReserve(limit, _wantedOutput) +
-          _margin,
+      incoming: room,
     );
     if (!fitted.pruned) return;
     AppLogger().i(
@@ -772,6 +886,7 @@ class EditorChat extends ChangeNotifier {
         retranslate: ws.retranslate,
         retranslatePassages: ws.retranslatePassages,
         onTitlesChanged: ws.onTitlesChanged,
+        onTasks: (list) => tasks = list.tasks.isEmpty ? null : list,
         shownBefore: ws.shownBefore,
         summariesBefore: summariesBefore,
         onEdit: (edit) {
@@ -832,31 +947,69 @@ class EditorChat extends ChangeNotifier {
     return flat.length <= 160 ? flat : '${flat.substring(0, 157)}…';
   }
 
-  /// Goes on with [other], a conversation held beside this one: what was
-  /// said there follows what is here, and its changes can still be applied
-  /// or undone. Changes still waiting for approval on either side are left
-  /// unapplied, as when a new message is sent. False while this one is
-  /// working.
+  /// Goes on with [other], a conversation held beside this one, as a chat
+  /// of its own: the one open here stays among the recent ones. The cards
+  /// that waited there still wait, and its changes can still be undone.
+  /// False while either is working.
   Future<bool> continueFrom(EditorChat other) async {
-    await _loading;
-    if (busy || other.busy || _disposed) return false;
-    await _closePending();
-    await other._closePending();
-    _answerOpenCalls();
-    other._answerOpenCalls();
-    final held = List.of(_heldNotes);
-    _heldNotes.clear();
-    held.forEach(_tellModel);
-    _messages.addAll(other._messages.where((m) => m.role != 'system'));
-    entries
-      ..addAll(_entriesFrom(other._opening))
-      ..addAll(other.entries);
-    _proposals.addAll(other._proposals);
-    workspace.shownBefore.addAll(other.workspace.shownBefore);
-    _meter.invalidate();
-    await _persist();
+    if (!await other._settled() || !await _settled()) return false;
+    busy = true;
+    try {
+      await _useBookLanguages();
+      final stored = other._encode(
+        messages: [
+          // The assistant's own rules from here on, not Ask's.
+          mpa.ChatMessage(role: 'system', content: _systemPrompt(_languages)),
+          ...other._messages.where((m) => m.role != 'system'),
+        ],
+        entries: [..._entriesFrom(other._opening), ...other.entries],
+      );
+      final dao = database.aiSessionsDao;
+      final id = await dao.startSession(
+        workspace.bookId,
+        kind,
+        messages: stored.messages,
+        state: stored.state,
+        keep: keptChats,
+      );
+      final row = (await dao.session(id))!;
+      _reset();
+      _show(row);
+    } finally {
+      busy = false;
+    }
     notifyListeners();
+    _nameChat().ignore();
     return true;
+  }
+
+  /// Has the model write the open chat's title, once there is an answer to
+  /// go by. When that fails, the next answer is the last try.
+  Future<void> _nameChat() async {
+    final write = writeTitle;
+    final id = _sessionId;
+    if (write == null || id == null || _title != null) return;
+    if (!entries.any((e) => e is AssistantEntry || e is ProposalEntry)) return;
+    if (_failedTitles[id] == 2 || !_naming.add(id)) return;
+    String? title;
+    try {
+      title = await write(List.of(entries));
+    } catch (e) {
+      AppLogger().w('Could not name the editor chat: $e');
+    } finally {
+      _naming.remove(id);
+    }
+    if (title == null) {
+      _failedTitles[id] = (_failedTitles[id] ?? 0) + 1;
+      return;
+    }
+    // The chat may have been left meanwhile; the title is still its own.
+    if (id == _sessionId) _title = title;
+    try {
+      await database.aiSessionsDao.setTitle(id, title);
+    } catch (e) {
+      AppLogger().w('Could not store the editor chat\'s title: $e');
+    }
   }
 
   /// Work that ends after the panel closed has nobody left to tell.
@@ -927,6 +1080,20 @@ class EditorChat extends ChangeNotifier {
         _endTurn();
         if (outcome.cancelled) {
           entries.add(ErrorEntry(_id('error'), 'Stopped.'));
+        } else if (outcome.failure is mpa.ToolLimitExceededFailure) {
+          // The calls over the limit never ran, so the model is not told
+          // that the user passed over a change.
+          _answerOpenCalls(
+            'Not run: too many tool calls for one message. Call it again if '
+            'you still need it.',
+          );
+          entries.add(
+            ErrorEntry(
+              _id('error'),
+              'Stopped after too many steps for one message. Send another '
+              'message, such as "go on", to continue from here.',
+            ),
+          );
         } else if (outcome.failure != null) {
           entries.add(ErrorEntry(_id('error'), outcome.failure!.message));
         }
@@ -940,9 +1107,11 @@ class EditorChat extends ChangeNotifier {
           e.type == DioExceptionType.cancel ? 'Stopped.' : (e.message ?? '$e'),
         ),
       );
+      await _store();
     } catch (e) {
       _endTurn();
       entries.add(ErrorEntry(_id('error'), '$e'));
+      await _store();
     } finally {
       busy = false;
       activity = null;
@@ -955,6 +1124,7 @@ class EditorChat extends ChangeNotifier {
       await _resume();
       return;
     }
+    _nameChat().ignore();
     _releaseWork();
   }
 
@@ -966,8 +1136,14 @@ class EditorChat extends ChangeNotifier {
   }
 
   /// Undoes a turn's edits, newest first.
-  Future<void> undoTurn(TurnEditsEntry entry) async {
-    if (entry.undone) return;
+  Future<void> undoTurn(TurnEditsEntry entry) {
+    final undoing = _applying.then((_) => _undoTurn(entry));
+    _applying = undoing.catchError((_) {});
+    return undoing;
+  }
+
+  Future<void> _undoTurn(TurnEditsEntry entry) async {
+    if (entry.undone || !entries.contains(entry)) return;
     final glossary = await workspace.loadGlossary();
     try {
       for (final edit in entry.edits.reversed) {
@@ -1093,6 +1269,8 @@ class EditorChat extends ChangeNotifier {
             ..done = true
             ..failed = event.result?.isError ?? false;
         }
+        // A long job can end with the app: the list says how far it came.
+        if (call?.name == 'update_tasks') await _store();
         final proposal = _proposals[event.result?.toolCallId];
         if (proposal != null) {
           proposal.result = event.result;
@@ -1114,9 +1292,32 @@ class EditorChat extends ChangeNotifier {
 
   Future<void> _persist() async {
     if (aside) return;
-    final last = _messages.lastOrNull;
+    final (:messages, :state) = _encode(messages: _messages, entries: entries);
+    if (_sessionId == null) {
+      _sessionId = await database.aiSessionsDao.startSession(
+        workspace.bookId,
+        kind,
+        messages: messages,
+        state: state,
+        keep: keptChats,
+      );
+    } else {
+      await database.aiSessionsDao.saveSession(
+        _sessionId!,
+        messages: messages,
+        state: state,
+      );
+    }
+  }
+
+  /// The chat as it is stored.
+  ({String messages, String state}) _encode({
+    required List<mpa.ChatMessage> messages,
+    required List<EditorEntry> entries,
+  }) {
+    final last = messages.lastOrNull;
     final encoded = jsonEncode([
-      for (final m in _messages) m.toJson(),
+      for (final m in messages) m.toJson(),
       // Changes already made, whose reply is still open.
       for (final call in last?.toolCalls ?? const <mpa.ToolCall>[])
         if (_proposals[call.id]?.result case final result?)
@@ -1129,10 +1330,13 @@ class EditorChat extends ChangeNotifier {
     final state = jsonEncode({
       ..._meter.chatState(
         used: contextTokens,
-        turns: _messages.where((m) => m.role == 'user').length,
+        turns: messages.where((m) => m.role == 'user').length,
       ),
+      'title': ?_title,
+      'question': ?_questionIn(entries),
       'chat': StoredChat(
         entries: entries,
+        tasks: tasks,
         shownBefore: workspace.shownBefore,
         turnEdits: _turnEdits,
         notes: _heldNotes,
@@ -1141,33 +1345,43 @@ class EditorChat extends ChangeNotifier {
         callsUsed: _paused?.callsUsed ?? 0,
       ).toJson(),
     });
-    if (_sessionId == null) {
-      _sessionId = await database.aiSessionsDao.startSession(
-        workspace.bookId,
-        kind,
-        messages: encoded,
-        state: state,
+    return (messages: encoded, state: state);
+  }
+
+  /// The first question of a chat, short enough for a list.
+  static String? _questionIn(List<EditorEntry> entries) {
+    final first = entries.whereType<UserEntry>().firstOrNull?.text ?? '';
+    return first.trim().isEmpty ? null : clipChatTitle(first);
+  }
+
+  /// The first question in the stored [messages] of a chat that names none
+  /// itself.
+  static String? questionInMessages(String messages) {
+    try {
+      return _questionIn(
+        _entriesFrom([
+          for (final m in jsonDecode(messages) as List)
+            mpa.ChatMessage.fromJson(Map<String, dynamic>.from(m as Map)),
+        ]),
       );
-    } else {
-      await database.aiSessionsDao.saveSession(
-        _sessionId!,
-        messages: encoded,
-        state: state,
-      );
+    } catch (e) {
+      AppLogger().w('Could not read a stored editor chat: $e');
+      return null;
     }
   }
 
   /// Rebuilds the visible chat from stored messages.
-  List<EditorEntry> _entriesFrom(List<mpa.ChatMessage> messages) {
+  static List<EditorEntry> _entriesFrom(List<mpa.ChatMessage> messages) {
     final out = <EditorEntry>[];
     for (final m in messages) {
       switch (m.role) {
         case 'user':
           if (m.content.startsWith('[The user undid') ||
-              m.content.startsWith('[The user applied')) {
+              m.content.startsWith('[The user applied') ||
+              m.content == _droppedTasks) {
             continue;
           }
-          final content = ReviewPosition.strip(m.content);
+          final content = ReviewPosition.strip(EditorTaskList.strip(m.content));
           final (text, added) = AddedParagraphsBlock.strip(content);
           final discuss = text.startsWith('[Discuss mode: do not edit.]\n');
           out.add(
@@ -1199,6 +1413,7 @@ String toolLabel(mpa.ToolCall call) {
   final a = call.arguments;
   return switch (call.name) {
     'list_chapters' => 'Listed the chapters',
+    'update_tasks' => 'Updated the task list',
     'list_glossary' =>
       (a['query'] ?? '').toString().isEmpty
           ? 'Read the glossary'
@@ -1208,7 +1423,12 @@ String toolLabel(mpa.ToolCall call) {
           ? 'Book title → ${a['title']}'
           : 'Chapter ${a['chapter']} title → ${a['title']}',
     'read_chapter' =>
-      'Read chapter ${a['chapter']}${a['from'] != null ? ' from ${a['from']}' : ''}',
+      'Read chapter ${a['chapter']}'
+          '${a['from'] == null
+              ? ''
+              : a['to'] == null
+              ? ' from ${a['from']}'
+              : ', ${a['from']}–${a['to']}'}',
     'read_summaries' =>
       (a['about'] ?? '').toString().isEmpty
           ? 'Read the summaries'
@@ -1227,6 +1447,10 @@ String toolLabel(mpa.ToolCall call) {
     'flag_issue' => 'Flagged ${a['paragraph']}: ${a['message']}',
     'edit_translation' =>
       'Edit ${a['from']}${a['to'] != null ? '–${a['to']}' : ''}',
+    'replace_text' =>
+      (a['replace'] ?? '').toString().isEmpty
+          ? 'Remove “${a['find']}”'
+          : 'Replace “${a['find']}” with “${a['replace']}”',
     'update_glossary' => 'Glossary ${a['term']} → ${a['preferred_en']}',
     'retranslate_passages' =>
       (a['paragraphs'] as List?)?.isNotEmpty ?? false

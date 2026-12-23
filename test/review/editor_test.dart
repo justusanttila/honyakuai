@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/database/daos/ai_sessions_dao.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/glossary/data/models/glossary.dart';
 import 'package:honyakuai/features/review/domain/added_paragraphs.dart';
+import 'package:honyakuai/features/review/domain/chat_title.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
@@ -121,10 +124,16 @@ void main() {
   });
 
   group('EditorChat', () {
+    Future<List<StoredSession>> recent() => db.aiSessionsDao
+        .watchSessions('book', EditorChat.kind, limit: 100)
+        .first;
+
     EditorChat chatWith(QueueBackend backend, List<TranslationEdit> edits,
             {int contextLength = 128000, ReviewPosition? Function()? position,
-            void Function()? onRetranslate}) =>
+            void Function()? onRetranslate,
+            Future<String?> Function(List<EditorEntry>)? writeTitle}) =>
         EditorChat(
+          writeTitle: writeTitle,
           contextLength: () => contextLength,
           position: position,
           workspace: EditorWorkspace(
@@ -143,7 +152,270 @@ void main() {
           database: db,
         );
 
-    test('a conversation taken along from Ask follows the one here and is '
+    test('many chapters read do not push out what was said, in Ask or after '
+        'moving to the Assistant', () async {
+      await db.seedBook('long');
+      await db.seedChapter('long', 0, [
+        for (var i = 0; i < 150; i++)
+          (
+            '彼女は静かに部屋に入ってきて、何も言わずに椅子に座った。$i',
+            'She came quietly into the room and sat down on the chair. $i',
+          ),
+      ]);
+      mpa.ToolTurn read(String id) => call(
+          id, 'read_chapter', {'chapter': 1, 'from': 1, 'to': 150});
+      final backend = QueueBackend([
+        read('r1'),
+        say('Second answer.'),
+        // Never done reading: this message ends at the limit of steps.
+        for (var i = 0; i < 24; i++) read('s$i'),
+        say('Fourth answer.'),
+        say('Fifth answer.'),
+      ]);
+      final workspace = EditorWorkspace(
+        bookId: 'long',
+        repository: repo,
+        loadGlossary: () async => glossary,
+        saveGlossary: (_) async {},
+        retranslate: (_, _, _, {onlyMissing = false}) async => 'done',
+        onEdit: (_) {},
+      );
+      final aside = EditorChat.aside(
+        workspace: workspace,
+        backend: backend,
+        model: 'm',
+        database: db,
+        contextLength: () => 32000,
+        systemPrompt: PassageExplainer.followUpPromptFor,
+        toolNames: PassageExplainer.followUpTools,
+        opening: PassageExplainer(
+          ai: AIService(apiKey: 'k', provider: AIProvider.openai, model: 'm'),
+          context: ExplainContext.fromDocument(
+            (await repo.chapter('long', 0)).document,
+            first: 1,
+            selection: 'quietly',
+          )!,
+        ).opening([ExplainTurn(null)..answer = 'First answer.']),
+      );
+      void expectSent(List<String> texts) {
+        final sent = backend.requests.last.map((m) => m.content).join('\n');
+        for (final text in texts) {
+          expect(sent, contains(text));
+        }
+      }
+
+      await aside.send('Second question');
+      await aside.send('Third question');
+      expect((aside.entries.last as ErrorEntry).message,
+          startsWith('Stopped after too many steps'));
+      await aside.send('Fourth question');
+      const said = [
+        'First answer.',
+        'Second question',
+        'Second answer.',
+        'Third question',
+        'Fourth question',
+      ];
+      expectSent(said);
+
+      final chat = EditorChat(
+        workspace: workspace,
+        backend: backend,
+        model: 'm',
+        database: db,
+        contextLength: () => 32000,
+      );
+      await chat.load();
+      await chat.continueFrom(aside);
+      await chat.send('Fifth question');
+      expectSent([...said, 'Fourth answer.', 'Fifth question']);
+    });
+
+    test('a search shows the text around each match and counts the rest by '
+        'chapter', () async {
+      await db.seedBook('names');
+      final long = '${'Before. ' * 100}Mira came in.${' After.' * 100}';
+      await db.seedChapter('names', 0, [
+        ('ミラだ。', 'It is Mira.'),
+        for (var i = 0; i < 19; i++) ('${'前' * 300}ミラ${'後' * 300}', long),
+      ]);
+      await db.seedChapter('names', 1, [
+        for (var i = 0; i < 10; i++) ('ミラだ。', 'Mira $i.'),
+      ]);
+      final backend = QueueBackend([
+        call('all', 'search', {'query': 'mira'}),
+        call('ja', 'search', {'query': 'ミラ', 'in': 'source'}),
+        call('rest', 'search', {'query': 'mira', 'after': 'c2.5'}),
+        call('one', 'search', {'query': 'mira', 'chapter': 2}),
+        say('Done.'),
+      ]);
+      final chat = EditorChat(
+        workspace: EditorWorkspace(
+          bookId: 'names',
+          repository: repo,
+          loadGlossary: () async => glossary,
+          saveGlossary: (_) async {},
+          retranslate: (_, _, _, {onlyMissing = false}) async => 'done',
+          onEdit: (_) {},
+        ),
+        backend: backend,
+        model: 'm',
+        database: db,
+        contextLength: () => 128000,
+      );
+      await chat.send('Where is Mira?');
+      final answers = {
+        for (final m in backend.requests.last)
+          if (m.toolCallId != null) m.toolCallId!: m.content.split('\n'),
+      };
+      final all = answers['all']!;
+      expect(all, hasLength(26));
+      expect(all[0], 'c1.1 EN: It is Mira.');
+      expect(all[1], allOf(startsWith('c1.2 EN: …'), endsWith('…')));
+      expect(all[1], contains('Mira came in.'));
+      expect(all[1].length, lessThan(220));
+      expect(all.last, '…and 5 more: chapter 2 (5).');
+      expect(answers['ja']![1], contains('前ミラ後'));
+      expect(answers['ja']![1].length, lessThan(100));
+      expect(answers['rest'], [for (var i = 5; i < 10; i++) 'c2.${i + 1} EN: Mira $i.']);
+      expect(answers['one'], hasLength(10));
+      final before = 20 * long.length;
+      expect(all.join('\n').length, lessThan(before ~/ 5));
+    });
+
+    test('a chapter is read from one paragraph to another, and a read '
+        'without them is refused', () async {
+      await db.seedBook('parts');
+      await db.seedChapter('parts', 0, [
+        for (var i = 1; i <= 90; i++) ('原文$i。', 'Line $i.'),
+      ]);
+      final backend = QueueBackend([
+        call('none', 'read_chapter', {'chapter': 1}),
+        call('part', 'read_chapter', {'chapter': 1, 'from': 40, 'to': 42}),
+        call('end', 'read_chapter', {'chapter': 1, 'from': 89, 'to': 500}),
+        call('past', 'read_chapter', {'chapter': 1, 'from': 91, 'to': 95}),
+        say('Done.'),
+      ]);
+      final chat = EditorChat(
+        workspace: EditorWorkspace(
+          bookId: 'parts',
+          repository: repo,
+          loadGlossary: () async => glossary,
+          saveGlossary: (_) async {},
+          retranslate: (_, _, _, {onlyMissing = false}) async => 'done',
+          onEdit: (_) {},
+        ),
+        backend: backend,
+        model: 'm',
+        database: db,
+        contextLength: () => 128000,
+      );
+      await chat.send('Read');
+      final answers = {
+        for (final m in backend.requests.last)
+          if (m.toolCallId != null) m.toolCallId!: m.content,
+      };
+      expect(answers['none'], contains('from is required'));
+      List<String> read(String id) => [
+            for (final m in RegExp(r'EN: (.*)').allMatches(answers[id]!)) m[1]!,
+          ];
+      expect(read('part'), ['Line 40.', 'Line 41.', 'Line 42.']);
+      expect(answers['part'], contains('90 paragraphs'));
+      expect(read('end'), ['Line 89.', 'Line 90.']);
+      expect(answers['past'], startsWith('Chapter 1 has 90 paragraphs:'));
+      expect(chat.entries.whereType<ToolEntry>().map((e) => e.label),
+          contains('Read chapter 1, 40–42'));
+    });
+
+    test('the task list goes with each message until it is done, also after '
+        'the turn that made it is gone', () async {
+      Map<String, dynamic> tasks(String second) => {
+            'tasks': [
+              {'task': 'Check chapter 1', 'status': 'done'},
+              {'task': 'Check chapter 2', 'status': second},
+            ],
+            'notes': 'Yuki, not Yukki.',
+          };
+      final backend = QueueBackend([
+        call('t1', 'update_tasks', tasks('doing')),
+        say('Half done.'),
+        say('x' * 40000),
+        say('Going on.'),
+        call('t2', 'update_tasks', tasks('done')),
+        say('All done.'),
+        say('Hello.'),
+      ]);
+      final chat = chatWith(backend, [], contextLength: 16000);
+      await chat.send('Check the book');
+      await chat.send('Tell me a lot');
+      await chat.send('Go on');
+      final sent = backend.requests.last;
+      expect(sent.any((m) => m.content.contains('Check the book')), isFalse);
+      expect(
+          sent.last.content,
+          '[Your task list for the job you are on:\n'
+          '- [x] Check chapter 1\n'
+          '- [doing] Check chapter 2\n'
+          'Notes: Yuki, not Yukki.\n'
+          '[End of the task list.]\n'
+          'Go on');
+
+      // It comes back with the chat.
+      final again = chatWith(backend, [], contextLength: 16000);
+      await again.load();
+      expect(again.tasks!.current, 'Check chapter 2');
+      await again.send('And now?');
+      expect(again.tasks!.isDone, isTrue);
+      await again.send('Hi');
+      expect(again.tasks, isNull);
+      expect(backend.requests.last.last.content, 'Hi');
+    });
+
+    test('a task list the user removes is not sent again', () async {
+      final backend = QueueBackend([
+        call('t1', 'update_tasks', {
+          'tasks': [
+            {'task': 'Check chapter 1', 'status': 'todo'},
+          ],
+        }),
+        say('Shall I start?'),
+        say('Fine.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Check the book');
+      await chat.dropTasks();
+      await chat.send('No');
+      expect(backend.requests.last.last.content, 'No');
+      expect(
+          backend.requests.last
+              .any((m) => m.content == '[The user removed your task list.]'),
+          isTrue);
+      expect(chat.entries.whereType<UserEntry>().map((e) => e.text),
+          ['Check the book', 'No']);
+    });
+
+    test('calls over the limit are answered as not run', () async {
+      final backend = QueueBackend([
+        for (var turn = 0; turn < 5; turn++)
+          mpa.ToolTurn(toolCalls: [
+            for (var i = 0; i < 16; i++)
+              mpa.ToolCall(
+                  id: 't$turn-$i', name: 'list_chapters', arguments: const {}),
+          ]),
+        say('Done.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Look at everything');
+      await chat.send('Go on');
+      final answers = {
+        for (final m in backend.requests.last)
+          if (m.toolCallId != null) m.toolCallId!: m.content,
+      };
+      expect(answers, hasLength(80));
+      expect(answers['t4-0'], startsWith('Not run: too many tool calls'));
+    });
+
+    test('a conversation taken along from Ask is a chat of its own and is '
         'read back short', () async {
       final chat = chatWith(QueueBackend([say('Hello.')]), []);
       await chat.send('Hi');
@@ -172,8 +444,6 @@ void main() {
       expect(await chat.continueFrom(aside), isTrue);
       aside.dispose();
       const texts = [
-        'Hi',
-        'Hello.',
         'Explain “One”.',
         'It is the number.',
         'Why?',
@@ -184,15 +454,211 @@ void main() {
           if (e is UserEntry) e.text else if (e is AssistantEntry) e.text,
       ];
       expect(shown(chat), texts);
-      expect({for (final e in chat.entries) e.id}, hasLength(6));
+      expect({for (final e in chat.entries) e.id}, hasLength(4));
       stored = chatWith(QueueBackend([]), []);
       await stored.load();
       expect(shown(stored), texts);
+
+      // The one that was open is still there to go back to.
+      final hi = (await recent()).last;
+      expect(hi.question, 'Hi');
+      await chat.open(hi.id);
+      expect(shown(chat), ['Hi', 'Hello.']);
+    });
+
+    group('recent chats:', () {
+      List<String> texts(EditorChat chat) => [
+        for (final e in chat.entries)
+          if (e is UserEntry) e.text else if (e is AssistantEntry) e.text,
+      ];
+
+      test('a new one keeps the old, and only the open one is sent', () async {
+        final backend = QueueBackend([say('A.'), say('B.'), say('C.')]);
+        final chat = chatWith(backend, []);
+        await chat.send('First');
+        final first = chat.sessionId!;
+        await chat.startNew();
+        expect(chat.entries, isEmpty);
+        expect((await recent()).single.active, isFalse);
+        await chat.send('Second');
+
+        await chat.open(first);
+        await chat.send('More');
+        expect(texts(chat), ['First', 'A.', 'More', 'C.']);
+        final sent = backend.requests.last.map((m) => m.content).join('\n');
+        expect(sent, contains('First'));
+        expect(sent, isNot(contains('Second')));
+        // What is open now is what the app comes back to.
+        final again = chatWith(QueueBackend([]), []);
+        await again.load();
+        expect(texts(again), texts(chat));
+      });
+
+      test('a card that waited can be approved after another chat', () async {
+        final chat = chatWith(
+          QueueBackend([
+            call('c1', 'edit_translation', {
+              'from': 'c1.1',
+              'lines': ['Uno.'],
+            }),
+            say('Hello.'),
+            say('Done.'),
+          ]),
+          [],
+        );
+        await chat.send('Make it Spanish.');
+        final first = chat.sessionId!;
+        expect((await recent()).single.waits, isTrue);
+        await chat.startNew();
+        chat.setMode(EditorMode.discuss);
+        await chat.send('Hi');
+        expect(chat.pendingProposals, isEmpty);
+        expect(await db.translationsOf('book', 0), ['One.', '二です。']);
+
+        await chat.open(first);
+        await chat.approve(chat.pendingProposals.single.call.id);
+        expect(await db.translationsOf('book', 0), ['Uno.', '二です。']);
+        expect(texts(chat).last, 'Done.');
+        expect((await recent()).any((c) => c.waits), isFalse);
+      });
+
+      test('the ones used last are kept', () async {
+        const extra = 3;
+        final chat = chatWith(
+          QueueBackend([
+            for (var i = 0; i < EditorChat.keptChats + extra; i++) say('Ok.'),
+          ]),
+          [],
+        );
+        // Another book's chat is not counted.
+        await db.seedBook('other');
+        await db.aiSessionsDao.startSession('other', EditorChat.kind);
+        for (var i = 0; i < EditorChat.keptChats + extra; i++) {
+          await chat.startNew();
+          await chat.send('Question $i');
+        }
+        final kept = await recent();
+        expect(kept, hasLength(EditorChat.keptChats));
+        expect(kept.last.question, 'Question $extra');
+        expect(kept.first.active, isTrue);
+        expect(await db.select(db.aiSessions).get(), hasLength(kept.length + 1));
+      });
+
+      test('deleting the open one leaves an empty chat', () async {
+        final chat = chatWith(QueueBackend([say('A.'), say('B.')]), []);
+        await chat.send('First');
+        final first = chat.sessionId!;
+        await chat.startNew();
+        await chat.send('Second');
+        await chat.delete(first);
+        expect(texts(chat), ['Second', 'B.']);
+        await chat.delete(chat.sessionId!);
+        expect(chat.entries, isEmpty);
+        expect(await recent(), isEmpty);
+      });
+
+      test('the open one stays while the assistant works in it', () async {
+        final backend = QueueBackend([say('A.'), say('B.')]);
+        final chat = chatWith(backend, []);
+        await chat.send('First');
+        final first = chat.sessionId!;
+        await chat.startNew();
+        final hold = backend.hold = Completer<void>();
+        final sending = chat.send('Second');
+        await chat.open(first);
+        await chat.startNew();
+        expect(texts(chat), ['Second']);
+        hold.complete();
+        await sending;
+        expect(texts(chat), ['Second', 'B.']);
+      });
+
+      test('one whose answer failed is kept too', () async {
+        final chat = chatWith(
+          QueueBackend([], failures: {0: Exception('No network')}),
+          [],
+        );
+        await chat.send('First');
+        await chat.startNew();
+        expect((await recent()).single.question, 'First');
+      });
+
+      test('the model names one after the first answer, also when it was left '
+          'meanwhile', () async {
+        final title = Completer<String?>();
+        var asked = 0;
+        final chat = chatWith(
+          QueueBackend([say('A.'), say('B.'), say('C.')]),
+          [],
+          writeTitle: (entries) {
+            asked++;
+            return asked == 1 ? title.future : Future.value('Second title');
+          },
+        );
+        await chat.send('why is this he?');
+        final first = chat.sessionId!;
+        expect((await recent()).single.title, isNull);
+        await chat.startNew();
+        await chat.send('Second');
+        title.complete('Haruka\'s pronoun');
+        await pumpEventQueue();
+        final byId = {for (final c in await recent()) c.id: c};
+        expect(byId[first]!.title, 'Haruka\'s pronoun');
+        expect(byId[chat.sessionId]!.title, 'Second title');
+
+        // It stays, and isn't asked for again.
+        await chat.open(first);
+        await chat.send('And here?');
+        expect((await recent()).first.title, 'Haruka\'s pronoun');
+        expect(asked, 2);
+      });
+
+      test('a title that fails is tried once more', () async {
+        var asked = 0;
+        final chat = chatWith(
+          QueueBackend([say('A.'), say('B.'), say('C.')]),
+          [],
+          writeTitle: (_) async {
+            asked++;
+            throw Exception('No network');
+          },
+        );
+        for (final text in ['1', '2', '3']) {
+          await chat.send(text);
+          await pumpEventQueue();
+        }
+        expect(asked, 2);
+        expect(chat.entries.whereType<ErrorEntry>(), isEmpty);
+        expect((await recent()).single.question, '1');
+      });
+
+      test('one stored by an older version goes by its first question', () async {
+        await db.aiSessionsDao.startSession(
+          'book',
+          EditorChat.kind,
+          messages: jsonEncode([
+            mpa.ChatMessage(role: 'system', content: 'Rules').toJson(),
+            mpa.ChatMessage(role: 'user', content: 'Is this right?').toJson(),
+          ]),
+          state: 'broken',
+        );
+        final old = (await recent()).single;
+        expect(old.title ?? old.question, isNull);
+        expect(EditorChat.questionInMessages(old.messages!), 'Is this right?');
+      });
+    });
+
+    test('a title is read from what models put around it', () {
+      expect(chatTitleIn('Haruka\'s pronoun'), 'Haruka\'s pronoun');
+      expect(chatTitleIn('\n**Title: "The Holy Capital"**\n'), 'The Holy Capital');
+      expect(chatTitleIn('「春香の代名詞」'), '春香の代名詞');
+      expect(chatTitleIn('  '), isNull);
+      expect(chatTitleIn('word ' * 40).toString().length, lessThan(82));
     });
 
     test('an edit waits for approval, then applies and can be undone per turn', () async {
       final backend = QueueBackend([
-        call('c1', 'read_chapter', {'chapter': 1}),
+        call('c1', 'read_chapter', {'chapter': 1, 'from': 1, 'to': 99}),
         call('c2', 'edit_translation', {
           'from': 'c1.2',
           'lines': ['It is two.'],
@@ -308,7 +774,7 @@ void main() {
       final backend = QueueBackend(streamText: true, [
         mpa.ToolTurn(
           text: 'Let me read it first.',
-          toolCalls: [mpa.ToolCall(id: 'c1', name: 'read_chapter', arguments: {'chapter': 1})],
+          toolCalls: [mpa.ToolCall(id: 'c1', name: 'read_chapter', arguments: {'chapter': 1, 'from': 1, 'to': 99})],
         ),
         mpa.ToolTurn(
           text: 'Now the issues.',
@@ -542,7 +1008,7 @@ void main() {
                 mpa.ToolCall(
                   id: 'c0',
                   name: 'read_chapter',
-                  arguments: {'chapter': 1},
+                  arguments: {'chapter': 1, 'from': 1, 'to': 2},
                 ),
                 edit('c1', 'c1.1', 'Uno.'),
                 edit('c2', 'c1.2', 'Dos.'),
@@ -610,7 +1076,7 @@ void main() {
         final last = await reopen(QueueBackend([]));
         expect(cards(last).last.approved, isTrue);
 
-        await last.clear();
+        await last.startNew();
         expect((await reopen(QueueBackend([]))).entries, isEmpty);
       });
 

@@ -30,6 +30,13 @@ void main() {
   ];
   const morning = '一ノ瀬家の朝は早い。';
 
+  test('brackets around a skill in the glossary need not be in the text', () {
+    final glossary = [_entry('影歩き', '<Shadow Step>')];
+    expect(flagged('影歩きを使った。', 'He used Shadow Step.', glossary), isEmpty);
+    expect(flagged('<影歩き>！', '<Shadow Step>!', glossary), isEmpty);
+    expect(flagged('影歩きを使った。', 'He used Dark Walk.', glossary), ['影歩き']);
+  });
+
   group('a family name alone', () {
     test('is no mention of each relative', () {
       expect(

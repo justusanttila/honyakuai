@@ -1,8 +1,8 @@
 import 'dart:async';
 
+import 'package:conversation_ui/conversation_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
@@ -15,6 +15,7 @@ import '../../../../core/utils/open_link.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
+import '../../../ai/presentation/keep_end_scroll_controller.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../reader/domain/original_text.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
@@ -96,7 +97,7 @@ Future<void> askAboutSelection(
   final workspace = container.read(editorWorkspaceProvider(bookId));
   // A book read as is has no translation to change.
   final canChange = ai != null && workspace != null && !original;
-  // Holds the assistant's chat between taking the conversation along and
+  // Holds the assistant's chat between opening the conversation in it and
   // the Assistant tab showing it.
   ProviderSubscription<EditorChat?>? assistant;
 
@@ -254,7 +255,8 @@ class AskPanel extends StatefulWidget {
 class _AskPanelState extends State<AskPanel> {
   final _turns = <ExplainTurn>[];
   final _question = TextEditingController();
-  final _scroll = ScrollController();
+  final _focus = FocusNode();
+  final _scroll = KeepEndScrollController();
   StreamSubscription<String>? _subscription;
   CancelToken? _cancel;
   GenerationPhase _phase = GenerationPhase.waiting;
@@ -287,6 +289,7 @@ class _AskPanelState extends State<AskPanel> {
       ..cancel()
       ..dispose();
     _question.dispose();
+    _focus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -359,15 +362,13 @@ class _AskPanelState extends State<AskPanel> {
       ..addListener(_chatChanged);
   }
 
-  void _send() {
-    final text = _question.text.trim();
-    if (text.isEmpty || _busy) return;
+  void _send(String text) {
+    if (_busy) return;
     _question.clear();
     _say(text);
   }
 
   void _say(String text) {
-    FocusScope.of(context).unfocus();
     final chat = _conversation();
     if (chat == null) {
       setState(() => _ask(text));
@@ -520,7 +521,6 @@ class _AskPanelState extends State<AskPanel> {
                   ),
                 if (!_editing) ...[
                   Flexible(child: _conversationView(context)),
-                  const Divider(height: 1),
                   if ((_chat?.pendingProposals.length ?? 0) > 1)
                     ApproveAllRow(chat: _chat!),
                   _suggestions(),
@@ -560,7 +560,10 @@ class _AskPanelState extends State<AskPanel> {
               key: const ValueKey('ask-fix'),
               visualDensity: VisualDensity.compact,
               label: const Text('Fix this'),
-              onPressed: () => _say('Fix this'),
+              onPressed: () {
+                FocusScope.of(context).unfocus();
+                _say('Fix this');
+              },
             ),
           if (words != null)
             ActionChip(
@@ -692,9 +695,6 @@ class _AskPanelState extends State<AskPanel> {
           inset(AnswerText(text: turn.answer, bookId: widget.bookId)),
         );
       }
-      if (last && _subscription != null && turn.answer.isEmpty) {
-        children.add(inset(_Working(_status)));
-      }
       if (last && _error != null) {
         children.add(inset(_failed(theme)));
       }
@@ -717,10 +717,6 @@ class _AskPanelState extends State<AskPanel> {
             ),
           ),
         );
-      }
-      final activity = chat.activity;
-      if (chat.busy && activity != null && entries.last is! AssistantEntry) {
-        asked.add(inset(_Working(activity)));
       }
     }
 
@@ -771,71 +767,25 @@ class _AskPanelState extends State<AskPanel> {
     ),
   );
 
-  Widget _composer() => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-    child: Row(
-      children: [
-        Expanded(
-          child: CallbackShortcuts(
-            bindings: {const SingleActivator(LogicalKeyboardKey.enter): _send},
-            child: TextField(
-              key: const ValueKey('ask-question'),
-              controller: _question,
-              minLines: 1,
-              maxLines: 4,
-              textAlignVertical: TextAlignVertical.top,
-              textInputAction: TextInputAction.send,
-              onSubmitted: (_) => _send(),
-              decoration: InputDecoration(
-                hintText: widget.startChat == null
-                    ? 'Ask a follow-up'
-                    : 'Ask more, or ask for a change',
-                isDense: true,
-                contentPadding: ChatComposerStyle.densePadding,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        _busy
-            ? IconButton(
-                key: const ValueKey('ask-stop'),
-                tooltip: 'Stop',
-                onPressed: _stop,
-                icon: const Icon(Icons.stop_circle_outlined),
-              )
-            : IconButton(
-                key: const ValueKey('ask-send'),
-                tooltip: 'Send',
-                onPressed: _send,
-                icon: const Icon(Icons.send),
-              ),
-      ],
-    ),
-  );
-}
-
-/// What the model is doing, while nothing of its answer shows.
-class _Working extends StatelessWidget {
-  const _Working(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Row(
-      children: [
-        const SizedBox.square(
-          dimension: 16,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
-        ),
-      ],
+  /// The Assistant's own message field, which also says what the model is
+  /// doing. Paragraphs can't be added to a message here: the passage asked
+  /// about is part of the conversation already.
+  Widget _composer() => SafeArea(
+    top: false,
+    child: ConversationComposer(
+      controller: _question,
+      focusNode: _focus,
+      mode: _busy ? ComposerMode.busy : ComposerMode.compose,
+      hintText: widget.startChat == null
+          ? 'Ask a follow-up…'
+          : 'Ask more, or for a change…',
+      status: _subscription != null ? _status : _chat?.activity,
+      submitInsideField: true,
+      decoration: ChatComposerStyle.decoration(context),
+      actionBuilder: ChatComposerStyle.action,
+      submitOnEnter: true,
+      onSubmit: _send,
+      onCancel: _stop,
     ),
   );
 }

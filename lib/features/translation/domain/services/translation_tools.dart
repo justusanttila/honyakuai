@@ -51,7 +51,8 @@ Map<String, dynamic> glossaryEntriesSchemaFor(LanguagePair pair) => {
       'preferred_en': {
         'type': 'string',
         'description':
-            'Preferred ${pair.target.name} rendering, without notes in brackets.',
+            'Preferred ${pair.target.name} rendering, without notes in brackets '
+            'or brackets around it.',
       },
       'reading': {
         'type': ['string', 'null'],
@@ -100,16 +101,12 @@ TranslationToolSpec submitTranslationToolFor(LanguagePair languages) =>
                 'paragraph marker kept.',
             'additionalProperties': {'type': 'string'},
           },
-          'summaries': {
-            'type': 'object',
-            'description':
-                'What happens in this text, for the chapters the message '
-                'names under "Summary lines wanted" and with that many lines '
-                "for each, under the chapter's number. "
-                '${SummaryText.instructions(languages)} '
-                'Leave it out when the message asks for none.',
-            'additionalProperties': {'type': 'string'},
-          },
+          'summaries': SummaryText.schema(
+            'What happens in this text, for the chapters the message names '
+            'under "Summary lines wanted" and with that many lines for each. '
+            '${SummaryText.instructions(languages)} '
+            'Leave it out when the message asks for none.',
+          ),
           'glossary_entries': glossaryEntriesSchemaFor(languages),
           'better_titles': {
             'type': 'object',

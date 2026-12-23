@@ -27,6 +27,10 @@ mixin PinSentMessage<T extends StatefulWidget> on State<T> {
     _scrollToSent(lastUserItemId, 6);
   }
 
+  /// Call when another chat takes the place of this one: nothing in it was
+  /// just sent, so it opens without the reserved space.
+  void unpinSentMessage() => _pinned = false;
+
   void _scrollToSent(String? Function() lastUserItemId, int retries) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;

@@ -6,7 +6,7 @@ import '../../../core/presentation/app_snack_bar.dart';
 import '../domain/followed_novel.dart';
 import 'follow_provider.dart';
 
-/// Follow on a web novel's page: its site is checked for new chapters, and
+/// Follow in the top bar of a web novel's page: its site is checked for new chapters, and
 /// the library and a notification say when there are some.
 class FollowButton extends ConsumerStatefulWidget {
   const FollowButton({super.key, required this.book});
@@ -41,47 +41,53 @@ class _FollowButtonState extends ConsumerState<FollowButton> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final following = widget.book.followedAt != null;
+    return Tooltip(
+      message: following
+          ? 'Stop checking for new chapters'
+          : 'Check for new chapters, and tell me when there are some',
+      child: TextButton.icon(
+        key: const Key('book-follow'),
+        onPressed: _busy ? null : () => _toggle(!following),
+        icon: _busy
+            ? const SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Icon(
+                following
+                    ? Icons.notifications_active
+                    : Icons.notifications_none,
+              ),
+        label: Text(following ? 'Following' : 'Follow'),
+      ),
+    );
+  }
+}
+
+/// On the page of a followed novel whose site no longer answers for it, so
+/// the user knows why no new chapters show.
+class FollowHiddenNote extends ConsumerWidget {
+  const FollowHiddenNote({super.key, required this.book});
+
+  final Book book;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final hidden =
-        following &&
-        ref.watch(
-          followProvider.select((s) => s.hidden.contains(widget.book.id)),
-        );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 6),
-        FilterChip(
-          key: const Key('book-follow'),
-          avatar: _busy
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Icon(
-                  following
-                      ? Icons.notifications_active
-                      : Icons.notifications_none,
-                  size: 18,
-                ),
-          showCheckmark: false,
-          label: Text(following ? 'Following' : 'Follow'),
-          tooltip: following
-              ? 'Stop checking for new chapters'
-              : 'Check for new chapters, and tell me when there are some',
-          selected: following,
-          onSelected: _busy ? null : _toggle,
+        book.followedAt != null &&
+        ref.watch(followProvider.select((s) => s.hidden.contains(book.id)));
+    if (!hidden) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        'The site no longer answers for this novel, so new chapters '
+        'can\'t be seen. Its author may have hidden or deleted it.',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.error,
         ),
-        if (hidden)
-          Text(
-            'The site no longer answers for this novel, so new chapters '
-            'can\'t be seen. Its author may have hidden or deleted it.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.error,
-            ),
-          ),
-      ],
+      ),
     );
   }
 }

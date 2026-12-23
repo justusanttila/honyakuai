@@ -8,13 +8,14 @@ import '../../../core/language/language_profile.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../paragraphs/data/chapter_texts.dart';
 import '../../paragraphs/domain/chapter_text.dart';
+import '../../translation/domain/services/json_quotes.dart';
 import '../../translation/domain/session/batch_sizing.dart';
 import 'summary_text.dart';
 
-/// Asks a model for the summaries of some chapters. Returns them by the
-/// chapter's number, as `SummaryText.parse` reads them.
+/// Asks a model for the summaries of some chapters. Returns what it
+/// answered, as `SummaryText.linesOf` reads it.
 typedef SummaryModel =
-    Future<Map<String, dynamic>> Function(
+    Future<Object?> Function(
       String systemPrompt,
       String userPrompt, {
       required int maxTokens,
@@ -68,7 +69,11 @@ class SummaryMaker {
 
     Future<void> send() async {
       if (group.isEmpty) return;
-      failed += await _make(group, cancelToken);
+      final again = await _make(group, cancelToken);
+      // Once more for those only, as a long answer can break anywhere.
+      if (again.isNotEmpty && !(cancelToken?.isCancelled ?? false)) {
+        failed += (await _make(again, cancelToken)).length;
+      }
       done += group.length;
       group = [];
       tokens = 0;
@@ -96,7 +101,12 @@ class SummaryMaker {
     languages,
   );
 
-  Future<int> _make(List<ChapterText> chapters, CancelToken? cancel) async {
+  /// Makes and saves the summaries of [chapters]. Returns those that got no
+  /// usable line.
+  Future<List<ChapterText>> _make(
+    List<ChapterText> chapters,
+    CancelToken? cancel,
+  ) async {
     final wanted = {
       for (final c in chapters) c.chapterId: SummaryText.linesFor(_tokensOf(c)),
     };
@@ -108,10 +118,10 @@ class SummaryMaker {
       maxTokens: 8000 + lines * 60,
       cancelToken: cancel,
     );
-    var failed = 0;
+    final failed = <ChapterText>[];
     for (final chapter in chapters) {
       final made = SummaryText.parse(
-        answer['${chapter.number}'],
+        SummaryText.linesOf(answer, chapter.number),
         rows: {
           for (final p in chapter.paragraphs)
             if (!p.isPicture) p.number: p.id,
@@ -119,7 +129,7 @@ class SummaryMaker {
         wanted: wanted[chapter.chapterId]!,
       );
       if (made.isEmpty) {
-        failed++;
+        failed.add(chapter);
         continue;
       }
       await db.transaction(() async {
@@ -128,7 +138,8 @@ class SummaryMaker {
         final now = await db.chapterText(chapter.chapterId);
         if (now == null || !now.isTranslated) return;
         final has = await db.summariesDao.linesOfChapter(chapter.chapterId);
-        if (has.isEmpty) await db.summariesDao.replace(const [], made);
+        if (has.isNotEmpty && !has.any((l) => l.text.contains('\n- '))) return;
+        await db.summariesDao.replace([for (final l in has) l.rowId], made);
       });
     }
     return failed;
@@ -173,13 +184,9 @@ SummaryModel summaryModelFor(AIService ai) =>
             inputSchema: {
               'type': 'object',
               'properties': {
-                'summaries': {
-                  'type': 'object',
-                  'description':
-                      "Each chapter's lines under its number, one per line of "
-                      'text.',
-                  'additionalProperties': {'type': 'string'},
-                },
+                'summaries': SummaryText.schema(
+                  'The lines of all chapters, in order.',
+                ),
               },
               'required': ['summaries'],
               'additionalProperties': false,
@@ -195,7 +202,7 @@ SummaryModel summaryModelFor(AIService ai) =>
       final text = await ai.generateCompletion(
         messages: messages(
           '$userPrompt\n\nAnswer with JSON only: '
-          r'{"summaries": {"<chapter number>": "- ...\n- ..."}}',
+          '{${SummaryText.example}}',
         ),
         maxTokens: maxTokens,
         temperature: 0.3,
@@ -214,6 +221,8 @@ Map<String, dynamic>? jsonObjectIn(String text) {
   try {
     decoded = jsonDecode(json);
   } on FormatException {
+    final whole = JsonQuotes.decode(json);
+    if (whole != null) return whole;
     try {
       decoded = repairJson(json);
     } catch (_) {
@@ -224,9 +233,7 @@ Map<String, dynamic>? jsonObjectIn(String text) {
   return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
 }
 
-/// The summaries by chapter number in a decoded answer.
-Map<String, dynamic> summariesIn(Map<String, dynamic>? answer) =>
-    switch (answer?['summaries'] ?? answer) {
-      final Map map => {for (final e in map.entries) '${e.key}': e.value},
-      _ => const {},
-    };
+/// The summaries in a decoded answer, also when the field around them is
+/// missing.
+Object? summariesIn(Map<String, dynamic>? answer) =>
+    answer?['summaries'] ?? answer;

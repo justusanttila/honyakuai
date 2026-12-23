@@ -19,6 +19,9 @@ import '../../../glossary/data/models/glossary.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../input/domain/input_style_registry.dart';
 import '../../../input/domain/web_novel_source_refill.dart';
+import '../../../review/domain/review_repository.dart' show ChapterBefore;
+import '../../../review/presentation/review_providers.dart'
+    show reviewRepositoryProvider;
 import '../../data/models/translation_batch.dart';
 import '../../data/models/translation_session.dart';
 import '../../domain/run/batch_planner.dart';

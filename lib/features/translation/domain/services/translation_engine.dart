@@ -20,6 +20,7 @@ import 'constants.dart';
 import 'html_debris.dart';
 import 'html_processor.dart';
 import 'json_debris.dart';
+import 'json_quotes.dart';
 import 'markdown_converter.dart';
 import 'paragraph_markers.dart';
 import 'translation_prompts.dart';
@@ -179,6 +180,8 @@ class TranslationEngine {
       return jsonDecode(jsonStr) as Map<String, dynamic>;
     } catch (e) {
       AppLogger().d('DEBUG: Direct JSON parsing failed, attempting repair: $e');
+      final whole = JsonQuotes.decode(jsonStr);
+      if (whole != null) return whole;
       try {
         final repairedData = repairJson(jsonStr);
         if (repairedData is Map<String, dynamic>) {

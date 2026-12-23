@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
@@ -110,10 +112,11 @@ void main() {
     expect(backend.requests.single.last.content, contains('JA: 魔王が来た。'));
 
     await tester.enterText(
-      find.byKey(const ValueKey('ask-question')),
+      find.byKey(const Key('conversation-composer-field')),
       'Why not Maou?',
     );
-    await tester.tap(find.byKey(const ValueKey('ask-send')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
     await tester.pumpAndSettle();
 
     expect(find.text('Why not Maou?'), findsOneWidget);
@@ -121,6 +124,80 @@ void main() {
     final second = backend.requests.last;
     expect(second.map((m) => m.role), ['system', 'user', 'assistant', 'user']);
     expect(second.last.content, 'Why not Maou?');
+  });
+
+  testWidgets('the end of the answer moves up with the keyboard, unless '
+      'reading further up', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ai = AIService(
+      apiKey: 'x',
+      provider: AIProvider.anthropic,
+      model: 'test',
+      backend: _TextBackend([
+        [for (var i = 0; i < 40; i++) 'Point $i.'].join('\n\n'),
+      ]),
+    );
+    final explain = ExplainContext.fromDocument(
+      paired('魔王が来た。', 'The Demon King came.'),
+      first: 1,
+      selection: 'Demon King',
+    )!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showAskPanel(
+                context,
+                AskPanel(
+                  bookId: 'book',
+                  passage: explain,
+                  explainer: PassageExplainer(ai: ai, context: explain),
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('conversation-composer-field'));
+    final list = find
+        .ancestor(
+          of: find.textContaining('Point 39.'),
+          matching: find.byType(SingleChildScrollView),
+        )
+        .first;
+    ScrollPosition position() =>
+        tester.widget<SingleChildScrollView>(list).controller!.position;
+    Future<void> keyboard(double from, double to) async {
+      for (var i = 1; i <= 10; i++) {
+        tester.view.viewInsets = FakeViewPadding(
+          bottom: from + (to - from) * i / 10,
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    position().jumpTo(position().maxScrollExtent);
+    await tester.pump();
+    for (var i = 0; i < 2; i++) {
+      await keyboard(0, 350);
+      expect(tester.getRect(field).bottom, lessThan(450));
+      expect(position().pixels, position().maxScrollExtent);
+      await keyboard(350, 0);
+      expect(position().pixels, position().maxScrollExtent);
+    }
+
+    position().jumpTo(100);
+    await tester.pump();
+    await keyboard(0, 350);
+    expect(position().pixels, 100);
   });
 
   testWidgets('a follow-up moves to the top, its answer below it', (
@@ -161,10 +238,11 @@ void main() {
 
     Future<void> ask(String question) async {
       await tester.enterText(
-        find.byKey(const ValueKey('ask-question')),
+        find.byKey(const Key('conversation-composer-field')),
         question,
       );
-      await tester.tap(find.byKey(const ValueKey('ask-send')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('conversation-composer-submit')));
       await tester.pumpAndSettle();
     }
 
@@ -262,8 +340,9 @@ void main() {
     }
 
     Future<void> ask(WidgetTester tester, String text) async {
-      await tester.enterText(find.byKey(const ValueKey('ask-question')), text);
-      await tester.tap(find.byKey(const ValueKey('ask-send')));
+      await tester.enterText(find.byKey(const Key('conversation-composer-field')), text);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('conversation-composer-submit')));
       await settle(tester);
     }
 
@@ -351,10 +430,49 @@ void main() {
       await unmount(tester, db);
     });
 
+    testWidgets('the message field is the Assistant\'s: Enter sends, and it '
+        'says what the model is doing until Stop', (tester) async {
+      final backend = QueueBackend([
+        mpa.ToolTurn(text: 'Because it fits.'),
+      ], texts: ['It means demon king.']);
+      final db = await pump(tester, backend);
+      await settle(tester);
+      final hold = backend.hold = Completer<void>();
+      final field = find.byKey(const Key('conversation-composer-field'));
+      await tester.enterText(field, 'Why?');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(backend.requests.single.last.content, 'Why?');
+      expect(
+        find.descendant(of: field, matching: find.text('Thinking…')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('conversation-composer-cancel')),
+        findsOneWidget,
+      );
+      hold.complete();
+      await settle(tester);
+      expect(find.text('Because it fits.'), findsOneWidget);
+      expect(
+        find.byKey(const Key('conversation-composer-submit')),
+        findsOneWidget,
+      );
+      await unmount(tester, db);
+    });
+
     testWidgets('the conversation goes on in the Assistant tab', (
       tester,
     ) async {
-      final backend = QueueBackend([change], texts: ['It means demon king.']);
+      final backend = QueueBackend(
+        [change, mpa.ToolTurn(text: 'Done.')],
+        texts: ['It means demon king.', 'Maou or Demon King'],
+      );
       final db = await pump(tester, backend);
       await settle(tester);
       await ask(tester, 'Use Maou here');
@@ -373,10 +491,9 @@ void main() {
       expect(chat.entries.first, isA<UserEntry>());
       expect((chat.entries.first as UserEntry).text, 'Explain “Demon King”.');
       expect((chat.entries.first as UserEntry).added, ['c1.1']);
-      // The change that was waiting can still be applied there.
-      final card = chat.entries.whereType<ProposalEntry>().single;
-      expect(card.proposal.skipped, isTrue);
-      await tester.runAsync(() => chat.applySkipped('c1'));
+      // The change that was waiting still waits there.
+      expect(chat.pendingProposals.single.call.id, 'c1');
+      await tester.runAsync(() => chat.approve('c1'));
       expect((await translations(tester, db)).first, 'The Maou came.');
       sub.close();
       await unmount(tester, db);

@@ -183,4 +183,24 @@ void main() {
       expect((await lines()).last, 'c3.2 Kaito loses the sword.');
     },
   );
+
+  test('the assistant is told how long a summary is, and held to it', () async {
+    final backend = QueueBackend([
+      call('c1', 'read_chapter', {'chapter': 2, 'from': 1, 'to': 99}),
+      call('c2', 'edit_summary', {
+        'paragraph': 'c2.1',
+        'line': '- 1 Rin leaves.\n- 2 Kaito stays.',
+      }),
+      done,
+    ]);
+    final c = chat(backend);
+    await c.send('Write its summary.');
+    expect(
+      backend.requests[1].last.content,
+      contains('Summary (about 1 line for the whole chapter): none here'),
+    );
+    if (c.awaitingApproval) await c.approve('c2');
+    expect(await lines(), hasLength(2));
+    expect(backend.requests[2].last.content, contains('one sentence'));
+  });
 }

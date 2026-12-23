@@ -62,9 +62,9 @@ TRANSLATION RULES (ALWAYS FOLLOW):
 $numbered
 
 LIGHT NOVEL CONVENTIONS:
-- System messages [Skill Activated] → keep brackets, translate.
+- System messages are translated too, e.g. [Skill Activated].
+- $bracketsRule
 - Inner thoughts → *italics* (wrap in * markers).
-- Skills/techniques → enclosed in <>.
 - Onomatopoeia/sound effects: Translate to natural $t. Never leave untranslated.
 
 MARKDOWN CONVENTIONS (CRITICAL):

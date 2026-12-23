@@ -538,7 +538,7 @@ class _ModelMenuState extends ConsumerState<_ModelMenu> {
       crossAxisUnconstrained: false,
       style: MenuStyle(
         minimumSize: WidgetStatePropertyAll(Size(_menuWidth, 0)),
-        maximumSize: WidgetStatePropertyAll(Size(_menuWidth, 560)),
+        maximumSize: WidgetStatePropertyAll(Size(_menuWidth, MenuSearchList.maxMenuHeight)),
       ),
       alignmentOffset: const Offset(0, 4),
       // Each opening starts with the whole list again.
@@ -546,32 +546,38 @@ class _ModelMenuState extends ConsumerState<_ModelMenu> {
         if (mounted && _search.text.isNotEmpty) setState(_search.clear);
       },
       menuChildren: [
-        MenuSearchField(
-          controller: _search,
-          hint: 'Search models',
-          onChanged: (_) => setState(() {}),
-          onSubmitted: () {
-            final query = _search.text.trim();
-            final found = _found(query);
-            if (query.isEmpty || found.isEmpty) return;
-            _menu.close();
-            _choose(found.first);
-          },
-        ),
-        for (final model in found)
-          MenuItemButton(
-            onPressed: () => _choose(model),
-            child: Text(
-              model,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              softWrap: false,
-              style: model == widget.selected
-                  ? TextStyle(color: primary, fontWeight: FontWeight.w600)
-                  : null,
-            ),
+        MenuSearchList(
+          query: _search.text.trim(),
+          selected: found.indexOf(widget.selected),
+          search: MenuSearchField(
+            controller: _search,
+            hint: 'Search models',
+            onChanged: (_) => setState(() {}),
+            onSubmitted: () {
+              final query = _search.text.trim();
+              final found = _found(query);
+              if (query.isEmpty || found.isEmpty) return;
+              _menu.close();
+              _choose(found.first);
+            },
           ),
-        if (found.isEmpty) const _NothingFound('No model matches'),
+          children: [
+            for (final model in found)
+              MenuItemButton(
+                onPressed: () => _choose(model),
+                child: Text(
+                  model,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  style: model == widget.selected
+                      ? TextStyle(color: primary, fontWeight: FontWeight.w600)
+                      : null,
+                ),
+              ),
+            if (found.isEmpty) const _NothingFound('No model matches'),
+          ],
+        ),
       ],
       builder: (context, controller, _) => InkWell(
         key: const Key('model-field'),

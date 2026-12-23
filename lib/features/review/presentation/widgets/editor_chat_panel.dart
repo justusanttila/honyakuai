@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../domain/added_paragraphs.dart';
 import '../../domain/editor_chat.dart';
+import '../../domain/editor_tasks.dart';
 import '../../domain/editor_tools.dart';
-import '../../domain/review_position.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
 import '../../../translation/presentation/widgets/context_meter.dart';
@@ -14,6 +14,7 @@ import '../../../translation/presentation/widgets/work_panes.dart';
 import '../review_providers.dart';
 import 'editor_entry_view.dart';
 import 'paragraph_peek.dart';
+import 'recent_chats_sheet.dart';
 
 /// The book screen's tab that holds the assistant.
 const assistantTabIndex = 2;
@@ -57,6 +58,9 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
   /// Folded tool groups the user opened, by their entry id.
   final _openToolGroups = <String>{};
 
+  /// The chat on screen ([EditorChat.conversation]).
+  int? _conversationShown;
+
   @override
   ConversationController get pinController => _conversation;
 
@@ -76,19 +80,6 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
     added.state = const [];
     // The sent message moves to the top and the reply appears under it.
     pinSentMessage(() => _lastUserEntryId(chat));
-  }
-
-  /// Asks for a review of the chapter open in Review, as a message of its
-  /// own. It only flags problems.
-  void _reviewChapter(EditorChat chat, ReviewPosition open) {
-    chat.setMode(EditorMode.discuss);
-    _send(
-      chat,
-      'Review chapter ${open.chapterIndex + 1} against the original: look for '
-      'mistranslations, mixed-up who does what to whom, omissions, wrong '
-      'names or terms, and breaks in tone. Flag each real problem with a '
-      'suggested fix. Do not edit.',
-    );
   }
 
   static String? _lastUserEntryId(EditorChat chat) =>
@@ -115,6 +106,10 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
       );
     }
 
+    if (_conversationShown != chat.conversation) {
+      if (_conversationShown != null) unpinSentMessage();
+      _conversationShown = chat.conversation;
+    }
     final shown = foldToolRuns(chat.entries, busy: chat.busy);
     final items = [
       for (final e in shown)
@@ -131,13 +126,6 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
     ];
     final pending = chat.pendingProposals;
     final added = ref.watch(addedParagraphsProvider(widget.bookId));
-    final open = ref.watch(reviewPositionProvider(widget.bookId));
-    final canReview =
-        open != null &&
-        open.paragraphCount > 0 &&
-        added.isEmpty &&
-        pending.isEmpty &&
-        !chat.busy;
 
     return _Shell(
       child: Column(
@@ -150,60 +138,90 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                 final roomy = constraints.maxWidth >= 420;
                 return Row(
                   children: [
-                    SegmentedButton<EditorMode>(
-                      showSelectedIcon: false,
-                      style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact,
+                    // Shrinks a little where large text leaves no room
+                    // for the buttons beside it.
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            children: [
+                              SegmentedButton<EditorMode>(
+                                showSelectedIcon: false,
+                                style: const ButtonStyle(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                segments: [
+                                  ButtonSegment(
+                                    value: EditorMode.discuss,
+                                    label: const Text('Discuss'),
+                                    icon: roomy
+                                        ? const Icon(
+                                            Icons.forum_outlined,
+                                            size: 16,
+                                          )
+                                        : null,
+                                  ),
+                                  ButtonSegment(
+                                    value: EditorMode.edit,
+                                    label: const Text('Edit'),
+                                    icon: roomy
+                                        ? const Icon(
+                                            Icons.edit_outlined,
+                                            size: 16,
+                                          )
+                                        : null,
+                                  ),
+                                ],
+                                selected: {chat.mode},
+                                onSelectionChanged: (s) =>
+                                    chat.setMode(s.first),
+                              ),
+                              const SizedBox(width: 4),
+                              // A toggle icon rather than a labelled switch, so the bar
+                              // fits a phone; filled while edits are applied without asking.
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                key: const Key('editor-auto-approve'),
+                                tooltip: chat.autoApprove
+                                    ? 'Auto-approve is on: edits are applied without asking'
+                                    : 'Auto-approve edits (apply without asking)',
+                                isSelected: chat.autoApprove,
+                                icon: const Icon(Icons.done_all),
+                                style: chat.autoApprove
+                                    ? IconButton.styleFrom(
+                                        backgroundColor: theme
+                                            .colorScheme
+                                            .secondaryContainer,
+                                        foregroundColor: theme
+                                            .colorScheme
+                                            .onSecondaryContainer,
+                                      )
+                                    : null,
+                                onPressed: chat.mode == EditorMode.edit
+                                    ? () =>
+                                          chat.setAutoApprove(!chat.autoApprove)
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                      segments: [
-                        ButtonSegment(
-                          value: EditorMode.discuss,
-                          label: const Text('Discuss'),
-                          icon: roomy
-                              ? const Icon(Icons.forum_outlined, size: 16)
-                              : null,
-                        ),
-                        ButtonSegment(
-                          value: EditorMode.edit,
-                          label: const Text('Edit'),
-                          icon: roomy
-                              ? const Icon(Icons.edit_outlined, size: 16)
-                              : null,
-                        ),
-                      ],
-                      selected: {chat.mode},
-                      onSelectionChanged: (s) => chat.setMode(s.first),
                     ),
-                    const SizedBox(width: 4),
-                    // A toggle icon rather than a labelled switch, so the bar
-                    // fits a phone; filled while edits are applied without asking.
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      key: const Key('editor-auto-approve'),
-                      tooltip: chat.autoApprove
-                          ? 'Auto-approve is on: edits are applied without asking'
-                          : 'Auto-approve edits (apply without asking)',
-                      isSelected: chat.autoApprove,
-                      icon: const Icon(Icons.done_all),
-                      style: chat.autoApprove
-                          ? IconButton.styleFrom(
-                              backgroundColor:
-                                  theme.colorScheme.secondaryContainer,
-                              foregroundColor:
-                                  theme.colorScheme.onSecondaryContainer,
-                            )
-                          : null,
-                      onPressed: chat.mode == EditorMode.edit
-                          ? () => chat.setAutoApprove(!chat.autoApprove)
-                          : null,
-                    ),
-                    const Spacer(),
                     AssistantContextMeterButton(bookId: widget.bookId),
+                    IconButton(
+                      key: const Key('recent-chats'),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Recent chats',
+                      icon: const Icon(Icons.history),
+                      onPressed: () => showRecentChats(context, widget.bookId),
+                    ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       tooltip: 'New conversation',
                       icon: const Icon(Icons.add_comment_outlined),
-                      onPressed: chat.busy ? null : chat.clear,
+                      onPressed: chat.busy ? null : chat.startNew,
                     ),
                     if (widget.onClose != null)
                       IconButton(
@@ -220,6 +238,8 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
           const Divider(height: 1),
           Expanded(
             child: ChatConversationView(
+              // Another chat opens at its own end, not where this one was.
+              key: ValueKey(chat.conversation),
               items: items,
               controller: _conversation,
               isLoading: false,
@@ -263,20 +283,21 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                 submitOnEnter: true,
                 onSubmit: (text) => _send(chat, text),
                 onCancel: chat.cancel,
-                above: pending.length > 1 || added.isNotEmpty || canReview
+                above:
+                    chat.tasks != null || pending.length > 1 || added.isNotEmpty
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (chat.tasks case final tasks?)
+                            _TaskStrip(
+                              key: ValueKey('tasks-${chat.conversation}'),
+                              tasks: tasks,
+                              onRemove: chat.busy ? null : chat.dropTasks,
+                            ),
                           if (added.isNotEmpty)
                             _AddedChips(bookId: widget.bookId, added: added),
                           if (pending.length > 1) ApproveAllRow(chat: chat),
-                          if (canReview)
-                            _Suggestion(
-                              typed: _text,
-                              label: 'Review this chapter',
-                              onSend: () => _reviewChapter(chat, open),
-                            ),
                         ],
                       )
                     : null,
@@ -287,39 +308,6 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
       ),
     );
   }
-}
-
-/// A message ready to send with a tap, over the field while nothing is
-/// typed.
-class _Suggestion extends StatelessWidget {
-  const _Suggestion({
-    required this.typed,
-    required this.label,
-    required this.onSend,
-  });
-
-  final TextEditingController typed;
-  final String label;
-  final VoidCallback onSend;
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: typed,
-    builder: (context, value, chip) =>
-        value.text.isEmpty ? chip! : const SizedBox.shrink(),
-    child: Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-        child: ActionChip(
-          key: const ValueKey('assistant-suggestion'),
-          visualDensity: VisualDensity.compact,
-          label: Text(label),
-          onPressed: onSend,
-        ),
-      ),
-    ),
-  );
 }
 
 /// Brings [aliases], paragraphs of one chapter, into view in Review.
@@ -419,6 +407,123 @@ class _AddedChips extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The assistant's task list over the field: how far the job is and the
+/// step it is on. A tap opens the whole list.
+class _TaskStrip extends StatefulWidget {
+  const _TaskStrip({super.key, required this.tasks, required this.onRemove});
+
+  final EditorTaskList tasks;
+
+  /// Null while the assistant works.
+  final VoidCallback? onRemove;
+
+  @override
+  State<_TaskStrip> createState() => _TaskStripState();
+}
+
+class _TaskStripState extends State<_TaskStrip> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final list = widget.tasks;
+    final current = list.current;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                key: const Key('assistant-tasks'),
+                onTap: () => setState(() => _open = !_open),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                  child: Row(
+                    children: [
+                      Icon(
+                        list.isDone ? Icons.task_alt : Icons.checklist,
+                        size: 18,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${list.doneCount} of ${list.tasks.length} done'
+                          '${current == null ? '' : ' · $current'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                      Icon(
+                        _open ? Icons.expand_more : Icons.expand_less,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Remove the task list',
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: widget.onRemove,
+            ),
+          ],
+        ),
+        if (_open)
+          ConstrainedBox(
+            // Leaves the chat in view, also over a phone's keyboard.
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height / 5,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              children: [
+                for (final t in list.tasks)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          switch (t.status) {
+                            EditorTaskStatus.todo =>
+                              Icons.radio_button_unchecked,
+                            EditorTaskStatus.doing => Icons.timelapse,
+                            EditorTaskStatus.done => Icons.check_circle,
+                          },
+                          size: 16,
+                          color: t.status == EditorTaskStatus.todo
+                              ? colors.onSurfaceVariant
+                              : colors.primary,
+                          semanticLabel: switch (t.status) {
+                            EditorTaskStatus.todo => 'Not started',
+                            EditorTaskStatus.doing => 'In progress',
+                            EditorTaskStatus.done => 'Done',
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(t.text, style: theme.textTheme.bodySmall),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

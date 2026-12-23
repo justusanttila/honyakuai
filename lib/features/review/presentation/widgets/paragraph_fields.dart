@@ -215,24 +215,28 @@ class _ParagraphFieldsState extends State<ParagraphFields> {
               ),
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              if (widget.backLabel != null)
-                TextButton(
-                  key: const ValueKey('ask-back'),
-                  onPressed: widget.onBack,
-                  child: Text(widget.backLabel!),
+        // Above the phone's own buttons once the keyboard is gone.
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (widget.backLabel != null)
+                  TextButton(
+                    key: const ValueKey('ask-back'),
+                    onPressed: widget.onBack,
+                    child: Text(widget.backLabel!),
+                  ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  key: const ValueKey('ask-save'),
+                  onPressed: _saving ? null : _save,
+                  child: const Text('Save'),
                 ),
-              const SizedBox(width: 8),
-              FilledButton(
-                key: const ValueKey('ask-save'),
-                onPressed: _saving ? null : _save,
-                child: const Text('Save'),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ],

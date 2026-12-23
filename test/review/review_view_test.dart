@@ -12,20 +12,44 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
+import 'package:honyakuai/features/reader/domain/reader_document.dart';
+import 'package:honyakuai/features/reader/domain/reader_flags.dart';
 import 'package:honyakuai/features/review/domain/added_paragraphs.dart';
-import 'package:honyakuai/features/review/domain/review_position.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:honyakuai/features/review/presentation/review_providers.dart';
 import 'package:honyakuai/features/review/presentation/review_view.dart';
 import 'package:honyakuai/features/review/presentation/widgets/editor_chat_panel.dart';
+import 'package:honyakuai/features/translation/data/models/translation_batch.dart';
+import 'package:honyakuai/features/translation/domain/services/translation_progress_tracker.dart';
+import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../helpers/queue_backend.dart';
 import '../helpers/scene.dart';
 import '../helpers/texts.dart';
+
+typedef _Run = ({List<int> chapters, bool skipTranslated});
+
+/// Notes the runs asked for instead of translating.
+class _FakeRuns extends TranslationStateNotifier {
+  _FakeRuns(Ref ref, this.runs) : super(ref: ref, progressTracker: TranslationProgressTracker());
+
+  final List<_Run> runs;
+
+  @override
+  Future<void> startTranslation({
+    required String epubPath,
+    required String? yamlPath,
+    required List<int> selectedChapterIndices,
+    bool translateMetadata = true,
+    List<TranslationBatch>? retry,
+    bool allChapters = false,
+    bool skipTranslated = false,
+  }) async => runs.add((chapters: selectedChapterIndices, skipTranslated: skipTranslated));
+}
 
 /// A book of two translated chapters; the second paragraph kept its
 /// Japanese.
@@ -97,6 +121,7 @@ void main() {
     AppDatabase db, {
     Widget view = const ReviewView(bookId: 'book'),
     QueueBackend? backend,
+    List<_Run>? runs,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -107,6 +132,7 @@ void main() {
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         databaseProvider.overrideWithValue(db),
+        if (runs != null) translationStateProvider.overrideWith((ref) => _FakeRuns(ref, runs)),
         aiServiceProvider.overrideWith((ref) => AIService(
               apiKey: 'k',
               provider: AIProvider.openai,
@@ -156,6 +182,38 @@ void main() {
     expect(find.text('Hello there'), findsOneWidget);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
+    await unmount(tester, db);
+  });
+
+  testWidgets('the task list of a longer job shows over the field', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend([
+      mpa.ToolTurn(toolCalls: [
+        mpa.ToolCall(id: 't', name: 'update_tasks', arguments: {
+          'tasks': [
+            {'task': 'Check chapter 1', 'status': 'done'},
+            {'task': 'Check chapter 2', 'status': 'doing'},
+          ],
+        }),
+      ]),
+      mpa.ToolTurn(text: 'Half done.'),
+    ]);
+    await pump(tester, const Size(400, 800), db!,
+        backend: backend, view: const EditorChatPanel(bookId: 'book'));
+    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'Check it');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 2 done · Check chapter 2'), findsOneWidget);
+    expect(find.text('Check chapter 1'), findsNothing);
+    await tester.tap(find.byKey(const Key('assistant-tasks')));
+    await tester.pumpAndSettle();
+    expect(find.text('Check chapter 1'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove the task list'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('assistant-tasks')), findsNothing);
     await unmount(tester, db);
   });
 
@@ -233,6 +291,58 @@ void main() {
     expect(find.text('Added c1.1 to the assistant message.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
+    await unmount(tester, db);
+  });
+
+  testWidgets('a chat is found again among the recent ones by its title', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend(
+      [mpa.ToolTurn(text: 'Because.')],
+      texts: ['Haruka\'s pronoun'],
+    );
+    await pump(
+      tester,
+      const Size(360, 740),
+      db!,
+      backend: backend,
+      view: const EditorChatPanel(bookId: 'book'),
+    );
+    Future<void> settle() async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'why is this he?');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+    await settle();
+    expect(find.text('Because.'), findsOneWidget);
+    // The meter is there now too, and all of it still fits.
+    expect(find.byKey(const Key('context-meter')), findsOneWidget);
+
+    await tester.tap(find.byTooltip('New conversation'));
+    await settle();
+    expect(find.text('Because.'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('recent-chats')));
+    await settle();
+    await tester.tap(find.text('Haruka\'s pronoun'));
+    await settle();
+    expect(find.text('Recent chats'), findsNothing);
+    expect(find.text('Because.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('recent-chats')));
+    await settle();
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await settle();
+    expect(find.text('No chats about this book yet.'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await settle();
+    expect(find.text('Because.'), findsNothing);
     await unmount(tester, db);
   });
 
@@ -344,12 +454,14 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('on a phone the chapter picker and note arrows share one bar', (tester) async {
+  testWidgets('on a phone the note arrows are in the bar over the chapter picker', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
 
     final picker = tester.getCenter(find.byType(DropdownButton<int>)).dy;
-    expect(tester.getCenter(find.byTooltip('Next note')).dy, closeTo(picker, 2));
+    expect(tester.getCenter(find.byTooltip('Next note')).dy, lessThan(picker - 20));
+    // Nothing was flagged while reading, so the bar has only the notes.
+    expect(find.byTooltip('Translate flagged passages again'), findsNothing);
     expect(tester.getCenter(find.byTooltip('Chapter actions')).dy, closeTo(picker, 2));
     // No second title or paragraph count under the picker.
     expect(find.textContaining('paragraphs'), findsNothing);
@@ -416,9 +528,10 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('the chapter menu has one Translate, which asks what', (tester) async {
+  testWidgets('Translate in the chapter menu starts a run of the Translate tab', (tester) async {
     final db = await tester.runAsync(seededDatabase);
-    await pump(tester, const Size(390, 800), db!);
+    final runs = <_Run>[];
+    await pump(tester, const Size(390, 800), db!, runs: runs);
     await tester.tap(find.byTooltip('Chapter actions'));
     await tester.pumpAndSettle();
     expect(
@@ -428,17 +541,59 @@ void main() {
         ))
           item.value,
       ],
-      ['translate', 'checks', 'summary'],
+      ['translate', 'passages', 'checks', 'summary', 'review'],
     );
-    await tester.tap(find.text('Translate…'));
-    await tester.pumpAndSettle();
-    // Everything is translated, and c1.2 is flagged.
-    expect(find.text('What is missing'), findsNothing);
-    expect(find.text('Flagged passages'), findsOneWidget);
-    expect(find.text('Flagged passages in the whole book'), findsOneWidget);
-    await tester.tap(find.text('The whole chapter again'));
+    // Everything is translated, so it asks before replacing that.
+    await tester.tap(find.text('Translate again…'));
     await tester.pumpAndSettle();
     expect(find.text('Translate chapter 1 again?'), findsOneWidget);
+    expect(runs, isEmpty);
+    await tester.tap(find.text('Translate again'));
+    await settleSave(tester);
+    expect(runs.single.chapters, [0]);
+    expect(runs.single.skipTranslated, isFalse);
+    await unmount(tester, db);
+  });
+
+  testWidgets('a chapter with no translation starts at a tap', (tester) async {
+    final db = await tester.runAsync(() async {
+      final db = await seededDatabase();
+      await db.seedChapter('book', 2, [('四。', null)], title: 'Chapter 2');
+      return db;
+    });
+    final runs = <_Run>[];
+    await pump(tester, const Size(1400, 900), db!, runs: runs);
+    ProviderScope.containerOf(tester.element(find.byType(ReviewView)))
+            .read(selectedReviewChapterProvider('book').notifier)
+            .state =
+        2;
+    await settleSave(tester);
+    await tester.tap(find.text('Translate this chapter'));
+    await settleSave(tester);
+    expect(runs.single.chapters, [2]);
+    expect(runs.single.skipTranslated, isTrue);
+    await unmount(tester, db);
+  });
+
+  testWidgets('flagged passages of the chapter or the whole book', (tester) async {
+    final db = await tester.runAsync(() async {
+      final db = await seededDatabase();
+      await flagPassages(ReviewRepository(database: db), 'book', const [
+        SelectedPassage(ParagraphRef(1, 1), 'Three.'),
+      ], note: 'odd');
+      return db;
+    });
+    await pump(tester, const Size(390, 800), db!);
+    await tester.tap(find.byTooltip('Chapter actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Translate flagged passages…'));
+    await settleSave(tester);
+    expect(find.text('Translate flagged passages of chapter 1 again'), findsOneWidget);
+    expect(find.text('Flagged while reading'), findsNothing);
+    await tester.tap(find.byKey(const Key('passages-whole-book')));
+    await tester.pumpAndSettle();
+    expect(find.text('Translate flagged passages again'), findsOneWidget);
+    expect(find.text('Flagged while reading'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     await unmount(tester, db);
@@ -860,20 +1015,77 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('the chat offers to review the chapter that is open', (tester) async {
+  testWidgets('the chapter menu has the assistant review the chapter', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     final backend = QueueBackend([mpa.ToolTurn(text: 'All fine.')]);
-    await pump(tester, const Size(390, 800), db!, backend: backend, view: const EditorChatPanel(bookId: 'book'));
-    final chip = find.byKey(const ValueKey('assistant-suggestion'));
-    expect(chip, findsNothing);
-    ProviderScope.containerOf(tester.element(find.byType(EditorChatPanel)))
-        .read(reviewPositionProvider('book').notifier)
-        .state = const ReviewPosition(chapterIndex: 0, label: 'Chapter 1', paragraphCount: 2);
+    await pump(
+      tester,
+      const Size(1400, 900),
+      db!,
+      backend: backend,
+      view: const Row(
+        children: [
+          Expanded(child: ReviewView(bookId: 'book')),
+          SizedBox(width: 420, child: EditorChatPanel(bookId: 'book')),
+        ],
+      ),
+    );
+    // Nothing floats over the message box.
+    expect(find.text('Review this chapter'), findsNothing);
+    await tester.tap(find.byTooltip('Chapter actions'));
     await tester.pumpAndSettle();
-    await tester.tap(chip);
+    await tester.tap(find.text('Review this chapter'));
     await settleSave(tester);
     expect(backend.requests.first.last.content, contains('Review chapter 1 against the original'));
     expect(find.text('All fine.'), findsOneWidget);
+    final container = ProviderScope.containerOf(tester.element(find.byType(ReviewView)));
+    expect(container.read(mainTabRequestProvider), assistantTabIndex);
+    await unmount(tester, db);
+  });
+
+  testWidgets('the arrows go on while a paragraph is being edited', (tester) async {
+    final db = await tester.runAsync(() async {
+      final db = await seededDatabase();
+      await flagPassages(ReviewRepository(database: db), 'book', const [
+        SelectedPassage(ParagraphRef(0, 1), 'One.'),
+        SelectedPassage(ParagraphRef(1, 1), 'Three.'),
+      ], note: 'odd');
+      return db;
+    });
+    await pump(tester, const Size(1400, 900), db!);
+    expect(find.text('2 passages flagged while reading'), findsOneWidget);
+    await tester.tap(find.text('One.'));
+    await tester.pumpAndSettle();
+    final next = find.byTooltip('Next note');
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('Note 1 of 2'), findsOneWidget);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('Note 2 of 2'), findsOneWidget);
+    // On to the next chapter.
+    await tester.tap(next);
+    await settleSave(tester);
+    expect(find.text('Note 1 of 1'), findsOneWidget);
+    await unmount(tester, db);
+  });
+
+  testWidgets('on a phone the chapter list opens over the whole width', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    await pump(tester, const Size(390, 800), db!);
+    await tester.tap(find.byType(DropdownButton<int>));
+    await tester.pumpAndSettle();
+    final item = find.ancestor(
+      of: find.text('Chapter 2 · Chapter 1').last,
+      matching: find.byType(DropdownMenuItem<int>),
+    );
+    final row = tester.getSize(item.first);
+    expect(row.width, greaterThan(300));
+    expect(row.height, greaterThanOrEqualTo(56));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Chapter 2 · Chapter 1').last);
+    await settleSave(tester);
+    expect(find.text('Three.'), findsOneWidget);
     await unmount(tester, db);
   });
 
