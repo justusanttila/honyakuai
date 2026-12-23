@@ -53,7 +53,7 @@ void main() {
     ChoiceChip chip(String label) =>
         tester.widget(find.widgetWithText(ChoiceChip, label));
     expect(chip('10').selected, isTrue);
-    for (final label in ['25', '50', 'All', 'Custom']) {
+    for (final label in ['25', 'All', 'Custom']) {
       expect(chip(label).selected, isFalse);
     }
     expect(find.textContaining('.html'), findsNothing);
@@ -95,6 +95,55 @@ void main() {
           .onSelected,
       isNotNull,
     );
+    await unmount(tester);
+  });
+
+  testWidgets('a title from the chat hides the switch to translate titles', (
+    tester,
+  ) async {
+    Future<void> open({String? title, String language = 'en'}) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            sharedPreferencesProvider.overrideWith((_) => prefs),
+            targetLanguageProvider.overrideWith((_) => language),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showSyosetuImportDialog(
+                  context,
+                  link: 'https://ncode.syosetu.com/n0821go/',
+                  englishTitle: title,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    final titles = find.byKey(const Key('import-translate-title'));
+    await open();
+    expect(titles, findsOneWidget);
+    await open(title: 'The Lamp Keeper');
+    expect(titles, findsNothing);
+
+    // The title isn't the one of another novel.
+    await tester.enterText(
+      find.byType(TextField).first,
+      'https://ncode.syosetu.com/n1234ab/',
+    );
+    await tester.pumpAndSettle();
+    expect(titles, findsOneWidget);
+
+    // An English title is no help to a reader of another language.
+    await open(title: 'The Lamp Keeper', language: 'fi');
+    expect(titles, findsOneWidget);
     await unmount(tester);
   });
 

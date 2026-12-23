@@ -6,7 +6,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../../../core/language/languages.dart';
 import '../../../../core/providers/database_provider.dart';
+import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/utils/book_id.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../core/providers/project_provider.dart';
@@ -45,7 +47,7 @@ Future<void> showImportDialog(BuildContext context, {String? droppedFile}) {
   );
 }
 
-/// Asks for a Syosetu or Kakuyomu link downloads the first episodes
+/// Asks for a Syosetu or Kakuyomu link, downloads the first episodes
 /// (or all of them) and adds the result to the open project as a book.
 /// A book file can be chosen instead. [englishTitle] is the title a new
 /// book gets when the library chat has one for it. A book's own "Load more
@@ -174,7 +176,11 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
   Future<void> _lookUpPrevious() async {
     final ncode = SyosetuNovelRef.fromUserInput(_controller.text)?.fileKey;
     if (ncode == _previousFor) return;
-    _previousFor = ncode;
+    // What was known, and the chat's title, were another novel's.
+    setState(() {
+      _previousFor = ncode;
+      _previous = null;
+    });
     HeldChapters? previous;
     if (ncode != null) {
       try {
@@ -198,6 +204,21 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     return n == null || n < 1 ? 1 : n;
   }
 
+  /// The library chat's title for the novel, unless the link was changed to
+  /// another novel's.
+  String? get _givenTitle {
+    final title = widget.englishTitle?.trim() ?? '';
+    final asked = SyosetuNovelRef.fromUserInput(widget.link ?? '')?.fileKey;
+    final now = SyosetuNovelRef.fromUserInput(_controller.text)?.fileKey;
+    return title.isEmpty || asked != now ? null : title;
+  }
+
+  /// Whether the book comes with a title in the translation language, which
+  /// leaves nothing to translate.
+  bool get _hasTitle =>
+      _givenTitle != null &&
+      Languages.baseOf(ref.watch(targetLanguageProvider)) == Languages.english;
+
   WebNovelImports get _imports => ref.read(webNovelImportsProvider.notifier);
 
   void _start(String label, WebNovelImportStart run) {
@@ -208,7 +229,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         run,
         projectId: _seriesId,
         readAsIs: _readAsIs,
-        englishTitle: widget.englishTitle,
+        englishTitle: _givenTitle,
       );
     });
     widget.onStarted?.call();
@@ -403,7 +424,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
                     onChanged: (id) => setState(() => _seriesId = id),
                   ),
                   _readAsIsSwitch(),
-                  if (!_readAsIs) _titleSwitch(),
+                  if (!_readAsIs && !_hasTitle) _titleSwitch(),
                 ],
                 const SizedBox(height: 8),
                 Text(

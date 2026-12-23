@@ -16,7 +16,7 @@ class ChapterCount {
   bool get isValid => all || (limit ?? 0) > 0;
 }
 
-/// Buttons for how many chapters to load: 10, 25, 50, All, or Custom, which
+/// Buttons for how many chapters to load: 10, 25, All, or Custom, which
 /// opens a field to type the number in. When it is known that [available]
 /// chapters are there, only smaller numbers are offered beside All.
 class ChapterCountPicker extends StatefulWidget {
@@ -28,7 +28,7 @@ class ChapterCountPicker extends StatefulWidget {
     this.onSubmitted,
   });
 
-  static const numbers = [10, 25, 50];
+  static const numbers = [10, 25];
 
   /// What is picked when the picker opens: the first ten, or all of them
   /// when there are no more than that.

@@ -112,8 +112,6 @@ void main() {
     expect(find.byType(TextField), findsNothing);
     expect(picked(tester, '10'), isTrue);
     expect(find.text('All 37'), findsOneWidget);
-    // There aren't 50.
-    expect(find.text('50'), findsNothing);
 
     await tester.tap(find.text('25'));
     await tester.pump();

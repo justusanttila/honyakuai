@@ -15,7 +15,7 @@ order: 5
 </ul>
 
 <h3>How Many Chapters</h3>
-<p>Pick <strong>10</strong>, <strong>25</strong>, <strong>50</strong> or <strong>All</strong>, or <strong>Custom</strong> to type a number. Start with a few, and load more once you know you like the story. <strong>Start at chapter</strong> skips chapters you've already read elsewhere; chapters keep the numbers they have on the site.</p>
+<p>Pick <strong>10</strong>, <strong>25</strong> or <strong>All</strong>, or <strong>Custom</strong> to type a number. Start with a few, and load more once you know you like the story. <strong>Start at chapter</strong> skips chapters you've already read elsewhere; chapters keep the numbers they have on the site.</p>
 <p>Imports run in the background. A bar over the book page shows how far one has come, and you can go on reading or translating while it downloads.</p>
 
 <h3>New Chapters</h3>

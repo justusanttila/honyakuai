@@ -192,7 +192,10 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
           showSyosetuImportDialog(
             context,
             link: pick.novel.link,
-            englishTitle: pick.englishTitle,
+            // Without an English title the pick shows the original.
+            englishTitle: pick.englishTitle == pick.novel.title
+                ? null
+                : pick.englishTitle,
             onStarted: () => search.markImported(pick),
           );
         },
