@@ -19,6 +19,7 @@ import '../../review/presentation/widgets/editor_chat_panel.dart'
     show assistantTabIndex;
 import '../../review/presentation/widgets/passage_fix_dialog.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
+import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
 import '../../../core/providers/database_provider.dart';
@@ -621,8 +622,62 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     if (_turned && _scrub == null) {
       _turned = false;
       _savePosition(read: true);
+      _offerNextChapter();
     }
     setState(() {});
+  }
+
+  /// The chapters a notice has offered to translate, by key: each is offered
+  /// once while the reader is open.
+  final _offered = <String>{};
+
+  /// In the last quarter of a chapter, says that the next one isn't
+  /// translated and offers to start it, so it can be ready by the time the
+  /// reader gets there. Left alone, the notice goes away, and the missing
+  /// chapter's own page has the button too.
+  void _offerNextChapter() {
+    final book = _book;
+    final page = _currentPage;
+    if (book == null || page == null || !_hasNext) return;
+    final count = _span!.pages!.length;
+    if (book.chapters[_chapter].isMissing) return;
+    if ((page + _per) * 4 < count * 3) return;
+    final next = book.chapters[_chapter + 1].missing.firstOrNull;
+    if (next == null || !_offered.add(next.key)) return;
+    final running =
+        ref.read(activeRunProvider)?.locks(widget.bookId, next.chapterIndex) ??
+        false;
+    final queued = ref
+        .read(translationQueueProvider)
+        .items
+        .any(
+          (item) =>
+              item.bookId == widget.bookId &&
+              !item.isFinished &&
+              (item.chapterIndices?.contains(next.chapterIndex) ?? true),
+        );
+    if (running || queued) return;
+    final number =
+        next.number + ref.read(chapterNumberOffsetProvider(widget.bookId));
+    // From the page, so the notice is as light or dark as the reader.
+    final snacks = Snacks.of(_pageAreaKey.currentContext ?? context);
+    // At the bottom, as the reader has just begun at the top of a page.
+    snacks.show(
+      'The next chapter is not translated yet.',
+      atBottom: true,
+      duration: const Duration(seconds: 10),
+      actionLabel: 'Translate',
+      onAction: () async {
+        if (!mounted) return;
+        if (await _queueMissing(context, ref, widget.bookId, [next])) {
+          snacks.show(
+            'Chapter $number will be translated as you read.',
+            kind: SnackKind.success,
+            atBottom: true,
+          );
+        }
+      },
+    );
   }
 
   /// A turn passed the middle of the page: [index] is the page shown now.

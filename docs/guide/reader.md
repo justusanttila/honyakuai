@@ -24,6 +24,7 @@ order: 14
 
 <h3>Missing Translations</h3>
 <p>In a chapter that is only partly translated, a paragraph without a translation shows the original in gray. Tap it and choose <strong>Translate</strong> to have it translated on the spot. Where whole chapters have no translation, a page in their place says which, with a button to translate the next one or all of them. They are gray in the Contents.</p>
+<p>In the last quarter of a chapter, a notice at the bottom tells you when the next one isn't translated. Tap <strong>Translate</strong> and read on; it is translated meanwhile, with the corrections you have made so far. Leave it, and it goes away by itself.</p>
 
 <h3>Selecting Text</h3>
 <p>Long-press to select words, and a small panel comes up at the bottom. If it would cover the words, the page moves up a little until you are done. Type a question in <strong>Ask about this…</strong>, or use a button; nothing goes to the AI until you do.</p>

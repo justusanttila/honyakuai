@@ -1336,6 +1336,103 @@ void main() {
     await unmount(tester);
   });
 
+  group('near the end of a chapter with an untranslated one after it', () {
+    const notice = 'The next chapter is not translated yet.';
+
+    Future<AppDatabase> open(WidgetTester tester) async {
+      final db = await tester.runAsync(() async {
+        final db = await readerDatabase();
+        await db.customStatement(
+          "UPDATE paragraphs SET translation = '' WHERE translation = "
+          "'The second chapter begins.'",
+        );
+        return db;
+      });
+      addTearDown(db!.close);
+      await pump(tester, db, bars: false);
+      return db;
+    }
+
+    /// Turns pages until the notice shows, and returns how many it took.
+    Future<int> toNotice(WidgetTester tester) async {
+      var turns = 0;
+      while (turns < 20 && find.text(notice).evaluate().isEmpty) {
+        await tester.tapAt(const Offset(380, 320));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 400));
+        turns++;
+      }
+      // The notice slides in.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      return turns;
+    }
+
+    testWidgets('a notice offers to translate it', (tester) async {
+      await open(tester);
+      expect(find.text(notice), findsNothing);
+      // Not at once, and before the missing chapter's own page.
+      expect(await toNotice(tester), greaterThan(1));
+      expect(find.text(notice), findsOneWidget);
+      expect(find.text('Chapter 2 is not translated.'), findsNothing);
+      // The page's first lines stay free.
+      expect(tester.getTopLeft(find.text(notice)).dy, greaterThan(500));
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ReaderView)),
+      );
+      final queue = container.read(translationQueueProvider.notifier)..pause();
+      await tester.tap(find.text('Translate'));
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        container.read(translationQueueProvider).items.single.chapterIndices,
+        [1],
+      );
+      expect(
+        find.text('Queued, but the translation queue is paused.'),
+        findsOneWidget,
+      );
+      await tester.pumpAndSettle(const Duration(seconds: 7));
+      queue.clear();
+      await unmount(tester);
+    });
+
+    testWidgets('it goes away by itself and comes only once', (tester) async {
+      await open(tester);
+      await toNotice(tester);
+      await tester.pumpAndSettle(const Duration(seconds: 11));
+      expect(find.text(notice), findsNothing);
+      await tester.tapAt(const Offset(20, 320));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(380, 320));
+      await tester.pumpAndSettle();
+      expect(find.text(notice), findsNothing);
+      await settle(tester);
+      await unmount(tester);
+    });
+
+    testWidgets('nothing is said when it is queued already', (tester) async {
+      await open(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ReaderView)),
+      );
+      final queue = container.read(translationQueueProvider.notifier)..pause();
+      await tester.runAsync(
+        () => queue.add(bookId: 'book', chapterIndices: [1]),
+      );
+      expect(await toNotice(tester), 20);
+      expect(find.text('Chapter 2 is not translated.'), findsOneWidget);
+      queue.clear();
+      await unmount(tester);
+    });
+  });
+
   /// The scroll position of the reader's pages.
   ScrollPosition pages(WidgetTester tester) => tester
       .state<ScrollableState>(

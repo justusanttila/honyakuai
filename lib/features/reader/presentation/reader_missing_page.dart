@@ -7,6 +7,31 @@ String _missingLabel(List<MissingChapter> missing, int offset) {
   return missing.length == 1 ? 'Chapter $first' : 'Chapters $first to $last';
 }
 
+/// Puts [chapters] in the translation queue. Returns whether they will be
+/// translated without more to do; a paused queue stays paused, as other
+/// books may be waiting in it, and a message offers to resume it.
+Future<bool> _queueMissing(
+  BuildContext context,
+  WidgetRef ref,
+  String bookId,
+  List<MissingChapter> chapters,
+) async {
+  final snacks = Snacks.of(context);
+  final queue = ref.read(translationQueueProvider.notifier);
+  await queue.add(
+    bookId: bookId,
+    chapterIndices: [for (final c in chapters) c.chapterIndex],
+  );
+  if (!context.mounted) return false;
+  if (!ref.read(translationQueueProvider).paused) return true;
+  snacks.info(
+    'Queued, but the translation queue is paused.',
+    actionLabel: 'Resume',
+    onAction: queue.resume,
+  );
+  return false;
+}
+
 /// The page in the place of chapters with no translation yet. Without it
 /// the story jumped from one chapter to a later one with nothing to say so.
 /// Its buttons put the chapters in the translation queue; each one shows
@@ -21,28 +46,6 @@ class _MissingPage extends ConsumerWidget {
   final String bookId;
   final List<MissingChapter> missing;
   final ReaderColors colors;
-
-  Future<void> _translate(
-    BuildContext context,
-    WidgetRef ref,
-    List<MissingChapter> chapters,
-  ) async {
-    final snacks = Snacks.of(context);
-    final queue = ref.read(translationQueueProvider.notifier);
-    await queue.add(
-      bookId: bookId,
-      chapterIndices: [for (final c in chapters) c.chapterIndex],
-    );
-    if (!context.mounted) return;
-    // A paused queue stays paused: other books may be waiting in it.
-    if (ref.read(translationQueueProvider).paused) {
-      snacks.info(
-        'Queued, but the translation queue is paused.',
-        actionLabel: 'Resume',
-        onAction: queue.resume,
-      );
-    }
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -115,7 +118,8 @@ class _MissingPage extends ConsumerWidget {
               FilledButton(
                 key: const Key('reader-translate-missing'),
                 style: style,
-                onPressed: () => _translate(context, ref, [open.first]),
+                onPressed: () =>
+                    _queueMissing(context, ref, bookId, [open.first]),
                 child: Text(
                   several
                       ? 'Translate chapter ${open.first.number + offset}'
@@ -126,7 +130,7 @@ class _MissingPage extends ConsumerWidget {
                 TextButton(
                   key: const Key('reader-translate-all-missing'),
                   style: TextButton.styleFrom(foregroundColor: colors.text),
-                  onPressed: () => _translate(context, ref, open),
+                  onPressed: () => _queueMissing(context, ref, bookId, open),
                   child: Text('Translate all ${open.length}'),
                 ),
             ],

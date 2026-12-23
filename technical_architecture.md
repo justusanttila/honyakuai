@@ -684,7 +684,10 @@ because they reject forced tool choice.
 `readerBookProvider` builds a `ReaderBook` from the book's
 chapters (reader/domain/reader_book_builder.dart); a run of chapters with nothing
 translated is one page that says so and can translate them
-(`ReaderChapter.missing`, reader_missing_page.dart), and in the others a paragraph without a translation
+(`ReaderChapter.missing`, reader_missing_page.dart). In the last quarter of
+the chapter before it a notice offers to translate its first chapter, once
+while the reader is open (`_offerNextChapter`), unless a run or the queue has
+it already. In the others a paragraph without a translation
 shows its original in the muted colour (`ReaderTextBlock.untranslated`; the
 EPUB export does the same with the class `untranslated`). A book read as is (`readAsIsProvider`) is built
 from each chapter's original instead (`originalText`,
