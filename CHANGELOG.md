@@ -60,6 +60,7 @@ check.
 - **Cloud Space**: The account card warns at 80% of your space, stops syncing pictures at 90% while text keeps syncing, and offers Add 5 GB (€5 a year, or the store's price in Google Play). When a plan ends, it says how long your books stay in the cloud: a year.
 - **Anttila Sync in Google Play**: HonyakuAI from Google Play sells Anttila Sync there, at the store's price, with Restore purchases and Manage in Google Play. From the Microsoft Store, Flathub or the Snap Store, it is bought on anttila.dev as before. Deleting the account says when a subscription from a store has to be cancelled there.
 - **Settings in Two Tabs**: **AI** holds the provider, model, translation options and context; **App & Data** holds the appearance, the account, Backup & Restore, and a **Delete & Reset** card with Delete database, Reset settings and Delete account. Check for updates is in the About dialog.
+- **The Model List Opens at Your Model**: Opening the model list shows the model in use around the middle, with its neighbours both ways, and the search box stays at the top while you scroll. Typing a search starts the results from the top.
 - **Sampling**: A Sampling page, from Translation Options, with the temperature and Top P, Top K, Min P and the repetition, frequency and presence penalties, showing only what the chosen provider takes. A setting left off isn't sent, so the provider uses its own default.
 
 ### Fixed
