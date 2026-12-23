@@ -374,7 +374,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         state = const TranslationState.error(
           message:
               'Unsupported file format. '
-              'Please select an EPUB or Syosetu HTML file.',
+              'Please select an EPUB file.',
         );
         ref.read(isTranslatingProvider.notifier).state = false;
         return;

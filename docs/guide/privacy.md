@@ -9,7 +9,7 @@ order: 20
 <p>Your books, translations, glossaries, settings and API keys are stored on your device. Honyaku AI works fully without an account.</p>
 
 <h3>AI Providers</h3>
-<p>The text being translated, with the glossary and context it needs, goes straight from your device to the provider you chose. Honyaku AI never sits in between. Read your provider's privacy policy for what it does with it.</p>
+<p>The text being translated, with the glossary and context it needs, goes straight from your device to the provider you chose. The assistant and Ask send the passages, summaries and glossary they work on, and the library chat sends the titles and reading state of the books in your library. Honyaku AI never sits in between. Read your provider's privacy policy for what it does with it.</p>
 
 <h3>Novel Sites and MangaUpdates</h3>
 <p>Searches, imports and checks for new chapters go from your device to the novel's site. To say whether a web novel already has an English version, the app asks MangaUpdates for its original title. Neither is told anything about you.</p>

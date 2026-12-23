@@ -21,7 +21,7 @@ void main() {
     await tester.pump(Duration.zero);
   }
 
-  testWidgets('dialog offers a link field, saved-page option and Import', (
+  testWidgets('dialog offers a link field, chapter counts and Import', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -41,9 +41,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Web novel'), findsOneWidget);
-    // The link, how many chapters to take (the first 10 by default), and
-    // the chapter to start at (1 unless chapters were read elsewhere).
-    expect(find.byType(TextField), findsNWidgets(3));
+    // The link, and the chapter to start at (1 unless chapters were read elsewhere).
+    expect(find.byType(TextField), findsNWidgets(2));
     expect(
       tester
           .widget<TextField>(find.byKey(const Key('syosetu-start-chapter')))
@@ -51,13 +50,13 @@ void main() {
           .text,
       '1',
     );
-    expect(find.text('Only the first'), findsOneWidget);
-    final limit = tester.widget<Checkbox>(
-      find.byKey(const Key('syosetu-limit')),
-    );
-    expect(limit.value, isTrue);
-    expect(find.widgetWithText(TextField, '10'), findsOneWidget);
-    expect(find.text('Or use a saved page (.html)'), findsOneWidget);
+    ChoiceChip chip(String label) =>
+        tester.widget(find.widgetWithText(ChoiceChip, label));
+    expect(chip('10').selected, isTrue);
+    for (final label in ['25', 'All', 'Custom']) {
+      expect(chip(label).selected, isFalse);
+    }
+    expect(find.textContaining('.html'), findsNothing);
     expect(find.widgetWithText(FilledButton, 'Import'), findsOneWidget);
 
     await tester.tap(find.text('Cancel'));
@@ -66,7 +65,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a novel picked in the search is filled in, not started', (
+  testWidgets('a novel picked in the search shows its link, not started', (
     tester,
   ) async {
     const link = 'https://ncode.syosetu.com/n0821go/';
@@ -86,14 +85,61 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    expect(find.widgetWithText(TextField, link), findsOneWidget);
+    // The link is there to see, not to change.
+    expect(find.text('From $link'), findsOneWidget);
+    expect(find.widgetWithText(TextField, link), findsNothing);
+    expect(find.byKey(const Key('find-novel')), findsNothing);
+    expect(find.text('Book file'), findsNothing);
     // The options can still be set: nothing has started.
     expect(find.widgetWithText(FilledButton, 'Import'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(
-      tester.widget<Checkbox>(find.byKey(const Key('syosetu-limit'))).onChanged,
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '25'))
+          .onSelected,
       isNotNull,
     );
+    await unmount(tester);
+  });
+
+  testWidgets('a title from the chat hides the switch to translate titles', (
+    tester,
+  ) async {
+    Future<void> open({String? title, String language = 'en'}) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            sharedPreferencesProvider.overrideWith((_) => prefs),
+            targetLanguageProvider.overrideWith((_) => language),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showSyosetuImportDialog(
+                  context,
+                  link: 'https://ncode.syosetu.com/n0821go/',
+                  englishTitle: title,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    final titles = find.byKey(const Key('import-translate-title'));
+    await open();
+    expect(titles, findsOneWidget);
+    await open(title: 'The Lamp Keeper');
+    expect(titles, findsNothing);
+
+    // An English title is no help to a reader of another language.
+    await open(title: 'The Lamp Keeper', language: 'fi');
+    expect(titles, findsOneWidget);
     await unmount(tester);
   });
 

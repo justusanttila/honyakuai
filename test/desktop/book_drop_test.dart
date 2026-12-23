@@ -53,16 +53,18 @@ void main() {
     expect(find.byKey(const Key('import-dropped-name')), findsOneWidget);
     expect(find.text('灯守り.epub'), findsOneWidget);
     expect(find.byKey(const Key('import-dropped-file')), findsOneWidget);
-    expect(container.read(inputStyleIdProvider), 'epub');
 
-    // A saved page picks the Syosetu format.
+    // A saved web page is no book file: web novels come from their link.
     await tester.tap(find.text('Cancel'));
     await tester.pump(const Duration(milliseconds: 300));
     bookFileDropped(['/home/me/n1234ab.html']);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(container.read(inputStyleIdProvider), isNot('epub'));
-    await tester.tap(find.text('Cancel'));
-    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('import-dropped-name')), findsNothing);
+    expect(
+      find.textContaining('n1234ab.html is not a book file'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 5));
     await unmount(tester);
   });
 

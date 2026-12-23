@@ -118,23 +118,6 @@ void main() {
       );
     });
 
-    test('saved work and episode pages name their work', () {
-      const ref = SyosetuNovelRef(host: 'kakuyomu.jp', ncode: workId);
-      expect(
-        SyosetuNovelRef.fromHtml(
-          workPage([
-            (null, [('11', '一話')]),
-          ]),
-        ),
-        ref,
-      );
-      expect(SyosetuNovelRef.fromHtml(episodePage('11', 't', 'b')), ref);
-      // Saved without the canonical link: relative links still name it.
-      const bare =
-          '<html><body><div class="widget-episodeBody"><p>x</p></div>'
-          '<a href="/works/$workId">目次</a></body></html>';
-      expect(SyosetuNovelRef.fromHtml(bare), ref);
-    });
   });
 
   group('Kakuyomu pages', () {
@@ -273,11 +256,5 @@ void main() {
       expect(requests.map((u) => '$u'), [base, '$base/episodes/13']);
     });
 
-    test('a saved work page is used as the table of contents', () async {
-      final pages = site([('11', '一話')]);
-      final result = await importer(pages).importFromSavedHtml(pages[base]!);
-      expect(result.episodeCount, 1);
-      expect(requests.map((u) => u.toString()), ['$base/episodes/11']);
-    });
   });
 }

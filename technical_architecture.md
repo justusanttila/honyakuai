@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, iOS, Windows, macOS and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 30),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 31),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
@@ -135,11 +135,11 @@ Rules worth knowing:
   by Settings (`Honorifics`, core/language/honorifics.dart).
   `languagesOfBook` puts it on the `LanguagePair`, which the prompts, the
   glossary and the checks read.
-- A book that gains chapters (a web novel loaded in parts) gets the new
-  ones after the old by `appendNewChapters`
-  (translation/domain/services/book_chapter_appender.dart).
+- A book that gains chapters (a web novel loaded in parts) keeps the ones
+  it has: `TranslationRepository.saveChaptersBulk` stores only those whose
+  index is new.
 - **Books from before schema 27** kept their text in batches with HTML.
-  The upgrade (paragraphs/data/batch_upgrade.dart, `BatchConversion`)
+  The upgrade (paragraphs/data/batch_upgrade.dart, `convertBatches`)
   turns them into paragraphs, keeps a copy of the database from before it,
   and notes the books whose warnings came from older rules
   (`unchecked_books`); `upgradeRecheckProvider` checks those again in the
@@ -319,17 +319,17 @@ only rows on screen are built. It comes from one query
 no text), so a
 book with a thousand chapters stays quick. Rows come in pages of 50
 (`chapterListPages`, with a `_PageBar` above and below); the list opens
-on the page of the first untranslated chapter, and "Select from
-chapter…" (`untranslatedChaptersBetween`) selects the untranslated
+on the page of the first untranslated chapter, and "From–to…"
+(`untranslatedChaptersBetween`) selects the untranslated
 chapters from a chapter on, for skipping ones read elsewhere. Pages are
 named by the titles they run from and to (`pageTitleRange`), not by
 counting, since titles carry numbers of their own (side stories, a
-prologue); the Select from chapter dialog shows the title it starts at.
+prologue); the From–to dialog shows the title it starts at.
 Rows are full width with their edit/reset buttons inside. Above the list:
 "Chapters" with a ⋮ menu (`_ChapterMenu`: Load more chapters with how
 many are new on the site (`newChaptersOnSiteProvider`, counted from the
 last chapter held), Queue untranslated chapters, Reset all
-translations…), then small tonal buttons (Select all, From chapter…, and
+translations…), then small tonal buttons (Select all, From–to…, and
 "Load N new" when the site has more).
 
 Tab switches on an open Translate / Review screen go through
@@ -428,7 +428,7 @@ answer limit is 1.6 times the batch's source characters (4k to 32k).
   rest is asked for again, under the same numbers.
 - The model answers with a `submit_translation` tool call (pages plus new
   or changed glossary entries). Models without tool calling (for example
-  KoboldCpp) get the JSON-in-text prompt, parsed with repair heuristics.
+  some local ones) get the JSON-in-text prompt, parsed with repair heuristics.
 - The book details use `submit_metadata` (`translateBookMetadata`).
   Chapter titles go in requests of 100; the synopsis and tags go with the
   first, with the tool's `synopsis` and `tags` fields. Anything left
@@ -569,9 +569,11 @@ it, shown or hidden), so both are estimates.
 
 ## 6. AI layer
 
-`AIService` (features/ai/domain/services) wraps `multi_provider_ai` for
-the providers the app offers: OpenAI, Anthropic, Venice, OpenRouter, Grok,
-KoboldCpp and FakeAI (a local generator for testing without cost).
+`AIService` (features/ai/domain/services) wraps `multi_provider_ai`. An
+`AIProvider` is one of the package's built-in providers, a custom
+OpenAI-compatible server the user added (any number, each with its name,
+address and key; the old KoboldCpp choice became one), or Fake AI (a local
+generator for testing without cost, found by searching the list).
 `ai_service_provider.dart` builds it from the chosen provider, model and
 key. It covers plain and streamed completions, tool turns
 (`ai_service_tool_call.dart`), model lists, and turning provider errors
@@ -619,7 +621,8 @@ because they reject forced tool choice.
   runs a tool loop with Discuss and Edit modes. Its tools
   (`editor_tools.dart`) are `list_chapters`, `read_chapter`,
   `read_summaries`, `edit_summary`, `search`,
-  `list_issues`, `run_checks`, `find_leftover_japanese`, `flag_issue`,
+  `list_glossary`, `list_issues`, `run_checks`, `find_leftover_japanese`,
+  `flag_issue`,
   `edit_translation`, `replace_text`, `update_glossary`, `shift_translations`,
   `edit_title`, `retranslate_chapters` and `retranslate_passages`. Edits arrive as proposals to approve or reject,
   and each turn can be undone. An approved one is applied and stored at
@@ -767,8 +770,14 @@ the selection menu) runs `translatePassagesAgain` on it.
   it was added with.
 - **Import screen**: one Import button opens a screen with a Web novel /
   Book file switch (`SyosetuImportDialog`, `book_file_import.dart`).
+  "Load more chapters" of a book has a small dialog of its own
+  (`LoadChaptersDialog`) that asks only how many: the novel's page is
+  known, so its link can't be changed there. Both pick the number with
+  `ChapterCountPicker`. Only EPUBs and translation files are imported as
+  files (`InputStyleRegistry.canImport`); `SyosetuHtmlParser` reads
+  downloaded chapters and the files older versions kept.
 - **Web novels**: `SyosetuImporter` (input/domain/syosetu) downloads a
-  novel's chapters from a link, ncode or saved page, and
+  novel's chapters from a link or ncode, and
   `WebNovelImports` stores them. It handles Narou, Nocturne / Moonlight / Midnight
   (novel18.syosetu.com) and Kakuyomu (`kakuyomu_pages.dart`, table of
   contents from the page's Next.js data). Requests are 0.5 s apart.
@@ -836,8 +845,8 @@ the selection menu) runs `translatePassagesAgain` on it.
   `NovelSearch.attachBook`) to the open chat's next message; the new
   search button (`startNew(keepAttachments: true)`) takes attached
   novels and books along to a fresh chat. The agent knows the library's
-  Syosetu novels (`NovelSearch.library` from `libraryNovelsOf(allBooks)`,
-  `LibraryNovel`: ncode, original and English title). Each request tells
+  books (`NovelSearch.library` from `libraryBooksOf`, `LibraryBook`: where
+  each is from, its titles, series, shelves and how far it is read). Each request tells
   the model only what changed since that chat last heard (all of it the
   first time; `libraryTold` is saved with the chat), so earlier messages
   stay cacheable; search results mark owned novels "(already in my
@@ -924,8 +933,8 @@ term found only inside a longer katakana or kanji word
   `--dart-define-from-file=cloud.json`.
   - Rows: the registry in core/sync/sync_tables.dart (`honyakuSyncTables`).
     Each book is a log of its own, named by its id (see the book id rule
-    in section 3), holding its chapters, paragraphs, their notes
-    and its pictures' rows, one row each, so one edited paragraph sends
+    in section 3), holding its chapters, paragraphs, their notes,
+    bookmarks and summary lines, and its pictures' rows, one row each, so one edited paragraph sends
     only itself; the series, the glossary, the shelves
     and the series on them share the `library` log (a shelf's uid is
     `shelf/<lower-case name>`, so a shelf made on two devices is one).
@@ -961,8 +970,9 @@ term found only inside a longer katakana or kanji word
     `bookStructureRevisionProvider` and reloads covers; everything else
     follows drift's table streams.
   - Reset database replaces the file, so it is local only: the next round
-    pulls the account's library again. Not synced yet: the reader's place
-    (prefs, local chapter ids), saved library chats.
+    pulls the account's library again. The reader's place syncs
+    in the book's row (`books.reading_place`). Not synced: saved library
+    chats.
   - Tests: test/account/library_sync_test.dart runs two devices on
     encrypted_sync's fake cloud and keys.
 
@@ -1014,9 +1024,11 @@ constructors and are tested without Flutter where possible.
   files, one from each step of a translation; started by hand it runs the
   full suite instead, which is otherwise run locally before a pull request.
   A file that ended only in a `flutter_tester` segfault is run again.
-- `Build` (manual) makes an Android APK, a Windows installer and a Linux
-  bundle. Both check out the two packages beside the app with the
-  `PACKAGES_TOKEN` secret; signing secrets are listed in the README.
+- `Build` (manual) makes the Android, Windows, Linux, macOS and iOS builds
+  and the packages for Google Play, the App Store and the Microsoft Store,
+  and can send those in. Both check out the shared packages at the commits
+  `pubspec.yaml` pins with the `PACKAGES_TOKEN` secret; the other secrets
+  are listed at the top of `build.yml`.
 - Its beta channel builds with `--dart-define=BETA=all`: the same
   app on the same key, with `-beta` in its file names. `lib/core/beta.dart`
   answers `isBeta(feature)` for a feature still in beta (a value of an enum

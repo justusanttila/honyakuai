@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/utils/platform_files.dart';
 import '../../../../services/app_logger.dart';
 import '../../../books/presentation/book_navigation.dart';
@@ -12,7 +11,7 @@ import '../../../translation_file/presentation/translation_file_dialog.dart';
 import '../../../projects/presentation/project_controller.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 
-/// Picks a book file of the chosen input format and adds it to series
+/// Picks a book file and adds it to series
 /// [projectId], or to a series of its own when that is null, then opens its
 /// page. A translation file (.honyaku) brings its own book or adds to the
 /// one it is of. [onPicked] runs once a file is chosen, before it is added (an
@@ -31,12 +30,10 @@ Future<void> pickAndAddBookFile(
   final snacks = Snacks.of(context);
   final navigator = Navigator.of(context);
   final container = ProviderScope.containerOf(context, listen: false);
-  final parser = InputStyleRegistry.findById(ref.read(inputStyleIdProvider));
-  final extensions =
-      parser?.supportedExtensions.map((e) => e.replaceAll('.', '')).toList() ??
-      ['epub'];
-  // A translation file is offered whatever the format chosen.
-  extensions.add(TranslationFile.extension);
+  final extensions = [
+    for (final e in InputStyleRegistry.importExtensions) e.replaceAll('.', ''),
+    TranslationFile.extension,
+  ];
 
   final String? path;
   try {

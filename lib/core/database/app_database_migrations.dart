@@ -324,6 +324,10 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           await m.addColumn(db.chapters, number);
         }
       }
+
+      if (from < 31 && to >= 31) {
+        await correctSiblingHonorificsImpl(db);
+      }
     },
   );
 }
