@@ -16,10 +16,17 @@ import 'translation_engine.dart';
 /// Asks the model for the text of a batch: for a run, and for a chapter
 /// translated again from Review.
 class RequestTranslator {
-  const RequestTranslator({required this.aiService, required this.db});
+  const RequestTranslator({
+    required this.aiService,
+    required this.db,
+    this.conversation = TranslationSessionService.translatorKind,
+  });
 
   final AIService aiService;
   final AppDatabase db;
+
+  /// Which of the book's conversations the requests belong to.
+  final String conversation;
 
   /// How much of the text before a request its answer is compared with, to
   /// notice a model that copies it.
@@ -73,6 +80,16 @@ class RequestTranslator {
     return {...titles, ...named}.toList();
   }
 
+  TranslationSessionService get _session => TranslationSessionService(
+    aiService: aiService,
+    db: db,
+    kind: conversation,
+  );
+
+  /// Forgets the conversation about [bookId], before a run and after a
+  /// chapter's own.
+  Future<void> startOver(String bookId) => _session.reset(bookId);
+
   /// Asks the model for [request], in the book's long conversation where the
   /// settings and the model allow it.
   Future<RequestOutput> translate(
@@ -86,7 +103,7 @@ class RequestTranslator {
   }) async {
     final titles = await _titlesFor(bookId, request);
     if (settings.longContext && aiService.supportsToolCalls) {
-      return TranslationSessionService(aiService: aiService, db: db).translate(
+      return _session.translate(
         bookId: bookId,
         request: request,
         glossary: glossary,

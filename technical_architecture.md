@@ -437,9 +437,16 @@ answer limit is 1.6 times the batch's source characters (4k to 32k).
 ### Long-context session
 
 With long-context mode on (the default), each book is translated inside
-one growing conversation, stored in `ai_sessions` until the next one
-takes its place:
+one growing conversation per run, stored in `ai_sessions` until the next
+one takes its place:
 
+- Every run begins a new conversation (`TranslationOrchestrator.beginRun`),
+  also a retry and a queue that goes on. The turns hold the answers as the
+  model gave them, so an old conversation would hide edits made since from
+  the chapters that follow. An edit made while a run goes reaches the model
+  in the next run. A chapter the Assistant translates again has its own short
+  conversation (`chapterKind`), so it leaves a run elsewhere in the book
+  alone.
 - The system message and the tool schema never change between batches,
   so each request is the previous one byte for byte plus the new batch
   and the provider serves the prefix from its prompt cache.
@@ -452,9 +459,11 @@ takes its place:
   is counted at one token per character. Glossary entries are given again
   after a prune. In a small context the newest batches keep at least half
   of the room the new text leaves.
-- A new session can be seeded with the text before the request in the book
-  (English only, or source and English; `earlierText`), cut from the front to at most a quarter of the
-  context.
+- A new session is seeded with the text before the request in the book as
+  it is now (source and translation of about six batches by default, or the
+  translation only, or nothing; `earlierText`), cut from the front to at most
+  a quarter of the context. A later batch with text before it that the
+  conversation lacks gets just that text.
 - Claude thinking blocks are kept on the messages and replayed unchanged.
 - A batch that fails every attempt leaves no turns behind in the session.
 - Before a request, the earlier turns with any of its paragraphs, and with

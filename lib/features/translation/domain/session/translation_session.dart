@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
@@ -57,12 +58,23 @@ HOW THIS SESSION WORKS:
 /// When the conversation would pass the context length, its oldest batches
 /// are dropped in one go; the system message always stays.
 class TranslationSessionService {
-  TranslationSessionService({required this.aiService, required this.db});
+  TranslationSessionService({
+    required this.aiService,
+    required this.db,
+    this.kind = translatorKind,
+  });
 
   final AIService aiService;
   final AppDatabase db;
 
-  static const kind = 'translator';
+  /// Which of the book's stored conversations this one is.
+  final String kind;
+
+  /// The conversation of the runs, and that of a chapter translated again
+  /// from Review, which can happen while a run goes on elsewhere in the
+  /// book.
+  static const translatorKind = 'translator';
+  static const chapterKind = 'chapter_translator';
 
   /// Bumped when what the conversation teaches the model or how it is
   /// stored changes, so a stored session in the old format is not
@@ -70,8 +82,9 @@ class TranslationSessionService {
   static const format = 3;
 
   static const _seedHeader =
-      'Earlier in this book, as you translated it (context only; do not '
-      'translate it again):';
+      'Earlier in this book, as the translation reads now, with the '
+      "reader's corrections. Keep to its names, its voice and who does what "
+      'to whom (context only; do not translate it again):';
 
   /// Tokens left spare for what the estimate cannot see: the tool
   /// definition and the provider's own framing of messages.
@@ -141,15 +154,25 @@ class TranslationSessionService {
     }
     var contextTokens = fitted.tokens;
 
+    final seedTokens = min(
+      limit ~/ 4,
+      limit -
+          contextTokens -
+          ContextPruner.estimateText(wholeInput) -
+          reserve -
+          _margin,
+    );
+
     late List<GlossaryEntry> newGlossary;
     mpa.ChatMessage buildUserMessage({Set<int>? only, RequestProgress? now}) {
       final before = session.turns.take(at);
       newGlossary = session.unsentGlossary(relevant, before);
-      // What the last turn covers is in front of the model already.
-      final inView =
-          earlier.isEmpty ||
-          (before.isNotEmpty &&
-              before.last.paragraphs.contains(earlier.last.id));
+      // What the conversation covers is in front of the model already; the
+      // text after that goes along.
+      final covered = {for (final turn in before) ...turn.paragraphs};
+      final unseen = earlier.sublist(
+        earlier.lastIndexWhere((p) => covered.contains(p.id)) + 1,
+      );
       return mpa.ChatMessage(
         role: 'user',
         content: _batchMessage(
@@ -161,7 +184,7 @@ class TranslationSessionService {
           ),
           chapterTitles: chapterTitles,
           glossary: newGlossary,
-          seed: inView ? null : _seedText(earlier, settings, limit),
+          seed: _seedText(unseen, settings, seedTokens),
           languages: languages,
           summarized: now?.summarized ?? const {},
         ),
@@ -402,7 +425,10 @@ class TranslationSessionService {
     );
   }
 
-  /// Ends the book's session; the next batch starts a fresh one.
+  /// Ends the book's session; the next batch starts a fresh one, from the
+  /// text as it is then. Every run begins with this: the conversation holds
+  /// the answers as the model gave them, so going on with an old one would
+  /// hide what was corrected since from the chapters that follow.
   Future<void> reset(String bookId) =>
       db.aiSessionsDao.deleteSessions(bookId, kind);
 
@@ -421,17 +447,18 @@ class TranslationSessionService {
   }
 
   /// Context for a batch from the text right before it: cut from the front
-  /// when it would take more than a quarter of the context, since the most
-  /// recent text helps most.
+  /// when it would take more than [maxTokens], since the most recent text
+  /// helps most.
   static String? _seedText(
     List<ChapterParagraph> earlier,
     TranslationContextSettings settings,
-    int limit,
+    int maxTokens,
   ) {
-    if (settings.seed == SessionSeed.none || settings.seedBatches <= 0) {
+    if (settings.seed == SessionSeed.none ||
+        settings.seedBatches <= 0 ||
+        maxTokens <= 0) {
       return null;
     }
-    final maxTokens = limit ~/ 4;
     final blocks = <String>[];
     var tokens = 0;
     int? chapter;
