@@ -30,9 +30,8 @@ order: 14
 <p>Long-press to select words, and a small panel comes up at the bottom. If it would cover the words, the page moves up a little until you are done. Type a question in <strong>Ask about this…</strong>, or use a button; nothing goes to the AI until you do.</p>
 <ul>
   <li><strong>Explain</strong>: the panel grows and explains what the original says there, what the translation changes or loses, and any wordplay, honorifics or slang.</li>
-  <li><strong>Edit</strong>: type in the paragraph yourself, with its original above it. No AI is used.</li>
+  <li><strong>Edit</strong>: type in the paragraph yourself, with its original above it. No AI is used. <strong>Flag</strong>, under the text, marks the passage to fix later in the Review tab instead, with a note if you like.</li>
   <li><strong>Translate</strong>, in place of Edit, when what you selected has no translation yet.</li>
-  <li><strong>Flag</strong>: mark a passage that reads wrong, with a note if you like, and fix it later in the Review tab.</li>
   <li><strong>Review</strong>: open the Review tab with the paragraphs marked.</li>
 </ul>
 <p>The menu by the words has <strong>Copy</strong>, <strong>Search the web</strong> and <strong>Select all</strong>. Tap the page, pull the panel down or go Back to close it.</p>

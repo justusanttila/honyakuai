@@ -33,6 +33,8 @@ class ParagraphFields extends StatefulWidget {
     required this.onDraft,
     required this.onSaved,
     required this.onBack,
+    this.onFlag,
+    this.flagged = false,
   });
 
   final ParagraphEditor editor;
@@ -51,6 +53,12 @@ class ParagraphFields extends StatefulWidget {
   final ValueChanged<TranslationEdit?> onSaved;
 
   final VoidCallback onBack;
+
+  /// Marks the paragraphs to look at later instead of fixing them now.
+  final VoidCallback? onFlag;
+
+  /// They are marked already, so Flag shows its note.
+  final bool flagged;
 
   @override
   State<ParagraphFields> createState() => _ParagraphFieldsState();
@@ -217,18 +225,35 @@ class _ParagraphFieldsState extends State<ParagraphFields> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
-                  key: const ValueKey('ask-back'),
-                  onPressed: widget.onBack,
-                  child: const Text('Back'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  key: const ValueKey('ask-save'),
-                  onPressed: _saving ? null : _save,
-                  child: const Text('Save'),
+                if (widget.onFlag != null)
+                  TextButton.icon(
+                    key: const ValueKey('ask-flag'),
+                    onPressed: _saving ? null : widget.onFlag,
+                    icon: Icon(
+                      widget.flagged ? Icons.flag : Icons.flag_outlined,
+                      size: 18,
+                    ),
+                    label: Text(widget.flagged ? 'Edit flag' : 'Flag'),
+                  ),
+                Expanded(
+                  child: OverflowBar(
+                    alignment: MainAxisAlignment.end,
+                    overflowAlignment: OverflowBarAlignment.end,
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        key: const ValueKey('ask-back'),
+                        onPressed: widget.onBack,
+                        child: const Text('Back'),
+                      ),
+                      FilledButton(
+                        key: const ValueKey('ask-save'),
+                        onPressed: _saving ? null : _save,
+                        child: const Text('Save'),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

@@ -633,9 +633,16 @@ void main() {
       await unmount(tester, db);
     });
 
-    testWidgets('Flag takes a note in the panel, and changes or removes it '
+    testWidgets('Flag in Edit takes a note, and changes or removes it '
         'later', (tester) async {
-      final db = await pump(tester, null, button: 'Flag');
+      final db = await pump(tester, null, button: null);
+      expect(find.text('Flag'), findsNothing);
+      await tester.tap(find.text('Edit'));
+      await settle(tester);
+      final field = find.byKey(const ValueKey('ask-field-c1.1'));
+      await tester.enterText(field, 'The Maou came.');
+      await tester.pump();
+      await tester.tap(find.text('Flag'));
       await settle(tester);
       final container = ProviderScope.containerOf(
         tester.element(find.byType(_PanelHost)),
@@ -648,11 +655,23 @@ void main() {
           const ParagraphRef(0, 1),
         ),
       );
-      // Back leaves it unflagged.
+      // Back leaves it unflagged, with what was typed.
       await tester.tap(find.byKey(const ValueKey('flag-back')));
       await tester.pumpAndSettle();
-      expect(find.text('Explain'), findsOneWidget);
+      expect(find.text('The Maou came.'), findsOneWidget);
+      expect(await stored(), isNull);
+      // So does saving the flag.
       await tester.tap(find.text('Flag'));
+      await settle(tester);
+      await tester.enterText(note, 'Wrong');
+      await tester.tap(find.byKey(const ValueKey('flag-save')));
+      await settle(tester);
+      expect(await stored(), 'Wrong');
+      expect(find.text('The Maou came.'), findsOneWidget);
+      // With nothing typed the panel is done.
+      await tester.enterText(field, 'The Demon King came.');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('ask-flag')));
       await settle(tester);
       await tester.enterText(note, 'Wrong name');
       await tester.tap(find.byKey(const ValueKey('flag-save')));
@@ -664,7 +683,9 @@ void main() {
           .state<_PanelHostState>(find.byType(_PanelHost))
           .open(flagged: true);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Flag'));
+      await tester.tap(find.text('Edit'));
+      await settle(tester);
+      await tester.tap(find.text('Edit flag'));
       await settle(tester);
       expect(find.text('Wrong name'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('flag-remove')));

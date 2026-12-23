@@ -37,7 +37,7 @@ import 'searchable_source.dart';
 ///
 /// With [startEditing] it opens with the paragraphs ready to type in,
 /// without asking the model anything. [onBack] leaves those for what was
-/// there before the panel, and [onClosed] is told when the panel is done.
+/// there before the panel, [onFlag] flags them instead, and [onClosed] is told when the panel is done.
 /// [openAssistant] brings the Assistant tab into view, for a conversation
 /// taken along to it.
 Future<AskPanel?> loadAskPanel(
@@ -56,6 +56,8 @@ Future<AskPanel?> loadAskPanel(
   bool inSource = false,
   bool original = false,
   bool startEditing = false,
+  VoidCallback? onFlag,
+  bool flagged = false,
 }) async {
   final snacks = Snacks.of(context);
   final ai = ref.read(aiServiceProvider);
@@ -203,6 +205,8 @@ Future<AskPanel?> loadAskPanel(
             ),
           ),
     startEditing: startEditing,
+    onFlag: onFlag,
+    flagged: flagged,
   );
 }
 
@@ -239,6 +243,8 @@ class AskPanel extends StatefulWidget {
     this.editor,
     this.question,
     this.startEditing = false,
+    this.onFlag,
+    this.flagged = false,
     required this.onBack,
     required this.onClose,
   }) : assert(explainer != null || (startEditing && editor != null));
@@ -264,6 +270,11 @@ class AskPanel extends StatefulWidget {
 
   /// Opens with the paragraphs ready to type in, asking nothing.
   final bool startEditing;
+
+  /// Flags the paragraphs, from under their fields; [flagged] when they are
+  /// already.
+  final VoidCallback? onFlag;
+  final bool flagged;
 
   /// Leaves the paragraphs when the panel opened on them.
   final VoidCallback onBack;
@@ -293,6 +304,7 @@ class AskPanelState extends State<AskPanel> {
 
   /// Typed text that isn't saved.
   bool _draft = false;
+  bool get hasDraft => _draft;
 
   /// The model is writing or running tools; not while changes wait.
   bool get _busy => _subscription != null || (_chat?.busy ?? false);
@@ -541,6 +553,8 @@ class AskPanelState extends State<AskPanel> {
                 onSaved: (edit) =>
                     widget.onClose(edit == null ? null : AskSaved(edit)),
                 onBack: _leaveFields,
+                onFlag: widget.onFlag,
+                flagged: widget.flagged,
               ),
             ),
           ),

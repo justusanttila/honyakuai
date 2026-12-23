@@ -759,8 +759,8 @@ and the list beside Contents read `readerBookmarksProvider`.
 
 **The selection panel** (`SelectionPanel`, reader/presentation/selection_panel.dart)
 comes up small at the bottom of the reader when a selection settles (the
-finger is up), and grows in place into Ask, the paragraphs of Edit or the
-flag's note. It is part of the reader's own stack, not a modal sheet, so the
+finger is up), and grows in place into Ask or the paragraphs of Edit, and from
+those into the flag's note. It is part of the reader's own stack, not a modal sheet, so the
 page can still be used under it while it is small. A selection area loses its
 selection with the focus, so `ReaderView` keeps the selected ranges by block
 (`_HeldRange`) and paints them itself once the panel takes over

@@ -1056,7 +1056,7 @@ void main() {
       ['copy', 'Search the web', 'selectAll'],
     );
     // The rest is in the panel.
-    for (final label in ['Explain', 'Edit', 'Flag', 'Review']) {
+    for (final label in ['Explain', 'Edit', 'Review']) {
       expect(find.text(label), findsOneWidget);
     }
     await unmount(tester);

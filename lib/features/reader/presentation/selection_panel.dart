@@ -48,10 +48,10 @@ enum _View { small, ask, flag }
 /// The panel at the bottom of the reader while text is selected.
 ///
 /// It comes up small: a field to ask about the words in, and buttons that
-/// explain, edit, flag or open them in Review. Nothing goes to the AI until
-/// one is tapped or a question is sent. The same panel then grows with the
-/// answer, the paragraphs to type in or the flag's note, over a page that
-/// stays put.
+/// explain, edit or open them in Review. Nothing goes to the AI until one is
+/// tapped or a question is sent. The same panel then grows with the answer or
+/// the paragraphs to type in, over a page that stays put. Flag is under the
+/// paragraphs, for a fix left for later.
 class SelectionPanel extends ConsumerStatefulWidget {
   const SelectionPanel({
     super.key,
@@ -147,8 +147,8 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
     widget.onExpanded(view != _View.small);
   }
 
-  /// Back, a tap beside the panel or pulling it down: from the paragraphs
-  /// and the flag to the small panel, from anything else out of it.
+  /// Back, a tap beside the panel or pulling it down: from the flag to the
+  /// paragraphs, from those to the small panel, from anything else out of it.
   Future<void> back() async {
     switch (_view) {
       case _View.small:
@@ -156,7 +156,7 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
       case _View.ask:
         await _askKey.currentState?.leave();
       case _View.flag:
-        _toSmall();
+        _toFields();
     }
   }
 
@@ -164,6 +164,14 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
     FocusScope.of(context).unfocus();
     _show(_View.small);
     _ask = null;
+    _flagging = null;
+  }
+
+  /// From the flag back to the paragraphs it was opened from, with what was
+  /// typed in them.
+  void _toFields() {
+    FocusScope.of(context).unfocus();
+    _show(_View.ask);
     _flagging = null;
   }
 
@@ -210,6 +218,8 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
         inSource: selection.untranslated,
         original: selection.original,
         startEditing: edit,
+        onFlag: _openFlag,
+        flagged: _allFlagged(selection),
         openAssistant: widget.openAssistant,
         onBack: _toSmall,
         onClosed: () => unawaited(_close()),
@@ -230,7 +240,6 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
     if (_opening || _closing) return;
     final selection = widget.selection;
     _opening = true;
-    widget.onHold();
     // Flagging a flagged passage again edits its flag: start from its note.
     String? note;
     for (final passage in selection.passages) {
@@ -251,6 +260,7 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
     if (!mounted || _closing) return;
     _note.text = note ?? '';
     _flagging = selection;
+    FocusScope.of(context).unfocus();
     _show(_View.flag);
   }
 
@@ -281,7 +291,14 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
             ? 'Flagged ${passages.first.ref.alias}. It is listed on the Review tab.'
             : 'Flagged ${passages.length} paragraphs. They are listed on the Review tab.',
       );
-      if (mounted) await _close();
+      if (!mounted) return;
+      if (_askKey.currentState?.hasDraft ?? false) {
+        // Typed text that isn't saved yet stays open.
+        setState(() => _savingFlag = false);
+        _toFields();
+      } else {
+        await _close();
+      }
     } catch (e) {
       snacks.error('Could not save the flag: $e');
       if (mounted) setState(() => _savingFlag = false);
@@ -345,13 +362,19 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _Handle(slim: !expanded),
-                  Flexible(
-                    child: switch (_view) {
-                      _View.small => _small(keyboard > 0),
-                      _View.ask => _ask!,
-                      _View.flag => _flag(context),
-                    },
-                  ),
+                  if (_view == _View.small)
+                    Flexible(child: _small(keyboard > 0))
+                  else ...[
+                    // Kept under the flag, with what was typed.
+                    Flexible(
+                      flex: _view == _View.ask ? 1 : 0,
+                      child: Offstage(
+                        offstage: _view != _View.ask,
+                        child: _ask!,
+                      ),
+                    ),
+                    if (_view == _View.flag) Flexible(child: _flag(context)),
+                  ],
                 ],
               ),
             ),
@@ -447,13 +470,6 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
                       label: 'Edit',
                       onTap: () => _openAsk(edit: true),
                     ),
-                  _Action(
-                    icon: _allFlagged(selection)
-                        ? Icons.flag
-                        : Icons.flag_outlined,
-                    label: 'Flag',
-                    onTap: _openFlag,
-                  ),
                   _Action(
                     icon: Icons.rate_review_outlined,
                     label: 'Review',
@@ -555,7 +571,7 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
                   ),
                 TextButton(
                   key: const ValueKey('flag-back'),
-                  onPressed: _toSmall,
+                  onPressed: _toFields,
                   child: const Text('Back'),
                 ),
                 FilledButton(
