@@ -186,7 +186,7 @@ void main() {
 
   test('the assistant is told how long a summary is, and held to it', () async {
     final backend = QueueBackend([
-      call('c1', 'read_chapter', {'chapter': 2}),
+      call('c1', 'read_chapter', {'chapter': 2, 'from': 1, 'to': 99}),
       call('c2', 'edit_summary', {
         'paragraph': 'c2.1',
         'line': '- 1 Rin leaves.\n- 2 Kaito stays.',

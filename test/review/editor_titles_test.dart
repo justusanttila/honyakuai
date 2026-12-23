@@ -71,7 +71,7 @@ void main() {
   });
 
   test('read_chapter starts with its titles', () async {
-    final text = await run('read_chapter', {'chapter': 1});
+    final text = await run('read_chapter', {'chapter': 1, 'from': 1, 'to': 99});
     expect(text, startsWith('Chapter 1: 「第一話　始まり」'));
   });
 

@@ -36,6 +36,7 @@ order: 13
 <h3>Good to Know</h3>
 <ul>
   <li>The ring in the top bar shows how full the chat's context is. When it is full, the chapters the assistant read earlier are left out first, then the oldest messages. Start a <strong>New conversation</strong> when it gets full.</li>
+  <li>For a longer job, such as checking many chapters, the assistant keeps a task list over the message field. Tap it to see every step. If it stops on the way, write "go on"; the <strong>X</strong> removes the list.</li>
   <li>On Android the assistant keeps working when you leave the app, and a notification says when it replied or needs your approval.</li>
   <li>Sending a new message while changes wait for approval, to ask about them say, leaves them unapplied; the ones you already approved stay applied. <strong>Apply</strong> on the card still applies one afterwards, unless its paragraph has changed since.</li>
   <li>A conversation from <strong>Ask</strong> in the reader can go on here, as a chat of its own: choose <strong>Continue in Assistant</strong> in its ⋮ menu.</li>

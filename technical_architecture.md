@@ -636,7 +636,13 @@ because they reject forced tool choice.
   model can read them again; only then are the oldest turns dropped, whole.
   This happens before each message, not between the steps of one answer.
   `search` lists 25 matches, long paragraphs only around the match, and
-  counts the rest by chapter, so one search takes little of the context. A book keeps its 20 chats used last (`EditorChat.keptChats`), one
+  counts the rest by chapter, so one search takes little of the context.
+  `read_chapter` needs the first and last paragraph; the counts are in
+  `list_chapters`, the position line and every read.
+  For a longer job the model keeps a task list with notes
+  (`update_tasks`, `EditorTaskList`), stored in the chat's state, shown over
+  the field and put before each user message while steps are open, so it
+  outlives the turns that are dropped. Ask doesn't have it. A book keeps its 20 chats used last (`EditorChat.keptChats`), one
   of them active; `recentChatsProvider` lists them by the `title` in their
   state, written by the model after the first answer (`writeChatTitle`,
   review/domain/chat_title.dart), or by their first question. The chat UI comes from `conversation_ui`. Each user message

@@ -13,6 +13,7 @@ import '../../paragraphs/domain/chapter_text.dart';
 import '../../summaries/domain/summary_text.dart';
 import '../../translation/domain/services/html_debris.dart';
 import 'dialogue_quotes.dart';
+import 'editor_tasks.dart';
 import 'passage_retranslator.dart';
 import 'review_repository.dart';
 import 'translation_issue.dart';
@@ -32,6 +33,7 @@ class EditorWorkspace {
     required this.onEdit,
     this.retranslatePassages,
     this.onTitlesChanged,
+    this.onTasks,
     this.summariesBefore,
     Map<String, Map<int, String?>>? shownBefore,
   }) : shownBefore = shownBefore ?? {};
@@ -66,6 +68,9 @@ class EditorWorkspace {
   /// Called after a book or chapter title changed, so the chapter list and
   /// the reader show it.
   final void Function()? onTitlesChanged;
+
+  /// Takes the assistant's task list, whole, each time it changes it.
+  final void Function(EditorTaskList tasks)? onTasks;
 
   /// Where the summaries the model may read end, so a reader isn't told
   /// what comes later; null for all of them.
@@ -168,6 +173,7 @@ $_omittedSubjectsRule
 - For leftover Japanese, passages flagged while reading or glossary misses, call retranslate_passages: it translates just those paragraphs again from the Japanese, with their context. Use edit_translation when you already know the fix.
 - When the English is off by one, each paragraph holding the translation of the one before or after it, call shift_translations instead of writing the lines again: the text and its notes move along the paragraphs. Then fix or retranslate the paragraph left empty.
 - When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste. In a review of a chapter, check above all who does what to whom: read the summaries up to that chapter first, then follow in every scene who speaks, acts, gives and receives. Flag that only when you can name the clue in the original that contradicts the translation, and say what it is. flag_issue is for problems you leave for the user: when you fix a problem with edit_translation, do not flag it as well. An edit to a paragraph closes the notes on it.
+- For a job of more than a few steps, such as going through several chapters, call update_tasks first with the steps, and again as each one is done. Put what you must remember in its notes: long chats lose their oldest text, and then the list is what you go on from. A message may start with "[Your task list for the job you are on: …]", put there by the app: go on from there when the user wants the job continued. A quick question needs no list.
 - If a tool says an edit was rejected, do not repeat it. Ask the user or propose something different.
 - In Discuss mode you cannot edit; explain and flag issues instead.
 - Answer briefly in plain prose.''';
@@ -218,6 +224,7 @@ List<mpa.RegisteredTool> buildEditorTools(
     capped(_flagIssue(ws)),
     capped(_listChapters(ws)),
     capped(_listGlossary(ws)),
+    capped(_updateTasks(ws)),
     capped(_editTranslation(ws), changes: true),
     capped(_editSummary(ws), changes: true),
     capped(_shiftTranslations(ws), changes: true),
@@ -301,9 +308,11 @@ mpa.RegisteredTool _readChapter(
   definition: mpa.ToolDefinition(
     name: 'read_chapter',
     description:
-        'Read a chapter paragraph by paragraph: alias, Japanese source (JA) '
-        'and English translation (EN). Limit long chapters with from/to '
-        'paragraph numbers.',
+        'Read the paragraphs `from` to `to` of a chapter: alias, Japanese '
+        'source (JA) and English translation (EN). Read only the part you '
+        'need; the whole chapter only when the task is about all of it. '
+        'list_chapters and every read say how many paragraphs a chapter has; '
+        'a `to` past the end reads to the end.',
     inputSchema: {
       'type': 'object',
       'properties': {
@@ -315,7 +324,7 @@ mpa.RegisteredTool _readChapter(
           'description': 'Include the Japanese. Default true.',
         },
       },
-      'required': ['chapter'],
+      'required': ['chapter', 'from', 'to'],
     },
   ),
   handler: _safe((call, _) async {
@@ -324,9 +333,15 @@ mpa.RegisteredTool _readChapter(
       ws.bookId,
       _int(args, 'chapter') - 1,
     );
-    final from = _optInt(args, 'from');
-    var to = _optInt(args, 'to');
-    if (from != null && to == null) to = from + 59;
+    final from = _int(args, 'from');
+    final to = _int(args, 'to');
+    final last = chapter.document.paragraphs.lastOrNull?.lastNumber;
+    if (last != null && (from > last || to < from)) {
+      throw ArgumentError(
+        'Chapter ${chapter.number} has $last paragraphs: from $from to $to '
+        'is not a part of it.',
+      );
+    }
     final text = chapter.document.render(
       from: from,
       to: to,
@@ -336,8 +351,8 @@ mpa.RegisteredTool _readChapter(
     final summary = [
       for (final line in await _summaries(ws))
         if (line.chapterIndex == chapter.chapterIndex &&
-            (from == null || line.number >= from) &&
-            (to == null || line.number <= to))
+            line.number >= from &&
+            line.number <= to)
           _summaryLine(line),
     ];
     return _result(
@@ -584,6 +599,59 @@ mpa.RegisteredTool _listChapters(EditorWorkspace ws) => mpa.RegisteredTool(
       for (final c in chapters) _chapterLine(c),
     ];
     return _result(call, lines.join('\n'));
+  }),
+);
+
+mpa.RegisteredTool _updateTasks(EditorWorkspace ws) => mpa.RegisteredTool(
+  definition: mpa.ToolDefinition(
+    name: 'update_tasks',
+    description:
+        'Keep the task list of a longer job. The user sees it, and you get '
+        'it with each new message while steps are open, also when the '
+        'earlier conversation is gone. Each call replaces the whole list. An '
+        'empty list removes it.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'tasks': {
+          'type': 'array',
+          'description':
+              'Every step in order, at most ${EditorTaskList.maxTasks}.',
+          'items': {
+            'type': 'object',
+            'properties': {
+              'task': {
+                'type': 'string',
+                'description': 'A few words, naming the chapters it is about.',
+              },
+              'status': {
+                'type': 'string',
+                'enum': ['todo', 'doing', 'done'],
+              },
+            },
+            'required': ['task', 'status'],
+          },
+        },
+        'notes': {
+          'type': 'string',
+          'description':
+              'What you must still know for the rest of the job: what the '
+              'user asked for, what was decided, what you found and where '
+              '(aliases). Give it anew each time.',
+        },
+      },
+      'required': ['tasks'],
+    },
+  ),
+  handler: _safe((call, _) async {
+    final list = EditorTaskList.fromArguments(call.arguments);
+    ws.onTasks?.call(list);
+    return _result(
+      call,
+      list.tasks.isEmpty
+          ? 'The task list is removed.'
+          : 'Saved: ${list.doneCount} of ${list.tasks.length} done.',
+    );
   }),
 );
 

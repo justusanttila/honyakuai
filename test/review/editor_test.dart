@@ -162,7 +162,8 @@ void main() {
             'She came quietly into the room and sat down on the chair. $i',
           ),
       ]);
-      mpa.ToolTurn read(String id) => call(id, 'read_chapter', {'chapter': 1});
+      mpa.ToolTurn read(String id) => call(
+          id, 'read_chapter', {'chapter': 1, 'from': 1, 'to': 150});
       final backend = QueueBackend([
         read('r1'),
         say('Second answer.'),
@@ -280,6 +281,117 @@ void main() {
       expect(answers['one'], hasLength(10));
       final before = 20 * long.length;
       expect(all.join('\n').length, lessThan(before ~/ 5));
+    });
+
+    test('a chapter is read from one paragraph to another, and a read '
+        'without them is refused', () async {
+      await db.seedBook('parts');
+      await db.seedChapter('parts', 0, [
+        for (var i = 1; i <= 90; i++) ('原文$i。', 'Line $i.'),
+      ]);
+      final backend = QueueBackend([
+        call('none', 'read_chapter', {'chapter': 1}),
+        call('part', 'read_chapter', {'chapter': 1, 'from': 40, 'to': 42}),
+        call('end', 'read_chapter', {'chapter': 1, 'from': 89, 'to': 500}),
+        call('past', 'read_chapter', {'chapter': 1, 'from': 91, 'to': 95}),
+        say('Done.'),
+      ]);
+      final chat = EditorChat(
+        workspace: EditorWorkspace(
+          bookId: 'parts',
+          repository: repo,
+          loadGlossary: () async => glossary,
+          saveGlossary: (_) async {},
+          retranslate: (_, _, _, {onlyMissing = false}) async => 'done',
+          onEdit: (_) {},
+        ),
+        backend: backend,
+        model: 'm',
+        database: db,
+        contextLength: () => 128000,
+      );
+      await chat.send('Read');
+      final answers = {
+        for (final m in backend.requests.last)
+          if (m.toolCallId != null) m.toolCallId!: m.content,
+      };
+      expect(answers['none'], contains('from is required'));
+      List<String> read(String id) => [
+            for (final m in RegExp(r'EN: (.*)').allMatches(answers[id]!)) m[1]!,
+          ];
+      expect(read('part'), ['Line 40.', 'Line 41.', 'Line 42.']);
+      expect(answers['part'], contains('90 paragraphs'));
+      expect(read('end'), ['Line 89.', 'Line 90.']);
+      expect(answers['past'], startsWith('Chapter 1 has 90 paragraphs:'));
+      expect(chat.entries.whereType<ToolEntry>().map((e) => e.label),
+          contains('Read chapter 1, 40–42'));
+    });
+
+    test('the task list goes with each message until it is done, also after '
+        'the turn that made it is gone', () async {
+      Map<String, dynamic> tasks(String second) => {
+            'tasks': [
+              {'task': 'Check chapter 1', 'status': 'done'},
+              {'task': 'Check chapter 2', 'status': second},
+            ],
+            'notes': 'Yuki, not Yukki.',
+          };
+      final backend = QueueBackend([
+        call('t1', 'update_tasks', tasks('doing')),
+        say('Half done.'),
+        say('x' * 40000),
+        say('Going on.'),
+        call('t2', 'update_tasks', tasks('done')),
+        say('All done.'),
+        say('Hello.'),
+      ]);
+      final chat = chatWith(backend, [], contextLength: 16000);
+      await chat.send('Check the book');
+      await chat.send('Tell me a lot');
+      await chat.send('Go on');
+      final sent = backend.requests.last;
+      expect(sent.any((m) => m.content.contains('Check the book')), isFalse);
+      expect(
+          sent.last.content,
+          '[Your task list for the job you are on:\n'
+          '- [x] Check chapter 1\n'
+          '- [doing] Check chapter 2\n'
+          'Notes: Yuki, not Yukki.\n'
+          '[End of the task list.]\n'
+          'Go on');
+
+      // It comes back with the chat.
+      final again = chatWith(backend, [], contextLength: 16000);
+      await again.load();
+      expect(again.tasks!.current, 'Check chapter 2');
+      await again.send('And now?');
+      expect(again.tasks!.isDone, isTrue);
+      await again.send('Hi');
+      expect(again.tasks, isNull);
+      expect(backend.requests.last.last.content, 'Hi');
+    });
+
+    test('a task list the user removes is not sent again', () async {
+      final backend = QueueBackend([
+        call('t1', 'update_tasks', {
+          'tasks': [
+            {'task': 'Check chapter 1', 'status': 'todo'},
+          ],
+        }),
+        say('Shall I start?'),
+        say('Fine.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Check the book');
+      await chat.dropTasks();
+      await chat.send('No');
+      expect(backend.requests.last.last.content, 'No');
+      expect(
+          backend.requests.last
+              .any((m) => m.content == '[The user removed your task list.]'),
+          isTrue);
+      expect(chat.entries.whereType<UserEntry>().map((e) => e.text),
+          ['Check the book', 'No']);
     });
 
     test('calls over the limit are answered as not run', () async {
@@ -546,7 +658,7 @@ void main() {
 
     test('an edit waits for approval, then applies and can be undone per turn', () async {
       final backend = QueueBackend([
-        call('c1', 'read_chapter', {'chapter': 1}),
+        call('c1', 'read_chapter', {'chapter': 1, 'from': 1, 'to': 99}),
         call('c2', 'edit_translation', {
           'from': 'c1.2',
           'lines': ['It is two.'],
@@ -662,7 +774,7 @@ void main() {
       final backend = QueueBackend(streamText: true, [
         mpa.ToolTurn(
           text: 'Let me read it first.',
-          toolCalls: [mpa.ToolCall(id: 'c1', name: 'read_chapter', arguments: {'chapter': 1})],
+          toolCalls: [mpa.ToolCall(id: 'c1', name: 'read_chapter', arguments: {'chapter': 1, 'from': 1, 'to': 99})],
         ),
         mpa.ToolTurn(
           text: 'Now the issues.',
@@ -896,7 +1008,7 @@ void main() {
                 mpa.ToolCall(
                   id: 'c0',
                   name: 'read_chapter',
-                  arguments: {'chapter': 1},
+                  arguments: {'chapter': 1, 'from': 1, 'to': 2},
                 ),
                 edit('c1', 'c1.1', 'Uno.'),
                 edit('c2', 'c1.2', 'Dos.'),

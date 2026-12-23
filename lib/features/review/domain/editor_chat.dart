@@ -14,6 +14,7 @@ import '../../translation/domain/session/context_usage.dart';
 import 'added_paragraphs.dart';
 import 'chat_title.dart';
 import 'editor_chat_store.dart';
+import 'editor_tasks.dart';
 import 'editor_tools.dart';
 import 'review_position.dart';
 import 'review_repository.dart';
@@ -226,6 +227,9 @@ class EditorChat extends ChangeNotifier {
 
   final List<EditorEntry> entries = [];
 
+  /// The steps of the job the assistant is on; null when it keeps none.
+  EditorTaskList? tasks;
+
   /// The book's languages, read again as each message is sent.
   LanguagePair _languages = LanguagePair.japaneseToEnglish;
 
@@ -358,6 +362,7 @@ class EditorChat extends ChangeNotifier {
     entries
       ..clear()
       ..addAll(stored.entries);
+    tasks = stored.tasks;
     final cards = [
       for (final e in entries)
         if (e is ProposalEntry) e.proposal,
@@ -463,6 +468,7 @@ class EditorChat extends ChangeNotifier {
     ];
     _meter.reset();
     entries.clear();
+    tasks = null;
     _proposals.clear();
     _heldNotes.clear();
     _turnEdits.clear();
@@ -503,6 +509,19 @@ class EditorChat extends ChangeNotifier {
   }
 
   void cancel() => _cancel?.cancel();
+
+  /// Takes the task list away, when the user is done with the job before
+  /// the assistant is.
+  Future<void> dropTasks() async {
+    if (tasks == null || busy) return;
+    final open = !tasks!.isDone;
+    tasks = null;
+    if (open) _tellModel(_droppedTasks);
+    notifyListeners();
+    await _store();
+  }
+
+  static const _droppedTasks = '[The user removed your task list.]';
 
   /// Sends [text], with the Japanese and English of the [added]
   /// paragraphs put before it.
@@ -555,7 +574,9 @@ class EditorChat extends ChangeNotifier {
     // Goes in the user turn, not the system message, so the cached prefix
     // stays the same whatever the user has open.
     final where = position?.call();
+    if (tasks?.isDone ?? false) tasks = null;
     final prefix =
+        '${tasks?.describe() ?? ''}'
         '${where == null ? '' : '${where.describe()}\n'}'
         '$addedBlock'
         '${mode == EditorMode.discuss ? '[Discuss mode: do not edit.]\n' : ''}';
@@ -865,6 +886,7 @@ class EditorChat extends ChangeNotifier {
         retranslate: ws.retranslate,
         retranslatePassages: ws.retranslatePassages,
         onTitlesChanged: ws.onTitlesChanged,
+        onTasks: (list) => tasks = list.tasks.isEmpty ? null : list,
         shownBefore: ws.shownBefore,
         summariesBefore: summariesBefore,
         onEdit: (edit) {
@@ -1247,6 +1269,8 @@ class EditorChat extends ChangeNotifier {
             ..done = true
             ..failed = event.result?.isError ?? false;
         }
+        // A long job can end with the app: the list says how far it came.
+        if (call?.name == 'update_tasks') await _store();
         final proposal = _proposals[event.result?.toolCallId];
         if (proposal != null) {
           proposal.result = event.result;
@@ -1312,6 +1336,7 @@ class EditorChat extends ChangeNotifier {
       'question': ?_questionIn(entries),
       'chat': StoredChat(
         entries: entries,
+        tasks: tasks,
         shownBefore: workspace.shownBefore,
         turnEdits: _turnEdits,
         notes: _heldNotes,
@@ -1352,10 +1377,11 @@ class EditorChat extends ChangeNotifier {
       switch (m.role) {
         case 'user':
           if (m.content.startsWith('[The user undid') ||
-              m.content.startsWith('[The user applied')) {
+              m.content.startsWith('[The user applied') ||
+              m.content == _droppedTasks) {
             continue;
           }
-          final content = ReviewPosition.strip(m.content);
+          final content = ReviewPosition.strip(EditorTaskList.strip(m.content));
           final (text, added) = AddedParagraphsBlock.strip(content);
           final discuss = text.startsWith('[Discuss mode: do not edit.]\n');
           out.add(
@@ -1387,6 +1413,7 @@ String toolLabel(mpa.ToolCall call) {
   final a = call.arguments;
   return switch (call.name) {
     'list_chapters' => 'Listed the chapters',
+    'update_tasks' => 'Updated the task list',
     'list_glossary' =>
       (a['query'] ?? '').toString().isEmpty
           ? 'Read the glossary'
@@ -1396,7 +1423,12 @@ String toolLabel(mpa.ToolCall call) {
           ? 'Book title → ${a['title']}'
           : 'Chapter ${a['chapter']} title → ${a['title']}',
     'read_chapter' =>
-      'Read chapter ${a['chapter']}${a['from'] != null ? ' from ${a['from']}' : ''}',
+      'Read chapter ${a['chapter']}'
+          '${a['from'] == null
+              ? ''
+              : a['to'] == null
+              ? ' from ${a['from']}'
+              : ', ${a['from']}–${a['to']}'}',
     'read_summaries' =>
       (a['about'] ?? '').toString().isEmpty
           ? 'Read the summaries'

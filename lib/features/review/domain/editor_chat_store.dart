@@ -1,6 +1,7 @@
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import 'editor_chat.dart';
+import 'editor_tasks.dart';
 import 'editor_tools.dart';
 import 'review_repository.dart';
 
@@ -10,6 +11,7 @@ import 'review_repository.dart';
 class StoredChat {
   const StoredChat({
     required this.entries,
+    this.tasks,
     this.shownBefore = const {},
     this.turnEdits = const [],
     this.notes = const [],
@@ -22,6 +24,9 @@ class StoredChat {
   static const version = 1;
 
   final List<EditorEntry> entries;
+
+  /// The assistant's task list; null when it keeps none.
+  final EditorTaskList? tasks;
 
   /// The text each card was shown against ([EditorWorkspace.shownBefore]).
   final Map<String, Map<int, String?>> shownBefore;
@@ -41,6 +46,7 @@ class StoredChat {
   Map<String, dynamic> toJson() => {
     'version': version,
     'entries': [for (final e in entries) _entryJson(e)],
+    'tasks': ?tasks?.toJson(),
     if (turnEdits.isNotEmpty)
       'turnEdits': [for (final e in turnEdits) _editJson(e)],
     if (notes.isNotEmpty) 'notes': notes,
@@ -64,6 +70,12 @@ class StoredChat {
         for (final e in json['entries'] as List)
           ?_entry(Map<String, dynamic>.from(e as Map), newId, shown),
       ],
+      tasks: switch (json['tasks']) {
+        final Map tasks => EditorTaskList.fromArguments(
+          Map<String, dynamic>.from(tasks),
+        ),
+        _ => null,
+      },
       shownBefore: shown,
       turnEdits: _edits(json['turnEdits']),
       notes: [...?(json['notes'] as List?)?.cast<String>()],

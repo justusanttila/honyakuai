@@ -185,6 +185,38 @@ void main() {
     await unmount(tester, db);
   });
 
+  testWidgets('the task list of a longer job shows over the field', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend([
+      mpa.ToolTurn(toolCalls: [
+        mpa.ToolCall(id: 't', name: 'update_tasks', arguments: {
+          'tasks': [
+            {'task': 'Check chapter 1', 'status': 'done'},
+            {'task': 'Check chapter 2', 'status': 'doing'},
+          ],
+        }),
+      ]),
+      mpa.ToolTurn(text: 'Half done.'),
+    ]);
+    await pump(tester, const Size(400, 800), db!,
+        backend: backend, view: const EditorChatPanel(bookId: 'book'));
+    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'Check it');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 2 done · Check chapter 2'), findsOneWidget);
+    expect(find.text('Check chapter 1'), findsNothing);
+    await tester.tap(find.byKey(const Key('assistant-tasks')));
+    await tester.pumpAndSettle();
+    expect(find.text('Check chapter 1'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove the task list'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('assistant-tasks')), findsNothing);
+    await unmount(tester, db);
+  });
+
   testWidgets('swiping a paragraph adds it to the assistant message', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     final backend = QueueBackend([mpa.ToolTurn(text: 'Fine.')]);

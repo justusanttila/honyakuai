@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../domain/added_paragraphs.dart';
 import '../../domain/editor_chat.dart';
+import '../../domain/editor_tasks.dart';
 import '../../domain/editor_tools.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/pin_sent_message.dart';
@@ -282,11 +283,18 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                 submitOnEnter: true,
                 onSubmit: (text) => _send(chat, text),
                 onCancel: chat.cancel,
-                above: pending.length > 1 || added.isNotEmpty
+                above:
+                    chat.tasks != null || pending.length > 1 || added.isNotEmpty
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (chat.tasks case final tasks?)
+                            _TaskStrip(
+                              key: ValueKey('tasks-${chat.conversation}'),
+                              tasks: tasks,
+                              onRemove: chat.busy ? null : chat.dropTasks,
+                            ),
                           if (added.isNotEmpty)
                             _AddedChips(bookId: widget.bookId, added: added),
                           if (pending.length > 1) ApproveAllRow(chat: chat),
@@ -399,6 +407,123 @@ class _AddedChips extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The assistant's task list over the field: how far the job is and the
+/// step it is on. A tap opens the whole list.
+class _TaskStrip extends StatefulWidget {
+  const _TaskStrip({super.key, required this.tasks, required this.onRemove});
+
+  final EditorTaskList tasks;
+
+  /// Null while the assistant works.
+  final VoidCallback? onRemove;
+
+  @override
+  State<_TaskStrip> createState() => _TaskStripState();
+}
+
+class _TaskStripState extends State<_TaskStrip> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final list = widget.tasks;
+    final current = list.current;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                key: const Key('assistant-tasks'),
+                onTap: () => setState(() => _open = !_open),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                  child: Row(
+                    children: [
+                      Icon(
+                        list.isDone ? Icons.task_alt : Icons.checklist,
+                        size: 18,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${list.doneCount} of ${list.tasks.length} done'
+                          '${current == null ? '' : ' · $current'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                      Icon(
+                        _open ? Icons.expand_more : Icons.expand_less,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Remove the task list',
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: widget.onRemove,
+            ),
+          ],
+        ),
+        if (_open)
+          ConstrainedBox(
+            // Leaves the chat in view, also over a phone's keyboard.
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height / 5,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              children: [
+                for (final t in list.tasks)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          switch (t.status) {
+                            EditorTaskStatus.todo =>
+                              Icons.radio_button_unchecked,
+                            EditorTaskStatus.doing => Icons.timelapse,
+                            EditorTaskStatus.done => Icons.check_circle,
+                          },
+                          size: 16,
+                          color: t.status == EditorTaskStatus.todo
+                              ? colors.onSurfaceVariant
+                              : colors.primary,
+                          semanticLabel: switch (t.status) {
+                            EditorTaskStatus.todo => 'Not started',
+                            EditorTaskStatus.doing => 'In progress',
+                            EditorTaskStatus.done => 'Done',
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(t.text, style: theme.textTheme.bodySmall),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
