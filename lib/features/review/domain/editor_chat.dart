@@ -1387,6 +1387,10 @@ String toolLabel(mpa.ToolCall call) {
     'flag_issue' => 'Flagged ${a['paragraph']}: ${a['message']}',
     'edit_translation' =>
       'Edit ${a['from']}${a['to'] != null ? '–${a['to']}' : ''}',
+    'replace_text' =>
+      (a['replace'] ?? '').toString().isEmpty
+          ? 'Remove “${a['find']}”'
+          : 'Replace “${a['find']}” with “${a['replace']}”',
     'update_glossary' => 'Glossary ${a['term']} → ${a['preferred_en']}',
     'retranslate_passages' =>
       (a['paragraphs'] as List?)?.isNotEmpty ?? false

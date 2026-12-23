@@ -20,6 +20,7 @@ order: 13
 
 <h3>You Approve Every Change</h3>
 <p>Each change the assistant suggests, to a paragraph or a chapter title, appears as a card with the old and new words marked. Tap <strong>Approve</strong> to apply it or <strong>Reject</strong> to drop it, and optionally say why, so the assistant can try again. Turn on auto-approve (✅ in the Discuss/Edit row) to apply its changes as it makes them.</p>
+<p>When only a word, a phrase or a name changes, the assistant finds and replaces it, in one paragraph or across the whole book, and leaves the rest of the text as it is. That is one card: it says how many places change, and <strong>Show all</strong> lists the paragraphs, up to 100 of them.</p>
 <p>The assistant can also leave notes on paragraphs that need your eye; they appear in the Review tab.</p>
 
 <h3>Look at a Paragraph</h3>
