@@ -86,6 +86,22 @@ Future<void> addSiblingHonorificsImpl(AppDatabase db) async {
   }
 }
 
+/// Corrects 兄ちゃん and 姉ちゃん, which the built-in glossary gave as
+/// onii-chan and onee-chan until schema 31, as if they had the お. An entry
+/// that says anything else is left alone.
+Future<void> correctSiblingHonorificsImpl(AppDatabase db) async {
+  for (final (term, wrong, right) in const [
+    ('兄ちゃん', 'onii-chan', 'nii-chan'),
+    ('姉ちゃん', 'onee-chan', 'nee-chan'),
+  ]) {
+    await db.customStatement(
+      'UPDATE glossary_entries SET preferred_en = ? '
+      'WHERE is_system = 1 AND term = ? AND preferred_en = ?',
+      [right, term, wrong],
+    );
+  }
+}
+
 /// A built-in honorific's id across devices: the same everywhere, so
 /// every device's copy is one row once synced.
 String honorificUid(String term) => 'honorific-$term';
@@ -105,8 +121,8 @@ List<GlossaryEntriesCompanion> buildSystemHonorificEntries() {
     'にいさん': 'nii-san',
     'ねえさん': 'nee-san',
     'にいにい': 'nii-nii',
-    '兄ちゃん': 'onii-chan',
-    '姉ちゃん': 'onee-chan',
+    '兄ちゃん': 'nii-chan',
+    '姉ちゃん': 'nee-chan',
     'お爺さん': 'ojii-san',
     'お婆さん': 'obaa-san',
     '様': 'sama',
