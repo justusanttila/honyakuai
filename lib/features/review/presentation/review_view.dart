@@ -6,12 +6,12 @@ import '../../paragraphs/domain/chapter_text.dart';
 import '../../reader/domain/reader_flags.dart';
 import '../domain/editor_tools.dart';
 import '../domain/note_navigation.dart';
+import '../domain/passage_retranslator.dart';
 import '../domain/review_repository.dart';
 import 'review_providers.dart';
 import 'widgets/chapter_list_panel.dart';
 import 'widgets/chapter_review_view.dart';
 import 'widgets/editor_chat_panel.dart';
-import 'widgets/passage_fix_dialog.dart';
 import 'widgets/review_status.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 
@@ -49,6 +49,7 @@ class ReviewView extends ConsumerWidget {
             chapters.first;
 
         final flags = readingFlags(chapters);
+        final toFix = issuesToFix(chapters);
         final body = LayoutBuilder(
           builder: (context, constraints) {
             final medium = constraints.maxWidth >= 760;
@@ -132,13 +133,15 @@ class ReviewView extends ConsumerWidget {
                     onNext: () => step(forward: true),
                   ),
                   onShow: () => _showFlags(context, ref),
-                  onRecheck: () => _recheckFlags(context, ref, flags),
-                  onRetranslate: () => translatePassagesAgain(
-                    context,
-                    ref,
-                    bookId,
-                    kinds: {readerFlagCode},
-                  ),
+                  onFix: toFix.isEmpty
+                      ? null
+                      : () => askAssistant(
+                          context,
+                          ref,
+                          bookId,
+                          fixFlaggedRequest(toFix),
+                          mode: EditorMode.edit,
+                        ),
                 ),
               Expanded(child: body),
             ],
@@ -191,24 +194,6 @@ class ReviewView extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  /// Asks the assistant to look at every flagged passage again.
-  void _recheckFlags(
-    BuildContext context,
-    WidgetRef ref,
-    List<ReadingFlag> flags,
-  ) {
-    final chat = ref.read(editorChatProvider(bookId));
-    if (chat == null) {
-      Snacks.of(
-        context,
-      ).warning('Choose a model that supports tool calls in Settings first.');
-      return;
-    }
-    chat.setMode(EditorMode.edit);
-    chat.send(recheckRequest(flags));
-    showAssistant(context, ref);
   }
 }
 
@@ -336,17 +321,16 @@ class _NoteNavigator extends StatelessWidget {
 }
 
 /// One slim line over Review about the paragraphs with notes: how many were
-/// flagged while reading, arrows through all that have a note, and what can
-/// be done about the flags. Where it is narrow the actions are icons, so
-/// the line never wraps.
+/// flagged while reading, arrows through all that have a note, and a button
+/// that has the assistant suggest fixes. Its label is short where it is
+/// narrow, so the line never wraps.
 class _NotesBar extends StatelessWidget {
   const _NotesBar({
     required this.flags,
     required this.noteCount,
     required this.navigator,
     required this.onShow,
-    required this.onRecheck,
-    required this.onRetranslate,
+    required this.onFix,
   });
 
   final List<ReadingFlag> flags;
@@ -357,8 +341,9 @@ class _NotesBar extends StatelessWidget {
   /// The arrows, with a short label when asked for.
   final Widget Function(bool compact) navigator;
   final VoidCallback onShow;
-  final VoidCallback onRecheck;
-  final VoidCallback onRetranslate;
+
+  /// Null when nothing noted calls for a new translation.
+  final VoidCallback? onFix;
 
   @override
   Widget build(BuildContext context) {
@@ -403,37 +388,18 @@ class _NotesBar extends StatelessWidget {
                       ),
                     ),
                     navigator(!wide),
-                    if (count > 0 && wide) ...[
+                    if (count > 0 && wide)
                       TextButton(onPressed: onShow, child: const Text('Show')),
-                      TextButton.icon(
-                        onPressed: onRetranslate,
-                        icon: const Icon(Icons.refresh, size: 18),
-                        label: const Text('Translate again'),
-                      ),
+                    if (onFix != null)
                       Tooltip(
-                        message: 'Recheck with the assistant',
+                        message: 'The assistant suggests a fix for each',
                         child: TextButton.icon(
-                          onPressed: onRecheck,
+                          key: const ValueKey('review-fix-flagged'),
+                          onPressed: onFix,
                           icon: const Icon(Icons.auto_awesome, size: 18),
-                          label: const Text('Recheck'),
+                          label: Text(wide ? 'Fix flagged' : 'Fix'),
                         ),
                       ),
-                    ] else if (count > 0) ...[
-                      IconButton(
-                        tooltip: 'Translate flagged passages again',
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 20,
-                        icon: const Icon(Icons.refresh),
-                        onPressed: onRetranslate,
-                      ),
-                      IconButton(
-                        tooltip: 'Recheck with the assistant',
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 20,
-                        icon: const Icon(Icons.auto_awesome),
-                        onPressed: onRecheck,
-                      ),
-                    ],
                   ],
                 ),
               ),

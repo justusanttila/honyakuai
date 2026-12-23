@@ -15,6 +15,7 @@ import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/reader/domain/reader_flags.dart';
 import 'package:honyakuai/features/review/domain/added_paragraphs.dart';
+import 'package:honyakuai/features/review/domain/editor_tools.dart' show EditorMode;
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
@@ -460,8 +461,8 @@ void main() {
 
     final picker = tester.getCenter(find.byType(DropdownButton<int>)).dy;
     expect(tester.getCenter(find.byTooltip('Next note')).dy, lessThan(picker - 20));
-    // Nothing was flagged while reading, so the bar has only the notes.
-    expect(find.byTooltip('Translate flagged passages again'), findsNothing);
+    // The line has one button beside the arrows, and stays one line.
+    expect(find.text('Fix'), findsOneWidget);
     expect(tester.getCenter(find.byTooltip('Chapter actions')).dy, closeTo(picker, 2));
     // No second title or paragraph count under the picker.
     expect(find.textContaining('paragraphs'), findsNothing);
@@ -541,7 +542,7 @@ void main() {
         ))
           item.value,
       ],
-      ['translate', 'passages', 'checks', 'summary', 'review'],
+      ['translate', 'summary', 'review'],
     );
     // Everything is translated, so it asks before replacing that.
     await tester.tap(find.text('Translate again…'));
@@ -575,7 +576,7 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('flagged passages of the chapter or the whole book', (tester) async {
+  testWidgets('Fix flagged asks the assistant for an edit of each passage', (tester) async {
     final db = await tester.runAsync(() async {
       final db = await seededDatabase();
       await flagPassages(ReviewRepository(database: db), 'book', const [
@@ -583,19 +584,64 @@ void main() {
       ], note: 'odd');
       return db;
     });
-    await pump(tester, const Size(390, 800), db!);
-    await tester.tap(find.byTooltip('Chapter actions'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Translate flagged passages…'));
+    final backend = QueueBackend([
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'e1',
+            name: 'edit_translation',
+            arguments: {
+              'from': 'c2.1',
+              'lines': ['The third.'],
+            },
+          ),
+        ],
+      ),
+    ]);
+    await pump(tester, const Size(390, 800), db!, backend: backend);
+    await tester.tap(find.byKey(const ValueKey('review-fix-flagged')));
     await settleSave(tester);
-    expect(find.text('Translate flagged passages of chapter 1 again'), findsOneWidget);
-    expect(find.text('Flagged while reading'), findsNothing);
-    await tester.tap(find.byKey(const Key('passages-whole-book')));
-    await tester.pumpAndSettle();
-    expect(find.text('Translate flagged passages again'), findsOneWidget);
-    expect(find.text('Flagged while reading'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
+    // The whole book: what the checks found and what was flagged by hand.
+    final asked = backend.requests.first.last.content;
+    expect(asked, contains('- c1.2: '));
+    expect(asked, contains('- c2.1: The reader flagged it ("Three.")'));
+    final chat = ProviderScope.containerOf(
+      tester.element(find.byType(ReviewView)),
+    ).read(editorChatProvider('book'))!;
+    expect(chat.mode, EditorMode.edit);
+    // Nothing changes before it is approved.
+    expect(chat.pendingProposals, hasLength(1));
+    final chapter = await tester.runAsync(() => ReviewRepository(database: db).chapter('book', 1));
+    expect(chapter!.document.paragraphs.single.translation, 'Three.');
+
+    // A second tap leaves the waiting edit alone.
+    await tester.tap(find.byKey(const ValueKey('review-fix-flagged')));
+    await tester.pump();
+    expect(find.text('Decide on the edits waiting in the chat first.'), findsOneWidget);
+    expect(backend.requests, hasLength(1));
+    chat.cancel();
+    await tester.pumpAndSettle(const Duration(seconds: 4));
+    await settleSave(tester);
+    await unmount(tester, db);
+  });
+
+  testWidgets('a chapter is checked by the glossary of now as it opens', (tester) async {
+    final db = await tester.runAsync(() async {
+      final db = await seededDatabase();
+      await db.glossaryDao.upsertEntry(
+        GlossaryEntriesCompanion.insert(term: '三郎', preferredEn: 'Saburo', aliases: const [], updatedAt: DateTime(2026)),
+      );
+      await db.seedChapter('book', 2, [('三郎が来た。', 'Mitsuro came.')], title: 'Chapter 2');
+      return db;
+    });
+    await pump(tester, const Size(390, 800), db!);
+    ProviderScope.containerOf(tester.element(find.byType(ReviewView)))
+            .read(selectedReviewChapterProvider('book').notifier)
+            .state =
+        2;
+    await settleSave(tester);
+    await settleSave(tester);
+    expect(find.textContaining('Saburo'), findsOneWidget);
     await unmount(tester, db);
   });
 
@@ -1010,7 +1056,9 @@ void main() {
     await tester.pumpAndSettle();
     final buttons = tester
         .widgetList<Text>(find.descendant(of: find.bySubtype<ButtonStyleButton>(), matching: find.byType(Text)))
-        .map((t) => t.data);
+        .map((t) => t.data)
+        // The bar over the chapter has one of its own.
+        .where((label) => label != 'Fix');
     expect(buttons, ['Add note', 'Fix lines…', 'Cancel', 'Save']);
     await unmount(tester, db);
   });

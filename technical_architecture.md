@@ -672,12 +672,17 @@ because they reject forced tool choice.
   stored. They, the added paragraphs and a change card's row open
   `showParagraphs` (paragraph_peek.dart), which reads the chapter as it is
   now.
-- **Translate flagged passages again**: `PassageRetranslator`
+- **Fix flagged** in the bar over Review sends the assistant one request
+  naming the book's flagged paragraphs with why (`issuesToFix`,
+  `fixFlaggedRequest`), to be answered with an `edit_translation` for each.
+- **Translating a paragraph again**: `PassageRetranslator`
   (review/domain/passage_retranslator.dart) sends only the paragraphs
-  that carry chosen kinds of flags, with the reason for each, and puts
-  the new English back by alias. It is reachable from the chapter
-  menu's Translate flagged passages…, per issue, from the reader flags banner, and as the assistant's
-  `retranslate_passages` tool.
+  named, with the reasons on their notes, and puts the new English back by
+  alias. It is reachable from the arrow on a note, from an untranslated
+  paragraph in the reader, and as the assistant's `retranslate_passages`
+  tool, which also takes kinds of flags.
+- A chapter opened in Review is checked again (`ReviewRepository.recheck`),
+  as the glossary may have changed since it was translated.
 
 ## 8. Reader
 

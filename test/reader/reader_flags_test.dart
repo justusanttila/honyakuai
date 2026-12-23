@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/reader/domain/reader_flags.dart';
+import 'package:honyakuai/features/review/domain/passage_retranslator.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
 
@@ -95,8 +96,11 @@ void main() {
       expect(flags.single.issue.quote, 'Two.');
       expect(chapter.issues, hasLength(1));
       expect(
-        recheckRequest(flags),
-        contains('c1.2: "Two." (my note: name is wrong)'),
+        fixFlaggedRequest(issuesToFix([chapter])),
+        contains(
+          '- c1.2: The reader flagged it ("Two."): '
+          'Flagged while reading: name is wrong',
+        ),
       );
 
       await clearFlags(repo, 'book', [const ParagraphRef(0, 2)]);

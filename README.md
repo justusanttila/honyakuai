@@ -16,7 +16,7 @@ The current app supports:
 - Series: each with its own glossary and any number of books. Every imported web novel or book file gets a series of its own, named after it, unless you add it to an existing one; a series holding several stories can be split into one per book
 - A paged chapter list (50 at a time) that opens where translating left off, with "From–to…", Load more chapters and Queue untranslated
 - Browsing other books and series during a run, and a queue that translates books one after another
-- Review tab: notes per chapter, arrows to step through the paragraphs with notes, hand edits with undo, and "Translate flagged passages again"
+- Review tab: notes per chapter, arrows to step through the paragraphs with notes, hand edits with undo, and "Fix flagged", where the assistant suggests a fix for each flagged passage
 - Chapter summaries, written while chapters are translated or made on request, so the assistant can look up what happened earlier
 - Assistant tab: an editing assistant (Discuss/Edit) whose changes you approve, with find and replace across the book, recent chats and a task list for longer jobs
 - A full screen paged reader with themes, page slider, find in the book, bookmarks, reader flags, an Ask panel that explains and fixes the selected words, and (on Android) volume button page turns
