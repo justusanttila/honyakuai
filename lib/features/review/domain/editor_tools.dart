@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
@@ -683,12 +684,35 @@ mpa.RegisteredTool _editTitle(EditorWorkspace ws) => mpa.RegisteredTool(
   }),
 );
 
+/// The most matches one search lists; the rest are counted by chapter.
+const _searchHits = 25;
+
+/// The part of [text] around its first match of [query] (lower case), about
+/// [length] characters. A shorter text comes whole; "…" marks a cut.
+String _excerpt(String text, String query, int length) {
+  if (text.length <= length) return text;
+  final spare = math.max(0, length - query.length) ~/ 2;
+  final at = math.max(0, text.toLowerCase().indexOf(query));
+  var start = (at - spare).clamp(0, text.length - length);
+  var end = math.min(text.length, math.max(start + length, at + query.length));
+  // Never half of a character stored in two.
+  bool splits(int i) =>
+      i > 0 && i < text.length && (text.codeUnitAt(i) & 0xFC00) == 0xDC00;
+  if (splits(start)) start--;
+  if (splits(end)) end++;
+  return '${start > 0 ? '…' : ''}${text.substring(start, end)}'
+      '${end < text.length ? '…' : ''}';
+}
+
 mpa.RegisteredTool _search(EditorWorkspace ws) => mpa.RegisteredTool(
   definition: mpa.ToolDefinition(
     name: 'search',
     description:
         'Find paragraphs whose translation or source contains some text. '
-        'Case-insensitive. Returns up to 40 matches with their aliases.',
+        'Case-insensitive. Returns up to $_searchHits matches with their '
+        'aliases, and how many more each chapter has. A long paragraph is '
+        'shown only around the match, with … where it is cut: read it with '
+        'read_chapter before you edit it.',
     inputSchema: {
       'type': 'object',
       'properties': {
@@ -697,33 +721,66 @@ mpa.RegisteredTool _search(EditorWorkspace ws) => mpa.RegisteredTool(
           'type': 'string',
           'enum': ['translation', 'source', 'both'],
         },
+        'chapter': {
+          'type': 'integer',
+          'description': 'Search only this chapter. Omit for the whole book.',
+        },
+        'after': {
+          'type': 'string',
+          'description':
+              'List only matches after this alias, like c12.3, to go on '
+              'from an earlier search.',
+        },
       },
       'required': ['query'],
     },
   ),
   handler: _safe((call, _) async {
-    final query = '${call.arguments['query'] ?? ''}'.toLowerCase();
+    final args = call.arguments;
+    final query = '${args['query'] ?? ''}'.toLowerCase();
     if (query.trim().isEmpty) throw ArgumentError('query is empty.');
-    final where = '${call.arguments['in'] ?? 'both'}';
+    final where = '${args['in'] ?? 'both'}';
+    final only = _optChapter(args);
+    final after = args['after'] == null
+        ? null
+        : _alias('${args['after']}', 'after');
     final hits = <String>[];
-    var total = 0;
+    final more = <int, int>{};
     for (final c in await ws.repository.openChapters(ws.bookId)) {
+      if (only != null && c.chapterIndex != only) continue;
+      if (after != null && c.chapterIndex < after.chapterIndex) continue;
       for (final p in c.document.paragraphs) {
+        if (after != null &&
+            c.chapterIndex == after.chapterIndex &&
+            p.number <= after.number) {
+          continue;
+        }
         final en = (p.translation ?? '');
         final inEn = where != 'source' && en.toLowerCase().contains(query);
         final inJa =
             where != 'translation' && p.source.toLowerCase().contains(query);
         if (!inEn && !inJa) continue;
-        total++;
-        if (hits.length < 40) {
-          hits.add('${p.alias} ${inEn ? 'EN: $en' : 'JA: ${p.source}'}');
+        if (hits.length < _searchHits) {
+          // A Japanese character is about a token, an English one much less.
+          hits.add(
+            '${p.alias} ${inEn ? 'EN: ${_excerpt(en, query, 200)}' : 'JA: ${_excerpt(p.source, query, 80)}'}',
+          );
+        } else {
+          more.update(c.chapterIndex + 1, (n) => n + 1, ifAbsent: () => 1);
         }
       }
     }
     if (hits.isEmpty) return _result(call, 'No matches.');
+    final chapters = more.entries.take(30);
     return _result(
       call,
-      '${hits.join('\n')}${total > hits.length ? '\n…and ${total - hits.length} more.' : ''}',
+      [
+        ...hits,
+        if (more.isNotEmpty)
+          '…and ${more.values.fold(0, (a, b) => a + b)} more: '
+              '${chapters.map((e) => 'chapter ${e.key} (${e.value})').join(', ')}'
+              '${more.length > chapters.length ? ' and later chapters' : ''}.',
+      ].join('\n'),
     );
   }),
 );

@@ -230,6 +230,58 @@ void main() {
       expectSent([...said, 'Fourth answer.', 'Fifth question']);
     });
 
+    test('a search shows the text around each match and counts the rest by '
+        'chapter', () async {
+      await db.seedBook('names');
+      final long = '${'Before. ' * 100}Mira came in.${' After.' * 100}';
+      await db.seedChapter('names', 0, [
+        ('ミラだ。', 'It is Mira.'),
+        for (var i = 0; i < 19; i++) ('${'前' * 300}ミラ${'後' * 300}', long),
+      ]);
+      await db.seedChapter('names', 1, [
+        for (var i = 0; i < 10; i++) ('ミラだ。', 'Mira $i.'),
+      ]);
+      final backend = QueueBackend([
+        call('all', 'search', {'query': 'mira'}),
+        call('ja', 'search', {'query': 'ミラ', 'in': 'source'}),
+        call('rest', 'search', {'query': 'mira', 'after': 'c2.5'}),
+        call('one', 'search', {'query': 'mira', 'chapter': 2}),
+        say('Done.'),
+      ]);
+      final chat = EditorChat(
+        workspace: EditorWorkspace(
+          bookId: 'names',
+          repository: repo,
+          loadGlossary: () async => glossary,
+          saveGlossary: (_) async {},
+          retranslate: (_, _, _, {onlyMissing = false}) async => 'done',
+          onEdit: (_) {},
+        ),
+        backend: backend,
+        model: 'm',
+        database: db,
+        contextLength: () => 128000,
+      );
+      await chat.send('Where is Mira?');
+      final answers = {
+        for (final m in backend.requests.last)
+          if (m.toolCallId != null) m.toolCallId!: m.content.split('\n'),
+      };
+      final all = answers['all']!;
+      expect(all, hasLength(26));
+      expect(all[0], 'c1.1 EN: It is Mira.');
+      expect(all[1], allOf(startsWith('c1.2 EN: …'), endsWith('…')));
+      expect(all[1], contains('Mira came in.'));
+      expect(all[1].length, lessThan(220));
+      expect(all.last, '…and 5 more: chapter 2 (5).');
+      expect(answers['ja']![1], contains('前ミラ後'));
+      expect(answers['ja']![1].length, lessThan(100));
+      expect(answers['rest'], [for (var i = 5; i < 10; i++) 'c2.${i + 1} EN: Mira $i.']);
+      expect(answers['one'], hasLength(10));
+      final before = 20 * long.length;
+      expect(all.join('\n').length, lessThan(before ~/ 5));
+    });
+
     test('calls over the limit are answered as not run', () async {
       final backend = QueueBackend([
         for (var turn = 0; turn < 5; turn++)
