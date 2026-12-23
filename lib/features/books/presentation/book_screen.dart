@@ -207,7 +207,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       );
     }
     final theme = Theme.of(context);
-    final counts = ref.watch(chapterCountsProvider).value?[book.id];
+    final allCounts = ref.watch(chapterCountsProvider).value;
+    final counts = allCounts?[book.id];
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
     final novel = book.isWebNovel
@@ -236,7 +237,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
               .firstOrNull
         : null;
 
-    final stored = counts?.stored;
+    // A book with nothing loaded has no counts of its own.
+    final stored = allCounts == null ? null : counts?.stored ?? 0;
     final translated = counts?.translated ?? 0;
     final total = book.totalChapters;
     // A novel imported from a later chapter goes on after its last one.

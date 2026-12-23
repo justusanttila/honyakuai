@@ -335,12 +335,14 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
         final read = db.books.chaptersRead;
         if (await _lacksColumn(db, 'books', read.name)) {
           await m.addColumn(db.books, read);
-          await db.customStatement(
-            'UPDATE books SET chapters_read = '
-            "json_extract(reading_place, '\$.chapterIndex') "
-            'WHERE json_valid(reading_place) '
-            "AND json_extract(reading_place, '\$.chapterIndex') > 0",
-          );
+          if (!await _lacksColumn(db, 'books', db.books.readingPlace.name)) {
+            await db.customStatement(
+              'UPDATE books SET chapters_read = '
+              "json_extract(reading_place, '\$.chapterIndex') "
+              'WHERE json_valid(reading_place) '
+              "AND json_extract(reading_place, '\$.chapterIndex') > 0",
+            );
+          }
         }
       }
     },
