@@ -1379,6 +1379,43 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('a chapter counts as read once its last page is turned to, and '
+      'reading an old one again takes nothing back', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db);
+    Future<int> read() async => (await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      return (await db.booksDao.getBook('book'))!.chaptersRead ?? 0;
+    }))!;
+    Future<void> turn(double x) async {
+      await tester.tapAt(Offset(x, 320));
+      await tester.pumpAndSettle();
+    }
+
+    // Looking into the second chapter and back reads neither.
+    await tester.tap(find.byTooltip('Contents'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Second').last);
+    await tester.pumpAndSettle();
+    await turn(20);
+    expect(await read(), 0);
+
+    // On its last page the first chapter is read, by turning to it.
+    await turn(20);
+    expect(await read(), 0);
+    await turn(380);
+    expect(await read(), 1);
+    await turn(380);
+    expect(await read(), 2);
+
+    await turn(20);
+    await turn(20);
+    await turn(380);
+    expect(await read(), 2);
+    await unmount(tester);
+  });
+
   double contrast(Color a, Color b) {
     final x = a.computeLuminance() + 0.05;
     final y = b.computeLuminance() + 0.05;

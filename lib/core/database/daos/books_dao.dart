@@ -135,6 +135,20 @@ class BooksDao extends DatabaseAccessor<AppDatabase> with _$BooksDaoMixin {
     );
   }
 
+  /// Notes that [bookId] was read through its first [chapters] chapters.
+  /// Never lowers it: reading an old chapter again takes nothing back.
+  Future<void> raiseChaptersRead(String bookId, int chapters) async {
+    await (update(books)..where(
+          (b) =>
+              b.id.equals(bookId) &
+              coalesce([
+                b.chaptersRead,
+                const Constant(0),
+              ]).isSmallerThanValue(chapters),
+        ))
+        .write(BooksCompanion(chaptersRead: Value(chapters)));
+  }
+
   /// Update translated metadata
   Future<void> updateTranslatedMetadata(
     String bookId,

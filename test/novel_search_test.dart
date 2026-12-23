@@ -506,7 +506,7 @@ void main() {
       },
       counts: {
         for (final id in ['1', '2', '3', '4', '5'])
-          id: (stored: 10, translated: 0),
+          id: (stored: 10, translated: 0, read: 0),
       },
     );
     expect(library.map((b) => b.describe()), [

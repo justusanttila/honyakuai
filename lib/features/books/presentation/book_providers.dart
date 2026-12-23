@@ -22,9 +22,10 @@ final allBooksProvider = StreamProvider<List<Book>>(
   (ref) => ref.watch(databaseProvider).booksDao.watchAllBooks(),
 );
 
-/// Per book: chapters stored in the app and how many are translated.
+/// Per book: chapters stored in the app, and how many are translated and
+/// read.
 final chapterCountsProvider =
-    StreamProvider<Map<String, ({int stored, int translated})>>(
+    StreamProvider<Map<String, ({int stored, int translated, int read})>>(
       (ref) => ref.watch(databaseProvider).paragraphsDao.watchChapterCounts(),
     );
 

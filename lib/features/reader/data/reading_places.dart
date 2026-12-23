@@ -116,6 +116,12 @@ class ReadingPlaces {
         bookId,
       ]);
 
+  /// Records that [bookId] was read to the end of the chapter [key].
+  Future<void> finished(String bookId, String key) async {
+    final index = await _chapterIndexOf(bookId, key);
+    if (index != null) await db.booksDao.raiseChaptersRead(bookId, index + 1);
+  }
+
   DateTime? _readAt(String bookId) {
     final ms = prefs.get(LastReadNotifier.keyFor(bookId));
     return ms is int ? DateTime.fromMillisecondsSinceEpoch(ms) : null;
