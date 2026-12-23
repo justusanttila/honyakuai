@@ -11,7 +11,7 @@ import 'dialogue_quotes.dart';
 import 'review_repository.dart';
 import 'translation_issue.dart';
 
-/// Issue codes whose paragraphs "Translate flagged passages again" redoes.
+/// Issue codes that call for a new translation of the paragraph.
 abstract final class PassageFlagKind {
   static const leftoverJapanese = 'leftover_japanese';
   static const reading = readerFlagCode;
@@ -88,25 +88,43 @@ List<PassageTarget> flaggedPassages(
   return targets;
 }
 
-/// How many paragraphs carry each kind of flag, for the choice dialog.
-Map<String, int> flaggedCounts(
-  Iterable<ReviewChapter> chapters, {
-  int? onlyChapter,
-}) {
-  final counts = <String, int>{};
-  for (final chapter in chapters) {
-    if (onlyChapter != null && chapter.chapterIndex != onlyChapter) continue;
-    for (final kind in PassageFlagKind.all) {
-      final aliases = {
-        for (final issue in chapter.issues)
-          if (issue.code == kind && issue.alias != null) issue.alias,
-      };
-      if (aliases.isNotEmpty) {
-        counts[kind] = (counts[kind] ?? 0) + aliases.length;
+/// The issues "Fix flagged" has the assistant go through, by paragraph and
+/// in the order of the book. Glossary notes are often fine as they are, so
+/// they count only when nothing else is flagged.
+Map<String, List<TranslationIssue>> issuesToFix(
+  Iterable<ReviewChapter> chapters,
+) {
+  Map<String, List<TranslationIssue>> of(Set<String> kinds) {
+    final result = <String, List<TranslationIssue>>{};
+    for (final chapter in chapters) {
+      for (final issue in chapter.issues) {
+        final alias = issue.alias;
+        if (alias == null || !kinds.contains(issue.code)) continue;
+        (result[alias] ??= []).add(issue);
       }
     }
+    return result;
   }
-  return counts;
+
+  final found = of(PassageFlagKind.all.difference({PassageFlagKind.glossary}));
+  return found.isEmpty ? of({PassageFlagKind.glossary}) : found;
+}
+
+/// What "Fix flagged" asks the assistant to do about [issues]. Each fix has
+/// to be an edit of its own, so its card shows the new words before the user
+/// approves it.
+String fixFlaggedRequest(Map<String, List<TranslationIssue>> issues) {
+  final buffer = StringBuffer(
+    'Fix these flagged passages. Read each one in the original with some '
+    'context around it, and where the translation is wrong, unclear, '
+    'unnatural or incomplete, propose a corrected one with '
+    'edit_translation, one edit for each passage, so I can approve them '
+    'one by one. If a passage is fine as it is, say so briefly.\n',
+  );
+  for (final MapEntry(key: alias, value: about) in issues.entries) {
+    buffer.write('\n- $alias: ${about.map(_reason).join(' ')}');
+  }
+  return buffer.toString();
 }
 
 String _reason(TranslationIssue issue) {

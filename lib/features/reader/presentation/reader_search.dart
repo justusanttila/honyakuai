@@ -7,7 +7,7 @@ typedef _PieceMatches = ({List<(int, int)> ranges, int? current});
 /// Names a text of the book for the search: its chapter and its block there.
 typedef _SearchId = (String, int);
 
-/// Marks the matches of a search behind the letters [child] draws.
+/// Marks the matches of a search, and selected words the page keeps, behind the letters [child] draws.
 ///
 /// The boxes are painted from the text once it is laid out, rather than set
 /// as a background of its spans: cutting the spans up could break the lines
@@ -16,31 +16,38 @@ class _MatchMarks extends SingleChildRenderObjectWidget {
   const _MatchMarks({
     super.key,
     required this.matches,
+    required this.held,
     required this.colors,
     required super.child,
   });
 
   final _PieceMatches? matches;
+
+  /// The part of the text marked as selected.
+  final (int, int)? held;
   final ReaderColors colors;
 
   @override
   _RenderMatchMarks createRenderObject(BuildContext context) =>
-      _RenderMatchMarks(matches, colors);
+      _RenderMatchMarks(matches, held, colors);
 
   @override
   void updateRenderObject(BuildContext context, _RenderMatchMarks render) =>
-      render.update(matches, colors);
+      render.update(matches, held, colors);
 }
 
 class _RenderMatchMarks extends RenderProxyBox {
-  _RenderMatchMarks(this._matches, this._colors);
+  _RenderMatchMarks(this._matches, this._held, this._colors);
 
   _PieceMatches? _matches;
+  (int, int)? _held;
   ReaderColors _colors;
 
-  void update(_PieceMatches? matches, ReaderColors colors) {
+  void update(_PieceMatches? matches, (int, int)? held, ReaderColors colors) {
     if (matches != null || _matches != null) markNeedsPaint();
+    if (held != null || _held != null) markNeedsPaint();
     _matches = matches;
+    _held = held;
     _colors = colors;
   }
 
@@ -70,14 +77,20 @@ class _RenderMatchMarks extends RenderProxyBox {
     ];
   }
 
+  /// Where [range] lies, or null when there is nothing in it.
+  Rect? rectOf((int, int) range) {
+    final paragraph = _paragraph;
+    if (paragraph == null) return null;
+    final boxes = _boxes(paragraph, range);
+    return boxes.isEmpty ? null : boxes.reduce((a, b) => a.expandToInclude(b));
+  }
+
   /// Where the match the reader is at lies, or null when it isn't here.
   Rect? get currentRect {
     final matches = _matches;
     final current = matches?.current;
-    final paragraph = _paragraph;
-    if (matches == null || current == null || paragraph == null) return null;
-    final boxes = _boxes(paragraph, matches.ranges[current]);
-    return boxes.isEmpty ? null : boxes.reduce((a, b) => a.expandToInclude(b));
+    if (matches == null || current == null) return null;
+    return rectOf(matches.ranges[current]);
   }
 
   @override
@@ -99,6 +112,13 @@ class _RenderMatchMarks extends RenderProxyBox {
             paint,
           );
         }
+      }
+    }
+    final held = _held;
+    if (held != null && paragraph != null) {
+      final paint = Paint()..color = _colors.selection;
+      for (final box in _boxes(paragraph, held)) {
+        context.canvas.drawRect(box.shift(offset), paint);
       }
     }
     super.paint(context, offset);

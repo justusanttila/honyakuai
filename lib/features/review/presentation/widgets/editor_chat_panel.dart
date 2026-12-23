@@ -2,6 +2,7 @@ import 'package:conversation_ui/conversation_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/presentation/app_snack_bar.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../domain/added_paragraphs.dart';
 import '../../domain/editor_chat.dart';
@@ -25,6 +26,35 @@ void showAssistant(BuildContext context, WidgetRef ref) {
   if (!assistantInSidePane(context, ref)) {
     ref.read(mainTabRequestProvider.notifier).state = assistantTabIndex;
   }
+}
+
+/// Sends the assistant [request] in [mode] and shows it at work. While it is
+/// still busy, or waits for an answer about its edits, the chat opens as it
+/// is: a new message would close those.
+void askAssistant(
+  BuildContext context,
+  WidgetRef ref,
+  String bookId,
+  String request, {
+  required EditorMode mode,
+}) {
+  final chat = ref.read(editorChatProvider(bookId));
+  final snacks = Snacks.of(context);
+  if (chat == null) {
+    snacks.warning('Choose a model that supports tool calls in Settings.');
+    return;
+  }
+  showAssistant(context, ref);
+  if (chat.busy || chat.pendingProposals.isNotEmpty) {
+    snacks.info(
+      chat.pendingProposals.isNotEmpty
+          ? 'Decide on the edits waiting in the chat first.'
+          : 'The assistant is still working. Try again once it is done.',
+    );
+    return;
+  }
+  chat.setMode(mode);
+  chat.send(request);
 }
 
 /// Whether a wide window shows the assistant beside the other views.

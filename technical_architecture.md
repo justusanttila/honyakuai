@@ -79,7 +79,7 @@ lib/
 | Table | What it holds |
 | --- | --- |
 | `projects` | One per series (the UI says "series"; code says project). Its books share a glossary no other series sees. |
-| `books` | Title, author, translated title/author, the file while it still has to be read, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. `followedAt` and `seenChapters` (schema 30) say it is followed and how many chapters the reader has seen listed; both sync. |
+| `books` | Title, author, translated title/author, the file while it still has to be read, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. `followedAt` and `seenChapters` (schema 30) say it is followed and how many chapters the reader has seen listed; both sync. `chaptersRead` (schema 32) is how far the book was ever read: the reader raises it when a page turn reaches a chapter's last page, it never goes down, and of two devices' the furthest stays (`keepFurthestRead`). |
 | `chapters` | Original and translated title, the file in the EPUB, picture refs, the page on the site, `site_number` (schema 30; the chapter's number there when neither its page nor its place says it, see `siteNumberOf`), `paragraph_count` (how many lines the original has, also when this device holds only some). |
 | `paragraphs` | The text: one row per line of the original (`position`, `source` as Markdown, `gap_before` for a break between scenes) with its `translation` beside it. `joined` says the line goes on with the paragraph above. |
 | `paragraph_notes` | What was noted about a paragraph: what the checks found, the assistant's and the reader's notes, ignored warnings. |
@@ -221,8 +221,8 @@ closed first. Opening any of them makes the book the open book
   "Edit title…" renames the book and its series together. Counts come
   from one grouped query (`ParagraphsDao`).
 - **Book page** (`BookScreen`): cover (Kakuyomu gives one), title,
-  original title, author, site and status, the chapter counts (on the
-  site, loaded, translated), Start/Continue reading with the chapter the
+  original title, author, site and status, a bar each for the
+  chapters read, translated and loaded, each out of the next (`_ChapterProgress`), Start/Continue reading with the chapter the
   reader was left at, one Translate button (opens the Translate /
   Review / Assistant screen), the whole synopsis and tags (English once translated,
   with a switch back to the Japanese), and a menu (Check
@@ -437,9 +437,16 @@ answer limit is 1.6 times the batch's source characters (4k to 32k).
 ### Long-context session
 
 With long-context mode on (the default), each book is translated inside
-one growing conversation, stored in `ai_sessions` until the next one
-takes its place:
+one growing conversation per run, stored in `ai_sessions` until the next
+one takes its place:
 
+- Every run begins a new conversation (`TranslationOrchestrator.beginRun`),
+  also a retry and a queue that goes on. The turns hold the answers as the
+  model gave them, so an old conversation would hide edits made since from
+  the chapters that follow. An edit made while a run goes reaches the model
+  in the next run. A chapter the Assistant translates again has its own short
+  conversation (`chapterKind`), so it leaves a run elsewhere in the book
+  alone.
 - The system message and the tool schema never change between batches,
   so each request is the previous one byte for byte plus the new batch
   and the provider serves the prefix from its prompt cache.
@@ -452,9 +459,11 @@ takes its place:
   is counted at one token per character. Glossary entries are given again
   after a prune. In a small context the newest batches keep at least half
   of the room the new text leaves.
-- A new session can be seeded with the text before the request in the book
-  (English only, or source and English; `earlierText`), cut from the front to at most a quarter of the
-  context.
+- A new session is seeded with the text before the request in the book as
+  it is now (source and translation of about six batches by default, or the
+  translation only, or nothing; `earlierText`), cut from the front to at most
+  a quarter of the context. A later batch with text before it that the
+  conversation lacks gets just that text.
 - Claude thinking blocks are kept on the messages and replayed unchanged.
 - A batch that fails every attempt leaves no turns behind in the session.
 - Before a request, the earlier turns with any of its paragraphs, and with
@@ -663,26 +672,34 @@ because they reject forced tool choice.
   stored. They, the added paragraphs and a change card's row open
   `showParagraphs` (paragraph_peek.dart), which reads the chapter as it is
   now.
-- **Translate flagged passages again**: `PassageRetranslator`
+- **Fix flagged** in the bar over Review sends the assistant one request
+  naming the book's flagged paragraphs with why (`issuesToFix`,
+  `fixFlaggedRequest`), to be answered with an `edit_translation` for each.
+- **Translating a paragraph again**: `PassageRetranslator`
   (review/domain/passage_retranslator.dart) sends only the paragraphs
-  that carry chosen kinds of flags, with the reason for each, and puts
-  the new English back by alias. It is reachable from the chapter
-  menu's Translate flagged passages…, per issue, from the reader flags banner, and as the assistant's
-  `retranslate_passages` tool.
+  named, with the reasons on their notes, and puts the new English back by
+  alias. It is reachable from the arrow on a note, from an untranslated
+  paragraph in the reader, and as the assistant's `retranslate_passages`
+  tool, which also takes kinds of flags.
+- A chapter opened in Review is checked again (`ReviewRepository.recheck`),
+  as the glossary may have changed since it was translated.
 
 ## 8. Reader
 
 `readerBookProvider` builds a `ReaderBook` from the book's
 chapters (reader/domain/reader_book_builder.dart); a run of chapters with nothing
 translated is one page that says so and can translate them
-(`ReaderChapter.missing`, reader_missing_page.dart), and in the others a paragraph without a translation
+(`ReaderChapter.missing`, reader_missing_page.dart). In the last quarter of
+the chapter before it a notice offers to translate its first chapter, once
+while the reader is open (`_offerNextChapter`), unless a run or the queue has
+it already. In the others a paragraph without a translation
 shows its original in the muted colour (`ReaderTextBlock.untranslated`; the
 EPUB export does the same with the class `untranslated`). A book read as is (`readAsIsProvider`) is built
 from each chapter's original instead (`originalText`,
 reader/domain/original_text.dart: the source standing in as its
 translation, without its readings), with the chapters' own titles;
-`ReaderBook.original` leaves only Ask, Copy and Search the web in the selection
-menu, and Ask sends the original paragraphs only with a prompt for
+`ReaderBook.original` leaves only the question field and Explain in the
+selection panel, and Ask sends the original paragraphs only with a prompt for
 reading the original (`ExplainContext.untranslated`,
 `PassageExplainer.untranslatedPromptFor`). `ReaderPaginator` lays out pages per chapter with
 `TextPainter`, lazily. Settings live in prefs `reader_settings`, the
@@ -740,28 +757,41 @@ clears its flag.
 by `placeBookmarks` (reader/domain/reader_bookmarks.dart); the page's ribbon
 and the list beside Contents read `readerBookmarksProvider`.
 
-**Ask** (reader selection menu only; Review adds paragraphs or words to the
-assistant's chat instead) opens `AskPanel` (review/presentation/widgets/ask_panel.dart)
-through `askAboutSelection`. It explains first: what the selected words mean
-or why they were translated so. That answer is one plain streamed text
-request, no tools: `ExplainContext` (review/domain/passage_explainer.dart)
-sends the selection's paragraphs with one paragraph either side (same
-chapter), each with its Japanese, plus glossary entries whose term is in the
+**The selection panel** (`SelectionPanel`, reader/presentation/selection_panel.dart)
+comes up small at the bottom of the reader when a selection settles (the
+finger is up), and grows in place into Ask or the paragraphs of Edit, and from
+those into the flag's note. It is part of the reader's own stack, not a modal sheet, so the
+page can still be used under it while it is small. A selection area loses its
+selection with the focus, so `ReaderView` keeps the selected ranges by block
+(`_HeldRange`) and paints them itself once the panel takes over
+(`_holdSelection`); they also survive a new layout. `_liftSoon` moves the page
+up when the panel or the keyboard would cover them, as it does for a search.
+
+**Ask** (reader only; Review adds paragraphs or words to the
+assistant's chat instead) is `AskPanel` (review/presentation/widgets/ask_panel.dart),
+made by `loadAskPanel`. Explain asks for a footnote to the selected words:
+what they mean, why they are used and what they refer to, with a doubt about
+the translation last (`PassageExplainer.systemPromptFor`). That answer is one
+plain streamed text request, no tools: `ExplainContext`
+(review/domain/passage_explainer.dart) sends the selection's paragraphs with
+up to five before and three after (same chapter), each with its Japanese, plus glossary entries whose term is in the
 source or whose English is in the selection.
 
-When the reader writes back, the panel starts an `EditorChat.aside`: the
+When the reader writes back, or asks a question of their own first (the
+passage then goes along with it, and no explanation is asked for), the panel starts an `EditorChat.aside`: the
 assistant's chat, going on from the explanation (`PassageExplainer.opening`),
-with a prompt of its own (`followUpPromptFor`), only `followUpTools`, and
+with a prompt of its own that is about getting the line right
+(`followUpPromptFor`), only `followUpTools`, and
 nothing stored. Its changes are the assistant's proposal cards
 (`EditorEntryView`). **Continue in Assistant** stores it as a new
 chat of the book's and opens that, waiting cards included (`EditorChat.continueFrom`). Without tool calling, or in a book read as is, follow-ups
-stay plain text and resend the turns so far. A follow-up moves to the top of
+stay plain text and resend the turns so far (`conversationPromptFor`). A follow-up moves to the top of
 the panel and its answer grows below it.
 
-**Edit** in the same menu opens the panel on `ParagraphFields`: the
+**Edit** in the selection panel opens it on `ParagraphFields`: the
 paragraphs ready to type in, saved with `replaceLines` against the text they
 were read from. It needs no model. Tapping a gray paragraph (or Translate in
-the selection menu) runs `translatePassagesAgain` on it.
+the selection panel) runs `translatePassagesAgain` on it.
 
 ## 9. Input and imports
 

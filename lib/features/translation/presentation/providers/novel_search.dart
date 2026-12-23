@@ -91,7 +91,7 @@ List<LibraryBook> libraryBooksOf(
   List<Project> projects = const [],
   List<Shelf> shelves = const [],
   Map<int, Set<int>> seriesByShelf = const {},
-  Map<String, ({int stored, int translated})> counts = const {},
+  Map<String, ({int stored, int translated, int read})> counts = const {},
   Map<String, DateTime> lastRead = const {},
 }) {
   final inSeries = <int?, int>{};

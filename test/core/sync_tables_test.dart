@@ -485,6 +485,7 @@ void main() {
             DROP TABLE bookmarks;
             ALTER TABLE books DROP COLUMN followed_at;
             ALTER TABLE books DROP COLUMN seen_chapters;
+            ALTER TABLE books DROP COLUMN chapters_read;
             ALTER TABLE projects DROP COLUMN honorifics;
             ALTER TABLE chapters DROP COLUMN suggested_title;
             ALTER TABLE chapters DROP COLUMN site_number;
@@ -521,6 +522,7 @@ void main() {
               'DROP TABLE summary_lines; '
               'ALTER TABLE books DROP COLUMN followed_at; '
               'ALTER TABLE books DROP COLUMN seen_chapters; '
+              'ALTER TABLE books DROP COLUMN chapters_read; '
               'ALTER TABLE chapters DROP COLUMN site_number; '
               'PRAGMA user_version = 28;',
             ),
@@ -548,6 +550,7 @@ void main() {
           setup: (raw) => raw.execute(
             'ALTER TABLE books DROP COLUMN followed_at; '
             'ALTER TABLE books DROP COLUMN seen_chapters; '
+            'ALTER TABLE books DROP COLUMN chapters_read; '
             'ALTER TABLE chapters DROP COLUMN site_number; '
             'PRAGMA user_version = 29;',
           ),
@@ -579,6 +582,61 @@ void main() {
     await a.sync.sync([libraryScope]);
     there = (await a.db.booksDao.getBook(book.id))!;
     expect(there.seenChapters, 9);
+  });
+
+  test('a database from version 31 counts as read what comes before the '
+      'chapter the reader is in', () async {
+    final file = File('${tmp.path}/v31.sqlite');
+    final first = AppDatabase.connect(DatabaseConnection(NativeDatabase(file)));
+    for (final (id, place) in [
+      ('read', '{"chapter":"c9","chapterIndex":4,"at":1}'),
+      ('older', '{"chapter":"c9","at":1}'),
+      ('new', null),
+    ]) {
+      await first.seedBook(id);
+      await first.customStatement(
+        'UPDATE books SET reading_place = ? WHERE id = ?',
+        [place, id],
+      );
+    }
+    await first.close();
+    final db = AppDatabase.connect(
+      DatabaseConnection(
+        NativeDatabase(
+          file,
+          setup: (raw) => raw.execute(
+            'ALTER TABLE books DROP COLUMN chapters_read; '
+            'PRAGMA user_version = 31;',
+          ),
+        ),
+      ),
+    );
+    addTearDown(db.close);
+    expect((await db.booksDao.getBook('read'))!.chaptersRead, 4);
+    expect((await db.booksDao.getBook('older'))!.chaptersRead, isNull);
+    expect((await db.booksDao.getBook('new'))!.chaptersRead, isNull);
+  });
+
+  test('of what two devices read, the furthest stays on both, whichever '
+      'was read last', () async {
+    final a = await device('a');
+    final b = await device('b');
+    final book = await importBook(a);
+    await a.sync.sync([libraryScope]);
+    await b.sync.sync([libraryScope]);
+    Future<int?> readOn(_Device d) async =>
+        (await d.db.booksDao.getBook(book.id))!.chaptersRead;
+
+    await a.db.booksDao.raiseChaptersRead(book.id, 50);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await b.db.booksDao.raiseChaptersRead(book.id, 31);
+    await b.sync.sync([libraryScope]);
+    for (var i = 0; i < 2; i++) {
+      await a.sync.sync([libraryScope]);
+      await b.sync.sync([libraryScope]);
+    }
+    expect(await readOn(a), 50);
+    expect(await readOn(b), 50);
   });
 
   test('summary lines reach the other device; one written on both for the '

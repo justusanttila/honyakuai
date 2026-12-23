@@ -271,20 +271,3 @@ List<ReadingFlag> readingFlags(Iterable<ReviewChapter> chapters) => [
       if (issue.code == readerFlagCode)
         ReadingFlag(chapter.chapterIndex, issue),
 ];
-
-/// What the editing assistant is asked to do with [flags].
-String recheckRequest(List<ReadingFlag> flags) {
-  final buffer = StringBuffer(
-    'I flagged these passages while reading because they may need a better '
-    'translation. For each one, read the paragraph with the Japanese and '
-    'some context around it, and if the English is wrong, unclear, '
-    'unnatural or incomplete, propose a corrected translation of that '
-    'paragraph. If a passage is fine as it is, say so briefly.\n',
-  );
-  for (final flag in flags) {
-    buffer.write('\n- ${flag.alias}');
-    if (flag.issue.quote != null) buffer.write(': "${flag.issue.quote}"');
-    if (flag.note.isNotEmpty) buffer.write(' (my note: ${flag.note})');
-  }
-  return buffer.toString();
-}

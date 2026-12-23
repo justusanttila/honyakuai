@@ -10,13 +10,13 @@ The current app supports:
 - Long-context translation: a book's batches share one growing conversation, served from the provider's prompt cache, with a context length setting and pruning of old batches
 - Any source language: the book's language is detected at import (asked only when unsure, and changeable in the book's settings); honorifics can be kept or dropped per series; Settings has a single Translation language
 - Checks on every batch (missing pages, cut-off answers, untranslated text left over, lost paragraphs, length, glossary use, translations one paragraph off) with automatic retries, and clear reasons when a batch fails
-- A library of series and books, and a page per book with its synopsis and tags (translated on request), chapters on the site / loaded / translated, Continue reading, and a Translate button into the book's Translate / Review screen
+- A library of series and books, and a page per book with its synopsis and tags (translated on request), bars for chapters read / translated / loaded, Continue reading, and a Translate button into the book's Translate / Review screen
 - Read as is: add a book just to read it in its own language (or the original, for learners, with Ask explaining selected words); books already in your translation language are read as is automatically, and translating later is one tap
 - Shelves (Reading, To read, or your own) to organize the library; a series or book can be on several
 - Series: each with its own glossary and any number of books. Every imported web novel or book file gets a series of its own, named after it, unless you add it to an existing one; a series holding several stories can be split into one per book
 - A paged chapter list (50 at a time) that opens where translating left off, with "From–to…", Load more chapters and Queue untranslated
 - Browsing other books and series during a run, and a queue that translates books one after another
-- Review tab: notes per chapter, arrows to step through the paragraphs with notes, hand edits with undo, and "Translate flagged passages again"
+- Review tab: notes per chapter, arrows to step through the paragraphs with notes, hand edits with undo, and "Fix flagged", where the assistant suggests a fix for each flagged passage
 - Chapter summaries, written while chapters are translated or made on request, so the assistant can look up what happened earlier
 - Assistant tab: an editing assistant (Discuss/Edit) whose changes you approve, with find and replace across the book, recent chats and a task list for longer jobs
 - A full screen paged reader with themes, page slider, find in the book, bookmarks, reader flags, an Ask panel that explains and fixes the selected words, and (on Android) volume button page turns

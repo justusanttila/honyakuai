@@ -18,7 +18,7 @@ order: 10
   <li><strong>Repeated text</strong>: a paragraph that repeats the translation from just before it.</li>
   <li><strong>Broken characters</strong> a provider sent as "?" boxes.</li>
 </ul>
-<p>Paragraphs with a problem are marked in the <a href="#review" data-doc-go="review">Review tab</a>, where you can fix them, translate them again, or ignore the warning.</p>
+<p>Paragraphs with a problem are marked in the <a href="#review" data-doc-go="review">Review tab</a>, where you can fix them, translate them again, or ignore the warning. A chapter is checked again after each edit and when you open it there, so its notes follow your glossary as it is now.</p>
 
 <h3>When a Batch Fails</h3>
 <p>A batch that still fails after its retries is reported with the reason, such as the provider's own error message, and the run goes on with the next batch. Tap <strong>Retry</strong> to try the failed batches again: only the paragraphs still missing are asked for. A chapter you translate again keeps its old translation wherever the new one fails. If the connection drops, the run waits for it to come back instead of failing.</p>

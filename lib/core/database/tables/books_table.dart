@@ -115,6 +115,11 @@ class Books extends Table {
   /// followed book, on any device; those since are its new ones.
   IntColumn get seenChapters => integer().nullable()();
 
+  /// How far the book was ever read, on any device: the chapters from the
+  /// start up to the furthest one read to its end. Reading an old chapter
+  /// again leaves it where it is. Null for a book not read yet.
+  IntColumn get chaptersRead => integer().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

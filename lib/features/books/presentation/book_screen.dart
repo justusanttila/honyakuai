@@ -39,8 +39,8 @@ import 'book_settings_screen.dart';
 import 'book_providers.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 
-/// A book's page: what the story is, how much of it is loaded and
-/// translated, and the way back into reading it or working on it.
+/// A book's page: what the story is, how much of it is loaded,
+/// translated and read, and the way back into reading it or working on it.
 class BookScreen extends ConsumerStatefulWidget {
   const BookScreen({super.key, required this.bookId, this.inPane = false});
 
@@ -207,7 +207,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       );
     }
     final theme = Theme.of(context);
-    final counts = ref.watch(chapterCountsProvider).value?[book.id];
+    final allCounts = ref.watch(chapterCountsProvider).value;
+    final counts = allCounts?[book.id];
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
     final novel = book.isWebNovel
@@ -236,7 +237,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
               .firstOrNull
         : null;
 
-    final stored = counts?.stored;
+    // A book with nothing loaded has no counts of its own.
+    final stored = allCounts == null ? null : counts?.stored ?? 0;
     final translated = counts?.translated ?? 0;
     final total = book.totalChapters;
     // A novel imported from a later chapter goes on after its last one.
@@ -327,10 +329,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       ],
     );
 
-    final stats = _ChapterStats(
+    final progress = _ChapterProgress(
       total: total,
       stored: stored,
       translated: translated,
+      read: counts?.read ?? 0,
       lookingUp: _lookingUp,
       readAsIs: readAsIs,
     );
@@ -446,7 +449,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                         },
                       ),
                     ] else ...[
-                      stats,
+                      progress,
                       BookQueueCard(bookId: book.id),
                       const SizedBox(height: 20),
                       LayoutBuilder(
@@ -644,78 +647,107 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// Chapters on the site, loaded into the app, and translated.
-class _ChapterStats extends StatelessWidget {
-  const _ChapterStats({
+/// How far the book has come, a bar for each step: chapters read,
+/// translated and loaded, each out of the step after it, so a long novel's
+/// bars show something from its first chapters on.
+class _ChapterProgress extends StatelessWidget {
+  const _ChapterProgress({
     required this.total,
     required this.stored,
     required this.translated,
+    required this.read,
     required this.lookingUp,
     this.readAsIs = false,
   });
 
+  /// How many chapters the site has; null for a book file, or while not
+  /// known.
   final int? total;
   final int? stored;
   final int translated;
+  final int read;
   final bool lookingUp;
 
-  /// The book is read untranslated: the bar shows what is loaded.
+  /// The book is read untranslated: what is read is out of what is loaded.
   final bool readAsIs;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    Widget stat(String value, String label, {Key? key}) => Expanded(
-      child: Column(
-        key: key,
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final loaded = stored;
+
+    TableRow row(String name, int? count, int? of, {required Key key}) {
+      // A site can take chapters down that are still loaded here.
+      final known = count != null && of != null && of >= count && of > 0;
+      final share = known
+          ? count / of
+          : (count ?? 0) > 0
+          ? 1.0
+          : lookingUp
+          ? null
+          : 0.0;
+      return TableRow(
         children: [
-          Text(value, style: theme.textTheme.headlineSmall),
-          Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Text(name, style: theme.textTheme.bodyMedium),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: ExcludeSemantics(
+              child: LinearProgressIndicator(
+                minHeight: 10,
+                borderRadius: BorderRadius.circular(5),
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                value: share,
+              ),
             ),
           ),
+          Text.rich(
+            key: key,
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: count == null ? '–' : '$count',
+                  style: theme.textTheme.titleMedium,
+                ),
+                if (known) TextSpan(text: ' of $of'),
+              ],
+            ),
+            textAlign: TextAlign.end,
+            style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+          ),
         ],
-      ),
-    );
-    final of = total ?? stored;
+      );
+    }
+
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
-        child: Column(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        child: Table(
+          columnWidths: const {
+            0: IntrinsicColumnWidth(),
+            1: FlexColumnWidth(),
+            2: IntrinsicColumnWidth(),
+          },
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
           children: [
-            Row(
-              children: [
-                if (total != null)
-                  stat('$total', 'on the site', key: const Key('stat-total')),
-                stat(
-                  stored == null ? '–' : '$stored',
-                  'loaded',
-                  key: const Key('stat-loaded'),
-                ),
-                if (!readAsIs)
-                  stat(
-                    '$translated',
-                    'translated',
-                    key: const Key('stat-translated'),
-                  ),
-              ],
+            row(
+              'Read',
+              read,
+              readAsIs ? loaded : translated,
+              key: const Key('stat-read'),
             ),
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                minHeight: 6,
-                value: of == null || of == 0
-                    ? (lookingUp ? null : 0)
-                    : ((readAsIs ? stored ?? 0 : translated) / of).clamp(
-                        0.0,
-                        1.0,
-                      ),
+            if (!readAsIs)
+              row(
+                'Translated',
+                translated,
+                loaded,
+                key: const Key('stat-translated'),
               ),
-            ),
+            row('Loaded', loaded, total, key: const Key('stat-loaded')),
           ],
         ),
       ),

@@ -18,7 +18,7 @@ order: 19
 <p>Turn on <strong>Keep working in the background</strong> in Settings, allow HonyakuAI's notifications, and let it run without battery restrictions when Settings asks.</p>
 
 <h3>Some text shows as "?"</h3>
-<p>The provider sent broken characters. The checks flag those paragraphs; use <strong>Translate flagged passages…</strong> in the chapter's menu in the Review tab.</p>
+<p>The provider sent broken characters. The checks flag those paragraphs; use <strong>Fix flagged</strong> in the bar at the top of the Review tab.</p>
 
 <h3>Something else went wrong</h3>
 <p>Tell us with <strong>Report a problem</strong> in <strong>Settings → About</strong>, or <a href="mailto:support@anttila.dev">email support</a>. The form needs no account; add your email if you want an answer.</p>

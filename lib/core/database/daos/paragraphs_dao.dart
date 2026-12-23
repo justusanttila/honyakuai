@@ -514,22 +514,30 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
       (SELECT COUNT(*) FROM paragraphs p WHERE p.chapter_id = c.id)
   ''';
 
-  /// Per book: the chapters stored and how many of them are translated.
+  /// Per book: the chapters stored, how many of them are translated, and
+  /// how many of those that can be read (the translated ones, or all of a
+  /// book read as is) the reader has read.
   /// Books with no chapters stored yet are left out.
-  Stream<Map<String, ({int stored, int translated})>> watchChapterCounts() =>
+  Stream<Map<String, ({int stored, int translated, int read})>>
+  watchChapterCounts() =>
       customSelect(
         '''
         SELECT c.book_id AS book_id, COUNT(*) AS stored,
-          SUM(CASE WHEN $_wholeChapter THEN 1 ELSE 0 END) AS translated
-        FROM chapters c GROUP BY c.book_id
+          SUM(CASE WHEN $_wholeChapter THEN 1 ELSE 0 END) AS translated,
+          SUM(CASE WHEN c.chapter_index < COALESCE(b.chapters_read, 0)
+            AND (b.read_as_is = 1 OR ($_wholeChapter))
+            THEN 1 ELSE 0 END) AS read_through
+        FROM chapters c JOIN books b ON b.id = c.book_id
+        GROUP BY c.book_id
         ''',
-        readsFrom: {chapters, paragraphs},
+        readsFrom: {books, chapters, paragraphs},
       ).watch().map(
         (rows) => {
           for (final row in rows)
             row.read<String>('book_id'): (
               stored: row.read<int>('stored'),
               translated: row.read<int>('translated'),
+              read: row.read<int>('read_through'),
             ),
         },
       );

@@ -8,7 +8,7 @@ order: 12
 <p>The <strong>Review</strong> tab shows a book chapter by chapter, each paragraph's original above its translation. Pick a chapter from the list (or the menu at the top on a phone); <strong>Needs attention</strong> shows only the chapters with something to look at.</p>
 
 <h3>Notes and Flags</h3>
-<p>Paragraphs the <a href="#checks" data-doc-go="checks">checks</a> found a problem in, passages you flagged in the reader, and notes the assistant left are marked beside the paragraph. The bar at the top says how many there are, and its arrows step from one noted paragraph to the next. For passages you flagged in the reader it can also list them, translate them again or have the assistant recheck them.</p>
+<p>Paragraphs the <a href="#checks" data-doc-go="checks">checks</a> found a problem in, passages you flagged in the reader, and notes the assistant left are marked beside the paragraph. The bar at the top says how many there are, and its arrows step from one noted paragraph to the next. Tap it to list the passages you flagged in the reader. When something needs a new translation, it also has <strong>Fix flagged</strong> (see below).</p>
 
 <h3>Fixing a Paragraph</h3>
 <p>Tap a paragraph to edit its translation by hand. The editor can also:</p>
@@ -34,8 +34,9 @@ order: 12
 <h3>Translate a Chapter</h3>
 <p><strong>Translate</strong> in the chapter's menu starts the same run as the <strong>Translate</strong> tab, for that chapter: all of it, or only what is missing. For a chapter that is translated already it is <strong>Translate again…</strong>, which asks first and can be undone. The bar at the bottom shows the run. While another translation runs, the chapter waits in the queue.</p>
 
-<h3>Translate Flagged Passages Again</h3>
-<p><strong>Translate flagged passages…</strong> in the same menu is for the flagged passages of the chapter, or of the whole book. It sends just those passages back to the model, with the reason they were flagged, and puts the new translation in their place.</p>
+<h3>Fix What Is Flagged</h3>
+<p><strong>Fix flagged</strong> (<strong>Fix</strong> on a phone) in the bar at the top has the <a href="#assistant" data-doc-go="assistant">assistant</a> go through the whole book's flagged passages: those you flagged, text left untranslated and broken characters. It suggests a new translation for each, which you approve or reject. Glossary notes are often fine as they are, so it takes them only when nothing else is flagged. It needs a model that can call tools.</p>
+<p>To redo a single paragraph without the assistant, tap the arrow on its note.</p>
 
 <h3>Have the Assistant Review a Chapter</h3>
 <p><strong>Review this chapter</strong> in the chapter's menu opens the <a href="#assistant" data-doc-go="assistant">assistant</a>, which checks the chapter against the original and leaves a note at each problem it finds. It changes nothing by itself.</p>

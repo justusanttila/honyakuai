@@ -18,6 +18,7 @@ import '../../translation/domain/services/paragraph_joins.dart';
 import '../../translation/domain/services/request_translator.dart';
 import '../../translation/domain/services/translation_engine.dart';
 import '../../translation/domain/session/translation_context_settings.dart';
+import '../../translation/domain/session/translation_session.dart';
 import 'paragraph_join.dart';
 import 'review_chapter.dart';
 import 'misalignment.dart';
@@ -769,7 +770,12 @@ class ReviewRepository {
       chosen: {chapterIndex},
       again: {if (!onlyMissing) chapterIndex},
     );
-    final translator = RequestTranslator(aiService: aiService, db: database);
+    final translator = RequestTranslator(
+      aiService: aiService,
+      db: database,
+      conversation: TranslationSessionService.chapterKind,
+    );
+    await translator.startOver(bookId);
     String? failure;
     var translated = false;
     try {
@@ -792,6 +798,7 @@ class ReviewRepository {
             request.nothingToTranslate;
       }
     } finally {
+      await translator.startOver(bookId);
       if (before != null) {
         await rememberTranslated(
           bookId,

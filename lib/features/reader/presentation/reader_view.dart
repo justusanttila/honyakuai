@@ -15,11 +15,11 @@ import '../../../core/platform/volume_keys.dart';
 import '../../books/presentation/book_navigation.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/presentation/review_providers.dart';
-import '../../review/presentation/widgets/ask_panel.dart';
 import '../../review/presentation/widgets/editor_chat_panel.dart'
     show assistantTabIndex;
 import '../../review/presentation/widgets/passage_fix_dialog.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
+import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
 import '../../../core/providers/database_provider.dart';
@@ -30,18 +30,17 @@ import '../data/reading_places.dart';
 import '../domain/reader_bookmarks.dart';
 import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
+import 'selection_panel.dart';
 import 'reader_paginator.dart';
 import 'reader_providers.dart';
 import 'reader_settings.dart';
 import 'reader_settings_sheet.dart';
 import 'reader_typography.dart';
 import '../../../core/presentation/app_snack_bar.dart';
-import '../../../services/app_logger.dart';
 
 part 'reader_bars.dart';
 part 'reader_page_content.dart';
 part 'reader_contents_sheet.dart';
-part 'reader_flag_dialog.dart';
 part 'reader_missing_page.dart';
 part 'reader_page_physics.dart';
 part 'reader_search.dart';
@@ -54,7 +53,7 @@ part 'reader_search.dart';
 /// tapping the edges turns pages (arrow keys and the mouse wheel on
 /// desktop). A search finds words anywhere in the book. Selected text can
 /// be asked about, edited in place, flagged for another look or opened in
-/// Review & edit.
+/// Review & edit from a panel that comes up at the bottom.
 class ReaderView extends ConsumerStatefulWidget {
   const ReaderView({super.key, required this.bookId});
 
@@ -214,10 +213,25 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   final _searchFocus = FocusNode(debugLabel: 'reader search');
   bool _searching = false;
 
-  /// How far the page is moved up so that the match the search is at isn't
-  /// under the search bar or the keyboard.
+  /// How far the page is moved up so that the match the search is at, or the
+  /// selected text, isn't under the bar at the bottom or the keyboard.
   double _lift = 0;
   final _pageAreaKey = GlobalKey();
+
+  /// What the panel at the bottom is about: the selection as it was when
+  /// the finger was last lifted, and where it lies.
+  PanelSelection? _picked;
+  List<_HeldRange> _pickedRanges = const [];
+
+  /// Whether the page marks [_picked] itself. Its own selection goes when
+  /// the panel takes the focus or the pages are laid out again.
+  bool _held = false;
+
+  /// Whether the panel has grown over the page.
+  bool _panelExpanded = false;
+  final _panelKey = GlobalKey<SelectionPanelState>();
+  final _panelBoxKey = GlobalKey();
+  final _panelFocus = FocusNode(debugLabel: 'reader selection panel');
   final _searchBarKey = GlobalKey();
 
   @override
@@ -263,6 +277,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _controller?.dispose();
     _search.dispose();
     _searchFocus.dispose();
+    _panelFocus.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -305,10 +320,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         const Duration(milliseconds: 800);
     // Under another screen (Review opened from here) the phone's bars
     // show; the page keeps its insets so it comes back on the same page.
-    // The keyboard of a search takes the bottom inset away; the page keeps
-    // that too.
+    // The keyboard of a search or of a question about the selection takes
+    // the bottom inset away; the page keeps that too.
     if (_pagePadding == null ||
-        (_onTop && !_chrome && !_searching && settled)) {
+        (_onTop && !_chrome && !_searching && _picked == null && settled)) {
       _pagePadding = padding;
     }
     return _pagePadding!;
@@ -383,6 +398,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   void _picturesArrived(int index) {
     if (!_waited.remove(index)) return;
     if (index == _chapter) {
+      _holdSelection();
       final anchor = _layoutAnchor ?? _currentAnchor;
       _pages.remove(index);
       _target ??= anchor?.kept();
@@ -438,6 +454,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   /// Lays out again from scratch, keeping the place.
   void _relayout() {
+    _holdSelection();
     final anchor = _layoutAnchor ?? _currentAnchor?.kept();
     _layoutAnchor = anchor;
     _pages.clear();
@@ -537,7 +554,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         _window.every((span) => identical(span.pages, _pages[span.chapter]))) {
       return;
     }
-    if (_fingers > 0 || _selected != null || _scrub != null) return;
+    if (_fingers > 0 || _scrub != null) return;
+    if (_selected != null || _picked != null) return;
     if (controller.position.isScrollingNotifier.value) return;
     final anchor = _currentAnchor;
     if (anchor != null) _target = _SamePage(anchor.block, anchor.offset);
@@ -563,6 +581,12 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final book = _book;
     final anchor = _currentAnchor;
     if (!mounted || book == null || anchor == null) return;
+    if (read) {
+      final finished = _finishedChapter(anchor);
+      if (finished != null) {
+        unawaited(_places.finished(widget.bookId, finished.key));
+      }
+    }
     ref
         .read(readerPositionProvider(widget.bookId).notifier)
         .save(
@@ -573,6 +597,32 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           ),
           read: read,
         );
+  }
+
+  /// The chapter a page turned to [now] reads to its end: the open one on
+  /// its last page, or the one before when the turn went on from it. Null
+  /// for a turn back, or in the middle of a chapter. A chapter only looked
+  /// into this way isn't read, nor are those before it.
+  ReaderChapter? _finishedChapter(_Anchor now) {
+    final chapters = _book!.chapters;
+    final before = ref.read(readerPositionProvider(widget.bookId));
+    if (before == null) return null;
+    final from = chapters.indexWhere((c) => c.key == before.chapterKey);
+    if (from < 0 || from > _chapter) return null;
+    if (from == _chapter &&
+        (now.block < before.block ||
+            (now.block == before.block && now.offset <= before.offset))) {
+      return null;
+    }
+    final onLastPage = _currentPage! + _per >= _span!.pages!.length;
+    for (final chapter in [
+      if (onLastPage) chapters[_chapter],
+      if (from < _chapter) chapters[_chapter - 1],
+    ]) {
+      // The page in place of untranslated chapters has nothing to read.
+      if (chapter.missing.isEmpty) return chapter;
+    }
+    return null;
   }
 
   /// Runs [_settled] after the next frame, and asks for that frame: a page
@@ -604,8 +654,62 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     if (_turned && _scrub == null) {
       _turned = false;
       _savePosition(read: true);
+      _offerNextChapter();
     }
     setState(() {});
+  }
+
+  /// The chapters a notice has offered to translate, by key: each is offered
+  /// once while the reader is open.
+  final _offered = <String>{};
+
+  /// In the last quarter of a chapter, says that the next one isn't
+  /// translated and offers to start it, so it can be ready by the time the
+  /// reader gets there. Left alone, the notice goes away, and the missing
+  /// chapter's own page has the button too.
+  void _offerNextChapter() {
+    final book = _book;
+    final page = _currentPage;
+    if (book == null || page == null || !_hasNext) return;
+    final count = _span!.pages!.length;
+    if (book.chapters[_chapter].isMissing) return;
+    if ((page + _per) * 4 < count * 3) return;
+    final next = book.chapters[_chapter + 1].missing.firstOrNull;
+    if (next == null || !_offered.add(next.key)) return;
+    final running =
+        ref.read(activeRunProvider)?.locks(widget.bookId, next.chapterIndex) ??
+        false;
+    final queued = ref
+        .read(translationQueueProvider)
+        .items
+        .any(
+          (item) =>
+              item.bookId == widget.bookId &&
+              !item.isFinished &&
+              (item.chapterIndices?.contains(next.chapterIndex) ?? true),
+        );
+    if (running || queued) return;
+    final number =
+        next.number + ref.read(chapterNumberOffsetProvider(widget.bookId));
+    // From the page, so the notice is as light or dark as the reader.
+    final snacks = Snacks.of(_pageAreaKey.currentContext ?? context);
+    // At the bottom, as the reader has just begun at the top of a page.
+    snacks.show(
+      'The next chapter is not translated yet.',
+      atBottom: true,
+      duration: const Duration(seconds: 10),
+      actionLabel: 'Translate',
+      onAction: () async {
+        if (!mounted) return;
+        if (await _queueMissing(context, ref, widget.bookId, [next])) {
+          snacks.show(
+            'Chapter $number will be translated as you read.',
+            kind: SnackKind.success,
+            atBottom: true,
+          );
+        }
+      },
+    );
   }
 
   /// A turn passed the middle of the page: [index] is the page shown now.
@@ -645,11 +749,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   }
 
   /// The reader holds the volume buttons while it is the screen on top
-  /// and the setting is on; a sheet or another screen over it gives them
-  /// back, so the volume works there.
+  /// and the setting is on; a sheet, the grown selection panel or another
+  /// screen over it gives them back, so the volume works there.
   void _holdVolumeKeys(ReaderSettings settings) {
     final onTop = ModalRoute.of(context)?.isCurrent ?? true;
-    if (settings.volumeKeys && onTop) {
+    if (settings.volumeKeys && onTop && !_panelExpanded) {
       final swapped = settings.volumeKeysSwapped;
       VolumeKeys.take(this, (direction) {
         if (!mounted) return;
@@ -663,6 +767,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   void _turn(int delta) {
     final controller = _controller;
     if (controller == null || !controller.hasClients) return;
+    if (_panelExpanded) return;
     _clearSelection();
     if (_window.isEmpty) return;
     final target = controller.page!.round() + delta;
@@ -770,34 +875,146 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _openChapter(chapter, _Anchor(block, match.start, keepSaved: true));
   }
 
-  /// Moves the page up once it is laid out, when its match would lie under
-  /// the search bar.
+  /// Moves the page up once it is laid out, when the match of the search or
+  /// the selected text would lie under the bar at the bottom.
   void _liftSoon() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!mounted || !_searching) return;
+    if (!mounted) return;
+    final picked = _picked != null;
+    if (!_searching && !picked) return;
     final area = _pageAreaKey.currentContext?.findRenderObject();
-    final bar = _searchBarKey.currentContext?.findRenderObject();
+    final bar = (picked ? _panelBoxKey : _searchBarKey).currentContext
+        ?.findRenderObject();
     if (area is! RenderBox || bar is! RenderBox || !bar.hasSize) return;
-    Rect? match;
+    Rect? shown;
     for (final page in _pagesOnScreen?.$2 ?? const <ReaderPageLayout>[]) {
-      match ??= _pageContents[page]?.currentMatchIn(area);
+      final content = _pageContents[page];
+      final rect = picked
+          ? content?.rectOf(_pickedRanges, area)
+          : content?.currentMatchIn(area);
+      if (rect != null) shown = shown?.expandToInclude(rect) ?? rect;
     }
     final reader = context.findRenderObject()! as RenderBox;
     final barTop = bar.localToGlobal(Offset.zero, ancestor: reader).dy;
-    final bottom = (match?.bottom ?? 0) + (_pagePadding?.top ?? 0);
-    final lift = math.max(0.0, bottom + _matchClearance - barTop);
+    final top = _pagePadding?.top ?? 0;
+    var lift = math.max(
+      0.0,
+      (shown?.bottom ?? 0) + top + _matchClearance - barTop,
+    );
+    // A grown panel can leave less room than the selection takes: then its
+    // start stays in view.
+    if (_held) lift = math.min(lift, math.max(0, shown?.top ?? 0));
     if ((lift - _lift).abs() > 0.5) setState(() => _lift = lift);
   });
 
-  /// The room kept between a match and the search bar.
+  /// The room kept between a match and the bar, which the handles of a
+  /// selection need too.
   static const _matchClearance = 24.0;
 
   // ── Selection and flags ─────────────────────────────────────────────────
 
+  /// Drops the selection and the panel about it, unless the panel has grown:
+  /// a conversation isn't lost to something moving behind it.
   void _clearSelection() {
-    if (_selected == null) return;
+    if (_panelExpanded) return;
+    if (_selected != null) _dropPageSelection();
+    if (_picked != null) _dropPicked();
+  }
+
+  void _dropPicked() {
+    _picked = null;
+    _pickedRanges = const [];
+    _held = false;
+    if (!_searching) _lift = 0;
+    // The insets come back as the keyboard slides away.
+    _chromeChangedAt = DateTime.now();
+  }
+
+  void _dropPageSelection() {
     _selected = null;
     _selectedPage = null;
     _selectionGeneration++;
+  }
+
+  /// Ends the page's own selection, with its handles and menu, and keeps
+  /// the words marked for the panel.
+  void _holdSelection() {
+    if (_picked == null || _held) return;
+    _held = true;
+    _dropPageSelection();
+  }
+
+  /// A selection was made or changed and the finger is up: opens the panel
+  /// on it. Looked at a frame later, once the page knows all of it.
+  void _selectionSettled() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        final page = _selectedPage;
+        final selected = _selected;
+        final book = _book;
+        if (!mounted || page == null || selected == null || book == null) {
+          return;
+        }
+        final passages = _selectedPassages();
+        // Chapter titles have nothing to explain, edit or flag.
+        if (passages.isEmpty) {
+          if (_picked != null) setState(_dropPicked);
+          return;
+        }
+        final chapter = book.chapters[_chapter];
+        final untranslated = _untranslatedOnChapter;
+        setState(() {
+          _held = false;
+          _pickedRanges = [
+            for (final (index, a, b)
+                in _pageContents[page]?.selectedRanges() ??
+                    const <(int, int, int)>[])
+              if (page.items[index] case final TextSlice item)
+                _heldRange(chapter, item, math.min(a, b), math.max(a, b)),
+          ];
+          _picked = PanelSelection(
+            text: selected,
+            passages: passages,
+            flagged: _flaggedOnChapter,
+            original: book.original,
+            untranslated: passages.every((p) => untranslated.contains(p.ref)),
+          );
+        });
+        _setChrome(false);
+      })
+      ..ensureVisualUpdate();
+  }
+
+  static _HeldRange _heldRange(
+    ReaderChapter chapter,
+    TextSlice item,
+    int start,
+    int end,
+  ) {
+    final text = (chapter.blocks[item.block] as ReaderTextBlock).text.plain;
+    final from = (item.start + start).clamp(0, text.length);
+    final to = (item.start + end).clamp(from, text.length);
+    return _HeldRange(
+      chapter.key,
+      item.block,
+      from,
+      to,
+      text.substring(from, to),
+    );
+  }
+
+  /// The panel closed itself.
+  void _panelClosed() {
+    setState(() {
+      _panelExpanded = false;
+      _clearSelection();
+    });
+    // Not when the conversation went on in the Assistant.
+    if (_onTop) _focus.requestFocus();
+  }
+
+  void _panelGrew(bool expanded) {
+    if (expanded == _panelExpanded) return;
+    setState(() => _panelExpanded = expanded);
   }
 
   List<SelectedPassage> _selectedPassages() {
@@ -900,75 +1117,6 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         block.ref!,
   };
 
-  Future<void> _flagSelection() async {
-    final passages = _selectedPassages();
-    final snacks = Snacks.of(context);
-    if (passages.isEmpty) {
-      snacks.warning(
-        'Select translated text to flag. Chapter titles and pictures '
-        'cannot be flagged.',
-      );
-      return;
-    }
-    final flagged = _flaggedOnChapter;
-    final allFlagged = passages.every((p) => flagged.contains(p.ref));
-    final repository = ref.read(reviewRepositoryProvider);
-    // Flagging a flagged passage again edits its flag: start from its note.
-    String? note;
-    for (final passage in passages) {
-      if (!flagged.contains(passage.ref)) continue;
-      try {
-        note = await flagNoteOf(repository, widget.bookId, passage.ref);
-      } catch (e) {
-        // The flag dialog still opens, with an empty note to write over.
-        AppLogger().w('Could not read the note of a flagged passage', error: e);
-      }
-      if (note != null) break;
-    }
-    if (!mounted) return;
-    final result = await showDialog<_FlagResult>(
-      context: context,
-      builder: (context) => _FlagDialog(
-        passages: passages,
-        alreadyFlagged: allFlagged,
-        initialNote: note ?? '',
-      ),
-    );
-    if (result == null || !mounted) return;
-    try {
-      if (result.remove) {
-        await clearFlags(repository, widget.bookId, passages.map((p) => p.ref));
-      } else {
-        await flagPassages(
-          repository,
-          widget.bookId,
-          passages,
-          note: result.note,
-        );
-      }
-      setState(_clearSelection);
-      snacks.success(
-        result.remove
-            ? 'Flag removed.'
-            : allFlagged
-            ? 'Flag updated.'
-            : passages.length == 1
-            ? 'Flagged ${passages.first.ref.alias}. It is listed on the Review tab.'
-            : 'Flagged ${passages.length} paragraphs. They are listed on the Review tab.',
-      );
-    } catch (e) {
-      snacks.error('Could not save the flag: $e');
-    }
-  }
-
-  /// Whether the selection is all original text that has no translation.
-  bool get _selectionUntranslated {
-    final passages = _selectedPassages();
-    final untranslated = _untranslatedOnChapter;
-    return passages.isNotEmpty &&
-        passages.every((p) => untranslated.contains(p.ref));
-  }
-
   /// The paragraphs of the chapter that show the original in gray.
   Set<ParagraphRef> get _untranslatedOnChapter => {
     if (!(_book?.original ?? true))
@@ -976,49 +1124,9 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         if (block is ReaderTextBlock && block.untranslated) ?block.ref,
   };
 
-  /// Opens the Ask panel on the selection: explaining it, or with [edit]
-  /// its paragraphs ready to type in.
-  void _askAboutSelection({bool edit = false}) {
-    final passages = _selectedPassages();
-    final selected = _selected;
-    final original = _book?.original ?? false;
-    if (passages.isEmpty || selected == null) {
-      Snacks.of(context).warning(
-        'Select ${original ? 'some' : 'translated'} text first. '
-        'Chapter titles and pictures cannot be '
-        '${edit ? 'edited here' : 'explained'}.',
-      );
-      return;
-    }
-    // A selection over two chapters is about the first.
-    final chapterIndex = passages.first.ref.chapterIndex;
-    final inChapter = [
-      for (final p in passages)
-        if (p.ref.chapterIndex == chapterIndex) p.ref.number,
-    ];
-    final untranslated = _selectionUntranslated;
-    setState(_clearSelection);
-    askAboutSelection(
-      context,
-      ref,
-      bookId: widget.bookId,
-      chapterIndex: chapterIndex,
-      first: inChapter.reduce(math.min),
-      last: inChapter.reduce(math.max),
-      selection: selected,
-      // The original shows where there is no translation.
-      inSource: untranslated,
-      original: original,
-      canEdit: true,
-      startEditing: edit,
-      openAssistant: () =>
-          BookRoutes.openWork(context, widget.bookId, tab: assistantTabIndex),
-    );
-  }
-
   /// Translates the paragraphs of the selection that have no translation.
   void _translateSelection() {
-    final aliases = {for (final p in _selectedPassages()) p.ref.alias};
+    final aliases = {for (final p in _picked!.passages) p.ref.alias};
     setState(_clearSelection);
     _translate(aliases);
   }
@@ -1049,8 +1157,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   }
 
   void _openInReview() {
-    final passages = _selectedPassages();
-    if (passages.isEmpty) return;
+    final passages = _picked!.passages;
     final first = passages.first.ref;
     ref.read(selectedReviewChapterProvider(widget.bookId).notifier).state =
         first.chapterIndex;
@@ -1101,6 +1208,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   void _takeBook(ReaderBook book) {
     if (identical(book, _book)) return;
+    _holdSelection();
     final previous = _book;
     // The place a new layout is holding wins over the start of the page
     // on screen, which lies before it.
@@ -1198,11 +1306,17 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
               ? Brightness.light
               : Brightness.dark,
         ),
-        // Back shuts the search before it leaves the book.
+        // Back shuts the selection's panel and the search before it leaves
+        // the book.
         child: PopScope(
-          canPop: !_searching,
+          canPop: !_searching && _picked == null,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _search.close();
+            if (didPop) return;
+            if (_picked != null) {
+              unawaited(_panelKey.currentState?.back());
+            } else {
+              _search.close();
+            }
           },
           child: ColoredBox(color: colors.background, child: body),
         ),
@@ -1344,6 +1458,13 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         }
         final key = event.logicalKey;
         final keyboard = HardwareKeyboard.instance;
+        // Typing in the panel turns no pages, nor does anything while it has
+        // grown over them.
+        if (_panelExpanded || _panelFocus.hasFocus) {
+          if (key != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
+          Navigator.of(context).maybePop();
+          return KeyEventResult.handled;
+        }
         if (key == LogicalKeyboardKey.keyF &&
             (keyboard.isControlPressed || keyboard.isMetaPressed)) {
           _openSearch();
@@ -1382,9 +1503,6 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
               ? book.title
               : chapter.title,
           colors: colors,
-          // A book read as is has no translation to flag.
-          hasSelection: _selected != null && !book.original,
-          onFlag: _flagSelection,
           onContents: _showContents,
           onSearch: _openSearch,
           onSettings: _showSettings,
@@ -1459,7 +1577,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     required Widget pageArea,
     required Widget bottomBar,
   }) {
-    if (_searching) _liftSoon();
+    if (_searching || _picked != null) _liftSoon();
     final edge = BorderSide(color: colors.muted.withValues(alpha: 0.35));
     Widget bar(Widget child, {required bool top}) => Material(
       color: colors.bar,
@@ -1542,15 +1660,19 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
                   MediaQuery.viewInsetsOf(context).bottom,
                   MediaQuery.paddingOf(context).bottom,
                 ),
-            child: Center(
-              heightFactor: 1,
-              child: ConstrainedBox(
-                key: _searchBarKey,
-                constraints: const BoxConstraints(maxWidth: 700),
-                child: _ReaderSearchBar(
-                  controller: _search,
-                  focusNode: _searchFocus,
-                  colors: colors,
+            // The selection's panel takes its place for a while.
+            child: Offstage(
+              offstage: _picked != null,
+              child: Center(
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  key: _searchBarKey,
+                  constraints: const BoxConstraints(maxWidth: 700),
+                  child: _ReaderSearchBar(
+                    controller: _search,
+                    focusNode: _searchFocus,
+                    colors: colors,
+                  ),
                 ),
               ),
             ),
@@ -1564,6 +1686,35 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             child: bar(bottomBar, top: false),
           ),
         ],
+        if (_picked case final picked?)
+          Positioned.fill(
+            child: NotificationListener<SizeChangedLayoutNotification>(
+              onNotification: (_) {
+                _liftSoon();
+                return true;
+              },
+              child: Theme(
+                data: colors.panelTheme,
+                child: SelectionPanel(
+                  key: _panelKey,
+                  boxKey: _panelBoxKey,
+                  bookId: widget.bookId,
+                  selection: picked,
+                  focusNode: _panelFocus,
+                  onHold: () => setState(_holdSelection),
+                  onExpanded: _panelGrew,
+                  onClosed: _panelClosed,
+                  onTranslate: _translateSelection,
+                  onReview: _openInReview,
+                  openAssistant: () => BookRoutes.openWork(
+                    context,
+                    widget.bookId,
+                    tab: assistantTabIndex,
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -1652,6 +1803,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       colors: colors,
       images: _images,
       search: _searching ? _search : null,
+      held: _held ? _pickedRanges : const [],
+      onSelectionSettled: _selectionSettled,
     );
     final marked =
         _book != null &&
@@ -1688,16 +1841,16 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       onSelectionChanged: (content) {
         final text = content?.plainText;
         final hasText = text != null && text.trim().isNotEmpty;
-        final changed = (_selected != null) != hasText;
         _selected = hasText ? text : null;
         _selectedPage = hasText ? layout : null;
-        // Rebuild only to show or hide the flag button.
-        if (changed && mounted) setState(() {});
+        if (hasText || _held || _picked == null || !mounted) return;
+        // The selection goes when the panel takes the focus; the words stay
+        // marked for it.
+        setState(
+          _panelExpanded || _panelFocus.hasFocus ? _holdSelection : _dropPicked,
+        );
       },
       contextMenuBuilder: (context, state) {
-        // The original text of a book read as is can only be explained:
-        // there is no translation to work on.
-        final original = _book?.original ?? false;
         final selected = _selected;
         ContextMenuButtonItem item(String label, VoidCallback action) =>
             ContextMenuButtonItem(
@@ -1715,24 +1868,14 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
             .firstOrNull;
         return AdaptiveTextSelectionToolbar.buttonItems(
           anchors: state.contextMenuAnchors,
-          // The most used first: a phone's toolbar puts what doesn't fit
-          // in its overflow menu.
+          // What works on the translation is in the panel at the bottom.
           buttonItems: [
-            item('Ask', _askAboutSelection),
-            if (!original) ...[
-              if (_selectionUntranslated)
-                item('Translate', _translateSelection)
-              else
-                item('Edit', () => _askAboutSelection(edit: true)),
-              item('Flag', _flagSelection),
-            ],
             ?own(ContextMenuButtonType.copy),
             if (selected != null)
               item(
                 'Search the web',
                 () => searchTheWeb(this.context, selected),
               ),
-            if (!original) item('Open in Review', _openInReview),
             ?own(ContextMenuButtonType.selectAll),
           ],
         );
@@ -1740,7 +1883,13 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapUp: (details) {
-          if (_selected != null) {
+          if (_panelFocus.hasFocus &&
+              MediaQuery.viewInsetsOf(context).bottom > 0) {
+            // Puts the keyboard away; the question stays.
+            _focus.requestFocus();
+            return;
+          }
+          if (_selected != null || _picked != null) {
             setState(_clearSelection);
             return;
           }

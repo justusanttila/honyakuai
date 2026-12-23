@@ -106,8 +106,6 @@ class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.title,
     required this.colors,
-    required this.hasSelection,
-    required this.onFlag,
     required this.onContents,
     required this.onSearch,
     required this.onSettings,
@@ -118,8 +116,6 @@ class _TopBar extends StatelessWidget {
 
   final String title;
   final ReaderColors colors;
-  final bool hasSelection;
-  final VoidCallback onFlag;
   final VoidCallback onContents;
   final VoidCallback onSearch;
   final VoidCallback onSettings;
@@ -184,13 +180,6 @@ class _TopBar extends StatelessWidget {
               ),
             ),
           ),
-          if (hasSelection)
-            TextButton.icon(
-              onPressed: onFlag,
-              icon: const Icon(Icons.flag_outlined, size: 18),
-              label: const Text('Flag'),
-              style: TextButton.styleFrom(foregroundColor: colors.text),
-            ),
           IconButton(
             key: const Key('reader-bookmark'),
             tooltip: bookmarked ? 'Remove bookmark' : 'Bookmark this page',

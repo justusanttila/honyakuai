@@ -328,6 +328,23 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
       if (from < 31 && to >= 31) {
         await correctSiblingHonorificsImpl(db);
       }
+
+      if (from < 32 && to >= 32) {
+        // How far each book was read. What was read before counts up to
+        // the chapter the reader is in.
+        final read = db.books.chaptersRead;
+        if (await _lacksColumn(db, 'books', read.name)) {
+          await m.addColumn(db.books, read);
+          if (!await _lacksColumn(db, 'books', db.books.readingPlace.name)) {
+            await db.customStatement(
+              'UPDATE books SET chapters_read = '
+              "json_extract(reading_place, '\$.chapterIndex') "
+              'WHERE json_valid(reading_place) '
+              "AND json_extract(reading_place, '\$.chapterIndex') > 0",
+            );
+          }
+        }
+      }
     },
   );
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -11,6 +12,7 @@ import '../../../../core/presentation/context_menu.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/project_provider.dart';
+import '../../../../services/app_logger.dart';
 import '../../../glossary/data/models/glossary.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../reader/domain/reader_document.dart' show ParagraphRef;
@@ -22,7 +24,7 @@ import '../../../translation/presentation/providers/translation_state_provider.d
     show activeRunProvider;
 import '../../domain/added_paragraphs.dart';
 import '../../domain/editor_tools.dart' show EditorMode;
-import '../../domain/passage_retranslator.dart';
+import '../../domain/passage_retranslator.dart' show PassageFlagKind;
 import '../../domain/review_position.dart';
 import '../../domain/review_repository.dart';
 import '../../domain/translation_issue.dart';
@@ -78,6 +80,27 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     _scroll.addListener(_reportAfterLayout);
     // Fires when the rows on screen change, after the list lays out.
     _list.addListener(_reportAfterLayout);
+    unawaited(_recheck());
+  }
+
+  /// Runs the checks again as the chapter opens: the glossary may have
+  /// changed since it was translated. Notes that stay the same aren't
+  /// written.
+  Future<void> _recheck() async {
+    final chapter = widget.chapter;
+    if (!chapter.hasText) return;
+    final repository = _repo;
+    try {
+      await repository.recheck(
+        widget.bookId,
+        chapter.chapterIndex,
+        await _glossary(),
+      );
+    } on ChapterBusyException {
+      // The run checks what it translates.
+    } catch (e) {
+      AppLogger().w('Could not check ${chapter.label} again', error: e);
+    }
   }
 
   bool _reportScheduled = false;
@@ -321,34 +344,18 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     ref.read(reviewFocusProvider(widget.bookId).notifier).state = [alias];
   }
 
-  /// Has the assistant check the chapter against the original, and shows
-  /// it at work. It only flags problems. While it is still busy, or waits
-  /// for an answer about its edits, the chat opens as it is: a new message
-  /// would close those.
-  void _reviewChapter() {
-    final chat = ref.read(editorChatProvider(widget.bookId));
-    final snacks = Snacks.of(context);
-    if (chat == null) {
-      snacks.warning('Choose a model that supports tool calls in Settings.');
-      return;
-    }
-    showAssistant(context, ref);
-    if (chat.busy || chat.pendingProposals.isNotEmpty) {
-      snacks.info(
-        chat.pendingProposals.isNotEmpty
-            ? 'Decide on the edits waiting in the chat first.'
-            : 'The assistant is still working. Try again once it is done.',
-      );
-      return;
-    }
-    chat.setMode(EditorMode.discuss);
-    chat.send(
-      'Review chapter ${widget.chapter.number} against the original: look for '
-      'mistranslations, mixed-up who does what to whom, omissions, wrong '
-      'names or terms, and breaks in tone. Flag each real problem with a '
-      'suggested fix. Do not edit.',
-    );
-  }
+  /// Has the assistant check the chapter against the original. It only
+  /// flags problems.
+  void _reviewChapter() => askAssistant(
+    context,
+    ref,
+    widget.bookId,
+    'Review chapter ${widget.chapter.number} against the original: look for '
+    'mistranslations, mixed-up who does what to whom, omissions, wrong '
+    'names or terms, and breaks in tone. Flag each real problem with a '
+    'suggested fix. Do not edit.',
+    mode: EditorMode.discuss,
+  );
 
   void _translateAgain(Set<String> aliases) {
     if (!mounted) return;
@@ -469,16 +476,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
     for (final issue in chapter.issues) {
       if (issue.alias != null) (byAlias[issue.alias!] ??= []).add(issue);
     }
-    final hasFlagged =
-        ref
-            .watch(reviewChaptersProvider(widget.bookId))
-            .value
-            ?.any(
-              (c) => c.issues.any(
-                (i) => i.alias != null && PassageFlagKind.all.contains(i.code),
-              ),
-            ) ??
-        false;
     // A chapter the running translation has still to do can't be changed
     // until the run has translated it.
     final busy =
@@ -530,25 +527,10 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
         enabled: !_working && !busy,
         onSelected: (value) async {
           switch (value) {
-            case 'checks':
-              await _run(() async {
-                await _repo.recheck(
-                  widget.bookId,
-                  chapter.chapterIndex,
-                  await _glossary(),
-                );
-              });
             case 'summary':
               await _showSummary();
             case 'translate':
               await _translateChapter();
-            case 'passages':
-              await translatePassagesAgain(
-                context,
-                ref,
-                widget.bookId,
-                onlyChapter: chapter.chapterIndex,
-              );
             case 'review':
               _reviewChapter();
           }
@@ -564,12 +546,6 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                   : 'Translate',
             ),
           ),
-          if (hasFlagged)
-            const PopupMenuItem(
-              value: 'passages',
-              child: Text('Translate flagged passages…'),
-            ),
-          const PopupMenuItem(value: 'checks', child: Text('Run checks')),
           if (chapter.hasText)
             const PopupMenuItem(value: 'summary', child: Text('Summary')),
           if (chapter.hasText)

@@ -502,6 +502,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         return;
       }
 
+      await orchestrator.beginRun(bookId);
+
       // Translate each batch
       for (final (at, batch) in batches.indexed) {
         if (haltReason != null) {
