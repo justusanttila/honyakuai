@@ -33,9 +33,10 @@ void main() {
 
   test('finds flagged paragraphs by kind', () async {
     final chapters = await repo.openChapters('book');
-    final counts = flaggedCounts(chapters);
-    expect(counts[PassageFlagKind.leftoverJapanese], 1);
-    expect(counts[PassageFlagKind.glossary], 1);
+    expect(
+      {for (final issue in chapters.single.issues) issue.code},
+      {PassageFlagKind.leftoverJapanese, PassageFlagKind.glossary},
+    );
 
     final targets = flaggedPassages(
       chapters,
@@ -46,6 +47,24 @@ void main() {
     expect(flaggedPassages(chapters, aliases: {'c1.3'}).map((t) => t.alias), [
       'c1.3',
     ]);
+  });
+
+  test('Fix flagged leaves glossary notes out while anything else is '
+      'flagged', () async {
+    var toFix = issuesToFix(await repo.chapters('book'));
+    expect(toFix.keys, ['c1.2']);
+    expect(toFix['c1.2']!.single.code, PassageFlagKind.leftoverJapanese);
+
+    await repo.replaceParagraphs(
+      bookId: 'book',
+      chapterIndex: 0,
+      from: 2,
+      to: 2,
+      lines: ['Lynn laughed.'],
+      glossary: glossary,
+    );
+    toFix = issuesToFix(await repo.chapters('book'));
+    expect(toFix['c1.2']!.single.code, PassageFlagKind.glossary);
   });
 
   test(
@@ -72,17 +91,19 @@ void main() {
       expect(result.changed, 1);
       expect(result.stillJapanese, isEmpty);
       final chapter = await repo.chapter('book', 0);
-      expect(
-        await db.translationsOf('book', 0),
-        ['One.', 'Rin laughed.', 'Three.'],
-      );
+      expect(await db.translationsOf('book', 0), [
+        'One.',
+        'Rin laughed.',
+        'Three.',
+      ]);
       expect(chapter.issues, isEmpty);
 
       await repo.undo('book', result.edits.single, glossary);
-      expect(
-        await db.translationsOf('book', 0),
-        ['One.', 'リン laughed.', 'Three.'],
-      );
+      expect(await db.translationsOf('book', 0), [
+        'One.',
+        'リン laughed.',
+        'Three.',
+      ]);
     },
   );
 
@@ -95,7 +116,10 @@ void main() {
       },
     );
     final result = await retranslator.run(
-      flaggedPassages(await repo.openChapters('book'), aliases: {'c1.2', 'c1.3'}),
+      flaggedPassages(
+        await repo.openChapters('book'),
+        aliases: {'c1.2', 'c1.3'},
+      ),
       glossary: () async => glossary,
     );
     expect(result.stillJapanese, ['c1.2']);
@@ -121,7 +145,10 @@ void main() {
   });
 
   test('an ignored glossary flag stays hidden after an edit', () async {
-    final flag = (await repo.chapter('book', 0)).issues.singleWhere((i) => i.code == 'glossary');
+    final flag = (await repo.chapter(
+      'book',
+      0,
+    )).issues.singleWhere((i) => i.code == 'glossary');
     await repo.ignoreIssue('book', 0, flag);
     await repo.replaceParagraphs(
       bookId: 'book',
@@ -177,10 +204,11 @@ void main() {
     expect(chat.awaitingApproval, isTrue);
     await chat.approve(chat.pendingProposals.single.call.id);
     expect(edits, hasLength(1));
-    expect(
-      await db.translationsOf('book', 0),
-      ['One.', 'Rin laughed.', 'Three.'],
-    );
+    expect(await db.translationsOf('book', 0), [
+      'One.',
+      'Rin laughed.',
+      'Three.',
+    ]);
     expect(
       backend.requests.last.last.content,
       contains('Translated 1 passage again'),

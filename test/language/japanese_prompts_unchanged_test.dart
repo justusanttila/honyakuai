@@ -65,6 +65,10 @@ void main() {
       fixture('retranslator_system'),
     );
     expect(PassageExplainer.systemPromptFor(ja), fixture('explainer_system'));
+    expect(
+      PassageExplainer.followUpPromptFor(ja),
+      fixture('explainer_follow_up'),
+    );
     expect(editorSystemPromptFor(ja), fixture('editor_system'));
   });
 }

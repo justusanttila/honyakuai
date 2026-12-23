@@ -99,9 +99,9 @@ String translationLanguageChoice(String code) {
       : Languages.english;
 }
 
-
-String _thousands(int value) =>
-    value >= 1000 ? '${(value / 1000).toStringAsFixed(value % 1000 == 0 ? 0 : 1)}k' : '$value';
+String _thousands(int value) => value >= 1000
+    ? '${(value / 1000).toStringAsFixed(value % 1000 == 0 ? 0 : 1)}k'
+    : '$value';
 
 /// How batches share context: one long cached conversation per book, or
 /// each batch on its own.
@@ -116,9 +116,8 @@ class _TranslationContextSection extends ConsumerWidget {
     final stop = contextLengthStops.indexOf(
       nearestContextLength(settings.contextLength),
     );
-    String k(int tokens) => tokens >= 1000000
-        ? '${tokens ~/ 1000000}M'
-        : '${tokens ~/ 1000}k';
+    String k(int tokens) =>
+        tokens >= 1000000 ? '${tokens ~/ 1000000}M' : '${tokens ~/ 1000}k';
     return _SectionCard(
       title: 'Context',
       children: [
@@ -143,10 +142,7 @@ class _TranslationContextSection extends ConsumerWidget {
             settings.copyWith(contextLength: contextLengthStops[v.round()]),
           ),
         ),
-        Text(
-          "Your model's context window or lower.",
-          style: small,
-        ),
+        Text("Your model's context window or lower.", style: small),
         const SizedBox(height: 4),
         Text(
           '${k(BatchSizing.thinkingTokens(settings.contextLength))} tokens '
@@ -201,10 +197,13 @@ class _TranslationContextSection extends ConsumerWidget {
         if (settings.longContext) ...[
           const SizedBox(height: 8),
           DropdownButtonFormField<SessionSeed>(
-        isExpanded: true,
+            isExpanded: true,
             initialValue: settings.seed,
             decoration: const InputDecoration(
               labelText: 'A new conversation starts with',
+              helperText:
+                  'Each run starts one, from the text with your corrections.',
+              helperMaxLines: 2,
               border: OutlineInputBorder(),
             ),
             items: const [

@@ -64,8 +64,11 @@ abstract final class AppTheme {
     );
   }
 
-  static ThemeData _theme(Brightness brightness) {
-    final colors = scheme(brightness);
+  static ThemeData _theme(Brightness brightness) => from(scheme(brightness));
+
+  /// The app's look in [colors]: for a panel in the colours of the page it
+  /// lies on.
+  static ThemeData from(ColorScheme colors) {
     return ThemeData(
       colorScheme: colors,
       useMaterial3: true,

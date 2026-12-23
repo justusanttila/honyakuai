@@ -59,7 +59,15 @@ void main() {
       PassageRetranslator.systemPromptFor(koEn),
       isNot(contains('Japanese')),
     );
-    expect(PassageExplainer.systemPromptFor(esDe), contains('Spanish'));
+    for (final prompt in [
+      PassageExplainer.systemPromptFor(esDe),
+      PassageExplainer.followUpPromptFor(esDe),
+    ]) {
+      expect(prompt, contains('from Spanish to German'));
+      expect(prompt, isNot(contains('Japanese')));
+      expect(prompt, isNot(contains('English')));
+      expect(prompt, contains('(with a literal meaning)'));
+    }
     final editor = editorSystemPromptFor(koEn);
     expect(editor, contains('Korean'));
     expect(editor, isNot(contains('Japanese')));

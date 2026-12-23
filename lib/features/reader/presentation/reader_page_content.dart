@@ -1,5 +1,19 @@
 part of 'reader_view.dart';
 
+/// Selected words in one block of a chapter, in the block's own text, so
+/// they are found again when the pages are laid out anew.
+class _HeldRange {
+  const _HeldRange(this.chapter, this.block, this.start, this.end, this.words);
+
+  final String chapter;
+  final int block;
+  final int start;
+  final int end;
+
+  /// What it said there: after an edit the place may hold other words.
+  final String words;
+}
+
 class _PageContent extends StatefulWidget {
   const _PageContent({
     this.registry,
@@ -9,6 +23,8 @@ class _PageContent extends StatefulWidget {
     required this.colors,
     required this.images,
     this.search,
+    this.held = const [],
+    this.onSelectionSettled,
   });
 
   final ReaderChapter chapter;
@@ -19,6 +35,13 @@ class _PageContent extends StatefulWidget {
 
   /// The search whose matches the page marks, while one is open.
   final TextSearchController? search;
+
+  /// The selected words the page marks itself, once its own selection is
+  /// gone.
+  final List<_HeldRange> held;
+
+  /// Told when a selection was made or changed and the finger is up.
+  final VoidCallback? onSelectionSettled;
 
   /// Where the page puts itself, under its layout, while it is built.
   final Map<ReaderPageLayout, _PageContentState>? registry;
@@ -35,6 +58,23 @@ class _PageContentState extends State<_PageContent> {
   void initState() {
     super.initState();
     widget.registry?[widget.layout] = this;
+  }
+
+  ValueListenable<SelectableRegionSelectionStatus>? _status;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final status = SelectableRegionSelectionStatusScope.maybeOf(context);
+    if (identical(status, _status)) return;
+    _status?.removeListener(_statusChanged);
+    _status = status?..addListener(_statusChanged);
+  }
+
+  void _statusChanged() {
+    if (_status?.value == SelectableRegionSelectionStatus.finalized) {
+      widget.onSelectionSettled?.call();
+    }
   }
 
   @override
@@ -60,6 +100,7 @@ class _PageContentState extends State<_PageContent> {
 
   @override
   void dispose() {
+    _status?.removeListener(_statusChanged);
     _leave(widget);
     for (final notifier in _notifiers.values) {
       notifier.dispose();
@@ -105,6 +146,50 @@ class _PageContentState extends State<_PageContent> {
       final rect = render.currentRect;
       if (rect == null) continue;
       return MatrixUtils.transformRect(render.getTransformTo(ancestor), rect);
+    }
+    return null;
+  }
+
+  /// Where the words [ranges] on this page lie, in [ancestor]'s
+  /// coordinates, or null when none of them are.
+  Rect? rectOf(List<_HeldRange> ranges, RenderObject ancestor) {
+    Rect? all;
+    for (final MapEntry(key: index, value: key) in _marks.entries) {
+      final item = widget.layout.items.elementAtOrNull(index);
+      final render = key.currentContext?.findRenderObject();
+      if (item is! TextSlice ||
+          render is! _RenderMatchMarks ||
+          !render.hasSize) {
+        continue;
+      }
+      final part = _heldIn(ranges, item);
+      final rect = part == null ? null : render.rectOf(part);
+      if (rect == null) continue;
+      final here = MatrixUtils.transformRect(
+        render.getTransformTo(ancestor),
+        rect,
+      );
+      all = all?.expandToInclude(here) ?? here;
+    }
+    return all;
+  }
+
+  /// The part of [item] that [ranges] cover, in the item's own text.
+  (int, int)? _heldIn(List<_HeldRange> ranges, TextSlice item) {
+    final block = widget.chapter.blocks[item.block];
+    if (block is! ReaderTextBlock) return null;
+    final text = block.text.plain;
+    for (final range in ranges) {
+      if (range.block != item.block || range.chapter != widget.chapter.key) {
+        continue;
+      }
+      if (range.end > text.length ||
+          text.substring(range.start, range.end) != range.words) {
+        continue;
+      }
+      final start = math.max(range.start, item.start) - item.start;
+      final end = math.min(range.end, item.end) - item.start;
+      if (start < end) return (start, end);
     }
     return null;
   }
@@ -164,6 +249,7 @@ class _PageContentState extends State<_PageContent> {
           final widget = _MatchMarks(
             key: _marks.putIfAbsent(index, GlobalKey.new),
             matches: _matchesIn(item, text),
+            held: _heldIn(this.widget.held, item),
             colors: colors,
             child: Text.rich(
               typography.span(text, text.text.slice(item.start, item.end)),

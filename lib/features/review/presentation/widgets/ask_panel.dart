@@ -29,15 +29,18 @@ import 'paragraph_fields.dart';
 import 'paragraph_peek.dart';
 import 'searchable_source.dart';
 
-/// Opens the Ask panel on [selection], which lies in paragraphs [first] to
-/// [last] of the chapter at [chapterIndex]. It explains the words at once;
-/// writing back goes on with a model that can also change the translation.
+/// Makes the Ask panel for [selection], which lies in paragraphs [first] to
+/// [last] of the chapter at [chapterIndex]. It explains the words at once,
+/// or answers [question] when the reader asked one; writing back goes on
+/// with a model that can also change the translation. Null, after telling
+/// the reader why, when it can't be made.
 ///
-/// With [canEdit] the panel can also show the paragraphs ready to type in,
-/// and with [startEditing] it opens that way, without asking the model
-/// anything. [openAssistant] brings the Assistant tab into view, for a conversation
+/// With [startEditing] it opens with the paragraphs ready to type in,
+/// without asking the model anything. [onBack] leaves those for what was
+/// there before the panel, [onFlag] flags them instead, and [onClosed] is told when the panel is done.
+/// [openAssistant] brings the Assistant tab into view, for a conversation
 /// taken along to it.
-Future<void> askAboutSelection(
+Future<AskPanel?> loadAskPanel(
   BuildContext context,
   WidgetRef ref, {
   required String bookId,
@@ -46,16 +49,21 @@ Future<void> askAboutSelection(
   int? last,
   required String selection,
   required VoidCallback openAssistant,
+  required VoidCallback onBack,
+  required VoidCallback onClosed,
+  Key? key,
+  String? question,
   bool inSource = false,
   bool original = false,
-  bool canEdit = false,
   bool startEditing = false,
+  VoidCallback? onFlag,
+  bool flagged = false,
 }) async {
   final snacks = Snacks.of(context);
   final ai = ref.read(aiServiceProvider);
   if (ai == null && !startEditing) {
     snacks.warning('Choose a model in Settings first.');
-    return;
+    return null;
   }
   final container = ProviderScope.containerOf(context, listen: false);
   final repository = ref.read(reviewRepositoryProvider);
@@ -88,10 +96,11 @@ Future<void> askAboutSelection(
   } catch (_) {
     passage = null;
   }
-  if (!context.mounted) return;
-  if (passage == null) {
+  if (!context.mounted) return null;
+  final about = passage;
+  if (about == null) {
     snacks.error('Could not find that paragraph.');
-    return;
+    return null;
   }
 
   final workspace = container.read(editorWorkspaceProvider(bookId));
@@ -101,89 +110,101 @@ Future<void> askAboutSelection(
   // the Assistant tab showing it.
   ProviderSubscription<EditorChat?>? assistant;
 
-  final result = await showAskPanel(
-    context,
-    AskPanel(
-      bookId: bookId,
-      passage: passage,
-      explainer: ai == null ? null : PassageExplainer(ai: ai, context: passage),
-      startChat: !canChange
-          ? null
-          : (opening) => EditorChat.aside(
-              workspace: workspace,
-              backend: ai.toolBackend!,
-              model: ai.model,
-              database: database,
-              systemPrompt: PassageExplainer.followUpPromptFor,
-              toolNames: PassageExplainer.followUpTools,
-              // Nothing from after the passage: it would give away what
-              // comes later.
-              summariesBefore: (chapterIndex: chapterIndex, number: first),
-              opening: opening,
-              contextLength: () => container
-                  .read(translationContextSettingsProvider)
-                  .contextLength,
-            ),
-      continueInAssistant: !canChange
-          ? null
-          : (chat) async {
-              assistant ??= container.listen(
-                editorChatProvider(bookId),
-                (_, _) {},
-              );
-              return await assistant!.read()?.continueFrom(chat) ?? false;
-            },
-      editor: !canEdit || original
-          ? null
-          : ParagraphEditor(
-              load: () async => (await repository.chapter(
+  void close(AskResult? result) {
+    onClosed();
+    switch (result) {
+      case AskSaved(:final edit):
+        snacks.success(
+          'Saved.',
+          actionLabel: 'Undo',
+          onAction: () async {
+            try {
+              await repository.undo(
                 bookId,
-                chapterIndex,
-              )).document.range(first, last ?? first),
-              save: (lines, before) async => repository.replaceLines(
-                bookId: bookId,
-                chapterIndex: chapterIndex,
-                lines: lines,
-                expectedBefore: before,
-                byHand: true,
-                glossary: await loadGlossary(database, projectId),
-                description: lines.length == 1
-                    ? 'Edited ${ChapterText.aliasFor(chapterIndex, lines.keys.single)}'
-                    : null,
-              ),
-            ),
-      startEditing: startEditing,
-    ),
-  );
-
-  switch (result) {
-    case AskSaved(:final edit):
-      snacks.success(
-        'Saved.',
-        actionLabel: 'Undo',
-        onAction: () async {
-          try {
-            await repository.undo(
-              bookId,
-              edit,
-              await loadGlossary(database, projectId),
-            );
-            snacks.info('Undone.');
-          } catch (e) {
-            snacks.error('$e');
-          }
-        },
-      );
-    case AskTakenAlong():
-      if (context.mounted) openAssistant();
-    case null:
+                edit,
+                await loadGlossary(database, projectId),
+              );
+              snacks.info('Undone.');
+            } catch (e) {
+              snacks.error('$e');
+            }
+          },
+        );
+      case AskTakenAlong():
+        if (context.mounted) openAssistant();
+      case null:
+    }
+    final held = assistant;
+    if (held == null) return;
+    // The tab holds the chat itself from its first frame on.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => held.close())
+      ..scheduleFrame();
   }
-  final held = assistant;
-  if (held == null) return;
-  // The tab holds the chat itself from its first frame on.
-  WidgetsBinding.instance
-    ..addPostFrameCallback((_) => held.close())
-    ..scheduleFrame();
+
+  return AskPanel(
+    key: key,
+    bookId: bookId,
+    passage: about,
+    explainer: ai == null ? null : PassageExplainer(ai: ai, context: about),
+    question: question,
+    onBack: onBack,
+    onClose: close,
+    startChat: !canChange
+        ? null
+        : (opening) => EditorChat.aside(
+            workspace: workspace,
+            backend: ai.toolBackend!,
+            model: ai.model,
+            database: database,
+            systemPrompt: PassageExplainer.followUpPromptFor,
+            toolNames: PassageExplainer.followUpTools,
+            // Nothing from after the passage: it would give away what
+            // comes later.
+            summariesBefore: (chapterIndex: chapterIndex, number: first),
+            opening: opening,
+            passage: opening.isNotEmpty
+                ? null
+                : (
+                    aliases: [for (final p in about.target) p.alias],
+                    text: about.prompt(),
+                  ),
+            contextLength: () => container
+                .read(translationContextSettingsProvider)
+                .contextLength,
+          ),
+    continueInAssistant: !canChange
+        ? null
+        : (chat) async {
+            assistant ??= container.listen(
+              editorChatProvider(bookId),
+              (_, _) {},
+            );
+            return await assistant!.read()?.continueFrom(chat) ?? false;
+          },
+    editor: original
+        ? null
+        : ParagraphEditor(
+            load: () async => (await repository.chapter(
+              bookId,
+              chapterIndex,
+            )).document.range(first, last ?? first),
+            save: (lines, before) async => repository.replaceLines(
+              bookId: bookId,
+              chapterIndex: chapterIndex,
+              lines: lines,
+              expectedBefore: before,
+              byHand: true,
+              glossary: await loadGlossary(database, projectId),
+              description: lines.length == 1
+                  ? 'Edited ${ChapterText.aliasFor(chapterIndex, lines.keys.single)}'
+                  : null,
+            ),
+          ),
+    startEditing: startEditing,
+    onFlag: onFlag,
+    flagged: flagged,
+  );
 }
 
 /// How the panel was closed, when there is something left to do.
@@ -202,15 +223,6 @@ class AskTakenAlong extends AskResult {
   const AskTakenAlong();
 }
 
-/// Shows [panel] at the bottom of the screen.
-Future<AskResult?> showAskPanel(BuildContext context, AskPanel panel) =>
-    showModalBottomSheet<AskResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => panel,
-    );
-
 /// Explains the selected words, then answers what the reader writes back.
 ///
 /// The explanation is plain streamed text. From the second message on the
@@ -226,7 +238,12 @@ class AskPanel extends StatefulWidget {
     this.startChat,
     this.continueInAssistant,
     this.editor,
+    this.question,
     this.startEditing = false,
+    this.onFlag,
+    this.flagged = false,
+    required this.onBack,
+    required this.onClose,
   }) : assert(explainer != null || (startEditing && editor != null));
 
   final String bookId;
@@ -245,14 +262,28 @@ class AskPanel extends StatefulWidget {
 
   final ParagraphEditor? editor;
 
+  /// What the reader asked, answered in place of an explanation.
+  final String? question;
+
   /// Opens with the paragraphs ready to type in, asking nothing.
   final bool startEditing;
 
+  /// Flags the paragraphs, from under their fields; [flagged] when they are
+  /// already.
+  final VoidCallback? onFlag;
+  final bool flagged;
+
+  /// Leaves the paragraphs when the panel opened on them.
+  final VoidCallback onBack;
+
+  /// The panel is done.
+  final ValueChanged<AskResult?> onClose;
+
   @override
-  State<AskPanel> createState() => _AskPanelState();
+  State<AskPanel> createState() => AskPanelState();
 }
 
-class _AskPanelState extends State<AskPanel> {
+class AskPanelState extends State<AskPanel> {
   final _turns = <ExplainTurn>[];
   final _question = TextEditingController();
   final _focus = FocusNode();
@@ -270,6 +301,7 @@ class _AskPanelState extends State<AskPanel> {
 
   /// Typed text that isn't saved.
   bool _draft = false;
+  bool get hasDraft => _draft;
 
   /// The model is writing or running tools; not while changes wait.
   bool get _busy => _subscription != null || (_chat?.busy ?? false);
@@ -277,7 +309,14 @@ class _AskPanelState extends State<AskPanel> {
   @override
   void initState() {
     super.initState();
-    if (!_editing) _ask(null);
+    if (_editing) return;
+    final question = widget.question;
+    final chat = question == null ? null : _conversation();
+    if (chat == null) {
+      _ask(question);
+    } else {
+      chat.send(question!);
+    }
   }
 
   @override
@@ -354,7 +393,8 @@ class _AskPanelState extends State<AskPanel> {
   }
 
   /// The conversation that can change the text, started from the
-  /// explanation the first time it is needed.
+  /// explanation the first time it is needed, or from nothing when the
+  /// reader asked a question of their own first.
   EditorChat? _conversation() {
     final start = widget.startChat;
     if (start == null) return null;
@@ -420,19 +460,37 @@ class _AskPanelState extends State<AskPanel> {
       snacks.warning('The assistant is still working on something else.');
       return;
     }
-    if (mounted) Navigator.pop(context, const AskTakenAlong());
+    if (mounted) widget.onClose(const AskTakenAlong());
   }
 
-  /// From the paragraphs back to the explanation, asking for it now if the
-  /// panel opened on Edit.
-  void _explain() {
+  /// Whether there is a conversation to go back to from the paragraphs.
+  bool get _talked => _turns.isNotEmpty || _chat != null;
+
+  /// From the paragraphs back to the conversation, keeping what was typed,
+  /// or to where the panel was opened from.
+  void _leaveFields() {
+    if (!_talked) {
+      unawaited(leave());
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() => _editing = false);
-    if (_turns.isEmpty) _ask(null);
   }
 
-  /// Closing with typed text that isn't saved asks first.
-  Future<void> _confirmDiscard() async {
+  /// Closes the panel, or when it opened on the paragraphs goes back to
+  /// where that was. With typed text that isn't saved it asks first.
+  Future<void> leave() async {
+    if (_draft && !await _confirmDiscard()) return;
+    if (!mounted) return;
+    FocusScope.of(context).unfocus();
+    if (_talked) {
+      widget.onClose(null);
+    } else {
+      widget.onBack();
+    }
+  }
+
+  Future<bool> _confirmDiscard() async {
     final discard = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -449,7 +507,7 @@ class _AskPanelState extends State<AskPanel> {
         ],
       ),
     );
-    if (discard == true && mounted) Navigator.pop(context);
+    return discard ?? false;
   }
 
   String get _status => switch (_phase) {
@@ -470,67 +528,41 @@ class _AskPanelState extends State<AskPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final insets = MediaQuery.viewInsetsOf(context).bottom;
     final editor = widget.editor;
-    return PopScope<AskResult>(
-      canPop: !_draft,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _confirmDiscard();
-      },
-      // Pulling the panel down closes it without asking, so while there is
-      // unsaved text it stays where it is.
-      child: GestureDetector(
-        onVerticalDragUpdate: _draft ? (_) {} : null,
-        child: Padding(
-          padding: EdgeInsets.only(bottom: insets),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.8,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const _Handle(),
-                _header(context),
-                // Kept while the explanation shows, with what was typed.
-                if (editor != null)
-                  Flexible(
-                    flex: _editing ? 1 : 0,
-                    child: Offstage(
-                      offstage: !_editing,
-                      child: ParagraphFields(
-                        editor: editor,
-                        shown: _editing,
-                        selection: widget.passage.selection,
-                        onDraft: (draft) {
-                          if (draft != _draft) setState(() => _draft = draft);
-                        },
-                        onSaved: (edit) => Navigator.pop(
-                          context,
-                          edit == null ? null : AskSaved(edit),
-                        ),
-                        backLabel: widget.explainer == null
-                            ? null
-                            : _turns.isEmpty
-                            ? 'Explain'
-                            : 'Back',
-                        onBack: _explain,
-                      ),
-                    ),
-                  ),
-                if (!_editing) ...[
-                  Flexible(child: _conversationView(context)),
-                  if ((_chat?.pendingProposals.length ?? 0) > 1)
-                    ApproveAllRow(chat: _chat!),
-                  _suggestions(),
-                  _composer(),
-                ],
-              ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _header(context),
+        // Kept while the explanation shows, with what was typed.
+        if (editor != null)
+          Flexible(
+            flex: _editing ? 1 : 0,
+            child: Offstage(
+              offstage: !_editing,
+              child: ParagraphFields(
+                editor: editor,
+                shown: _editing,
+                selection: widget.passage.selection,
+                onDraft: (draft) {
+                  if (draft != _draft) setState(() => _draft = draft);
+                },
+                onSaved: (edit) =>
+                    widget.onClose(edit == null ? null : AskSaved(edit)),
+                onBack: _leaveFields,
+                onFlag: widget.onFlag,
+                flagged: widget.flagged,
+              ),
             ),
           ),
-        ),
-      ),
+        if (!_editing) ...[
+          Flexible(child: _conversationView(context)),
+          if ((_chat?.pendingProposals.length ?? 0) > 1)
+            ApproveAllRow(chat: _chat!),
+          _suggestions(),
+          _composer(),
+        ],
+      ],
     );
   }
 
@@ -618,7 +650,7 @@ class _AskPanelState extends State<AskPanel> {
                   value: () => searchTheWeb(context, words),
                   child: Text('Search the web for “$words”'),
                 ),
-              if (widget.continueInAssistant != null && _turns.isNotEmpty)
+              if (widget.continueInAssistant != null && _talked)
                 PopupMenuItem(
                   enabled: !_busy,
                   value: _takeAlong,
@@ -699,9 +731,13 @@ class _AskPanelState extends State<AskPanel> {
         children.add(inset(_failed(theme)));
       }
     }
+    // A first question has nothing above it to scroll away, so the panel
+    // only grows as far as its answer.
+    var earlier = _turns.length + (chat == null ? 0 : 1) > 1;
     if (chat != null) {
       final entries = foldToolRuns(chat.entries, busy: chat.busy);
       final lastSent = entries.lastIndexWhere((e) => e is UserEntry);
+      earlier = earlier || lastSent > 0;
       for (final (i, entry) in entries.indexed) {
         (i < lastSent ? before : asked).add(
           Padding(
@@ -729,7 +765,9 @@ class _AskPanelState extends State<AskPanel> {
             ...before,
             ConstrainedBox(
               constraints: BoxConstraints(
-                minHeight: asked.isEmpty ? 0 : constraints.maxHeight,
+                minHeight: asked.isEmpty || !earlier
+                    ? 0
+                    : constraints.maxHeight,
               ),
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -786,27 +824,6 @@ class _AskPanelState extends State<AskPanel> {
       submitOnEnter: true,
       onSubmit: _send,
       onCancel: _stop,
-    ),
-  );
-}
-
-/// The bar to pull the panel down by. The panel draws it itself, as the
-/// sheet's own would close it over unsaved text.
-class _Handle extends StatelessWidget {
-  const _Handle();
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Container(
-      width: 32,
-      height: 4,
-      margin: const EdgeInsets.symmetric(vertical: 14),
-      decoration: BoxDecoration(
-        color: Theme.of(
-          context,
-        ).colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(2),
-      ),
     ),
   );
 }

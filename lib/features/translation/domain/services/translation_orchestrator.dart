@@ -80,6 +80,11 @@ class TranslationOrchestrator {
 
   late final _requests = RequestTranslator(aiService: aiService, db: _db);
 
+  /// Begins a run over [bookId] with a conversation of its own, so the
+  /// batches follow the text as it is now, with the corrections made since
+  /// the last run.
+  Future<void> beginRun(String bookId) => _requests.startOver(bookId);
+
   /// Translates [batch] of book [bookId] and saves it. New terms the model
   /// names join [glossary], the run's own list, and the glossary of
   /// [projectId] (the open project when null).

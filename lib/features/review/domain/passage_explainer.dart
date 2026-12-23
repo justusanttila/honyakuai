@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
@@ -9,7 +11,7 @@ import 'added_paragraphs.dart';
 import 'translation_checks.dart';
 
 /// What the model sees when asked to explain a few selected words: the
-/// paragraphs holding them with one paragraph either side, each with its
+/// paragraphs holding them with a few before and after, each with its
 /// Japanese source, and the glossary entries that touch them. Nothing of
 /// the long translation session goes along, so a question stays small and
 /// quick.
@@ -39,16 +41,21 @@ class ExplainContext {
   /// The selection is Japanese source text, not words of the translation.
   final bool inSource;
 
-  /// The paragraph before the selection's, if there is one in the chapter.
+  /// The paragraphs leading up to the selection's, at most [paragraphsBefore]
+  /// and only of its chapter: who speaks or acts is often said only there.
   final List<ChapterParagraph> before;
 
   /// The paragraphs the selection covers.
   final List<ChapterParagraph> target;
 
-  /// The paragraph after the selection's, if there is one in the chapter.
+  /// The paragraphs following the selection's, at most [paragraphsAfter] of
+  /// its chapter: a line is often given its speaker only after it.
   final List<ChapterParagraph> after;
 
   final List<GlossaryEntry> glossary;
+
+  static const paragraphsBefore = 5;
+  static const paragraphsAfter = 3;
 
   /// At most this many glossary entries go along.
   static const maxGlossary = 15;
@@ -75,9 +82,12 @@ class ExplainContext {
     final cleanSelection = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
     return ExplainContext(
       selection: cleanSelection,
-      before: from > 0 ? [paragraphs[from - 1]] : const [],
+      before: paragraphs.sublist(math.max(0, from - paragraphsBefore), from),
       target: target,
-      after: to + 1 < paragraphs.length ? [paragraphs[to + 1]] : const [],
+      after: paragraphs.sublist(
+        to + 1,
+        math.min(paragraphs.length, to + 1 + paragraphsAfter),
+      ),
       glossary: glossaryFor(
         target,
         cleanSelection,
@@ -247,7 +257,7 @@ class ExplainTurn {
   String answer = '';
 }
 
-/// Asks the model to explain selected words of the translation, then
+/// Asks the model for a footnote to selected words of the translation, then
 /// follow-up questions about them, as plain streamed text: no tools, no
 /// saved session, just the small [ExplainContext] and the turns so far.
 /// With a model that can call tools, the follow-ups go to an
@@ -285,42 +295,90 @@ class PassageExplainer {
         'passage back.';
   }
 
-  /// [systemPrompt] for [pair]: the same advice, naming the languages.
-  static String systemPromptFor(LanguagePair pair) {
-    if (pair.isJapaneseToEnglish) return systemPrompt;
-    var out = systemPrompt
-        .replaceAll('English', pair.target.name)
-        .replaceAll('Japanese', pair.source.name);
-    if (!pair.source.isJapanese) {
-      out = out.replaceAll(
-        ' (with reading and a literal meaning)',
-        ' (with a literal meaning)',
-      );
-    }
-    return out;
-  }
+  /// The footnote Explain asks for: what the words mean, why they are
+  /// there and what they refer to. The model checks the translation too, but
+  /// speaks of it only when something is wrong.
+  static String systemPromptFor(LanguagePair pair) => _named(
+    'You write footnotes for someone reading a novel translated from '
+    'Japanese to English. They selected some words of the translation, or '
+    'of the Japanese source, and want the note a good annotated edition '
+    'would have there. $_ownTranslation\n\n'
+    'First check the selected words against the Japanese, without writing '
+    'about it: the meaning, the tone, and who does what to whom, which the '
+    'Japanese often leaves out. Explain what the Japanese really says, even '
+    'where the translation missed it.\n\n'
+    'Then write the note, with what applies of:\n'
+    '- What the words mean here.\n'
+    '- Why they are used: what the author or the character does with them, '
+    'and why the English puts it this way when that isn\'t obvious.\n'
+    '- What they refer to: a work, person, place, custom, belief, piece of '
+    'history, meme, set phrase or wordplay. Say what it is and what it '
+    'brings to the scene. Never make a reference up: when there is none, '
+    'say nothing of it, and when you are not sure, say so.\n\n'
+    '$_naming\n\n'
+    'Only when the translation is wrong or doubtful, end with one short '
+    'paragraph of its own that says so plainly and suggests a better '
+    'wording. When it holds, do not mention having checked it.\n\n'
+    'Write like a footnote: straight to the point, no greeting and no '
+    'headings, usually two to five sentences and under about 120 words. '
+    'For a plain word its meaning is enough. $_style',
+    pair,
+  );
 
-  static const systemPrompt =
-      'You help someone reading an English translation of a Japanese novel. '
-      'They selected some words of the translation, or of the Japanese '
-      'source, and want to understand them: what they mean, or why they '
-      'were translated that way. You made this translation yourself, so '
-      'speak of its choices as your own, never as some translator\'s (the '
-      'reader may have changed lines by hand since).\n\n'
-      'Answer briefly and concretely. Point to the Japanese words they '
-      'translate (with reading and a literal meaning), or for selected '
-      'Japanese, to the English that renders it. The first time you name '
-      'those Japanese words, write them in bold, copied exactly as they '
-      'stand in the source and with nothing else in the bold. Explain the '
-      'meaning '
-      'and nuance in context, and say why the English fits or what it '
-      'changes or loses. Mention honorifics, set phrases, wordplay, slang '
-      'or cultural references when they matter. If the translation looks '
-      'wrong, say so plainly and suggest a better wording. When the reader '
-      'only wants the meaning of a word, give it without a lecture.\n\n'
-      'Keep the first answer under about 150 words unless asked for more. '
+  /// The talk after the footnote, or from a question of the reader's own:
+  /// about getting the line right. The reader often can't read the original,
+  /// so the model has to weigh what they suggest against it.
+  static String conversationPromptFor(LanguagePair pair) => _named(
+    'You help someone reading a novel translated from Japanese to English. '
+    'They stopped at some words to ask about them, and want the line right '
+    'before they read on. $_ownTranslation They may not know Japanese.\n\n'
+    '- Answer what they ask first, briefly and concretely, from the '
+    'Japanese and what happens around it.\n'
+    '- When they doubt a line, work it out from the Japanese again instead '
+    'of defending the translation. When the Japanese leaves out who acts, '
+    'speaks or is spoken to, say who it is, what in the text shows it, and '
+    'how sure you are.\n'
+    '- When they suggest a reading, check it against the Japanese before '
+    'agreeing. If it doesn\'t fit, say so plainly and why, and give the '
+    'reading that does. Do not agree just to please them.\n'
+    '- When the translation turns out wrong, give the corrected line. When '
+    'it is right, say so.\n'
+    '- Asked to fix it without being told what is wrong, fix what you found '
+    'wrong or doubtful; if there is nothing, say that and ask what bothers '
+    'them.\n\n'
+    '$_naming\n\n'
+    'Keep answers under about 150 words unless asked for more. $_style',
+    pair,
+  );
+
+  static const _ownTranslation =
+      'You made this translation yourself, so speak of its choices as your '
+      'own, never as some translator\'s (the reader may have changed lines '
+      'by hand since).';
+
+  static const _naming =
+      'Name the Japanese words you explain (with reading and a literal '
+      'meaning). The first time you name the ones selected, write them in '
+      'bold, copied exactly as they stand in the source and with nothing '
+      'else in the bold.';
+
+  static const _style =
       'Use Markdown sparingly (bold, short lists). Do not repeat the whole '
       'passage back.';
+
+  /// [prompt], written for Japanese to English, with the languages of [pair].
+  static String _named(String prompt, LanguagePair pair) {
+    if (pair.isJapaneseToEnglish) return prompt;
+    final out = prompt
+        .replaceAll('English', pair.target.name)
+        .replaceAll('Japanese', pair.source.name);
+    return pair.source.isJapanese
+        ? out
+        : out.replaceAll(
+            ' (with reading and a literal meaning)',
+            ' (with a literal meaning)',
+          );
+  }
 
   /// The tools a follow-up has: to read more of the book and to change
   /// what the reader wants changed. Work on whole chapters is for the
@@ -338,14 +396,17 @@ class PassageExplainer {
   };
 
   /// The system prompt once the reader writes back and the model gets
-  /// [followUpTools]: still explaining first, with the rules for changes.
+  /// [followUpTools]: [conversationPromptFor] with the rules for changes.
   static String followUpPromptFor(LanguagePair pair) {
     final target = pair.target.name;
     final source = pair.source.name;
-    return '${systemPromptFor(pair)}\n\n'
-        'From the second message on you also have tools:\n'
-        '- Answer questions in words. Change the translation only when the '
-        'reader asks for a change or agrees to one you suggested.\n'
+    return '${conversationPromptFor(pair)}\n\n'
+        'You have tools:\n'
+        '- When the reader asks for a change, or you find together that a '
+        'line is wrong, propose the fix with a tool in the same answer, '
+        'with a sentence on why, instead of asking whether to. A question '
+        'about a line that is right gets an answer in words and no '
+        'change.\n'
         '- Paragraphs have names like c12.3 (chapter 12, paragraph 3). Use '
         'read_chapter or search when the answer lies outside the passage you '
         'were given. read_summaries says what happened before this passage: '
@@ -378,7 +439,7 @@ class PassageExplainer {
         role: 'user',
         content: i == 0
             ? '${AddedParagraphsBlock.wrap(context.target.map((p) => p.alias), context.prompt())}'
-                  'Explain “${context.selection}”.'
+                  '${turn.question ?? 'Explain “${context.selection}”.'}'
             : turn.question ?? '',
       ),
       mpa.ChatMessage(
@@ -396,7 +457,9 @@ class PassageExplainer {
         'role': 'system',
         'content': context.untranslated
             ? untranslatedPromptFor(context.languages)
-            : systemPromptFor(context.languages),
+            : turns.length == 1 && turns.single.question == null
+            ? systemPromptFor(context.languages)
+            : conversationPromptFor(context.languages),
       },
     ];
     for (var i = 0; i < turns.length; i++) {

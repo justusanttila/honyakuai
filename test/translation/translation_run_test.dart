@@ -17,6 +17,7 @@ import 'package:honyakuai/features/translation/data/models/translation_batch.dar
 import 'package:honyakuai/features/translation/data/repositories/translation_repository.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_orchestrator.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_progress_tracker.dart';
+import 'package:honyakuai/features/translation/domain/session/translation_session.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_state.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -203,6 +204,24 @@ void main() {
     expect(run.stats.wasStopped, isFalse);
     expect(run.container.read(isTranslatingProvider), isFalse);
     expect(run.container.read(activeRunProvider), isNull);
+  });
+
+  test('a run begins a conversation of its own', () async {
+    final run = await _book((_, _) => null);
+    final sessions = run.db.aiSessionsDao;
+    const kind = TranslationSessionService.translatorKind;
+    await sessions.startSession(run.bookId, kind);
+    await sessions.startSession(run.bookId, 'editor');
+    final found = <bool>[];
+    run.orchestrator.during = (batch) async {
+      found.add(await sessions.activeSession(run.bookId, kind) != null);
+      await sessions.startSession(run.bookId, kind);
+    };
+    await run.start();
+
+    // The one from before is gone; the batches share the new one.
+    expect(found, [false, true, true]);
+    expect(await sessions.activeSession(run.bookId, 'editor'), isNotNull);
   });
 
   test('the bar moves within the first batch, while the model thinks and as '

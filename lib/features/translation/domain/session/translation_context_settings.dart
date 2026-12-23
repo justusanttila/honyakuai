@@ -7,16 +7,19 @@ import '../../../../core/providers/settings_provider.dart';
 import 'batch_sizing.dart';
 import 'context_pruning.dart';
 
-/// What a new translation session starts with: the first batch after the
-/// model changed, the session was reset, or work resumed on a book.
+/// What a new translation session starts with: the first batch of a run,
+/// and the first after the model changed.
 enum SessionSeed {
   /// Only the rules and the glossary.
   none,
 
-  /// The English of the last few batches, so voice and names carry over.
+  /// The translation of the last few batches, so voice and names carry
+  /// over.
   english,
 
-  /// Source and English of the last few batches: costs more, helps most.
+  /// Source and translation of the last few batches: costs more, and shows
+  /// how what the source leaves unsaid was read, such as who a sentence is
+  /// about.
   pairs,
 }
 
@@ -46,8 +49,8 @@ class TranslationContextSettings {
   const TranslationContextSettings({
     this.longContext = true,
     this.contextLength = defaultContextLength,
-    this.seed = SessionSeed.english,
-    this.seedBatches = 3,
+    this.seed = SessionSeed.pairs,
+    this.seedBatches = 6,
     this.maxBatchTokens = BatchSizing.defaultBatchTokens,
   });
 

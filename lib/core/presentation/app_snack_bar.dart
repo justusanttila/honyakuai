@@ -89,10 +89,12 @@ class Snacks {
 
   /// Shows [message] in place of any snack bar already up. It closes by
   /// itself after [duration]: longer for warnings, errors and ones with an
-  /// action, so there is time to read or press it.
+  /// action, so there is time to read or press it. With [atBottom] it comes
+  /// in from the bottom, where it leaves the first lines of a page free.
   void show(
     String message, {
     SnackKind kind = SnackKind.info,
+    bool atBottom = false,
     Duration? duration,
     String? actionLabel,
     VoidCallback? onAction,
@@ -109,6 +111,7 @@ class Snacks {
           key: ObjectKey(entry),
           message: message,
           kind: kind,
+          atBottom: atBottom,
           duration: duration ?? _defaultDuration(kind, hasAction),
           actionLabel: hasAction ? actionLabel : null,
           onAction: hasAction ? onAction : null,
@@ -277,6 +280,7 @@ class _SnackOverlay extends StatefulWidget {
     super.key,
     required this.message,
     required this.kind,
+    required this.atBottom,
     required this.duration,
     required this.actionLabel,
     required this.onAction,
@@ -285,6 +289,7 @@ class _SnackOverlay extends StatefulWidget {
 
   final String message;
   final SnackKind kind;
+  final bool atBottom;
   final Duration duration;
   final String? actionLabel;
   final VoidCallback? onAction;
@@ -301,7 +306,7 @@ class _SnackOverlayState extends State<_SnackOverlay>
     duration: const Duration(milliseconds: 300),
   );
   late final _slide = Tween(
-    begin: const Offset(0, -1),
+    begin: Offset(0, widget.atBottom ? 1 : -1),
     end: Offset.zero,
   ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
   late final _fade = CurvedAnimation(
@@ -335,9 +340,11 @@ class _SnackOverlayState extends State<_SnackOverlay>
 
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.paddingOf(context).top;
+    final padding = MediaQuery.paddingOf(context);
+    final atBottom = widget.atBottom;
     return Positioned(
-      top: top + 8,
+      top: atBottom ? null : padding.top + 8,
+      bottom: atBottom ? padding.bottom + 8 : null,
       left: 0,
       right: 0,
       child: SlideTransition(
@@ -347,7 +354,7 @@ class _SnackOverlayState extends State<_SnackOverlay>
           child: Center(
             child: Dismissible(
               key: const ValueKey('app-snack-bar'),
-              direction: DismissDirection.up,
+              direction: atBottom ? DismissDirection.down : DismissDirection.up,
               onDismissed: (_) => widget.onGone(),
               child: GestureDetector(
                 onTap: _close,

@@ -60,7 +60,8 @@ class EditorEntryView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  if (added.isNotEmpty)
+                  // Ask is about its passage throughout.
+                  if (added.isNotEmpty && !chat.aside)
                     InkWell(
                       key: const ValueKey('sent-paragraphs'),
                       borderRadius: BorderRadius.circular(6),
