@@ -5,6 +5,7 @@ import '../../../core/text/furigana.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../paragraphs/domain/chapter_text.dart';
+import '../../translation/domain/services/constants.dart';
 import '../../translation/domain/services/html_debris.dart';
 import 'dialogue_quotes.dart';
 import 'review_repository.dart';
@@ -213,7 +214,7 @@ class PassageRetranslator {
         'names, terms, tense and person. Translate everything into $t, '
         'including terms and sound effects; leave no $s words. Use the '
         'glossary renderings exactly. Keep the quotation marks around '
-        'dialogue.'
+        'dialogue. $bracketsRule'
         '${pair.translationRules.isEmpty ? '' : ' ${pair.translationRules.join(' ')}'}'
         ' Give one line per paragraph, with no line breaks, and never merge '
         'or split paragraphs.';
@@ -228,6 +229,7 @@ class PassageRetranslator {
       'everything into English, including names written in kana, terms and '
       'sound effects; leave no Japanese characters. Use the glossary '
       'renderings exactly. Keep the quotation marks around dialogue. '
+      '$bracketsRule '
       'Translate -tachi (たち/達) naturally from context '
       '("Kazuto and his friends", "Kazuto\'s group", "they", or the people\'s '
       'names when the scene makes clear who they are), never as "and others", '

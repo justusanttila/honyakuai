@@ -39,6 +39,19 @@ void main() {
     expect(prompt, isNot(contains('English')));
   });
 
+  test('brackets around skills follow the original in every language', () {
+    for (final pair in [koEn, esDe, jaDe, LanguagePair.japaneseToEnglish]) {
+      for (final prompt in [
+        sessionSystemPromptFor(pair),
+        PassageRetranslator.systemPromptFor(pair),
+        editorSystemPromptFor(pair),
+      ]) {
+        expect(prompt, contains('add none where it has none'));
+        expect(prompt, isNot(contains('enclosed in <>')));
+      }
+    }
+  });
+
   test('metadata, review and explain prompts name the languages', () {
     expect(TranslationPrompts.metadataTemplate(koEn), contains('Korean'));
     expect(PassageRetranslator.systemPromptFor(koEn), contains('Korean'));
