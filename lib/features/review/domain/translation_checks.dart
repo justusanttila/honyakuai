@@ -16,7 +16,7 @@ import 'translation_issue.dart';
 abstract final class TranslationChecks {
   /// Raised when a rule changes what is flagged in text already translated:
   /// every book is then checked again once (`UpgradeRecheck`).
-  static const rulesVersion = 1;
+  static const rulesVersion = 2;
 
   static final RegExp _imagePlaceholder = RegExp(r'\{\{IMG:(\d+)\}\}');
 

@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, iOS, Windows, macOS and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 30),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 31),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
