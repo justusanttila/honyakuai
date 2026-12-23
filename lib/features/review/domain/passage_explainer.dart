@@ -332,6 +332,7 @@ class PassageExplainer {
     'list_chapters',
     'list_glossary',
     'edit_translation',
+    'replace_text',
     'update_glossary',
     'retranslate_passages',
   };
@@ -356,6 +357,10 @@ class PassageExplainer {
         'it will be printed: keep the quotation marks around dialogue, the '
         '*emphasis*, the {{IMG:2}} pictures and everything the reader did '
         'not ask about.\n'
+        '- To change only a word or phrase, call replace_text instead of '
+        'writing the paragraph again: `where` names the paragraph. Name a '
+        'chapter or the book there only when the reader wants it changed '
+        'everywhere, and search for it first.\n'
         '- To translate a paragraph again from the $source, call '
         'retranslate_passages. To change how a name or term is translated '
         'from now on, call update_glossary; list_glossary shows what it '

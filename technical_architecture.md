@@ -620,12 +620,15 @@ because they reject forced tool choice.
   (`editor_tools.dart`) are `list_chapters`, `read_chapter`,
   `read_summaries`, `edit_summary`, `search`,
   `list_issues`, `run_checks`, `find_leftover_japanese`, `flag_issue`,
-  `edit_translation`, `update_glossary`, `shift_translations`,
+  `edit_translation`, `replace_text`, `update_glossary`, `shift_translations`,
   `edit_title`, `retranslate_chapters` and `retranslate_passages`. Edits arrive as proposals to approve or reject,
   and each turn can be undone. An approved one is applied and stored at
   once, also while others of the same reply wait; the model answers when
   all are decided. One that would change nothing goes back to the model
-  without a card. A proposal passed over with a new message
+  without a card. `replace_text` (`TextReplacement`) finds and replaces
+  words in named paragraphs, chapters or the whole book as one card, with
+  an edit for each chapter; approved, it changes only the paragraphs that
+  still read as they did when the card was made. A proposal passed over with a new message
   can still be applied (`EditorChat.applySkipped`): the tool runs without
   the model, checked against the text shown, and the model is told in the
   conversation. The conversation is stored in

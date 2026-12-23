@@ -17,6 +17,7 @@ import 'dialogue_quotes.dart';
 import 'editor_tasks.dart';
 import 'passage_retranslator.dart';
 import 'review_repository.dart';
+import 'text_replacement.dart';
 import 'translation_issue.dart';
 import 'translation_shift.dart';
 
@@ -86,7 +87,8 @@ class EditorWorkspace {
   int resultCharBudget = 24000;
 
   /// The text each proposed edit was shown against, by tool call id and
-  /// paragraph number. Applying the edit checks the paragraphs still read
+  /// paragraph number (for `replace_text`, which reaches over chapters, the
+  /// paragraph's row id). Applying the edit checks the paragraphs still read
   /// so, so an earlier approved edit to the same paragraph is never lost.
   final Map<String, Map<int, String?>> shownBefore;
 
@@ -99,6 +101,7 @@ class EditorWorkspace {
 /// Names of tools that change the book. They wait for approval.
 const editorMutatingTools = {
   'edit_translation',
+  'replace_text',
   'edit_summary',
   'edit_title',
   'update_glossary',
@@ -171,6 +174,7 @@ How to work:
 $_omittedSubjectsRule
 - When an edit makes a summary line wrong, above all who did what, give the corrected line in edit_translation's `summary`. When only the summary is wrong, call edit_summary. A line marked (may be outdated) was near a change made by hand: check it against the text before you rely on it, and set it right with edit_summary.
 - To change the translation, call edit_translation. It replaces every paragraph from `from` to `to`, so `lines` must hold exactly one line for each paragraph in that range, in order, including the ones you leave as they are (copy those unchanged). To fix one paragraph, give only `from` and one line; to fix paragraphs that are far apart, make one call for each. Each line is the whole paragraph as it will be printed; only a paragraph that must be printed as two has a line break in it. Keep the quotation marks around dialogue, the *emphasis* and the punctuation. $bracketsRule Each edit is shown to the user as a proposal; keep each proposal small and focused so it is easy to approve.
+- To change a word, name or phrase and nothing else, in one paragraph or in many, call replace_text instead of writing the paragraphs again. Search for it first, so you know what it will change: leave out with `except` the paragraphs where it means something else, and set right with edit_translation what no longer fits around it ("a" before a vowel, a verb form). It leaves titles and the glossary alone: for a name or term, call update_glossary as well, and edit_title where a title has it.
 - For leftover Japanese, passages flagged while reading or glossary misses, call retranslate_passages: it translates just those paragraphs again from the Japanese, with their context. Use edit_translation when you already know the fix.
 - When the English is off by one, each paragraph holding the translation of the one before or after it, call shift_translations instead of writing the lines again: the text and its notes move along the paragraphs. Then fix or retranslate the paragraph left empty.
 - When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste. In a review of a chapter, check above all who does what to whom: read the summaries up to that chapter first, then follow in every scene who speaks, acts, gives and receives. Flag that only when you can name the clue in the original that contradicts the translation, and say what it is. flag_issue is for problems you leave for the user: when you fix a problem with edit_translation, do not flag it as well. An edit to a paragraph closes the notes on it.
@@ -227,6 +231,7 @@ List<mpa.RegisteredTool> buildEditorTools(
     capped(_listGlossary(ws)),
     capped(_updateTasks(ws)),
     capped(_editTranslation(ws), changes: true),
+    capped(_replaceText(ws), changes: true),
     capped(_editSummary(ws), changes: true),
     capped(_shiftTranslations(ws), changes: true),
     capped(_editTitle(ws), changes: true),
@@ -1090,6 +1095,265 @@ mpa.RegisteredTool _editTranslation(EditorWorkspace ws) => mpa.RegisteredTool(
   }),
 );
 
+mpa.RegisteredTool _replaceText(EditorWorkspace ws) => mpa.RegisteredTool(
+  policy: mpa.ToolExecutionPolicy.requiresApproval,
+  definition: mpa.ToolDefinition(
+    name: 'replace_text',
+    description:
+        'Find a word or phrase in the English and put another in its place, '
+        'everywhere in the paragraphs, chapters or book named in `where`. '
+        'The rest of each paragraph stays as it is. The user approves all '
+        'of it as one change.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'find': {
+          'type': 'string',
+          'description':
+              'The words to replace, exactly as the English has them. Plain '
+              'text, not a pattern.',
+        },
+        'replace': {
+          'type': 'string',
+          'description': 'What to put there. Empty to take the words out.',
+        },
+        'where': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'description':
+              'Paragraphs like c12.3, whole chapters like c12, or "book" for '
+              'the whole book.',
+        },
+        'except': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'description': 'Paragraphs like c12.3 to leave as they are.',
+        },
+        'match_case': {
+          'type': 'boolean',
+          'description':
+              'Default true. With false, "The hero" is found too when find '
+              'is "the hero"; the replacement is put in as written.',
+        },
+        'whole_words': {
+          'type': 'boolean',
+          'description':
+              'Default true: "Yuki" is found in "Yuki\'s" but not in '
+              '"Yukiko".',
+        },
+        'reason': {
+          'type': 'string',
+          'description': 'A few words on why, shown to the user.',
+        },
+      },
+      'required': ['find', 'replace', 'where'],
+    },
+  ),
+  handler: _safe((call, _) async {
+    final replacement = _replacement(call.arguments);
+    final shown = ws.shownBefore.remove(call.id);
+    final places = await _placesToReplace(ws, call.arguments, replacement);
+    // Only what the card counted is changed: a paragraph that reads
+    // differently since, or has the words only now, was not approved.
+    final chapters = <int, List<ChapterParagraph>>{};
+    final left = <String>[];
+    for (final p in places) {
+      if (shown == null || shown[p.id] == p.translation) {
+        (chapters[p.chapterIndex] ??= []).add(p);
+      } else {
+        left.add(p.alias);
+      }
+    }
+    final glossary = await ws.loadGlossary();
+    final changed = <String>[];
+    final failures = <String>[];
+    for (final MapEntry(key: chapterIndex, value: paragraphs)
+        in chapters.entries) {
+      final where = paragraphs.length == 1
+          ? paragraphs.single.alias
+          : 'chapter ${chapterIndex + 1}';
+      try {
+        final applied = await ws.repository.replaceLines(
+          bookId: ws.bookId,
+          chapterIndex: chapterIndex,
+          lines: {
+            for (final p in paragraphs)
+              p.number: replacement.applyTo(p.translation!),
+          },
+          glossary: glossary,
+          expectedBefore: {for (final p in paragraphs) p.number: p.translation},
+          turnId: ws.turnId,
+          description: '${_replacementLabel(replacement)} in $where',
+        );
+        ws.onEdit(applied);
+        for (final p in paragraphs) {
+          changed.add(p.alias);
+          if (ws.turnId case final turn?) ws.editedInTurn[p.alias] = turn;
+        }
+      } on ChapterBusyException catch (e) {
+        failures.add('$e');
+      } on StaleEditException catch (e) {
+        failures.add(e.message);
+      }
+    }
+    final notes = [
+      if (left.isNotEmpty)
+        'Left as they are, because their text changed after the user was '
+            'shown this: ${_someOf(left)}. Read them before you propose it '
+            'there again.',
+      ...failures,
+    ];
+    if (changed.isEmpty) {
+      return _result(call, 'Not applied. ${notes.join(' ')}', error: true);
+    }
+    return _result(
+      call,
+      [
+        'Applied: ${_replacementLabel(replacement)} in '
+            '${_paragraphCount(changed.length)}: ${_someOf(changed)}.',
+        ...notes,
+      ].join(' '),
+    );
+  }),
+);
+
+TextReplacement _replacement(_Args args) => TextReplacement(
+  find: '${args['find'] ?? ''}',
+  replace: '${args['replace'] ?? ''}',
+  matchCase: args['match_case'] != false,
+  wholeWords: args['whole_words'] != false,
+);
+
+String _replacementLabel(TextReplacement r) => r.replace.isEmpty
+    ? 'Remove “${r.find}”'
+    : 'Replace “${r.find}” with “${r.replace}”';
+
+String _paragraphCount(int count) =>
+    count == 1 ? '1 paragraph' : '$count paragraphs';
+
+/// The first of [aliases], so a change all over the book stays short.
+String _someOf(List<String> aliases) =>
+    '${aliases.take(20).join(', ')}'
+    '${aliases.length > 20 ? ' and ${aliases.length - 20} more' : ''}';
+
+/// The names an argument lists, also when the model gave only one.
+List<String> _names(Object? value) => [
+  for (final name in value is List ? value : [?value])
+    if ('$name'.trim().isNotEmpty) '$name'.trim(),
+];
+
+final _chapterName = RegExp(r'^c?(\d+)$', caseSensitive: false);
+
+/// The translated paragraphs a `replace_text` call changes, in the book's
+/// order. Throws [ArgumentError] when there are none, or when one would be
+/// left empty.
+Future<List<ChapterParagraph>> _placesToReplace(
+  EditorWorkspace ws,
+  _Args args,
+  TextReplacement replacement,
+) async {
+  var wholeBook = false;
+  final chapters = <int>{};
+  final numbers = <int, Set<int>>{};
+  final where = _names(args['where']);
+  if (where.isEmpty) {
+    throw ArgumentError(
+      'where must name paragraphs like c12.3, chapters like c12, or "book".',
+    );
+  }
+  for (final name in where) {
+    if (name.toLowerCase() == 'book') {
+      wholeBook = true;
+    } else if (_chapterName.firstMatch(name) case final match?) {
+      chapters.add(int.parse(match.group(1)!) - 1);
+    } else if (ChapterText.parseAlias(name) case final at?) {
+      (numbers[at.chapterIndex] ??= {}).add(at.number);
+    } else {
+      throw ArgumentError(
+        '"$name" is not a place: where takes paragraphs like c12.3, chapters '
+        'like c12, or "book".',
+      );
+    }
+  }
+  final except = [
+    for (final name in _names(args['except'])) _alias(name, 'except'),
+  ];
+
+  final indices = {...chapters, ...numbers.keys}.toList()..sort();
+  final open = wholeBook
+      ? await ws.repository.openChapters(ws.bookId)
+      : [
+          for (final index in indices)
+            await ws.repository.chapter(ws.bookId, index),
+        ];
+  final searched = <ChapterParagraph>[];
+  for (final OpenChapter(:document, chapterIndex: index) in open) {
+    final kept = {
+      for (final at in except)
+        if (at.chapterIndex == index) document.paragraph(at.number)?.id,
+    };
+    Set<int>? named;
+    if (!wholeBook && !chapters.contains(index)) {
+      named = {};
+      for (final number in numbers[index]!) {
+        final p = document.paragraph(number);
+        if (p == null) {
+          throw ArgumentError(
+            '${ChapterText.aliasFor(index, number)} is not a paragraph of '
+            'chapter ${document.number}.',
+          );
+        }
+        named.add(p.id);
+      }
+    }
+    searched.addAll([
+      for (final p in document.paragraphs)
+        if (p.isTranslated &&
+            !kept.contains(p.id) &&
+            (named == null || named.contains(p.id)))
+          p,
+    ]);
+  }
+
+  final found = [
+    for (final p in searched)
+      if (replacement.countIn(p.translation!) > 0) p,
+  ];
+  if (found.isEmpty) {
+    final loose = TextReplacement(
+      find: replacement.find,
+      replace: replacement.replace,
+      matchCase: false,
+      wholeWords: false,
+    );
+    final near = [
+      for (final p in searched)
+        if (loose.countIn(p.translation!) > 0) p.alias,
+    ];
+    throw ArgumentError(
+      'The translation there has no “${replacement.find}”.'
+      '${near.isEmpty ? '' : ' With other capitals or inside longer words it is in ${_someOf(near)}: see match_case and whole_words.'}',
+    );
+  }
+  final changing = [
+    for (final p in found)
+      if (replacement.applyTo(p.translation!) != p.translation) p,
+  ];
+  if (changing.isEmpty) throw ArgumentError(_nothingToChange);
+  final emptied = [
+    for (final p in changing)
+      if (ReviewRepository.tidied(replacement.applyTo(p.translation!)).isEmpty)
+        p.alias,
+  ];
+  if (emptied.isNotEmpty) {
+    throw ArgumentError(
+      'This would leave ${_someOf(emptied)} empty, and a paragraph cannot '
+      'be. Leave them out with except.',
+    );
+  }
+  return changing;
+}
+
 mpa.RegisteredTool _updateGlossary(EditorWorkspace ws) => mpa.RegisteredTool(
   policy: mpa.ToolExecutionPolicy.requiresApproval,
   definition: mpa.ToolDefinition(
@@ -1430,6 +1694,10 @@ class EditPreview {
 /// How many paragraphs the approval card of a move shows.
 const _shiftRowsShown = 6;
 
+/// How many paragraphs the approval card of a `replace_text` call holds: it
+/// is stored with the chat, and a name can be in thousands.
+const _replaceRowsShown = 100;
+
 /// The summary lines [lines] changes, as rows of the approval card.
 Future<List<({String alias, String source, String before, String after})>>
 _summaryRows(
@@ -1528,6 +1796,45 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
       } on ArgumentError catch (e) {
         return EditPreview(
           title: 'Edit',
+          rows: const [],
+          error: '${e.message}',
+        );
+      }
+    case 'replace_text':
+      try {
+        final replacement = _replacement(args);
+        final places = await _placesToReplace(ws, args, replacement);
+        ws.shownBefore[call.id] = {for (final p in places) p.id: p.translation};
+        final count = places.fold(
+          0,
+          (sum, p) => sum + replacement.countIn(p.translation!),
+        );
+        final chapters = {for (final p in places) p.chapterIndex}.length;
+        return EditPreview(
+          title: _replacementLabel(replacement),
+          rows: [
+            for (final p in places.take(_replaceRowsShown))
+              (
+                alias: p.alias,
+                source: p.source,
+                before: p.translation!,
+                after: ReviewRepository.tidied(
+                  replacement.applyTo(p.translation!),
+                ),
+              ),
+          ],
+          reason: [
+            '${args['reason'] ?? ''}'.trim(),
+            '${count == 1 ? '1 place' : '$count places'} in '
+                '${_paragraphCount(places.length)}'
+                '${chapters == 1 ? '' : ' of $chapters chapters'}.',
+            if (places.length > _replaceRowsShown)
+              'The first $_replaceRowsShown paragraphs are listed.',
+          ].where((line) => line.isNotEmpty).join('\n'),
+        );
+      } on ArgumentError catch (e) {
+        return EditPreview(
+          title: 'Replace “${args['find'] ?? ''}”',
           rows: const [],
           error: '${e.message}',
         );
