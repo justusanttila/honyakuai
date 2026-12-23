@@ -11,7 +11,7 @@ import 'added_paragraphs.dart';
 import 'translation_checks.dart';
 
 /// What the model sees when asked to explain a few selected words: the
-/// paragraphs holding them with a few before and one after, each with its
+/// paragraphs holding them with a few before and after, each with its
 /// Japanese source, and the glossary entries that touch them. Nothing of
 /// the long translation session goes along, so a question stays small and
 /// quick.
@@ -48,12 +48,14 @@ class ExplainContext {
   /// The paragraphs the selection covers.
   final List<ChapterParagraph> target;
 
-  /// The paragraph after the selection's, if there is one in the chapter.
+  /// The paragraphs following the selection's, at most [paragraphsAfter] of
+  /// its chapter: a line is often given its speaker only after it.
   final List<ChapterParagraph> after;
 
   final List<GlossaryEntry> glossary;
 
   static const paragraphsBefore = 5;
+  static const paragraphsAfter = 3;
 
   /// At most this many glossary entries go along.
   static const maxGlossary = 15;
@@ -82,7 +84,10 @@ class ExplainContext {
       selection: cleanSelection,
       before: paragraphs.sublist(math.max(0, from - paragraphsBefore), from),
       target: target,
-      after: to + 1 < paragraphs.length ? [paragraphs[to + 1]] : const [],
+      after: paragraphs.sublist(
+        to + 1,
+        math.min(paragraphs.length, to + 1 + paragraphsAfter),
+      ),
       glossary: glossaryFor(
         target,
         cleanSelection,

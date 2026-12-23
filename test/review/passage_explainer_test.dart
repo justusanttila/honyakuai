@@ -27,19 +27,18 @@ void main() {
     expect(explain.selection, 'Demon King');
     expect(explain.before.map((p) => p.alias), ['c3.1']);
     expect(explain.target.map((p) => p.alias), ['c3.2']);
-    expect(explain.after.map((p) => p.alias), ['c3.3']);
+    expect(explain.after.map((p) => p.alias), ['c3.3', 'c3.4']);
     expect(explain.glossary.map((e) => e.term), ['魔王']);
     final prompt = explain.prompt();
     expect(prompt, contains('c3.2 *\nJA: 魔王が来た。\nEN: The Demon King came.'));
     expect(prompt, contains('- 魔王 (maou) → Demon King'));
-    expect(prompt, isNot(contains('四だ')));
     expect(prompt, isNot(contains('勇者')));
   });
 
-  test('a few paragraphs lead up to the selection, one follows', () {
+  test('a few paragraphs before and after the selection go along', () {
     final long = paired(
-      [for (var i = 1; i <= 9; i++) '文$i。'].join('\n\n'),
-      [for (var i = 1; i <= 9; i++) 'Line $i.'].join('\n\n'),
+      [for (var i = 1; i <= 12; i++) '文$i。'].join('\n\n'),
+      [for (var i = 1; i <= 12; i++) 'Line $i.'].join('\n\n'),
     );
     final explain = ExplainContext.fromDocument(
       long,
@@ -47,7 +46,7 @@ void main() {
       selection: 'Line',
     )!;
     expect(explain.before.map((p) => p.number), [3, 4, 5, 6, 7]);
-    expect(explain.after.map((p) => p.number), [9]);
+    expect(explain.after.map((p) => p.number), [9, 10, 11]);
   });
 
   test('says when the selection is Japanese source text', () {

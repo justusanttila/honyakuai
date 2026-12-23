@@ -774,7 +774,7 @@ what they mean, why they are used and what they refer to, with a doubt about
 the translation last (`PassageExplainer.systemPromptFor`). That answer is one
 plain streamed text request, no tools: `ExplainContext`
 (review/domain/passage_explainer.dart) sends the selection's paragraphs with
-up to five before and one after (same chapter), each with its Japanese, plus glossary entries whose term is in the
+up to five before and three after (same chapter), each with its Japanese, plus glossary entries whose term is in the
 source or whose English is in the selection.
 
 When the reader writes back, or asks a question of their own first (the
