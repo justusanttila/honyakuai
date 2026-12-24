@@ -460,6 +460,24 @@ void main() {
     expect(run.container.read(isTranslatingProvider), isFalse);
   });
 
+  test('a stopped run counts as running until its Undo is written, so another '
+      'started meanwhile cannot lose its hold on the book', () async {
+    final run = await _book((_, _) => null);
+    for (var i = 0; i < 3; i++) {
+      await run.markTranslated(i);
+    }
+    run.orchestrator.before = (batch) {
+      if (batch.chapterIndices.single == 1) run.notifier.cancelTranslation();
+    };
+    final heldAtEnd = <bool>[];
+    run.container.listen(isTranslatingProvider, (_, running) {
+      if (running) return;
+      heldAtEnd.add(run.container.read(activeRunProvider) != null);
+    });
+    await run.start();
+    expect(heldAtEnd, [false]);
+  });
+
   test('nothing to translate completes at once', () async {
     final run = await _book((_, _) => null);
     await run.markTranslated(0);

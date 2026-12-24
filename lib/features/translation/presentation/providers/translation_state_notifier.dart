@@ -322,7 +322,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     }
     if (reason == null) return true;
     state = TranslationState.error(message: reason);
-    ref.read(isTranslatingProvider.notifier).state = false;
     return false;
   }
 
@@ -376,7 +375,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
               'Unsupported file format. '
               'Please select an EPUB file.',
         );
-        ref.read(isTranslatingProvider.notifier).state = false;
         return;
       }
 
@@ -498,7 +496,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             totalTime: session.elapsedTime,
           );
         }
-        ref.read(isTranslatingProvider.notifier).state = false;
         return;
       }
 
@@ -661,7 +658,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Get final metrics
       final metrics = await progressTracker.getSessionMetrics();
-      ref.read(isTranslatingProvider.notifier).state = false;
       if (mounted) {
         ref
             .read(lastTranslationRunStatsProvider.notifier)
@@ -689,7 +685,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Check if this is a cancellation
       if (e is DioException && e.type == DioExceptionType.cancel) {
         AppLogger().i('Translation cancelled by user');
-        ref.read(isTranslatingProvider.notifier).state = false;
         final session = progressTracker.currentSession;
         final duration = session?.elapsedTime ?? Duration.zero;
         final completedBatches = progressTracker.completedBatches;
@@ -717,7 +712,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         }
       } else {
         AppLogger().e('Failed to start translation', error: e);
-        ref.read(isTranslatingProvider.notifier).state = false;
         if (mounted) {
           state = TranslationState.error(
             message: 'Failed to start translation',

@@ -36,14 +36,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
     _load();
     // A run started by hand ending is the queue's cue to go on.
     ref.listen<bool>(isTranslatingProvider, (was, now) {
-      if (was == true && !now && !_pumping) {
-        final stats = ref.read(lastTranslationRunStatsProvider);
-        if (stats?.wasStopped == true && state.waiting.isNotEmpty) {
-          _update(state.copyWith(paused: true));
-          return;
-        }
-        Timer.run(_pump);
-      }
+      if (was == true && !now && !_pumping) Timer.run(_afterRunByHand);
     });
   }
 
@@ -62,6 +55,18 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
   int _failed = 0;
 
   final _random = Random();
+
+  /// Goes on after a run started by hand, or holds the queue when that run
+  /// was stopped, by hand or because the model can't be reached.
+  void _afterRunByHand() {
+    if (!mounted || _pumping || ref.read(isTranslatingProvider)) return;
+    final stats = ref.read(lastTranslationRunStatsProvider);
+    if (stats?.wasStopped == true && state.waiting.isNotEmpty) {
+      _update(state.copyWith(paused: true));
+      return;
+    }
+    unawaited(_pump());
+  }
 
   void _load() {
     try {
