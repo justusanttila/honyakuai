@@ -66,7 +66,7 @@ void bookFileDropped(List<String> paths) {
   }
   Snacks.of(context).warning(
     '${p.basename(paths.first)} is not a book file HonyakuAI reads. '
-    'Drop an EPUB or a translation file (.honyaku).',
+    'Drop ${InputStyleRegistry.importable}.',
   );
 }
 
@@ -103,7 +103,7 @@ class DropHint extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'EPUB or translation file',
+                  'EPUB, text or translation file',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ],

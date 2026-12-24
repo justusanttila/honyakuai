@@ -17,6 +17,17 @@ class BookParseResult {
   });
 }
 
+/// Thrown when a file holds no book the app could read, with a reason the
+/// user can do something with.
+class UnreadableBookException implements Exception {
+  UnreadableBookException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Abstract base class for all input format parsers.
 ///
 /// Implement this to support a new source format (e.g. EPUB, Syosetu HTML,
@@ -29,7 +40,7 @@ abstract class BookInputParser {
   String get displayName;
 
   /// File extensions this parser accepts, lower-case including the dot
-  /// (e.g. `['.epub']`, `['.html', '.txt']`).
+  /// (e.g. `['.epub']`, `['.txt', '.md']`).
   List<String> get supportedExtensions;
 
   /// Returns `true` when this parser can handle the given [filePath].

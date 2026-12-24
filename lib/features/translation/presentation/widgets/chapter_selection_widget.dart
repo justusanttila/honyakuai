@@ -267,7 +267,7 @@ class ChapterSelectionWidget extends HookConsumerWidget {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'This EPUB may contain only front matter (TOC, copyright, etc.) or have an unusual structure.',
+                        'The file may hold only a contents or copyright page, or be put together in an unusual way.',
                         style: TextStyle(color: Colors.grey),
                         textAlign: TextAlign.center,
                       ),

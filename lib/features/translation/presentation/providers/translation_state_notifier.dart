@@ -372,8 +372,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       if (parser == null) {
         state = const TranslationState.error(
           message:
-              'Unsupported file format. '
-              'Please select an EPUB file.',
+              'This kind of file can\'t be read. '
+              'Choose ${InputStyleRegistry.importable}.',
         );
         return;
       }

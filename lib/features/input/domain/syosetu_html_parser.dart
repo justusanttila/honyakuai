@@ -36,7 +36,7 @@ class SyosetuHtmlParser extends BookInputParser {
   String get displayName => 'Syosetu HTML';
 
   @override
-  List<String> get supportedExtensions => const ['.html', '.txt'];
+  List<String> get supportedExtensions => const ['.html'];
 
   @override
   Future<BookParseResult> parse(String filePath) async {

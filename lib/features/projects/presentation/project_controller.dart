@@ -14,6 +14,7 @@ import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
 import '../../../services/chapter_notices.dart';
 import '../../books/domain/book_structure.dart';
+import '../../input/domain/book_input_parser.dart';
 import '../../input/domain/input_style_registry.dart';
 import '../domain/project_library.dart';
 
@@ -197,7 +198,8 @@ class ProjectController {
   ///
   /// A new book's chapters, text and pictures are stored right away
   /// (`BookStructure`), so it never needs its file again. When that fails,
-  /// the book page tries again as it opens.
+  /// the book page tries again as it opens. A file that holds no book the
+  /// app could read is not added: [UnreadableBookException] says why.
   ///
   /// With [readAsIs] the book is read in its own language, untranslated.
   /// A new book whose language turns out to be the translation language
@@ -208,6 +210,8 @@ class ProjectController {
     String? inputStyle,
     bool readAsIs = false,
   }) async {
+    final isNew =
+        await _db.booksDao.getBook(await newBookIdForPath(path)) == null;
     final book = await (projectId == null
         ? _library.addInNewSeries(path: path, inputStyle: inputStyle)
         : _library.addOrOpen(
@@ -217,6 +221,15 @@ class ProjectController {
           ));
     try {
       await ref.read(bookStructureProvider).takeFromFile(book.id);
+    } on UnreadableBookException {
+      if (isNew) {
+        // Its series was made for it.
+        await (projectId == null
+            ? _library.deleteProject(book.projectId!)
+            : _library.deleteBook(book.id));
+        await ref.read(ownBookFilesProvider).removeUnused(_db, stored: path);
+      }
+      rethrow;
     } catch (e, st) {
       AppLogger().w(
         'Could not store the chapters of ${book.id}',
