@@ -2,6 +2,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/database/daos/paragraphs_dao.dart' show ChapterListing;
 import '../../../core/text/furigana.dart';
+import '../../../core/utils/escaped_path.dart';
 import '../../paragraphs/domain/chapter_text.dart';
 import 'reader_document.dart';
 
@@ -332,7 +333,7 @@ ReaderImageRef? _resolveImage(ReaderSourceChapter chapter, String src) {
   if (value.startsWith('//')) return ReaderImageRef.url('https:$value');
   if (lower.startsWith('data:')) return ReaderImageRef.url(value);
   final base = p.posix.dirname(chapter.sourceHref);
-  final decoded = Uri.decodeFull(value.split('#').first);
+  final decoded = unescapedPath(value.split('#').first);
   final joined = p.posix.normalize(
     base.isEmpty || base == '.' ? decoded : p.posix.join(base, decoded),
   );

@@ -59,6 +59,22 @@ void main() {
     expect(refs, ['c2.1', 'c2.2', 'c2.4', 'c2.4']);
   });
 
+  test('a picture whose name has a percent sign does not keep the chapter '
+      'from opening', () {
+    final book = loadedBook([
+      chapter(
+        1,
+        'One',
+        [('あ', 'A.'), ('{{IMG:0}}', '{{IMG:0}}')],
+        images: ['../Images/100%.jpg'],
+      ),
+    ]);
+    final picture = book.chapters.single.blocks
+        .whereType<ReaderImageBlock>()
+        .single;
+    expect(picture.image.archivePath, 'Images/100%.jpg');
+  });
+
   test('shows the original where a paragraph has no translation', () {
     final book = loadedBook([
       chapter(

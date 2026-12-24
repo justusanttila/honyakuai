@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/database_provider.dart';
+import '../../../core/utils/escaped_path.dart';
 import '../../../services/app_logger.dart';
 import '../../translation_file/domain/translation_file.dart';
 
@@ -639,7 +640,7 @@ class BookImageStore {
     if (images.isEmpty) return null;
     String? inBook(String? href) {
       if (href == null || href.isEmpty) return null;
-      final decoded = Uri.decodeFull(href);
+      final decoded = unescapedPath(href);
       return matchPath(images, decoded, (k) => k);
     }
 
