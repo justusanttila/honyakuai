@@ -392,6 +392,7 @@ class PassageExplainer {
     'edit_translation',
     'replace_text',
     'edit_title',
+    'shift_translations',
     'update_glossary',
     'retranslate_passages',
   };
@@ -423,6 +424,12 @@ class PassageExplainer {
         'writing the paragraph again: `where` names the paragraph. Name a '
         'chapter or the book there only when the reader wants it changed '
         'everywhere, and search for it first.\n'
+        '- When the $target is off by one, each paragraph holding the '
+        'translation of the one before or after it, call shift_translations '
+        'instead of writing the lines again. It moves everything from `from` '
+        'to the end of the chapter, or to `to`, so first find with '
+        'read_chapter where it goes wrong and whether it comes right again. '
+        'Then call retranslate_passages for the paragraph left empty.\n'
         '- To change the $target title of a chapter or of the book, call '
         'edit_title: titles are not paragraphs, so the other tools leave '
         'them alone. The passage\'s chapter is the number before the dot in '

@@ -438,6 +438,42 @@ void main() {
       await unmount(tester, db);
     });
 
+    testWidgets('translations one paragraph off can be moved from here, and '
+        'moved back with Undo', (tester) async {
+      final backend = QueueBackend([
+        mpa.ToolTurn(
+          toolCalls: [
+            mpa.ToolCall(
+              id: 's1',
+              name: 'shift_translations',
+              arguments: {'from': 'c1.1', 'to': 'c1.2', 'direction': 'down'},
+            ),
+          ],
+        ),
+        mpa.ToolTurn(text: 'Moved.'),
+      ]);
+      final db = await pump(tester, backend, button: null);
+      final before = await translations(tester, db);
+      await ask(tester, 'Every line is one too early');
+      expect(backend.offered, contains('shift_translations'));
+      expect(await translations(tester, db), before);
+
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Approve'));
+      await settle(tester);
+      final after = await translations(tester, db);
+      expect(after.first, isEmpty);
+      expect(after.last, contains('The Demon King came.'));
+
+      await tester.ensureVisible(find.text('Undo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect(await translations(tester, db), before);
+      await unmount(tester, db);
+    });
+
     testWidgets('Fix this asks for the change in one tap, and the original '
         'words can be searched', (tester) async {
       final backend = QueueBackend(
