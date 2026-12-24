@@ -70,13 +70,13 @@ dependencies:
   drift_row_sync:
     git:
       url: https://github.com/justusanttila/drift_row_sync.git
-      ref: 9aa5525a9a6de8061687154598ba17bfddba0006
+      ref: ed96fd1ee2389b231aec6f19ababd9a2673fec42
 
   # Accounts, device keys and the sealed change log on Supabase (sync)
   encrypted_sync:
     git:
       url: https://github.com/justusanttila/encrypted_sync.git
-      ref: 4c7833b6a38ebcea1771ddd0afab7575bc7116aa
+      ref: 869fa74224161fd999806420d522b36cba3574ed
 
   # The update check and in-app install, shared by Anttila.dev apps
   anttila_updater:

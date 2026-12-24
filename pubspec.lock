@@ -368,8 +368,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "9aa5525a9a6de8061687154598ba17bfddba0006"
-      resolved-ref: "9aa5525a9a6de8061687154598ba17bfddba0006"
+      ref: ed96fd1ee2389b231aec6f19ababd9a2673fec42
+      resolved-ref: ed96fd1ee2389b231aec6f19ababd9a2673fec42
       url: "https://github.com/justusanttila/drift_row_sync.git"
     source: git
     version: "0.1.5"
@@ -377,8 +377,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "4c7833b6a38ebcea1771ddd0afab7575bc7116aa"
-      resolved-ref: "4c7833b6a38ebcea1771ddd0afab7575bc7116aa"
+      ref: "869fa74224161fd999806420d522b36cba3574ed"
+      resolved-ref: "869fa74224161fd999806420d522b36cba3574ed"
       url: "https://github.com/justusanttila/encrypted_sync.git"
     source: git
     version: "0.1.0"
