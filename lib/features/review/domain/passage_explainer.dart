@@ -8,6 +8,7 @@ import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../paragraphs/domain/chapter_text.dart';
 import 'added_paragraphs.dart';
+import 'selected_place.dart';
 import 'translation_checks.dart';
 
 /// What the model sees when asked to explain a few selected words: the
@@ -18,6 +19,7 @@ import 'translation_checks.dart';
 class ExplainContext {
   ExplainContext({
     required this.selection,
+    this.place,
     required this.before,
     required this.target,
     required this.after,
@@ -37,6 +39,9 @@ class ExplainContext {
 
   /// The words the reader selected, as shown.
   final String selection;
+
+  /// Which of them, when the paragraph has the same words elsewhere too.
+  final SelectedPlace? place;
 
   /// The selection is Japanese source text, not words of the translation.
   final bool inSource;
@@ -68,6 +73,7 @@ class ExplainContext {
     required int first,
     int? last,
     required String selection,
+    SelectedPlace? place,
     List<GlossaryEntry> glossary = const [],
     bool inSource = false,
     bool untranslated = false,
@@ -82,6 +88,7 @@ class ExplainContext {
     final cleanSelection = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
     return ExplainContext(
       selection: cleanSelection,
+      place: place,
       before: paragraphs.sublist(math.max(0, from - paragraphsBefore), from),
       target: target,
       after: paragraphs.sublist(
@@ -129,6 +136,9 @@ class ExplainContext {
       ? target.single.alias
       : '${target.first.alias}–${target.last.alias}';
 
+  String get _whichWords =>
+      'They are in $where.${place == null ? '' : ' ${place!.told}'}';
+
   /// The first user message: the selection, the passage and the glossary.
   String prompt() {
     if (untranslated) return _untranslatedPrompt();
@@ -142,7 +152,7 @@ class ExplainContext {
             ? 'Selected words of the $s source: "$selection"'
             : 'Selected words: "$selection"',
       )
-      ..writeln('They are in $where.')
+      ..writeln(_whichWords)
       ..writeln()
       ..writeln(
         'The passage, paragraph by paragraph ($s source, then the '
@@ -187,7 +197,7 @@ class ExplainContext {
     final s = languages.source.name;
     final out = StringBuffer()
       ..writeln('Selected words: "$selection"')
-      ..writeln('They are in $where.')
+      ..writeln(_whichWords)
       ..writeln()
       ..writeln(
         'The passage, paragraph by paragraph, in the original $s. '
@@ -307,21 +317,33 @@ class PassageExplainer {
     'about it: the meaning, the tone, and who does what to whom, which the '
     'Japanese often leaves out. Explain what the Japanese really says, even '
     'where the translation missed it.\n\n'
-    'Then write the note, with what applies of:\n'
-    '- What the words mean here.\n'
-    '- Why they are used: what the author or the character does with them, '
-    'and why the English puts it this way when that isn\'t obvious.\n'
-    '- What they refer to: a work, person, place, custom, belief, piece of '
-    'history, meme, set phrase or wordplay. Say what it is and what it '
-    'brings to the scene. Never make a reference up: when there is none, '
-    'say nothing of it, and when you are not sure, say so.\n\n'
+    'Then write the note. What they selected tells what they want to '
+    'know:\n'
+    '- A word or a short phrase: they don\'t know it, or wonder why it was '
+    'used here. The first sentence says in plain English what it means, as '
+    'to someone who has never met it and without using the same word to '
+    'explain it; for a name, who or what that is. Then say why it is used '
+    'here: the Japanese it stands for, what the author or the character '
+    'does with it, and why the English has this word. When it is part of a '
+    'longer phrase, start with the selected part, then the phrase.\n'
+    '- A sentence or more: they want to know what it really means. The first '
+    'sentence says in other, plain words what is being said, and who does '
+    'what to whom where that is easy to miss. Then say what the Japanese '
+    'says, literally where that helps, with its nuance and tone, and what '
+    'the English changes or loses. Explain single words only where the '
+    'meaning hangs on them.\n'
+    'When either refers to something (a work, person, place, custom, belief, '
+    'piece of history, meme, set phrase or wordplay), say what it is and '
+    'what it brings to the scene. Never make a reference up: when there is '
+    'none, say nothing of it, and when you are not sure, say so.\n\n'
     '$_naming\n\n'
     'Only when the translation is wrong or doubtful, end with one short '
     'paragraph of its own that says so plainly and suggests a better '
     'wording. When it holds, do not mention having checked it.\n\n'
     'Write like a footnote: straight to the point, no greeting and no '
     'headings, usually two to five sentences and under about 120 words. '
-    'For a plain word its meaning is enough. $_style',
+    'Leave out what adds nothing. '
+    '$_style',
     pair,
   );
 
@@ -358,9 +380,11 @@ class PassageExplainer {
 
   static const _naming =
       'Name the Japanese words you explain (with reading and a literal '
-      'meaning). The first time you name the ones selected, write them in '
-      'bold, copied exactly as they stand in the source and with nothing '
-      'else in the bold.';
+      'meaning). The first time you name the ones selected, or the ones the '
+      'selected English stands for, write them in bold: always the Japanese, '
+      'never the English, copied exactly as they stand in the source and with '
+      'nothing else in the bold. For a sentence, only the words that matter '
+      'most.';
 
   static const _style =
       'Use Markdown sparingly (bold, short lists). Do not repeat the whole '
@@ -421,7 +445,8 @@ class PassageExplainer {
         '- To change only a word or phrase, call replace_text instead of '
         'writing the paragraph again: `where` names the paragraph. Name a '
         'chapter or the book there only when the reader wants it changed '
-        'everywhere, and search for it first.\n'
+        'everywhere, and search for it first. It changes every match there: '
+        'for one of several same words, use edit_translation.\n'
         '- search looks back from the passage: what comes after it, the '
         'reader has not read, so do not give it away.\n'
         '- To translate a paragraph again from the $source, call '
