@@ -611,7 +611,8 @@ because they reject forced tool choice.
 - **Join with previous** and **Split joined lines** (Fix lines… in the
   paragraph editor and row menu): `joinParagraphs` / `splitParagraph` set and clear `joined` on
   the rows. No other number moves. A snackbar offers to translate the
-  joined paragraph again.
+  joined paragraph again. The assistant's `join_or_split` (`regroup`) does
+  the same with the translation written for the new paragraphs, as one edit.
 - **Move translations down / up** (same menus): when the model skipped or
   split a paragraph, everything after it is one off. `shift`
   (translation_shift.dart) moves the translations along the paragraphs
@@ -642,6 +643,7 @@ because they reject forced tool choice.
   `list_glossary`, `list_issues`, `run_checks`, `find_leftover_japanese`,
   `flag_issue`,
   `edit_translation`, `replace_text`, `update_glossary`, `shift_translations`,
+  `join_or_split`,
   `edit_title`, `retranslate_chapters` and `retranslate_passages`. Edits arrive as proposals to approve or reject,
   and each turn can be undone. An approved one is applied and stored at
   once, also while others of the same reply wait; the model answers when

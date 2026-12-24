@@ -8,6 +8,7 @@ import '../../../core/database/daos/paragraphs_dao.dart';
 import '../../../core/database/daos/summaries_dao.dart';
 import '../../../core/language/language_profile.dart';
 import '../../../core/language/language_text.dart';
+import '../../../core/text/furigana.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../paragraphs/data/chapter_texts.dart';
 import '../../paragraphs/data/paragraph_search.dart';
@@ -17,6 +18,7 @@ import '../../translation/domain/services/constants.dart';
 import '../../translation/domain/services/html_debris.dart';
 import 'dialogue_quotes.dart';
 import 'editor_tasks.dart';
+import 'paragraph_join.dart';
 import 'passage_retranslator.dart';
 import 'review_repository.dart';
 import 'text_replacement.dart';
@@ -113,6 +115,7 @@ const editorMutatingTools = {
   'edit_title',
   'update_glossary',
   'shift_translations',
+  'join_or_split',
   'retranslate_chapters',
   'retranslate_passages',
 };
@@ -184,6 +187,7 @@ $_omittedSubjectsRule
 - To change a word, name or phrase and nothing else, in one paragraph or in many, call replace_text instead of writing the paragraphs again. Search for it first, so you know what it will change: leave out with `except` the paragraphs where it means something else, and set right with edit_translation what no longer fits around it ("a" before a vowel, a verb form). It leaves titles and the glossary alone: for a name or term, call update_glossary as well, and edit_title where a title has it.
 - For leftover Japanese, passages flagged while reading or glossary misses, call retranslate_passages: it translates just those paragraphs again from the Japanese, with their context. Use edit_translation when you already know the fix.
 - When the English is off by one, each paragraph holding the translation of the one before or after it, call shift_translations instead of writing the lines again: the text and its notes move along the paragraphs. Then fix or retranslate the paragraph left empty.
+- When the original breaks one sentence over two paragraphs, so that each holds half of it, call join_or_split to make them one, with the whole sentence translated anew instead of the two halves put together. It also takes apart a paragraph joined by mistake, back into the lines of the original. Don't join paragraphs only because they are short: the breaks are the author's.
 - When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste. In a review of a chapter, check above all who does what to whom: read the summaries up to that chapter first, then follow in every scene who speaks, acts, gives and receives. Flag that only when you can name the clue in the original that contradicts the translation, and say what it is. flag_issue is for problems you leave for the user: when you fix a problem with edit_translation, do not flag it as well. An edit to a paragraph closes the notes on it.
 - For a job of more than a few steps, such as going through several chapters, call update_tasks first with the steps, and again as each one is done. Put what you must remember in its notes: long chats lose their oldest text, and then the list is what you go on from. A message may start with "[Your task list for the job you are on: …]", put there by the app: go on from there when the user wants the job continued. A quick question needs no list.
 - If a tool says an edit was rejected, do not repeat it. Ask the user or propose something different.
@@ -241,6 +245,7 @@ List<mpa.RegisteredTool> buildEditorTools(
     capped(_replaceText(ws), changes: true),
     capped(_editSummary(ws), changes: true),
     capped(_shiftTranslations(ws), changes: true),
+    capped(_joinOrSplit(ws), changes: true),
     capped(_editTitle(ws), changes: true),
     capped(_updateGlossary(ws), changes: true),
     capped(_retranslate(ws), changes: true),
@@ -1603,6 +1608,167 @@ mpa.RegisteredTool _shiftTranslations(EditorWorkspace ws) => mpa.RegisteredTool(
   );
 }
 
+mpa.RegisteredTool _joinOrSplit(EditorWorkspace ws) => mpa.RegisteredTool(
+  policy: mpa.ToolExecutionPolicy.requiresApproval,
+  definition: mpa.ToolDefinition(
+    name: 'join_or_split',
+    description:
+        'join: make neighbouring paragraphs one, for a sentence the original '
+        'breaks over them; `lines` holds one entry, the translation of the '
+        'whole. split: take a joined paragraph apart again into the lines of '
+        'the original it was joined from; `lines` holds one entry for each '
+        'of them. A paragraph that is one line of the original cannot be '
+        'split. The user approves it first.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'action': {
+          'type': 'string',
+          'enum': ['join', 'split'],
+        },
+        'from': {
+          'type': 'string',
+          'description':
+              'First alias to join, like c12.3, or the one to split.',
+        },
+        'to': {
+          'type': 'string',
+          'description':
+              'Last alias to join, in the same chapter. Omit for the '
+              'paragraph after `from`, and when splitting.',
+        },
+        'lines': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'description':
+              'The new English, one entry per paragraph there is afterwards.',
+        },
+        'reason': {'type': 'string', 'description': 'Why, in one sentence.'},
+      },
+      'required': ['action', 'from', 'lines'],
+    },
+  ),
+  handler: _safe((call, _) async {
+    final target = await _regroupTarget(ws, call.arguments);
+    final applied = await ws.repository.regroup(
+      bookId: ws.bookId,
+      chapterIndex: target.chapterIndex,
+      join: target.join,
+      from: target.from,
+      to: target.to,
+      lines: target.lines,
+      glossary: await ws.loadGlossary(),
+      expectedBefore: ws.shownBefore.remove(call.id),
+      turnId: ws.turnId,
+    );
+    final chapter = await ws.repository.chapter(ws.bookId, target.chapterIndex);
+    final now = [
+      for (final p in chapter.document.range(target.from, target.to)) p.alias,
+    ];
+    if (ws.turnId case final turn?) {
+      for (final alias in now) {
+        ws.editedInTurn[alias] = turn;
+      }
+    }
+    ws.onEdit(applied);
+    return _result(
+      call,
+      'Applied: ${applied.description}. '
+      '${target.join ? 'It is ${now.single} now' : 'They are ${now.join(', ')} now'}; '
+      'the other paragraphs keep their names.',
+    );
+  }),
+);
+
+/// What a `join_or_split` call names, from the first line of the original to
+/// the last, with its new lines as they are shown and saved.
+Future<
+  ({
+    ChapterText document,
+    int chapterIndex,
+    bool join,
+    int from,
+    int to,
+    List<String> lines,
+  })
+>
+_regroupTarget(EditorWorkspace ws, _Args args) async {
+  final action = args['action'];
+  if (action != 'join' && action != 'split') {
+    throw ArgumentError('action must be join or split.');
+  }
+  final join = action == 'join';
+  final from = _alias(args['from'] as String?, 'from');
+  final given = args['lines'];
+  if (given is! List) throw ArgumentError('lines must be a list of strings.');
+  final document = (await ws.repository.chapter(
+    ws.bookId,
+    from.chapterIndex,
+  )).document;
+  final first = document.paragraph(from.number);
+  if (first == null) {
+    throw ArgumentError(
+      '${ChapterText.aliasFor(from.chapterIndex, from.number)} is not a '
+      'paragraph of the book.',
+    );
+  }
+  var last = first;
+  if (join) {
+    final toAlias = args['to'];
+    if (toAlias is String && toAlias.trim().isNotEmpty) {
+      final to = _alias(toAlias, 'to');
+      if (to.chapterIndex != from.chapterIndex) {
+        throw ArgumentError('from and to must be in the same chapter.');
+      }
+      final named = document.paragraph(to.number);
+      if (named == null) {
+        throw ArgumentError('$toAlias is not a paragraph of the chapter.');
+      }
+      last = named;
+    } else {
+      final next = document.indexOf(from.number) + 1;
+      if (next >= document.paragraphs.length) {
+        throw ArgumentError('${first.alias} is the last of its chapter.');
+      }
+      last = document.paragraphs[next];
+    }
+    if (given.length != 1) {
+      throw ArgumentError(
+        'A join makes one paragraph, so lines needs exactly 1 entry with the '
+        'translation of the whole; you gave ${given.length}.',
+      );
+    }
+  }
+  final range = document.range(first.number, last.lastNumber);
+  final source = range.map((p) => p.source).join();
+  final lines = [
+    for (final line in given)
+      ReviewRepository.tidied(
+        [
+          for (final part in '$line'.split('\n'))
+            HtmlDebris.stripLine(part, source: source),
+        ].join('\n'),
+      ),
+  ];
+  return (
+    document: document,
+    chapterIndex: from.chapterIndex,
+    join: join,
+    from: first.number,
+    to: last.lastNumber,
+    lines: [
+      for (final line in lines)
+        join
+            ? DialogueQuotes.restore(
+                source: source,
+                before: range.map((p) => p.translation ?? '').join(' ').trim(),
+                after: line,
+              )
+            : line,
+    ],
+  );
+}
+
 mpa.RegisteredTool _retranslate(EditorWorkspace ws) => mpa.RegisteredTool(
   policy: mpa.ToolExecutionPolicy.requiresApproval,
   definition: mpa.ToolDefinition(
@@ -2013,6 +2179,53 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
       } on ArgumentError catch (e) {
         return EditPreview(
           title: 'Move translations',
+          rows: const [],
+          error: '${e.message}',
+        );
+      }
+    case 'join_or_split':
+      try {
+        final target = await _regroupTarget(ws, args);
+        final range = target.document.range(target.from, target.to);
+        ws.shownBefore[call.id] = {
+          for (final p in range) p.number: p.translation,
+        };
+        // The same checks the change runs, so a call that cannot apply goes
+        // back to the model at once.
+        if (target.join) {
+          joinedInto(
+            target.document,
+            from: target.from,
+            to: target.to,
+            line: target.lines.single,
+          );
+        } else {
+          splitInto(target.document, number: target.from, lines: target.lines);
+        }
+        return EditPreview(
+          title: target.join
+              ? 'Join ${range.first.alias} to ${range.last.alias} into one '
+                    'paragraph'
+              : 'Split ${range.first.alias} into ${target.lines.length} '
+                    'paragraphs',
+          rows: [
+            (
+              alias: range.first.alias,
+              source: [
+                for (final p in range)
+                  for (final row in p.rows) Furigana.strip(row.source),
+              ].join(target.join ? '' : '\n'),
+              before: range.map((p) => p.translation ?? '').join('\n').trim(),
+              after: target.lines.join('\n'),
+            ),
+          ],
+          reason: args['reason'] as String?,
+        );
+      } on ArgumentError catch (e) {
+        return EditPreview(
+          title: args['action'] == 'split'
+              ? 'Split a paragraph'
+              : 'Join paragraphs',
           rows: const [],
           error: '${e.message}',
         );

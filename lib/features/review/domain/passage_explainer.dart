@@ -415,6 +415,9 @@ class PassageExplainer {
     'list_glossary',
     'edit_translation',
     'replace_text',
+    'edit_title',
+    'shift_translations',
+    'join_or_split',
     'update_glossary',
     'retranslate_passages',
   };
@@ -449,6 +452,21 @@ class PassageExplainer {
         'for one of several same words, use edit_translation.\n'
         '- search looks back from the passage: what comes after it, the '
         'reader has not read, so do not give it away.\n'
+        '- When the $target is off by one, each paragraph holding the '
+        'translation of the one before or after it, call shift_translations '
+        'instead of writing the lines again. It moves everything from `from` '
+        'to the end of the chapter, or to `to`, so first find with '
+        'read_chapter where it goes wrong and whether it comes right again. '
+        'Then call retranslate_passages for the paragraph left empty.\n'
+        '- When the $source breaks one sentence over two paragraphs, call '
+        'join_or_split to make them one, with the whole sentence translated '
+        'anew. It also takes a joined paragraph apart again. To only print a '
+        'paragraph as two, put a line break in its line with '
+        'edit_translation.\n'
+        '- To change the $target title of a chapter or of the book, call '
+        'edit_title: titles are not paragraphs, so the other tools leave '
+        'them alone. The passage\'s chapter is the number before the dot in '
+        'its name; list_chapters shows every title.\n'
         '- To translate a paragraph again from the $source, call '
         'retranslate_passages. To change how a name or term is translated '
         'from now on, call update_glossary; list_glossary shows what it '

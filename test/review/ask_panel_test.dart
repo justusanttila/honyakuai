@@ -457,6 +457,71 @@ void main() {
       await unmount(tester, db);
     });
 
+    testWidgets('a chapter title can be changed from here too', (tester) async {
+      final backend = QueueBackend([
+        mpa.ToolTurn(
+          toolCalls: [
+            mpa.ToolCall(
+              id: 't1',
+              name: 'edit_title',
+              arguments: {'chapter': 1, 'title': 'The Maou Arrives'},
+            ),
+          ],
+        ),
+        mpa.ToolTurn(text: 'Renamed.'),
+      ]);
+      final db = await pump(tester, backend, button: null);
+      Future<String> title() async => (await tester.runAsync(
+        () => ReviewRepository(database: db).chapterTitles('book'),
+      ))!.first.translatedTitle;
+      final before = await title();
+      await ask(tester, 'Call this chapter The Maou Arrives');
+      expect(backend.offered, contains('edit_title'));
+      expect(await title(), before);
+
+      await tester.tap(find.text('Approve'));
+      await settle(tester);
+      expect(await title(), 'The Maou Arrives');
+      expect(find.text('Renamed.'), findsOneWidget);
+      await unmount(tester, db);
+    });
+
+    testWidgets('translations one paragraph off can be moved from here, and '
+        'moved back with Undo', (tester) async {
+      final backend = QueueBackend([
+        mpa.ToolTurn(
+          toolCalls: [
+            mpa.ToolCall(
+              id: 's1',
+              name: 'shift_translations',
+              arguments: {'from': 'c1.1', 'to': 'c1.2', 'direction': 'down'},
+            ),
+          ],
+        ),
+        mpa.ToolTurn(text: 'Moved.'),
+      ]);
+      final db = await pump(tester, backend, button: null);
+      final before = await translations(tester, db);
+      await ask(tester, 'Every line is one too early');
+      expect(backend.offered, contains('shift_translations'));
+      expect(await translations(tester, db), before);
+
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Approve'));
+      await settle(tester);
+      final after = await translations(tester, db);
+      expect(after.first, isEmpty);
+      expect(after.last, contains('The Demon King came.'));
+
+      await tester.ensureVisible(find.text('Undo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect(await translations(tester, db), before);
+      await unmount(tester, db);
+    });
+
     testWidgets('Fix this asks for the change in one tap, and the original '
         'words can be searched', (tester) async {
       final backend = QueueBackend(

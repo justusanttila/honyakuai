@@ -1569,6 +1569,10 @@ String toolLabel(mpa.ToolCall call) {
           : 'Translate flagged passages again${a['chapter'] != null ? ' in chapter ${a['chapter']}' : ''}',
     'shift_translations' =>
       'Move translations ${a['direction']} from ${a['from']}',
+    'join_or_split' =>
+      a['action'] == 'split'
+          ? 'Split ${a['from']}'
+          : 'Join ${a['from']} with ${a['to'] ?? 'the next one'}',
     'retranslate_chapters' =>
       a['only_missing'] == true
           ? 'Translate what is missing in chapter ${(a['chapters'] as List?)?.join(', ')}'

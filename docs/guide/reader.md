@@ -37,7 +37,7 @@ order: 14
 <p>The menu by the words has <strong>Copy</strong>, <strong>Search the web</strong> and <strong>Select all</strong>. Tap the page, pull the panel down or go Back to close it.</p>
 
 <h3>Asking and Fixing</h3>
-<p>Explain only explains. Write back, or ask in your own words from the start, to know more or to get the line right. The AI goes back to the original, tells you when your own idea doesn't fit it, and offers a fix when the line is wrong. You can also just say what to change: "Use her first name here." "Translate this again, it sounds stiff." "Always call it the Holy Capital." Each change comes as a card with the old and new words, which you approve or reject, and you can undo it afterwards.</p>
+<p>Explain only explains. Write back, or ask in your own words from the start, to know more or to get the line right. The AI goes back to the original, tells you when your own idea doesn't fit it, and offers a fix when the line is wrong. You can also just say what to change: "Use her first name here." "Translate this again, it sounds stiff." "Always call it the Holy Capital." "Give this chapter a better title." Each change comes as a card with the old and new words, which you approve or reject, and you can undo it afterwards.</p>
 <ul>
   <li><strong>Fix this</strong>, over the message box after an explanation, asks for the fix without typing.</li>
   <li>The pencil switches to typing in the paragraph yourself.</li>
