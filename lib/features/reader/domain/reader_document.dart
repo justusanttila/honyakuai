@@ -239,17 +239,31 @@ class ReaderImageBlock extends ReaderBlock {
   final bool fullPage;
 }
 
-/// A chapter with nothing translated, which has no pages of its own.
+/// A chapter with nothing translated, or still [downloading] from the
+/// account's other devices, which has no pages of its own.
 class MissingChapter {
   const MissingChapter({
     required this.id,
     required this.chapterIndex,
     required this.title,
-  });
+    this.downloading = false,
+  }) : awaited = false;
+
+  /// The chapter at [chapterIndex], after the last one here, while it is
+  /// loaded from the novel's site.
+  const MissingChapter.awaited({required this.chapterIndex})
+    : id = 0,
+      title = '',
+      downloading = false,
+      awaited = true;
 
   final int id;
   final int chapterIndex;
   final String title;
+  final bool downloading;
+
+  /// Whether it isn't in the book yet.
+  final bool awaited;
 
   int get number => chapterIndex + 1;
   String get key => 'c$id';
@@ -318,6 +332,12 @@ class ReaderChapter {
   final List<MissingChapter> missing;
   bool get isMissing => missing.isNotEmpty;
 
+  /// Whether the page stands for a chapter still on its way here.
+  bool get isDownloading => isMissing && missing.first.downloading;
+
+  /// Whether the page stands for a chapter being loaded from its site.
+  bool get isAwaited => isMissing && missing.first.awaited;
+
   /// The first block of paragraph [number], or of the nearest one before it
   /// when it isn't here; null in a chapter with no text.
   int? blockOf(int number) {
@@ -352,6 +372,28 @@ class ReaderBook {
   final bool original;
 
   bool get isEmpty => chapters.isEmpty;
+
+  /// Whether no chapter has anything to read yet.
+  late final bool nothingToRead = chapters.every((c) => c.isMissing);
+
+  /// The book with a page at its end for the chapter at [chapterIndex],
+  /// which is being loaded; the book as it is once it has that chapter.
+  ReaderBook awaiting(int chapterIndex) {
+    if (isEmpty) return this;
+    final last = chapters.last;
+    final lastNumber = last.isMissing ? last.missing.last.number : last.number;
+    if (lastNumber == null || lastNumber > chapterIndex) return this;
+    return ReaderBook(
+      title: title,
+      original: original,
+      chapters: [
+        ...chapters,
+        ReaderChapter.missing([
+          MissingChapter.awaited(chapterIndex: chapterIndex),
+        ]),
+      ],
+    );
+  }
 
   /// The chapter named [key], or the page that stands in for it.
   int indexOfKey(String key) => chapters.indexWhere(

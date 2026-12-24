@@ -892,6 +892,63 @@ void main() {
       expect(await db.translationsOf('book', 0), ['One.', '二です。']);
     });
 
+    test('Undo of a turn one of whose lines changed since can be tried again', () async {
+      final backend = QueueBackend([
+        call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),
+        call('c2', 'edit_translation', {'from': 'c1.2', 'lines': ['Dos.']}),
+        say('Done.'),
+        say('Sure.'),
+      ]);
+      final chat = chatWith(backend, [])..setAutoApprove(true);
+      await chat.send('Make it Spanish.');
+      final turn = chat.entries.whereType<TurnEditsEntry>().single;
+      final later = await repo.replaceParagraphs(
+        bookId: 'book',
+        chapterIndex: 0,
+        from: 1,
+        to: 1,
+        lines: ['Ein.'],
+        glossary: glossary,
+      );
+
+      await chat.undoTurn(turn);
+      expect(turn.undone, isFalse);
+      expect(turn.undoError, isNotNull);
+      expect(turn.edits, hasLength(1));
+      expect(await db.translationsOf('book', 0), ['Ein.', '二です。']);
+
+      await repo.undo('book', later, glossary);
+      await chat.undoTurn(turn);
+      expect(turn.undone, isTrue);
+      expect(await db.translationsOf('book', 0), ['One.', '二です。']);
+      // What went back at the first try was told then.
+      await chat.send('Thanks.');
+      expect(
+        backend.requests.last.where(
+          (m) => m.content.startsWith('[The user undid'),
+        ),
+        hasLength(2),
+      );
+    });
+
+    test('checking the book goes past a chapter being translated', () async {
+      await db.seedChapter('book', 1, [('三。', 'Three.')]);
+      repo = ReviewRepository(
+        database: db,
+        isChapterBusy: (_, chapterIndex) => chapterIndex == 0,
+      );
+      final backend = QueueBackend([call('c1', 'run_checks', {}), say('Ok.')]);
+      final chat = chatWith(backend, []);
+      await chat.send('Check the book.');
+      expect(
+        backend.requests.last.last.content,
+        allOf(
+          contains('Checked 1 chapter(s)'),
+          contains('Not checked, being translated right now: chapter 1.'),
+        ),
+      );
+    });
+
     test('an edit that leaves the quotes off a line of dialogue keeps them, on '
         'the card and in the text', () async {
       await db.seedChapter('book', 1, [('「早く来い」', '"Come here."')]);
@@ -1444,6 +1501,19 @@ void main() {
       );
       expect(note, greaterThan(said.indexOf('It means one.')));
       expect(said.last, 'Thanks.');
+    });
+
+    test('a second message or another chat waits while one is put together', () async {
+      final chat = chatWith(QueueBackend([say('Hello.')]), []);
+      final first = chat.send('Hi');
+      expect(chat.busy, isTrue);
+      await Future.wait([chat.send('Hi again'), chat.startNew()]);
+      await first;
+      expect(
+        [for (final e in chat.entries) if (e is UserEntry) e.text],
+        ['Hi'],
+      );
+      expect(chat.busy, isFalse);
     });
 
     test('an edit asked about is not applied over newer text', () async {

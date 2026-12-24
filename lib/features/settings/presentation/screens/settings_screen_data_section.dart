@@ -149,6 +149,7 @@ Future<void> resetSettings(WidgetRef ref) async {
   ref.read(honorificsDefaultProvider.notifier).set(Honorifics.keep);
   ref.read(themeModeProvider.notifier).state = ThemeMode.system;
   ref.read(novelSearchIncludeR18Provider.notifier).set(false);
+  ref.read(readsOnProvider.notifier).set(false);
   await ref
       .read(translationContextSettingsProvider.notifier)
       .update(const TranslationContextSettings());
@@ -188,12 +189,10 @@ Future<void> confirmResetDatabase(BuildContext context, WidgetRef ref) async {
   }
 
   try {
-    // Stop active translation work before replacing the DB file; the
-    // queued books go with the data.
+    // What still writes to the library stops before its file goes, or it
+    // would write into the new one; the queued books go with the data.
     ref.read(translationQueueProvider.notifier).clear();
-    if (ref.read(isTranslatingProvider)) {
-      ref.read(translationStateProvider.notifier).cancelTranslation();
-    }
+    await stopRunningWork(ProviderScope.containerOf(context, listen: false));
 
     await AppDatabase.resetDatabase();
 

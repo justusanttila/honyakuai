@@ -192,6 +192,109 @@ void main() {
     },
   );
 
+  group('a long book', () {
+    late LibraryDevice laptop;
+
+    /// A book of [chapters] chapters of ten lines, in the cloud.
+    Future<void> send(int chapters) async {
+      laptop = await device('laptop');
+      await laptop.db.seedBook(
+        'file-long',
+        projectId: await laptop.db.projectsDao.createProject('Saga'),
+      );
+      for (var i = 0; i < chapters; i++) {
+        await laptop.db.seedChapter('file-long', i, [
+          for (var line = 0; line < 10; line++) ('文$line。', 'Line $i/$line.'),
+        ]);
+      }
+      await laptop.signIn();
+      await laptop.sync.syncNow();
+    }
+
+    /// The chapters of the book with text, and whether each is whole.
+    Future<Map<int, bool>> here(LibraryDevice device) async => {
+      for (final row
+          in await device.db
+              .customSelect(
+                'SELECT c.chapter_index AS i, count(*) AS n FROM paragraphs p '
+                'JOIN chapters c ON c.id = p.chapter_id GROUP BY c.id',
+              )
+              .get())
+        row.read<int>('i'): row.read<int>('n') == 10,
+    };
+
+    test('downloads from the chapter it is read at, can be read meanwhile, '
+        'and a chapter waited for comes next', () async {
+      await send(100);
+      var asked = 0;
+      late final LibraryDevice phone;
+      final states = <Map<int, bool>>[];
+      phone = LibraryDevice(
+        'phone',
+        server,
+        keyServer,
+        tmp,
+        readingAt: (db, bookId) async {
+          expect(bookId, 'file-long');
+          states.add(await here(phone));
+          if (++asked == 2) phone.sync.waitFor(bookId, 5);
+          return 60;
+        },
+      );
+      addTearDown(phone.dispose);
+      await phone.join(laptop.keys.keptRecoveryCode!);
+      await phone.sync.download('file-long');
+
+      expect(states.length, greaterThan(1));
+      expect(states[0], isEmpty);
+      expect(states[1].keys, containsAll([60, 61, 62]));
+      expect(states[1].keys, isNot(contains(5)));
+      for (final state in states) {
+        expect(state.values, everyElement(isTrue), reason: 'whole chapters');
+      }
+      expect(await phone.count('SELECT count(*) FROM paragraphs'), 1000);
+      expect(await phone.downloadState('file-long'), isNull);
+    });
+
+    test('one asked for while a round runs is not taken for downloaded '
+        'before it came', () async {
+      await send(3);
+      final phone = await device('phone');
+      await phone.join(laptop.keys.keptRecoveryCode!);
+      phone.sync.requestSync();
+      // While the round is on its way, whatever it is doing.
+      final seen = <String?>{};
+      final asking = phone.sync.download('file-long');
+      phone.sync.pulled.listen((_) async {
+        if (await phone.downloadState('file-long') == null) {
+          seen.add('${await phone.count('SELECT count(*) FROM paragraphs')}');
+        }
+      });
+      await asking;
+      await Future<void>.delayed(Duration.zero);
+      expect(seen.difference({'30'}), isEmpty);
+      expect(await phone.count('SELECT count(*) FROM paragraphs'), 30);
+    });
+
+    test('a round that only deletes tells which book it was in', () async {
+      await send(3);
+      final phone = await device('phone');
+      await phone.join(laptop.keys.keptRecoveryCode!);
+      await phone.sync.download('file-long');
+      await laptop.db.customStatement(
+        'DELETE FROM paragraphs WHERE position = 9',
+      );
+      await laptop.sync.syncNow();
+
+      final pulled = <String>{};
+      final listening = phone.sync.pulled.listen(pulled.addAll);
+      await phone.sync.syncNow();
+      await Future<void>.delayed(Duration.zero);
+      await listening.cancel();
+      expect(pulled, contains('file-long'));
+    });
+  });
+
   test('Remove download frees the device and leaves the book in the cloud; '
       'deleting the book deletes it in the cloud', () async {
     final laptop = await device('laptop');

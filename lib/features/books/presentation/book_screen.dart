@@ -223,9 +223,12 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       shortStory: book.storyStatus == 'short story',
     );
     final readAsIs = book.readAsIs;
-    final canRead = readAsIs
-        ? (ref.watch(chapterCountsProvider).value?[book.id]?.stored ?? 0) > 0
-        : ref.watch(hasTranslatedChaptersProvider(book.id)).value ?? false;
+    // With nothing translated the reader opens on the offer to translate
+    // the first chapter.
+    final canRead = (counts?.stored ?? 0) > 0;
+    final anyTranslated =
+        readAsIs ||
+        (ref.watch(hasTranslatedChaptersProvider(book.id)).value ?? false);
     final wide = MediaQuery.sizeOf(context).width >= 600;
     // A series of several books is named on the page; a series of one is
     // the book itself.
@@ -444,6 +447,10 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                             _downloading ||
                             book.downloadState == BookDownload.downloading,
                         error: _downloadError,
+                        arrived: ref.watch(bookArrivedProvider(book.id)).value,
+                        readButton: canRead && anyTranslated
+                            ? readButton
+                            : null,
                         onDownload: () async {
                           if (await _download() && mounted) await _prepare();
                         },
@@ -454,16 +461,17 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                       const SizedBox(height: 20),
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          final readNote = chapterLabel != null || !canRead
+                          final readNote =
+                              chapterLabel != null || !canRead || !anyTranslated
                               ? Padding(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text(
-                                    canRead
-                                        ? chapterLabel!
-                                        : readAsIs
+                                    !canRead
                                         ? 'The chapters are still being stored.'
-                                        : 'Translate some chapters to start '
-                                              'reading.',
+                                        : chapterLabel ??
+                                              'Nothing is translated yet. You '
+                                                  'can start with the first '
+                                                  'chapter.',
                                     textAlign: TextAlign.center,
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       color: theme.colorScheme.onSurfaceVariant,
@@ -564,10 +572,18 @@ class _CloudPanel extends StatelessWidget {
     required this.downloading,
     required this.error,
     required this.onDownload,
+    this.arrived,
+    this.readButton,
   });
 
   final bool downloading;
   final String? error;
+
+  /// How much of it has come.
+  final ({int here, int listed, bool ready})? arrived;
+
+  /// Shown once the chapter to read on from has come, while the rest does.
+  final Widget? readButton;
   final VoidCallback onDownload;
 
   @override
@@ -597,7 +613,28 @@ class _CloudPanel extends StatelessWidget {
             ),
             if (downloading) ...[
               const SizedBox(height: 12),
-              const LinearProgressIndicator(),
+              LinearProgressIndicator(
+                value: switch (arrived) {
+                  (:final here, :final listed, ready: _) when here > 0 =>
+                    here / listed,
+                  _ => null,
+                },
+              ),
+              if (arrived case (:final here, :final listed, :final ready)?
+                  when here > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '$here of $listed chapters are here.'
+                  '${ready && readButton != null ? ' You can read while the rest '
+                            'download.' : ''}',
+                  key: const Key('book-arrived'),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ],
+            if (readButton case final button? when arrived?.ready ?? false) ...[
+              const SizedBox(height: 12),
+              button,
             ],
             if (error case final error?) ...[
               const SizedBox(height: 8),

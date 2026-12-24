@@ -49,7 +49,7 @@ final accountSwitchingProvider = FutureProvider<void>((ref) async {
   if (storage == null) return;
   final container = ref.container;
   storage
-    ..onClosing = (() => _stopWork(container))
+    ..onClosing = (() => stopLibraryWork(container))
     ..onOpened = _showLibrary;
   ref.onDispose(() {
     storage
@@ -102,8 +102,9 @@ Future<void> _checkDeleted(
 }
 
 /// Stops what writes to the open library before it closes: the sync round
-/// and the translation run, which is bound to one of its books.
-Future<void> _stopWork(ProviderContainer container) async {
+/// and the translation run, which is bound to one of its books. A backup
+/// being restored does this too.
+Future<void> stopLibraryWork(ProviderContainer container) async {
   await stopRunningWork(container);
   final sync = container.read(librarySyncProvider).value;
   await sync?.stop();

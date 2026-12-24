@@ -5,7 +5,7 @@ icon: ios_share
 order: 15
 ---
 
-<p>To use a translation outside the app, open the book's page and choose <strong>Export…</strong> from its <strong>⋮</strong> menu. It works the same for web novels and for EPUB books.</p>
+<p>To use a translation outside the app, open the book's page and choose <strong>Export…</strong> from its <strong>⋮</strong> menu. It works the same for web novels and for book files.</p>
 
 <h3>Formats</h3>
 <ul>

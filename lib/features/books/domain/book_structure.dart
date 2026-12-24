@@ -35,7 +35,7 @@ final bookStructureProvider = Provider<BookStructure>(
 final ownBookFilesProvider = Provider((ref) => const OwnBookFiles());
 
 /// Reads a book's file once and stores everything the app needs from it:
-/// its chapters with their text, and an EPUB's pictures. From then on the
+/// its chapters with their text, and the pictures of an EPUB or a PDF. From then on the
 /// book is read, translated, reviewed and exported from the database alone:
 /// it no longer names a file (`books.epub_path`), and a copy the app had of
 /// it is deleted, so there is one original of every book.
@@ -80,7 +80,8 @@ class BookStructure {
     final parseResult = await parser
         .parse(path)
         .timeout(
-          const Duration(seconds: 30),
+          // A long PDF full of pictures takes a while on a phone.
+          const Duration(minutes: 3),
           onTimeout: () => throw TimeoutException('File parsing timed out'),
         );
 
@@ -104,6 +105,13 @@ class BookStructure {
       bookMetadata: metadata,
     );
     if (epub != null) await images.storeFromBook(bookId, epub);
+    if (parseResult.pictures.isNotEmpty) {
+      await images.storePictures(
+        bookId,
+        parseResult.pictures,
+        cover: parseResult.cover,
+      );
+    }
     await _done(bookId, path);
   }
 

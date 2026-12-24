@@ -80,6 +80,7 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
     projectOf: (_) async => cloud.account?.id,
     platform: _platform(),
   );
+  final places = ReadingPlaces(db, preferences);
   final sync = LibrarySync(
     db: db,
     auth: cloud,
@@ -97,13 +98,14 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
       if (storage == null) await preferences.setString(accountBoundKey, id);
     },
     onAccountDeleted: storage?.accountDeletedHere,
+    readingAt: places.chapterAt,
     versions: cloud,
     build: int.tryParse(package.buildNumber),
     billing: cloud,
     storeCheckout: honyakuStoreCheckout(cloud, Distribution.current),
   );
   // Places read before sync, so another device can take them up.
-  await ReadingPlaces(db, preferences).backfill();
+  await places.backfill();
   final changes = cloud.accountChanges.listen((_) => sync.requestSync());
   final pulled = sync.pulled.listen((scopes) => showPulledChanges(ref, scopes));
   ref.onDispose(() {

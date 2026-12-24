@@ -50,3 +50,4 @@ pubspec_overrides.yaml
 
 # Prompt snapshots for tests
 !test/language/fixtures/*.txt
+!test/fixtures/text/*.txt

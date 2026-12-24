@@ -5,7 +5,8 @@ import 'chapter_texts.dart';
 /// Stores what a translation request brought.
 extension SaveRequest on AppDatabase {
   /// Saves the paragraphs [output] translated with their notes, and the
-  /// pictures the request covers as they are. A better title the model has
+  /// pictures the request covers as they are. A title it was asked for goes
+  /// to its chapter unless that got one meanwhile. A better title the model has
   /// for a chapter is kept as a suggestion, and what it says happens
   /// replaces the summary lines of the paragraphs asked for. A paragraph it has no
   /// translation for keeps the one from before, if there was one.
@@ -27,6 +28,13 @@ extension SaveRequest on AppDatabase {
         translations[row.id] = isJoined ? '' : p.translation!;
         if (joinedBefore[row.id] != isJoined) joined[row.id] = isJoined;
       }
+    }
+    for (final MapEntry(key: id, value: title) in output.titles.entries) {
+      final chapter = await chaptersDao.getChapter(id);
+      if (chapter == null || chapter.translatedTitle.trim().isNotEmpty) {
+        continue;
+      }
+      await chaptersDao.updateTranslatedTitle(id, title);
     }
     if (output.isComplete) {
       for (final chapter in output.request.finishedChapters) {

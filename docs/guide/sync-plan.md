@@ -12,7 +12,7 @@ order: 2
 <ul>
   <li><strong>Unlimited</strong> series, books and chapters</li>
   <li>Web novel import from Syosetu and Kakuyomu</li>
-  <li>EPUB import with pictures, and translated EPUB export</li>
+  <li>EPUB and PDF import with pictures, text import, and translated EPUB export</li>
   <li>Glossaries, checks on every batch, and a translation queue</li>
   <li>The Review tab and the editing assistant</li>
   <li>The paged reader and Ask</li>

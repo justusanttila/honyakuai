@@ -9,7 +9,7 @@ order: 9
 
 <h3>How Entries Get There</h3>
 <ul>
-  <li>While translating, the model adds new names and terms it meets to the series' glossary. A family name gets an entry of its own when the characters' entries don't give its translation. Readings the author printed over a name, and a character's gender once the text shows it, are filled in where the entry has none; the translation you chose is never changed.</li>
+  <li>While translating, the model adds new names and terms it meets to the series' glossary. A family name gets an entry of its own when the characters' entries don't give its translation. Readings the author printed over a name, and a character's gender once the text shows it, are filled in where the entry has none; the translation you chose is never changed. An entry you correct during a run counts from its next batch on.</li>
   <li>You can add an entry yourself with <strong>Add Entry</strong>, and edit or delete any entry.</li>
   <li><strong>Import glossary</strong> reads a YAML file, such as one exported from another series; terms the series already has are skipped.</li>
 </ul>

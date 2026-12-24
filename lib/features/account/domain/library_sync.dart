@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:drift_row_sync/drift_row_sync.dart';
@@ -113,6 +114,7 @@ class LibrarySync extends ChangeNotifier {
     required this.billing,
     this.storeCheckout,
     this.onAccountDeleted,
+    this.readingAt,
     this.every = const Duration(minutes: 2),
     this.checkEvery = const Duration(seconds: 15),
     this.clock = DateTime.now,
@@ -145,6 +147,10 @@ class LibrarySync extends ChangeNotifier {
   /// Called once the account is deleted ([deleteAccount]): its books
   /// become the ones kept signed out (`AccountStorage`).
   final Future<void> Function(String accountId)? onAccountDeleted;
+
+  /// The chapter the reader is at in a book, by its index, or null when it
+  /// wasn't read: what comes of the book begins there.
+  final Future<int?> Function(String bookId)? readingAt;
 
   /// The oldest build of the app that may still sync, asked before a round
   /// at most every [buildCheckEvery].
@@ -316,10 +322,12 @@ class LibrarySync extends ChangeNotifier {
     } while (_again && !_disposed && !_stopped);
   }
 
-  /// Lets the round running finish and starts no other, before the
-  /// database closes (another account's opens, say).
+  /// Ends the round running after the step it is at and starts no other,
+  /// before the database closes (another account's opens, say). The rest of
+  /// a long download goes on when this library opens again.
   Future<void> stop() async {
     _stopped = true;
+    _sync?.stop();
     _round?.cancel();
     _check?.cancel();
     while (_running != null) {
@@ -399,9 +407,21 @@ class LibrarySync extends ChangeNotifier {
             script.id,
       };
       await _moveBooks(sync, live);
-      await sync.sync(await _scopes(account.id, scripts));
+      final scopes = await _scopes(account.id, scripts);
+      // The books someone waits for come first, each ready once it is in.
+      // One asked for from here on is the next round's.
+      final wanted = await _downloading();
+      await sync.sync([libraryScope]);
+      for (final bookId in wanted) {
+        if (scopes.contains(bookId)) await sync.sync([bookId]);
+        await _finishDownload(bookId);
+      }
+      final others = [
+        for (final scope in scopes)
+          if (scope != libraryScope && !wanted.contains(scope)) scope,
+      ];
+      if (others.isNotEmpty) await sync.sync(others);
       await db.projectsDao.adoptLeftBooks();
-      await _finishDownloads();
       await _deleteGoneBooks(live);
       final pictureSync = PictureSync(
         db: db,
@@ -417,6 +437,8 @@ class LibrarySync extends ChangeNotifier {
       _lastSynced = clock();
       await readStorage();
       _set(LibrarySyncStatus.synced);
+    } on RowSyncStopped {
+      // The library is closing.
     } on CloudUnavailable {
       _set(LibrarySyncStatus.offline);
     } on CloudUnpaid {
@@ -439,11 +461,28 @@ class LibrarySync extends ChangeNotifier {
       );
     } finally {
       // A round that failed partway still applied the scopes before.
-      if (_pulledScopes.isNotEmpty && !_disposed) {
-        _pulled.add({..._pulledScopes});
-      }
-      _pulledScopes.clear();
+      _tellPulled();
     }
+  }
+
+  void _tellPulled() {
+    if (_pulledScopes.isNotEmpty && !_disposed) {
+      _pulled.add({..._pulledScopes});
+    }
+    _pulledScopes.clear();
+  }
+
+  /// The chapter being waited for in a book, by its index: the reader
+  /// stands at the page in its place.
+  final _waitedFor = <String, int>{};
+
+  /// Brings chapter [chapterIndex] of [bookId], which is downloading, before
+  /// the others, until [stopWaiting].
+  void waitFor(String bookId, int chapterIndex) =>
+      _waitedFor[bookId] = chapterIndex;
+
+  void stopWaiting(String bookId, int chapterIndex) {
+    if (_waitedFor[bookId] == chapterIndex) _waitedFor.remove(bookId);
   }
 
   /// Whether the cloud no longer lets this build sync, asked at most every
@@ -486,11 +525,26 @@ class LibrarySync extends ChangeNotifier {
       honyakuSyncTables(),
       device: deviceId,
       log: log,
+      // A book's text goes in chapter by chapter, from the one being read:
+      // the app reads the same database, and would wait for a whole novel.
+      steps: RowSteps(
+        partOf: chapterOfRow,
+        placeIn: (scope) async => scope == libraryScope
+            ? null
+            : _waitedFor[scope] ?? await readingAt?.call(scope),
+      ),
       onApplied: (db, changes) async {
-        if (await _scopeOf(changes.first) case final scope?) {
+        if (await _scopeOf(changes) case final scope?) {
           _pulledScopes.add(scope);
-          if (changes.any((change) => change.table == 'paragraphs')) {
-            await _dropDoubles(scope);
+          await _dropDoubles([
+            for (final change in changes)
+              if (change.table == 'paragraphs') change.uid,
+          ]);
+          // The reading place another device left can be taken once its
+          // chapter is listed, before the text comes.
+          if (changes.any((change) => change.table == 'chapters') &&
+              !_disposed) {
+            _pulled.add({'$placeArrived$scope'});
           }
         }
         for (final change in changes) {
@@ -520,13 +574,16 @@ class LibrarySync extends ChangeNotifier {
     return _sync = sync;
   }
 
-  /// Drops the lines of web novel [bookId] that wait for their translation
-  /// here where another device's has come for the same place: both devices
-  /// took a line the author added, each as a row of its own.
-  Future<void> _dropDoubles(String bookId) => db.customUpdate(
-    '''
+  /// Drops the lines of a web novel that wait for their translation here
+  /// where another device's has come for the same place, among [arrived]: both
+  /// devices took a line the author added, each as a row of its own.
+  Future<void> _dropDoubles(List<String> arrived) async {
+    if (arrived.isEmpty) return;
+    await db.customUpdate(
+      '''
     DELETE FROM paragraphs WHERE translation = '' AND joined = 0
-      AND chapter_id IN (SELECT id FROM chapters WHERE book_id = ?)
+      AND chapter_id IN (SELECT chapter_id FROM paragraphs
+        WHERE uid IN (SELECT value FROM json_each(?)))
       AND NOT EXISTS (SELECT 1 FROM sync_rows r
         WHERE r.tbl = 'paragraphs' AND r.uid = paragraphs.uid)
       AND EXISTS (SELECT 1 FROM paragraphs o
@@ -534,10 +591,11 @@ class LibrarySync extends ChangeNotifier {
         WHERE o.chapter_id = paragraphs.chapter_id
         AND o.position = paragraphs.position AND o.id <> paragraphs.id)
     ''',
-    variables: [Variable.withString(bookId)],
-    updates: {db.paragraphs},
-    updateKind: UpdateKind.delete,
-  );
+      variables: [Variable.withString(jsonEncode(arrived))],
+      updates: {db.paragraphs},
+      updateKind: UpdateKind.delete,
+    );
+  }
 
   /// Settles the books that synced in batches before their text became
   /// paragraphs, whose logs start anew.
@@ -626,19 +684,23 @@ class LibrarySync extends ChangeNotifier {
         );
 
   /// The scope a pulled change went into. One application is one scope's
-  /// batches, so its first change names them all.
-  Future<String?> _scopeOf(AppliedChange change) async {
+  /// batches, so its first change names them all. A deleted row's is with
+  /// its tombstone.
+  Future<String?> _scopeOf(List<AppliedChange> changes) async {
+    final change = changes.first;
     final row = await db
         .customSelect(
-          'SELECT scope FROM sync_rows WHERE tbl = ? AND uid = ?',
+          'SELECT scope FROM sync_rows WHERE tbl = ?1 AND uid = ?2 '
+          'UNION ALL '
+          'SELECT scope FROM sync_tombstones WHERE tbl = ?1 AND uid = ?2 '
+          'LIMIT 1',
           variables: [
             Variable.withString(change.table),
             Variable.withString(change.uid),
           ],
         )
         .getSingleOrNull();
-    return row?.read<String>('scope') ??
-        (change.table == 'books' ? change.uid : null);
+    return row?.read<String>('scope');
   }
 
   /// The scopes with batches this device hasn't pulled: the library, and
@@ -664,7 +726,7 @@ class LibrarySync extends ChangeNotifier {
           in await db
               .customSelect(
                 'SELECT id FROM books WHERE download_state IS NULL '
-                'OR download_state = ?',
+                'OR download_state = ? ORDER BY last_accessed_at DESC',
                 variables: [Variable.withString(BookDownload.downloading)],
               )
               .get())
@@ -680,11 +742,14 @@ class LibrarySync extends ChangeNotifier {
       if (await names.scriptOf(scope) != script.id) continue;
       if (script.lastPosition > (positions[scope] ?? 0)) scopes.add(scope);
     }
-    return scopes;
+    // The book opened last comes first.
+    final order = {for (final (i, id) in here.indexed) id: i};
+    return scopes..sort((a, b) => (order[a] ?? -1).compareTo(order[b] ?? -1));
   }
 
   /// Downloads book [bookId] at once: its chapters, paragraphs and pictures
-  /// come with the next round, which this starts. Returns when it ran;
+  /// come with the next round, which this starts, from the reader's place on,
+  /// and can be read as they come. Returns when it ran;
   /// [isDownloaded] tells whether the book came.
   Future<void> download(String bookId) async {
     await db.customStatement(
@@ -758,22 +823,20 @@ class LibrarySync extends ChangeNotifier {
     }
   }
 
-  /// The books whose download was asked for and whose log came in this
-  /// round: they are here now.
-  Future<void> _finishDownloads() async {
-    final done = await _downloading();
-    if (done.isEmpty) return;
+  /// Book [bookId], whose download was asked for, is here now, as its whole
+  /// log came in.
+  Future<void> _finishDownload(String bookId) async {
     await db.customStatement(
-      'UPDATE books SET download_state = NULL WHERE download_state = ?',
-      [BookDownload.downloading],
+      'UPDATE books SET download_state = NULL WHERE id = ? '
+      'AND download_state = ?',
+      [bookId, BookDownload.downloading],
     );
     db.notifyUpdates({const TableUpdate('books')});
-    for (final id in done) {
-      _pulledScopes
-        ..add(id)
-        // Its reading place can be taken now that its chapters are here.
-        ..add('$placeArrived$id');
-    }
+    _pulledScopes
+      ..add(bookId)
+      // Its reading place can be taken now that its chapters are here.
+      ..add('$placeArrived$bookId');
+    _tellPulled();
   }
 
   /// The books whose download was asked for.

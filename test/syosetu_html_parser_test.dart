@@ -18,16 +18,16 @@ void main() {
       expect(parser.id, 'syosetu_html');
     });
 
-    test('supportedExtensions contains .html and .txt', () {
-      expect(parser.supportedExtensions, containsAll(['.html', '.txt']));
+    test('supportedExtensions is .html alone, as text files have a parser', () {
+      expect(parser.supportedExtensions, ['.html']);
     });
 
     test('canParse returns true for .html files', () {
       expect(parser.canParse('novel.html'), isTrue);
     });
 
-    test('canParse returns true for .txt files', () {
-      expect(parser.canParse('novel.txt'), isTrue);
+    test('canParse returns false for .txt files', () {
+      expect(parser.canParse('novel.txt'), isFalse);
     });
 
     test('canParse returns false for .epub files', () {
@@ -97,12 +97,17 @@ void main() {
       expect(result.chapters.first.htmlContent, contains('Second paragraph.'));
     });
 
-    test('non-dialogue lines in same div are joined by br in one paragraph', () {
-      expect(
-        result.chapters.first.htmlContent,
-        contains('First paragraph.</span><br><span id="L2">Second paragraph.'),
-      );
-    });
+    test(
+      'non-dialogue lines in same div are joined by br in one paragraph',
+      () {
+        expect(
+          result.chapters.first.htmlContent,
+          contains(
+            'First paragraph.</span><br><span id="L2">Second paragraph.',
+          ),
+        );
+      },
+    );
 
     test('chapter sourceHref matches id', () {
       expect(result.chapters.first.sourceHref, 'chapter_0.xhtml');
@@ -180,11 +185,17 @@ void main() {
     });
 
     test('first chapter excludes afterword content', () {
-      expect(result.chapters[0].htmlContent, isNot(contains('Afterword line.')));
+      expect(
+        result.chapters[0].htmlContent,
+        isNot(contains('Afterword line.')),
+      );
     });
 
     test('first chapter keeps main content', () {
-      expect(result.chapters[0].htmlContent, contains('<p><span id="L1">Body paragraph one.</span></p>'));
+      expect(
+        result.chapters[0].htmlContent,
+        contains('<p><span id="L1">Body paragraph one.</span></p>'),
+      );
     });
 
     test('second chapter content is correct', () {
@@ -288,7 +299,12 @@ void main() {
 </body></html>
 ''';
       final result = parser.parseContent(html);
-      expect(result.chapters.first.htmlContent, contains('<p><span id="L1">Alpha.</span></p><p><span id="L3">Beta.</span></p>'));
+      expect(
+        result.chapters.first.htmlContent,
+        contains(
+          '<p><span id="L1">Alpha.</span></p><p><span id="L3">Beta.</span></p>',
+        ),
+      );
     });
 
     test('dialogue lines become standalone paragraphs', () {
@@ -312,7 +328,9 @@ void main() {
       final result = parser.parseContent(html);
       expect(
         result.chapters.first.htmlContent,
-        contains('<p><span id="L1">地の文A。</span></p><p><span id="L2">「台詞です」</span></p><p><span id="L3">地の文B。</span><br><span id="L4">地の文C。</span></p>'),
+        contains(
+          '<p><span id="L1">地の文A。</span></p><p><span id="L2">「台詞です」</span></p><p><span id="L3">地の文B。</span><br><span id="L4">地の文C。</span></p>',
+        ),
       );
     });
 
@@ -337,7 +355,9 @@ void main() {
       final result = parser.parseContent(html);
       expect(
         result.chapters.first.htmlContent,
-        contains('<p><span id="L1">地の文A。</span></p><p><span id="L2">&gt; quoted line</span></p><p><span id="L3">地の文B。</span></p>'),
+        contains(
+          '<p><span id="L1">地の文A。</span></p><p><span id="L2">&gt; quoted line</span></p><p><span id="L3">地の文B。</span></p>',
+        ),
       );
     });
 

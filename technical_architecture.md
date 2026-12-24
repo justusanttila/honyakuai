@@ -15,7 +15,9 @@ For what the app does and how to build it, see [README.md](README.md).
   plus Dio for model lists and web novel downloads.
 - **Chat surfaces**: the [`conversation_ui`](https://github.com/justusanttila/conversation_ui)
   package (editing assistant, library chat).
-- **Books**: `epubx` and `archive` for EPUB, `html` for HTML parsing.
+- **Books**: `epubx` and `archive` for EPUB, `pdfium_dart` for PDF (PDFium
+  is downloaded when the app is built; 0.4.4 and later need `archive` 4,
+  which `epubx` can't use), `html` for HTML parsing.
 - **Phones**: `flutter_foreground_task` and `flutter_local_notifications`
   for background runs.
 - **Sync**: [`drift_row_sync`](https://github.com/justusanttila/drift_row_sync)
@@ -48,7 +50,7 @@ lib/
   features/
     ai/                AIService over multi_provider_ai, FakeAI
     epub/              EPUB parsing, XHTML and EPUB building
-    input/             input formats (EPUB, web novel HTML) and web novel
+    input/             input formats (EPUB, PDF, text, web novel HTML) and web novel
                        importers + the novel search agent (input/domain/syosetu)
     books/             the library (home), book pages, web novel details
                        (synopsis, tags, chapter total) and book navigation
@@ -94,7 +96,7 @@ Rules worth knowing:
 
 - **There is one original of a book, in the database.** Adding a file
   (`ProjectController.addFileTo`) stores its chapters, paragraphs and an
-  EPUB's pictures right away (`BookStructure`,
+  EPUB's or a PDF's pictures right away (`BookStructure`,
   books/domain/book_structure.dart), and web novel imports write their
   chapters there directly. Everything else works from the database.
   `books.epub_path` is set only while a file still has to be read; a
@@ -439,8 +441,12 @@ answer limit is 1.6 times the batch's source characters (4k to 32k).
   or changed glossary entries). Models without tool calling (for example
   some local ones) get the JSON-in-text prompt, parsed with repair heuristics.
 - The book details use `submit_metadata` (`translateBookMetadata`).
-  Chapter titles go in requests of 100; the synopsis and tags go with the
-  first, with the tool's `synopsis` and `tags` fields. Anything left
+  A run asks for a chapter's missing title with its text instead
+  (`TranslationRequest.untitledChapters`, the `titles` field of
+  `submit_translation`), and `saveRequest` keeps it unless the chapter got a
+  title meanwhile. Titles still missing at the end of the run get a request of
+  their own. On the sheet they go in requests of 100; the synopsis and tags go
+  with the first, with the tool's `synopsis` and `tags` fields. Anything left
   untranslated fails them, and a retry asks for only that.
 
 ### Long-context session
@@ -723,7 +729,14 @@ translated is one page that says so and can translate them
 (`ReaderChapter.missing`, reader_missing_page.dart). In the last quarter of
 the chapter before it a notice offers to translate its first chapter, once
 while the reader is open (`_offerNextChapter`), unless a run or the queue has
-it already. In the others a paragraph without a translation
+it already. With "Get the next chapter ready" on (`readsOnProvider`, prefs
+`reader_gets_next_chapter`, off by default), opening the last translated
+chapter instead has `NextChapters` (reader/presentation/next_chapter.dart)
+translate the next one, or first load it from the site when the book ends
+there. It waits for a sync round first, so what another device made isn't made
+twice, and tries each chapter once while the reader is open. A chapter being
+loaded has a page at the book's end (`ReaderBook.awaiting`) that is never saved
+as the reading place. In the other chapters a paragraph without a translation
 shows its original in the muted colour (`ReaderTextBlock.untranslated`; the
 EPUB export does the same with the class `untranslated`). A book read as is (`readAsIsProvider`) is built
 from each chapter's original instead (`originalText`,
@@ -833,14 +846,29 @@ the selection panel) runs `translatePassagesAgain` on it.
 ## 9. Input and imports
 
 - **Input formats**: `InputStyleRegistry` lists the `BookInputParser`s,
-  `EpubInputParser` and `SyosetuHtmlParser`. A book remembers which one
-  it was added with.
+  `EpubInputParser`, `TextInputParser`, `PdfInputParser` and
+  `SyosetuHtmlParser`. A book remembers which one it was added with. One
+  that can't be read throws `UnreadableBookException`, whose message is
+  shown, and no book is added.
+- **Text files** (`input/domain/text`): `decodeText` finds the encoding
+  (the tables come from `tool/make_charset_tables.py`), `plainTextLines`,
+  `aozoraLines` or `markdownLines` make `BookLine`s, and `bookOfLines` cuts
+  them into chapters.
+- **PDFs** (`input/domain/pdf`): `readPdf` takes each character and its box
+  from PDFium, in an isolate and one file at a time, and `PdfLayout` finds
+  the lines, columns, readings, paragraphs and headings from the boxes,
+  ending in the same `bookOfLines`. Scanned, locked and garbled files are
+  refused. `PdfPictures` finds the images on each page, joins those that
+  touch, and leaves out ornaments (the same image on three pages) and the
+  scan behind recognised text. A plain JPEG is taken out as it is; the rest
+  is drawn as the page shows it. They go to `book_images` as
+  `pictures/...`, like an EPUB's (`BookParseResult.pictures`).
 - **Import screen**: one Import button opens a screen with a Web novel /
   Book file switch (`SyosetuImportDialog`, `book_file_import.dart`).
   "Load more chapters" of a book has a small dialog of its own
   (`LoadChaptersDialog`) that asks only how many: the novel's page is
   known, so its link can't be changed there. Both pick the number with
-  `ChapterCountPicker`. Only EPUBs and translation files are imported as
+  `ChapterCountPicker`. EPUB, PDF, text and translation files are imported as
   files (`InputStyleRegistry.canImport`); `SyosetuHtmlParser` reads
   downloaded chapters and the files older versions kept.
 - **Web novels**: `SyosetuImporter` (input/domain/syosetu) downloads a
@@ -989,9 +1017,12 @@ term found only inside a longer katakana or kanji word
   (`LogFile`), kept on the device; Settings no longer exports it.
 - **Backup and restore**: `AppBackup`
   (settings/domain/services/app_backup.dart) writes one zip with the
-  database, the app's own files, every setting and the API keys. Restore
-  puts them back, moves stored paths to the new install's folders and
-  closes the app.
+  database, the app's own files, the settings and the API keys. The
+  sign-in, the account's keys and the device's id stay out, and those in
+  older backups are passed over: two devices sharing an id can't sync with
+  each other. Restore stops what writes to the library, unpacks everything
+  beside its place and checks it before replacing anything, moves stored
+  paths to the new install's folders and closes the app.
 
 - **Sync between devices**: Settings → App & Data's account card signs in to the anttila.dev
   account (`AccountCard`, features/account). `LibrarySync`
@@ -1026,6 +1057,16 @@ term found only inside a longer katakana or kanji word
     each round and at start). A row from another device carries only synced
     columns, so every NOT NULL column without a default must be in the
     registry (test/core/sync_tables_test.dart checks this).
+  - In steps: a round never holds the database for long. `LibrarySync`
+    gives `RowSync` a `RowSteps`, so rows are written in transactions of
+    about 50 ms and the reader's queries run in between. `chapterOfRow`
+    (sync_tables.dart) names the chapter a row belongs to; the chapter list
+    comes first, then the chapters nearest the reading place
+    (`ReadingPlaces.chapterAt`), ahead before behind. The library's log is
+    pulled first, then a book the user asked for, then the others, last
+    opened first. `BookRowLog` reads a log page by page. The reader opens
+    once the reading place's chapter is here (`bookArrivedProvider`), and
+    shows the others as `MissingChapter.downloading` until their rows come.
   - Server names (`LibraryNames`): the account's library project has the
     account's id; a book is a script whose id is an HMAC of the book id
     with version 1 of the library's key, and whose sealed title is the

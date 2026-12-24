@@ -10,6 +10,7 @@ import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/utils/platform_files.dart';
 import '../../../services/app_logger.dart';
+import '../../account/account_switching.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/providers/web_novel_imports.dart';
@@ -113,10 +114,13 @@ Future<void> restoreBackup(BuildContext context, WidgetRef ref) async {
     ),
   );
   if (ok != true || !context.mounted) return;
+  final container = ProviderScope.containerOf(context, listen: false);
 
   try {
     await _whileBusy(context, 'Restoring the backup…', () async {
       ref.read(translationQueueProvider.notifier).clear();
+      // Nothing may write to the library while its files are replaced.
+      await stopLibraryWork(container);
       final supportDir = await databaseFolder();
       final documentsDir = await getApplicationDocumentsDirectory();
       final moves = PathMove.between(
@@ -136,7 +140,9 @@ Future<void> restoreBackup(BuildContext context, WidgetRef ref) async {
       await AppDatabase.closeShared();
 
       final prefs = ref.read(sharedPreferencesProvider);
-      await prefs.clear();
+      for (final key in prefs.getKeys().toList()) {
+        if (!AppBackup.isDeviceSetting(key)) await prefs.remove(key);
+      }
       final settings = AppBackup.moveSettingPaths(manifest.settings, moves);
       for (final MapEntry(:key, :value) in settings.entries) {
         switch (value) {

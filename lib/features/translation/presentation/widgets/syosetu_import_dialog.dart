@@ -15,6 +15,7 @@ import '../../../../core/providers/project_provider.dart';
 import '../../../books/presentation/book_navigation.dart';
 import '../../../books/presentation/book_titles_jobs.dart';
 import '../../../books/presentation/library_layout.dart';
+import '../../../input/domain/input_style_registry.dart';
 import '../../../input/domain/syosetu/chapter_numbers.dart';
 import '../../../input/domain/syosetu/syosetu_pages.dart';
 import '../providers/web_novel_imports.dart';
@@ -635,7 +636,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
           ],
         )
       else
-        const Text('An EPUB or a translation file (.honyaku).'),
+        const Text('Choose ${InputStyleRegistry.importable}.'),
       const SizedBox(height: 12),
       SeriesPicker(
         value: _seriesId,

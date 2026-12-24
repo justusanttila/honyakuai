@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/input/domain/input_style_registry.dart';
 import 'package:honyakuai/features/input/domain/epub_input_parser.dart';
+import 'package:honyakuai/features/input/domain/pdf/pdf_input_parser.dart';
 import 'package:honyakuai/features/input/domain/syosetu_html_parser.dart';
+import 'package:honyakuai/features/input/domain/text/text_input_parser.dart';
 
 void main() {
   group('InputStyleRegistry', () {
@@ -47,9 +49,14 @@ void main() {
         expect(p, isA<SyosetuHtmlParser>());
       });
 
-      test('finds syosetu_html parser for .txt file', () {
+      test('finds text parser for .txt file', () {
         final p = InputStyleRegistry.findForFile('path/to/novel.txt');
-        expect(p, isA<SyosetuHtmlParser>());
+        expect(p, isA<TextInputParser>());
+      });
+
+      test('finds PDF parser for .pdf file', () {
+        final p = InputStyleRegistry.findForFile('path/to/novel.pdf');
+        expect(p, isA<PdfInputParser>());
       });
 
       test('is case-insensitive for .EPUB', () {
@@ -63,7 +70,7 @@ void main() {
       });
 
       test('returns null for unsupported extension', () {
-        expect(InputStyleRegistry.findForFile('novel.pdf'), isNull);
+        expect(InputStyleRegistry.findForFile('novel.docx'), isNull);
       });
 
       test('returns null for file with no extension', () {
@@ -74,8 +81,14 @@ void main() {
     test('only book files are imported, not saved web pages', () {
       expect(InputStyleRegistry.canImport('novel.EPUB'), isTrue);
       expect(InputStyleRegistry.canImport('n1234ab.html'), isFalse);
-      expect(InputStyleRegistry.canImport('novel.txt'), isFalse);
-      expect(InputStyleRegistry.importExtensions, ['.epub']);
+      expect(InputStyleRegistry.canImport('novel.txt'), isTrue);
+      expect(InputStyleRegistry.importExtensions, [
+        '.epub',
+        '.txt',
+        '.md',
+        '.markdown',
+        '.pdf',
+      ]);
     });
 
     // ── displayNames ────────────────────────────────────────────────────────
@@ -87,7 +100,9 @@ void main() {
 
       test('contains entry for syosetu_html', () {
         expect(
-            InputStyleRegistry.displayNames.containsKey('syosetu_html'), isTrue);
+          InputStyleRegistry.displayNames.containsKey('syosetu_html'),
+          isTrue,
+        );
       });
 
       test('epub display name is EPUB', () {

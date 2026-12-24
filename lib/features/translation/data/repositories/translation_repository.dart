@@ -230,6 +230,15 @@ class TranslationRepository {
         : (book.translatedTitle ?? '').trim().isNotEmpty && titlesDone(titles);
   }
 
+  /// Whether a title of [chapters] of book [bookId], or of any when null,
+  /// waits for its translation.
+  Future<bool> chapterTitlesMissing(String bookId, Set<int>? chapters) async =>
+      !titlesDone([
+        for (final chapter in await getChaptersByBook(bookId))
+          if (chapters == null || chapters.contains(chapter.chapterIndex))
+            (title: chapter.title, translated: chapter.translatedTitle),
+      ]);
+
   /// [bookDetailsTranslated] for a book and chapter titles at hand.
   static bool bookDetailsDone(
     Book book,

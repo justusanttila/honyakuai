@@ -39,9 +39,11 @@ final readerBookProvider = FutureProvider.autoDispose
       // Both watched before waiting, so neither is let go meanwhile.
       final listing = ref.watch(_listingProvider(bookId).future);
       final readAsIs = ref.watch(readAsIsProvider(bookId).future);
+      final downloads = ref.watch(bookDownloadingProvider(bookId).future);
       final db = ref.watch(databaseProvider);
       final chapters = await listing;
       final original = await readAsIs;
+      final downloading = await downloads;
       final book = await db.booksDao.getBook(bookId);
       final translatedTitle = original
           ? ''
@@ -49,7 +51,8 @@ final readerBookProvider = FutureProvider.autoDispose
       return buildReaderBook(
         title: translatedTitle.isNotEmpty ? translatedTitle : book?.title ?? '',
         listings: [
-          for (final c in chapters) readerListing(c, original: original),
+          for (final c in chapters)
+            readerListing(c, original: original, downloading: downloading),
         ],
         original: original,
       );
@@ -131,6 +134,29 @@ final readAsIsProvider = StreamProvider.autoDispose.family<bool, String>(
       .map((book) => book?.readAsIs ?? false)
       .distinct(),
 );
+
+/// Whether a book's chapters are still coming from the cloud.
+final bookDownloadingProvider = StreamProvider.autoDispose.family<bool, String>(
+  (ref, bookId) => ref
+      .watch(databaseProvider)
+      .booksDao
+      .watchBook(bookId)
+      .map((book) => book?.downloadState != null)
+      .distinct(),
+);
+
+/// How much of a book that is downloading has come ([ReadingPlaces.arrivedOf]).
+final bookArrivedProvider = StreamProvider.autoDispose
+    .family<({int here, int listed, bool ready}), String>((ref, bookId) {
+      // The place another device left is taken when its chapter is listed.
+      ref.watch(readerPositionProvider(bookId));
+      final db = ref.watch(databaseProvider);
+      final places = ReadingPlaces(db, ref.watch(sharedPreferencesProvider));
+      return db.paragraphsDao
+          .watchText()
+          .asyncMap((_) => places.arrivedOf(bookId))
+          .distinct();
+    });
 
 /// A chapter whose stored image list can't be read opens without its
 /// pictures; the log says which list was unreadable.

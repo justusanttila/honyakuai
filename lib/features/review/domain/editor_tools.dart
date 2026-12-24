@@ -1016,24 +1016,37 @@ mpa.RegisteredTool _runChecks(EditorWorkspace ws) => mpa.RegisteredTool(
     final glossary = await ws.loadGlossary();
     final lines = <String>[];
     var checked = 0;
+    final busy = <int>[];
     for (final c in await ws.repository.chapters(ws.bookId)) {
       if (only != null && c.chapterIndex != only) continue;
       if (!c.hasText) continue;
+      final List<TranslationIssue> issues;
+      try {
+        issues = await ws.repository.recheck(
+          ws.bookId,
+          c.chapterIndex,
+          glossary,
+        );
+      } on ChapterBusyException {
+        if (only != null) rethrow;
+        busy.add(c.number);
+        continue;
+      }
       checked++;
-      final issues = await ws.repository.recheck(
-        ws.bookId,
-        c.chapterIndex,
-        glossary,
-      );
       for (final i in issues.where((i) => i.origin == IssueOrigin.check)) {
         lines.add(_issueLine(c.chapterIndex, i));
       }
     }
     return _result(
       call,
-      lines.isEmpty
-          ? 'Checked $checked chapter(s): no problems found.'
-          : 'Checked $checked chapter(s):\n${lines.take(80).join('\n')}',
+      [
+        lines.isEmpty
+            ? 'Checked $checked chapter(s): no problems found.'
+            : 'Checked $checked chapter(s):\n${lines.take(80).join('\n')}',
+        if (busy.isNotEmpty)
+          'Not checked, being translated right now: chapter '
+              '${busy.join(', ')}.',
+      ].join('\n'),
     );
   }),
 );

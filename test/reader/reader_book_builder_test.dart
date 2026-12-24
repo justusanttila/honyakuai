@@ -59,6 +59,22 @@ void main() {
     expect(refs, ['c2.1', 'c2.2', 'c2.4', 'c2.4']);
   });
 
+  test('a picture whose name has a percent sign does not keep the chapter '
+      'from opening', () {
+    final book = loadedBook([
+      chapter(
+        1,
+        'One',
+        [('あ', 'A.'), ('{{IMG:0}}', '{{IMG:0}}')],
+        images: ['../Images/100%.jpg'],
+      ),
+    ]);
+    final picture = book.chapters.single.blocks
+        .whereType<ReaderImageBlock>()
+        .single;
+    expect(picture.image.archivePath, 'Images/100%.jpg');
+  });
+
   test('shows the original where a paragraph has no translation', () {
     final book = loadedBook([
       chapter(
@@ -85,7 +101,8 @@ void main() {
     final book = loadedBook([
       chapter(1, 'One', [('{{IMG:0}}', '{{IMG:0}}'), ('あ', null)]),
     ]);
-    expect(book.chapters, isEmpty);
+    expect(book.nothingToRead, isTrue);
+    expect(book.chapters.single.isMissing, isTrue);
   });
 
   test('chapters in a row with nothing translated share a page', () {
@@ -200,5 +217,55 @@ void main() {
     expect(book.chapters.first.blockOf(2), 2);
     expect(placed.last.isMissing, isTrue);
     expect(placed.last.number, 2);
+  });
+
+  test('in a book that is downloading, each chapter not here yet has a page '
+      'of its own; after that, one without lines is left out', () {
+    ReaderListing listed(
+      int id, {
+      required bool here,
+      bool downloading = true,
+    }) => readerListing(
+      (
+        id: id,
+        chapterIndex: id - 1,
+        title: '第$id話',
+        translatedTitle: '',
+        suggestedTitle: null,
+        sourceUrl: null,
+        hasText: here,
+        hasTranslation: here,
+        hasPicture: false,
+        hasDonePicture: false,
+        heading: null,
+        flags: 0,
+        lacksLines: !here,
+      ),
+      original: false,
+      downloading: downloading,
+    );
+    final book = buildReaderBook(
+      title: 'Book',
+      listings: [
+        listed(1, here: true),
+        listed(2, here: false),
+        listed(3, here: false),
+        listed(4, here: true),
+      ],
+    );
+    expect([for (final c in book.chapters) c.key], ['c1', 'c2', 'c3', 'c4']);
+    expect(
+      [for (final c in book.chapters) c.isDownloading],
+      [false, true, true, false],
+    );
+
+    final done = buildReaderBook(
+      title: 'Book',
+      listings: [
+        listed(1, here: true, downloading: false),
+        listed(2, here: false, downloading: false),
+      ],
+    );
+    expect([for (final c in done.chapters) c.key], ['c1']);
   });
 }

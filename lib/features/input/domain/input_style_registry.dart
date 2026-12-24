@@ -1,6 +1,8 @@
 import 'book_input_parser.dart';
 import 'epub_input_parser.dart';
+import 'pdf/pdf_input_parser.dart';
 import 'syosetu_html_parser.dart';
+import 'text/text_input_parser.dart';
 
 /// Registry of all available [BookInputParser] implementations.
 ///
@@ -11,6 +13,8 @@ class InputStyleRegistry {
 
   static final List<BookInputParser> _parsers = [
     EpubInputParser(),
+    TextInputParser(),
+    PdfInputParser(),
     SyosetuHtmlParser(),
   ];
 
@@ -27,6 +31,11 @@ class InputStyleRegistry {
     for (final p in _importable) ...p.supportedExtensions,
   ];
 
+  /// The book files that can be imported, as the Import screen names them.
+  static const importable =
+      'an EPUB, a PDF, a text file (.txt or .md) or a '
+      'translation file (.honyaku)';
+
   /// Whether the file at [filePath] can be imported as a new book.
   static bool canImport(String filePath) =>
       _importable.any((p) => p.canParse(filePath));
@@ -35,8 +44,9 @@ class InputStyleRegistry {
   static List<BookInputParser> get all => List.unmodifiable(_parsers);
 
   /// Display names, keyed by parser [BookInputParser.id].
-  static Map<String, String> get displayNames =>
-      {for (final p in _parsers) p.id: p.displayName};
+  static Map<String, String> get displayNames => {
+    for (final p in _parsers) p.id: p.displayName,
+  };
 
   /// Find a parser by its unique [id].  Returns `null` when unknown.
   static BookInputParser? findById(String id) {

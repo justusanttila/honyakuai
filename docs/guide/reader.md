@@ -5,7 +5,7 @@ icon: auto_stories
 order: 14
 ---
 
-<p>Tap <strong>Start reading</strong> or <strong>Continue reading</strong> on a book page to open the full screen reader. It opens where you left off.</p>
+<p>Tap <strong>Start reading</strong> or <strong>Continue reading</strong> on a book page to open the full screen reader. It opens where you left off. In a book with nothing translated yet, it offers to translate the first chapter.</p>
 
 <h3>Turning Pages</h3>
 <ul>
@@ -25,6 +25,11 @@ order: 14
 <h3>Missing Translations</h3>
 <p>In a chapter that is only partly translated, a paragraph without a translation shows the original in gray. Tap it and choose <strong>Translate</strong> to have it translated on the spot. Where whole chapters have no translation, a page in their place says which, with a button to translate the next one or all of them. They are gray in the Contents.</p>
 <p>In the last quarter of a chapter, a notice at the bottom tells you when the next one isn't translated. Tap <strong>Translate</strong> and read on; it is translated meanwhile, with the corrections you have made so far. Leave it, and it goes away by itself.</p>
+
+<h3>The Next Chapter by Itself</h3>
+<p>Turn on <strong>Get the next chapter ready</strong> in the reading settings, or under Translation Options in Settings, to read on without starting anything. When you open the last translated chapter, the next one is translated, title and all, while you read. If a web novel's next chapter isn't on the device yet, it is loaded from the site first. The page after the chapter shows how far it is, and the text appears there when it is done.</p>
+<p>One chapter is made at a time: the one after it begins when you open the new one. It goes before other books in the queue, but doesn't stop a translation that is running. If loading or translating fails, the page says why and lets you try again.</p>
+<p>The setting is off at first, because it uses your AI provider without asking, and each device has its own. As the next chapter starts when you open this one, text you correct while reading guides the chapter after the next; a corrected glossary term counts sooner, from the next batch.</p>
 
 <h3>Selecting Text</h3>
 <p>Long-press to select words, and a small panel comes up at the bottom. If it would cover the words, the page moves up a little until you are done. Drag the page up or down to read the rest of it meanwhile. Type a question in <strong>Ask about this…</strong>, or use a button; nothing goes to the AI until you do.</p>

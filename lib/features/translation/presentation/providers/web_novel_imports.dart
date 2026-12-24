@@ -153,6 +153,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
 
   final Ref _ref;
   final _cancels = <int, SyosetuCancelToken>{};
+  final _ends = <int, Completer<WebNovelImport?>>{};
   var _nextId = 1;
 
   WebNovelImport? byId(int id) =>
@@ -180,6 +181,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     final id = _nextId++;
     final cancel = SyosetuCancelToken();
     _cancels[id] = cancel;
+    _ends[id] = Completer();
     state = [
       ...state,
       WebNovelImport(id: id, label: label, name: name, loadsMore: loadsMore),
@@ -197,6 +199,10 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     );
     return id;
   }
+
+  /// Import [id] as it ended, also a quiet one, which has left the list by
+  /// then. Null when it isn't running.
+  Future<WebNovelImport?> ended(int id) async => _ends[id]?.future;
 
   /// Stops a download. Episodes fetched so far are kept for the next try.
   void cancel(int id) => _cancels[id]?.cancel();
@@ -369,6 +375,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
       _cancels.remove(id);
       BackgroundWork.instance.release(_workKey(id));
       _workKeys.remove(id);
+      _ends.remove(id)?.complete(mounted ? byId(id) : null);
       if (quiet && mounted) dismiss(id);
     }
   }

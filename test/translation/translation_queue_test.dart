@@ -286,6 +286,27 @@ void main() {
     expect(runs().runs.last.path, slime);
   });
 
+  test('stopping a run started by hand holds the queue', () async {
+    unawaited(
+      runs().startTranslation(
+        epubPath: knight,
+        yamlPath: null,
+        selectedChapterIndices: const [0],
+        translateMetadata: false,
+      ),
+    );
+    await _settle();
+    await queue().add(bookId: bookIdForPath(slime));
+    await _settle();
+
+    runs().cancelTranslation();
+    await _settle();
+
+    expect(container.read(translationQueueProvider).paused, isTrue);
+    expect(statuses(), [QueueItemStatus.waiting]);
+    expect(runs().runs, hasLength(1));
+  });
+
   test('chapters translated now start a run, or wait for the one that goes', () async {
     final now = await queue().translateNow(
       bookId: bookIdForPath(knight),

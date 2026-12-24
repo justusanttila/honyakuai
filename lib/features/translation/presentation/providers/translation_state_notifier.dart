@@ -322,7 +322,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     }
     if (reason == null) return true;
     state = TranslationState.error(message: reason);
-    ref.read(isTranslatingProvider.notifier).state = false;
     return false;
   }
 
@@ -373,10 +372,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       if (parser == null) {
         state = const TranslationState.error(
           message:
-              'Unsupported file format. '
-              'Please select an EPUB file.',
+              'This kind of file can\'t be read. '
+              'Choose ${InputStyleRegistry.importable}.',
         );
-        ref.read(isTranslatingProvider.notifier).state = false;
         return;
       }
 
@@ -447,12 +445,13 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       final glossaryRepo = ref.read(glossaryRepositoryProvider);
       glossary.addAll(await glossaryRepo.fetchGlossary(projectId: projectId));
 
+      final chosen = wholeBook ? null : selectedChapterIndices.toSet();
       final batches =
           retry ??
           await _plan(
             storedBook,
             measure,
-            chosen: wholeBook ? null : selectedChapterIndices.toSet(),
+            chosen: chosen,
             translateMetadata: translateMetadata,
             skipTranslated: skipTranslated,
           );
@@ -498,14 +497,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             totalTime: session.elapsedTime,
           );
         }
-        ref.read(isTranslatingProvider.notifier).state = false;
         return;
       }
 
       await orchestrator.beginRun(bookId);
 
       // Translate each batch
-      for (final (at, batch) in batches.indexed) {
+      for (var at = 0; at < batches.length; at++) {
+        final batch = batches[at];
         if (haltReason != null) {
           unfinished.addAll([
             for (final rest in batches.skip(at))
@@ -654,6 +653,15 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           _cancelTokens.remove(batch.number.toString());
           _clearActivity();
           _progress.done.add(batch.number);
+          if (translateMetadata &&
+              retry == null &&
+              at == batches.length - 1 &&
+              !batch.isBookDetails &&
+              haltReason == null &&
+              !cancelToken.isCancelled) {
+            batches.addAll(await _titlesLeft(bookId, chosen, batches.length));
+            session.totalBatches = batches.length;
+          }
           await _rememberUndo(bookId, batches.skip(at + 1));
           _setPending(batches.skip(at + 1));
         }
@@ -661,7 +669,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
       // Get final metrics
       final metrics = await progressTracker.getSessionMetrics();
-      ref.read(isTranslatingProvider.notifier).state = false;
       if (mounted) {
         ref
             .read(lastTranslationRunStatsProvider.notifier)
@@ -689,7 +696,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Check if this is a cancellation
       if (e is DioException && e.type == DioExceptionType.cancel) {
         AppLogger().i('Translation cancelled by user');
-        ref.read(isTranslatingProvider.notifier).state = false;
         final session = progressTracker.currentSession;
         final duration = session?.elapsedTime ?? Duration.zero;
         final completedBatches = progressTracker.completedBatches;
@@ -717,7 +723,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         }
       } else {
         AppLogger().e('Failed to start translation', error: e);
-        ref.read(isTranslatingProvider.notifier).state = false;
         if (mounted) {
           state = TranslationState.error(
             message: 'Failed to start translation',
@@ -729,9 +734,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   }
 
   /// The batches of a run over book [book]'s chapters [chosen], or all of
-  /// them when null: first the titles still missing, the book's and those
-  /// of its chapters. A run over the whole book does the synopsis and tags
-  /// with them.
+  /// them when null: first the book's title while it is missing, with the
+  /// synopsis and tags in a run over the whole book. A chapter's missing
+  /// title is asked for with its text; [_titlesLeft] does the others.
   Future<List<TranslationBatch>> _plan(
     Book book,
     BatchMeasure measure, {
@@ -739,13 +744,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     required bool translateMetadata,
     required bool skipTranslated,
   }) async {
-    final repository = ref.read(translationRepositoryProvider);
-    final dao = repository.db.paragraphsDao;
+    final dao = ref.read(translationRepositoryProvider).db.paragraphsDao;
+    final whole = chosen == null;
     final details =
         translateMetadata &&
-        !await repository.bookDetailsTranslated(book.id, chapters: chosen);
-    return [
-      if (details) TranslationBatch.bookDetails(number: 0, titlesOf: chosen),
+        ((book.translatedTitle ?? '').trim().isEmpty ||
+            whole && book.detailsNeedTranslation);
+    final batches = [
+      if (details) TranslationBatch.bookDetails(number: 0, about: whole),
       ...BatchPlanner(measure, oneChapterPerBatch: book.isWebNovel).plan(
         await dao.planLines(book.id),
         chosen: chosen,
@@ -759,7 +765,24 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         firstNumber: details ? 1 : 0,
       ),
     ];
+    if (translateMetadata && batches.every((batch) => batch.isBookDetails)) {
+      batches.addAll(await _titlesLeft(book.id, chosen, batches.length));
+    }
+    return batches;
   }
+
+  /// A batch, numbered [number], for the titles of the chapters [chosen] of
+  /// [bookId] that have none once their text is through, or nothing.
+  Future<List<TranslationBatch>> _titlesLeft(
+    String bookId,
+    Set<int>? chosen,
+    int number,
+  ) async => [
+    if (await ref
+        .read(translationRepositoryProvider)
+        .chapterTitlesMissing(bookId, chosen))
+      TranslationBatch.chapterTitles(number: number, titlesOf: chosen),
+  ];
 
   /// Set by Stop, so a run still being prepared (before it has a session
   /// to cancel) stops too.

@@ -56,6 +56,30 @@ void main() {
     return ProjectLibrary(db).addOrOpen(projectId: project, path: file.path);
   }
 
+  test('a PDF brings its pictures and its cover', () async {
+    final file = await File(
+      'test/fixtures/pdf/pictures.pdf',
+    ).copy('${tmp.path}/painted.pdf');
+    final project = await db.projectsDao.ensureProject();
+    final book = await ProjectLibrary(
+      db,
+    ).addOrOpen(projectId: project, path: file.path);
+
+    Future<BookCoverPicture?> cover() async =>
+        images.coverOf((await db.booksDao.getBook(book.id))!);
+
+    await structure.takeFromFile(book.id);
+
+    expect(await images.find(book.id, 'pictures/p0002-1.png'), isNotNull);
+    expect(await images.find(book.id, 'pictures/p0003-1.png'), isNotNull);
+    expect((await cover())!.path, 'pictures/cover.jpg');
+
+    // Another cover can be chosen, and the book's own come back.
+    await images.setCover(book.id, 'pictures/p0003-1.png');
+    await images.resetCover(book.id);
+    expect((await cover())!.path, 'pictures/cover.jpg');
+  });
+
   test(
     'an EPUB is stored whole at import and reads without its file',
     () async {

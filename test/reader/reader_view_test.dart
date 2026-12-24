@@ -19,6 +19,8 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/reader/data/reader_images.dart';
+import 'package:honyakuai/features/account/account_providers.dart';
+import 'package:honyakuai/features/reader/presentation/next_chapter.dart';
 import 'package:honyakuai/features/reader/presentation/reader_providers.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings_sheet.dart';
@@ -28,6 +30,7 @@ import 'package:honyakuai/features/reader/domain/reader_flags.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/review/presentation/review_providers.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_queue_provider.dart';
+import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1447,6 +1450,180 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('a book with nothing translated offers its first chapter', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(() async {
+      final db = AppDatabase.connect(
+        DatabaseConnection(NativeDatabase.memory()),
+      );
+      await db.seedBook('book', title: '本');
+      await db.seedChapter('book', 0, [('一。', null)], title: '第一章');
+      await db.seedChapter('book', 1, [('二。', null)], title: '第二章');
+      return db;
+    });
+    addTearDown(db!.close);
+    final prefs = await pump(tester, db, bars: false);
+    expect(
+      find.text('Nothing in this book is translated yet.'),
+      findsOneWidget,
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReaderView)),
+    );
+    // It only offers, also when the next chapter comes by itself.
+    container.read(readsOnProvider.notifier).set(true);
+    await settle(tester);
+    expect(container.read(translationQueueProvider).items, isEmpty);
+    // Reading hasn't begun.
+    expect(prefs.getString('reader_position_book'), isNull);
+
+    final queue = container.read(translationQueueProvider.notifier)..pause();
+    await tester.tap(find.text('Translate chapter 1'));
+    await settle(tester);
+    expect(
+      container.read(translationQueueProvider).items.single.chapterIndices,
+      [0],
+    );
+    queue.clear();
+    container.read(readsOnProvider.notifier).set(false);
+    await tester.runAsync(
+      () => db.customStatement(
+        "UPDATE paragraphs SET translation = 'One.' WHERE source = '一。'",
+      ),
+    );
+    db.notifyUpdates({const TableUpdate('paragraphs')});
+    await settle(tester);
+    expect(find.text('One.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    await unmount(tester);
+  });
+
+  group('with the next chapter wanted', () {
+    /// Chapter 1 of [chapters] is translated. A run elsewhere goes on, so
+    /// what is to be translated waits in the queue.
+    Future<(AppDatabase, ProviderContainer)> open(
+      WidgetTester tester, {
+      required int chapters,
+      bool wanted = true,
+    }) async {
+      final db = await tester.runAsync(() async {
+        final db = AppDatabase.connect(
+          DatabaseConnection(NativeDatabase.memory()),
+        );
+        await db.seedBook('book', title: '本');
+        for (var i = 0; i < chapters; i++) {
+          await db.seedChapter('book', i, [
+            ('文$i。', i == 0 ? 'Line 0.' : null),
+          ]);
+        }
+        return db;
+      });
+      addTearDown(db!.close);
+      await pump(
+        tester,
+        db,
+        bars: false,
+        extra: [
+          librarySyncProvider.overrideWith((ref) async => null),
+          isTranslatingProvider.overrideWith((ref) => true),
+        ],
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ReaderView)),
+      );
+      container.read(translationQueueProvider.notifier).pause();
+      container.read(readsOnProvider.notifier).set(wanted);
+      await settle(tester);
+      return (db, container);
+    }
+
+    List<List<int>?> queued(ProviderContainer container) => [
+      for (final item in container.read(translationQueueProvider).items)
+        item.chapterIndices,
+    ];
+
+    testWidgets('opening the last translated chapter starts the next, one at '
+        'a time', (tester) async {
+      final (db, container) = await open(tester, chapters: 3);
+      expect(queued(container), [
+        [1],
+      ]);
+
+      // Once that is translated and opened, the one after it.
+      await tester.runAsync(
+        () => db.customStatement(
+          "UPDATE paragraphs SET translation = 'Line 1.' WHERE source = '文1。'",
+        ),
+      );
+      db.notifyUpdates({const TableUpdate('paragraphs')});
+      await settle(tester);
+      expect(queued(container), hasLength(1));
+      container.read(translationQueueProvider.notifier).clear();
+      await tester.tapAt(const Offset(380, 320));
+      await settle(tester);
+      expect(find.text('Line 1.'), findsOneWidget);
+      expect(queued(container), [
+        [2],
+      ]);
+      container.read(translationQueueProvider.notifier).clear();
+      await unmount(tester);
+    });
+
+    testWidgets('nothing starts while the setting is off', (tester) async {
+      final (_, container) = await open(tester, chapters: 3, wanted: false);
+      expect(queued(container), isEmpty);
+      await unmount(tester);
+    });
+
+    testWidgets('a chapter being loaded has a page at the end, where the '
+        'reader is when it comes', (tester) async {
+      final (db, container) = await open(tester, chapters: 1);
+      final chapters = container.read(nextChaptersProvider.notifier);
+      void show(AwaitedChapter? chapter) =>
+          // ignore: invalid_use_of_protected_member
+          chapters.state = {'book': ?chapter};
+      show(const AwaitedChapter(after: 0));
+      await settle(tester);
+      expect(find.text('Line 0.'), findsOneWidget);
+      await tester.tapAt(const Offset(380, 320));
+      await settle(tester);
+      expect(find.text('Loading chapter 2…'), findsOneWidget);
+      show(const AwaitedChapter(after: 0, error: 'No answer.'));
+      await settle(tester);
+      expect(find.text('Chapter 2 could not be loaded.'), findsOneWidget);
+      expect(find.text('No answer.'), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
+
+      // Not in runAsync: the reader's own reading in between would wait for
+      // a pump.
+      final seeded = db.seedChapter('book', 1, [('文1。', null)], title: '第二話');
+      await settle(tester);
+      await seeded;
+      expect(find.text('Chapter 2 is not translated.'), findsOneWidget);
+      container.read(translationQueueProvider.notifier).clear();
+      await unmount(tester);
+    });
+
+    testWidgets('with no chapter after all, the reader is back at the end', (
+      tester,
+    ) async {
+      final (_, container) = await open(tester, chapters: 1);
+      final chapters = container.read(nextChaptersProvider.notifier);
+      // ignore: invalid_use_of_protected_member
+      chapters.state = {'book': const AwaitedChapter(after: 0)};
+      await settle(tester);
+      await tester.tapAt(const Offset(380, 320));
+      await settle(tester);
+      expect(find.text('Loading chapter 2…'), findsOneWidget);
+      // ignore: invalid_use_of_protected_member
+      chapters.state = const {};
+      await settle(tester);
+      expect(find.text('Line 0.'), findsOneWidget);
+      await unmount(tester);
+    });
+  });
+
   group('near the end of a chapter with an untranslated one after it', () {
     const notice = 'The next chapter is not translated yet.';
 
@@ -1688,6 +1865,32 @@ void main() {
     await tester.tapAt(const Offset(20, 320));
     await tester.pumpAndSettle();
     expect(container.read(lastReadProvider), contains('book'));
+    await unmount(tester);
+  });
+
+  testWidgets('the place is there for other devices once the app goes out of '
+      'view', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db);
+    Future<String?> place() => tester.runAsync<String?>(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      final row = await db
+          .customSelect("SELECT reading_place FROM books WHERE id = 'book'")
+          .getSingle();
+      return row.readNullable<String>('reading_place');
+    });
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    expect(await place(), isNull);
+
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    expect(await place(), isNotNull);
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await unmount(tester);
   });
 

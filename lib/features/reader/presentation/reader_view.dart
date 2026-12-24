@@ -12,6 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 
 import '../../../core/platform/volume_keys.dart';
+import '../../account/account_providers.dart';
+import '../../account/domain/library_sync.dart';
 import '../../books/presentation/book_navigation.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/domain/selected_place.dart';
@@ -20,6 +22,7 @@ import '../../review/presentation/widgets/editor_chat_panel.dart'
     show assistantTabIndex;
 import '../../review/presentation/widgets/passage_fix_dialog.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
+import '../../translation/presentation/providers/translation_state.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
@@ -33,6 +36,7 @@ import '../domain/reader_bookmarks.dart';
 import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
 import 'book_search.dart';
+import 'next_chapter.dart';
 import 'selection_panel.dart';
 import 'reader_paginator.dart';
 import 'reader_providers.dart';
@@ -281,11 +285,25 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       ref.read(sharedPreferencesProvider),
     );
     _setImmersive(true);
+    // Once the first frame is through: no provider may change during it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(nextChaptersProvider.notifier).readerOpened(widget.bookId);
+      setState(() => _readerOpened = true);
+    });
+    _lifecycle = AppLifecycleListener(
+      onHide: () => unawaited(_places.flush(widget.bookId)),
+    );
   }
 
   /// Where the reader's place goes for the other devices; the last one is
-  /// written when the reader closes.
+  /// written when the reader closes, or the app goes out of view: a phone
+  /// may end it there without another word.
   late final ReadingPlaces _places;
+  late final AppLifecycleListener _lifecycle;
+
+  /// Whether [NextChapters] knows of this reader.
+  bool _readerOpened = false;
 
   /// Whether the reader is the screen on top. Review or the Assistant
   /// opened from it go over it; the phone's bars come back while they
@@ -310,6 +328,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     unawaited(_places.flush(widget.bookId));
     _setImmersive(false);
     VolumeKeys.release(this);
@@ -722,6 +741,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     final anchor = _currentAnchor;
     if (!mounted || book == null || anchor == null) return;
     final chapter = book.chapters[_chapter];
+    // There is no such chapter yet, or nothing to have read.
+    if (chapter.isAwaited || book.nothingToRead) return;
     final position = ReaderPosition(chapter.key, anchor.block, anchor.offset);
     final before = ref.read(readerPositionProvider(widget.bookId));
     // The page a book first opens on says nothing yet: its place on another
@@ -792,7 +813,16 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     if (book.chapters[_chapter].isMissing) return;
     if ((page + _per) * 4 < count * 3) return;
     final next = book.chapters[_chapter + 1].missing.firstOrNull;
-    if (next == null || !_offered.add(next.key)) return;
+    // One still downloading may well be translated.
+    if (next == null || next.downloading || next.awaited) return;
+    // It is on its way, unless that failed.
+    if (ref.read(readsOnProvider) &&
+        !ref
+            .read(failedChaptersProvider(widget.bookId))
+            .contains(next.chapterIndex)) {
+      return;
+    }
+    if (!_offered.add(next.key)) return;
     final running =
         ref.read(activeRunProvider)?.locks(widget.bookId, next.chapterIndex) ??
         false;
@@ -828,6 +858,58 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       },
     );
   }
+
+  /// The place [_readOn] last looked at.
+  Object? _readOnAt;
+
+  /// In the last translated chapter, has the next one loaded or translated,
+  /// when the user wants that.
+  void _readOn(ReaderBook book, {required bool wanted}) {
+    if (!wanted || !_readerOpened) {
+      _readOnAt = null;
+      return;
+    }
+    final chapter = book.chapters[_chapter];
+    final next = book.chapters.elementAtOrNull(_chapter + 1);
+    final missing = next?.missing.firstOrNull;
+    final at = (
+      chapter.key,
+      chapter.isMissing,
+      next?.key,
+      missing != null,
+      missing?.downloading,
+    );
+    if (at == _readOnAt) return;
+    _readOnAt = at;
+    if (chapter.isMissing) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final chapters = ref.read(nextChaptersProvider.notifier);
+      if (next == null) {
+        unawaited(chapters.load(widget.bookId));
+      } else if (missing != null && !missing.downloading && !missing.awaited) {
+        unawaited(chapters.translate(widget.bookId, missing.chapterIndex));
+      }
+    });
+  }
+
+  /// The stored book with the page at its end for a chapter being loaded.
+  ReaderBook _withAwaited(ReaderBook stored) {
+    final awaited = ref.watch(
+      nextChaptersProvider.select((chapters) => chapters[widget.bookId]?.after),
+    );
+    if (awaited == null) return stored;
+    // Made once, as a new one is taken for a change to the book.
+    final made = _awaiting;
+    if (made != null && identical(made.$1, stored) && made.$2 == awaited) {
+      return made.$3;
+    }
+    final book = stored.awaiting(awaited + 1);
+    _awaiting = (stored, awaited, book);
+    return book;
+  }
+
+  (ReaderBook, int, ReaderBook)? _awaiting;
 
   /// A turn passed the middle of the page: [index] is the page shown now.
   void _pageChanged(int index) => setState(() {
@@ -1435,14 +1517,23 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     // The place a new layout is holding wins over the start of the page
     // on screen, which lies before it.
     final anchor = _layoutAnchor ?? _currentAnchor;
-    final key =
+    final open =
         previous != null && _chapter >= 0 && _chapter < previous.chapters.length
-        ? previous.chapters[_chapter].key
+        ? previous.chapters[_chapter]
         : null;
+    final key = open?.key;
     _book = book;
     _pages.clear();
     if (book.isEmpty) {
       _chapter = -1;
+      return;
+    }
+    if (open != null && open.isAwaited && book.indexOfKey(open.key) < 0) {
+      // The chapter waited for is in, or there is none after all.
+      _target = _chapter < book.chapters.length
+          ? const _FirstPage()
+          : const _LastPage();
+      _chapter = _chapter.clamp(0, book.chapters.length - 1);
       return;
     }
     if (key != null) {
@@ -1462,7 +1553,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       _target = _Anchor(saved!.block, saved.offset, keepSaved: true);
     } else {
       // A new book opens on its first page of text.
-      _chapter = book.chapters.indexWhere((c) => !c.isMissing);
+      _chapter = math.max(0, book.chapters.indexWhere((c) => !c.isMissing));
       _target = const _FirstPage();
     }
   }
@@ -1488,7 +1579,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       Theme.of(context).brightness,
     );
 
-    final book = bookAsync.value;
+    final stored = bookAsync.value;
+    final book = stored == null ? null : _withAwaited(stored);
+    final readsOn = ref.watch(readsOnProvider);
     Widget body;
     if (book == null) {
       body = SafeArea(
@@ -1498,10 +1591,13 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       );
     } else {
       _takeBook(book);
+      if (!book.isEmpty) _readOn(book, wanted: readsOn);
       // The reader keeps the page inside the safe area itself, while its
       // bars reach out behind the status and navigation bars.
       body = book.isEmpty
-          ? SafeArea(child: _Message('Nothing is translated yet.', colors))
+          ? SafeArea(
+              child: _Message('There is nothing to read here yet.', colors),
+            )
           : _reader(context, book, settings, colors);
     }
 
@@ -1678,7 +1774,11 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     final status = pages == null
         ? ''
         : chapter.isMissing
-        ? 'Not translated'
+        ? chapter.isDownloading
+              ? 'Downloading'
+              : chapter.isAwaited
+              ? 'Loading'
+              : 'Not translated'
         : 'Chapter ${_ordinal(book, _chapter)} of '
               '${_ordinal(book, book.chapters.length - 1)}'
               ' · ${_pagesLabel(page ?? 0, pages.length)}';
@@ -2045,11 +2145,25 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         onTapUp: _pageTapped,
         child: Padding(
           padding: padding,
-          child: _MissingPage(
-            bookId: widget.bookId,
-            missing: chapter.missing,
-            colors: colors,
-          ),
+          child: chapter.isDownloading
+              ? _DownloadingPage(
+                  key: ValueKey(chapter.key),
+                  bookId: widget.bookId,
+                  chapter: chapter.missing.first,
+                  colors: colors,
+                )
+              : chapter.isAwaited
+              ? _AwaitedPage(
+                  bookId: widget.bookId,
+                  chapter: chapter.missing.first,
+                  colors: colors,
+                )
+              : _MissingPage(
+                  bookId: widget.bookId,
+                  wholeBook: _book!.nothingToRead,
+                  missing: chapter.missing,
+                  colors: colors,
+                ),
         ),
       );
     }

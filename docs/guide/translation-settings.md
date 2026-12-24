@@ -20,5 +20,8 @@ order: 11
 <p><strong>Max batch size</strong> is about how much translation one batch asks for, from 1k to 6k tokens (3k by default). It is counted from the text the model is sent, not the book's formatting, so batches hold about the same amount of story in every book. Smaller batches are safer: long answers are where models start leaving paragraphs out. Larger ones cost a little less and break chapters less often. A longer context length doesn't make batches bigger; it keeps more of the earlier batches in view instead.</p>
 <p>Batches are made when a translation starts, so a new size counts from the next run. Short chapters of a book file share a batch, and a web novel's chapters each get their own. A chapter longer than one batch is cut into about equal parts, between two scenes when there is a break near the middle.</p>
 
+<h3>Get the Next Chapter Ready</h3>
+<p>With <strong>Get the next chapter ready</strong> on, opening the last translated chapter of a book in the reader loads the next one, if it isn't here yet, and translates it without asking. It is off by default. See <a href="#reader" data-doc-go="reader">The Reader</a>.</p>
+
 <h3>Sampling</h3>
 <p><strong>Sampling</strong> in Translation Options opens the temperature and the other sampling settings: Top P, Top K, Min P and the repetition, frequency and presence penalties. Only what the chosen provider takes is shown; Anthropic and OpenAI choose their own. Each setting is off until you turn it on, and one that is off is not sent, so the provider uses its own default. Lower temperatures give steadier, more literal translations; higher ones more varied wording.</p>

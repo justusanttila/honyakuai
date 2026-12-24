@@ -270,3 +270,16 @@ List<SyncedTable> honyakuSyncTables() => [
     uidFrom: "{row}.book_id || '/picture/' || {row}.path",
   ),
 ];
+
+/// The chapter of its book the row [uid] of [table] belongs to, by its
+/// index, or null for the chapters themselves and what isn't in one, which a
+/// device takes before any text. A paragraph's uid begins with it, and those
+/// of its notes, bookmark and summary line with the paragraph's; a row with a
+/// uid of its own comes with the chapters.
+int? chapterOfRow(String table, String uid) => switch (table) {
+  'paragraphs' ||
+  'paragraph_notes' ||
+  'bookmarks' ||
+  'summary_lines' => int.tryParse(uid.split('/').elementAtOrNull(1) ?? ''),
+  _ => null,
+};
