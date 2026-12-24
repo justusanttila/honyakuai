@@ -1385,6 +1385,67 @@ void main() {
       expect(await db.translationsOf('book', 0), ['One.', '二です。']);
     });
 
+    test('an edit asked about can still be rejected, with a reason', () async {
+      final backend = QueueBackend([
+        call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),
+        say('It means one.'),
+        say('Done.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Make it Spanish.');
+      final proposal = chat.pendingProposals.single;
+      await chat.send('What does it mean?');
+
+      await chat.reject('c1', reason: 'Too literal');
+      expect(proposal.approved, isFalse);
+      expect(proposal.skipped, isFalse);
+      expect(proposal.rejectReason, 'Too literal');
+      // Rejected for good: it can't be applied any more.
+      await chat.applySkipped('c1');
+      expect(await db.translationsOf('book', 0), ['One.', '二です。']);
+      // Rejecting asks the model nothing, but its next request says so.
+      expect(backend.requests, hasLength(2));
+      await chat.send('Thanks.');
+      expect(
+        backend.requests.last.map((m) => m.content),
+        contains(
+          allOf(
+            startsWith('[The user rejected the change'),
+            contains('Too literal'),
+          ),
+        ),
+      );
+    });
+
+    test('an edit asked about can be rejected while the answer comes', () async {
+      final backend = QueueBackend([
+        call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),
+        say('It means one.'),
+        say('Done.'),
+      ]);
+      final chat = chatWith(backend, []);
+      await chat.send('Make it Spanish.');
+      final proposal = chat.pendingProposals.single;
+      final hold = backend.hold = Completer<void>();
+      final answer = chat.send('What does it mean?');
+      while (backend.requests.length < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(chat.busy, isTrue);
+      await chat.reject('c1');
+      expect(proposal.skipped, isFalse);
+      hold.complete();
+      await answer;
+
+      await chat.send('Thanks.');
+      final said = backend.requests.last.map((m) => m.content).toList();
+      final note = said.indexWhere(
+        (c) => c.startsWith('[The user rejected the change'),
+      );
+      expect(note, greaterThan(said.indexOf('It means one.')));
+      expect(said.last, 'Thanks.');
+    });
+
     test('an edit asked about is not applied over newer text', () async {
       final chat = chatWith(QueueBackend([
         call('c1', 'edit_translation', {'from': 'c1.1', 'lines': ['Uno.']}),

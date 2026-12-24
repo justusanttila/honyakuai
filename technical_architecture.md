@@ -652,7 +652,9 @@ because they reject forced tool choice.
   still read as they did when the card was made. A proposal passed over with a new message
   can still be applied (`EditorChat.applySkipped`): the tool runs without
   the model, checked against the text shown, and the model is told in the
-  conversation. The conversation is stored in
+  conversation. It can also be rejected, even while the model answers the
+  new message; the model then hears of it with the next one. The
+  conversation is stored in
   `ai_sessions`, with the chat as shown (its cards, what waits for the
   user, undo) in the `state` column (`StoredChat`). When it outgrows the context
   length, the chapters and other long tool results in it are replaced with

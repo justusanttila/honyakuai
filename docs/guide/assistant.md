@@ -21,7 +21,7 @@ order: 13
 <p>When it searches the book for a name or a word, it starts at the place you have open, or the chapter you are reading, and looks back from there. Ask it to look further on, or from the beginning, when that is what you want.</p>
 
 <h3>You Approve Every Change</h3>
-<p>Each change the assistant suggests, to a paragraph or a chapter title, appears as a card with the old and new words marked. Tap <strong>Approve</strong> to apply it or <strong>Reject</strong> to drop it, and optionally say why, so the assistant can try again. Turn on auto-approve (✅ in the Discuss/Edit row) to apply its changes as it makes them.</p>
+<p>Each change the assistant suggests, to a paragraph or a chapter title, appears as a card with the old and new words marked. Tap <strong>Approve</strong> to apply it or <strong>Reject</strong> to drop it, and optionally say why, so the assistant can try again. If you write a new message first, say to ask about the change, its card stays with <strong>Reject</strong> and <strong>Apply</strong>. Turn on auto-approve (✅ in the Discuss/Edit row) to apply its changes as it makes them.</p>
 <p>When only a word, a phrase or a name changes, the assistant finds and replaces it, in one paragraph or across the whole book, and leaves the rest of the text as it is. That is one card: it says how many places change, and <strong>Show all</strong> lists the paragraphs, up to 100 of them.</p>
 <p>The assistant can also leave notes on paragraphs that need your eye; they appear in the Review tab.</p>
 
