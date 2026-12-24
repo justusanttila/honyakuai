@@ -902,8 +902,8 @@ class NovelSearchAgent {
       transported: flag(args['transported']),
       excludePaused: args['exclude_paused'] == true,
       kakuyomuGenres: [
-        for (final g in args['kakuyomu_genres'] as List? ?? const [])
-          if (kakuyomuGenres.containsKey(g)) '$g',
+        for (final g in words(args['kakuyomu_genres']))
+          if (kakuyomuGenres.containsKey(g)) g,
       ],
       page: (number(args['page']) ?? 1).clamp(1, 20),
     );

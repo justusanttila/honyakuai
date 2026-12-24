@@ -25,9 +25,13 @@ class LibraryProposals {
     proposal,
     ProposalState.applied,
     () => switch (proposal) {
-      ShelfProposal() => _applyShelves(proposal),
-      TitleProposal() => _setTitles(proposal, (t) => t.after),
+      ShelfProposal() => _db.transaction(() => _applyShelves(proposal)),
+      TitleProposal() => _db.transaction(
+        () => _setTitles(proposal, (t) => t.after),
+      ),
       ImportProposal() => Future.value(),
+      // Not in a transaction: the run that starts would go on using it
+      // after it ended.
       QueueProposal() =>
         _ref
             .read(translationQueueProvider.notifier)
@@ -45,25 +49,34 @@ class LibraryProposals {
     proposal,
     ProposalState.undone,
     () => switch (proposal) {
-      ShelfProposal(:final undo?) => _undoShelves(undo),
-      TitleProposal() => _setTitles(proposal, (t) => t.before),
+      ShelfProposal(:final undo?) => _db.transaction(() => _undoShelves(undo)),
+      TitleProposal() => _db.transaction(
+        () => _setTitles(proposal, (t) => t.before),
+      ),
       _ => Future.value(),
     },
   );
+
+  /// The proposals being carried out, so a second tap does nothing: applied
+  /// twice, a change would be undone to what the first tap made.
+  final _deciding = Set<LibraryProposal>.identity();
 
   Future<void> _decide(
     LibraryProposal proposal,
     ProposalState next,
     Future<void> Function() work,
   ) async {
+    if (proposal.state == next || !_deciding.add(proposal)) return;
     proposal.error = null;
     try {
-      await _db.transaction(work);
+      await work();
       proposal.state = next;
       _changed(proposal);
     } catch (e) {
       proposal.error = '$e';
       _ref.read(novelSearchProvider).proposalChanged(proposal, decided: false);
+    } finally {
+      _deciding.remove(proposal);
     }
   }
 

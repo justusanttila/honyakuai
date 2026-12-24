@@ -304,8 +304,18 @@ class FileNovelSearchStore implements NovelSearchStore {
     return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
   }
 
+  /// Saves go one at a time: two at once would write the same file beside
+  /// each other, and the newer one could be lost.
+  Future<void> _saving = Future.value();
+
   @override
-  Future<void> save(String id, Map<String, dynamic> data) async {
+  Future<void> save(String id, Map<String, dynamic> data) {
+    final saved = _saving.then((_) => _write(id, data));
+    _saving = saved.then((_) {}, onError: (_) {});
+    return saved;
+  }
+
+  Future<void> _write(String id, Map<String, dynamic> data) async {
     final file = await _file(id);
     final temp = File('${file.path}.tmp');
     await temp.writeAsString(jsonEncode(data));
@@ -822,6 +832,7 @@ class NovelSearch extends ChangeNotifier {
     }
     _ai = ai;
     if (!refine) startNew();
+    final told = _outcomes.length;
     final outcomes = _outcomes.where((o) => o.isNotEmpty).join(' ');
     final round = NovelSearchRound(label ?? text)
       ..attached = attachedTitles
@@ -850,7 +861,8 @@ class NovelSearch extends ChangeNotifier {
         ..answer = reply.answer
         ..options = reply.options
         ..proposals = reply.proposals;
-      _outcomes.clear();
+      // What was decided while the reply came goes with the next message.
+      _outcomes.removeRange(0, told);
       ok = true;
     } on DioException catch (e) {
       rounds.remove(round);

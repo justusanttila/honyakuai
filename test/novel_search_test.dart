@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -11,6 +13,7 @@ import 'package:honyakuai/features/input/domain/syosetu/novel_search_agent.dart'
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
 import 'package:honyakuai/features/input/domain/syosetu/written_tool_call.dart';
 import 'package:honyakuai/features/library_chat/domain/library_book.dart';
+import 'package:honyakuai/features/library_chat/domain/library_proposal.dart';
 import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:honyakuai/features/translation/presentation/widgets/find_novel_icon.dart';
 import 'package:honyakuai/features/translation/presentation/providers/web_novel_imports.dart';
@@ -1408,6 +1411,51 @@ void main() {
       expect(search.attachedBooks, isEmpty);
     },
   );
+
+  test('what is decided while a reply comes is told with the next', () async {
+    final backend = QueueBackend([
+      mpa.ToolTurn(text: 'A1'),
+      mpa.ToolTurn(text: 'A2'),
+    ])..hold = Completer();
+    final ai = AIService(
+      apiKey: 'k',
+      provider: AIProvider.openai,
+      model: 'm',
+      backend: backend,
+    );
+    final search = NovelSearch(search: (_, {cancelToken}) async => throw '');
+    ImportProposal proposal(String title, ProposalState state) =>
+        ImportProposal(link: '', title: title, site: NovelSite.narou)
+          ..state = state;
+    search.proposalChanged(proposal('One', ProposalState.applied));
+    final reply = search.send('first', ai: ai);
+    await pumpEventQueue();
+    search.proposalChanged(proposal('Two', ProposalState.dismissed));
+    backend.hold!.complete();
+    await reply;
+    await search.send('second', ai: ai);
+    expect(backend.requests.first.last.content, contains('importing "One"'));
+    final second = backend.requests.last.last.content;
+    expect(second, contains('turned down importing "Two"'));
+    expect(second, isNot(contains('"One"')));
+  });
+
+  test('saves of one search at a time, the newest last', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final docs = await Directory.systemTemp.createTemp('novel_searches');
+    addTearDown(() => docs.delete(recursive: true));
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          ..setMockMethodCallHandler(channel, (_) async => docs.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final store = FileNovelSearchStore();
+    await Future.wait([
+      for (var i = 0; i < 20; i++)
+        store.save('search-1', {'n': i, 'text': 'x' * (20000 - i * 900)}),
+    ]);
+    expect((await store.load('search-1'))!['n'], 19);
+  });
 
   group('editing a message', () {
     AIService service(QueueBackend backend) => AIService(

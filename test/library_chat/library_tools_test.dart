@@ -14,6 +14,7 @@ import 'package:honyakuai/features/library_chat/domain/library_tools.dart';
 import 'package:honyakuai/features/library_chat/presentation/library_proposal_card.dart';
 import 'package:honyakuai/features/library_chat/presentation/library_proposals.dart';
 import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
+import 'package:honyakuai/features/translation/domain/queue/translation_queue.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_queue_provider.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
@@ -256,6 +257,59 @@ void main() {
       'to_chapter': 1,
     });
     expect(done.isError, isTrue);
+  });
+
+  test('the queue it starts reads the books as usual', () async {
+    // Not read from its file, so the queue says so instead of translating.
+    final proposal = QueueProposal(
+      bookId: 'book1',
+      title: '悪役令嬢',
+      chapters: [0],
+      label: 'chapter 1',
+    );
+    container.read(translationQueueProvider);
+    await container.read(libraryProposalsProvider).apply(proposal);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final item = container.read(translationQueueProvider).items.single;
+    expect(item.status, QueueItemStatus.failed);
+    expect(item.message, contains('never read from its file'));
+  });
+
+  test('a second tap on Apply changes nothing', () async {
+    final old = await db.shelvesDao.createShelf('Old');
+    await db.shelvesDao.addToShelf(old, await projectOf('book0'));
+    final proposal =
+        (await run(LibraryTools.shelvesTool, {
+              'shelves': [
+                {
+                  'name': 'Calm',
+                  'add': ['b1'],
+                },
+                {
+                  'name': 'Old',
+                  'remove': ['b1'],
+                },
+              ],
+            })).proposal!
+            as ShelfProposal;
+    final proposals = container.read(libraryProposalsProvider);
+    await Future.wait([proposals.apply(proposal), proposals.apply(proposal)]);
+    expect(await shelvesOf('book0'), {'Calm'});
+    await proposals.undo(proposal);
+    expect(await shelvesOf('book0'), {'Old'});
+    expect((await db.shelvesDao.getShelves()).map((s) => s.name), ['Old']);
+  });
+
+  test('a list the model got wrong is answered, not a failure', () async {
+    final one = await run(LibraryTools.titlesTool, {
+      'titles': {'book': 'b1', 'title': 'The Farm'},
+    });
+    expect((one.proposal! as TitleProposal).titles.single.after, 'The Farm');
+    for (final tool in [LibraryTools.titlesTool, LibraryTools.shelvesTool]) {
+      final wrong = await run(tool, {'titles': 'b1', 'shelves': 'Calm'});
+      expect(wrong.isError, isTrue);
+      expect(wrong.text, contains('must be a list'));
+    }
   });
 
   test('the agent hands the proposal on with its answer', () async {

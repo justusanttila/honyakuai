@@ -186,6 +186,19 @@ class LibraryTools {
     );
   }
 
+  /// The objects in the list [args] has under [name]. A model may give a
+  /// single one without its list.
+  static Iterable<Map<dynamic, dynamic>> _items(
+    Map<String, dynamic> args,
+    String name,
+  ) {
+    final value = args[name];
+    if (value != null && value is! List && value is! Map) {
+      throw _Refusal('$name must be a list of objects.');
+    }
+    return (value is List ? value : [?value]).whereType<Map>();
+  }
+
   List<String> _bookIds(Object? value, BookNames names) {
     final list = value is List ? value : [?value];
     final unknown = <String>[];
@@ -226,8 +239,7 @@ class LibraryTools {
     final moves = <ShelfMove>[];
     final created = <String>[];
     final kept = <String, int>{};
-    for (final item in args['shelves'] as List? ?? const []) {
-      if (item is! Map) continue;
+    for (final item in _items(args, 'shelves')) {
       var name = '${item['name'] ?? ''}'.trim();
       if (name.isEmpty) continue;
       final shelf = shelfNamed(name);
@@ -249,8 +261,7 @@ class LibraryTools {
       ]);
     }
     final renames = <ShelfRename>[];
-    for (final item in args['rename'] as List? ?? const []) {
-      if (item is! Map) continue;
+    for (final item in _items(args, 'rename')) {
       final to = '${item['to'] ?? ''}'.trim();
       final shelf = shelfNamed('${item['from'] ?? ''}'.trim());
       if (shelf == null) {
@@ -282,8 +293,7 @@ class LibraryTools {
     BookNames names,
   ) async {
     final changes = <TitleChange>[];
-    for (final item in args['titles'] as List? ?? const []) {
-      if (item is! Map) continue;
+    for (final item in _items(args, 'titles')) {
       final id = _bookIds([item['book']], names).single;
       final title = '${item['title'] ?? ''}'.trim();
       final book = await _db.booksDao.getBook(id);
