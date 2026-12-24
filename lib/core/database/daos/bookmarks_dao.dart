@@ -13,7 +13,10 @@ class PlacedBookmark {
     required this.chapterIndex,
     required this.position,
     required this.createdAt,
-  });
+    int? paragraph,
+    this.source = '',
+    this.translation = '',
+  }) : paragraph = paragraph ?? position;
 
   final int id;
   final int chapterIndex;
@@ -22,6 +25,12 @@ class PlacedBookmark {
   /// paragraph that starts before it.
   final int position;
   final DateTime createdAt;
+
+  /// The place of the paragraph's first line, with that line and the
+  /// paragraph's translation.
+  final int paragraph;
+  final String source;
+  final String translation;
 }
 
 /// The places marked in books.
@@ -33,10 +42,14 @@ class BookmarksDao extends DatabaseAccessor<AppDatabase>
   /// The bookmarks of [bookId], in the order of the book.
   Stream<List<PlacedBookmark>> watchBookmarks(String bookId) =>
       customSelect(
-        'SELECT b.id, b.created_at, c.chapter_index, p.position '
+        'SELECT b.id, b.created_at, c.chapter_index, p.position, '
+        'h.position AS paragraph, h.source, h.translation '
         'FROM bookmarks b JOIN paragraphs p ON p.id = b.paragraph_id '
-        'JOIN chapters c ON c.id = p.chapter_id WHERE c.book_id = ? '
-        'ORDER BY c.chapter_index, p.position',
+        'JOIN chapters c ON c.id = p.chapter_id '
+        'JOIN paragraphs h ON h.id = COALESCE((SELECT q.id FROM paragraphs q '
+        'WHERE q.chapter_id = p.chapter_id AND q.joined = 0 '
+        'AND q.position <= p.position ORDER BY q.position DESC LIMIT 1), p.id) '
+        'WHERE c.book_id = ? ORDER BY c.chapter_index, p.position',
         variables: [Variable.withString(bookId)],
         readsFrom: {bookmarks, paragraphs, chapters},
       ).watch().map(
@@ -47,6 +60,9 @@ class BookmarksDao extends DatabaseAccessor<AppDatabase>
               chapterIndex: row.read<int>('chapter_index'),
               position: row.read<int>('position'),
               createdAt: row.read<DateTime>('created_at'),
+              paragraph: row.read<int>('paragraph'),
+              source: row.read<String>('source'),
+              translation: row.read<String>('translation'),
             ),
         ],
       );

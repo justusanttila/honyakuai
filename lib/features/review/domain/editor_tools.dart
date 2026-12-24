@@ -8,13 +8,17 @@ import '../../../core/database/daos/paragraphs_dao.dart';
 import '../../../core/database/daos/summaries_dao.dart';
 import '../../../core/language/language_profile.dart';
 import '../../../core/language/language_text.dart';
+import '../../../core/text/furigana.dart';
 import '../../glossary/data/models/glossary.dart';
+import '../../paragraphs/data/chapter_texts.dart';
+import '../../paragraphs/data/paragraph_search.dart';
 import '../../paragraphs/domain/chapter_text.dart';
 import '../../summaries/domain/summary_text.dart';
 import '../../translation/domain/services/constants.dart';
 import '../../translation/domain/services/html_debris.dart';
 import 'dialogue_quotes.dart';
 import 'editor_tasks.dart';
+import 'paragraph_join.dart';
 import 'passage_retranslator.dart';
 import 'review_repository.dart';
 import 'text_replacement.dart';
@@ -37,6 +41,7 @@ class EditorWorkspace {
     this.onTitlesChanged,
     this.onTasks,
     this.summariesBefore,
+    this.readersPlace,
     Map<String, Map<int, String?>>? shownBefore,
   }) : shownBefore = shownBefore ?? {};
 
@@ -74,9 +79,13 @@ class EditorWorkspace {
   /// Takes the assistant's task list, whole, each time it changes it.
   final void Function(EditorTaskList tasks)? onTasks;
 
-  /// Where the summaries the model may read end, so a reader isn't told
-  /// what comes later; null for all of them.
+  /// Where the summaries the model may read end, and what a search lists by
+  /// itself, so a reader isn't told what comes later; null for all of them.
   final ({int chapterIndex, int number})? summariesBefore;
+
+  /// Where the user is in the book, for a search to start from: what they
+  /// have open in Review, or else the chapter they are reading.
+  final Future<UserPlace?> Function()? readersPlace;
 
   /// The chat turn running now; edits record it for per-turn undo.
   String? turnId;
@@ -106,6 +115,7 @@ const editorMutatingTools = {
   'edit_title',
   'update_glossary',
   'shift_translations',
+  'join_or_split',
   'retranslate_chapters',
   'retranslate_passages',
 };
@@ -177,6 +187,7 @@ $_omittedSubjectsRule
 - To change a word, name or phrase and nothing else, in one paragraph or in many, call replace_text instead of writing the paragraphs again. Search for it first, so you know what it will change: leave out with `except` the paragraphs where it means something else, and set right with edit_translation what no longer fits around it ("a" before a vowel, a verb form). It leaves titles and the glossary alone: for a name or term, call update_glossary as well, and edit_title where a title has it.
 - For leftover Japanese, passages flagged while reading or glossary misses, call retranslate_passages: it translates just those paragraphs again from the Japanese, with their context. Use edit_translation when you already know the fix.
 - When the English is off by one, each paragraph holding the translation of the one before or after it, call shift_translations instead of writing the lines again: the text and its notes move along the paragraphs. Then fix or retranslate the paragraph left empty.
+- When the original breaks one sentence over two paragraphs, so that each holds half of it, call join_or_split to make them one, with the whole sentence translated anew instead of the two halves put together. It also takes apart a paragraph joined by mistake, back into the lines of the original. Don't join paragraphs only because they are short: the breaks are the author's.
 - When the user asks you to check or review something, read it and record each real problem with flag_issue (with a suggested fix when you have one). Do not flag matters of taste. In a review of a chapter, check above all who does what to whom: read the summaries up to that chapter first, then follow in every scene who speaks, acts, gives and receives. Flag that only when you can name the clue in the original that contradicts the translation, and say what it is. flag_issue is for problems you leave for the user: when you fix a problem with edit_translation, do not flag it as well. An edit to a paragraph closes the notes on it.
 - For a job of more than a few steps, such as going through several chapters, call update_tasks first with the steps, and again as each one is done. Put what you must remember in its notes: long chats lose their oldest text, and then the list is what you go on from. A message may start with "[Your task list for the job you are on: …]", put there by the app: go on from there when the user wants the job continued. A quick question needs no list.
 - If a tool says an edit was rejected, do not repeat it. Ask the user or propose something different.
@@ -234,6 +245,7 @@ List<mpa.RegisteredTool> buildEditorTools(
     capped(_replaceText(ws), changes: true),
     capped(_editSummary(ws), changes: true),
     capped(_shiftTranslations(ws), changes: true),
+    capped(_joinOrSplit(ws), changes: true),
     capped(_editTitle(ws), changes: true),
     capped(_updateGlossary(ws), changes: true),
     capped(_retranslate(ws), changes: true),
@@ -353,19 +365,21 @@ mpa.RegisteredTool _readChapter(
       to: to,
       includeSource: args['include_source'] != false,
     );
-    final titles = await ws.repository.chapterTitles(ws.bookId);
+    final title = await ws.repository.chapterTitle(
+      ws.bookId,
+      chapter.chapterIndex,
+    );
     final summary = [
-      for (final line in await _summaries(ws))
-        if (line.chapterIndex == chapter.chapterIndex &&
-            line.number >= from &&
-            line.number <= to)
-          _summaryLine(line),
+      for (final line in _readable(
+        ws,
+        await ws.repository.summaryOf(chapter.document.chapterId),
+      ))
+        if (line.number >= from && line.number <= to) _summaryLine(line),
     ];
     return _result(
       call,
       [
-        for (final c in titles)
-          if (c.chapterIndex == chapter.chapterIndex) _chapterLine(c),
+        if (title != null) _chapterLine(title),
         'Review status: ${chapter.status}',
         if (summary.isNotEmpty ||
             (ws.summariesBefore == null && chapter.document.isTranslated))
@@ -379,10 +393,14 @@ mpa.RegisteredTool _readChapter(
 );
 
 /// The summary lines the model may read.
-Future<List<SummaryLine>> _summaries(EditorWorkspace ws) async {
+Future<List<SummaryLine>> _summaries(EditorWorkspace ws) async =>
+    _readable(ws, await ws.repository.summaries(ws.bookId));
+
+/// Those of [lines] the model may read.
+List<SummaryLine> _readable(EditorWorkspace ws, List<SummaryLine> lines) {
   final end = ws.summariesBefore;
   return [
-    for (final line in await ws.repository.summaries(ws.bookId))
+    for (final line in lines)
       if (end == null ||
           line.chapterIndex < end.chapterIndex ||
           (line.chapterIndex == end.chapterIndex && line.number < end.number))
@@ -761,6 +779,28 @@ mpa.RegisteredTool _editTitle(EditorWorkspace ws) => mpa.RegisteredTool(
 /// The most matches one search lists; the rest are counted by chapter.
 const _searchHits = 25;
 
+/// A place in the book: a chapter and a paragraph of it, or its end.
+typedef UserPlace = ({int chapterIndex, int? number});
+
+int _compare(FoundParagraph found, UserPlace place) =>
+    found.chapterIndex != place.chapterIndex
+    ? found.chapterIndex.compareTo(place.chapterIndex)
+    : place.number == null
+    ? 0
+    : found.number.compareTo(place.number!);
+
+/// "chapter 12 (3), chapter 14 (1)" for matches that aren't listed, the
+/// nearest chapters first.
+String _matchesByChapter(Iterable<FoundParagraph> found) {
+  final counts = <int, int>{};
+  for (final f in found) {
+    counts.update(f.chapterIndex + 1, (n) => n + 1, ifAbsent: () => 1);
+  }
+  final shown = counts.entries.take(15);
+  return '${shown.map((e) => 'chapter ${e.key} (${e.value})').join(', ')}'
+      '${counts.length > shown.length ? ' and ${counts.length - shown.length} more chapters' : ''}';
+}
+
 /// The part of [text] around its first match of [query] (lower case), about
 /// [length] characters. A shorter text comes whole; "…" marks a cut.
 String _excerpt(String text, String query, int length) {
@@ -783,10 +823,11 @@ mpa.RegisteredTool _search(EditorWorkspace ws) => mpa.RegisteredTool(
     name: 'search',
     description:
         'Find paragraphs whose translation or source contains some text. '
-        'Case-insensitive. Returns up to $_searchHits matches with their '
-        'aliases, and how many more each chapter has. A long paragraph is '
-        'shown only around the match, with … where it is cut: read it with '
-        'read_chapter before you edit it.',
+        'Case-insensitive. Lists up to $_searchHits matches in the order of '
+        'the book: those nearest the place the user is at, looking back from '
+        'it first, and says how many more there are before and after them. '
+        'A long paragraph is shown only around the match, with … where it is '
+        'cut: read it with read_chapter before you edit it.',
     inputSchema: {
       'type': 'object',
       'properties': {
@@ -799,11 +840,17 @@ mpa.RegisteredTool _search(EditorWorkspace ws) => mpa.RegisteredTool(
           'type': 'integer',
           'description': 'Search only this chapter. Omit for the whole book.',
         },
+        'before': {
+          'type': 'string',
+          'description':
+              'List the last matches before this alias, like c12.3, to go '
+              'further back.',
+        },
         'after': {
           'type': 'string',
           'description':
-              'List only matches after this alias, like c12.3, to go on '
-              'from an earlier search.',
+              'List the first matches after this alias, like c12.3, to go '
+              'on from an earlier search. c1.0 starts from the beginning.',
         },
       },
       'required': ['query'],
@@ -814,46 +861,106 @@ mpa.RegisteredTool _search(EditorWorkspace ws) => mpa.RegisteredTool(
     final query = '${args['query'] ?? ''}'.toLowerCase();
     if (query.trim().isEmpty) throw ArgumentError('query is empty.');
     final where = '${args['in'] ?? 'both'}';
-    final only = _optChapter(args);
-    final after = args['after'] == null
-        ? null
-        : _alias('${args['after']}', 'after');
-    final hits = <String>[];
-    final more = <int, int>{};
-    for (final c in await ws.repository.openChapters(ws.bookId)) {
-      if (only != null && c.chapterIndex != only) continue;
-      if (after != null && c.chapterIndex < after.chapterIndex) continue;
-      for (final p in c.document.paragraphs) {
-        if (after != null &&
-            c.chapterIndex == after.chapterIndex &&
-            p.number <= after.number) {
-          continue;
-        }
-        final en = (p.translation ?? '');
-        final inEn = where != 'source' && en.toLowerCase().contains(query);
-        final inJa =
-            where != 'translation' && p.source.toLowerCase().contains(query);
-        if (!inEn && !inJa) continue;
-        if (hits.length < _searchHits) {
-          // A Japanese character is about a token, an English one much less.
-          hits.add(
-            '${p.alias} ${inEn ? 'EN: ${_excerpt(en, query, 200)}' : 'JA: ${_excerpt(p.source, query, 80)}'}',
-          );
-        } else {
-          more.update(c.chapterIndex + 1, (n) => n + 1, ifAbsent: () => 1);
-        }
-      }
+    UserPlace? named(String key) {
+      final value = '${args[key] ?? ''}'.trim();
+      if (value.isEmpty) return null;
+      final at = _alias(value, key);
+      return (chapterIndex: at.chapterIndex, number: at.number);
     }
-    if (hits.isEmpty) return _result(call, 'No matches.');
-    final chapters = more.entries.take(30);
+
+    final only = _optChapter(args);
+    final before = named('before');
+    final after = named('after');
+    final all = await ws.repository.find(
+      ws.bookId,
+      query,
+      inTranslation: where != 'source',
+      inSource: where != 'translation',
+      chapterIndex: only,
+    );
+    if (all.isEmpty) return _result(call, 'No matches.');
+
+    /// How many matches come before the first one [passes].
+    int firstWhere(bool Function(FoundParagraph) passes) {
+      final at = all.indexWhere(passes);
+      return at < 0 ? all.length : at;
+    }
+
+    // A reader isn't told what comes later unless it is asked for by place.
+    final limit = ws.summariesBefore;
+    final hidden = limit != null && after == null;
+    final readable = hidden
+        ? firstWhere(
+            (f) =>
+                _compare(f, (
+                  chapterIndex: limit.chapterIndex,
+                  number: limit.number,
+                )) >
+                0,
+          )
+        : all.length;
+    var first = 0;
+    var last = readable;
+    if (after != null) {
+      first = firstWhere((f) => _compare(f, after) > 0);
+      if (before != null) last = firstWhere((f) => _compare(f, before) >= 0);
+      last = math.min(last, first + _searchHits);
+    } else {
+      final place = limit == null ? await ws.readersPlace?.call() : null;
+      if (before != null) {
+        last = math.min(last, firstWhere((f) => _compare(f, before) >= 0));
+      } else if (place != null) {
+        // Back from the reader, and on from them only to fill the list.
+        last = math.max(
+          firstWhere((f) => _compare(f, place) > 0),
+          math.min(_searchHits, readable),
+        );
+      } else if (limit == null) {
+        last = math.min(last, _searchHits);
+      }
+      first = math.max(0, last - _searchHits);
+    }
+    final shown = first < last
+        ? all.sublist(first, last)
+        : const <FoundParagraph>[];
+    final texts = {
+      for (final text in await ws.repository.openChapters(ws.bookId, {
+        for (final f in shown) f.chapterIndex,
+      }))
+        text.chapterIndex: text.document,
+    };
+    final hits = [
+      for (final f in shown)
+        if (texts[f.chapterIndex]?.paragraph(f.number) case final p?)
+          // A Japanese character is about a token, an English one much less.
+          '${p.alias} ${f.inTranslation ? 'EN: ${_excerpt(p.translation ?? '', query, 200)}' : 'JA: ${_excerpt(p.source, query, 80)}'}',
+    ];
+    String alias(FoundParagraph f) =>
+        ChapterText.aliasFor(f.chapterIndex, f.number);
+    // Going on in one direction, the model knows what it left behind.
+    final earlier = all.sublist(0, after == null ? first : 0);
+    final later = all.sublist(
+      before == null || after != null ? math.max(first, last) : readable,
+      readable,
+    );
     return _result(
       call,
       [
+        if (earlier.isNotEmpty)
+          '${earlier.length} earlier, not listed: '
+              '${_matchesByChapter(earlier.reversed)}.'
+              '${shown.isEmpty ? '' : ' List them with before: ${alias(shown.first)}.'}',
+        if (hits.isEmpty)
+          readable == 0 ? 'No matches up to the passage.' : 'No matches there.',
         ...hits,
-        if (more.isNotEmpty)
-          '…and ${more.values.fold(0, (a, b) => a + b)} more: '
-              '${chapters.map((e) => 'chapter ${e.key} (${e.value})').join(', ')}'
-              '${more.length > chapters.length ? ' and later chapters' : ''}.',
+        if (later.isNotEmpty)
+          '${later.length} later, not listed: ${_matchesByChapter(later)}.'
+              '${shown.isEmpty ? '' : ' List them with after: ${alias(shown.last)}.'}',
+        if (readable < all.length)
+          '${all.length - readable} more after the passage, which the reader '
+              'has not read yet. Do not tell them what is there. Only for a '
+              'change they want everywhere, list them with after: '
+              '${ChapterText.aliasFor(limit!.chapterIndex, limit.number)}.',
       ].join('\n'),
     );
   }),
@@ -944,8 +1051,10 @@ mpa.RegisteredTool _findLeftoverJapanese(
   ),
   handler: _safe((call, _) async {
     final hits = <String>[];
-    for (final c in await ws.repository.openChapters(ws.bookId)) {
-      for (final p in c.document.paragraphs) {
+    await for (final chapters in ws.repository.database.chapterTextsInTurn(
+      ws.bookId,
+    )) {
+      for (final p in chapters.expand((c) => c.paragraphs)) {
         final en = p.translation ?? '';
         if (LanguageText.leftoverSpans(languages, en).isNotEmpty) {
           hits.add('${p.alias}\n  JA: ${p.source}\n  EN: $en');
@@ -1281,7 +1390,14 @@ Future<List<ChapterParagraph>> _placesToReplace(
 
   final indices = {...chapters, ...numbers.keys}.toList()..sort();
   final open = wholeBook
-      ? await ws.repository.openChapters(ws.bookId)
+      ? await ws.repository.openChapters(ws.bookId, {
+          for (final found in await ws.repository.find(
+            ws.bookId,
+            replacement.find,
+            inSource: false,
+          ))
+            found.chapterIndex,
+        })
       : [
           for (final index in indices)
             await ws.repository.chapter(ws.bookId, index),
@@ -1492,6 +1608,167 @@ mpa.RegisteredTool _shiftTranslations(EditorWorkspace ws) => mpa.RegisteredTool(
   );
 }
 
+mpa.RegisteredTool _joinOrSplit(EditorWorkspace ws) => mpa.RegisteredTool(
+  policy: mpa.ToolExecutionPolicy.requiresApproval,
+  definition: mpa.ToolDefinition(
+    name: 'join_or_split',
+    description:
+        'join: make neighbouring paragraphs one, for a sentence the original '
+        'breaks over them; `lines` holds one entry, the translation of the '
+        'whole. split: take a joined paragraph apart again into the lines of '
+        'the original it was joined from; `lines` holds one entry for each '
+        'of them. A paragraph that is one line of the original cannot be '
+        'split. The user approves it first.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'action': {
+          'type': 'string',
+          'enum': ['join', 'split'],
+        },
+        'from': {
+          'type': 'string',
+          'description':
+              'First alias to join, like c12.3, or the one to split.',
+        },
+        'to': {
+          'type': 'string',
+          'description':
+              'Last alias to join, in the same chapter. Omit for the '
+              'paragraph after `from`, and when splitting.',
+        },
+        'lines': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'description':
+              'The new English, one entry per paragraph there is afterwards.',
+        },
+        'reason': {'type': 'string', 'description': 'Why, in one sentence.'},
+      },
+      'required': ['action', 'from', 'lines'],
+    },
+  ),
+  handler: _safe((call, _) async {
+    final target = await _regroupTarget(ws, call.arguments);
+    final applied = await ws.repository.regroup(
+      bookId: ws.bookId,
+      chapterIndex: target.chapterIndex,
+      join: target.join,
+      from: target.from,
+      to: target.to,
+      lines: target.lines,
+      glossary: await ws.loadGlossary(),
+      expectedBefore: ws.shownBefore.remove(call.id),
+      turnId: ws.turnId,
+    );
+    final chapter = await ws.repository.chapter(ws.bookId, target.chapterIndex);
+    final now = [
+      for (final p in chapter.document.range(target.from, target.to)) p.alias,
+    ];
+    if (ws.turnId case final turn?) {
+      for (final alias in now) {
+        ws.editedInTurn[alias] = turn;
+      }
+    }
+    ws.onEdit(applied);
+    return _result(
+      call,
+      'Applied: ${applied.description}. '
+      '${target.join ? 'It is ${now.single} now' : 'They are ${now.join(', ')} now'}; '
+      'the other paragraphs keep their names.',
+    );
+  }),
+);
+
+/// What a `join_or_split` call names, from the first line of the original to
+/// the last, with its new lines as they are shown and saved.
+Future<
+  ({
+    ChapterText document,
+    int chapterIndex,
+    bool join,
+    int from,
+    int to,
+    List<String> lines,
+  })
+>
+_regroupTarget(EditorWorkspace ws, _Args args) async {
+  final action = args['action'];
+  if (action != 'join' && action != 'split') {
+    throw ArgumentError('action must be join or split.');
+  }
+  final join = action == 'join';
+  final from = _alias(args['from'] as String?, 'from');
+  final given = args['lines'];
+  if (given is! List) throw ArgumentError('lines must be a list of strings.');
+  final document = (await ws.repository.chapter(
+    ws.bookId,
+    from.chapterIndex,
+  )).document;
+  final first = document.paragraph(from.number);
+  if (first == null) {
+    throw ArgumentError(
+      '${ChapterText.aliasFor(from.chapterIndex, from.number)} is not a '
+      'paragraph of the book.',
+    );
+  }
+  var last = first;
+  if (join) {
+    final toAlias = args['to'];
+    if (toAlias is String && toAlias.trim().isNotEmpty) {
+      final to = _alias(toAlias, 'to');
+      if (to.chapterIndex != from.chapterIndex) {
+        throw ArgumentError('from and to must be in the same chapter.');
+      }
+      final named = document.paragraph(to.number);
+      if (named == null) {
+        throw ArgumentError('$toAlias is not a paragraph of the chapter.');
+      }
+      last = named;
+    } else {
+      final next = document.indexOf(from.number) + 1;
+      if (next >= document.paragraphs.length) {
+        throw ArgumentError('${first.alias} is the last of its chapter.');
+      }
+      last = document.paragraphs[next];
+    }
+    if (given.length != 1) {
+      throw ArgumentError(
+        'A join makes one paragraph, so lines needs exactly 1 entry with the '
+        'translation of the whole; you gave ${given.length}.',
+      );
+    }
+  }
+  final range = document.range(first.number, last.lastNumber);
+  final source = range.map((p) => p.source).join();
+  final lines = [
+    for (final line in given)
+      ReviewRepository.tidied(
+        [
+          for (final part in '$line'.split('\n'))
+            HtmlDebris.stripLine(part, source: source),
+        ].join('\n'),
+      ),
+  ];
+  return (
+    document: document,
+    chapterIndex: from.chapterIndex,
+    join: join,
+    from: first.number,
+    to: last.lastNumber,
+    lines: [
+      for (final line in lines)
+        join
+            ? DialogueQuotes.restore(
+                source: source,
+                before: range.map((p) => p.translation ?? '').join(' ').trim(),
+                after: line,
+              )
+            : line,
+    ],
+  );
+}
+
 mpa.RegisteredTool _retranslate(EditorWorkspace ws) => mpa.RegisteredTool(
   policy: mpa.ToolExecutionPolicy.requiresApproval,
   definition: mpa.ToolDefinition(
@@ -1590,8 +1867,8 @@ mpa.RegisteredTool _retranslatePassages(
         ? {for (final f in rawFlags) '$f'}.intersection(PassageFlagKind.all)
         : PassageFlagKind.all;
     final note = (args['note'] as String?)?.trim();
-    var targets = flaggedPassages(
-      await ws.repository.openChapters(ws.bookId),
+    var targets = await ws.repository.passagesToRedo(
+      ws.bookId,
       kinds: kinds,
       onlyChapter: _optChapter(args),
       aliases: aliases,
@@ -1706,10 +1983,7 @@ _summaryRows(
   Map<int, String> lines,
 ) async {
   if (lines.isEmpty) return const [];
-  final stored = [
-    for (final line in await ws.repository.summaries(ws.bookId))
-      if (line.chapterIndex == document.chapterIndex) line,
-  ];
+  final stored = await ws.repository.summaryOf(document.chapterId);
   final rows = <({String alias, String source, String before, String after})>[];
   for (final MapEntry(key: number, value: text) in lines.entries) {
     final p = document.paragraph(number);
@@ -1909,6 +2183,53 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
           error: '${e.message}',
         );
       }
+    case 'join_or_split':
+      try {
+        final target = await _regroupTarget(ws, args);
+        final range = target.document.range(target.from, target.to);
+        ws.shownBefore[call.id] = {
+          for (final p in range) p.number: p.translation,
+        };
+        // The same checks the change runs, so a call that cannot apply goes
+        // back to the model at once.
+        if (target.join) {
+          joinedInto(
+            target.document,
+            from: target.from,
+            to: target.to,
+            line: target.lines.single,
+          );
+        } else {
+          splitInto(target.document, number: target.from, lines: target.lines);
+        }
+        return EditPreview(
+          title: target.join
+              ? 'Join ${range.first.alias} to ${range.last.alias} into one '
+                    'paragraph'
+              : 'Split ${range.first.alias} into ${target.lines.length} '
+                    'paragraphs',
+          rows: [
+            (
+              alias: range.first.alias,
+              source: [
+                for (final p in range)
+                  for (final row in p.rows) Furigana.strip(row.source),
+              ].join(target.join ? '' : '\n'),
+              before: range.map((p) => p.translation ?? '').join('\n').trim(),
+              after: target.lines.join('\n'),
+            ),
+          ],
+          reason: args['reason'] as String?,
+        );
+      } on ArgumentError catch (e) {
+        return EditPreview(
+          title: args['action'] == 'split'
+              ? 'Split a paragraph'
+              : 'Join paragraphs',
+          rows: const [],
+          error: '${e.message}',
+        );
+      }
     case 'edit_title':
       try {
         final title = '${args['title'] ?? ''}'.trim();
@@ -1929,9 +2250,7 @@ Future<EditPreview> previewCall(EditorWorkspace ws, mpa.ToolCall call) async {
             error: book.translated.trim() == title ? _nothingToChange : null,
           );
         }
-        final chapter = (await ws.repository.chapterTitles(
-          ws.bookId,
-        )).where((c) => c.chapterIndex + 1 == number).firstOrNull;
+        final chapter = await ws.repository.chapterTitle(ws.bookId, number - 1);
         return EditPreview(
           title: 'Title of chapter $number',
           rows: [

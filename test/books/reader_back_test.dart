@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' hide isNull;
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +12,10 @@ import 'package:honyakuai/features/books/presentation/book_navigation.dart';
 import 'package:honyakuai/features/books/presentation/book_screen.dart';
 import 'package:honyakuai/features/books/presentation/library_screen.dart';
 import 'package:honyakuai/features/translation/presentation/screens/translation_screen.dart';
+import 'package:honyakuai/features/reader/presentation/reader_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/texts.dart';
 
 void main() {
   testWidgets('Review opened from the reader goes back to the reader', (
@@ -101,6 +104,85 @@ void main() {
     await tester.pageBack();
     await settle();
     expect(find.byType(BookScreen), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('Back leaves the reader after a jump to another chapter, also '
+      'when it was opened by two taps', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+    final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
+    addTearDown(db.close);
+    await tester.runAsync(() async {
+      final series = await db.projectsDao.createProject('Series A');
+      await db.seedBook('book', projectId: series);
+      for (var i = 0; i < 6; i++) {
+        await db.seedChapter('book', i, [
+          ('文。', 'Text $i.'),
+        ], translatedTitle: 'Title $i');
+      }
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          databaseProvider.overrideWithValue(db),
+        ],
+        child: const MaterialApp(home: BookScreen(bookId: 'book')),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 40)),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    await settle();
+    // The second tap comes while the first is still opening the book.
+    await tester.tap(find.byKey(const Key('book-read')));
+    await tester.tap(find.byKey(const Key('book-read')));
+    await settle();
+    expect(find.byType(ReaderView, skipOffstage: false), findsOneWidget);
+    await tester.tapAt(const Offset(200, 400));
+    await settle();
+    await tester.tap(find.byTooltip('Contents'));
+    await settle();
+    await tester.tap(find.textContaining('Title 4').last);
+    await settle();
+    expect(find.textContaining('Text 4'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await settle();
+    expect(find.byType(ReaderView, skipOffstage: false), findsNothing);
+    expect(find.byType(BookScreen), findsOneWidget);
+    expect(find.text('Continue reading'), findsOneWidget);
+
+    // While a book takes a moment to open, its button says so and takes no taps.
+    FilledButton button() => tester.widget(
+      find.descendant(
+        of: find.byKey(const Key('book-read')),
+        matching: find.bySubtype<FilledButton>(),
+      ),
+    );
+    expect(button().onPressed, isNotNull);
+    final opening = ProviderScope.containerOf(
+      tester.element(find.byType(BookScreen)),
+    ).read(openingReaderProvider.notifier);
+    opening.state = 'book';
+    await tester.pump();
+    expect(find.text('Opening…'), findsOneWidget);
+    expect(button().onPressed, isNull);
+    opening.state = null;
+    await tester.pump();
+    expect(button().onPressed, isNotNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);

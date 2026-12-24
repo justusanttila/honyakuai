@@ -375,3 +375,22 @@ class _Message extends StatelessWidget {
     ),
   );
 }
+
+/// A spinner that shows only when the wait isn't over in a moment, as it
+/// nearly always is.
+class _LateSpinner extends StatelessWidget {
+  const _LateSpinner(this.colors, {super.key});
+
+  final ReaderColors colors;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: const Duration(milliseconds: 600),
+    curve: const Interval(0.5, 1),
+    builder: (context, shown, child) => shown == 0
+        ? const SizedBox.expand()
+        : Opacity(opacity: shown, child: child),
+    child: Center(child: CircularProgressIndicator(color: colors.muted)),
+  );
+}

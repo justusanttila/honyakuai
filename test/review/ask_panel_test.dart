@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/language/language_profile.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
@@ -17,6 +18,7 @@ import 'package:honyakuai/features/reader/presentation/selection_panel.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 import 'package:honyakuai/features/review/presentation/widgets/ask_panel.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
+import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/presentation/review_providers.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -284,6 +286,7 @@ void main() {
       WidgetTester tester,
       QueueBackend? backend, {
       String? button = 'Explain',
+      bool slow = false,
     }) async {
       assistantOpened = 0;
       final db = (await tester.runAsync(() async {
@@ -304,6 +307,10 @@ void main() {
           overrides: [
             sharedPreferencesProvider.overrideWithValue(prefs),
             databaseProvider.overrideWithValue(db),
+            if (slow)
+              reviewRepositoryProvider.overrideWithValue(
+                _SlowRepository(database: db),
+              ),
             aiServiceProvider.overrideWith(
               (ref) => backend == null
                   ? null
@@ -405,6 +412,113 @@ void main() {
       await tester.tap(find.text('Undo'));
       await settle(tester);
       expect((await translations(tester, db)).first, 'The Demon King came.');
+      await unmount(tester, db);
+    });
+
+    testWidgets('a message sent moves to the top, also with the tools', (
+      tester,
+    ) async {
+      final long = [
+        for (var i = 0; i < 40; i++) 'Point $i about these words.',
+      ].join('\n\n');
+      final backend = QueueBackend(
+        [mpa.ToolTurn(text: long), mpa.ToolTurn(text: 'Short.')],
+        texts: [long],
+      );
+      final db = await pump(tester, backend, slow: true);
+      await settle(tester);
+      for (final question in ['Why not Maou?', 'And here?']) {
+        final hold = backend.hold = Completer<void>();
+        await tester.enterText(
+          find.byKey(const Key('conversation-composer-field')),
+          question,
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+        // Right away, before anything is read for it or answered.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        final view = find.byType(SingleChildScrollView);
+        expect(
+          tester.getTopLeft(find.text(question)).dy -
+              tester.getTopLeft(view).dy,
+          inInclusiveRange(0, 60),
+        );
+        // And it stays there as the answer comes in.
+        hold.complete();
+        await settle(tester);
+        final top = tester.getTopLeft(find.byType(SingleChildScrollView)).dy;
+        expect(
+          tester.getTopLeft(find.text(question)).dy - top,
+          inInclusiveRange(0, 60),
+        );
+      }
+      await unmount(tester, db);
+    });
+
+    testWidgets('a chapter title can be changed from here too', (tester) async {
+      final backend = QueueBackend([
+        mpa.ToolTurn(
+          toolCalls: [
+            mpa.ToolCall(
+              id: 't1',
+              name: 'edit_title',
+              arguments: {'chapter': 1, 'title': 'The Maou Arrives'},
+            ),
+          ],
+        ),
+        mpa.ToolTurn(text: 'Renamed.'),
+      ]);
+      final db = await pump(tester, backend, button: null);
+      Future<String> title() async => (await tester.runAsync(
+        () => ReviewRepository(database: db).chapterTitles('book'),
+      ))!.first.translatedTitle;
+      final before = await title();
+      await ask(tester, 'Call this chapter The Maou Arrives');
+      expect(backend.offered, contains('edit_title'));
+      expect(await title(), before);
+
+      await tester.tap(find.text('Approve'));
+      await settle(tester);
+      expect(await title(), 'The Maou Arrives');
+      expect(find.text('Renamed.'), findsOneWidget);
+      await unmount(tester, db);
+    });
+
+    testWidgets('translations one paragraph off can be moved from here, and '
+        'moved back with Undo', (tester) async {
+      final backend = QueueBackend([
+        mpa.ToolTurn(
+          toolCalls: [
+            mpa.ToolCall(
+              id: 's1',
+              name: 'shift_translations',
+              arguments: {'from': 'c1.1', 'to': 'c1.2', 'direction': 'down'},
+            ),
+          ],
+        ),
+        mpa.ToolTurn(text: 'Moved.'),
+      ]);
+      final db = await pump(tester, backend, button: null);
+      final before = await translations(tester, db);
+      await ask(tester, 'Every line is one too early');
+      expect(backend.offered, contains('shift_translations'));
+      expect(await translations(tester, db), before);
+
+      await tester.ensureVisible(find.text('Approve'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Approve'));
+      await settle(tester);
+      final after = await translations(tester, db);
+      expect(after.first, isEmpty);
+      expect(after.last, contains('The Demon King came.'));
+
+      await tester.ensureVisible(find.text('Undo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect(await translations(tester, db), before);
       await unmount(tester, db);
     });
 
@@ -766,9 +880,22 @@ class _PanelHostState extends State<_PanelHost> {
           focusNode: _focus,
           onHold: () {},
           onExpanded: (_) {},
+          onScrollPage: (_) {},
+          onPageLetGo: (_) {},
           onClosed: () => setState(() => _shown = false),
           onTranslate: () {},
           onReview: () {},
           openAssistant: widget.onAssistant,
         );
+}
+
+/// Reads the book's languages as slowly as a phone's storage may.
+class _SlowRepository extends ReviewRepository {
+  _SlowRepository({required super.database});
+
+  @override
+  Future<LanguagePair> languages(String bookId) async {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    return super.languages(bookId);
+  }
 }

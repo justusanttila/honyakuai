@@ -43,6 +43,7 @@ import 'book_navigation.dart';
 import 'book_providers.dart';
 import 'book_screen.dart';
 import 'library_layout.dart';
+import 'read_button.dart';
 import 'shelves_ui.dart';
 
 /// The app's home: every series with its books and how far each is
@@ -619,7 +620,6 @@ class _LastRead extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final counts = ref.watch(chapterCountsProvider).value?[book.id];
-    final position = ref.watch(readerPositionProvider(book.id));
     final lastRead = ref.watch(lastReadProvider);
     final translated = counts?.translated ?? 0;
     final canRead = book.readAsIs ? (counts?.stored ?? 0) > 0 : translated > 0;
@@ -655,22 +655,15 @@ class _LastRead extends ConsumerWidget {
                       spacing: 8,
                       runSpacing: 4,
                       children: [
-                        FilledButton.icon(
+                        ReadButton(
+                          bookId: book.id,
+                          iconSize: 18,
                           onPressed: book.downloadState != null
                               // Only in the cloud: its page downloads it.
                               ? () => BookRoutes.openPage(context, book.id)
                               : canRead
                               ? () => BookRoutes.openReader(context, book.id)
                               : null,
-                          icon: const Icon(
-                            Icons.chrome_reader_mode_outlined,
-                            size: 18,
-                          ),
-                          label: Text(
-                            position == null
-                                ? 'Start reading'
-                                : 'Continue reading',
-                          ),
                         ),
                       ],
                     ),

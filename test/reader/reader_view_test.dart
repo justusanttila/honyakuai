@@ -984,13 +984,20 @@ void main() {
 
   /// Long-presses [word] in the paragraph on the page starting with
   /// [start], which selects it and shows the menu.
-  Future<void> select(WidgetTester tester, String start, String word) async {
+  Future<void> select(
+    WidgetTester tester,
+    String start,
+    String word, {
+    bool last = false,
+  }) async {
     final found = find.byWidgetPredicate(
       (w) => w is RichText && w.text.toPlainText().startsWith(start),
     );
     expect(found, findsOneWidget);
     final paragraph = tester.renderObject<RenderParagraph>(found);
-    final at = paragraph.text.toPlainText().indexOf(word) + word.length ~/ 2;
+    final text = paragraph.text.toPlainText();
+    final at =
+        (last ? text.lastIndexOf(word) : text.indexOf(word)) + word.length ~/ 2;
     final caret = paragraph.getOffsetForCaret(
       TextPosition(offset: at),
       Rect.zero,
@@ -1134,6 +1141,110 @@ void main() {
     await tester.tapAt(const Offset(200, 20));
     await tester.pumpAndSettle();
     expect(textRect(tester, low), lowAt);
+    await unmount(tester);
+  });
+
+  testWidgets('the page scrolls while the panel covers part of it', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false, extra: [model(QueueBackend([]))]);
+    final pages = find.byType(PageView);
+    final start = tester.getRect(pages);
+    double moved() => start.top - tester.getRect(pages).top;
+    // With nothing over the page it stays put.
+    await tester.dragFrom(const Offset(200, 300), const Offset(0, -80));
+    await tester.pumpAndSettle();
+    expect(moved(), 0);
+
+    await select(tester, 'Paragraph 3 of the opening', 'opening');
+    expect(moved(), 0);
+    final panel = find.byKey(const ValueKey('selection-edit'));
+    // No further than the end of the page, which is then over the panel.
+    await tester.dragFrom(const Offset(200, 300), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    final most = moved();
+    expect(most, greaterThan(50));
+    expect(tester.getRect(pages).bottom, lessThan(tester.getRect(panel).top));
+    expect(panel, findsOneWidget);
+    // Nor further down than where it was.
+    await tester.dragFrom(const Offset(200, 200), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(moved(), 0);
+    await tester.dragFrom(const Offset(200, 300), const Offset(0, -40));
+    await tester.pumpAndSettle();
+    expect(moved(), inInclusiveRange(1, most));
+
+    // Under a grown panel too, which stays open; it leaves less of the page.
+    await tester.tap(find.text('Edit'));
+    await settle(tester);
+    await settle(tester);
+    await tester.dragFrom(const Offset(200, 60), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(moved(), greaterThan(most));
+    expect(find.byKey(const ValueKey('ask-save')), findsOneWidget);
+
+    // All back in place once it is closed.
+    await tester.tap(find.byKey(const ValueKey('ask-back')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(200, 20));
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(moved(), 0);
+    await unmount(tester);
+  });
+
+  testWidgets('the wheel scrolls the page while the panel is open instead of '
+      'turning it', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false);
+    await select(tester, 'Paragraph 3 of the opening', 'opening');
+    final top = tester.getRect(find.byType(PageView)).top;
+    final mouse = TestPointer(1, ui.PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(const Offset(200, 200)));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 40)));
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectionPanel), findsOneWidget);
+    expect(tester.getRect(find.byType(PageView)).top, top - 40);
+    await unmount(tester);
+  });
+
+  testWidgets('of several same words the selected one is meant', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(() async {
+      final db = AppDatabase.connect(
+        DatabaseConnection(NativeDatabase.memory()),
+      );
+      await db.seedBook('book', title: '本');
+      await db.seedChapter('book', 0, [
+        ('彼は彼に会った。', 'Then *Haru* met Haru by the gate.'),
+      ]);
+      return db;
+    });
+    addTearDown(db!.close);
+    final backend = QueueBackend([], texts: ['A name.']);
+    await pump(tester, db, bars: false, extra: [model(backend)]);
+    await select(tester, 'Then Haru', 'Haru', last: true);
+    await tester.tap(find.text('Explain'));
+    await settle(tester);
+    await settle(tester);
+    final sent = backend.textRequests.single.last.content;
+    expect(sent, contains('Selected words: "Haru"'));
+    expect(sent, contains('"Then Haru met ⟪Haru⟫ by the gate."'));
+
+    // Edit puts the cursor at it too.
+    await tester.tap(find.byKey(const ValueKey('ask-edit')));
+    await settle(tester);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('ask-field-c1.1')),
+    );
+    final text = field.controller!.text;
+    expect(field.controller!.selection.start, text.lastIndexOf('Haru'));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await unmount(tester);
   });
 
@@ -1580,40 +1691,40 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a chapter counts as read once its last page is turned to, and '
-      'reading an old one again takes nothing back', (tester) async {
+  testWidgets('what is read follows the place, by jumping too, and back', (
+    tester,
+  ) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
     await pump(tester, db);
-    Future<int> read() async => (await tester.runAsync(() async {
+    Future<int?> read() => tester.runAsync<int?>(() async {
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      return (await db.booksDao.getBook('book'))!.chaptersRead ?? 0;
-    }))!;
-    Future<void> turn(double x) async {
-      await tester.tapAt(Offset(x, 320));
+      return (await db.booksDao.getBook('book'))!.chaptersRead;
+    });
+    Future<void> open(String title) async {
+      await tester.tap(find.byTooltip('Contents'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining(title).last);
       await tester.pumpAndSettle();
     }
 
-    // Looking into the second chapter and back reads neither.
-    await tester.tap(find.byTooltip('Contents'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Second').last);
-    await tester.pumpAndSettle();
-    await turn(20);
-    expect(await read(), 0);
+    // Opening the book says nothing yet.
+    expect(await read(), isNull);
 
-    // On its last page the first chapter is read, by turning to it.
-    await turn(20);
+    // The second chapter is one page, so it is at its end at once.
+    await open('Second');
+    expect(await read(), 2);
+    // Going back to an earlier chapter takes the progress back.
+    await open('Opening');
     expect(await read(), 0);
-    await turn(380);
+    // The last page of a chapter counts it in.
+    await open('Second');
+    await tester.tapAt(const Offset(20, 320));
+    await tester.pumpAndSettle();
     expect(await read(), 1);
-    await turn(380);
-    expect(await read(), 2);
-
-    await turn(20);
-    await turn(20);
-    await turn(380);
-    expect(await read(), 2);
+    await tester.tapAt(const Offset(20, 320));
+    await tester.pumpAndSettle();
+    expect(await read(), 0);
     await unmount(tester);
   });
 

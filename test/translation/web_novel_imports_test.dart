@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -15,6 +16,8 @@ import 'package:honyakuai/features/books/domain/web_novel_details.dart';
 import 'package:honyakuai/features/books/presentation/book_providers.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_pages.dart';
+import 'package:honyakuai/features/projects/presentation/project_controller.dart';
+import 'package:honyakuai/features/translation/presentation/providers/chapter_status_provider.dart';
 import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:honyakuai/features/translation/presentation/providers/web_novel_imports.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,12 +44,20 @@ void main() {
   late int projectId;
   late Map<String, SyosetuResponse> routes;
 
+  /// Pages that are answered only once their completer is.
+  late Map<String, Completer<void>> slow;
+
+  /// The pages asked for so far.
+  late Set<String> asked;
+
   setUp(() async {
     tmp = await Directory.systemTemp.createTemp('web_imports');
     BookPaths.clear();
     db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
+    slow = {};
+    asked = {};
     routes = {
       '$base/': SyosetuResponse(
         200,
@@ -66,9 +77,11 @@ void main() {
           () async => SyosetuImporter(
             workDir: tmp,
             sleep: (_) async {},
-            fetch: (uri) async =>
-                routes[uri.toString()] ??
-                const SyosetuResponse(404, 'not found'),
+            fetch: (uri) async {
+              asked.add('$uri');
+              await slow['$uri']?.future;
+              return routes['$uri'] ?? const SyosetuResponse(404, 'not found');
+            },
           ),
         ),
       ],
@@ -229,6 +242,134 @@ void main() {
     expect(await db.booksDao.getAllBooks(), hasLength(1));
     // The run is still going.
     expect(container.read(activeRunProvider), isNotNull);
+  });
+
+  group('while the chapters load', () {
+    final bookId = webNovelBookId('n1234ab');
+    late Completer<void> second;
+
+    setUp(() => second = slow['$base/2/'] = Completer<void>());
+
+    Future<List<String>> titles() async => [
+      for (final c in await db.chaptersDao.getChaptersByBook(bookId)) c.title,
+    ];
+
+    /// Starts an import and waits until its first chapter is in the book.
+    Future<int> untilFirst() async {
+      List<String> listed() => [
+        for (final c
+            in container.read(bookChaptersProvider(bookId)).value ?? const [])
+          c.title,
+      ];
+      container.listen(bookChaptersProvider(bookId), (_, _) {});
+      final id = start();
+      await until(() => listed().isNotEmpty);
+      expect(listed(), ['一話']);
+      await until(() => asked.contains('$base/2/'));
+      expect(job(id).running, isTrue);
+      return id;
+    }
+
+    test('each one is in the book as soon as it is here', () async {
+      final id = await untilFirst();
+      Book? book;
+      for (var i = 0; i < 200 && book?.totalChapters == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        book = await db.booksDao.getBook(bookId);
+      }
+      expect(book!.projectId, isNotNull);
+      expect(book.totalChapters, isNotNull);
+
+      second.complete();
+      await until(() => !job(id).running);
+      expect(job(id).stage, WebNovelImportStage.done);
+      expect(job(id).result!.addedEpisodes, 2);
+      expect(await titles(), ['一話', '二話']);
+      expect(tmp.listSync(), isEmpty);
+    });
+
+    test('stopping keeps those that came, and the next import goes on after '
+        'them', () async {
+      routes['$base/'] = SyosetuResponse(
+        200,
+        indexPage(episodes: [(1, '一話'), (2, '二話'), (3, '三話')]),
+      );
+      routes['$base/3/'] = SyosetuResponse(200, episodePage(3, '三話', '本文三'));
+      final id = await untilFirst();
+      container.read(webNovelImportsProvider.notifier).cancel(id);
+      // The second page was asked for already, so it still goes in.
+      second.complete();
+      await until(() => !job(id).running);
+      expect(job(id).stage, WebNovelImportStage.stopped);
+      expect(job(id).error, contains('are in the book'));
+      expect(await titles(), ['一話', '二話']);
+      final again = start();
+      await until(() => !job(again).running);
+      expect(job(again).stage, WebNovelImportStage.done);
+      expect(await titles(), ['一話', '二話', '三話']);
+    });
+
+    test('one that fails leaves those that came in the book', () async {
+      final id = await untilFirst();
+      second.completeError(StateError('broken'));
+      await until(() => !job(id).running);
+      expect(job(id).stage, WebNovelImportStage.failed);
+      expect(await titles(), ['一話']);
+    });
+
+    test('deleting the book stops the import and does not bring it '
+        'back', () async {
+      final id = await untilFirst();
+      final book = await db.booksDao.getBook(bookId);
+      await container.read(projectControllerProvider).deleteBook(book!);
+      second.complete();
+      await until(() => !job(id).running);
+      expect(job(id).stage, WebNovelImportStage.stopped);
+      expect(job(id).error, contains('deleted'));
+      expect(await db.booksDao.getBook(bookId), isNull);
+      expect(await titles(), isEmpty);
+    });
+
+    test('a very long book takes each as it comes too', () async {
+      second.complete();
+      final first = start();
+      await until(() => !job(first).running);
+      await db.batch((batch) {
+        for (var i = 2; i < 2000; i++) {
+          batch.insert(
+            db.chapters,
+            ChaptersCompanion.insert(
+              bookId: bookId,
+              chapterIndex: i,
+              title: '${i + 1}話',
+              translatedTitle: '',
+              htmlPrefix: '',
+              htmlSuffix: '',
+              sourceHref: '',
+              imageRefs: '[]',
+              sourceUrl: Value('$base/${i + 1}/'),
+            ),
+          );
+        }
+      });
+      final contents = indexPage(
+        episodes: [for (var i = 1991; i <= 2004; i++) (i, '$i話')],
+      );
+      routes['$base/'] = SyosetuResponse(200, contents);
+      routes['$base/?p=20'] = SyosetuResponse(200, contents);
+      for (var i = 2001; i <= 2004; i++) {
+        routes['$base/$i/'] = SyosetuResponse(200, episodePage(i, '$i話', '本文'));
+      }
+      final last = slow['$base/2004/'] = Completer<void>();
+      final id = start();
+      await until(() => asked.contains('$base/2004/'));
+      Future<int> stored() async =>
+          (await db.chaptersDao.endsOf(bookId))!.count;
+      expect(await stored(), 2003);
+      last.completeError(StateError('broken'));
+      await until(() => !job(id).running);
+      expect(await stored(), 2003);
+    });
   });
 
   test('a stopped import says so and can be removed', () async {

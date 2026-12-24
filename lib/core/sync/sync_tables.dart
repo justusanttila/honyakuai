@@ -1,7 +1,5 @@
-import 'package:drift/drift.dart';
 import 'package:drift_row_sync/drift_row_sync.dart';
 
-import 'furthest_read.dart';
 import 'lost_series.dart';
 
 /// The log of what belongs to no one book: the series and their
@@ -20,11 +18,6 @@ const _untranslatedNovel =
 /// A column added after the library's log began: rows written before come
 /// without it, and go in with it empty.
 const _added = LocalWhen('0');
-
-Future<void> _bookConflict(GeneratedDatabase db, RowConflict conflict) async {
-  await foldLostSeries(db, conflict);
-  await keepFurthestRead(db, conflict);
-}
 
 /// HonyakuAI's synced tables for `drift_row_sync`, owners before what they
 /// own.
@@ -156,7 +149,7 @@ List<SyncedTable> honyakuSyncTables() => [
       // Followed for new chapters, and how many the reader has seen.
       'followed_at',
       'seen_chapters',
-      // How far it was read, the furthest of the devices.
+      // How far into it the reader is.
       'chapters_read',
     ],
     scope: RowScope.fixed(libraryScope),
@@ -170,7 +163,7 @@ List<SyncedTable> honyakuSyncTables() => [
     // or read it after the deletion, and comes back on the others.
     keptByLaterEdits: true,
     blanks: {'language': 'und'},
-    onConflict: _bookConflict,
+    onConflict: foldLostSeries,
   ),
   const SyncedTable(
     'chapters',

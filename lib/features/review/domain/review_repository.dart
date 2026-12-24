@@ -11,6 +11,7 @@ import '../../ai/domain/services/ai_service.dart';
 import '../../books/domain/book_details_service.dart' show BookDetailsOf;
 import '../../glossary/data/models/glossary.dart';
 import '../../paragraphs/data/chapter_texts.dart';
+import '../../paragraphs/data/paragraph_search.dart';
 import '../../paragraphs/data/save_request.dart';
 import '../../paragraphs/domain/chapter_text.dart';
 import '../../translation/domain/run/batch_planner.dart';
@@ -22,6 +23,7 @@ import '../../translation/domain/session/translation_session.dart';
 import 'paragraph_join.dart';
 import 'review_chapter.dart';
 import 'misalignment.dart';
+import 'passage_retranslator.dart';
 import 'translation_checks.dart';
 import 'translation_edit.dart';
 import 'translation_issue.dart';
@@ -101,22 +103,59 @@ class ReviewRepository {
     ];
   }
 
-  /// Every chapter of the book with its text, in order.
-  Future<List<OpenChapter>> openChapters(String bookId) async {
-    final notes = <int, List<db.ParagraphNoteRow>>{};
-    for (final (:chapterIndex, position: _, :note)
-        in await database.paragraphsDao.placedNotesOf(bookId)) {
-      (notes[chapterIndex] ??= []).add(note);
-    }
-    return [
-      for (final text in await database.chapterTexts(bookId))
-        if (text.paragraphs.isNotEmpty)
-          OpenChapter(
-            text,
-            issuesFrom(text, notes[text.chapterIndex] ?? const []),
-          ),
-    ];
+  /// The chapters at [indices] with their text, in order; those with none
+  /// are left out.
+  Future<List<OpenChapter>> openChapters(
+    String bookId,
+    Set<int> indices,
+  ) async => [
+    for (final text in await database.chapterTexts(bookId, only: indices))
+      if (text.paragraphs.isNotEmpty)
+        OpenChapter(text, await database.issuesOf(text)),
+  ];
+
+  /// The paragraphs to translate again: those named by [aliases], or without
+  /// them those with a note of one of [kinds], in the chapter at
+  /// [onlyChapter] or anywhere. Only the chapters they are in are read.
+  Future<List<PassageTarget>> passagesToRedo(
+    String bookId, {
+    Set<String> kinds = PassageFlagKind.all,
+    int? onlyChapter,
+    Set<String>? aliases,
+  }) async {
+    final indices = aliases != null
+        ? {
+            for (final alias in aliases)
+              ?ChapterText.parseAlias(alias)?.chapterIndex,
+          }
+        : {
+            for (final (:chapterIndex, position: _, :note)
+                in await database.paragraphsDao.placedNotesOf(bookId))
+              if (kinds.contains(note.code)) chapterIndex,
+          };
+    if (onlyChapter != null) indices.removeWhere((i) => i != onlyChapter);
+    return flaggedPassages(
+      await openChapters(bookId, indices),
+      kinds: kinds,
+      aliases: aliases,
+    );
   }
+
+  /// The paragraphs with [words] in the translation or the original, without
+  /// reading the book's text.
+  Future<List<FoundParagraph>> find(
+    String bookId,
+    String words, {
+    bool inTranslation = true,
+    bool inSource = true,
+    int? chapterIndex,
+  }) => database.findParagraphs(
+    bookId,
+    words,
+    inTranslation: inTranslation,
+    inSource: inSource,
+    chapterIndex: chapterIndex,
+  );
 
   /// The chapter at [chapterIndex] with its text.
   Future<OpenChapter> chapter(String bookId, int chapterIndex) async {
@@ -156,6 +195,10 @@ class ReviewRepository {
   /// also those with no text here.
   Future<List<ChapterCounts>> chapterTitles(String bookId) =>
       database.paragraphsDao.countsOf(bookId);
+
+  /// The line of [chapterTitles] for the chapter at [chapterIndex].
+  Future<ChapterCounts?> chapterTitle(String bookId, int chapterIndex) =>
+      database.paragraphsDao.countsAt(bookId, chapterIndex);
 
   /// Sets the translated title of chapter [number], counted from 1, by
   /// hand; an empty [title] shows the original again. Returns the title
@@ -266,6 +309,10 @@ class ReviewRepository {
   /// changes.
   Stream<List<SummaryLine>> watchSummary(int chapterId) =>
       database.summariesDao.watchChapter(chapterId);
+
+  /// The summary lines of the chapter in row [chapterId], in order.
+  Future<List<SummaryLine>> summaryOf(int chapterId) =>
+      database.summariesDao.linesOfChapter(chapterId);
 
   /// The summary lines of the whole book, in order.
   Future<List<SummaryLine>> summaries(String bookId) =>
@@ -432,6 +479,36 @@ class ReviewRepository {
       guessed: join == null && p.isTranslated,
     );
   }
+
+  /// Joins paragraphs [from] to [to] into one, or with [join] false takes
+  /// joined paragraph [from] apart, with the translation written for it:
+  /// one of [lines] for each paragraph there is afterwards. See
+  /// [joinedInto] and [splitInto].
+  Future<TranslationEdit> regroup({
+    required String bookId,
+    required int chapterIndex,
+    required bool join,
+    required int from,
+    required int to,
+    required List<String> lines,
+    required List<GlossaryEntry> glossary,
+    Map<int, String?>? expectedBefore,
+    String? turnId,
+  }) => _change(
+    bookId,
+    chapterIndex,
+    glossary,
+    (current) {
+      _requireUnchanged(current.document, expectedBefore);
+      return join
+          ? joinedInto(current.document, from: from, to: to, line: lines.single)
+          : splitInto(current.document, number: from, lines: lines);
+    },
+    turnId: turnId,
+    description: join
+        ? 'Joined ${rangeLabel(chapterIndex, from, to)}'
+        : 'Split ${ChapterText.aliasFor(chapterIndex, from)}',
+  );
 
   /// The edit that joined [p], when [p] still reads as it left it.
   Future<TranslationEdit?> _joinStillThere(

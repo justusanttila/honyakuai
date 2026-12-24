@@ -5,6 +5,7 @@ import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/paragraphs/domain/source_lines.dart';
 import 'package:honyakuai/features/translation/domain/services/markdown_converter.dart';
 
+import '../helpers/loaded_book.dart';
 import '../helpers/texts.dart';
 
 String _novel(String body) =>
@@ -93,27 +94,24 @@ void main() {
 
 void readerTests() {
   test('the reader shows a scene break once, never next to one written', () {
-    final book = buildReaderBook(
-      title: 'Book',
-      chapters: [
-        ReaderSourceChapter(
-          id: 1,
-          title: '第1話',
-          translatedTitle: 'One',
-          sourceHref: 'chapter_0.xhtml',
-          paragraphs: textOf(
-            [
-              ('一', 'One'),
-              ('二', 'Two'),
-              ('三', 'Three'),
-              ('◇◇◇', '◇◇◇'),
-              ('四', 'Four'),
-            ],
-            gaps: {1, 3, 4, 5},
-          ).paragraphs,
-        ),
-      ],
-    );
+    final book = loadedBook([
+      ReaderSourceChapter(
+        id: 1,
+        title: '第1話',
+        translatedTitle: 'One',
+        sourceHref: 'chapter_0.xhtml',
+        paragraphs: textOf(
+          [
+            ('一', 'One'),
+            ('二', 'Two'),
+            ('三', 'Three'),
+            ('◇◇◇', '◇◇◇'),
+            ('四', 'Four'),
+          ],
+          gaps: {1, 3, 4, 5},
+        ).paragraphs,
+      ),
+    ]);
     expect(
       [
         for (final b in book.chapters.single.blocks)

@@ -12,8 +12,8 @@ class _ContentsSheet extends ConsumerStatefulWidget {
   final ReaderBook book;
   final int current;
 
-  /// Opens a chapter by its index, at [block] of it when given.
-  final void Function(int index, {int? block}) onOpen;
+  /// Opens a chapter by its index, at [paragraph] of it when given.
+  final void Function(int index, {int? paragraph}) onOpen;
 
   @override
   ConsumerState<_ContentsSheet> createState() => _ContentsSheetState();
@@ -112,12 +112,7 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet>
         final number = (missing?.number ?? chapter.number ?? i + 1) + offset;
         final title = missing?.title ?? chapter.title;
         final current = i == widget.current && missing == null;
-        final flags = chapter.blocks
-            .whereType<ReaderTextBlock>()
-            .where((b) => b.flagged)
-            .map((b) => b.ref)
-            .toSet()
-            .length;
+        final flags = chapter.flags;
         final color = current
             ? scheme.onPrimaryContainer
             : missing != null
@@ -204,7 +199,7 @@ class _Bookmarks extends ConsumerWidget {
 
   final String bookId;
   final ReaderBook book;
-  final void Function(int index, {int? block}) onOpen;
+  final void Function(int index, {int? paragraph}) onOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -238,7 +233,7 @@ class _Bookmarks extends ConsumerWidget {
           key: ValueKey('reader-bookmark-${bookmark.id}'),
           contentPadding: const EdgeInsets.only(left: 12, right: 4),
           title: Text(
-            bookmark.block == null ? 'Not translated' : bookmark.excerpt,
+            bookmark.isMissing ? 'Not translated' : bookmark.excerpt,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -255,7 +250,10 @@ class _Bookmarks extends ConsumerWidget {
                 .bookmarksDao
                 .removeBookmarks([bookmark.id]),
           ),
-          onTap: () => onOpen(bookmark.chapter, block: bookmark.block),
+          onTap: () => onOpen(
+            bookmark.chapter,
+            paragraph: bookmark.isMissing ? null : bookmark.paragraph,
+          ),
         );
       },
     );

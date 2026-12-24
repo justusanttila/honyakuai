@@ -37,6 +37,7 @@ import 'book_navigation.dart';
 import 'book_queue_card.dart';
 import 'book_settings_screen.dart';
 import 'book_providers.dart';
+import 'read_button.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 
 /// A book's page: what the story is, how much of it is loaded,
@@ -339,12 +340,11 @@ class _BookScreenState extends ConsumerState<BookScreen> {
     );
 
     final chapterLabel = _chapterLabel(position);
-    final readButton = FilledButton.icon(
+    final readButton = ReadButton(
       key: const Key('book-read'),
+      bookId: book.id,
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
       onPressed: canRead ? () => BookRoutes.openReader(context, book.id) : null,
-      icon: const Icon(Icons.chrome_reader_mode_outlined),
-      label: Text(position == null ? 'Start reading' : 'Continue reading'),
     );
 
     // Review, loading more chapters and queueing live on the Translate

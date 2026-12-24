@@ -79,7 +79,7 @@ lib/
 | Table | What it holds |
 | --- | --- |
 | `projects` | One per series (the UI says "series"; code says project). Its books share a glossary no other series sees. |
-| `books` | Title, author, translated title/author, the file while it still has to be read, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. `followedAt` and `seenChapters` (schema 30) say it is followed and how many chapters the reader has seen listed; both sync. `chaptersRead` (schema 32) is how far the book was ever read: the reader raises it when a page turn reaches a chapter's last page, it never goes down, and of two devices' the furthest stays (`keepFurthestRead`). |
+| `books` | Title, author, translated title/author, the file while it still has to be read, `projectId`, `inputStyle` (`epub` or the web novel format), and the book page's details: `synopsis`, `tags` (JSON), their English versions, `totalChapters` on the site, `storyStatus`, `coverUrl`, `detailsUpdatedAt`. `followedAt` and `seenChapters` (schema 30) say it is followed and how many chapters the reader has seen listed; both sync. `chaptersRead` (schema 32) is how many chapters lie before the reader's place (with the open one, on its last page): the reader writes it as the place moves, by a jump too, and it goes down again when the reader goes back. |
 | `chapters` | Original and translated title, the file in the EPUB, picture refs, the page on the site, `site_number` (schema 30; the chapter's number there when neither its page nor its place says it, see `siteNumberOf`), `paragraph_count` (how many lines the original has, also when this device holds only some). |
 | `paragraphs` | The text: one row per line of the original (`position`, `source` as Markdown, `gap_before` for a break between scenes) with its `translation` beside it. `joined` says the line goes on with the paragraph above. |
 | `paragraph_notes` | What was noted about a paragraph: what the checks found, the assistant's and the reader's notes, ignored warnings. |
@@ -116,6 +116,14 @@ Rules worth knowing:
 - `ChapterText` (paragraphs/domain/chapter_text.dart) is a chapter as
   everything reads it: paragraphs with the lines joined to them. Read it
   with `AppDatabase.chapterText` / `chapterTexts` (paragraphs/data).
+  A novel can have thousands of chapters, so nothing that stays open holds
+  or watches all their text: work over the book takes a part at a time
+  (`chapterTextsInTurn`), and words are found by the database
+  (`findParagraphs`, paragraphs/data/paragraph_search.dart), with the text
+  looked at in Dart only where readings, joined lines or letters beyond
+  ASCII leave it open. Only a whole export and a translation file read it
+  all. The streams of chapter counts rest between two looks at a book of
+  more than 500 chapters (`ParagraphsDao._watchBook`).
 - Pictures are paragraphs too (`{{IMG:n}}`, a place in the chapter's
   `image_refs`), and a page that is only a picture is a chapter of one
   paragraph. They are never sent to the model: a picture gets itself as
@@ -192,7 +200,8 @@ Rules worth knowing:
 
 Files outside the database: kept pictures (`book_images`, by hash, in
 the support folder), the pages of a web novel import until its chapters are
-stored (`Documents/HonyakuAI/syosetu`; a stopped import's stay 30 days) and
+stored (`Documents/HonyakuAI/syosetu`; those of one the app was closed in
+the middle of stay 30 days) and
 saved novel searches
 (`Documents/HonyakuAI/novel_searches`) live under the documents folder;
 the database, the app log (`logs/honyakuai.log`) and reader data live in
@@ -602,7 +611,8 @@ because they reject forced tool choice.
 - **Join with previous** and **Split joined lines** (Fix lines… in the
   paragraph editor and row menu): `joinParagraphs` / `splitParagraph` set and clear `joined` on
   the rows. No other number moves. A snackbar offers to translate the
-  joined paragraph again.
+  joined paragraph again. The assistant's `join_or_split` (`regroup`) does
+  the same with the translation written for the new paragraphs, as one edit.
 - **Move translations down / up** (same menus): when the model skipped or
   split a paragraph, everything after it is one off. `shift`
   (translation_shift.dart) moves the translations along the paragraphs
@@ -633,6 +643,7 @@ because they reject forced tool choice.
   `list_glossary`, `list_issues`, `run_checks`, `find_leftover_japanese`,
   `flag_issue`,
   `edit_translation`, `replace_text`, `update_glossary`, `shift_translations`,
+  `join_or_split`,
   `edit_title`, `retranslate_chapters` and `retranslate_passages`. Edits arrive as proposals to approve or reject,
   and each turn can be undone. An approved one is applied and stored at
   once, also while others of the same reply wait; the model answers when
@@ -643,15 +654,30 @@ because they reject forced tool choice.
   still read as they did when the card was made. A proposal passed over with a new message
   can still be applied (`EditorChat.applySkipped`): the tool runs without
   the model, checked against the text shown, and the model is told in the
-  conversation. The conversation is stored in
+  conversation. It can also be rejected, even while the model answers the
+  new message; the model then hears of it with the next one. The
+  conversation is stored in
   `ai_sessions`, with the chat as shown (its cards, what waits for the
   user, undo) in the `state` column (`StoredChat`). When it outgrows the context
   length, the chapters and other long tool results in it are replaced with
   a short note first, oldest first (`ContextPruner.shedResults`), as the
   model can read them again; only then are the oldest turns dropped, whole.
-  This happens before each message, not between the steps of one answer.
+  This happens before each message. Between the steps of one answer
+  `FittedBackend` does the first part: it wraps the model service, and
+  before each request leaves out the results read first, keeping those the
+  model has not seen yet. If one step asked for more than fits at once, it
+  gets the first results and a note to ask for the rest again.
+  One message takes at most 24 steps and 64 tool calls. At either limit the
+  model gets one more request without tools to say what it found and what is
+  left, and the chat says the user can write "go on". Of more than 16 calls
+  in one step, the rest are answered as not run, for the model to repeat.
   `search` lists 25 matches, long paragraphs only around the match, and
   counts the rest by chapter, so one search takes little of the context.
+  They are the last ones up to where the user is
+  (`EditorWorkspace.readersPlace`: the place open in Review, else the
+  chapter being read); `before` and `after` go on from there. In Ask it
+  stops at the passage (`summariesBefore`) and only says how many come
+  later, unless the model asks with `after` for a change everywhere.
   `read_chapter` needs the first and last paragraph; the counts are in
   `list_chapters`, the position line and every read.
   For a longer job the model keeps a task list with notes
@@ -686,8 +712,13 @@ because they reject forced tool choice.
 
 ## 8. Reader
 
-`readerBookProvider` builds a `ReaderBook` from the book's
-chapters (reader/domain/reader_book_builder.dart); a run of chapters with nothing
+`readerBookProvider` builds a `ReaderBook` that lists the book's
+chapters without their text (reader/domain/reader_book_builder.dart, from
+`ParagraphsDao.watchListing`). The text of each chapter around the open one
+comes from `readerChapterProvider`, which the view follows while the
+chapter is near (`_textOf`, `_dropFarChapters`), so a saved paragraph lays
+out only its own chapter again, and a chapter added further on moves
+nothing (`ReaderBook.startsLike`). A run of chapters with nothing
 translated is one page that says so and can translate them
 (`ReaderChapter.missing`, reader_missing_page.dart). In the last quarter of
 the chapter before it a notice offers to translate its first chapter, once
@@ -740,9 +771,11 @@ them through the `honyakuai/volume_keys` channel
 (core/platform/volume_keys.dart), and the reader holds them only while it
 is the current route.
 
-The reader's search looks through every text block of the open
-`ReaderBook` with conversation_ui's `TextSearchController`; a text's id is
-its chapter's key and block index. A match opens its page as a kept anchor,
+The reader's search is `BookSearch`, a `TextSearchController` of
+conversation_ui that holds no text: `ReaderSearchSource` counts the matches
+of some chapters at a time, from the reader's place on and around, and only
+the chapter gone to is read. A match's id is its chapter's key and block
+index. A match opens its page as a kept anchor,
 so looking something up saves no place. Each page marks its own part of a
 match (`_MatchMarks` in reader_search.dart), painted behind the laid-out
 text so the spans, and with them the line breaks, stay as measured. The
@@ -765,7 +798,9 @@ page can still be used under it while it is small. A selection area loses its
 selection with the focus, so `ReaderView` keeps the selected ranges by block
 (`_HeldRange`) and paints them itself once the panel takes over
 (`_holdSelection`); they also survive a new layout. `_liftSoon` moves the page
-up when the panel or the keyboard would cover them, as it does for a search.
+up when the panel or the keyboard would cover them, as it does for a search. While
+something covers the page a vertical drag scrolls it (`_scrollPage`), beside a
+grown panel too, and it stays there until another selection or match.
 
 **Ask** (reader only; Review adds paragraphs or words to the
 assistant's chat instead) is `AskPanel` (review/presentation/widgets/ask_panel.dart),
@@ -775,7 +810,9 @@ the translation last (`PassageExplainer.systemPromptFor`). That answer is one
 plain streamed text request, no tools: `ExplainContext`
 (review/domain/passage_explainer.dart) sends the selection's paragraphs with
 up to five before and three after (same chapter), each with its Japanese, plus glossary entries whose term is in the
-source or whose English is in the selection.
+source or whose English is in the selection. When the paragraph has
+the selected words more than once, `SelectedPlace` marks the ones meant (also
+for words added to the assistant's chat in Review, and for the cursor in Edit).
 
 When the reader writes back, or asks a question of their own first (the
 passage then goes along with it, and no explanation is asked for), the panel starts an `EditorChat.aside`: the
@@ -855,8 +892,11 @@ the selection panel) runs `translatePassagesAgain` on it.
   every chapter before and has fewer than 10 loaded ones untranslated.
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
-  any dialog. A novel that is being translated waits for its run, then
-  gets its new chapters.
+  any dialog. Each chapter is stored as soon as it is downloaded
+  (`SyosetuImporter.onChapter`), so it shows in the chapter list and can be
+  read or translated while the rest load, also while the book is being
+  translated. The first store adds the book to its series and looks up its
+  details; an import that is stopped or fails keeps what it got to.
 - **Library chat**: `NovelSearchPage` is a chat (one per saved chat)
   over `NovelSearchAgent` (input/domain/syosetu/novel_search_agent.dart).
   The model calls `search_novels` (`NovelSiteSearch`: the Narou APIs,

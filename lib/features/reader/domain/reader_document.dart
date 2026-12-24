@@ -255,6 +255,9 @@ class MissingChapter {
   String get key => 'c$id';
 }
 
+/// A chapter of the open book. The book lists every chapter without its text
+/// ([ReaderChapter.unread]); the text of those around the reader is read as
+/// they get there ([ReaderChapter.new]).
 class ReaderChapter {
   ReaderChapter({
     required this.key,
@@ -264,6 +267,18 @@ class ReaderChapter {
     this.number,
     this.suggestedTitle,
   }) : blocks = List.unmodifiable(blocks),
+       flags = 0,
+       missing = const [];
+
+  /// A chapter there is something of to read, before its text is loaded.
+  const ReaderChapter.unread({
+    required this.key,
+    required this.title,
+    this.sourceUrl,
+    this.number,
+    this.suggestedTitle,
+    this.flags = 0,
+  }) : blocks = const [],
        missing = const [];
 
   /// The page in the place of [missing] chapters. It goes by the first
@@ -274,6 +289,7 @@ class ReaderChapter {
       key = missing.first.key,
       title = '',
       blocks = const [],
+      flags = 0,
       sourceUrl = null,
       suggestedTitle = null,
       number = missing.first.number;
@@ -284,7 +300,12 @@ class ReaderChapter {
 
   /// A better title the model suggests, for Contents to offer.
   final String? suggestedTitle;
+
+  /// The text; empty in the book's list.
   final List<ReaderBlock> blocks;
+
+  /// How many paragraphs are flagged while reading, in the book's list.
+  final int flags;
 
   /// The chapter's page on a web novel site, for opening the original.
   final String? sourceUrl;
@@ -296,6 +317,22 @@ class ReaderChapter {
   /// there is something of to read.
   final List<MissingChapter> missing;
   bool get isMissing => missing.isNotEmpty;
+
+  /// The first block of paragraph [number], or of the nearest one before it
+  /// when it isn't here; null in a chapter with no text.
+  int? blockOf(int number) {
+    int? at;
+    ParagraphRef? found;
+    for (final (i, block) in blocks.indexed) {
+      if (block is! ReaderTextBlock) continue;
+      final ref = block.ref;
+      if (ref == null || ref == found) continue;
+      if (at != null && ref.number > number) break;
+      found = ref;
+      at = i;
+    }
+    return at;
+  }
 }
 
 class ReaderBook {
@@ -306,6 +343,8 @@ class ReaderBook {
   }) : chapters = List.unmodifiable(chapters);
 
   final String title;
+
+  /// Every chapter in order, without its text.
   final List<ReaderChapter> chapters;
 
   /// The book is read as is: its pages show the original text, which has
@@ -318,6 +357,21 @@ class ReaderBook {
   int indexOfKey(String key) => chapters.indexWhere(
     (c) => c.key == key || c.missing.any((m) => m.key == key),
   );
+
+  /// Whether the chapters up to the one at [last] are those of [other], so
+  /// that a page among them lies at the same place in both. How many
+  /// chapters a page of missing ones stands for makes no difference.
+  bool startsLike(ReaderBook other, int last) {
+    if (original != other.original) return false;
+    for (var i = 0; i <= last; i++) {
+      final its = chapters.elementAtOrNull(i);
+      final theirs = other.chapters.elementAtOrNull(i);
+      if (its?.key != theirs?.key || its?.isMissing != theirs?.isMissing) {
+        return false;
+      }
+    }
+    return true;
+  }
 }
 
 /// The database id of the chapter a [ReaderChapter.key] names, or null.

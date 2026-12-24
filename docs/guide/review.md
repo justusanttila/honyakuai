@@ -18,6 +18,7 @@ order: 12
     <ul>
       <li><strong>Join with previous</strong>, for a sentence the website broke over two lines.</li>
       <li><strong>Split joined lines</strong>, on a paragraph that was joined, to take it apart again. Check where the translation is divided.</li>
+      <li>The <a href="#assistant" data-doc-go="assistant">assistant</a>, and <strong>Ask</strong> in the reader, can join and split too, and write the translation to fit.</li>
       <li><strong>Move translations up or down…</strong>, when the model skipped or split a paragraph and every translation after it is one off: they move along the paragraphs, with their notes, as far as you choose. Where the checks noticed it, <strong>Move…</strong> on their note opens this filled in.</li>
     </ul>
   </li>

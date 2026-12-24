@@ -18,8 +18,10 @@ order: 13
 <h3>What Happened Earlier</h3>
 <p>When a passage refers to something from long before, the assistant looks it up in the <strong>chapter summaries</strong> and reads the text at that place before it suggests a change. Chapters get their summary while they are translated; for books translated before, tap <strong>Chapter summaries</strong> under <strong>Book settings</strong> to make the missing ones. When a summary is wrong, tell the assistant, or <a href="#review" data-doc-go="review">correct it yourself</a>.</p>
 
+<p>When it searches the book for a name or a word, it starts at the place you have open, or the chapter you are reading, and looks back from there. Ask it to look further on, or from the beginning, when that is what you want.</p>
+
 <h3>You Approve Every Change</h3>
-<p>Each change the assistant suggests, to a paragraph or a chapter title, appears as a card with the old and new words marked. Tap <strong>Approve</strong> to apply it or <strong>Reject</strong> to drop it, and optionally say why, so the assistant can try again. Turn on auto-approve (✅ in the Discuss/Edit row) to apply its changes as it makes them.</p>
+<p>Each change the assistant suggests, to a paragraph or a chapter title, appears as a card with the old and new words marked. Tap <strong>Approve</strong> to apply it or <strong>Reject</strong> to drop it, and optionally say why, so the assistant can try again. If you write a new message first, say to ask about the change, its card stays with <strong>Reject</strong> and <strong>Apply</strong>. Turn on auto-approve (✅ in the Discuss/Edit row) to apply its changes as it makes them.</p>
 <p>When only a word, a phrase or a name changes, the assistant finds and replaces it, in one paragraph or across the whole book, and leaves the rest of the text as it is. That is one card: it says how many places change, and <strong>Show all</strong> lists the paragraphs, up to 100 of them.</p>
 <p>The assistant can also leave notes on paragraphs that need your eye; they appear in the Review tab.</p>
 
@@ -37,7 +39,7 @@ order: 13
 <h3>Good to Know</h3>
 <ul>
   <li>The ring in the top bar shows how full the chat's context is. When it is full, the chapters the assistant read earlier are left out first, then the oldest messages. Start a <strong>New conversation</strong> when it gets full.</li>
-  <li>For a longer job, such as checking many chapters, the assistant keeps a task list over the message field. Tap it to see every step. If it stops on the way, write "go on"; the <strong>X</strong> removes the list.</li>
+  <li>For a longer job, such as checking many chapters, the assistant keeps a task list over the message field. Tap it to see every step. One message can take only so many steps: the assistant then says what it found and what is left, and you can write "go on". The <strong>X</strong> removes the list.</li>
   <li>On Android the assistant keeps working when you leave the app, and a notification says when it replied or needs your approval.</li>
   <li>Sending a new message while changes wait for approval, to ask about them say, leaves them unapplied; the ones you already approved stay applied. <strong>Apply</strong> on the card still applies one afterwards, unless its paragraph has changed since.</li>
   <li>A conversation from <strong>Ask</strong> in the reader can go on here, as a chat of its own: choose <strong>Continue in Assistant</strong> in its ⋮ menu.</li>

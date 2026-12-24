@@ -4,6 +4,7 @@ import 'package:honyakuai/features/reader/domain/reader_book_builder.dart';
 import 'package:honyakuai/features/reader/domain/reader_bookmarks.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 
+import '../helpers/loaded_book.dart';
 import '../helpers/texts.dart';
 
 /// A chapter with [lines] of the original and their translations.
@@ -39,18 +40,15 @@ List<String> texts(ReaderChapter c) => [
 void main() {
   test('shows each chapter under its title, with the numbers Review '
       'gives', () {
-    final book = buildReaderBook(
-      title: 'Book',
-      chapters: [
-        chapter(1, 'One', [('あ', 'A.')]),
-        chapter(
-          2,
-          'Two',
-          [('い', 'I.'), ('う', 'U.'), ('え', ''), ('お', 'O.\nO again.')],
-          joined: {3},
-        ),
-      ],
-    );
+    final book = loadedBook([
+      chapter(1, 'One', [('あ', 'A.')]),
+      chapter(
+        2,
+        'Two',
+        [('い', 'I.'), ('う', 'U.'), ('え', ''), ('お', 'O.\nO again.')],
+        joined: {3},
+      ),
+    ]);
     expect(book.chapters.map((c) => c.title), ['One', 'Two']);
     expect(texts(book.chapters[0]), ['One', 'A.']);
     expect(texts(book.chapters[1]), ['Two', 'I.', 'U.', 'O.', 'O again.']);
@@ -62,18 +60,15 @@ void main() {
   });
 
   test('shows the original where a paragraph has no translation', () {
-    final book = buildReaderBook(
-      title: 'Book',
-      chapters: [
-        chapter(
-          1,
-          'One',
-          [('あ', 'A.'), ('{野中|のなか}', null), ('う', null), ('え', 'E.')],
-          joined: {3},
-          gaps: {2},
-        ),
-      ],
-    );
+    final book = loadedBook([
+      chapter(
+        1,
+        'One',
+        [('あ', 'A.'), ('{野中|のなか}', null), ('う', null), ('え', 'E.')],
+        joined: {3},
+        gaps: {2},
+      ),
+    ]);
     final blocks = book.chapters.single.blocks;
     expect(texts(book.chapters.single), ['One', 'A.', '野中う', 'E.']);
     expect(blocks[2], isA<ReaderSceneGap>());
@@ -87,27 +82,21 @@ void main() {
   });
 
   test('a picture alone does not make a chapter translated', () {
-    final book = buildReaderBook(
-      title: 'Book',
-      chapters: [
-        chapter(1, 'One', [('{{IMG:0}}', '{{IMG:0}}'), ('あ', null)]),
-      ],
-    );
+    final book = loadedBook([
+      chapter(1, 'One', [('{{IMG:0}}', '{{IMG:0}}'), ('あ', null)]),
+    ]);
     expect(book.chapters, isEmpty);
   });
 
   test('chapters in a row with nothing translated share a page', () {
-    final book = buildReaderBook(
-      title: 'Book',
-      chapters: [
-        chapter(1, 'One', [('あ', null)]),
-        chapter(2, 'Two', [('い', 'I.')]),
-        chapter(3, 'Three', [('う', null)]),
-        // A picture has nothing to translate, so nothing is missing.
-        chapter(4, '', [('{{IMG:0}}', null)]),
-        chapter(5, 'Five', [('え', null)]),
-      ],
-    );
+    final book = loadedBook([
+      chapter(1, 'One', [('あ', null)]),
+      chapter(2, 'Two', [('い', 'I.')]),
+      chapter(3, 'Three', [('う', null)]),
+      // A picture has nothing to translate, so nothing is missing.
+      chapter(4, '', [('{{IMG:0}}', null)]),
+      chapter(5, 'Five', [('え', null)]),
+    ]);
     expect(book.chapters.map((c) => c.key), ['c1', 'c2', 'c3']);
     expect(
       [for (final c in book.chapters) c.missing.map((m) => m.title)],
@@ -124,15 +113,12 @@ void main() {
   test('a page that is only a picture fills a page; one in the text does '
       'not', () {
     const images = ['../Images/p1.jpg', 'https://example.com/x.png'];
-    final book = buildReaderBook(
-      title: 'Book',
-      chapters: [
-        chapter(1, '', [('{{IMG:0}}', '{{IMG:0}}')], images: images),
-        chapter(2, 'Two', [
-          ('文{{IMG:1}}後', 'Text {{IMG:1}} after'),
-        ], images: images),
-      ],
-    );
+    final book = loadedBook([
+      chapter(1, '', [('{{IMG:0}}', '{{IMG:0}}')], images: images),
+      chapter(2, 'Two', [
+        ('文{{IMG:1}}後', 'Text {{IMG:1}} after'),
+      ], images: images),
+    ]);
     expect(
       [
         for (final chapter in book.chapters)
@@ -145,17 +131,14 @@ void main() {
   });
 
   test('marks flagged paragraphs, headings and scene breaks', () {
-    final book = buildReaderBook(
-      title: 'Book',
-      chapters: [
-        chapter(
-          1,
-          '',
-          [('# 見出し', '# Heading'), ('一', 'One.'), ('◇◇◇', '◇◇◇')],
-          flagged: {'c1.2'},
-        ),
-      ],
-    );
+    final book = loadedBook([
+      chapter(
+        1,
+        '',
+        [('# 見出し', '# Heading'), ('一', 'One.'), ('◇◇◇', '◇◇◇')],
+        flagged: {'c1.2'},
+      ),
+    ]);
     final blocks = book.chapters.single.blocks.cast<ReaderTextBlock>().skip(1);
     // Without a translated title the Japanese one heads the chapter.
     expect(book.chapters.single.title, '第1話');
@@ -186,27 +169,36 @@ void main() {
   });
 
   test('a bookmark on a line since joined to the one above is there', () {
-    final book = buildReaderBook(
-      title: 'Book',
-      chapters: [
-        chapter(
-          1,
-          'One',
-          [('あ', 'A.'), ('い', 'B and C.'), ('う', null)],
-          joined: {3},
-        ),
-        chapter(2, 'Two', [('え', null)]),
-      ],
-    );
-    PlacedBookmark at(int chapter, int position) => PlacedBookmark(
-      id: position,
-      chapterIndex: chapter,
-      position: position,
-      createdAt: DateTime(2026),
-    );
-    final placed = placeBookmarks(book, [at(0, 2), at(1, 0)]);
+    final book = loadedBook([
+      chapter(
+        1,
+        'One',
+        [('あ', 'A.'), ('い', 'B and C.'), ('う', null)],
+        joined: {3},
+      ),
+      chapter(2, 'Two', [('え', null)]),
+    ]);
+    final placed = placeBookmarks(book, [
+      PlacedBookmark(
+        id: 1,
+        chapterIndex: 0,
+        position: 2,
+        paragraph: 1,
+        source: 'い',
+        translation: '*B* and C.',
+        createdAt: DateTime(2026),
+      ),
+      PlacedBookmark(
+        id: 2,
+        chapterIndex: 1,
+        position: 0,
+        createdAt: DateTime(2026),
+      ),
+    ]);
     expect(placed.first.excerpt, 'B and C.');
-    expect(placed.last.block, isNull, reason: 'its chapter is missing');
+    expect(placed.first.paragraph, 2);
+    expect(book.chapters.first.blockOf(2), 2);
+    expect(placed.last.isMissing, isTrue);
     expect(placed.last.number, 2);
   });
 }

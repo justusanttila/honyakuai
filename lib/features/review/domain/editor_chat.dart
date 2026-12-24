@@ -9,6 +9,7 @@ import '../../../core/language/language_profile.dart';
 import '../../../services/app_logger.dart';
 import '../../../services/background_work.dart';
 import '../../../services/work_notices.dart';
+import '../../paragraphs/domain/chapter_text.dart';
 import '../../translation/domain/session/context_pruning.dart';
 import '../../translation/domain/session/context_usage.dart';
 import 'added_paragraphs.dart';
@@ -16,6 +17,7 @@ import 'chat_title.dart';
 import 'editor_chat_store.dart';
 import 'editor_tasks.dart';
 import 'editor_tools.dart';
+import 'fitted_backend.dart';
 import 'review_position.dart';
 import 'review_repository.dart';
 
@@ -31,8 +33,12 @@ class EditProposal {
   String? rejectReason;
 
   /// True when the user moved on with a new message instead of deciding.
-  /// The change can still be applied then ([EditorChat.applySkipped]).
+  /// The change can still be applied ([EditorChat.applySkipped]) or
+  /// rejected then.
   bool skipped = false;
+
+  /// True while a skipped change is being applied.
+  bool applying = false;
 
   /// Why applying a skipped change did not work.
   String? applyError;
@@ -554,6 +560,7 @@ class EditorChat extends ChangeNotifier {
         },
       ),
     );
+    notifyListeners();
     var addedBlock = '';
     if (added.isNotEmpty) {
       busy = true;
@@ -696,8 +703,13 @@ class EditorChat extends ChangeNotifier {
 
   Future<void> approve(String callId) => _decide(callId, approve: true);
 
-  Future<void> reject(String callId, {String? reason}) =>
-      _decide(callId, approve: false, reason: reason);
+  /// Also for a change passed over with a new message, which stays open.
+  Future<void> reject(String callId, {String? reason}) {
+    final proposal = _proposals[callId];
+    return proposal != null && proposal.skipped
+        ? _rejectSkipped(proposal, reason)
+        : _decide(callId, approve: false, reason: reason);
+  }
 
   Future<void> approveAll() => _decideAll(approve: true);
 
@@ -854,10 +866,23 @@ class EditorChat extends ChangeNotifier {
       ..invalidate();
   }
 
-  mpa.ToolCoordinator _coordinatorFor() {
+  /// The most model rounds one message may take.
+  static const _maxSteps = 24;
+
+  mpa.ToolCoordinator _coordinatorFor({int maxSteps = _maxSteps}) {
     final limit = _contextLength();
     return _coordinator = mpa.ToolCoordinator(
-      service: backend,
+      service: FittedBackend(
+        backend,
+        limit: limit,
+        onShed: (tokens) {
+          AppLogger().i(
+            'Editor chat left out about $tokens tokens the model read '
+            'earlier, to stay under $limit.',
+          );
+          _meter.shrink(tokens);
+        },
+      ),
       tools: [
         for (final tool in buildEditorTools(
           _workspaceForTurn(),
@@ -868,8 +893,12 @@ class EditorChat extends ChangeNotifier {
       ],
       autoApproveRequiredTools: autoApprove,
       options: mpa.ToolRunOptions(
-        maxRounds: 24,
+        maxRounds: maxSteps,
         maxTokens: ContextPruner.outputReserve(limit, _wantedOutput),
+        // Results are cut to [EditorWorkspace.resultCharBudget] characters.
+        // This only has to be out of its way, at three bytes for a Japanese
+        // character; a result past it would be lost whole.
+        maxResultBytes: 256 * 1024,
         temperature: 0.4,
         maxInvalidArgumentRetries: 1,
         maxEmptyTurnRetries: 1,
@@ -899,6 +928,15 @@ class EditorChat extends ChangeNotifier {
         onTasks: (list) => tasks = list.tasks.isEmpty ? null : list,
         shownBefore: ws.shownBefore,
         summariesBefore: summariesBefore,
+        readersPlace: () async => switch (position?.call()) {
+          final open? => (
+            chapterIndex: open.chapterIndex,
+            number: ChapterText.parseAlias(
+              open.selected ?? open.lastVisible ?? '',
+            )?.number,
+          ),
+          null => await ws.readersPlace?.call(),
+        },
         onEdit: (edit) {
           (edits ?? _turnEdits).add(edit);
           ws.onEdit(edit);
@@ -1097,6 +1135,7 @@ class EditorChat extends ChangeNotifier {
             'Not run: too many tool calls for one message. Call it again if '
             'you still need it.',
           );
+          await _sumUp();
           entries.add(
             ErrorEntry(
               _id('error'),
@@ -1136,6 +1175,41 @@ class EditorChat extends ChangeNotifier {
     }
     _nameChat().ignore();
     _releaseWork();
+  }
+
+  static const _lastStepNote =
+      '[That was the last step this message could take. Do not call tools '
+      'now. Answer with what you have so far: what you found or did, and '
+      'what is left. The user can write "go on" to continue.]';
+
+  /// Has the model answer from what it has when a message ran out of steps,
+  /// so everything it read is not for nothing. Without a usable answer the
+  /// conversation stays as it was.
+  Future<void> _sumUp() async {
+    if (_cancel?.isCancelled ?? false) return;
+    final shown = entries.length;
+    mpa.ToolRunOutcome? outcome;
+    try {
+      outcome = await _coordinatorFor(maxSteps: 1).run(
+        mpa.MessagesContext([
+          ..._messages,
+          mpa.ChatMessage(role: 'user', content: _lastStepNote),
+        ]),
+        model: model,
+        cancelToken: _cancel,
+        toolChoice: const mpa.ToolChoice.none(),
+        onEvent: _onEvent,
+      );
+    } catch (e) {
+      AppLogger().w('The editor chat could not sum up: $e');
+    }
+    if (outcome?.finalText.trim().isNotEmpty ?? false) {
+      _messages = List.of(outcome!.messages);
+    } else {
+      // Half an answer the model won't remember would only confuse.
+      entries.removeRange(shown, entries.length);
+      _streaming = null;
+    }
   }
 
   void _endTurn() {
@@ -1197,7 +1271,9 @@ class EditorChat extends ChangeNotifier {
     }
     busy = true;
     activity = toolLabel(proposal.call);
-    proposal.applyError = null;
+    proposal
+      ..applying = true
+      ..applyError = null;
     _cancel = CancelToken();
     _holdWork();
     notifyListeners();
@@ -1208,6 +1284,7 @@ class EditorChat extends ChangeNotifier {
       proposal.call,
       _workspaceForTurn(edits: edits, turnId: _id('turn')),
     );
+    proposal.applying = false;
     if (result.isError) {
       proposal.applyError = result.content;
     } else {
@@ -1226,6 +1303,30 @@ class EditorChat extends ChangeNotifier {
     busy = false;
     activity = null;
     BackgroundWork.instance.release(_workKey);
+    notifyListeners();
+    await _store();
+  }
+
+  /// Rejects a proposal the user had passed over with a new message. This
+  /// also works while the model answers that message; it is told with the
+  /// next one, like of a change applied late.
+  Future<void> _rejectSkipped(EditProposal proposal, String? reason) async {
+    if (proposal.approved == true || proposal.applying) return;
+    proposal
+      ..skipped = false
+      ..applyError = null
+      ..rejectReason = reason;
+    final note =
+        '[The user rejected the change you proposed before: '
+        '${proposal.preview.title}.'
+        '${reason == null ? '' : ' They said why: "$reason".'}'
+        ' Do not repeat it.]';
+    // A running turn replaces the messages when it ends.
+    if (busy) {
+      _heldNotes.add(note);
+    } else {
+      _tellModel(note);
+    }
     notifyListeners();
     await _store();
   }
@@ -1468,6 +1569,10 @@ String toolLabel(mpa.ToolCall call) {
           : 'Translate flagged passages again${a['chapter'] != null ? ' in chapter ${a['chapter']}' : ''}',
     'shift_translations' =>
       'Move translations ${a['direction']} from ${a['from']}',
+    'join_or_split' =>
+      a['action'] == 'split'
+          ? 'Split ${a['from']}'
+          : 'Join ${a['from']} with ${a['to'] ?? 'the next one'}',
     'retranslate_chapters' =>
       a['only_missing'] == true
           ? 'Translate what is missing in chapter ${(a['chapters'] as List?)?.join(', ')}'

@@ -1,7 +1,9 @@
 import 'package:conversation_ui/conversation_ui.dart' show ChatConversationView;
 import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -411,6 +413,55 @@ void main() {
     expect(find.text('Rejected: Too literal; keep it short'), findsOneWidget);
     final result = backend.requests.last.lastWhere((m) => m.toolCallId == 'c1');
     expect(result.content, contains('Too literal; keep it short'));
+    await unmount(tester, db);
+  });
+
+  testWidgets('an edit passed over with a new message can be rejected', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend([
+      mpa.ToolTurn(toolCalls: [
+        mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
+          'from': 'c1.1',
+          'lines': ['Number one.'],
+        }),
+      ]),
+      mpa.ToolTurn(text: 'It means one.'),
+    ]);
+    await pump(
+      tester,
+      const Size(900, 900),
+      db!,
+      view: const EditorChatPanel(bookId: 'book'),
+      backend: backend,
+    );
+    await tester.tap(find.text('Edit'));
+    await tester.pump();
+    for (final text in ['Improve c1.1', 'What does it mean?']) {
+      await tester.enterText(find.byKey(const Key('conversation-composer-field')), text);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Not applied'), findsOneWidget);
+    expect(find.text('Apply'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(TextButton, 'Reject'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Reject'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Too literal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Too literal'));
+    await tester.pump();
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Reject'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rejected: Too literal'), findsOneWidget);
+    expect(find.text('Apply'), findsNothing);
     await unmount(tester, db);
   });
 
@@ -1047,6 +1098,44 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     await unmount(tester, db);
+  });
+
+  testWidgets('the chat is told which of several same words were selected', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    final db = await tester.runAsync(() async {
+      final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
+      await db.seedBook('book');
+      await db.seedChapter('book', 0, [('彼は彼に会った。', 'He met him.')]);
+      return db;
+    });
+    await pump(tester, const Size(390, 800), db!);
+    final text = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.byKey(const ValueKey(('review-source', 'c1.1'))),
+        matching: find.byType(RichText),
+      ),
+    );
+    Offset at(int offset) =>
+        text.localToGlobal(text.getOffsetForCaret(TextPosition(offset: offset), Rect.zero) + const Offset(0, 8));
+    // The second 彼, dragged over with the mouse.
+    final mouse = await tester.startGesture(at(2), kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 100));
+    await mouse.moveTo(at(3));
+    await tester.pump();
+    await mouse.up();
+    await tester.pumpAndSettle();
+    await tester.tapAt(at(2) + const Offset(3, 0), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to chat'));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(ReviewView)));
+    final added = container.read(addedParagraphsProvider('book')).single;
+    expect(added.words, '彼');
+    expect(added.place?.marked, '彼は⟪彼⟫に会った。');
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await unmount(tester, db);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('the edit mode has only what is done by hand', (tester) async {

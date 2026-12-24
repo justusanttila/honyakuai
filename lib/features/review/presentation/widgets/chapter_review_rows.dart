@@ -212,7 +212,7 @@ class _ParagraphRow extends StatelessWidget {
 
   /// Adds the paragraph to the assistant's next message, pointing at the
   /// given words selected in the original.
-  final ValueChanged<String> onAddWords;
+  final void Function(String words, SelectedPlace? place) onAddWords;
 
   /// Joins the paragraph to the one before it; null for a chapter's
   /// first.
@@ -436,7 +436,7 @@ class _SelectableSource extends StatefulWidget {
   final TextStyle? style;
 
   /// Adds the selected words to the assistant's next message.
-  final ValueChanged<String> onAdd;
+  final void Function(String words, SelectedPlace? place) onAdd;
 
   @override
   State<_SelectableSource> createState() => _SelectableSourceState();
@@ -444,6 +444,7 @@ class _SelectableSource extends StatefulWidget {
 
 class _SelectableSourceState extends State<_SelectableSource> {
   final _textKey = GlobalKey();
+  final _notifier = SelectionListenerNotifier();
   String _selected = '';
 
   /// A long-press turned the text selectable (touch screens).
@@ -456,6 +457,21 @@ class _SelectableSourceState extends State<_SelectableSource> {
     _ => false,
   };
 
+  @override
+  void dispose() {
+    _notifier.dispose();
+    super.dispose();
+  }
+
+  /// Which words of the text are selected, when it has them twice.
+  SelectedPlace? get _place {
+    if (!_notifier.registered) return null;
+    final range = _notifier.selection.range;
+    if (range == null) return null;
+    final (a, b) = (range.startOffset, range.endOffset);
+    return SelectedPlace.of(widget.text, math.min(a, b), math.max(a, b));
+  }
+
   void _startSelecting() {
     HapticFeedback.selectionClick();
     setState(() => _selecting = true);
@@ -464,14 +480,19 @@ class _SelectableSourceState extends State<_SelectableSource> {
               ?.findAncestorStateOfType<SelectableRegionState>()
         : null;
     // The region can show its handles and menu only once the selection
-    // has been laid out, so select once to lay it out, then again a frame
-    // later with handles and menu.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // has been laid out, by the text and by the listener around it, so
+    // select once to lay it out, then again with handles and menu.
+    void afterFrames(int frames, VoidCallback then) {
+      WidgetsBinding.instance
+        ..addPostFrameCallback(
+          (_) => frames > 1 ? afterFrames(frames - 1, then) : then(),
+        )
+        ..scheduleFrame();
+    }
+
+    afterFrames(1, () {
       region()?.selectAll();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        region()?.selectAll(SelectionChangedCause.toolbar);
-      });
-      WidgetsBinding.instance.scheduleFrame();
+      afterFrames(2, () => region()?.selectAll(SelectionChangedCause.toolbar));
     });
   }
 
@@ -502,15 +523,16 @@ class _SelectableSourceState extends State<_SelectableSource> {
               ContextMenuButtonItem(
                 label: 'Add to chat',
                 onPressed: () {
+                  final place = _place;
                   state.hideToolbar();
-                  widget.onAdd(selected);
+                  widget.onAdd(selected, place);
                 },
               ),
             ...state.contextMenuButtonItems,
           ],
         );
       },
-      child: text,
+      child: SelectionListener(selectionNotifier: _notifier, child: text),
     );
   }
 }

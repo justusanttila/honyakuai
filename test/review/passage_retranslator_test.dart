@@ -32,7 +32,7 @@ void main() {
   tearDown(() => db.close());
 
   test('finds flagged paragraphs by kind', () async {
-    final chapters = await repo.openChapters('book');
+    final chapters = await repo.openChapters('book', {0});
     expect(
       {for (final issue in chapters.single.issues) issue.code},
       {PassageFlagKind.leftoverJapanese, PassageFlagKind.glossary},
@@ -79,7 +79,7 @@ void main() {
           return {'c1.2': 'Rin laughed.', 'c1.1': 'Not asked for.'};
         },
       );
-      final chapters = await repo.openChapters('book');
+      final chapters = await repo.openChapters('book', {0});
       final result = await retranslator.run(
         flaggedPassages(chapters),
         glossary: () async => glossary,
@@ -117,7 +117,7 @@ void main() {
     );
     final result = await retranslator.run(
       flaggedPassages(
-        await repo.openChapters('book'),
+        await repo.openChapters('book', {0}),
         aliases: {'c1.2', 'c1.3'},
       ),
       glossary: () async => glossary,

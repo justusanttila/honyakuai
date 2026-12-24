@@ -1,5 +1,7 @@
 import 'package:path/path.dart' as p;
 
+import '../../../core/database/daos/paragraphs_dao.dart' show ChapterListing;
+import '../../../core/text/furigana.dart';
 import '../../paragraphs/domain/chapter_text.dart';
 import 'reader_document.dart';
 
@@ -51,17 +53,65 @@ class ReaderSourceChapter {
 final _imagePlaceholder = RegExp(r'\{\{IMG:(\d+)\}\}');
 final _heading = RegExp(r'^(#{1,6})\s+(.*)$');
 
-/// Builds the book the reader shows from its chapters, in order.
+/// A chapter as the book lists it: what of it there is to read is known
+/// without its text.
+typedef ReaderListing = ({
+  int id,
+  int chapterIndex,
+
+  /// The title to show, which may be empty.
+  String title,
+  String? suggestedTitle,
+  String? sourceUrl,
+
+  /// Whether it has anything to read, and otherwise whether something is
+  /// missing: a cover or an empty page is nothing to miss.
+  bool readable,
+  bool missing,
+
+  /// How many of its paragraphs are flagged while reading.
+  int flags,
+});
+
+/// [chapter] as the reader lists it. An [original] book is read as is: under
+/// its own titles, or for a chapter without one its first heading (a book
+/// file's chapters get theirs when translated).
+ReaderListing readerListing(ChapterListing chapter, {required bool original}) {
+  final translated = original ? '' : chapter.translatedTitle.trim();
+  final heading = original
+      ? _heading.firstMatch(Furigana.strip(chapter.heading ?? '').trim())
+      : null;
+  final own = chapter.title.trim();
+  return (
+    id: chapter.id,
+    chapterIndex: chapter.chapterIndex,
+    title: translated.isNotEmpty
+        ? translated
+        : own.isEmpty && heading != null
+        ? StyledText.parse(heading.group(2)!.trim()).plain.trim()
+        : own,
+    suggestedTitle: original ? null : chapter.suggestedTitle,
+    sourceUrl: chapter.sourceUrl,
+    // A picture counts only in a chapter that is nothing but pictures.
+    readable: original
+        ? chapter.hasText || chapter.hasPicture
+        : chapter.hasText
+        ? chapter.hasTranslation
+        : chapter.hasDonePicture,
+    missing: chapter.hasText,
+    flags: original ? 0 : chapter.flags,
+  );
+}
+
+/// Builds the book the reader shows from the [listings] of its chapters, in
+/// order.
 ///
 /// Chapters in a row with nothing translated share one page that says so
 /// ([ReaderChapter.missing]); without any translation at all the book is
-/// empty. In the others, a paragraph without a translation shows its
-/// original. An
-/// [original] book (read as is) comes with the original text in place of a
-/// translation (see `originalText`).
+/// empty. An [original] book is read as is, so nothing in it is missing.
 ReaderBook buildReaderBook({
   required String title,
-  required List<ReaderSourceChapter> chapters,
+  required Iterable<ReaderListing> listings,
   bool original = false,
 }) {
   final result = <ReaderChapter>[];
@@ -71,44 +121,31 @@ ReaderBook buildReaderBook({
     missing = [];
   }
 
-  for (final chapter in chapters) {
-    final blocks = _chapterBlocks(chapter);
-    if (blocks.isEmpty) {
-      // A cover or an empty page is nothing to miss.
-      if (!original && chapter.paragraphs.any((p) => !p.isPicture)) {
+  for (final chapter in listings) {
+    if (!chapter.readable) {
+      if (!original && chapter.missing) {
         missing.add(
           MissingChapter(
             id: chapter.id,
-            chapterIndex: chapter.paragraphs.first.chapterIndex,
-            title: chapter.displayTitle,
+            chapterIndex: chapter.chapterIndex,
+            title: chapter.title,
           ),
         );
       }
       continue;
     }
     addMissing();
-    final displayTitle = chapter.displayTitle;
     result.add(
-      ReaderChapter(
+      ReaderChapter.unread(
         key: 'c${chapter.id}',
-        title: displayTitle.isNotEmpty || !original
-            ? displayTitle
-            : _firstHeading(blocks),
-        blocks: [
-          if (displayTitle.isNotEmpty)
-            ReaderTextBlock(
-              StyledText.plain(displayTitle),
-              kind: TextBlockKind.chapterTitle,
-            ),
-          ...blocks,
-        ],
+        title: chapter.title,
         sourceUrl: chapter.sourceUrl,
-        number: chapter.number,
+        number: chapter.chapterIndex + 1,
         suggestedTitle: chapter.suggestedTitle,
+        flags: chapter.flags,
       ),
     );
   }
-  if (result.isEmpty) missing = [];
   addMissing();
   return ReaderBook(
     title: title,
@@ -116,6 +153,52 @@ ReaderBook buildReaderBook({
     original: original,
   );
 }
+
+/// [chapter] with its text as the reader shows it.
+///
+/// A paragraph without a translation shows its original. A book read as is
+/// comes with the original text in place of a translation (see
+/// `originalText`).
+ReaderChapter buildReaderChapter(ReaderSourceChapter chapter) {
+  final blocks = _chapterBlocks(chapter);
+  final title = chapter.displayTitle;
+  return ReaderChapter(
+    key: 'c${chapter.id}',
+    title: title,
+    blocks: [
+      if (title.isNotEmpty && blocks.isNotEmpty)
+        ReaderTextBlock(
+          StyledText.plain(title),
+          kind: TextBlockKind.chapterTitle,
+        ),
+      ...blocks,
+    ],
+    sourceUrl: chapter.sourceUrl,
+    number: chapter.number,
+    suggestedTitle: chapter.suggestedTitle,
+  );
+}
+
+/// The texts of [paragraph] as the reader's pages have them, without
+/// Markdown and pictures: what a search looks in.
+Iterable<String> readerTexts(ChapterParagraph paragraph) => [
+  for (final line in (paragraph.translation ?? paragraph.source).split('\n'))
+    if (line.trim().isNotEmpty)
+      for (final block in _lineBlocks(
+        line,
+        const ReaderSourceChapter(
+          id: 0,
+          title: '',
+          translatedTitle: '',
+          sourceHref: '',
+        ),
+        ParagraphRef(paragraph.chapterIndex, paragraph.number),
+        flagged: false,
+        untranslated: false,
+        fullPage: false,
+      ))
+        if (block is ReaderTextBlock) block.text.plain,
+];
 
 /// What of [chapter] there is to read; empty when nothing is translated.
 List<ReaderBlock> _chapterBlocks(ReaderSourceChapter chapter) {
@@ -160,18 +243,6 @@ List<ReaderBlock> _chapterBlocks(ReaderSourceChapter chapter) {
     }
   }
   return blocks;
-}
-
-/// The text of the first heading in [blocks], for an original chapter
-/// stored without a title (a book file's chapters get theirs when
-/// translated).
-String _firstHeading(List<ReaderBlock> blocks) {
-  for (final block in blocks) {
-    if (block is ReaderTextBlock && block.kind == TextBlockKind.heading) {
-      return block.text.plain.trim();
-    }
-  }
-  return '';
 }
 
 /// Splits one translated line into text and pictures.
