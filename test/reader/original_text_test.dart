@@ -5,6 +5,7 @@ import 'package:honyakuai/features/reader/domain/reader_book_builder.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 
+import '../helpers/loaded_book.dart';
 import '../helpers/texts.dart';
 
 void main() {
@@ -23,19 +24,15 @@ void main() {
       '剣を取った。',
       '{{IMG:0}}',
     ]);
-    final book = buildReaderBook(
-      title: '本',
-      original: true,
-      chapters: [
-        ReaderSourceChapter(
-          id: 4,
-          title: '第一話',
-          translatedTitle: '',
-          sourceHref: 'ch.xhtml',
-          paragraphs: document.paragraphs,
-        ),
-      ],
-    );
+    final book = loadedBook([
+      ReaderSourceChapter(
+        id: 4,
+        title: '第一話',
+        translatedTitle: '',
+        sourceHref: 'ch.xhtml',
+        paragraphs: document.paragraphs,
+      ),
+    ], original: true);
     expect(book.original, isTrue);
     expect(book.chapters.any((c) => c.isMissing), isFalse);
     final blocks = book.chapters.single.blocks.whereType<ReaderTextBlock>();

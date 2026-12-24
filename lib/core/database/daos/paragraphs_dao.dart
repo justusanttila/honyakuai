@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 import '../../../features/paragraphs/domain/chapter_text.dart';
 import '../app_database.dart';
@@ -68,6 +69,24 @@ class ChapterCounts {
       (paragraphs > 0 || paragraphCount == 0);
   bool get isPartlyTranslated => translated > 0 && !isTranslated;
 }
+
+/// A chapter as the reader lists it, without its text: its titles, whether
+/// it has text and pictures and any of them translated, its first heading
+/// when it has no title, and how many paragraphs are flagged while reading.
+typedef ChapterListing = ({
+  int id,
+  int chapterIndex,
+  String title,
+  String translatedTitle,
+  String? suggestedTitle,
+  String? sourceUrl,
+  bool hasText,
+  bool hasTranslation,
+  bool hasPicture,
+  bool hasDonePicture,
+  String? heading,
+  int flags,
+});
 
 /// One line of the original as a run's planner sees it.
 class PlanLine {
@@ -460,10 +479,15 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
     ) n ON n.chapter_id = c.id
   ''';
 
-  Selectable<ChapterCounts> _counts(String bookId) =>
+  Selectable<ChapterCounts> _counts(String bookId, {int? chapterIndex}) =>
       customSelect(
-        '$_countsOf WHERE c.book_id = ? GROUP BY c.id ORDER BY c.chapter_index',
-        variables: [Variable.withString(bookId)],
+        '$_countsOf WHERE c.book_id = ? '
+        '${chapterIndex == null ? '' : 'AND c.chapter_index = ? '}'
+        'GROUP BY c.id ORDER BY c.chapter_index',
+        variables: [
+          Variable.withString(bookId),
+          if (chapterIndex != null) Variable.withInt(chapterIndex),
+        ],
         readsFrom: {chapters, paragraphs, paragraphNotes},
       ).map(
         (row) => ChapterCounts(
@@ -488,6 +512,68 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
 
   Stream<List<ChapterCounts>> watchCounts(String bookId) =>
       _counts(bookId).watch();
+
+  /// How much of the chapter at [chapterIndex] is translated, or null when
+  /// there is none.
+  Future<ChapterCounts?> countsAt(String bookId, int chapterIndex) =>
+      _counts(bookId, chapterIndex: chapterIndex).getSingleOrNull();
+
+  /// SQL: line `p` is only a picture.
+  static const _isPicture =
+      "(instr(p.source, '{{IMG:') > 0 "
+      "AND trim(p.source, '{}IMG:0123456789 \u3000' || char(9)) = '')";
+
+  /// What the reader lists of each chapter of the book, in order, again when
+  /// that changes: not each time some text does. No text is read, but for the
+  /// first heading of a chapter without a title.
+  Stream<List<ChapterListing>> watchListing(String bookId) =>
+      customSelect(
+            '''
+        SELECT c.id, c.chapter_index, c.title, c.translated_title,
+          c.suggested_title, c.source_url,
+          EXISTS(SELECT 1 FROM paragraphs p WHERE p.chapter_id = c.id
+            AND NOT $_isPicture) AS has_text,
+          EXISTS(SELECT 1 FROM paragraphs p WHERE p.chapter_id = c.id
+            AND p.translation <> '' AND NOT $_isPicture) AS has_translation,
+          c.image_refs <> '[]' AND EXISTS(SELECT 1 FROM paragraphs p
+            WHERE p.chapter_id = c.id AND $_isPicture) AS has_picture,
+          c.image_refs <> '[]' AND EXISTS(SELECT 1 FROM paragraphs p
+            WHERE p.chapter_id = c.id AND p.translation <> ''
+            AND $_isPicture) AS has_done_picture,
+          CASE WHEN trim(c.title) = '' THEN
+            (SELECT p.source FROM paragraphs p WHERE p.chapter_id = c.id
+              AND p.source LIKE '#%' ORDER BY p.position LIMIT 1)
+          END AS heading,
+          COALESCE(f.flags, 0) AS flags
+        FROM chapters c
+        LEFT JOIN (
+          SELECT p.chapter_id, COUNT(DISTINCT p.id) AS flags
+          FROM paragraph_notes n JOIN paragraphs p ON p.id = n.paragraph_id
+          WHERE n.code = 'reader_flag' GROUP BY p.chapter_id
+        ) f ON f.chapter_id = c.id
+        WHERE c.book_id = ? ORDER BY c.chapter_index
+        ''',
+            variables: [Variable.withString(bookId)],
+            readsFrom: {chapters, paragraphs, paragraphNotes},
+          )
+          .map(
+            (row) => (
+              id: row.read<int>('id'),
+              chapterIndex: row.read<int>('chapter_index'),
+              title: row.read<String>('title'),
+              translatedTitle: row.read<String>('translated_title'),
+              suggestedTitle: row.readNullable<String>('suggested_title'),
+              sourceUrl: row.readNullable<String>('source_url'),
+              hasText: row.read<bool>('has_text'),
+              hasTranslation: row.read<bool>('has_translation'),
+              hasPicture: row.read<bool>('has_picture'),
+              hasDonePicture: row.read<bool>('has_done_picture'),
+              heading: row.readNullable<String>('heading'),
+              flags: row.read<int>('flags'),
+            ),
+          )
+          .watch()
+          .distinct(listEquals);
 
   /// The indices of the book's fully translated chapters.
   Stream<Set<int>> watchTranslatedChapterIndices(String bookId) =>

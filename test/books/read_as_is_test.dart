@@ -58,15 +58,18 @@ void main() {
     expect(reader.title, '小さな本');
     expect(reader.chapters.any((c) => c.isMissing), isFalse);
     expect(reader.chapters.map((ch) => ch.title), ['第一章', '第二章']);
+    final at = readerChapterProvider((
+      bookId: book.id,
+      chapterId: chapterIdOfKey(reader.chapters.first.key)!,
+    ));
+    addTearDown(c.listen(at, (_, _) {}).close);
+    final first = await c.read(at.future);
     final words = [
-      for (final b in reader.chapters.first.blocks)
+      for (final b in first.blocks)
         if (b is ReaderTextBlock) b.text.plain,
     ];
     expect(words, contains('朝が来た。'));
-    expect(
-      reader.chapters.first.blocks.whereType<ReaderImageBlock>(),
-      isNotEmpty,
-    );
+    expect(first.blocks.whereType<ReaderImageBlock>(), isNotEmpty);
 
     // Translating instead: nothing is translated yet, so nothing to read.
     await db.booksDao.setReadAsIs(book.id, false);

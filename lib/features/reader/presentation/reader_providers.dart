@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:path/path.dart' as p;
@@ -8,12 +9,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/database/daos/bookmarks_dao.dart';
+import '../../../core/database/daos/paragraphs_dao.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../services/app_logger.dart';
 import '../../books/data/book_image_store.dart';
 import '../../paragraphs/data/chapter_texts.dart';
-import '../../review/presentation/review_providers.dart';
+import '../../review/domain/translation_issue.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../data/reader_images.dart';
 import '../data/reading_places.dart';
@@ -21,33 +23,68 @@ import '../domain/original_text.dart';
 import '../domain/reader_book_builder.dart';
 import '../domain/reader_bookmarks.dart';
 import '../domain/reader_document.dart';
-import '../domain/reader_flags.dart';
 
-/// The open book as the reader shows it. Rebuilt when its text, notes or
-/// chapters change, so edits and flags show at once.
+final _listingProvider = StreamProvider.autoDispose
+    .family<List<ChapterListing>, String>((ref, bookId) {
+      ref.watch(bookStructureRevisionProvider);
+      return ref.watch(databaseProvider).paragraphsDao.watchListing(bookId);
+    });
+
+/// The open book as the reader lists it: its chapters without their text,
+/// so a novel of thousands opens at once. Rebuilt when a chapter gets a
+/// translation, title or flag, not for each paragraph saved. The text comes
+/// chapter by chapter ([readerChapterProvider]).
 final readerBookProvider = FutureProvider.autoDispose
     .family<ReaderBook, String>((ref, bookId) async {
-      ref.watch(bookStructureRevisionProvider);
-      final flags = {
-        for (final flag in readingFlags(
-          await ref.watch(reviewChaptersProvider(bookId).future),
-        ))
-          flag.alias,
-      };
-      final original = await ref.watch(readAsIsProvider(bookId).future);
+      // Both watched before waiting, so neither is let go meanwhile.
+      final listing = ref.watch(_listingProvider(bookId).future);
+      final readAsIs = ref.watch(readAsIsProvider(bookId).future);
       final db = ref.watch(databaseProvider);
+      final chapters = await listing;
+      final original = await readAsIs;
       final book = await db.booksDao.getBook(bookId);
-      final texts = {
-        for (final text in await db.chapterTexts(bookId)) text.chapterId: text,
-      };
       final translatedTitle = original
           ? ''
           : book?.translatedTitle?.trim() ?? '';
       return buildReaderBook(
         title: translatedTitle.isNotEmpty ? translatedTitle : book?.title ?? '',
-        chapters: [
-          for (final c in await db.chaptersDao.getChaptersByBook(bookId))
-            if (texts[c.id] case final text?)
+        listings: [
+          for (final c in chapters) readerListing(c, original: original),
+        ],
+        original: original,
+      );
+    });
+
+/// A chapter of the open book with its text as the reader shows it, again
+/// when something of it changes, so edits and flags show at once. A change
+/// elsewhere in the library leaves it alone.
+final readerChapterProvider = StreamProvider.autoDispose
+    .family<ReaderChapter, ({String bookId, int chapterId})>((ref, at) async* {
+      final db = ref.watch(databaseProvider);
+      final original = await ref.watch(readAsIsProvider(at.bookId).future);
+      yield* db.paragraphsDao
+          .watchText()
+          .asyncMap(
+            (_) async => (
+              chapter: await db.chaptersDao.getChapter(at.chapterId),
+              rows: await db.paragraphsDao.rowsOf(at.chapterId),
+              flags: [
+                for (final note in await db.paragraphsDao.notesOf(at.chapterId))
+                  if (note.code == readerFlagCode) note,
+              ],
+            ),
+          )
+          .distinct(
+            (a, b) =>
+                a.chapter == b.chapter &&
+                listEquals(a.rows, b.rows) &&
+                listEquals(a.flags, b.flags),
+          )
+          .where((stored) => stored.chapter != null)
+          .map((stored) {
+            final c = stored.chapter!;
+            final text = chapterTextOf(c, stored.rows);
+            return buildReaderChapter(
               ReaderSourceChapter(
                 id: c.id,
                 title: c.title,
@@ -59,11 +96,13 @@ final readerBookProvider = FutureProvider.autoDispose
                 number: c.chapterIndex + 1,
                 suggestedTitle: original ? null : c.suggestedTitle,
                 paragraphs: (original ? originalText(text) : text).paragraphs,
-                flagged: flags,
+                flagged: {
+                  for (final flag in issuesFrom(text, stored.flags))
+                    ?flag.alias,
+                },
               ),
-        ],
-        original: original,
-      );
+            );
+          });
     });
 
 final _storedBookmarksProvider = StreamProvider.autoDispose

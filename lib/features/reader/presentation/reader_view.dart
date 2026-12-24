@@ -26,10 +26,12 @@ import '../../../core/providers/database_provider.dart';
 import '../../../core/utils/open_link.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../data/reader_images.dart';
+import '../data/reader_search_source.dart';
 import '../data/reading_places.dart';
 import '../domain/reader_bookmarks.dart';
 import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
+import 'book_search.dart';
 import 'selection_panel.dart';
 import 'reader_paginator.dart';
 import 'reader_providers.dart';
@@ -49,7 +51,8 @@ part 'reader_search.dart';
 /// screen of its own with the bars hidden until the middle is tapped.
 ///
 /// Pages are laid out per chapter for the window and text settings, and
-/// laid out again when either changes, keeping the place. Swiping or
+/// laid out again when either changes, keeping the place. Only the chapters
+/// around the reader are loaded, however long the book is. Swiping or
 /// tapping the edges turns pages (arrow keys and the mouse wheel on
 /// desktop). A search finds words anywhere in the book. Selected text can
 /// be asked about, edited in place, flagged for another look or opened in
@@ -105,6 +108,13 @@ class _Anchor extends _Target {
   _Anchor kept() => _Anchor(block, offset, keepSaved: true);
 }
 
+/// The start of a paragraph, whose place in the chapter is known once its
+/// text is.
+class _Paragraph extends _Target {
+  const _Paragraph(this.number);
+  final int number;
+}
+
 /// The page already on screen, laid out in a new [_Span] window around it.
 /// The reader did not move, so nothing is saved.
 class _SamePage extends _Target {
@@ -115,7 +125,7 @@ class _SamePage extends _Target {
 
 /// A chapter's place among the page view's items.
 class _Span {
-  const _Span(this.chapter, this.start, this.count, this.pages);
+  const _Span(this.chapter, this.start, this.count, this.pages, this.text);
 
   final int chapter;
 
@@ -124,8 +134,13 @@ class _Span {
   final int count;
 
   /// The pages as they were laid out when the span was made, or null for a
-  /// chapter still waiting for its pictures, which has one empty item.
+  /// chapter still waiting for its text or pictures, which has one empty
+  /// item.
   final List<ReaderPageLayout>? pages;
+
+  /// The chapter as it was when [pages] were made from it. It may have
+  /// changed since, and the pages only fit this one.
+  final ReaderChapter? text;
 
   int get end => start + count;
 }
@@ -176,6 +191,15 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   int _spreads(int pageCount) => (pageCount + _per - 1) ~/ _per;
   ReaderTypography? _typography;
   final _pages = <int, List<ReaderPageLayout>>{};
+
+  /// The chapters around the reader with their text, by their keys, and
+  /// what follows each in the database. The rest of the book isn't loaded.
+  final _texts = <String, ReaderChapter>{};
+  final _following =
+      <String, ProviderSubscription<AsyncValue<ReaderChapter>>>{};
+
+  /// Why the text of a chapter could not be read.
+  final _failed = <String, Object>{};
   final _loading = <int>{};
 
   /// Whether the bars show. They float over the page, so
@@ -206,9 +230,14 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   /// Finds words in the whole book; its bar takes the place of the others
   /// while it is open.
-  late final _search = TextSearchController(
-    onShowText: _showMatch,
-    readersPlace: _searchPlace,
+  late final _search = BookSearch(
+    book: () => _book,
+    place: _searchPlace,
+    count: (chapters, query) => ReaderSearchSource(
+      ref.read(databaseProvider),
+    ).count(chapters, query, original: _book?.original ?? false),
+    load: _textForSearch,
+    show: _showMatch,
   )..addListener(_searchChanged);
   final _searchFocus = FocusNode(debugLabel: 'reader search');
   bool _searching = false;
@@ -335,9 +364,102 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   bool get _hasPrev => _chapter > 0;
   bool get _hasNext => _book != null && _chapter < _book!.chapters.length - 1;
 
+  // ── Chapters ────────────────────────────────────────────────────────────
+
+  /// Chapter [index] with its text, or null while it loads. From then on its
+  /// changes come by themselves ([_textArrived]) until the reader is far
+  /// away from it.
+  ReaderChapter? _textOf(int index) {
+    final listed = _book!.chapters[index];
+    if (listed.isMissing) return listed;
+    final key = listed.key;
+    if (!_following.containsKey(key)) {
+      final following = ref.listenManual(
+        _chapterProvider(listed),
+        (_, next) => _textArrived(key, next),
+      );
+      _following[key] = following;
+      // Another reader or the search may have it already.
+      if (following.read().value case final text?) _texts[key] = text;
+    }
+    return _texts[key];
+  }
+
+  StreamProvider<ReaderChapter> _chapterProvider(ReaderChapter listed) =>
+      readerChapterProvider((
+        bookId: widget.bookId,
+        chapterId: chapterIdOfKey(listed.key)!,
+      ));
+
+  /// The text of the chapter named [key] is in, or something of it changed.
+  /// Only its own pages are laid out again.
+  void _textArrived(String key, AsyncValue<ReaderChapter> next) {
+    if (!mounted) return;
+    final text = next.value;
+    if (text == null) {
+      if (next.error case final error?) setState(() => _failed[key] = error);
+      return;
+    }
+    final old = _texts[key];
+    if (identical(text, old)) return;
+    setState(() {
+      _failed.remove(key);
+      _texts[key] = text;
+      if (old == null) return;
+      final index = _book?.indexOfKey(key) ?? -1;
+      if (index >= 0) _layAgain(index);
+      if (_searching) _search.setTexts();
+    });
+  }
+
+  /// Drops the pages of chapter [index], to be laid out again as it is now.
+  /// The open chapter keeps its place.
+  void _layAgain(int index) {
+    if (index == _chapter) {
+      _holdSelection();
+      // The place a new layout is holding wins over the start of the page
+      // on screen, which lies before it.
+      _target ??= (_layoutAnchor ?? _currentAnchor)?.kept();
+    }
+    _pages.remove(index);
+  }
+
+  /// How many chapters are kept on each side of those in the page view.
+  static const _keptAround = 2;
+
+  /// Lets go of the text and pages of chapters the reader has left behind.
+  void _dropFarChapters() {
+    final book = _book;
+    if (!mounted || book == null || _chapter < 0) return;
+    var first = _chapter;
+    var last = _chapter;
+    for (final span in _window) {
+      first = math.min(first, span.chapter);
+      last = math.max(last, span.chapter);
+    }
+    first -= _keptAround;
+    last += _keptAround;
+    final kept = {
+      for (var i = math.max(0, first); i <= last; i++)
+        ?book.chapters.elementAtOrNull(i)?.key,
+    };
+    _pages.removeWhere((index, _) => index < first || index > last);
+    for (final key in _following.keys.toList()) {
+      if (kept.contains(key)) continue;
+      _following.remove(key)!.close();
+      _texts.remove(key);
+      _failed.remove(key);
+    }
+  }
+
+  /// The open chapter with its text, once that is in.
+  ReaderChapter? get _open => _book == null || _chapter < 0
+      ? null
+      : _texts[_book!.chapters[_chapter].key];
+
   // ── Pagination ──────────────────────────────────────────────────────────
 
-  /// The pages of chapter [index], or null for a moment while its
+  /// The pages of chapter [index], or null for a moment while its text and
   /// pictures load. A picture that takes longer gets a "Loading picture"
   /// place on its page, and the chapter is laid out again once it is in,
   /// so a slow or dead picture host never stops the reading.
@@ -349,7 +471,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final cached = _pages[index];
     if (cached != null) return cached;
 
-    final chapter = book.chapters[index];
+    final chapter = _textOf(index);
+    if (chapter == null) return null;
     final images = _images;
     final pending = {
       for (final block in chapter.blocks)
@@ -396,15 +519,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   /// The pictures of chapter [index] are in: lays it out again with them,
   /// keeping the place when it is the open chapter.
   void _picturesArrived(int index) {
-    if (!_waited.remove(index)) return;
-    if (index == _chapter) {
-      _holdSelection();
-      final anchor = _layoutAnchor ?? _currentAnchor;
-      _pages.remove(index);
-      _target ??= anchor?.kept();
-    } else {
-      _pages.remove(index);
-    }
+    if (_waited.remove(index)) _layAgain(index);
   }
 
   /// The span and page index shown now, or null while nothing is laid out.
@@ -481,6 +596,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       _LastPage() => pages.length - 1,
       _Anchor(:final block, :final offset) ||
       _SamePage(:final block, :final offset) => _pageOf(pages, block, offset),
+      _Paragraph(:final number) => _pageOf(
+        pages,
+        _open?.blockOf(number) ?? 0,
+        0,
+      ),
     };
     final old = _controller;
     if (old != null) {
@@ -535,7 +655,15 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       ...side(1),
     ]) {
       final count = its == null ? 1 : _spreads(its.length);
-      spans.add(_Span(chapter, start, count, its));
+      spans.add(
+        _Span(
+          chapter,
+          start,
+          count,
+          its,
+          its == null ? null : _textOf(chapter),
+        ),
+      );
       start += count;
     }
     return spans;
@@ -635,7 +763,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   }
 
   /// After a page turn settles: saves the place, and opens the chapter
-  /// turned to when it still waits for its pictures.
+  /// turned to when it still waits for its text or pictures.
   void _settled() {
     // A chapter is about to open: this controller is on its way out.
     if (!mounted || _target != null) return;
@@ -781,12 +909,22 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   // ── Search ──────────────────────────────────────────────────────────────
 
-  List<SearchableText> _searchableTexts(ReaderBook book) => [
-    for (final chapter in book.chapters)
-      for (final (index, block) in chapter.blocks.indexed)
-        if (block is ReaderTextBlock)
-          SearchableText((chapter.key, index), block.text.plain),
-  ];
+  /// A chapter with its text for the search to look in, wherever it is.
+  Future<ReaderChapter?> _textForSearch(ReaderChapter listed) async {
+    if (!mounted) return null;
+    if (_texts[listed.key] case final text?) return text;
+    final reading = ref.listenManual(
+      _chapterProvider(listed).future,
+      (_, _) {},
+    );
+    try {
+      return await reading.read();
+    } catch (_) {
+      return null;
+    } finally {
+      reading.close();
+    }
+  }
 
   /// Opens the search, or puts the cursor back in it.
   void _openSearch() {
@@ -798,7 +936,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     }
     _setChrome(false);
     _clearSelection();
-    _search.open(_searchableTexts(book));
+    _search.open();
   }
 
   void _searchChanged() {
@@ -817,15 +955,12 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   /// The pages on screen, with the chapter they are in.
   (ReaderChapter, List<ReaderPageLayout>)? get _pagesOnScreen {
     final shown = _shown;
-    final book = _book;
-    if (shown == null || book == null) return null;
+    if (shown == null) return null;
     final (span, page) = shown;
     final pages = span.pages;
-    if (pages == null || span.chapter >= book.chapters.length) return null;
-    return (
-      book.chapters[span.chapter],
-      pages.sublist(page, math.min(page + _per, pages.length)),
-    );
+    final text = span.text;
+    if (pages == null || text == null) return null;
+    return (text, pages.sublist(page, math.min(page + _per, pages.length)));
   }
 
   bool _isOnScreen(TextMatch match) {
@@ -838,33 +973,27 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   /// Where a search starts looking: at its match while that is on screen,
   /// so typing on stays there, or else from the top of the page.
-  (Object, int)? _searchPlace() {
+  BookPlace? _searchPlace() {
     final match = _search.current;
-    if (match != null && _isOnScreen(match)) return (match.id, match.start);
+    if (match != null && _isOnScreen(match)) {
+      final (key, block) = match.id as _SearchId;
+      return (chapter: key, block: block, offset: match.start);
+    }
     final onScreen = _pagesOnScreen;
     if (onScreen == null) return null;
-    final (block, offset) = onScreen.$2.first.anchor;
-    final book = _book!;
-    // A page can start with a picture: look from the text after it.
-    for (
-      var index = book.chapters.indexOf(onScreen.$1);
-      index < book.chapters.length;
-      index++
-    ) {
-      final chapter = book.chapters[index];
-      final first = identical(chapter, onScreen.$1) ? block : 0;
-      for (var i = first; i < chapter.blocks.length; i++) {
-        if (chapter.blocks[i] is ReaderTextBlock) {
-          return ((chapter.key, i), i == block && first == i ? offset : 0);
-        }
-      }
+    final (chapter, pages) = onScreen;
+    if (chapter.isMissing) {
+      // The chapter after the page with nothing to read.
+      final next = _book!.chapters.elementAtOrNull(_chapter + 1);
+      return next == null ? null : (chapter: next.key, block: 0, offset: 0);
     }
-    return null;
+    final (block, offset) = pages.first.anchor;
+    return (chapter: chapter.key, block: block, offset: offset);
   }
 
   /// Opens the page of the match the search is at. Looking something up is
   /// not reading on, so the saved place stays until a page is turned.
-  Future<void> _showMatch(Object _) async {
+  void _showMatch() {
     final match = _search.current;
     final book = _book;
     if (!mounted || match == null || book == null) return;
@@ -960,7 +1089,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           if (_picked != null) setState(_dropPicked);
           return;
         }
-        final chapter = book.chapters[_chapter];
+        final chapter = _span!.text!;
         final untranslated = _untranslatedOnChapter;
         setState(() {
           _held = false;
@@ -1020,9 +1149,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   List<SelectedPassage> _selectedPassages() {
     final selected = _selected;
     final page = _selectedPage;
-    final book = _book;
-    if (selected == null || page == null || book == null) return const [];
-    final chapter = book.chapters[_chapter];
+    final chapter = _span?.text;
+    if (selected == null || page == null || chapter == null) return const [];
     PageTextPiece piece(TextSlice item) {
       final block = chapter.blocks[item.block] as ReaderTextBlock;
       return PageTextPiece(
@@ -1073,29 +1201,29 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   /// The bookmarks on [page] of [chapter].
   static List<ReaderBookmark> _bookmarksOn(
     List<ReaderBookmark> all,
-    ReaderBook book,
     ReaderChapter chapter,
     ReaderPageLayout page,
   ) {
-    if (all.isEmpty) return const [];
-    final index = book.chapters.indexOf(chapter);
-    final blocks = _markable(chapter, page);
+    if (!all.any((b) => b.number == chapter.number)) return const [];
+    final paragraphs = {
+      for (final block in _markable(chapter, page))
+        (chapter.blocks[block] as ReaderTextBlock).ref!.number,
+    };
     return [
       for (final b in all)
-        if (b.chapter == index && blocks.contains(b.block)) b,
+        if (b.number == chapter.number && paragraphs.contains(b.paragraph)) b,
     ];
   }
 
   /// Puts a bookmark on the page shown, or takes off those it has.
   Future<void> _toggleBookmark() async {
     final onScreen = _pagesOnScreen;
-    final book = _book;
-    if (onScreen == null || book == null) return;
+    if (onScreen == null) return;
     final (chapter, pages) = onScreen;
     final all = ref.read(readerBookmarksProvider(widget.bookId));
     final dao = ref.read(databaseProvider).bookmarksDao;
     final here = [
-      for (final page in pages) ..._bookmarksOn(all, book, chapter, page),
+      for (final page in pages) ..._bookmarksOn(all, chapter, page),
     ];
     if (here.isNotEmpty) {
       await dao.removeBookmarks(here.map((b) => b.id));
@@ -1112,7 +1240,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   }
 
   Set<ParagraphRef> get _flaggedOnChapter => {
-    for (final block in _book!.chapters[_chapter].blocks)
+    for (final block in _open?.blocks ?? const <ReaderBlock>[])
       if (block is ReaderTextBlock && block.flagged && block.ref != null)
         block.ref!,
   };
@@ -1120,7 +1248,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   /// The paragraphs of the chapter that show the original in gray.
   Set<ParagraphRef> get _untranslatedOnChapter => {
     if (!(_book?.original ?? true))
-      for (final block in _book!.chapters[_chapter].blocks)
+      for (final block in _open?.blocks ?? const <ReaderBlock>[])
         if (block is ReaderTextBlock && block.untranslated) ?block.ref,
   };
 
@@ -1183,11 +1311,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           bookId: widget.bookId,
           book: book,
           current: _chapter,
-          onOpen: (index, {block}) {
+          onOpen: (index, {paragraph}) {
             Navigator.pop(context);
             _openChapter(
               index,
-              block == null ? const _FirstPage() : _Anchor(block, 0),
+              paragraph == null ? const _FirstPage() : _Paragraph(paragraph),
             );
           },
         ),
@@ -1208,8 +1336,14 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   void _takeBook(ReaderBook book) {
     if (identical(book, _book)) return;
-    _holdSelection();
+    if (_searching) _search.setTexts();
     final previous = _book;
+    if (previous != null && !book.isEmpty && book.hasPagesOf(previous)) {
+      // Only a title, a flag or the like; the pages stay as they are.
+      _book = book;
+      return;
+    }
+    _holdSelection();
     // The place a new layout is holding wins over the start of the page
     // on screen, which lies before it.
     final anchor = _layoutAnchor ?? _currentAnchor;
@@ -1219,18 +1353,12 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         : null;
     _book = book;
     _pages.clear();
-    if (_searching) {
-      // An edit or a new chapter: look through the book as it is now.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _search.setTexts(_searchableTexts(book));
-      });
-    }
     if (book.isEmpty) {
       _chapter = -1;
       return;
     }
     if (key != null) {
-      // The same book changed (an edit or a flag): stay in place.
+      // The same book changed (a chapter was translated): stay in place.
       final index = book.indexOfKey(key);
       _chapter = index >= 0
           ? index
@@ -1377,12 +1505,27 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
         _typography = typography;
 
         final pages = _pagesFor(_chapter);
+        if (_following.length > _window.length + 2 * _keptAround) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _dropFarChapters(),
+          );
+        }
         if (pages == null) {
-          return _Message('Loading pictures…', colors, busy: true);
+          if (_failed[chapter.key] case final error?) {
+            return _Message('Could not open the chapter: $error', colors);
+          }
+          return _open == null
+              ? _LateSpinner(colors, key: ValueKey(chapter.key))
+              : _Message('Loading pictures…', colors, busy: true);
         }
         // Get the neighbours ready, so turning into them is seamless.
         _pagesFor(_chapter - 1);
         _pagesFor(_chapter + 1);
+        if (_target == null) {
+          for (final span in _window) {
+            _pagesFor(span.chapter);
+          }
+        }
         _moveWindow();
         _resolveTarget(pages);
 
@@ -1423,7 +1566,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
                   if (its == null) return const SizedBox.shrink();
                   final start = (index - span.start) * _per;
                   return _spread(
-                    book.chapters[span.chapter],
+                    span.text!,
                     its.sublist(start, math.min(start + _per, its.length)),
                     typography,
                     colors,
@@ -1510,7 +1653,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           bookmarked:
               onScreen != null &&
               onScreen.$2.any(
-                (p) => _bookmarksOn(bookmarks, book, onScreen.$1, p).isNotEmpty,
+                (p) => _bookmarksOn(bookmarks, onScreen.$1, p).isNotEmpty,
               ),
           onBookmark:
               onScreen != null &&
@@ -1806,14 +1949,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       held: _held ? _pickedRanges : const [],
       onSelectionSettled: _selectionSettled,
     );
-    final marked =
-        _book != null &&
-        _bookmarksOn(
-          ref.watch(readerBookmarksProvider(widget.bookId)),
-          _book!,
-          chapter,
-          layout,
-        ).isNotEmpty;
+    final marked = _bookmarksOn(
+      ref.watch(readerBookmarksProvider(widget.bookId)),
+      chapter,
+      layout,
+    ).isNotEmpty;
     final page = Stack(
       children: [
         Positioned.fill(

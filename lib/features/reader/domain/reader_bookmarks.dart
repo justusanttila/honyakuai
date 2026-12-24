@@ -1,4 +1,7 @@
 import '../../../core/database/daos/bookmarks_dao.dart';
+import '../../../core/text/furigana.dart';
+import '../../paragraphs/domain/chapter_text.dart';
+import 'reader_book_builder.dart';
 import 'reader_document.dart';
 
 /// A bookmark where the reader shows it.
@@ -7,7 +10,8 @@ class ReaderBookmark {
     required this.id,
     required this.chapter,
     required this.number,
-    required this.block,
+    required this.paragraph,
+    required this.isMissing,
     required this.excerpt,
   });
 
@@ -19,9 +23,11 @@ class ReaderBookmark {
   /// Its chapter's number in the book, from 1.
   final int number;
 
-  /// The first block of its paragraph, or null while the chapter has no
-  /// translation and shows as missing.
-  final int? block;
+  /// The number of its paragraph in the chapter.
+  final int paragraph;
+
+  /// Whether its chapter has no translation and shows as missing.
+  final bool isMissing;
 
   /// The paragraph's first words.
   final String excerpt;
@@ -33,35 +39,43 @@ List<ReaderBookmark> placeBookmarks(
   ReaderBook book,
   List<PlacedBookmark> bookmarks,
 ) {
-  final result = <ReaderBookmark>[];
-  for (final bookmark in bookmarks) {
-    final index = book.chapters.indexWhere(
-      (c) =>
-          c.number == bookmark.chapterIndex + 1 ||
-          c.missing.any((m) => m.chapterIndex == bookmark.chapterIndex),
-    );
-    if (index < 0) continue;
-    int? at;
-    var excerpt = '';
-    ParagraphRef? found;
-    for (final (i, block) in book.chapters[index].blocks.indexed) {
-      if (block is! ReaderTextBlock) continue;
-      final ref = block.ref;
-      if (ref == null || ref == found) continue;
-      if (at != null && ref.number > bookmark.position + 1) break;
-      found = ref;
-      at = i;
-      excerpt = block.text.plain.trim();
-    }
-    result.add(
-      ReaderBookmark(
-        id: bookmark.id,
-        chapter: index,
-        number: bookmark.chapterIndex + 1,
-        block: at,
-        excerpt: excerpt,
-      ),
-    );
-  }
-  return result;
+  final places = {
+    for (final (i, chapter) in book.chapters.indexed)
+      if (chapter.isMissing)
+        for (final missing in chapter.missing) missing.number: i
+      else
+        ?chapter.number: i,
+  };
+  return [
+    for (final bookmark in bookmarks)
+      if (places[bookmark.chapterIndex + 1] case final chapter?)
+        ReaderBookmark(
+          id: bookmark.id,
+          chapter: chapter,
+          number: bookmark.chapterIndex + 1,
+          paragraph: bookmark.paragraph + 1,
+          isMissing: book.chapters[chapter].isMissing,
+          excerpt: _firstWords(bookmark, original: book.original),
+        ),
+  ];
+}
+
+String _firstWords(PlacedBookmark bookmark, {required bool original}) {
+  final translated = !original && bookmark.translation.isNotEmpty;
+  return readerTexts(
+        ChapterParagraph(
+          chapterIndex: bookmark.chapterIndex,
+          rows: [
+            SourceRow(
+              id: 0,
+              position: bookmark.paragraph,
+              source: bookmark.source,
+            ),
+          ],
+          translation: translated
+              ? bookmark.translation
+              : Furigana.strip(bookmark.source),
+        ),
+      ).firstOrNull?.trim() ??
+      '';
 }
