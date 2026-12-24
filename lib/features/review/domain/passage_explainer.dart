@@ -317,8 +317,13 @@ class PassageExplainer {
     'about it: the meaning, the tone, and who does what to whom, which the '
     'Japanese often leaves out. Explain what the Japanese really says, even '
     'where the translation missed it.\n\n'
-    'Then write the note, with what applies of:\n'
-    '- What the words mean here.\n'
+    'Then write the note. Its first sentence always says in plain English '
+    'what the selected words themselves mean, as a dictionary would to '
+    'someone who has never met them, without using the same words to explain '
+    'them. For a name it says who or what that is, for a sentence what it '
+    'says. When only part of a phrase is selected, start with that part, '
+    'then the phrase. After that comes what applies of:\n'
+    '- What they mean here, when that is more than the plain meaning.\n'
     '- Why they are used: what the author or the character does with them, '
     'and why the English puts it this way when that isn\'t obvious.\n'
     '- What they refer to: a work, person, place, custom, belief, piece of '
@@ -331,7 +336,8 @@ class PassageExplainer {
     'wording. When it holds, do not mention having checked it.\n\n'
     'Write like a footnote: straight to the point, no greeting and no '
     'headings, usually two to five sentences and under about 120 words. '
-    'For a plain word its meaning is enough. $_style',
+    'When there is nothing more to a word than its meaning, stop there. '
+    '$_style',
     pair,
   );
 
@@ -368,9 +374,10 @@ class PassageExplainer {
 
   static const _naming =
       'Name the Japanese words you explain (with reading and a literal '
-      'meaning). The first time you name the ones selected, write them in '
-      'bold, copied exactly as they stand in the source and with nothing '
-      'else in the bold.';
+      'meaning). The first time you name the ones selected, or the ones the '
+      'selected English stands for, write them in bold: always the Japanese, '
+      'never the English, copied exactly as they stand in the source and with '
+      'nothing else in the bold.';
 
   static const _style =
       'Use Markdown sparingly (bold, short lists). Do not repeat the whole '
