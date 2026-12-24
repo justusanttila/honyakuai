@@ -75,6 +75,7 @@ check.
 - **Last Read**: Only turning pages marks a book as read; opening one to look at it leaves the Library's order alone.
 - **Review From the Reader**: Every paragraph you selected is marked, in a stronger colour.
 - **Split Joined Lines**: A joined paragraph can be taken apart again in Review.
+- **Joining and Splitting by the Assistant**: When the original breaks a sentence over two paragraphs, the assistant and Ask can make them one, with the whole sentence translated anew, or take a joined paragraph apart. You see it as a card first, and one Undo puts it back.
 - **Apply After Asking**: A change you asked the assistant about can still be applied from its card.
 - **Follow-Up Questions in Ask**: Your question moves to the top with its answer below it, instead of hiding under the screen.
 - **Translating a Web Novel From Another Device**: Translate keeps working after the novel's Japanese was downloaded while the book was open, instead of saying the file format is unsupported until you open the book again.

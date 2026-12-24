@@ -433,6 +433,36 @@ class ReviewRepository {
     );
   }
 
+  /// Joins paragraphs [from] to [to] into one, or with [join] false takes
+  /// joined paragraph [from] apart, with the translation written for it:
+  /// one of [lines] for each paragraph there is afterwards. See
+  /// [joinedInto] and [splitInto].
+  Future<TranslationEdit> regroup({
+    required String bookId,
+    required int chapterIndex,
+    required bool join,
+    required int from,
+    required int to,
+    required List<String> lines,
+    required List<GlossaryEntry> glossary,
+    Map<int, String?>? expectedBefore,
+    String? turnId,
+  }) => _change(
+    bookId,
+    chapterIndex,
+    glossary,
+    (current) {
+      _requireUnchanged(current.document, expectedBefore);
+      return join
+          ? joinedInto(current.document, from: from, to: to, line: lines.single)
+          : splitInto(current.document, number: from, lines: lines);
+    },
+    turnId: turnId,
+    description: join
+        ? 'Joined ${rangeLabel(chapterIndex, from, to)}'
+        : 'Split ${ChapterText.aliasFor(chapterIndex, from)}',
+  );
+
   /// The edit that joined [p], when [p] still reads as it left it.
   Future<TranslationEdit?> _joinStillThere(
     String bookId,
