@@ -391,6 +391,7 @@ class PassageExplainer {
     'list_glossary',
     'edit_translation',
     'replace_text',
+    'edit_title',
     'update_glossary',
     'retranslate_passages',
   };
@@ -422,6 +423,10 @@ class PassageExplainer {
         'writing the paragraph again: `where` names the paragraph. Name a '
         'chapter or the book there only when the reader wants it changed '
         'everywhere, and search for it first.\n'
+        '- To change the $target title of a chapter or of the book, call '
+        'edit_title: titles are not paragraphs, so the other tools leave '
+        'them alone. The passage\'s chapter is the number before the dot in '
+        'its name; list_chapters shows every title.\n'
         '- To translate a paragraph again from the $source, call '
         'retranslate_passages. To change how a name or term is translated '
         'from now on, call update_glossary; list_glossary shows what it '

@@ -17,6 +17,7 @@ import 'package:honyakuai/features/reader/presentation/selection_panel.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 import 'package:honyakuai/features/review/presentation/widgets/ask_panel.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
+import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/presentation/review_providers.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -405,6 +406,35 @@ void main() {
       await tester.tap(find.text('Undo'));
       await settle(tester);
       expect((await translations(tester, db)).first, 'The Demon King came.');
+      await unmount(tester, db);
+    });
+
+    testWidgets('a chapter title can be changed from here too', (tester) async {
+      final backend = QueueBackend([
+        mpa.ToolTurn(
+          toolCalls: [
+            mpa.ToolCall(
+              id: 't1',
+              name: 'edit_title',
+              arguments: {'chapter': 1, 'title': 'The Maou Arrives'},
+            ),
+          ],
+        ),
+        mpa.ToolTurn(text: 'Renamed.'),
+      ]);
+      final db = await pump(tester, backend, button: null);
+      Future<String> title() async => (await tester.runAsync(
+        () => ReviewRepository(database: db).chapterTitles('book'),
+      ))!.first.translatedTitle;
+      final before = await title();
+      await ask(tester, 'Call this chapter The Maou Arrives');
+      expect(backend.offered, contains('edit_title'));
+      expect(await title(), before);
+
+      await tester.tap(find.text('Approve'));
+      await settle(tester);
+      expect(await title(), 'The Maou Arrives');
+      expect(find.text('Renamed.'), findsOneWidget);
       await unmount(tester, db);
     });
 
