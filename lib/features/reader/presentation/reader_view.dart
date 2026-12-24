@@ -281,11 +281,16 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       ref.read(sharedPreferencesProvider),
     );
     _setImmersive(true);
+    _lifecycle = AppLifecycleListener(
+      onHide: () => unawaited(_places.flush(widget.bookId)),
+    );
   }
 
   /// Where the reader's place goes for the other devices; the last one is
-  /// written when the reader closes.
+  /// written when the reader closes, or the app goes out of view: a phone
+  /// may end it there without another word.
   late final ReadingPlaces _places;
+  late final AppLifecycleListener _lifecycle;
 
   /// Whether the reader is the screen on top. Review or the Assistant
   /// opened from it go over it; the phone's bars come back while they
@@ -310,6 +315,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     unawaited(_places.flush(widget.bookId));
     _setImmersive(false);
     VolumeKeys.release(this);

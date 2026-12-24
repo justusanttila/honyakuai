@@ -1691,6 +1691,32 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the place is there for other devices once the app goes out of '
+      'view', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db);
+    Future<String?> place() => tester.runAsync<String?>(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      final row = await db
+          .customSelect("SELECT reading_place FROM books WHERE id = 'book'")
+          .getSingle();
+      return row.readNullable<String>('reading_place');
+    });
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    expect(await place(), isNull);
+
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    expect(await place(), isNotNull);
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await unmount(tester);
+  });
+
   testWidgets('what is read follows the place, by jumping too, and back', (
     tester,
   ) async {
