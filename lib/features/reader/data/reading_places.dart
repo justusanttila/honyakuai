@@ -161,6 +161,40 @@ class ReadingPlaces {
     return true;
   }
 
+  /// The chapter [bookId] is read at, by its index: here, or on another
+  /// device since. Null when it was not read.
+  Future<int?> chapterAt(String bookId) async {
+    final mine = prefs.getString(ReaderPositionNotifier.keyFor(bookId));
+    int? here;
+    if (mine != null) {
+      try {
+        final position = ReaderPosition.fromJson(jsonDecode(mine));
+        if (position != null) {
+          here = await _chapterIndexOf(bookId, position.chapterKey);
+        }
+      } on FormatException {
+        // No place then.
+      }
+    }
+    final row = await db
+        .customSelect(
+          'SELECT reading_place FROM books WHERE id = ?',
+          variables: [Variable.withString(bookId)],
+        )
+        .getSingleOrNull();
+    final synced = decode(row?.readNullable<String>('reading_place'));
+    if (synced == null) return here;
+    final readAt = _readAt(bookId);
+    return here == null || readAt == null || synced.$2.isAfter(readAt)
+        ? synced.$3 ?? here
+        : here;
+  }
+
+  /// How much of [bookId], which is downloading, has come, and whether the
+  /// chapter it is read at has: reading can go on from there then.
+  Future<({int here, int listed, bool ready})> arrivedOf(String bookId) async =>
+      db.paragraphsDao.arrivedOf(bookId, chapterIndex: await chapterAt(bookId));
+
   /// Gives the books read before places synced theirs, once sync starts.
   Future<void> backfill() async {
     final books = await db

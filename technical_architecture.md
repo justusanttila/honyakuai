@@ -1026,6 +1026,16 @@ term found only inside a longer katakana or kanji word
     each round and at start). A row from another device carries only synced
     columns, so every NOT NULL column without a default must be in the
     registry (test/core/sync_tables_test.dart checks this).
+  - In steps: a round never holds the database for long. `LibrarySync`
+    gives `RowSync` a `RowSteps`, so rows are written in transactions of
+    about 50 ms and the reader's queries run in between. `chapterOfRow`
+    (sync_tables.dart) names the chapter a row belongs to; the chapter list
+    comes first, then the chapters nearest the reading place
+    (`ReadingPlaces.chapterAt`), ahead before behind. The library's log is
+    pulled first, then a book the user asked for, then the others, last
+    opened first. `BookRowLog` reads a log page by page. The reader opens
+    once the reading place's chapter is here (`bookArrivedProvider`), and
+    shows the others as `MissingChapter.downloading` until their rows come.
   - Server names (`LibraryNames`): the account's library project has the
     account's id; a book is a script whose id is an HMAC of the book id
     with version 1 of the library's key, and whose sealed title is the

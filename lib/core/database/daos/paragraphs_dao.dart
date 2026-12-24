@@ -72,7 +72,8 @@ class ChapterCounts {
 
 /// A chapter as the reader lists it, without its text: its titles, whether
 /// it has text and pictures and any of them translated, its first heading
-/// when it has no title, and how many paragraphs are flagged while reading.
+/// when it has no title, how many paragraphs are flagged while reading, and
+/// whether none of its lines are here though it has some.
 typedef ChapterListing = ({
   int id,
   int chapterIndex,
@@ -86,6 +87,7 @@ typedef ChapterListing = ({
   bool hasDonePicture,
   String? heading,
   int flags,
+  bool lacksLines,
 });
 
 /// One line of the original as a run's planner sees it.
@@ -583,7 +585,8 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
             (SELECT p.source FROM paragraphs p WHERE p.chapter_id = c.id
               AND p.source LIKE '#%' ORDER BY p.position LIMIT 1)
           END AS heading,
-          COALESCE(f.flags, 0) AS flags
+          COALESCE(f.flags, 0) AS flags,
+          $_lacksLines AS lacks_lines
         FROM chapters c
         LEFT JOIN (
           SELECT p.chapter_id, COUNT(DISTINCT p.id) AS flags
@@ -608,6 +611,7 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
           hasDonePicture: row.read<bool>('has_done_picture'),
           heading: row.readNullable<String>('heading'),
           flags: row.read<int>('flags'),
+          lacksLines: row.read<bool>('lacks_lines'),
         ),
       );
 
@@ -679,6 +683,34 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
     variables: [Variable.withString(bookId)],
     readsFrom: {chapters, paragraphs},
   ).watchSingle().map((row) => row.read<bool>('has')).distinct();
+
+  /// SQL: chapter `c` has lines, but none of them are here.
+  static const _lacksLines = '''
+    (COALESCE(c.paragraph_count, 1) > 0 AND NOT EXISTS
+      (SELECT 1 FROM paragraphs p WHERE p.chapter_id = c.id))''';
+
+  /// How many of the chapters listed of a book that is downloading have come,
+  /// and whether the one at [chapterIndex] has, or without one any.
+  Future<({int here, int listed, bool ready})> arrivedOf(
+    String bookId, {
+    int? chapterIndex,
+  }) async {
+    final row = await customSelect(
+      '''
+      SELECT COUNT(*) AS listed,
+        COALESCE(SUM(NOT $_lacksLines), 0) AS here,
+        COALESCE(MAX(NOT $_lacksLines
+          AND (?2 IS NULL OR c.chapter_index = ?2)), 0) AS ready
+      FROM chapters c WHERE c.book_id = ?1
+      ''',
+      variables: [Variable.withString(bookId), Variable(chapterIndex)],
+    ).getSingle();
+    return (
+      here: row.read<int>('here'),
+      listed: row.read<int>('listed'),
+      ready: row.read<bool>('ready'),
+    );
+  }
 
   /// Whether the book has any chapters stored.
   Future<bool> bookHasChapters(String bookId) async {

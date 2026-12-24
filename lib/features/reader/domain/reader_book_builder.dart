@@ -69,6 +69,9 @@ typedef ReaderListing = ({
   bool readable,
   bool missing,
 
+  /// Whether its lines are not here yet, in a book that is downloading.
+  bool downloading,
+
   /// How many of its paragraphs are flagged while reading.
   int flags,
 });
@@ -76,7 +79,11 @@ typedef ReaderListing = ({
 /// [chapter] as the reader lists it. An [original] book is read as is: under
 /// its own titles, or for a chapter without one its first heading (a book
 /// file's chapters get theirs when translated).
-ReaderListing readerListing(ChapterListing chapter, {required bool original}) {
+ReaderListing readerListing(
+  ChapterListing chapter, {
+  required bool original,
+  bool downloading = false,
+}) {
   final translated = original ? '' : chapter.translatedTitle.trim();
   final heading = original
       ? _heading.firstMatch(Furigana.strip(chapter.heading ?? '').trim())
@@ -99,6 +106,7 @@ ReaderListing readerListing(ChapterListing chapter, {required bool original}) {
         ? chapter.hasTranslation
         : chapter.hasDonePicture,
     missing: chapter.hasText,
+    downloading: downloading && chapter.lacksLines,
     flags: original ? 0 : chapter.flags,
   );
 }
@@ -109,6 +117,8 @@ ReaderListing readerListing(ChapterListing chapter, {required bool original}) {
 /// Chapters in a row with nothing translated share one page that says so
 /// ([ReaderChapter.missing]); without any translation at all the book is
 /// empty. An [original] book is read as is, so nothing in it is missing.
+/// A chapter still downloading has a page to itself, so opening it from
+/// Contents opens that one.
 ReaderBook buildReaderBook({
   required String title,
   required Iterable<ReaderListing> listings,
@@ -122,6 +132,20 @@ ReaderBook buildReaderBook({
   }
 
   for (final chapter in listings) {
+    if (chapter.downloading) {
+      addMissing();
+      result.add(
+        ReaderChapter.missing([
+          MissingChapter(
+            id: chapter.id,
+            chapterIndex: chapter.chapterIndex,
+            title: chapter.title,
+            downloading: true,
+          ),
+        ]),
+      );
+      continue;
+    }
     if (!chapter.readable) {
       if (!original && chapter.missing) {
         missing.add(

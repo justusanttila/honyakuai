@@ -28,8 +28,12 @@ class LibraryDevice {
     DateTime Function()? clock,
     FakeBilling? billing,
     StoreCheckout Function(FakeBilling billing, FakeAuth auth)? storeCheckout,
+    QueryExecutor? database,
+    Future<int?> Function(AppDatabase db, String bookId)? readingAt,
   }) : billing = billing ?? FakeBilling(),
-       db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory())),
+       db = AppDatabase.connect(
+         DatabaseConnection(database ?? NativeDatabase.memory()),
+       ),
        auth = FakeAuth(),
        cloud = KeyedCloud(server, 'alice@example.com', keyServer) {
     pictures = BookImageStore(
@@ -63,6 +67,7 @@ class LibraryDevice {
       boundAccount: () async => bound,
       bindAccount: (id) async => bound = id,
       onAccountDeleted: (id) async => deletedHere.add(id),
+      readingAt: readingAt == null ? null : (id) => readingAt(db, id),
       versions: cloud,
       build: build,
       clock: clock ?? DateTime.now,

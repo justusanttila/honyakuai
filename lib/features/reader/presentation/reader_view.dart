@@ -12,6 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 
 import '../../../core/platform/volume_keys.dart';
+import '../../account/account_providers.dart';
+import '../../account/domain/library_sync.dart';
 import '../../books/presentation/book_navigation.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/domain/selected_place.dart';
@@ -792,7 +794,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     if (book.chapters[_chapter].isMissing) return;
     if ((page + _per) * 4 < count * 3) return;
     final next = book.chapters[_chapter + 1].missing.firstOrNull;
-    if (next == null || !_offered.add(next.key)) return;
+    // One still downloading may well be translated.
+    if (next == null || next.downloading || !_offered.add(next.key)) return;
     final running =
         ref.read(activeRunProvider)?.locks(widget.bookId, next.chapterIndex) ??
         false;
@@ -1678,7 +1681,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     final status = pages == null
         ? ''
         : chapter.isMissing
-        ? 'Not translated'
+        ? (chapter.isDownloading ? 'Downloading' : 'Not translated')
         : 'Chapter ${_ordinal(book, _chapter)} of '
               '${_ordinal(book, book.chapters.length - 1)}'
               ' · ${_pagesLabel(page ?? 0, pages.length)}';
@@ -2045,11 +2048,18 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         onTapUp: _pageTapped,
         child: Padding(
           padding: padding,
-          child: _MissingPage(
-            bookId: widget.bookId,
-            missing: chapter.missing,
-            colors: colors,
-          ),
+          child: chapter.isDownloading
+              ? _DownloadingPage(
+                  key: ValueKey(chapter.key),
+                  bookId: widget.bookId,
+                  chapter: chapter.missing.first,
+                  colors: colors,
+                )
+              : _MissingPage(
+                  bookId: widget.bookId,
+                  missing: chapter.missing,
+                  colors: colors,
+                ),
         ),
       );
     }

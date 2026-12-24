@@ -155,7 +155,10 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet>
             subtitle: current
                 ? Text('Reading now', style: TextStyle(color: color))
                 : missing != null
-                ? Text('Not translated', style: TextStyle(color: color))
+                ? Text(
+                    missing.downloading ? 'Downloading' : 'Not translated',
+                    style: TextStyle(color: color),
+                  )
                 : null,
             trailing: missing == null && chapter.suggestedTitle != null
                 ? IconButton(
@@ -233,7 +236,11 @@ class _Bookmarks extends ConsumerWidget {
           key: ValueKey('reader-bookmark-${bookmark.id}'),
           contentPadding: const EdgeInsets.only(left: 12, right: 4),
           title: Text(
-            bookmark.isMissing ? 'Not translated' : bookmark.excerpt,
+            chapter?.isDownloading ?? false
+                ? 'Downloading'
+                : bookmark.isMissing
+                ? 'Not translated'
+                : bookmark.excerpt,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),

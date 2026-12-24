@@ -32,6 +32,71 @@ Future<bool> _queueMissing(
   return false;
 }
 
+/// The page in the place of a chapter still on its way from the cloud. While
+/// it is open that chapter comes before the others, and shows here.
+class _DownloadingPage extends ConsumerStatefulWidget {
+  const _DownloadingPage({
+    super.key,
+    required this.bookId,
+    required this.chapter,
+    required this.colors,
+  });
+
+  final String bookId;
+  final MissingChapter chapter;
+  final ReaderColors colors;
+
+  @override
+  ConsumerState<_DownloadingPage> createState() => _DownloadingPageState();
+}
+
+class _DownloadingPageState extends ConsumerState<_DownloadingPage> {
+  LibrarySync? _sync;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync = ref.read(librarySyncProvider).value
+      ?..waitFor(widget.bookId, widget.chapter.chapterIndex);
+  }
+
+  @override
+  void dispose() {
+    _sync?.stopWaiting(widget.bookId, widget.chapter.chapterIndex);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final offset = ref.watch(chapterNumberOffsetProvider(widget.bookId));
+    final colors = widget.colors;
+    return Center(
+      child: Column(
+        key: const Key('reader-downloading'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '${_missingLabel([widget.chapter], offset)} is still downloading.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: colors.text, fontSize: 18, height: 1.4),
+          ),
+          const SizedBox(height: 8),
+          ListenableBuilder(
+            listenable: Listenable.merge([_sync]),
+            builder: (context, _) => Text(
+              _sync?.status == LibrarySyncStatus.offline
+                  ? 'It comes once the cloud can be reached.'
+                  : 'It shows here in a moment.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.muted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The page in the place of chapters with no translation yet. Without it
 /// the story jumped from one chapter to a later one with nothing to say so.
 /// Its buttons put the chapters in the translation queue; each one shows

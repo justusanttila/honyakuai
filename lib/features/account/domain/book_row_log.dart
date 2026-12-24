@@ -15,7 +15,7 @@ import 'library_names.dart';
 /// [directory] and [store] are encrypted_sync's sealing wrappers, so a
 /// batch is sealed before it leaves the device and the server holds only
 /// ids, positions and sizes. A book's script title is its id, sealed too.
-class BookRowLog implements RowLog {
+class BookRowLog implements PagedRowLog {
   BookRowLog({
     required this.directory,
     required this.store,
@@ -67,6 +67,35 @@ class BookRowLog implements RowLog {
       return const [];
     }
     return read(script, position);
+  }
+
+  /// How many batches a page asks for, by script. A novel's first sync made
+  /// batches of megabytes, where a few are a page; one translated here a
+  /// chapter at a time has thousands of small ones.
+  final _pageSizes = <String, int>{};
+  static const _firstPage = 8;
+  static const _largestPage = 200;
+  static const _smallPage = 512 * 1024;
+  static const _largePage = 4 * 1024 * 1024;
+
+  @override
+  Future<List<LoggedBatch>> page(String scope, int position) async {
+    try {
+      final script = await join(scope);
+      final limit = _pageSizes[script] ?? _firstPage;
+      final page = await store.batchesAfter(script, position, limit: limit);
+      final bytes = page.fold(0, (sum, batch) => sum + batch.payload.length);
+      if (page.length == limit && bytes < _smallPage) {
+        _pageSizes[script] = (limit * 4).clamp(1, _largestPage);
+      } else if (bytes > _largePage) {
+        _pageSizes[script] = (limit ~/ 2).clamp(1, _largestPage);
+      }
+      return [
+        for (final batch in page) LoggedBatch(batch.position, batch.payload),
+      ];
+    } on CloudGone {
+      return const [];
+    }
   }
 
   /// The batches of [script] after [position], in order.
