@@ -132,7 +132,11 @@ class ProposalEntry extends EditorEntry {
 
 /// The edits one turn applied, with a way to undo them.
 class TurnEditsEntry extends EditorEntry {
-  TurnEditsEntry(super.id, this.edits);
+  TurnEditsEntry(super.id, List<TranslationEdit> edits)
+    : edits = List.of(edits);
+
+  /// The edits still in the text. One that Undo took back while an earlier
+  /// one could not be leaves the list, so trying again goes on from there.
   final List<TranslationEdit> edits;
   bool undone = false;
   String? undoError;
@@ -560,33 +564,34 @@ class EditorChat extends ChangeNotifier {
         },
       ),
     );
+    // Working from here on: while the message is put together, a second
+    // one or another chat opened would get between it and its answer.
+    busy = true;
+    _holdWork();
     notifyListeners();
     var addedBlock = '';
-    if (added.isNotEmpty) {
-      busy = true;
-      notifyListeners();
-      try {
+    try {
+      if (added.isNotEmpty) {
         addedBlock = await AddedParagraphsBlock.build(
           workspace.repository,
           workspace.bookId,
           added,
         );
-      } finally {
-        busy = false;
       }
-    }
-    if (_paused != null) {
-      busy = true;
+      if (_paused != null) {
+        try {
+          await _closePending();
+        } catch (e) {
+          AppLogger().w('Could not close the waiting proposals: $e');
+        }
+      }
+      await _useBookLanguages();
+    } catch (_) {
+      busy = false;
+      BackgroundWork.instance.release(_workKey);
       notifyListeners();
-      try {
-        await _closePending();
-      } catch (e) {
-        AppLogger().w('Could not close the waiting proposals: $e');
-      } finally {
-        busy = false;
-      }
+      rethrow;
     }
-    await _useBookLanguages();
     // Goes in the user turn, not the system message, so the cached prefix
     // stays the same whatever the user has open.
     final where = position?.call();
@@ -1229,21 +1234,29 @@ class EditorChat extends ChangeNotifier {
   Future<void> _undoTurn(TurnEditsEntry entry) async {
     if (entry.undone || !entries.contains(entry)) return;
     final glossary = await workspace.loadGlossary();
+    final undone = <TranslationEdit>[];
+    String? error;
     try {
       for (final edit in entry.edits.reversed) {
         await workspace.repository.undo(workspace.bookId, edit, glossary);
+        undone.insert(0, edit);
       }
-      entry.undone = true;
-      entry.undoError = null;
+    } on StaleEditException catch (e) {
+      error = e.message;
+    } on ChapterBusyException catch (e) {
+      error = '$e';
+    }
+    entry
+      ..undone = error == null
+      ..undoError = error;
+    if (error != null) entry.edits.removeWhere(undone.contains);
+    if (undone.isNotEmpty) {
       _tellModel(
         '[The user undid your edits from that turn: '
-        '${entry.edits.map((e) => e.description).join('; ')}.]',
+        '${undone.map((e) => e.description).join('; ')}.]',
       );
-      await _persist();
-    } on StaleEditException catch (e) {
-      entry.undoError = e.message;
-      await _store();
     }
+    await _store();
     notifyListeners();
   }
 
@@ -1489,6 +1502,7 @@ class EditorChat extends ChangeNotifier {
         case 'user':
           if (m.content.startsWith('[The user undid') ||
               m.content.startsWith('[The user applied') ||
+              m.content.startsWith('[The user rejected') ||
               m.content == _droppedTasks) {
             continue;
           }
