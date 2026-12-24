@@ -29,7 +29,7 @@ order: 14
 <h3>Selecting Text</h3>
 <p>Long-press to select words, and a small panel comes up at the bottom. If it would cover the words, the page moves up a little until you are done. Drag the page up or down to read the rest of it meanwhile. Type a question in <strong>Ask about this…</strong>, or use a button; nothing goes to the AI until you do.</p>
 <ul>
-  <li><strong>Explain</strong>: the panel grows with a footnote to the words: first what they mean in plain words, then why they are used, and what they refer to, if anything. If the translation looks wrong there, it says so at the end.</li>
+  <li><strong>Explain</strong>: the panel grows with a footnote. For a word it says what it means and why it is used there; for a sentence, what it really says and what the original says. References are explained too, and if the translation looks wrong there, it says so at the end.</li>
   <li><strong>Edit</strong>: type in the paragraph yourself, with its original above it. No AI is used. <strong>Flag</strong>, under the text, marks the passage to fix later in the Review tab instead, with a note if you like.</li>
   <li><strong>Translate</strong>, in place of Edit, when what you selected has no translation yet.</li>
   <li><strong>Review</strong>: open the Review tab with the paragraphs marked.</li>
