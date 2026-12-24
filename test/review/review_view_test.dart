@@ -414,6 +414,55 @@ void main() {
     await unmount(tester, db);
   });
 
+  testWidgets('an edit passed over with a new message can be rejected', (tester) async {
+    final db = await tester.runAsync(seededDatabase);
+    final backend = QueueBackend([
+      mpa.ToolTurn(toolCalls: [
+        mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
+          'from': 'c1.1',
+          'lines': ['Number one.'],
+        }),
+      ]),
+      mpa.ToolTurn(text: 'It means one.'),
+    ]);
+    await pump(
+      tester,
+      const Size(900, 900),
+      db!,
+      view: const EditorChatPanel(bookId: 'book'),
+      backend: backend,
+    );
+    await tester.tap(find.text('Edit'));
+    await tester.pump();
+    for (final text in ['Improve c1.1', 'What does it mean?']) {
+      await tester.enterText(find.byKey(const Key('conversation-composer-field')), text);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Not applied'), findsOneWidget);
+    expect(find.text('Apply'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(TextButton, 'Reject'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Reject'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Too literal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Too literal'));
+    await tester.pump();
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Reject'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rejected: Too literal'), findsOneWidget);
+    expect(find.text('Apply'), findsNothing);
+    await unmount(tester, db);
+  });
+
   testWidgets('narrow layout uses a dropdown and no assistant button', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(420, 800), db!);

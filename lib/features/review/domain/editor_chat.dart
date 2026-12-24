@@ -31,8 +31,12 @@ class EditProposal {
   String? rejectReason;
 
   /// True when the user moved on with a new message instead of deciding.
-  /// The change can still be applied then ([EditorChat.applySkipped]).
+  /// The change can still be applied ([EditorChat.applySkipped]) or
+  /// rejected then.
   bool skipped = false;
+
+  /// True while a skipped change is being applied.
+  bool applying = false;
 
   /// Why applying a skipped change did not work.
   String? applyError;
@@ -696,8 +700,13 @@ class EditorChat extends ChangeNotifier {
 
   Future<void> approve(String callId) => _decide(callId, approve: true);
 
-  Future<void> reject(String callId, {String? reason}) =>
-      _decide(callId, approve: false, reason: reason);
+  /// Also for a change passed over with a new message, which stays open.
+  Future<void> reject(String callId, {String? reason}) {
+    final proposal = _proposals[callId];
+    return proposal != null && proposal.skipped
+        ? _rejectSkipped(proposal, reason)
+        : _decide(callId, approve: false, reason: reason);
+  }
 
   Future<void> approveAll() => _decideAll(approve: true);
 
@@ -1197,7 +1206,9 @@ class EditorChat extends ChangeNotifier {
     }
     busy = true;
     activity = toolLabel(proposal.call);
-    proposal.applyError = null;
+    proposal
+      ..applying = true
+      ..applyError = null;
     _cancel = CancelToken();
     _holdWork();
     notifyListeners();
@@ -1208,6 +1219,7 @@ class EditorChat extends ChangeNotifier {
       proposal.call,
       _workspaceForTurn(edits: edits, turnId: _id('turn')),
     );
+    proposal.applying = false;
     if (result.isError) {
       proposal.applyError = result.content;
     } else {
@@ -1226,6 +1238,30 @@ class EditorChat extends ChangeNotifier {
     busy = false;
     activity = null;
     BackgroundWork.instance.release(_workKey);
+    notifyListeners();
+    await _store();
+  }
+
+  /// Rejects a proposal the user had passed over with a new message. This
+  /// also works while the model answers that message; it is told with the
+  /// next one, like of a change applied late.
+  Future<void> _rejectSkipped(EditProposal proposal, String? reason) async {
+    if (proposal.approved == true || proposal.applying) return;
+    proposal
+      ..skipped = false
+      ..applyError = null
+      ..rejectReason = reason;
+    final note =
+        '[The user rejected the change you proposed before: '
+        '${proposal.preview.title}.'
+        '${reason == null ? '' : ' They said why: "$reason".'}'
+        ' Do not repeat it.]';
+    // A running turn replaces the messages when it ends.
+    if (busy) {
+      _heldNotes.add(note);
+    } else {
+      _tellModel(note);
+    }
     notifyListeners();
     await _store();
   }

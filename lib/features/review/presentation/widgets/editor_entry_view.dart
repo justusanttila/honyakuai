@@ -445,7 +445,7 @@ class _ProposalCardState extends State<_ProposalCard> {
                 ),
               ),
             const SizedBox(height: 8),
-            if (decided == null && _asking)
+            if (_asking && (decided == null || proposal.skipped))
               _whyBox(theme)
             else if (decided == null)
               Row(
@@ -463,7 +463,11 @@ class _ProposalCardState extends State<_ProposalCard> {
                 ],
               )
             else if (!decided && proposal.skipped)
-              _SkippedActions(proposal: proposal, chat: chat)
+              _SkippedActions(
+                proposal: proposal,
+                chat: chat,
+                onReject: () => setState(() => _asking = true),
+              )
             else
               Align(
                 alignment: Alignment.centerRight,
@@ -489,12 +493,17 @@ class _ProposalCardState extends State<_ProposalCard> {
 }
 
 /// Under a proposal the user passed over with a new message: it was not
-/// applied, and still can be.
+/// applied, and still can be, or rejected.
 class _SkippedActions extends StatelessWidget {
-  const _SkippedActions({required this.proposal, required this.chat});
+  const _SkippedActions({
+    required this.proposal,
+    required this.chat,
+    required this.onReject,
+  });
 
   final EditProposal proposal;
   final EditorChat chat;
+  final VoidCallback onReject;
 
   @override
   Widget build(BuildContext context) {
@@ -511,6 +520,11 @@ class _SkippedActions extends StatelessWidget {
                   : theme.colorScheme.error,
             ),
           ),
+        ),
+        const SizedBox(width: 8),
+        TextButton(
+          onPressed: proposal.applying ? null : onReject,
+          child: const Text('Reject'),
         ),
         const SizedBox(width: 8),
         FilledButton.tonal(
