@@ -50,7 +50,8 @@ enum _View { small, ask, flag }
 /// It comes up small: a field to ask about the words in, and buttons that
 /// explain, edit or open them in Review. Nothing goes to the AI until one is
 /// tapped or a question is sent. The same panel then grows with the answer or
-/// the paragraphs to type in, over a page that stays put. Flag is under the
+/// the paragraphs to type in, over a page that
+/// can be scrolled but keeps its place. Flag is under the
 /// paragraphs, for a fix left for later.
 class SelectionPanel extends ConsumerStatefulWidget {
   const SelectionPanel({
@@ -60,6 +61,8 @@ class SelectionPanel extends ConsumerStatefulWidget {
     required this.focusNode,
     required this.onHold,
     required this.onExpanded,
+    required this.onScrollPage,
+    required this.onPageLetGo,
     required this.onClosed,
     required this.onTranslate,
     required this.onReview,
@@ -79,6 +82,11 @@ class SelectionPanel extends ConsumerStatefulWidget {
 
   /// Told when the panel grows over the page and when it is small again.
   final ValueChanged<bool> onExpanded;
+
+  /// Told how far to scroll the page beside the grown panel, and how fast a
+  /// finger left it.
+  final ValueChanged<double> onScrollPage;
+  final ValueChanged<double> onPageLetGo;
 
   final VoidCallback onClosed;
   final VoidCallback onTranslate;
@@ -384,20 +392,28 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
     );
     return Stack(
       children: [
-        // Beside a grown panel a tap closes it, and the page keeps still.
+        // Beside a grown panel a tap closes it. The page can be scrolled to
+        // read around the words, but not turned.
         if (expanded && !_closing)
           Positioned.fill(
             child: Listener(
               onPointerSignal: (event) => GestureBinding
                   .instance
                   .pointerSignalResolver
-                  .register(event, (_) {}),
+                  .register(event, (event) {
+                    if (event is PointerScrollEvent) {
+                      widget.onScrollPage(event.scrollDelta.dy);
+                    }
+                  }),
               child: GestureDetector(
                 key: const ValueKey('selection-panel-beside'),
                 behavior: HitTestBehavior.opaque,
                 excludeFromSemantics: true,
                 onTap: () => unawaited(back()),
-                onVerticalDragStart: (_) {},
+                onVerticalDragUpdate: (details) =>
+                    widget.onScrollPage(-details.delta.dy),
+                onVerticalDragEnd: (details) =>
+                    widget.onPageLetGo(details.velocity.pixelsPerSecond.dy),
                 onHorizontalDragStart: (_) {},
               ),
             ),

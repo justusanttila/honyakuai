@@ -766,6 +766,8 @@ class _PanelHostState extends State<_PanelHost> {
           focusNode: _focus,
           onHold: () {},
           onExpanded: (_) {},
+          onScrollPage: (_) {},
+          onPageLetGo: (_) {},
           onClosed: () => setState(() => _shown = false),
           onTranslate: () {},
           onReview: () {},

@@ -1137,6 +1137,73 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the page scrolls while the panel covers part of it', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false, extra: [model(QueueBackend([]))]);
+    final pages = find.byType(PageView);
+    final start = tester.getRect(pages);
+    double moved() => start.top - tester.getRect(pages).top;
+    // With nothing over the page it stays put.
+    await tester.dragFrom(const Offset(200, 300), const Offset(0, -80));
+    await tester.pumpAndSettle();
+    expect(moved(), 0);
+
+    await select(tester, 'Paragraph 3 of the opening', 'opening');
+    expect(moved(), 0);
+    final panel = find.byKey(const ValueKey('selection-edit'));
+    // No further than the end of the page, which is then over the panel.
+    await tester.dragFrom(const Offset(200, 300), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    final most = moved();
+    expect(most, greaterThan(50));
+    expect(tester.getRect(pages).bottom, lessThan(tester.getRect(panel).top));
+    expect(panel, findsOneWidget);
+    // Nor further down than where it was.
+    await tester.dragFrom(const Offset(200, 200), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(moved(), 0);
+    await tester.dragFrom(const Offset(200, 300), const Offset(0, -40));
+    await tester.pumpAndSettle();
+    expect(moved(), inInclusiveRange(1, most));
+
+    // Under a grown panel too, which stays open; it leaves less of the page.
+    await tester.tap(find.text('Edit'));
+    await settle(tester);
+    await settle(tester);
+    await tester.dragFrom(const Offset(200, 60), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(moved(), greaterThan(most));
+    expect(find.byKey(const ValueKey('ask-save')), findsOneWidget);
+
+    // All back in place once it is closed.
+    await tester.tap(find.byKey(const ValueKey('ask-back')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(200, 20));
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(moved(), 0);
+    await unmount(tester);
+  });
+
+  testWidgets('the wheel scrolls the page while the panel is open instead of '
+      'turning it', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false);
+    await select(tester, 'Paragraph 3 of the opening', 'opening');
+    final top = tester.getRect(find.byType(PageView)).top;
+    final mouse = TestPointer(1, ui.PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(const Offset(200, 200)));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 40)));
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectionPanel), findsOneWidget);
+    expect(tester.getRect(find.byType(PageView)).top, top - 40);
+    await unmount(tester);
+  });
+
   testWidgets('typing a question keeps the words marked and the page where '
       'it was; Back leaves the panel before the book', (tester) async {
     final db = await tester.runAsync(readerDatabase);

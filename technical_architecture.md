@@ -765,7 +765,9 @@ page can still be used under it while it is small. A selection area loses its
 selection with the focus, so `ReaderView` keeps the selected ranges by block
 (`_HeldRange`) and paints them itself once the panel takes over
 (`_holdSelection`); they also survive a new layout. `_liftSoon` moves the page
-up when the panel or the keyboard would cover them, as it does for a search.
+up when the panel or the keyboard would cover them, as it does for a search. While
+something covers the page a vertical drag scrolls it (`_scrollPage`), beside a
+grown panel too, and it stays there until another selection or match.
 
 **Ask** (reader only; Review adds paragraphs or words to the
 assistant's chat instead) is `AskPanel` (review/presentation/widgets/ask_panel.dart),

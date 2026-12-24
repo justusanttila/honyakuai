@@ -134,7 +134,8 @@ class _Span {
 /// wider than it is tall).
 const twoPageMinWidth = 1000.0;
 
-class _ReaderViewState extends ConsumerState<ReaderView> {
+class _ReaderViewState extends ConsumerState<ReaderView>
+    with SingleTickerProviderStateMixin {
   ReaderBook? _book;
   int _chapter = -1;
   _Target? _target;
@@ -214,8 +215,16 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   bool _searching = false;
 
   /// How far the page is moved up so that the match the search is at, or the
-  /// selected text, isn't under the bar at the bottom or the keyboard.
-  double _lift = 0;
+  /// selected text, isn't under the bar at the bottom or the keyboard, or as
+  /// far as the reader scrolled it.
+  late final _lift = AnimationController.unbounded(vsync: this);
+
+  /// Where [_lift] is or is going.
+  double _liftGoal = 0;
+
+  /// Whether the reader scrolled the page while something covers part of it:
+  /// then it stays where they left it.
+  bool _scrolled = false;
   final _pageAreaKey = GlobalKey();
 
   /// What the panel at the bottom is about: the selection as it was when
@@ -275,6 +284,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _setImmersive(false);
     VolumeKeys.release(this);
     _controller?.dispose();
+    _lift.dispose();
     _search.dispose();
     _searchFocus.dispose();
     _panelFocus.dispose();
@@ -716,6 +726,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   void _pageChanged(int index) => setState(() {
     _layoutAnchor = null;
     _clearSelection();
+    _scrolled = false;
     if (_scrub == null) _turned = true;
     final span = _shown?.$1;
     if (span != null && span.pages != null) _chapter = span.chapter;
@@ -803,11 +814,13 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
 
   void _searchChanged() {
     if (!mounted) return;
+    // The next match comes into view again.
+    if (_picked == null) _scrolled = false;
     setState(() {
       if (_searching == _search.isOpen) return;
       _searching = _search.isOpen;
       if (_searching) return;
-      _lift = 0;
+      if (_picked == null) _liftTo(0);
       // The insets come back as the keyboard slides away.
       _chromeChangedAt = DateTime.now();
       _focus.requestFocus();
@@ -879,12 +892,49 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   /// the selected text would lie under the bar at the bottom.
   void _liftSoon() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (!mounted) return;
+    final covered = _covered();
+    if (covered == null) return;
+    final (:shown, :top, :barTop, :most) = covered;
+    if (_scrolled) {
+      _liftTo(math.min(_liftGoal, most));
+      return;
+    }
+    var lift = math.max(
+      0.0,
+      (shown?.bottom ?? 0) + top + _matchClearance - barTop,
+    );
+    // A grown panel can leave less room than the selection takes: then its
+    // start stays in view.
+    if (_held) lift = math.min(lift, math.max(0, shown?.top ?? 0));
+    _liftTo(lift);
+  });
+
+  void _liftTo(double lift, {Duration? duration}) {
+    if ((lift - _liftGoal).abs() <= 0.5) return;
+    _liftGoal = lift;
+    unawaited(
+      _lift
+          .animateTo(
+            lift,
+            duration: duration ?? const Duration(milliseconds: 150),
+            curve: duration == null ? Curves.easeOut : Curves.decelerate,
+          )
+          .orCancel
+          .catchError((_) {}),
+    );
+  }
+
+  /// What the search bar or the panel leaves of the page: where the match or
+  /// the selected text is on it (null when on another page), how far down the
+  /// page starts, where the bar does, and the most the page can move up, with
+  /// its end right over the bar. Null when nothing is over the page.
+  ({Rect? shown, double top, double barTop, double most})? _covered() {
     final picked = _picked != null;
-    if (!_searching && !picked) return;
+    if (!_searching && !picked) return null;
     final area = _pageAreaKey.currentContext?.findRenderObject();
     final bar = (picked ? _panelBoxKey : _searchBarKey).currentContext
         ?.findRenderObject();
-    if (area is! RenderBox || bar is! RenderBox || !bar.hasSize) return;
+    if (area is! RenderBox || bar is! RenderBox || !bar.hasSize) return null;
     Rect? shown;
     for (final page in _pagesOnScreen?.$2 ?? const <ReaderPageLayout>[]) {
       final content = _pageContents[page];
@@ -896,15 +946,51 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     final reader = context.findRenderObject()! as RenderBox;
     final barTop = bar.localToGlobal(Offset.zero, ancestor: reader).dy;
     final top = _pagePadding?.top ?? 0;
-    var lift = math.max(
-      0.0,
-      (shown?.bottom ?? 0) + top + _matchClearance - barTop,
+    return (
+      shown: shown,
+      top: top,
+      barTop: barTop,
+      most: math.max(0.0, area.size.height + top - barTop),
     );
-    // A grown panel can leave less room than the selection takes: then its
-    // start stays in view.
-    if (_held) lift = math.min(lift, math.max(0, shown?.top ?? 0));
-    if ((lift - _lift).abs() > 0.5) setState(() => _lift = lift);
-  });
+  }
+
+  /// Scrolls the page by [delta] while something covers part of it, to read
+  /// what is under there or what was moved off the top.
+  void _scrollPage(double delta) {
+    final covered = _covered();
+    if (covered == null) return;
+    final (:shown, :top, :barTop, :most) = covered;
+    // A selection near the end can be moved up a little further than that.
+    final to = (_lift.value + delta).clamp(
+      0.0,
+      math.max<double>(most, _lift.value),
+    );
+    _scrolled = true;
+    _liftGoal = to;
+    _lift.value = to;
+    // The menu by the words doesn't move along.
+    ContextMenuController.removeAny();
+    // Nor should the handles be drawn over the panel or the phone's own bar.
+    if (_picked != null &&
+        !_held &&
+        shown != null &&
+        (shown.bottom + top - to > barTop || shown.top + top - to < 0)) {
+      setState(_holdSelection);
+    }
+  }
+
+  /// Lets the page glide on as the finger leaves it.
+  void _letPageGo(double velocity) {
+    final covered = _covered();
+    if (covered == null || velocity.abs() < 100) return;
+    _liftTo(
+      (_lift.value - velocity * 0.15).clamp(
+        0.0,
+        math.max<double>(covered.most, _lift.value),
+      ),
+      duration: const Duration(milliseconds: 350),
+    );
+  }
 
   /// The room kept between a match and the bar, which the handles of a
   /// selection need too.
@@ -924,7 +1010,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _picked = null;
     _pickedRanges = const [];
     _held = false;
-    if (!_searching) _lift = 0;
+    _scrolled = false;
+    if (!_searching) _liftTo(0);
     // The insets come back as the keyboard slides away.
     _chromeChangedAt = DateTime.now();
   }
@@ -1522,6 +1609,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           onPointerSignal: (event) {
             if (event is! PointerScrollEvent) return;
             GestureBinding.instance.pointerSignalResolver.register(event, (e) {
+              if (_picked != null) {
+                _scrollPage((e as PointerScrollEvent).scrollDelta.dy);
+                return;
+              }
               final now = DateTime.now();
               if (now.difference(_lastWheel) <
                   const Duration(milliseconds: 250)) {
@@ -1577,7 +1668,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     required Widget pageArea,
     required Widget bottomBar,
   }) {
-    if (_searching || _picked != null) _liftSoon();
+    final covered = _searching || _picked != null;
+    if (covered) _liftSoon();
     final edge = BorderSide(color: colors.muted.withValues(alpha: 0.35));
     Widget bar(Widget child, {required bool top}) => Material(
       color: colors.bar,
@@ -1609,13 +1701,30 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
               removeTop: true,
               removeRight: true,
               removeBottom: true,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: _lift),
-                duration: const Duration(milliseconds: 150),
-                curve: Curves.easeOut,
-                builder: (context, lift, child) =>
-                    Transform.translate(offset: Offset(0, -lift), child: child),
-                child: KeyedSubtree(key: _pageAreaKey, child: pageArea),
+              // Always there, so that the pages under it stay the same ones.
+              // A mouse drags to select, and scrolls with its wheel.
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                supportedDevices: const {
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.stylus,
+                  PointerDeviceKind.trackpad,
+                },
+                onVerticalDragUpdate: covered
+                    ? (details) => _scrollPage(-details.delta.dy)
+                    : null,
+                onVerticalDragEnd: covered
+                    ? (details) =>
+                          _letPageGo(details.velocity.pixelsPerSecond.dy)
+                    : null,
+                child: AnimatedBuilder(
+                  animation: _lift,
+                  builder: (context, child) => Transform.translate(
+                    offset: Offset(0, -_lift.value),
+                    child: child,
+                  ),
+                  child: KeyedSubtree(key: _pageAreaKey, child: pageArea),
+                ),
               ),
             ),
           ),
@@ -1703,6 +1812,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
                   focusNode: _panelFocus,
                   onHold: () => setState(_holdSelection),
                   onExpanded: _panelGrew,
+                  onScrollPage: _scrollPage,
+                  onPageLetGo: _letPageGo,
                   onClosed: _panelClosed,
                   onTranslate: _translateSelection,
                   onReview: _openInReview,
