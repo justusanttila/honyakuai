@@ -53,12 +53,15 @@ Future<void> importTranslationFile(
       );
       return;
     }
-    if (container.read(activeRunProvider)?.bookId == here.id) {
+    bool busy() {
+      if (container.read(activeRunProvider)?.bookId != here.id) return false;
       snacks.warning(
         'This book is being translated. Import the file once that is done.',
       );
-      return;
+      return true;
     }
+
+    if (busy()) return;
     final preview = await import.preview(file);
     if (!navigator.mounted) return;
     final choice = await showDialog<MergeChoice>(
@@ -66,7 +69,8 @@ Future<void> importTranslationFile(
       builder: (_) =>
           TranslationMergeDialog(title: file.title, preview: preview),
     );
-    if (choice == null) return;
+    // The queue can have come to this book while the preview was open.
+    if (choice == null || busy()) return;
     final result = await import.merge(file, choice);
     if (result.chapters > 0) {
       container.read(bookStructureRevisionProvider.notifier).state++;

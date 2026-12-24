@@ -15,6 +15,7 @@ import 'package:honyakuai/features/books/data/book_image_store.dart';
 import 'package:honyakuai/features/books/presentation/export_dialog.dart';
 import 'package:honyakuai/features/input/domain/syosetu/syosetu_importer.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
+import 'package:honyakuai/features/translation/presentation/providers/translation_state_provider.dart';
 import 'package:honyakuai/features/translation/presentation/providers/web_novel_imports.dart';
 import 'package:honyakuai/features/translation_file/domain/translation_file.dart';
 import 'package:honyakuai/features/translation_file/domain/translation_file_export.dart';
@@ -449,6 +450,68 @@ void main() {
     container.dispose();
     await tester.pump(const Duration(seconds: 10));
   });
+
+  testWidgets(
+    'a run that began while the question was open keeps the file out',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+      await tester.runAsync(() async {
+        await seed(from, [
+          [('一。', 'File one.'), ('二。', 'File two.')],
+        ]);
+        await seed(to, [
+          [('一。', 'My one.'), ('二。', null)],
+        ]);
+        await exported();
+      });
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(to),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          bookImageStoreProvider.overrideWithValue(toImages),
+        ],
+      );
+      late BuildContext context;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            navigatorKey: appNavigatorKey,
+            home: Builder(
+              builder: (c) {
+                context = c;
+                return const Scaffold();
+              },
+            ),
+          ),
+        ),
+      );
+      final done = importTranslationFile(
+        Navigator.of(context),
+        container,
+        Snacks.of(context),
+        '${tmp.path}/book.honyaku',
+      );
+      await settle(tester);
+      container.read(activeRunProvider.notifier).state = ActiveRun(
+        bookId: 'b',
+        epubPath: '',
+      );
+      await tester.tap(find.byKey(const Key('merge-file')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('merge-import')));
+      await settle(tester);
+      await tester.runAsync(() => done.timeout(const Duration(seconds: 5)));
+      expect(await tester.runAsync(() => to.translationsOf('b', 0)), [
+        'My one.',
+        '',
+      ]);
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      await tester.pump(const Duration(seconds: 10));
+    },
+  );
 
   testWidgets('export names the chapters whose original can\'t be had', (
     tester,
