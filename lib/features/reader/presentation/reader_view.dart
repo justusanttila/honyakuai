@@ -1338,9 +1338,18 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     if (identical(book, _book)) return;
     if (_searching) _search.setTexts();
     final previous = _book;
-    if (previous != null && !book.isEmpty && book.hasPagesOf(previous)) {
-      // Only a title, a flag or the like; the pages stay as they are.
+    // The chapter after those in the page view counts too: the view may end
+    // where the book did.
+    final int shownTo =
+        1 + math.max(_chapter, _window.lastOrNull?.chapter ?? 0);
+    if (previous != null &&
+        !book.isEmpty &&
+        !previous.isEmpty &&
+        book.startsLike(previous, shownTo)) {
+      // Only a title or a flag, or a chapter further on, as when one is
+      // loaded or translated while another is read: nothing here moves.
       _book = book;
+      _pages.removeWhere((index, _) => index > shownTo);
       return;
     }
     _holdSelection();
@@ -1566,7 +1575,10 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
                   if (its == null) return const SizedBox.shrink();
                   final start = (index - span.start) * _per;
                   return _spread(
-                    span.text!,
+                    // What is missing may have changed; the page is the same.
+                    span.text!.isMissing
+                        ? book.chapters[span.chapter]
+                        : span.text!,
                     its.sublist(start, math.min(start + _per, its.length)),
                     typography,
                     colors,

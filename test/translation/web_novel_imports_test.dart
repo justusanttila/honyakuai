@@ -330,8 +330,7 @@ void main() {
       expect(await titles(), isEmpty);
     });
 
-    test('a very long book takes them a few at a time, and stopping '
-        'stores the ones waiting', () async {
+    test('a very long book takes each as it comes too', () async {
       second.complete();
       final first = start();
       await until(() => !job(first).running);
@@ -366,7 +365,7 @@ void main() {
       await until(() => asked.contains('$base/2004/'));
       Future<int> stored() async =>
           (await db.chaptersDao.endsOf(bookId))!.count;
-      expect(await stored(), 2001);
+      expect(await stored(), 2003);
       last.completeError(StateError('broken'));
       await until(() => !job(id).running);
       expect(await stored(), 2003);

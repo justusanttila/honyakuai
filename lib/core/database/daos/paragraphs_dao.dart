@@ -521,7 +521,31 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
   Future<List<ChapterCounts>> countsOf(String bookId) => _counts(bookId).get();
 
   Stream<List<ChapterCounts>> watchCounts(String bookId) =>
-      _counts(bookId).watch();
+      _watchBook(() => countsOf(bookId), (chapters) => chapters.length);
+
+  /// What [read] finds in some chapters, again whenever their text or
+  /// notes, or the tables [also], change. A look at every paragraph of a novel of thousands of
+  /// chapters takes a good part of a second, and chapters may be coming in
+  /// one after another: there it rests a moment between two looks, so that
+  /// the pages being read get their turn.
+  Stream<T> _watchBook<T>(
+    Future<T> Function() read,
+    int Function(T found) chaptersOf, {
+    Set<ResultSetImplementation> also = const {},
+  }) async* {
+    final changes = customSelect(
+      'SELECT 1',
+      readsFrom: {chapters, paragraphs, paragraphNotes, ...also},
+    ).watch();
+    await for (final _ in changes) {
+      final found = await read();
+      yield found;
+      final chapters = chaptersOf(found);
+      if (chapters > 500) {
+        await Future<void>.delayed(Duration(microseconds: 300 * chapters));
+      }
+    }
+  }
 
   /// How much of the chapter at [chapterIndex] is translated, or null when
   /// there is none.
@@ -536,9 +560,14 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
   /// What the reader lists of each chapter of the book, in order, again when
   /// that changes: not each time some text does. No text is read, but for the
   /// first heading of a chapter without a title.
-  Stream<List<ChapterListing>> watchListing(String bookId) =>
+  Stream<List<ChapterListing>> watchListing(String bookId) => _watchBook(
+    () => _listing(bookId).get(),
+    (chapters) => chapters.length,
+  ).distinct(listEquals);
+
+  Selectable<ChapterListing> _listing(String bookId) =>
       customSelect(
-            '''
+        '''
         SELECT c.id, c.chapter_index, c.title, c.translated_title,
           c.suggested_title, c.source_url,
           EXISTS(SELECT 1 FROM paragraphs p WHERE p.chapter_id = c.id
@@ -563,27 +592,24 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
         ) f ON f.chapter_id = c.id
         WHERE c.book_id = ? ORDER BY c.chapter_index
         ''',
-            variables: [Variable.withString(bookId)],
-            readsFrom: {chapters, paragraphs, paragraphNotes},
-          )
-          .map(
-            (row) => (
-              id: row.read<int>('id'),
-              chapterIndex: row.read<int>('chapter_index'),
-              title: row.read<String>('title'),
-              translatedTitle: row.read<String>('translated_title'),
-              suggestedTitle: row.readNullable<String>('suggested_title'),
-              sourceUrl: row.readNullable<String>('source_url'),
-              hasText: row.read<bool>('has_text'),
-              hasTranslation: row.read<bool>('has_translation'),
-              hasPicture: row.read<bool>('has_picture'),
-              hasDonePicture: row.read<bool>('has_done_picture'),
-              heading: row.readNullable<String>('heading'),
-              flags: row.read<int>('flags'),
-            ),
-          )
-          .watch()
-          .distinct(listEquals);
+        variables: [Variable.withString(bookId)],
+        readsFrom: {chapters, paragraphs, paragraphNotes},
+      ).map(
+        (row) => (
+          id: row.read<int>('id'),
+          chapterIndex: row.read<int>('chapter_index'),
+          title: row.read<String>('title'),
+          translatedTitle: row.read<String>('translated_title'),
+          suggestedTitle: row.readNullable<String>('suggested_title'),
+          sourceUrl: row.readNullable<String>('source_url'),
+          hasText: row.read<bool>('has_text'),
+          hasTranslation: row.read<bool>('has_translation'),
+          hasPicture: row.read<bool>('has_picture'),
+          hasDonePicture: row.read<bool>('has_done_picture'),
+          heading: row.readNullable<String>('heading'),
+          flags: row.read<int>('flags'),
+        ),
+      );
 
   /// The indices of the book's fully translated chapters.
   Stream<Set<int>> watchTranslatedChapterIndices(String bookId) =>
@@ -615,8 +641,9 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
   /// book read as is) the reader has read.
   /// Books with no chapters stored yet are left out.
   Stream<Map<String, ({int stored, int translated, int read})>>
-  watchChapterCounts() =>
-      customSelect(
+  watchChapterCounts() => _watchBook(
+    () async {
+      final rows = await customSelect(
         '''
         SELECT c.book_id AS book_id, COUNT(*) AS stored,
           SUM(CASE WHEN $_wholeChapter THEN 1 ELSE 0 END) AS translated,
@@ -627,16 +654,19 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
         GROUP BY c.book_id
         ''',
         readsFrom: {books, chapters, paragraphs},
-      ).watch().map(
-        (rows) => {
-          for (final row in rows)
-            row.read<String>('book_id'): (
-              stored: row.read<int>('stored'),
-              translated: row.read<int>('translated'),
-              read: row.read<int>('read_through'),
-            ),
-        },
-      );
+      ).get();
+      return {
+        for (final row in rows)
+          row.read<String>('book_id'): (
+            stored: row.read<int>('stored'),
+            translated: row.read<int>('translated'),
+            read: row.read<int>('read_through'),
+          ),
+      };
+    },
+    (books) => books.values.fold(0, (sum, book) => sum + book.stored),
+    also: {books},
+  );
 
   /// Whether any of the book's text is translated.
   Stream<bool> watchHasTranslation(String bookId) => customSelect(

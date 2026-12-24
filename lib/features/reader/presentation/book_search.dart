@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:conversation_ui/conversation_ui.dart';
 
@@ -40,9 +41,10 @@ class BookSearch extends TextSearchController {
   /// Opens the page of [current].
   final void Function() show;
 
-  /// How many chapters are looked through at a time: few enough that no
-  /// frame waits long for them, whatever is looked for.
+  /// How many chapters are looked through at a time: few at first, so that
+  /// no frame waits long for them, and more while there is little in them.
   static const _step = 20;
+  static const _mostAtOnce = 160;
 
   bool _isOpen = false;
   bool _disposed = false;
@@ -167,13 +169,18 @@ class BookSearch extends TextSearchController {
     Future<bool> Function(List<ReaderChapter> chapters, List<int> counts) found,
   ) async {
     final pattern = _pattern!;
-    for (var i = 0; i < chapters.length; i += _step) {
-      final part = chapters.skip(i).take(_step).toList();
+    var step = _step;
+    for (var i = 0; i < chapters.length;) {
+      final part = chapters.skip(i).take(step).toList();
+      i += part.length;
       final counts = await count(part, _query);
       for (final (j, chapter) in part.indexed) {
         counts[j] += pattern.allMatches(chapter.title).length;
       }
       if (!await found(part, counts)) return;
+      step = counts.fold(0, (a, b) => a + b) > 400
+          ? _step
+          : math.min(step * 2, _mostAtOnce);
     }
   }
 

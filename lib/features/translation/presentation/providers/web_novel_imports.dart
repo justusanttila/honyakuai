@@ -298,7 +298,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         ..onChapter = (soFar) async {
           arrivals.take(soFar);
           _update(id, (j) => j.copyWith(result: soFar.withoutText()));
-          if (arrivals.due) await store(soFar);
+          await store(soFar);
         };
       final result = await run(importer, cancel, (progress) {
         _update(id, (j) => j.copyWith(progress: progress));
@@ -537,7 +537,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         },
       );
     }
-    arrivals.wereStored(inBook: (held?.count ?? 0) + parsed.chapters.length);
+    arrivals.wereStored();
   }
 }
 
@@ -561,24 +561,13 @@ class _Arrivals {
   /// Whether the book was deleted while its chapters were loading.
   var bookGone = false;
 
-  Stopwatch? _sinceStored;
-  var _pause = Duration.zero;
-
   void take(SyosetuImportResult soFar) {
     latest = soFar;
     waiting.addAll(soFar.episodes);
   }
 
-  /// Whether what is waiting should be stored now. The first chapter always
-  /// is, and in most books every one after it. Everything that shows a book
-  /// reads it again when it gets a chapter, and in a very long one that
-  /// takes seconds, so there the chapters go in a few at a time.
-  bool get due => _sinceStored == null || _sinceStored!.elapsed >= _pause;
-
-  void wereStored({required int inBook}) {
+  void wereStored() {
     stored += waiting.length;
     waiting.clear();
-    _pause = Duration(milliseconds: 10 * inBook);
-    _sinceStored = Stopwatch()..start();
   }
 }

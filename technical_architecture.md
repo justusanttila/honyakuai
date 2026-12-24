@@ -116,6 +116,14 @@ Rules worth knowing:
 - `ChapterText` (paragraphs/domain/chapter_text.dart) is a chapter as
   everything reads it: paragraphs with the lines joined to them. Read it
   with `AppDatabase.chapterText` / `chapterTexts` (paragraphs/data).
+  A novel can have thousands of chapters, so nothing that stays open holds
+  or watches all their text: work over the book takes a part at a time
+  (`chapterTextsInTurn`), and words are found by the database
+  (`findParagraphs`, paragraphs/data/paragraph_search.dart), with the text
+  looked at in Dart only where readings, joined lines or letters beyond
+  ASCII leave it open. Only a whole export and a translation file read it
+  all. The streams of chapter counts rest between two looks at a book of
+  more than 500 chapters (`ParagraphsDao._watchBook`).
 - Pictures are paragraphs too (`{{IMG:n}}`, a place in the chapter's
   `image_refs`), and a page that is only a picture is a chapter of one
   paragraph. They are never sent to the model: a picture gets itself as
@@ -653,6 +661,11 @@ because they reject forced tool choice.
   This happens before each message, not between the steps of one answer.
   `search` lists 25 matches, long paragraphs only around the match, and
   counts the rest by chapter, so one search takes little of the context.
+  They are the last ones up to where the user is
+  (`EditorWorkspace.readersPlace`: the place open in Review, else the
+  chapter being read); `before` and `after` go on from there. In Ask it
+  stops at the passage (`summariesBefore`) and only says how many come
+  later, unless the model asks with `after` for a change everywhere.
   `read_chapter` needs the first and last paragraph; the counts are in
   `list_chapters`, the position line and every read.
   For a longer job the model keeps a task list with notes
@@ -687,8 +700,13 @@ because they reject forced tool choice.
 
 ## 8. Reader
 
-`readerBookProvider` builds a `ReaderBook` from the book's
-chapters (reader/domain/reader_book_builder.dart); a run of chapters with nothing
+`readerBookProvider` builds a `ReaderBook` that lists the book's
+chapters without their text (reader/domain/reader_book_builder.dart, from
+`ParagraphsDao.watchListing`). The text of each chapter around the open one
+comes from `readerChapterProvider`, which the view follows while the
+chapter is near (`_textOf`, `_dropFarChapters`), so a saved paragraph lays
+out only its own chapter again, and a chapter added further on moves
+nothing (`ReaderBook.startsLike`). A run of chapters with nothing
 translated is one page that says so and can translate them
 (`ReaderChapter.missing`, reader_missing_page.dart). In the last quarter of
 the chapter before it a notice offers to translate its first chapter, once
@@ -741,9 +759,11 @@ them through the `honyakuai/volume_keys` channel
 (core/platform/volume_keys.dart), and the reader holds them only while it
 is the current route.
 
-The reader's search looks through every text block of the open
-`ReaderBook` with conversation_ui's `TextSearchController`; a text's id is
-its chapter's key and block index. A match opens its page as a kept anchor,
+The reader's search is `BookSearch`, a `TextSearchController` of
+conversation_ui that holds no text: `ReaderSearchSource` counts the matches
+of some chapters at a time, from the reader's place on and around, and only
+the chapter gone to is read. A match's id is its chapter's key and block
+index. A match opens its page as a kept anchor,
 so looking something up saves no place. Each page marks its own part of a
 match (`_MatchMarks` in reader_search.dart), painted behind the laid-out
 text so the spans, and with them the line breaks, stay as measured. The
@@ -859,9 +879,7 @@ the selection panel) runs `translatePassagesAgain` on it.
   any dialog. Each chapter is stored as soon as it is downloaded
   (`SyosetuImporter.onChapter`), so it shows in the chapter list and can be
   read or translated while the rest load, also while the book is being
-  translated. In a book of n chapters at least n × 10 ms pass between two
-  stores, because everything showing a book reads it again when it gets a
-  chapter. The first store adds the book to its series and looks up its
+  translated. The first store adds the book to its series and looks up its
   details; an import that is stopped or fails keeps what it got to.
 - **Library chat**: `NovelSearchPage` is a chat (one per saved chat)
   over `NovelSearchAgent` (input/domain/syosetu/novel_search_agent.dart).

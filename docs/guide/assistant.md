@@ -18,6 +18,8 @@ order: 13
 <h3>What Happened Earlier</h3>
 <p>When a passage refers to something from long before, the assistant looks it up in the <strong>chapter summaries</strong> and reads the text at that place before it suggests a change. Chapters get their summary while they are translated; for books translated before, tap <strong>Chapter summaries</strong> under <strong>Book settings</strong> to make the missing ones. When a summary is wrong, tell the assistant, or <a href="#review" data-doc-go="review">correct it yourself</a>.</p>
 
+<p>When it searches the book for a name or a word, it starts at the place you have open, or the chapter you are reading, and looks back from there. Ask it to look further on, or from the beginning, when that is what you want.</p>
+
 <h3>You Approve Every Change</h3>
 <p>Each change the assistant suggests, to a paragraph or a chapter title, appears as a card with the old and new words marked. Tap <strong>Approve</strong> to apply it or <strong>Reject</strong> to drop it, and optionally say why, so the assistant can try again. Turn on auto-approve (✅ in the Discuss/Edit row) to apply its changes as it makes them.</p>
 <p>When only a word, a phrase or a name changes, the assistant finds and replaces it, in one paragraph or across the whole book, and leaves the rest of the text as it is. That is one card: it says how many places change, and <strong>Show all</strong> lists the paragraphs, up to 100 of them.</p>

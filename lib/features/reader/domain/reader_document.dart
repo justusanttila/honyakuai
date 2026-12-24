@@ -358,17 +358,15 @@ class ReaderBook {
     (c) => c.key == key || c.missing.any((m) => m.key == key),
   );
 
-  /// Whether [other] has the same chapters to read and to miss, so that a
-  /// page of one lies at the same place in the other.
-  bool hasPagesOf(ReaderBook other) {
-    if (original != other.original ||
-        chapters.length != other.chapters.length) {
-      return false;
-    }
-    for (final (i, chapter) in chapters.indexed) {
-      final its = other.chapters[i];
-      if (chapter.key != its.key ||
-          chapter.missing.length != its.missing.length) {
+  /// Whether the chapters up to the one at [last] are those of [other], so
+  /// that a page among them lies at the same place in both. How many
+  /// chapters a page of missing ones stands for makes no difference.
+  bool startsLike(ReaderBook other, int last) {
+    if (original != other.original) return false;
+    for (var i = 0; i <= last; i++) {
+      final its = chapters.elementAtOrNull(i);
+      final theirs = other.chapters.elementAtOrNull(i);
+      if (its?.key != theirs?.key || its?.isMissing != theirs?.isMissing) {
         return false;
       }
     }
