@@ -217,4 +217,54 @@ void main() {
     expect(placed.last.isMissing, isTrue);
     expect(placed.last.number, 2);
   });
+
+  test('in a book that is downloading, each chapter not here yet has a page '
+      'of its own; after that, one without lines is left out', () {
+    ReaderListing listed(
+      int id, {
+      required bool here,
+      bool downloading = true,
+    }) => readerListing(
+      (
+        id: id,
+        chapterIndex: id - 1,
+        title: '第$id話',
+        translatedTitle: '',
+        suggestedTitle: null,
+        sourceUrl: null,
+        hasText: here,
+        hasTranslation: here,
+        hasPicture: false,
+        hasDonePicture: false,
+        heading: null,
+        flags: 0,
+        lacksLines: !here,
+      ),
+      original: false,
+      downloading: downloading,
+    );
+    final book = buildReaderBook(
+      title: 'Book',
+      listings: [
+        listed(1, here: true),
+        listed(2, here: false),
+        listed(3, here: false),
+        listed(4, here: true),
+      ],
+    );
+    expect([for (final c in book.chapters) c.key], ['c1', 'c2', 'c3', 'c4']);
+    expect(
+      [for (final c in book.chapters) c.isDownloading],
+      [false, true, true, false],
+    );
+
+    final done = buildReaderBook(
+      title: 'Book',
+      listings: [
+        listed(1, here: true, downloading: false),
+        listed(2, here: false, downloading: false),
+      ],
+    );
+    expect([for (final c in done.chapters) c.key], ['c1']);
+  });
 }

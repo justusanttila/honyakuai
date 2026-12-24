@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../../../core/providers/database_provider.dart';
+import '../../../core/providers/settings_provider.dart';
 
 import '../../projects/presentation/project_controller.dart';
+import '../../reader/data/reading_places.dart';
 import '../../reader/presentation/reader_view.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/screens/translation_screen.dart';
@@ -31,7 +33,16 @@ abstract final class BookRoutes {
   static String work(String bookId) => '/work/$bookId';
   static String read(String bookId) => '/read/$bookId';
 
-  /// Opens [bookId]'s page.
+  /// Whether [bookId], still downloading, has the chapter it is read at
+  /// here: the reader opens on it, and the rest comes meanwhile.
+  static Future<bool> _canStart(
+    ProviderContainer container,
+    String bookId,
+  ) async => (await ReadingPlaces(
+    container.read(databaseProvider),
+    container.read(sharedPreferencesProvider),
+  ).arrivedOf(bookId)).ready;
+
   /// Whether [bookId] is only in the cloud: its page downloads it before
   /// it can be read or translated.
   static Future<bool> _inCloud(
@@ -42,6 +53,7 @@ abstract final class BookRoutes {
           ?.downloadState !=
       null;
 
+  /// Opens [bookId]'s page.
   static Future<void> openPage(BuildContext context, String bookId) =>
       openPageWith(
         Navigator.of(context),
@@ -136,7 +148,9 @@ abstract final class BookRoutes {
     final shows = Timer(openingShowsAfter, () => opening.state = bookId);
     final bool inCloud;
     try {
-      inCloud = await _inCloud(container, bookId);
+      inCloud =
+          await _inCloud(container, bookId) &&
+          !await _canStart(container, bookId);
       if (!inCloud &&
           !await container.read(projectControllerProvider).showBook(bookId)) {
         return;

@@ -30,6 +30,7 @@ ReaderBook loadedBook(
               c.paragraphs.any((p) => p.isPicture && p.translation != null),
           heading: null,
           flags: c.flagged.length,
+          lacksLines: c.paragraphs.isEmpty,
         ), original: original),
     ],
   );

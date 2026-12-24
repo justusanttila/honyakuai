@@ -239,17 +239,20 @@ class ReaderImageBlock extends ReaderBlock {
   final bool fullPage;
 }
 
-/// A chapter with nothing translated, which has no pages of its own.
+/// A chapter with nothing translated, or still [downloading] from the
+/// account's other devices, which has no pages of its own.
 class MissingChapter {
   const MissingChapter({
     required this.id,
     required this.chapterIndex,
     required this.title,
+    this.downloading = false,
   });
 
   final int id;
   final int chapterIndex;
   final String title;
+  final bool downloading;
 
   int get number => chapterIndex + 1;
   String get key => 'c$id';
@@ -317,6 +320,9 @@ class ReaderChapter {
   /// there is something of to read.
   final List<MissingChapter> missing;
   bool get isMissing => missing.isNotEmpty;
+
+  /// Whether the page stands for a chapter still on its way here.
+  bool get isDownloading => isMissing && missing.first.downloading;
 
   /// The first block of paragraph [number], or of the nearest one before it
   /// when it isn't here; null in a chapter with no text.

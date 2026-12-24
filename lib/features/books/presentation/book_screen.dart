@@ -444,6 +444,8 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                             _downloading ||
                             book.downloadState == BookDownload.downloading,
                         error: _downloadError,
+                        arrived: ref.watch(bookArrivedProvider(book.id)).value,
+                        readButton: canRead ? readButton : null,
                         onDownload: () async {
                           if (await _download() && mounted) await _prepare();
                         },
@@ -564,10 +566,18 @@ class _CloudPanel extends StatelessWidget {
     required this.downloading,
     required this.error,
     required this.onDownload,
+    this.arrived,
+    this.readButton,
   });
 
   final bool downloading;
   final String? error;
+
+  /// How much of it has come.
+  final ({int here, int listed, bool ready})? arrived;
+
+  /// Shown once the chapter to read on from has come, while the rest does.
+  final Widget? readButton;
   final VoidCallback onDownload;
 
   @override
@@ -597,7 +607,28 @@ class _CloudPanel extends StatelessWidget {
             ),
             if (downloading) ...[
               const SizedBox(height: 12),
-              const LinearProgressIndicator(),
+              LinearProgressIndicator(
+                value: switch (arrived) {
+                  (:final here, :final listed, ready: _) when here > 0 =>
+                    here / listed,
+                  _ => null,
+                },
+              ),
+              if (arrived case (:final here, :final listed, :final ready)?
+                  when here > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '$here of $listed chapters are here.'
+                  '${ready && readButton != null ? ' You can read while the rest '
+                            'download.' : ''}',
+                  key: const Key('book-arrived'),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ],
+            if (readButton case final button? when arrived?.ready ?? false) ...[
+              const SizedBox(height: 12),
+              button,
             ],
             if (error case final error?) ...[
               const SizedBox(height: 8),
