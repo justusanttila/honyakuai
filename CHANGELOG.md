@@ -72,7 +72,7 @@ check.
 - **Brackets Around Skill Names**: The AI no longer puts <> around every skill name. Brackets are where the original has them, and a skill that is only mentioned reads as He used Shadow Step. Chapters already translated keep theirs until you translate them again.
 - **Quotation Marks in Translations**: With models that don't call tools, a paragraph could be cut off at a quotation mark the model didn't escape. It is saved whole now.
 - **Swiping Between Chapters**: Swipes back and forth over a chapter's end all count, also before the page has settled, and a swipe settles as fast as a tap turns the page.
-- **Back Leaves the Reader**: Tapping Continue reading twice while a long book opened could open the reader twice, and Back then went to the chapter you had jumped from instead of the book page.
+- **Back Leaves the Reader**: Tapping Continue reading twice while a long book opened could open the reader twice, and Back then went to the chapter you had jumped from instead of the book page. The button now takes one tap, and shows a spinner when a book takes a moment to open.
 - **Sepia and Selected Text**: Sepia is clearly warmer than Light, and selected text shows in every reader theme.
 - **Last Read**: Only turning pages marks a book as read; opening one to look at it leaves the Library's order alone.
 - **Review From the Reader**: Every paragraph you selected is marked, in a stronger colour.

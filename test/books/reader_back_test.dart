@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' hide isNull;
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -150,6 +150,7 @@ void main() {
     await tester.tap(find.byKey(const Key('book-read')));
     await tester.tap(find.byKey(const Key('book-read')));
     await settle();
+    expect(find.byType(ReaderView, skipOffstage: false), findsOneWidget);
     await tester.tapAt(const Offset(200, 400));
     await settle();
     await tester.tap(find.byTooltip('Contents'));
@@ -162,6 +163,26 @@ void main() {
     await settle();
     expect(find.byType(ReaderView, skipOffstage: false), findsNothing);
     expect(find.byType(BookScreen), findsOneWidget);
+    expect(find.text('Continue reading'), findsOneWidget);
+
+    // While a book takes a moment to open, its button says so and takes no taps.
+    FilledButton button() => tester.widget(
+      find.descendant(
+        of: find.byKey(const Key('book-read')),
+        matching: find.bySubtype<FilledButton>(),
+      ),
+    );
+    expect(button().onPressed, isNotNull);
+    final opening = ProviderScope.containerOf(
+      tester.element(find.byType(BookScreen)),
+    ).read(openingReaderProvider.notifier);
+    opening.state = 'book';
+    await tester.pump();
+    expect(find.text('Opening…'), findsOneWidget);
+    expect(button().onPressed, isNull);
+    opening.state = null;
+    await tester.pump();
+    expect(button().onPressed, isNotNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);

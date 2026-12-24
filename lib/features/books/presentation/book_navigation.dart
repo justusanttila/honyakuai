@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 
 import '../../../core/providers/database_provider.dart';
 
@@ -9,6 +12,10 @@ import '../../review/presentation/review_providers.dart';
 import '../../translation/presentation/screens/translation_screen.dart';
 import 'book_screen.dart';
 import 'library_layout.dart';
+
+/// The book whose reader is taking a noticeable moment to open; null
+/// otherwise, also while one opens at once, so its button doesn't flicker.
+final openingReaderProvider = StateProvider<String?>((ref) => null);
 
 /// The app's screens stack up as Library → a book's page → its Translate
 /// and Review tabs, with the reader over either. These open a book's
@@ -111,18 +118,37 @@ abstract final class BookRoutes {
     );
   }
 
-  /// Opens the reader on [bookId] where it was left.
+  /// Whether a reader is on its way.
+  static bool _openingReader = false;
+
+  /// How long opening a book takes before its button says so.
+  static const openingShowsAfter = Duration(milliseconds: 200);
+
+  /// Opens the reader on [bookId] where it was left. More taps do nothing
+  /// until it is there, and when that takes a moment
+  /// [openingReaderProvider] names the book.
   static Future<void> openReader(BuildContext context, String bookId) async {
     final container = ProviderScope.containerOf(context, listen: false);
     final navigator = Navigator.of(context);
-    if (await _inCloud(container, bookId)) {
-      return openPageWith(navigator, container, bookId);
+    if (_openingReader) return;
+    _openingReader = true;
+    final opening = container.read(openingReaderProvider.notifier);
+    final shows = Timer(openingShowsAfter, () => opening.state = bookId);
+    final bool inCloud;
+    try {
+      inCloud = await _inCloud(container, bookId);
+      if (!inCloud &&
+          !await container.read(projectControllerProvider).showBook(bookId)) {
+        return;
+      }
+    } finally {
+      _openingReader = false;
+      shows.cancel();
+      if (opening.mounted) opening.state = null;
     }
-    if (!await container.read(projectControllerProvider).showBook(bookId)) {
-      return;
-    }
-    // Tapped again while the book was being opened: a second reader over the
-    // first would have Back land on the place the first still shows.
+    if (inCloud) return openPageWith(navigator, container, bookId);
+    // A second reader over an open one would have Back land on the place
+    // the first still shows.
     if (!navigator.mounted || _isOn(navigator, read(bookId))) return;
     await navigator.push(
       MaterialPageRoute<void>(
