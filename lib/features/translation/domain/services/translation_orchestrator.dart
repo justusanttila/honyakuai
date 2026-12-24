@@ -10,6 +10,7 @@ import '../../../../services/app_logger.dart';
 import '../../../ai/domain/services/ai_service.dart';
 import '../../../books/domain/book_details_service.dart' show BookDetailsOf;
 import '../../../glossary/data/models/glossary.dart';
+import '../../../glossary/data/repositories/glossary_repository.dart';
 import '../../../glossary/domain/services/glossary_names.dart';
 import '../../../glossary/presentation/providers/glossary_provider.dart';
 import '../../../paragraphs/data/save_request.dart';
@@ -85,6 +86,22 @@ class TranslationOrchestrator {
   /// the last run.
   Future<void> beginRun(String bookId) => _requests.startOver(bookId);
 
+  /// Brings [glossary], the run's own list, up to what is stored for
+  /// [projectId]: a term corrected while the run goes on holds from the
+  /// next batch, and isn't written over with what it was before.
+  Future<void> _followGlossary(
+    List<GlossaryEntry> glossary,
+    int? projectId,
+  ) async {
+    if (projectId == null) return;
+    final stored = await GlossaryRepository(
+      database: _db,
+    ).fetchGlossary(projectId: projectId);
+    glossary
+      ..clear()
+      ..addAll(stored);
+  }
+
   /// Translates [batch] of book [bookId] and saves it. New terms the model
   /// names join [glossary], the run's own list, and the glossary of
   /// [projectId] (the open project when null).
@@ -133,6 +150,7 @@ class TranslationOrchestrator {
       );
     }
 
+    await _followGlossary(glossary, projectId);
     final request = await _requests.requestFor(batch);
     if (request == null) {
       AppLogger().i('${batch.label} is already translated, skipping.');
@@ -149,6 +167,8 @@ class TranslationOrchestrator {
     );
     await _db.saveRequest(output);
     if (output.translated.isNotEmpty) {
+      // Again: the model may have been at it for minutes.
+      await _followGlossary(glossary, projectId);
       await _takeGlossaryEntries(
         output,
         glossary,
