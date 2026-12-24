@@ -12,6 +12,7 @@ import 'package:honyakuai/features/review/domain/added_paragraphs.dart';
 import 'package:honyakuai/features/review/domain/chat_title.dart';
 import 'package:honyakuai/features/review/domain/editor_chat.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
+import 'package:honyakuai/features/translation/domain/session/context_pruning.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 import 'package:honyakuai/features/review/domain/review_position.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
@@ -169,6 +170,7 @@ void main() {
         say('Second answer.'),
         // Never done reading: this message ends at the limit of steps.
         for (var i = 0; i < 24; i++) read('s$i'),
+        say('What I found so far.'),
         say('Fourth answer.'),
         say('Fifth answer.'),
       ]);
@@ -208,12 +210,15 @@ void main() {
       await aside.send('Third question');
       expect((aside.entries.last as ErrorEntry).message,
           startsWith('Stopped after too many steps'));
+      expect(aside.entries.whereType<AssistantEntry>().last.text,
+          'What I found so far.');
       await aside.send('Fourth question');
       const said = [
         'First answer.',
         'Second question',
         'Second answer.',
         'Third question',
+        'What I found so far.',
         'Fourth question',
       ];
       expectSent(said);
@@ -229,6 +234,131 @@ void main() {
       await chat.continueFrom(aside);
       await chat.send('Fifth question');
       expectSent([...said, 'Fourth answer.', 'Fifth question']);
+    });
+
+    group('one long answer', () {
+      late EditorWorkspace workspace;
+      const lines = 150;
+
+      setUp(() async {
+        await db.seedBook('long');
+        for (var c = 0; c < 20; c++) {
+          await db.seedChapter('long', c, [
+            for (var i = 0; i < lines; i++)
+              (
+                '彼女は静かに部屋に入ってきて、何も言わずに椅子に座った。$i',
+                'She came quietly into the room and sat down on the chair. $i',
+              ),
+          ]);
+        }
+        workspace = EditorWorkspace(
+          bookId: 'long',
+          repository: repo,
+          loadGlossary: () async => glossary,
+          saveGlossary: (_) async {},
+          retranslate: (_, _, _, {onlyMissing = false}) async => 'done',
+          onEdit: (_) {},
+        );
+      });
+
+      EditorChat chatOn(QueueBackend backend, int contextLength) => EditorChat(
+            workspace: workspace,
+            backend: backend,
+            model: 'm',
+            database: db,
+            contextLength: () => contextLength,
+          );
+
+      mpa.ToolCall read(int chapter) => mpa.ToolCall(
+          id: 'r$chapter',
+          name: 'read_chapter',
+          arguments: {'chapter': chapter, 'from': 1, 'to': lines});
+
+      Map<String, String> results(List<mpa.ChatMessage> request) => {
+            for (final m in request)
+              if (m.toolCallId != null) m.toolCallId!: m.content,
+          };
+
+      test('leaves out the chapters read first between its steps', () async {
+        const limit = 32000;
+        final backend = QueueBackend([
+          for (var c = 1; c <= 20; c++) mpa.ToolTurn(toolCalls: [read(c)]),
+          say('Done.'),
+        ]);
+        final chat = chatOn(backend, limit);
+        await chat.send('Read the whole book');
+
+        expect(chat.entries.last, isA<AssistantEntry>());
+        expect(backend.requests, hasLength(21));
+        var cuts = 0;
+        for (final (step, request) in backend.requests.indexed) {
+          expect(ContextPruner.estimate(request), lessThan(limit - 8000));
+          expect(request.map((m) => m.content),
+              contains(contains('Read the whole book')));
+          if (step == 0) continue;
+          final now = results(request);
+          expect(now, hasLength(step));
+          // The chapter just read is always there.
+          expect(now['r$step'], contains('彼女は'));
+          final before = results(backend.requests[step - 1]);
+          if (before.entries.any((e) => now[e.key] != e.value)) cuts++;
+        }
+        expect(results(backend.requests.last)['r1'], ContextPruner.shedNote);
+        // Not at every step, so most are served from the prompt cache.
+        expect(cuts, lessThan(15));
+        // The next message goes on from the shortened conversation.
+        expect(chat.contextTokens, lessThan(limit));
+      });
+
+      test('gets the first of the chapters it asked for at once when they '
+          'do not fit together', () async {
+        final backend = QueueBackend([
+          mpa.ToolTurn(toolCalls: [for (var c = 1; c <= 12; c++) read(c)]),
+          say('Done.'),
+        ]);
+        await chatOn(backend, 32000).send('Read twelve chapters');
+        final got = results(backend.requests.last);
+        expect(ContextPruner.estimate(backend.requests.last), lessThan(24000));
+        expect(got['r1'], contains('彼女は'));
+        expect(got['r12'], ContextPruner.crowdedNote);
+      });
+
+      test('still reads one chapter in the smallest context', () async {
+        final backend = QueueBackend([
+          for (var c = 1; c <= 3; c++) mpa.ToolTurn(toolCalls: [read(c)]),
+          say('Done.'),
+        ]);
+        await chatOn(backend, 16000).send('Read three chapters');
+        expect(results(backend.requests.last)['r3'], contains('彼女は'));
+      });
+
+      test('a long Japanese chapter is cut, not refused', () async {
+        await db.seedChapter('long', 20, [
+          for (var i = 0; i < lines; i++) ('${'彼女は静かに。' * 50}$i', '$i'),
+        ]);
+        final backend = QueueBackend([
+          mpa.ToolTurn(toolCalls: [read(21)]),
+          say('Done.'),
+        ]);
+        await chatOn(backend, 200000).send('Read it');
+        final got = results(backend.requests.last)['r21']!;
+        expect(got, contains('彼女は'));
+        expect(got, contains('[Cut here'));
+      });
+
+      test('that cannot sum up at the last step still says it stopped',
+          () async {
+        final backend = QueueBackend([
+          for (var i = 0; i < 24; i++)
+            call('l$i', 'list_chapters', const {}),
+        ], failures: {24: StateError('gone')});
+        final chat = chatOn(backend, 128000);
+        await chat.send('Look');
+        expect((chat.entries.last as ErrorEntry).message,
+            startsWith('Stopped after too many steps'));
+        expect(backend.requests.last.last.content,
+            contains('last step this message could take'));
+      });
     });
 
     test('a search shows the text around each match and counts the rest by '

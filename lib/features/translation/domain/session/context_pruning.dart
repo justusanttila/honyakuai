@@ -169,31 +169,74 @@ class ContextPruner {
   /// itself when they fit the limit as they are. In a chat about a book
   /// nearly all of the context is text the model read, which it can read
   /// again; what was said takes little and can't be had back, so this goes
-  /// before dropping any turn.
+  /// before dropping any turn. Results from the index [keepFrom] on stay.
   static List<mpa.ChatMessage> shedResults({
     required List<mpa.ChatMessage> messages,
     required int limit,
     required int incoming,
+    int? keepFrom,
   }) {
     var tokens = estimate(messages) + incoming;
     if (tokens <= limit) return messages;
     final target = (limit * keepRatio).floor();
     final note = estimateText(shedNote);
     return [
-      for (final m in messages)
-        if (m.toolCallId case final id?
-            when tokens > target && estimateText(m.content) > 4 * note)
+      for (final (i, m) in messages.indexed)
+        if (tokens > target &&
+            i < (keepFrom ?? messages.length) &&
+            _isLongResult(m))
           () {
             tokens -= estimateText(m.content) - note;
-            return mpa.ChatMessage.toolResult(
-              toolCallId: id,
-              content: shedNote,
-              isError: m.toolResultIsError,
-            );
+            return _resultWith(m, shedNote);
           }()
         else
           m,
     ];
+  }
+
+  static bool _isLongResult(mpa.ChatMessage m) =>
+      m.toolCallId != null &&
+      estimateText(m.content) > 4 * estimateText(shedNote);
+
+  static mpa.ChatMessage _resultWith(mpa.ChatMessage m, String content) =>
+      mpa.ChatMessage.toolResult(
+        toolCallId: m.toolCallId!,
+        content: content,
+        isError: m.toolResultIsError,
+      );
+
+  /// What stands in for a result that did not fit beside the others the
+  /// model asked for at the same time.
+  static const crowdedNote =
+      '[Left out: this did not fit together with the other results you asked '
+      'for at the same time. Ask for it again on its own.]';
+
+  /// [shedResults] for the next step of an answer that is under way. The
+  /// results of the step just taken stay, as the model has not seen them
+  /// yet. Only when they don't fit even alone does it get the first ones
+  /// and is told to ask for the rest again; one always stays, or it could
+  /// never read anything.
+  static List<mpa.ChatMessage> shedBetweenSteps({
+    required List<mpa.ChatMessage> messages,
+    required int limit,
+    required int incoming,
+  }) {
+    final newest = messages.lastIndexWhere((m) => m.role == 'assistant') + 1;
+    final shed = shedResults(
+      messages: messages,
+      limit: limit,
+      incoming: incoming,
+      keepFrom: newest,
+    );
+    if (identical(shed, messages)) return messages;
+    var tokens = estimate(shed) + incoming;
+    final first = shed.indexWhere(_isLongResult, newest);
+    for (var i = shed.length - 1; i > first && tokens > limit; i--) {
+      if (!_isLongResult(shed[i])) continue;
+      tokens -= estimateText(shed[i].content) - estimateText(crowdedNote);
+      shed[i] = _resultWith(shed[i], crowdedNote);
+    }
+    return shed;
   }
 
   /// How many tokens the answer may take: [wanted], or less when the

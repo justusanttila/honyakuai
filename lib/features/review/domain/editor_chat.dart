@@ -17,6 +17,7 @@ import 'chat_title.dart';
 import 'editor_chat_store.dart';
 import 'editor_tasks.dart';
 import 'editor_tools.dart';
+import 'fitted_backend.dart';
 import 'review_position.dart';
 import 'review_repository.dart';
 
@@ -855,10 +856,23 @@ class EditorChat extends ChangeNotifier {
       ..invalidate();
   }
 
-  mpa.ToolCoordinator _coordinatorFor() {
+  /// The most model rounds one message may take.
+  static const _maxSteps = 24;
+
+  mpa.ToolCoordinator _coordinatorFor({int maxSteps = _maxSteps}) {
     final limit = _contextLength();
     return _coordinator = mpa.ToolCoordinator(
-      service: backend,
+      service: FittedBackend(
+        backend,
+        limit: limit,
+        onShed: (tokens) {
+          AppLogger().i(
+            'Editor chat left out about $tokens tokens the model read '
+            'earlier, to stay under $limit.',
+          );
+          _meter.shrink(tokens);
+        },
+      ),
       tools: [
         for (final tool in buildEditorTools(
           _workspaceForTurn(),
@@ -869,8 +883,12 @@ class EditorChat extends ChangeNotifier {
       ],
       autoApproveRequiredTools: autoApprove,
       options: mpa.ToolRunOptions(
-        maxRounds: 24,
+        maxRounds: maxSteps,
         maxTokens: ContextPruner.outputReserve(limit, _wantedOutput),
+        // Results are cut to [EditorWorkspace.resultCharBudget] characters.
+        // This only has to be out of its way, at three bytes for a Japanese
+        // character; a result past it would be lost whole.
+        maxResultBytes: 256 * 1024,
         temperature: 0.4,
         maxInvalidArgumentRetries: 1,
         maxEmptyTurnRetries: 1,
@@ -1107,6 +1125,7 @@ class EditorChat extends ChangeNotifier {
             'Not run: too many tool calls for one message. Call it again if '
             'you still need it.',
           );
+          await _sumUp();
           entries.add(
             ErrorEntry(
               _id('error'),
@@ -1146,6 +1165,41 @@ class EditorChat extends ChangeNotifier {
     }
     _nameChat().ignore();
     _releaseWork();
+  }
+
+  static const _lastStepNote =
+      '[That was the last step this message could take. Do not call tools '
+      'now. Answer with what you have so far: what you found or did, and '
+      'what is left. The user can write "go on" to continue.]';
+
+  /// Has the model answer from what it has when a message ran out of steps,
+  /// so everything it read is not for nothing. Without a usable answer the
+  /// conversation stays as it was.
+  Future<void> _sumUp() async {
+    if (_cancel?.isCancelled ?? false) return;
+    final shown = entries.length;
+    mpa.ToolRunOutcome? outcome;
+    try {
+      outcome = await _coordinatorFor(maxSteps: 1).run(
+        mpa.MessagesContext([
+          ..._messages,
+          mpa.ChatMessage(role: 'user', content: _lastStepNote),
+        ]),
+        model: model,
+        cancelToken: _cancel,
+        toolChoice: const mpa.ToolChoice.none(),
+        onEvent: _onEvent,
+      );
+    } catch (e) {
+      AppLogger().w('The editor chat could not sum up: $e');
+    }
+    if (outcome?.finalText.trim().isNotEmpty ?? false) {
+      _messages = List.of(outcome!.messages);
+    } else {
+      // Half an answer the model won't remember would only confuse.
+      entries.removeRange(shown, entries.length);
+      _streaming = null;
+    }
   }
 
   void _endTurn() {

@@ -658,7 +658,15 @@ because they reject forced tool choice.
   length, the chapters and other long tool results in it are replaced with
   a short note first, oldest first (`ContextPruner.shedResults`), as the
   model can read them again; only then are the oldest turns dropped, whole.
-  This happens before each message, not between the steps of one answer.
+  This happens before each message. Between the steps of one answer
+  `FittedBackend` does the first part: it wraps the model service, and
+  before each request leaves out the results read first, keeping those the
+  model has not seen yet. If one step asked for more than fits at once, it
+  gets the first results and a note to ask for the rest again.
+  One message takes at most 24 steps and 64 tool calls. At either limit the
+  model gets one more request without tools to say what it found and what is
+  left, and the chat says the user can write "go on". Of more than 16 calls
+  in one step, the rest are answered as not run, for the model to repeat.
   `search` lists 25 matches, long paragraphs only around the match, and
   counts the rest by chapter, so one search takes little of the context.
   They are the last ones up to where the user is
