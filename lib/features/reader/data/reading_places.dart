@@ -116,10 +116,12 @@ class ReadingPlaces {
         bookId,
       ]);
 
-  /// Records that [bookId] was read to the end of the chapter [key].
-  Future<void> finished(String bookId, String key) async {
+  /// Records how far into [bookId] the reader is: past every chapter before
+  /// [key], and past that one too [atEnd] of it.
+  Future<void> reached(String bookId, String key, {required bool atEnd}) async {
     final index = await _chapterIndexOf(bookId, key);
-    if (index != null) await db.booksDao.raiseChaptersRead(bookId, index + 1);
+    if (index == null) return;
+    await db.booksDao.setChaptersRead(bookId, atEnd ? index + 1 : index);
   }
 
   DateTime? _readAt(String bookId) {

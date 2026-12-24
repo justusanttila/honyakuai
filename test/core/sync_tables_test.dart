@@ -617,8 +617,8 @@ void main() {
     expect((await db.booksDao.getBook('new'))!.chaptersRead, isNull);
   });
 
-  test('of what two devices read, the furthest stays on both, whichever '
-      'was read last', () async {
+  test('how far a book is read follows the device that read last, also '
+      'back', () async {
     final a = await device('a');
     final b = await device('b');
     final book = await importBook(a);
@@ -627,16 +627,16 @@ void main() {
     Future<int?> readOn(_Device d) async =>
         (await d.db.booksDao.getBook(book.id))!.chaptersRead;
 
-    await a.db.booksDao.raiseChaptersRead(book.id, 50);
+    await a.db.booksDao.setChaptersRead(book.id, 50);
     await Future<void>.delayed(const Duration(milliseconds: 5));
-    await b.db.booksDao.raiseChaptersRead(book.id, 31);
+    await b.db.booksDao.setChaptersRead(book.id, 31);
     await b.sync.sync([libraryScope]);
     for (var i = 0; i < 2; i++) {
       await a.sync.sync([libraryScope]);
       await b.sync.sync([libraryScope]);
     }
-    expect(await readOn(a), 50);
-    expect(await readOn(b), 50);
+    expect(await readOn(a), 31);
+    expect(await readOn(b), 31);
   });
 
   test('summary lines reach the other device; one written on both for the '

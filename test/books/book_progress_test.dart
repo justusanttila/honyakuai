@@ -35,7 +35,7 @@ void main() {
       }
       await db.booksDao.saveDetails('book', totalChapters: total);
       await db.booksDao.setReadAsIs('book', readAsIs);
-      await db.booksDao.raiseChaptersRead('book', read);
+      await db.booksDao.setChaptersRead('book', read);
     });
     await tester.pumpWidget(
       ProviderScope(
@@ -71,10 +71,10 @@ void main() {
     expect(bars(tester), [0.5, 0.5, 0.1]);
 
     // The second chapter isn't translated, so it isn't one of those read.
-    await tester.runAsync(() => db.booksDao.raiseChaptersRead('book', 2));
+    await tester.runAsync(() => db.booksDao.setChaptersRead('book', 2));
     await settle(tester);
     expect(stat(tester, 'read'), '1 of 2');
-    await tester.runAsync(() => db.booksDao.raiseChaptersRead('book', 3));
+    await tester.runAsync(() => db.booksDao.setChaptersRead('book', 3));
     await settle(tester);
     expect(stat(tester, 'read'), '2 of 2');
     await close(tester);

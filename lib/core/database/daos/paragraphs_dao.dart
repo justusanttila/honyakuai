@@ -638,7 +638,7 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
 
   /// Per book: the chapters stored, how many of them are translated, and
   /// how many of those that can be read (the translated ones, or all of a
-  /// book read as is) the reader has read.
+  /// book read as is) come before the reader's place.
   /// Books with no chapters stored yet are left out.
   Stream<Map<String, ({int stored, int translated, int read})>>
   watchChapterCounts() => _watchBook(

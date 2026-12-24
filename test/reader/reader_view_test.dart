@@ -1580,40 +1580,40 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a chapter counts as read once its last page is turned to, and '
-      'reading an old one again takes nothing back', (tester) async {
+  testWidgets('what is read follows the place, by jumping too, and back', (
+    tester,
+  ) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
     await pump(tester, db);
-    Future<int> read() async => (await tester.runAsync(() async {
+    Future<int?> read() => tester.runAsync<int?>(() async {
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      return (await db.booksDao.getBook('book'))!.chaptersRead ?? 0;
-    }))!;
-    Future<void> turn(double x) async {
-      await tester.tapAt(Offset(x, 320));
+      return (await db.booksDao.getBook('book'))!.chaptersRead;
+    });
+    Future<void> open(String title) async {
+      await tester.tap(find.byTooltip('Contents'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining(title).last);
       await tester.pumpAndSettle();
     }
 
-    // Looking into the second chapter and back reads neither.
-    await tester.tap(find.byTooltip('Contents'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Second').last);
-    await tester.pumpAndSettle();
-    await turn(20);
-    expect(await read(), 0);
+    // Opening the book says nothing yet.
+    expect(await read(), isNull);
 
-    // On its last page the first chapter is read, by turning to it.
-    await turn(20);
+    // The second chapter is one page, so it is at its end at once.
+    await open('Second');
+    expect(await read(), 2);
+    // Going back to an earlier chapter takes the progress back.
+    await open('Opening');
     expect(await read(), 0);
-    await turn(380);
+    // The last page of a chapter counts it in.
+    await open('Second');
+    await tester.tapAt(const Offset(20, 320));
+    await tester.pumpAndSettle();
     expect(await read(), 1);
-    await turn(380);
-    expect(await read(), 2);
-
-    await turn(20);
-    await turn(20);
-    await turn(380);
-    expect(await read(), 2);
+    await tester.tapAt(const Offset(20, 320));
+    await tester.pumpAndSettle();
+    expect(await read(), 0);
     await unmount(tester);
   });
 

@@ -121,6 +121,9 @@ abstract final class BookRoutes {
     if (!await container.read(projectControllerProvider).showBook(bookId)) {
       return;
     }
+    // Tapped again while the book was being opened: a second reader over the
+    // first would have Back land on the place the first still shows.
+    if (!navigator.mounted || _isOn(navigator, read(bookId))) return;
     await navigator.push(
       MaterialPageRoute<void>(
         settings: RouteSettings(name: read(bookId)),

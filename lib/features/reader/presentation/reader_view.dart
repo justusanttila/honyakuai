@@ -703,54 +703,32 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     return best;
   }
 
-  /// Keeps the place. With [read] it also counts as reading the book, as
-  /// turning a page does and jumping to one (Contents, the slider) doesn't.
+  /// Keeps the place, and how much of the book lies before it. With [read]
+  /// the book also counts as read just now, as turning a page does and
+  /// jumping to one (Contents, the slider) doesn't.
   void _savePosition({required bool read}) {
     final book = _book;
     final anchor = _currentAnchor;
     if (!mounted || book == null || anchor == null) return;
-    if (read) {
-      final finished = _finishedChapter(anchor);
-      if (finished != null) {
-        unawaited(_places.finished(widget.bookId, finished.key));
-      }
+    final chapter = book.chapters[_chapter];
+    final position = ReaderPosition(chapter.key, anchor.block, anchor.offset);
+    final before = ref.read(readerPositionProvider(widget.bookId));
+    // The page a book first opens on says nothing yet: its place on another
+    // device may still be on the way.
+    if (before != null && before != position) {
+      unawaited(
+        _places.reached(
+          widget.bookId,
+          chapter.key,
+          atEnd:
+              !chapter.isMissing &&
+              _currentPage! + _per >= _span!.pages!.length,
+        ),
+      );
     }
     ref
         .read(readerPositionProvider(widget.bookId).notifier)
-        .save(
-          ReaderPosition(
-            book.chapters[_chapter].key,
-            anchor.block,
-            anchor.offset,
-          ),
-          read: read,
-        );
-  }
-
-  /// The chapter a page turned to [now] reads to its end: the open one on
-  /// its last page, or the one before when the turn went on from it. Null
-  /// for a turn back, or in the middle of a chapter. A chapter only looked
-  /// into this way isn't read, nor are those before it.
-  ReaderChapter? _finishedChapter(_Anchor now) {
-    final chapters = _book!.chapters;
-    final before = ref.read(readerPositionProvider(widget.bookId));
-    if (before == null) return null;
-    final from = chapters.indexWhere((c) => c.key == before.chapterKey);
-    if (from < 0 || from > _chapter) return null;
-    if (from == _chapter &&
-        (now.block < before.block ||
-            (now.block == before.block && now.offset <= before.offset))) {
-      return null;
-    }
-    final onLastPage = _currentPage! + _per >= _span!.pages!.length;
-    for (final chapter in [
-      if (onLastPage) chapters[_chapter],
-      if (from < _chapter) chapters[_chapter - 1],
-    ]) {
-      // The page in place of untranslated chapters has nothing to read.
-      if (chapter.missing.isEmpty) return chapter;
-    }
-    return null;
+        .save(position, read: read);
   }
 
   /// Runs [_settled] after the next frame, and asks for that frame: a page

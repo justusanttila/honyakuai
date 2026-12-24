@@ -1625,9 +1625,9 @@ class Book extends DataClass implements Insertable<Book> {
   /// followed book, on any device; those since are its new ones.
   final int? seenChapters;
 
-  /// How far the book was ever read, on any device: the chapters from the
-  /// start up to the furthest one read to its end. Reading an old chapter
-  /// again leaves it where it is. Null for a book not read yet.
+  /// How far into the book the reader is: the chapters before the one it
+  /// was left in, and that one too on its last page. It follows the place,
+  /// forwards and back. Null for a book not read yet.
   final int? chaptersRead;
   const Book({
     required this.id,
