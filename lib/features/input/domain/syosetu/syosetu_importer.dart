@@ -154,17 +154,22 @@ class SyosetuImportResult {
   }) : listedEpisodes = listedEpisodes ?? episodeCount;
 
   /// The same without the chapters' text, to keep once they are stored.
-  SyosetuImportResult withoutText() => SyosetuImportResult(
-    novel: novel,
-    title: title,
-    author: author,
-    episodeCount: episodeCount,
-    missingEpisodes: missingEpisodes,
-    cachedEpisodes: cachedEpisodes,
-    keptEpisodes: keptEpisodes,
-    skippedEpisodes: skippedEpisodes,
-    listedEpisodes: listedEpisodes,
-  );
+  SyosetuImportResult withoutText() => withText(const []);
+
+  /// The same with [episodes] as the chapters' text.
+  SyosetuImportResult withText(List<(int, SyosetuEpisode)> episodes) =>
+      SyosetuImportResult(
+        novel: novel,
+        title: title,
+        author: author,
+        episodes: episodes,
+        episodeCount: episodeCount,
+        missingEpisodes: missingEpisodes,
+        cachedEpisodes: cachedEpisodes,
+        keptEpisodes: keptEpisodes,
+        skippedEpisodes: skippedEpisodes,
+        listedEpisodes: listedEpisodes,
+      );
 
   /// The chapters as the app stores them, placed in the book from [from] on.
   /// Read on a worker isolate: parsing a whole novel here would stall the
@@ -219,12 +224,17 @@ class SyosetuImporter {
   /// What the library has of a book, by its id.
   Future<HeldChapters?> Function(String bookId)? held;
 
+  /// Takes each chapter as soon as it is downloaded: the import as far as it
+  /// has come, with only that chapter's text. The next one waits for it.
+  Future<void> Function(SyosetuImportResult soFar)? onChapter;
+
   SyosetuImporter({
     required this.fetch,
     required this.workDir,
     this.requestDelay = const Duration(milliseconds: 500),
     this.maxAttempts = 4,
     this.held,
+    this.onChapter,
     Future<void> Function(Duration)? sleep,
   }) : sleep = sleep ?? Future.delayed;
 
@@ -408,6 +418,27 @@ class SyosetuImporter {
     final episodes = <(int, SyosetuEpisode)>[];
     final missing = <int>[];
     var cached = 0;
+    final kept = previous?.count ?? 0;
+
+    SyosetuImportResult resultWith(List<(int, SyosetuEpisode)> text) =>
+        SyosetuImportResult(
+          novel: novel,
+          title: title,
+          author: author,
+          episodes: text,
+          episodeCount: kept + episodes.length,
+          missingEpisodes: [...missing],
+          cachedEpisodes: cached,
+          keptEpisodes: kept,
+          skippedEpisodes:
+              (previous?.first ?? episodes.map((e) => e.$1).firstOrNull ?? 1) -
+              1,
+          listedEpisodes: allLinks.isEmpty ? kept + episodes.length : listed,
+        );
+    Future<void> add(int number, SyosetuEpisode episode) async {
+      episodes.add((number, episode));
+      await onChapter?.call(resultWith([episodes.last]));
+    }
 
     if (allLinks.isEmpty) {
       final story = pages.first.shortStory;
@@ -417,7 +448,7 @@ class SyosetuImporter {
           'deleted, or the page layout has changed.',
         );
       }
-      if (previous == null) episodes.add((1, story));
+      if (previous == null) await add(1, story);
     } else if (links.isNotEmpty) {
       // ── Episodes ─────────────────────────────────────────────────────────
       for (var i = 0; i < links.length; i++) {
@@ -451,14 +482,14 @@ class SyosetuImporter {
           missing.add(link.number);
           continue;
         }
-        episodes.add((
+        await add(
           link.number,
           SyosetuEpisode(
             title: ep.title.isEmpty ? link.title : ep.title,
             bodyHtml: ep.bodyHtml,
             source: novel.isKakuyomu ? '${novel.episodeUriOf(link)}' : null,
           ),
-        ));
+        );
       }
       report('episodes', links.length, links.length, 'Downloaded chapters');
     }
@@ -470,22 +501,8 @@ class SyosetuImporter {
       );
     }
 
-    final kept = previous?.count ?? 0;
-    final total = kept + episodes.length;
     report('writing', 0, 0, 'Adding the chapters to the library…');
-    return SyosetuImportResult(
-      novel: novel,
-      title: title,
-      author: author,
-      episodes: episodes,
-      episodeCount: total,
-      missingEpisodes: missing,
-      cachedEpisodes: cached,
-      keptEpisodes: kept,
-      skippedEpisodes:
-          (previous?.first ?? episodes.map((e) => e.$1).firstOrNull ?? 1) - 1,
-      listedEpisodes: allLinks.isEmpty ? total : listed,
-    );
+    return resultWith(episodes);
   }
 
   /// Table of contents page [page], where episode [number] should be. Null

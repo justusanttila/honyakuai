@@ -296,8 +296,8 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
     showNovelSearch(navigator.context);
   }
 
-  /// Once an import is done while this dialog is open, the novel counts
-  /// as imported before.
+  /// Once an import has ended while this dialog is open, the novel counts
+  /// as imported before: one that was stopped has the chapters it got to.
   Future<void> _openFinished(WebNovelImport job) async {
     if (!mounted) return;
     setState(() => _previousFor = null);
@@ -322,7 +322,7 @@ class _SyosetuImportDialogState extends ConsumerState<SyosetuImportDialog> {
         ),
         (before, now) {
           final done = _imports.byId(jobId);
-          if (now == WebNovelImportStage.done && done != null) {
+          if (done != null && !done.running) {
             _openFinished(done);
           }
         },
