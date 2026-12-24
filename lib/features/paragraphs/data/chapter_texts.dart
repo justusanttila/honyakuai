@@ -22,13 +22,35 @@ extension ChapterTexts on AppDatabase {
     return chapterTextOf(chapter, await paragraphsDao.rowsOf(chapter.id));
   }
 
-  /// Every chapter of the book with its text, in order.
-  Future<List<ChapterText>> chapterTexts(String bookId) async {
-    final rows = await paragraphsDao.rowsOfBook(bookId);
-    return [
+  /// The chapters of the book with their text, in order: those of [only],
+  /// by index, or all. All of a long novel is a lot to hold; what can do with
+  /// a part at a time reads [chapterTextsInTurn].
+  Future<List<ChapterText>> chapterTexts(
+    String bookId, {
+    Set<int>? only,
+  }) async => [
+    await for (final part in chapterTextsInTurn(bookId, only: only)) ...part,
+  ];
+
+  /// [chapterTexts], some chapters at a time.
+  Stream<List<ChapterText>> chapterTextsInTurn(
+    String bookId, {
+    Set<int>? only,
+  }) async* {
+    if (only != null && only.isEmpty) return;
+    final chapters = [
       for (final chapter in await chaptersDao.getChaptersByBook(bookId))
-        chapterTextOf(chapter, rows[chapter.id] ?? const []),
+        if (only == null || only.contains(chapter.chapterIndex)) chapter,
     ];
+    const size = 40;
+    for (var start = 0; start < chapters.length; start += size) {
+      final part = chapters.skip(start).take(size);
+      final rows = await paragraphsDao.rowsOfChapters(part.map((c) => c.id));
+      yield [
+        for (final chapter in part)
+          chapterTextOf(chapter, rows[chapter.id] ?? const []),
+      ];
+    }
   }
 
   /// The notes on [chapter], in the order of its text.

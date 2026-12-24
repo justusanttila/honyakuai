@@ -9,6 +9,7 @@ import '../../../core/language/language_profile.dart';
 import '../../../services/app_logger.dart';
 import '../../../services/background_work.dart';
 import '../../../services/work_notices.dart';
+import '../../paragraphs/domain/chapter_text.dart';
 import '../../translation/domain/session/context_pruning.dart';
 import '../../translation/domain/session/context_usage.dart';
 import 'added_paragraphs.dart';
@@ -899,6 +900,15 @@ class EditorChat extends ChangeNotifier {
         onTasks: (list) => tasks = list.tasks.isEmpty ? null : list,
         shownBefore: ws.shownBefore,
         summariesBefore: summariesBefore,
+        readersPlace: () async => switch (position?.call()) {
+          final open? => (
+            chapterIndex: open.chapterIndex,
+            number: ChapterText.parseAlias(
+              open.selected ?? open.lastVisible ?? '',
+            )?.number,
+          ),
+          null => await ws.readersPlace?.call(),
+        },
         onEdit: (edit) {
           (edits ?? _turnEdits).add(edit);
           ws.onEdit(edit);

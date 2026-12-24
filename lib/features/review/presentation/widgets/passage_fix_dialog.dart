@@ -26,10 +26,8 @@ Future<void> translatePassagesAgain(
     return;
   }
   final repository = ref.read(reviewRepositoryProvider);
-  final chapters = await repository.openChapters(bookId);
+  final targets = await repository.passagesToRedo(bookId, aliases: aliases);
   if (!context.mounted) return;
-
-  final targets = flaggedPassages(chapters, aliases: aliases);
   if (targets.isEmpty) {
     snacks.info('There is no original text to translate here.');
     return;

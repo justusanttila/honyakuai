@@ -274,13 +274,85 @@ void main() {
       expect(all[1], allOf(startsWith('c1.2 EN: …'), endsWith('…')));
       expect(all[1], contains('Mira came in.'));
       expect(all[1].length, lessThan(220));
-      expect(all.last, '…and 5 more: chapter 2 (5).');
+      expect(
+        all.last,
+        '5 later, not listed: chapter 2 (5). List them with after: c2.5.',
+      );
       expect(answers['ja']![1], contains('前ミラ後'));
       expect(answers['ja']![1].length, lessThan(100));
       expect(answers['rest'], [for (var i = 5; i < 10; i++) 'c2.${i + 1} EN: Mira $i.']);
       expect(answers['one'], hasLength(10));
       final before = 20 * long.length;
       expect(all.join('\n').length, lessThan(before ~/ 5));
+    });
+
+    test('a search looks back from where the user is, and in Ask it does '
+        'not tell what comes later', () async {
+      await db.seedBook('long');
+      for (var c = 0; c < 40; c++) {
+        await db.seedChapter('long', c, [
+          ('ミラだ。', 'Mira $c.'),
+          ('雨。', 'Rain.'),
+        ]);
+      }
+      Future<List<List<String>>> ask(
+        List<Map<String, Object?>> searches, {
+        ({int chapterIndex, int number})? upTo,
+      }) async {
+        final tools = buildEditorTools(
+          EditorWorkspace(
+            bookId: 'long',
+            repository: repo,
+            loadGlossary: () async => glossary,
+            saveGlossary: (_) async {},
+            retranslate: (_, _, _, {onlyMissing = false}) async => 'done',
+            onEdit: (_) {},
+            summariesBefore: upTo,
+            readersPlace: () async => (chapterIndex: 29, number: null),
+          ),
+          EditorMode.edit,
+        );
+        final search = tools.firstWhere((t) => t.definition.name == 'search');
+        return [
+          for (final args in searches)
+            (await search.handler(
+              mpa.ToolCall(id: 's', name: 'search', arguments: args),
+            )).content.split('\n'),
+        ];
+      }
+
+      final [near, back, on] = await ask([
+        {'query': 'mira'},
+        {'query': 'mira', 'before': 'c6.1'},
+        {'query': 'mira', 'after': 'c30.1'},
+      ]);
+      expect(near.first, startsWith('5 earlier, not listed: chapter 5 (1), '));
+      expect(near.first, endsWith('List them with before: c6.1.'));
+      expect(near[1], 'c6.1 EN: Mira 5.');
+      expect(near[25], 'c30.1 EN: Mira 29.');
+      expect(near.last, startsWith('10 later, not listed: chapter 31 (1), '));
+      expect(near.last, endsWith('List them with after: c30.1.'));
+      expect(back.take(5), [
+        for (var c = 0; c < 5; c++) 'c${c + 1}.1 EN: Mira $c.',
+      ]);
+      expect(on, hasLength(10));
+
+      final [aside, ahead, everywhere] = await ask(
+        [
+          {'query': 'mira'},
+          {'query': 'mira', 'chapter': 12},
+          {'query': 'mira', 'after': 'c10.1'},
+        ],
+        upTo: (chapterIndex: 9, number: 1),
+      );
+      expect(aside.take(10), [
+        for (var c = 0; c < 10; c++) 'c${c + 1}.1 EN: Mira $c.',
+      ]);
+      expect(aside, hasLength(11));
+      expect(aside.last, startsWith('30 more after the passage'));
+      expect(aside.last, isNot(contains('Mira')));
+      expect(ahead.first, 'No matches up to the passage.');
+      expect(everywhere.first, 'c11.1 EN: Mira 10.');
     });
 
     test('a chapter is read from one paragraph to another, and a read '

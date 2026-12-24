@@ -10,6 +10,9 @@ import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../glossary/data/repositories/glossary_repository.dart';
 import '../../glossary/presentation/providers/glossary_provider.dart';
+import '../../reader/domain/reader_document.dart' show chapterIdOfKey;
+import '../../reader/presentation/reader_providers.dart'
+    show readerPositionProvider;
 import '../../translation/domain/session/translation_context_settings.dart';
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart'
@@ -150,6 +153,16 @@ final editorWorkspaceProvider = Provider.family<EditorWorkspace?, String>((
           cancelToken: cancelToken,
           turnId: turnId,
         ),
+    readersPlace: () async {
+      final key = ref.read(readerPositionProvider(bookId))?.chapterKey;
+      final id = key == null ? null : chapterIdOfKey(key);
+      final chapter = id == null
+          ? null
+          : await ref.read(databaseProvider).chaptersDao.getChapter(id);
+      return chapter == null || chapter.bookId != bookId
+          ? null
+          : (chapterIndex: chapter.chapterIndex, number: null);
+    },
     onEdit: (_) {},
     onTitlesChanged: () =>
         ref.read(bookStructureRevisionProvider.notifier).state++,

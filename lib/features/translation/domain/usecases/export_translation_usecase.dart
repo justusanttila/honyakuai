@@ -31,7 +31,7 @@ class ExportTranslationUsecase {
     String? originalLanguage,
   }) async {
     final texts = {
-      for (final text in await repository.db.chapterTexts(bookId))
+      for (final text in await repository.db.chapterTexts(bookId, only: only))
         text.chapterId: text,
     };
     return [

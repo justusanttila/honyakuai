@@ -182,17 +182,27 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
         readsFrom: {chapters, paragraphs},
       ).map((row) => row.read<String>('source')).get();
 
-  /// The rows of every chapter of the book, by chapter id, in order.
-  Future<Map<int, List<ParagraphRow>>> rowsOfBook(String bookId) async {
+  /// The rows of every chapter of the book, by chapter id, in order. That
+  /// is the whole text of the book: only for work that needs all of it.
+  Future<Map<int, List<ParagraphRow>>> rowsOfBook(String bookId) => _rowsWhere(
+    (p) => p.chapterId.isInQuery(
+      selectOnly(chapters)
+        ..addColumns([chapters.id])
+        ..where(chapters.bookId.equals(bookId)),
+    ),
+  );
+
+  /// The rows of the chapters [chapterIds], by chapter id, in order.
+  Future<Map<int, List<ParagraphRow>>> rowsOfChapters(
+    Iterable<int> chapterIds,
+  ) => _rowsWhere((p) => p.chapterId.isIn(chapterIds));
+
+  Future<Map<int, List<ParagraphRow>>> _rowsWhere(
+    Expression<bool> Function($ParagraphsTable) where,
+  ) async {
     final rows =
         await (select(paragraphs)
-              ..where(
-                (p) => p.chapterId.isInQuery(
-                  selectOnly(chapters)
-                    ..addColumns([chapters.id])
-                    ..where(chapters.bookId.equals(bookId)),
-                ),
-              )
+              ..where(where)
               ..orderBy([
                 (p) => OrderingTerm.asc(p.chapterId),
                 (p) => OrderingTerm.asc(p.position),
