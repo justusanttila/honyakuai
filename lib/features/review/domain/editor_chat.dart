@@ -554,6 +554,7 @@ class EditorChat extends ChangeNotifier {
         },
       ),
     );
+    notifyListeners();
     var addedBlock = '';
     if (added.isNotEmpty) {
       busy = true;

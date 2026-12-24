@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:conversation_ui/conversation_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
@@ -288,6 +290,9 @@ class AskPanelState extends State<AskPanel> {
   final _question = TextEditingController();
   final _focus = FocusNode();
   final _scroll = KeepEndScrollController();
+
+  /// The last question with its answer.
+  final _askedKey = GlobalKey();
   StreamSubscription<String>? _subscription;
   CancelToken? _cancel;
   GenerationPhase _phase = GenerationPhase.waiting;
@@ -421,13 +426,17 @@ class AskPanelState extends State<AskPanel> {
   }
 
   /// Moves the question just sent to the top, its answer coming in below.
-  /// The last turn is at least as tall as the view, so the end of the list
-  /// is where the question is at the top.
+  /// The last turn is at least as tall as the view, so there is room to.
   void _showQuestion() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
+      final asked = _askedKey.currentContext?.findRenderObject();
+      if (!mounted || !_scroll.hasClients || asked == null) return;
+      // Not the end of the list: some of the answer may be there already.
+      final top = RenderAbstractViewport.of(
+        asked,
+      ).getOffsetToReveal(asked, 0).offset;
       _scroll.animateTo(
-        _scroll.position.maxScrollExtent,
+        math.min(top, _scroll.position.maxScrollExtent),
         duration: const Duration(milliseconds: 250),
         curve: Curves.easeOut,
       );
@@ -764,6 +773,7 @@ class AskPanelState extends State<AskPanel> {
           children: [
             ...before,
             ConstrainedBox(
+              key: _askedKey,
               constraints: BoxConstraints(
                 minHeight: asked.isEmpty || !earlier
                     ? 0
