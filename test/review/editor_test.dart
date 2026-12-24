@@ -15,6 +15,7 @@ import 'package:honyakuai/features/review/domain/editor_tools.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 import 'package:honyakuai/features/review/domain/review_position.dart';
 import 'package:honyakuai/features/review/domain/review_repository.dart';
+import 'package:honyakuai/features/review/domain/selected_place.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
 import 'package:honyakuai/services/background_work.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
@@ -1367,6 +1368,25 @@ void main() {
       expect(shown.first.text, 'Is this chapter fine?');
       expect(shown.first.mode, EditorMode.discuss);
       expect(shown.last.text, 'Thanks');
+    });
+
+    test('of several same words in an added paragraph the ones meant are marked', () async {
+      final backend = QueueBackend([say('Him.')]);
+      final chat = chatWith(backend, [])..setMode(EditorMode.discuss);
+      await chat.send('Who?', added: [
+        AddedParagraph(
+          chapterIndex: 0,
+          number: 2,
+          words: '彼',
+          place: SelectedPlace.of('彼は彼に会った。', 2, 3),
+        ),
+      ]);
+      expect(
+        backend.requests.first.last.content,
+        contains('Selected in it: "彼"\n${SelectedPlace.of('彼は彼に会った。', 2, 3)!.told}\n[End'),
+      );
+      // Read back, the words are still found.
+      expect(chat.entries.whereType<UserEntry>().single.words, {'c1.2': '彼'});
     });
 
     test('added paragraphs go with the message and show as aliases', () async {

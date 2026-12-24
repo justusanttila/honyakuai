@@ -11,6 +11,7 @@ import '../../../core/presentation/app_snack_bar.dart';
 import '../../../core/providers/ai_service_provider.dart';
 import '../../../services/app_logger.dart';
 import '../../ai/presentation/chat_composer_style.dart';
+import '../../review/domain/selected_place.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../review/presentation/widgets/ask_panel.dart';
 import '../domain/reader_document.dart';
@@ -21,6 +22,7 @@ class PanelSelection {
   const PanelSelection({
     required this.text,
     required this.passages,
+    this.place,
     this.flagged = const {},
     this.original = false,
     this.untranslated = false,
@@ -31,6 +33,10 @@ class PanelSelection {
 
   /// The paragraphs they are in; never empty.
   final List<SelectedPassage> passages;
+
+  /// Which words of the paragraph they are, when it has the same ones
+  /// elsewhere too.
+  final SelectedPlace? place;
 
   /// Those of the paragraphs that are flagged already.
   final Set<ParagraphRef> flagged;
@@ -221,6 +227,7 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
         first: numbers.reduce(math.min),
         last: numbers.reduce(math.max),
         selection: selection.text,
+        place: selection.place,
         question: question,
         // The original shows where there is no translation.
         inSource: selection.untranslated,

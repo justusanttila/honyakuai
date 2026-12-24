@@ -14,6 +14,7 @@ import 'package:super_sliver_list/super_sliver_list.dart';
 import '../../../core/platform/volume_keys.dart';
 import '../../books/presentation/book_navigation.dart';
 import '../../books/presentation/book_providers.dart';
+import '../../review/domain/selected_place.dart';
 import '../../review/presentation/review_providers.dart';
 import '../../review/presentation/widgets/editor_chat_panel.dart'
     show assistantTabIndex;
@@ -1061,6 +1062,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
           _picked = PanelSelection(
             text: selected,
             passages: passages,
+            place: _placeOf(chapter, _pickedRanges),
             flagged: _flaggedOnChapter,
             original: book.original,
             untranslated: passages.every((p) => untranslated.contains(p.ref)),
@@ -1069,6 +1071,18 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         _setChrome(false);
       })
       ..ensureVisualUpdate();
+  }
+
+  /// Which words of their paragraph the selected ones are. Words over
+  /// several paragraphs hardly come up twice.
+  static SelectedPlace? _placeOf(
+    ReaderChapter chapter,
+    List<_HeldRange> ranges,
+  ) {
+    if (ranges.length != 1) return null;
+    final range = ranges.single;
+    final block = chapter.blocks[range.block] as ReaderTextBlock;
+    return SelectedPlace.of(block.text.plain, range.start, range.end);
   }
 
   static _HeldRange _heldRange(

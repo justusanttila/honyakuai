@@ -27,6 +27,7 @@ import '../../domain/editor_tools.dart' show EditorMode;
 import '../../domain/passage_retranslator.dart' show PassageFlagKind;
 import '../../domain/review_position.dart';
 import '../../domain/review_repository.dart';
+import '../../domain/selected_place.dart';
 import '../../domain/translation_issue.dart';
 import '../../domain/misalignment.dart';
 import '../../domain/translation_shift.dart';
@@ -676,7 +677,7 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
                           : () => _shift(p),
                       onFixMisaligned: () => _fixMisaligned(p),
                       onNote: () => _note(p),
-                      onAddWords: (words) => _addWords(p, words),
+                      onAddWords: (words, place) => _addWords(p, words, place),
                       onRetranslate: () => _retranslateParagraph(p),
                       onToggleAdded: () => _toggleAdded(p),
                     );
@@ -713,23 +714,27 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
 
   /// Adds [p] to the assistant's next message for the [words] selected in
   /// it, also when it was added before.
-  void _addWords(ChapterParagraph p, String words) {
-    final paragraph = _added(p, words: words);
+  void _addWords(ChapterParagraph p, String words, SelectedPlace? place) {
+    final paragraph = _added(p, words: words, place: place);
     final others = ref
         .read(addedParagraphsProvider(widget.bookId))
         .where((a) => a != paragraph);
     _setAdded(p, [...others, paragraph], true);
   }
 
-  AddedParagraph _added(ChapterParagraph p, {String words = ''}) =>
-      AddedParagraph(
-        chapterIndex: widget.chapter.chapterIndex,
-        number: p.number,
-        preview: words.isEmpty
-            ? previewOf(p.translation, p.source)
-            : previewOf(words, ''),
-        words: words,
-      );
+  AddedParagraph _added(
+    ChapterParagraph p, {
+    String words = '',
+    SelectedPlace? place,
+  }) => AddedParagraph(
+    chapterIndex: widget.chapter.chapterIndex,
+    number: p.number,
+    preview: words.isEmpty
+        ? previewOf(p.translation, p.source)
+        : previewOf(words, ''),
+    words: words,
+    place: place,
+  );
 
   void _setAdded(ChapterParagraph p, List<AddedParagraph> added, bool isIn) {
     HapticFeedback.selectionClick();

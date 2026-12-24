@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../domain/review_repository.dart';
+import '../../domain/selected_place.dart';
 import 'searchable_source.dart';
 
 /// Reads and saves the paragraphs [ParagraphFields] edits.
@@ -30,6 +31,7 @@ class ParagraphFields extends StatefulWidget {
     required this.editor,
     required this.shown,
     required this.selection,
+    this.place,
     required this.onDraft,
     required this.onSaved,
     required this.onBack,
@@ -45,6 +47,9 @@ class ParagraphFields extends StatefulWidget {
 
   /// The words that were selected; the cursor starts at them.
   final String selection;
+
+  /// Which of them, when they come up more than once.
+  final SelectedPlace? place;
 
   /// Told whether there is typed text that isn't saved.
   final ValueChanged<bool> onDraft;
@@ -119,7 +124,9 @@ class _ParagraphFieldsState extends State<ParagraphFields> {
 
   /// Where the selected words start in [text], or its end.
   int _cursorIn(String text) {
-    final at = text.indexOf(widget.selection);
+    final at =
+        widget.place?.indexIn(text, widget.selection) ??
+        text.indexOf(widget.selection);
     return at < 0 ? text.length : at;
   }
 

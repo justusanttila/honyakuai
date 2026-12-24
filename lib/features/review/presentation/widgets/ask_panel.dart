@@ -24,6 +24,7 @@ import '../../../translation/domain/session/translation_context_settings.dart';
 import '../../domain/editor_chat.dart';
 import '../../domain/passage_explainer.dart';
 import '../../domain/review_repository.dart';
+import '../../domain/selected_place.dart';
 import '../review_providers.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 import 'editor_entry_view.dart';
@@ -50,6 +51,7 @@ Future<AskPanel?> loadAskPanel(
   required int first,
   int? last,
   required String selection,
+  SelectedPlace? place,
   required VoidCallback openAssistant,
   required VoidCallback onBack,
   required VoidCallback onClosed,
@@ -92,6 +94,7 @@ Future<AskPanel?> loadAskPanel(
       first: first,
       last: last,
       selection: selection,
+      place: place,
       glossary: glossary,
       inSource: inSource,
     );
@@ -553,6 +556,7 @@ class AskPanelState extends State<AskPanel> {
                 editor: editor,
                 shown: _editing,
                 selection: widget.passage.selection,
+                place: widget.passage.place,
                 onDraft: (draft) {
                   if (draft != _draft) setState(() => _draft = draft);
                 },

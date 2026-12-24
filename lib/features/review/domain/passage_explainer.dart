@@ -8,6 +8,7 @@ import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../paragraphs/domain/chapter_text.dart';
 import 'added_paragraphs.dart';
+import 'selected_place.dart';
 import 'translation_checks.dart';
 
 /// What the model sees when asked to explain a few selected words: the
@@ -18,6 +19,7 @@ import 'translation_checks.dart';
 class ExplainContext {
   ExplainContext({
     required this.selection,
+    this.place,
     required this.before,
     required this.target,
     required this.after,
@@ -37,6 +39,9 @@ class ExplainContext {
 
   /// The words the reader selected, as shown.
   final String selection;
+
+  /// Which of them, when the paragraph has the same words elsewhere too.
+  final SelectedPlace? place;
 
   /// The selection is Japanese source text, not words of the translation.
   final bool inSource;
@@ -68,6 +73,7 @@ class ExplainContext {
     required int first,
     int? last,
     required String selection,
+    SelectedPlace? place,
     List<GlossaryEntry> glossary = const [],
     bool inSource = false,
     bool untranslated = false,
@@ -82,6 +88,7 @@ class ExplainContext {
     final cleanSelection = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
     return ExplainContext(
       selection: cleanSelection,
+      place: place,
       before: paragraphs.sublist(math.max(0, from - paragraphsBefore), from),
       target: target,
       after: paragraphs.sublist(
@@ -129,6 +136,9 @@ class ExplainContext {
       ? target.single.alias
       : '${target.first.alias}–${target.last.alias}';
 
+  String get _whichWords =>
+      'They are in $where.${place == null ? '' : ' ${place!.told}'}';
+
   /// The first user message: the selection, the passage and the glossary.
   String prompt() {
     if (untranslated) return _untranslatedPrompt();
@@ -142,7 +152,7 @@ class ExplainContext {
             ? 'Selected words of the $s source: "$selection"'
             : 'Selected words: "$selection"',
       )
-      ..writeln('They are in $where.')
+      ..writeln(_whichWords)
       ..writeln()
       ..writeln(
         'The passage, paragraph by paragraph ($s source, then the '
@@ -187,7 +197,7 @@ class ExplainContext {
     final s = languages.source.name;
     final out = StringBuffer()
       ..writeln('Selected words: "$selection"')
-      ..writeln('They are in $where.')
+      ..writeln(_whichWords)
       ..writeln()
       ..writeln(
         'The passage, paragraph by paragraph, in the original $s. '
@@ -421,7 +431,8 @@ class PassageExplainer {
         '- To change only a word or phrase, call replace_text instead of '
         'writing the paragraph again: `where` names the paragraph. Name a '
         'chapter or the book there only when the reader wants it changed '
-        'everywhere, and search for it first.\n'
+        'everywhere, and search for it first. It changes every match there: '
+        'for one of several same words, use edit_translation.\n'
         '- To translate a paragraph again from the $source, call '
         'retranslate_passages. To change how a name or term is translated '
         'from now on, call update_glossary; list_glossary shows what it '

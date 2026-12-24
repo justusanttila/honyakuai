@@ -1,5 +1,6 @@
 import '../../paragraphs/domain/chapter_text.dart';
 import 'review_repository.dart';
+import 'selected_place.dart';
 
 /// A paragraph the user added to the assistant's next message, by swiping
 /// it in Review or from a selection in the reader.
@@ -9,6 +10,7 @@ class AddedParagraph {
     required this.number,
     this.preview = '',
     this.words = '',
+    this.place,
   });
 
   final int chapterIndex;
@@ -20,6 +22,9 @@ class AddedParagraph {
 
   /// The words of the original selected in it, when only they are meant.
   final String words;
+
+  /// Which of them, when the original has the same words elsewhere too.
+  final SelectedPlace? place;
 
   String get alias => ChapterText.aliasFor(chapterIndex, number);
 
@@ -74,6 +79,7 @@ class AddedParagraphsBlock {
           );
         if (p.words.isNotEmpty) {
           out.writeln('Selected in it: "${_oneLine(p.words)}"');
+          if (p.place case final place?) out.writeln(place.told);
         }
       }
     }

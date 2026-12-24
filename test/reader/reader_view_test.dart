@@ -984,13 +984,20 @@ void main() {
 
   /// Long-presses [word] in the paragraph on the page starting with
   /// [start], which selects it and shows the menu.
-  Future<void> select(WidgetTester tester, String start, String word) async {
+  Future<void> select(
+    WidgetTester tester,
+    String start,
+    String word, {
+    bool last = false,
+  }) async {
     final found = find.byWidgetPredicate(
       (w) => w is RichText && w.text.toPlainText().startsWith(start),
     );
     expect(found, findsOneWidget);
     final paragraph = tester.renderObject<RenderParagraph>(found);
-    final at = paragraph.text.toPlainText().indexOf(word) + word.length ~/ 2;
+    final text = paragraph.text.toPlainText();
+    final at =
+        (last ? text.lastIndexOf(word) : text.indexOf(word)) + word.length ~/ 2;
     final caret = paragraph.getOffsetForCaret(
       TextPosition(offset: at),
       Rect.zero,
@@ -1201,6 +1208,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SelectionPanel), findsOneWidget);
     expect(tester.getRect(find.byType(PageView)).top, top - 40);
+    await unmount(tester);
+  });
+
+  testWidgets('of several same words the selected one is meant', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(() async {
+      final db = AppDatabase.connect(
+        DatabaseConnection(NativeDatabase.memory()),
+      );
+      await db.seedBook('book', title: '本');
+      await db.seedChapter('book', 0, [
+        ('彼は彼に会った。', 'Then *Haru* met Haru by the gate.'),
+      ]);
+      return db;
+    });
+    addTearDown(db!.close);
+    final backend = QueueBackend([], texts: ['A name.']);
+    await pump(tester, db, bars: false, extra: [model(backend)]);
+    await select(tester, 'Then Haru', 'Haru', last: true);
+    await tester.tap(find.text('Explain'));
+    await settle(tester);
+    await settle(tester);
+    final sent = backend.textRequests.single.last.content;
+    expect(sent, contains('Selected words: "Haru"'));
+    expect(sent, contains('"Then Haru met ⟪Haru⟫ by the gate."'));
+
+    // Edit puts the cursor at it too.
+    await tester.tap(find.byKey(const ValueKey('ask-edit')));
+    await settle(tester);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('ask-field-c1.1')),
+    );
+    final text = field.controller!.text;
+    expect(field.controller!.selection.start, text.lastIndexOf('Haru'));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await unmount(tester);
   });
 

@@ -777,7 +777,9 @@ the translation last (`PassageExplainer.systemPromptFor`). That answer is one
 plain streamed text request, no tools: `ExplainContext`
 (review/domain/passage_explainer.dart) sends the selection's paragraphs with
 up to five before and three after (same chapter), each with its Japanese, plus glossary entries whose term is in the
-source or whose English is in the selection.
+source or whose English is in the selection. When the paragraph has
+the selected words more than once, `SelectedPlace` marks the ones meant (also
+for words added to the assistant's chat in Review, and for the cursor in Edit).
 
 When the reader writes back, or asks a question of their own first (the
 passage then goes along with it, and no explanation is asked for), the panel starts an `EditorChat.aside`: the
