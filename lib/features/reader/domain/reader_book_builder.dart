@@ -116,8 +116,8 @@ ReaderListing readerListing(
 /// order.
 ///
 /// Chapters in a row with nothing translated share one page that says so
-/// ([ReaderChapter.missing]); without any translation at all the book is
-/// empty. An [original] book is read as is, so nothing in it is missing.
+/// ([ReaderChapter.missing]), which is all there is of a book without any
+/// translation. An [original] book is read as is, so nothing in it is missing.
 /// A chapter still downloading has a page to itself, so opening it from
 /// Contents opens that one.
 ReaderBook buildReaderBook({
@@ -172,11 +172,7 @@ ReaderBook buildReaderBook({
     );
   }
   addMissing();
-  return ReaderBook(
-    title: title,
-    chapters: result.every((c) => c.isMissing) ? const [] : result,
-    original: original,
-  );
+  return ReaderBook(title: title, chapters: result, original: original);
 }
 
 /// [chapter] with its text as the reader shows it.

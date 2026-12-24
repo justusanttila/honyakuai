@@ -439,8 +439,12 @@ answer limit is 1.6 times the batch's source characters (4k to 32k).
   or changed glossary entries). Models without tool calling (for example
   some local ones) get the JSON-in-text prompt, parsed with repair heuristics.
 - The book details use `submit_metadata` (`translateBookMetadata`).
-  Chapter titles go in requests of 100; the synopsis and tags go with the
-  first, with the tool's `synopsis` and `tags` fields. Anything left
+  A run asks for a chapter's missing title with its text instead
+  (`TranslationRequest.untitledChapters`, the `titles` field of
+  `submit_translation`), and `saveRequest` keeps it unless the chapter got a
+  title meanwhile. Titles still missing at the end of the run get a request of
+  their own. On the sheet they go in requests of 100; the synopsis and tags go
+  with the first, with the tool's `synopsis` and `tags` fields. Anything left
   untranslated fails them, and a retry asks for only that.
 
 ### Long-context session
@@ -723,7 +727,14 @@ translated is one page that says so and can translate them
 (`ReaderChapter.missing`, reader_missing_page.dart). In the last quarter of
 the chapter before it a notice offers to translate its first chapter, once
 while the reader is open (`_offerNextChapter`), unless a run or the queue has
-it already. In the others a paragraph without a translation
+it already. With "Get the next chapter ready" on (`readsOnProvider`, prefs
+`reader_gets_next_chapter`, off by default), opening the last translated
+chapter instead has `NextChapters` (reader/presentation/next_chapter.dart)
+translate the next one, or first load it from the site when the book ends
+there. It waits for a sync round first, so what another device made isn't made
+twice, and tries each chapter once while the reader is open. A chapter being
+loaded has a page at the book's end (`ReaderBook.awaiting`) that is never saved
+as the reading place. In the other chapters a paragraph without a translation
 shows its original in the muted colour (`ReaderTextBlock.untranslated`; the
 EPUB export does the same with the class `untranslated`). A book read as is (`readAsIsProvider`) is built
 from each chapter's original instead (`originalText`,

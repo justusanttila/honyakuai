@@ -258,15 +258,46 @@ void main() {
     expect(shown.last, lessThan(100 / 3));
   });
 
-  test('the titles of the chapters a run covers go first, and only while '
-      'untranslated', () async {
+  test('the book\'s title goes first, and only while untranslated', () async {
     final run = await _book((_, _) => null);
     await run.start(chapters: [1], metadata: true);
-    expect(run.orchestrator.attempts, ['Titles', 'Chapter 2']);
+    expect(run.orchestrator.attempts, ['Book title', 'Chapter 2']);
 
     run.orchestrator.attempts.clear();
     await run.start(chapters: [1], metadata: true);
     expect(run.orchestrator.attempts, ['Chapter 2']);
+  });
+
+  test('chapter titles are asked for on their own only when they did not come '
+      'with the text', () async {
+    final run = await _book((_, _) => null);
+    await run.db.booksDao.setTranslatedTitle(run.bookId, 'Book');
+    var titled = true;
+    run.orchestrator.during = (batch) async {
+      if (!titled) return;
+      for (final part in batch.parts) {
+        await run.db.chaptersDao.updateTranslatedTitle(part.chapterId, 'T');
+      }
+    };
+    await run.start(chapters: [0, 1], metadata: true);
+    expect(run.orchestrator.attempts, ['Chapter 1', 'Chapter 2']);
+    expect(run.stats.totalBatches, 2);
+
+    // An answer without its title.
+    titled = false;
+    run.orchestrator.attempts.clear();
+    await run.start(chapters: [2], metadata: true);
+    expect(run.orchestrator.attempts, ['Chapter 3', 'Chapter titles']);
+    expect(run.stats.completedBatches, 2);
+    expect(run.stats.totalBatches, 2);
+  });
+
+  test('a translated chapter still gets the title it lacks', () async {
+    final run = await _book((_, _) => null);
+    await run.db.booksDao.setTranslatedTitle(run.bookId, 'Book');
+    await run.markTranslated(1);
+    await run.start(chapters: [1], metadata: true, skipTranslated: true);
+    expect(run.orchestrator.attempts, ['Chapter titles']);
   });
 
   test('a chosen translated batch is translated again, unless the run skips '

@@ -71,11 +71,13 @@ void main() {
     expect(words, contains('朝が来た。'));
     expect(first.blocks.whereType<ReaderImageBlock>(), isNotEmpty);
 
-    // Translating instead: nothing is translated yet, so nothing to read.
+    // Translating instead: nothing is translated yet, so there is only the
+    // page that offers to.
     await db.booksDao.setReadAsIs(book.id, false);
     await Future<void>.delayed(const Duration(milliseconds: 50));
     final translated = await c.read(readerBookProvider(book.id).future);
     expect(translated.original, isFalse);
-    expect(translated.chapters, isEmpty);
+    expect(translated.nothingToRead, isTrue);
+    expect(translated.chapters.single.missing, hasLength(2));
   });
 }

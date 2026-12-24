@@ -40,6 +40,7 @@ class _Queue extends TranslationQueueController {
     bool translateMetadata = true,
     bool again = false,
     String? chapterLabel,
+    bool first = false,
   }) async => added.add((bookId, chapterIndices));
 }
 

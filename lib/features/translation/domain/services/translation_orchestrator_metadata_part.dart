@@ -1,17 +1,5 @@
 part of 'translation_orchestrator.dart';
 
-/// What a book has besides its text, each translated on its own: see
-/// [translateBookMetadata].
-enum BookDetailsPart {
-  /// The title and the author's name.
-  title,
-
-  /// The synopsis and tags.
-  about,
-
-  chapterTitles,
-}
-
 /// Translates what is still missing of the book's [parts]: the title and
 /// author, the synopsis and tags, and the chapter titles (of
 /// [onlyChapters], by index, when given). What has a translation, by hand

@@ -22,6 +22,8 @@ import 'constants.dart';
 import 'request_translator.dart';
 import 'translation_engine.dart';
 
+export '../../data/models/translation_batch.dart' show BookDetailsPart;
+
 part 'translation_orchestrator_glossary_part.dart';
 part 'translation_orchestrator_metadata_part.dart';
 
@@ -134,11 +136,7 @@ class TranslationOrchestrator {
         cancelToken: cancelToken,
         temperature: temperature,
         languages: languages,
-        parts: {
-          BookDetailsPart.title,
-          BookDetailsPart.chapterTitles,
-          if (batch.titlesOf == null) BookDetailsPart.about,
-        },
+        parts: batch.details,
         onlyChapters: batch.titlesOf,
       );
       return BatchTranslationResult(sentTokens: sent, receivedTokens: received);

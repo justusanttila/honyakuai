@@ -7,6 +7,7 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:tiktoken/tiktoken.dart';
 
 import '../../../../core/language/language_profile.dart';
+import '../../../../core/language/language_text.dart';
 import '../../../../core/text/furigana.dart';
 import '../../../../services/app_logger.dart';
 import '../../../../services/glossary_matcher.dart';

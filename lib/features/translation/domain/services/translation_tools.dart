@@ -108,6 +108,14 @@ TranslationToolSpec submitTranslationToolFor(LanguagePair languages) =>
             'Leave it out when the message asks for none.',
           ),
           'glossary_entries': glossaryEntriesSchemaFor(languages),
+          'titles': {
+            'type': 'object',
+            'description':
+                'Only when the message names chapter titles that are not '
+                "translated yet: their translations, by the chapter's number. "
+                'Leave it out otherwise.',
+            'additionalProperties': {'type': 'string'},
+          },
           'better_titles': {
             'type': 'object',
             'description':

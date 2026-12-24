@@ -4,6 +4,7 @@ import '../../../../core/language/language_profile.dart';
 import '../../../../core/text/furigana.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../summaries/domain/summary_text.dart';
+import '../../data/repositories/translation_repository.dart';
 import '../services/paragraph_markers.dart';
 
 /// The paragraphs of one chapter that a request asks for.
@@ -106,6 +107,16 @@ class TranslationRequest {
       if (_finishes(part)) part.chapter,
   ];
 
+  /// The chapters whose title has no translation yet, which is asked for
+  /// with their text.
+  List<ChapterText> get untitledChapters => [
+    for (final part in parts)
+      if (part.paragraphs.isNotEmpty &&
+          part.chapter.translatedTitle.trim().isEmpty &&
+          TranslationRepository.isTitleToTranslate(part.chapter.title))
+        part.chapter,
+  ];
+
   static bool _finishes(RequestPart part) {
     final chapter = part.chapter;
     if (chapter.title.trim().isEmpty ||
@@ -121,9 +132,26 @@ class TranslationRequest {
             text.every((p) => asked.contains(p.id)));
   }
 
-  /// Asks for a better title for the [finishedChapters], or null when none
-  /// ends here.
+  /// Asks for the titles of the [untitledChapters] and for a better one for
+  /// the [finishedChapters], or null when there is neither.
   String? get titleQuestion {
+    final questions = [?_missingTitleQuestion, ?_betterTitleQuestion];
+    return questions.isEmpty ? null : questions.join('\n');
+  }
+
+  String? get _missingTitleQuestion {
+    final chapters = untitledChapters;
+    if (chapters.isEmpty) return null;
+    final titles = [
+      for (final c in chapters)
+        '"${c.number}": ${Furigana.forModel(c.title, {}).trim()}',
+    ].join(' | ');
+    return 'Chapter titles not translated yet: $titles. Translate them too, '
+        'in titles under the chapter\'s number. Keep the chapter number when '
+        'the title has one.';
+  }
+
+  String? get _betterTitleQuestion {
     final chapters = finishedChapters;
     if (chapters.isEmpty) return null;
     final titles = [

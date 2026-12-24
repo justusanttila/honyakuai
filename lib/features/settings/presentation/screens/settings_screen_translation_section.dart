@@ -79,6 +79,8 @@ Widget buildTranslationOptionsSection(
         'Chapters already translated stay as they are.',
         style: Theme.of(context).textTheme.bodySmall,
       ),
+      const SizedBox(height: 8),
+      const ReadsOnSwitch(),
     ],
   );
 }

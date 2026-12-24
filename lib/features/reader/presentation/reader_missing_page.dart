@@ -97,8 +97,82 @@ class _DownloadingPageState extends ConsumerState<_DownloadingPage> {
   }
 }
 
+/// The page after the last chapter while the next one is loaded from the
+/// novel's site.
+class _AwaitedPage extends ConsumerWidget {
+  const _AwaitedPage({
+    required this.bookId,
+    required this.chapter,
+    required this.colors,
+  });
+
+  final String bookId;
+  final MissingChapter chapter;
+  final ReaderColors colors;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final offset = ref.watch(chapterNumberOffsetProvider(bookId));
+    final error = ref.watch(
+      nextChaptersProvider.select((chapters) => chapters[bookId]?.error),
+    );
+    final label = _missingLabel([chapter], offset);
+    return Center(
+      child: SingleChildScrollView(
+        key: const Key('reader-awaited'),
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              error == null
+                  ? 'Loading ${label.toLowerCase()}…'
+                  : '$label could not be loaded.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.text, fontSize: 18, height: 1.4),
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 8),
+              _Why(error, colors),
+              const SizedBox(height: 20),
+              FilledButton(
+                key: const Key('reader-load-again'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.text,
+                  foregroundColor: colors.background,
+                ),
+                onPressed: () =>
+                    ref.read(nextChaptersProvider.notifier).retry(bookId),
+                child: const Text('Try again'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Why something failed, in as many lines as fit a small page.
+class _Why extends StatelessWidget {
+  const _Why(this.text, this.colors);
+
+  final String text;
+  final ReaderColors colors;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    maxLines: 5,
+    overflow: TextOverflow.ellipsis,
+    textAlign: TextAlign.center,
+    style: TextStyle(color: colors.muted),
+  );
+}
+
 /// The page in the place of chapters with no translation yet. Without it
 /// the story jumped from one chapter to a later one with nothing to say so.
+/// In a book with nothing translated it is where reading starts.
 /// Its buttons put the chapters in the translation queue; each one shows
 /// here in its place as soon as it is translated.
 class _MissingPage extends ConsumerWidget {
@@ -106,11 +180,39 @@ class _MissingPage extends ConsumerWidget {
     required this.bookId,
     required this.missing,
     required this.colors,
+    this.wholeBook = false,
   });
 
   final String bookId;
   final List<MissingChapter> missing;
   final ReaderColors colors;
+
+  /// Whether nothing in the book is translated.
+  final bool wholeBook;
+
+  /// Why the last try at [chapter] failed, or null when none did.
+  static String? _failure(
+    WidgetRef ref,
+    String bookId,
+    MissingChapter chapter,
+  ) {
+    final state = ref.watch(translationStateProvider);
+    final stats = ref.watch(lastTranslationRunStatsProvider);
+    final failed = ref.watch(failedChaptersProvider(bookId));
+    if (ref.watch(lastRunBookIdProvider) != bookId) return null;
+    if (failed.contains(chapter.chapterIndex)) {
+      return stats?.haltReason ??
+          stats?.failures
+              .where(
+                (f) => f.batch.chapterIndices.contains(chapter.chapterIndex),
+              )
+              .firstOrNull
+              ?.message ??
+          'The last try failed.';
+    }
+    // The run never got to the chapters.
+    return state.maybeWhen(error: (message, _) => message, orElse: () => null);
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -127,6 +229,25 @@ class _MissingPage extends ConsumerWidget {
       queued.addAll(here);
       if (item.isRunning && here.isNotEmpty) running = true;
     }
+    // A run started by hand, or by itself, isn't in the queue.
+    final run = ref.watch(activeRunProvider);
+    for (final c in missing) {
+      if (run?.pendingChapters == null || !run!.locks(bookId, c.chapterIndex)) {
+        continue;
+      }
+      queued.add(c.chapterIndex);
+      running = true;
+    }
+    final percent = running
+        ? ref.watch(
+            translationStateProvider.select(
+              (state) => state.maybeWhen(
+                translating: (_, _, _, percent, _) => percent.round(),
+                orElse: () => null,
+              ),
+            ),
+          )
+        : null;
     final open = [
       for (final c in missing)
         if (!queued.contains(c.chapterIndex)) c,
@@ -144,8 +265,10 @@ class _MissingPage extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              '${_missingLabel(missing, offset)} ${several ? 'are' : 'is'} '
-              'not translated.',
+              wholeBook && several
+                  ? 'Nothing in this book is translated yet.'
+                  : '${_missingLabel(missing, offset)} '
+                        '${several ? 'are' : 'is'} not translated.',
               textAlign: TextAlign.center,
               style: TextStyle(color: colors.text, fontSize: 18, height: 1.4),
             ),
@@ -171,13 +294,20 @@ class _MissingPage extends ConsumerWidget {
                   Flexible(
                     child: Text(
                       running
-                          ? 'Translating…'
+                          ? percent == null
+                                ? 'Translating…'
+                                : 'Translating… $percent%'
                           : 'Waiting in the translation queue',
                       style: TextStyle(color: colors.muted),
                     ),
                   ),
                 ],
               ),
+            if (queued.isEmpty)
+              if (_failure(ref, bookId, first) case final why?) ...[
+                _Why(why, colors),
+                const SizedBox(height: 16),
+              ],
             if (open.isNotEmpty) ...[
               if (queued.isNotEmpty) const SizedBox(height: 16),
               FilledButton(

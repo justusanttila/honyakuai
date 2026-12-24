@@ -29,6 +29,7 @@ import '../widgets/menu_search_list.dart';
 import '../../../account/account_providers.dart';
 import '../../../account/account_switching.dart';
 import '../../../account/domain/cloud_config.dart';
+import '../../../reader/presentation/next_chapter.dart';
 import '../../../account/presentation/account_card.dart';
 import '../../../../core/presentation/card_actions.dart';
 import '../../../../core/presentation/app_snack_bar.dart';

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/volume_keys.dart';
+import 'next_chapter.dart';
 import 'reader_settings.dart';
 
 /// Font size, spacing, margins, theme and font of the reader.
@@ -118,6 +119,7 @@ class ReaderSettingsSheet extends ConsumerWidget {
             value: settings.justify,
             onChanged: (v) => notifier.update((s) => s.copyWith(justify: v)),
           ),
+          const ReadsOnSwitch(),
           if (VolumeKeys.supported) ...[
             SwitchListTile(
               contentPadding: EdgeInsets.zero,

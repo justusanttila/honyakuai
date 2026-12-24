@@ -149,6 +149,7 @@ Future<void> resetSettings(WidgetRef ref) async {
   ref.read(honorificsDefaultProvider.notifier).set(Honorifics.keep);
   ref.read(themeModeProvider.notifier).state = ThemeMode.system;
   ref.read(novelSearchIncludeR18Provider.notifier).set(false);
+  ref.read(readsOnProvider.notifier).set(false);
   await ref
       .read(translationContextSettingsProvider.notifier)
       .update(const TranslationContextSettings());

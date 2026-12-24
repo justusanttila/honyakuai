@@ -118,12 +118,14 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
   ///
   /// With [chapterIndices] null, every chapter not yet translated goes.
   /// With [again], chosen chapters that have a translation get a new one.
+  /// With [first] it goes before the others waiting.
   Future<void> add({
     required String bookId,
     List<int>? chapterIndices,
     bool translateMetadata = true,
     bool again = false,
     String? chapterLabel,
+    bool first = false,
   }) async {
     final db = ref.read(databaseProvider);
     final book = await db.booksDao.getBook(bookId);
@@ -132,10 +134,12 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
         ? null
         : await db.projectsDao.getProject(book.projectId!);
     final translated = book.translatedTitle;
+    final waiting = first ? state.items.indexWhere((i) => i.isWaiting) : -1;
+    final at = waiting < 0 ? state.items.length : waiting;
     _update(
       state.copyWith(
         items: [
-          ...state.items,
+          ...state.items.take(at),
           QueueItem(
             id: _newId(),
             bookId: bookId,
@@ -150,6 +154,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
             again: again,
             chapterLabel: chapterLabel,
           ),
+          ...state.items.skip(at),
         ],
       ),
     );
@@ -158,16 +163,23 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
 
   /// Translates [chapterIndices] of a book as Start on its Translate tab
   /// does: the run starts now, before anything waiting here. While another
-  /// run goes they wait in the queue instead, as with Add to queue.
+  /// run goes they wait in the queue instead, as with Add to queue, or
+  /// before the others there with [first].
   Future<TranslateNow> translateNow({
     required String bookId,
     required List<int> chapterIndices,
     bool again = false,
+    bool first = false,
   }) async {
     final problem = await _bookProblem(bookId);
     if (problem != null) return (started: false, problem: problem);
     if (ref.read(isTranslatingProvider)) {
-      await add(bookId: bookId, chapterIndices: chapterIndices, again: again);
+      await add(
+        bookId: bookId,
+        chapterIndices: chapterIndices,
+        again: again,
+        first: first,
+      );
       return (started: false, problem: null);
     }
     final book = (await ref.read(databaseProvider).booksDao.getBook(bookId))!;

@@ -101,7 +101,8 @@ void main() {
     final book = loadedBook([
       chapter(1, 'One', [('{{IMG:0}}', '{{IMG:0}}'), ('あ', null)]),
     ]);
-    expect(book.chapters, isEmpty);
+    expect(book.nothingToRead, isTrue);
+    expect(book.chapters.single.isMissing, isTrue);
   });
 
   test('chapters in a row with nothing translated share a page', () {

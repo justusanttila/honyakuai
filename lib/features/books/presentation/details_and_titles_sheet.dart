@@ -5,8 +5,6 @@ import '../../../core/presentation/app_snack_bar.dart';
 import '../../../core/providers/translation_providers.dart';
 import '../../projects/presentation/book_title_dialog.dart';
 import '../../translation/data/models/translation_batch.dart';
-import '../../translation/domain/services/translation_orchestrator.dart'
-    show BookDetailsPart;
 import '../../translation/presentation/providers/chapter_status_provider.dart';
 import '../domain/book_details_service.dart';
 import 'book_details_jobs.dart';

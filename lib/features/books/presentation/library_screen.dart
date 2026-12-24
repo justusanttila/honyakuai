@@ -621,8 +621,7 @@ class _LastRead extends ConsumerWidget {
     final theme = Theme.of(context);
     final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final lastRead = ref.watch(lastReadProvider);
-    final translated = counts?.translated ?? 0;
-    final canRead = book.readAsIs ? (counts?.stored ?? 0) > 0 : translated > 0;
+    final canRead = (counts?.stored ?? 0) > 0;
     return Card(
       key: const Key('library-last-read'),
       color: theme.colorScheme.secondaryContainer,

@@ -26,13 +26,34 @@ class TranslationBatch {
     required this.label,
     required this.parts,
     required this.answerTokens,
-  }) : titlesOf = null;
+  }) : details = const {},
+       titlesOf = null;
 
-  /// The book's title and author, and the titles of [titlesOf], as far as
-  /// they are missing. With [titlesOf] null, every chapter's title, and the
-  /// synopsis and tags.
-  const TranslationBatch.bookDetails({required this.number, this.titlesOf})
-    : label = titlesOf == null ? 'Book details' : 'Titles',
+  /// The [details] of the book as far as they are missing: its title and
+  /// author, and with [about] the synopsis and tags. The chapters' titles
+  /// come with their text.
+  const TranslationBatch.bookDetails({required this.number, bool about = true})
+    : label = about ? 'Book details' : 'Book title',
+      details = about
+          ? const {BookDetailsPart.title, BookDetailsPart.about}
+          : const {BookDetailsPart.title},
+      titlesOf = null,
+      parts = const [],
+      answerTokens = 0;
+
+  /// The titles still missing of the chapters [titlesOf], or of all when
+  /// null: those of chapters with nothing left to translate, and those an
+  /// answer left out.
+  const TranslationBatch.chapterTitles({required this.number, this.titlesOf})
+    : label = 'Chapter titles',
+      details = const {BookDetailsPart.chapterTitles},
+      parts = const [],
+      answerTokens = 0;
+
+  TranslationBatch._details(TranslationBatch other, this.number)
+    : label = other.label,
+      details = other.details,
+      titlesOf = other.titlesOf,
       parts = const [],
       answerTokens = 0;
 
@@ -46,6 +67,9 @@ class TranslationBatch {
 
   /// How many tokens its translation is expected to take.
   final int answerTokens;
+
+  /// What it translates besides text; empty for a batch of text.
+  final Set<BookDetailsPart> details;
 
   /// The chapters whose titles book details take, by index; null for all.
   final Set<int>? titlesOf;
@@ -76,7 +100,7 @@ class TranslationBatch {
 
   /// The same batch as the one numbered [number] of a run.
   TranslationBatch withNumber(int number) => isBookDetails
-      ? TranslationBatch.bookDetails(number: number, titlesOf: titlesOf)
+      ? TranslationBatch._details(this, number)
       : TranslationBatch(
           number: number,
           label: label,
@@ -86,6 +110,17 @@ class TranslationBatch {
 
   @override
   String toString() => label;
+}
+
+/// What a book has besides its text, each translated on its own.
+enum BookDetailsPart {
+  /// The title and the author's name.
+  title,
+
+  /// The synopsis and tags.
+  about,
+
+  chapterTitles,
 }
 
 /// Stands for the book details where chapters are named by their index.

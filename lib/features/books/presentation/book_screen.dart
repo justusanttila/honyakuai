@@ -223,9 +223,12 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       shortStory: book.storyStatus == 'short story',
     );
     final readAsIs = book.readAsIs;
-    final canRead = readAsIs
-        ? (ref.watch(chapterCountsProvider).value?[book.id]?.stored ?? 0) > 0
-        : ref.watch(hasTranslatedChaptersProvider(book.id)).value ?? false;
+    // With nothing translated the reader opens on the offer to translate
+    // the first chapter.
+    final canRead = (counts?.stored ?? 0) > 0;
+    final anyTranslated =
+        readAsIs ||
+        (ref.watch(hasTranslatedChaptersProvider(book.id)).value ?? false);
     final wide = MediaQuery.sizeOf(context).width >= 600;
     // A series of several books is named on the page; a series of one is
     // the book itself.
@@ -445,7 +448,9 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                             book.downloadState == BookDownload.downloading,
                         error: _downloadError,
                         arrived: ref.watch(bookArrivedProvider(book.id)).value,
-                        readButton: canRead ? readButton : null,
+                        readButton: canRead && anyTranslated
+                            ? readButton
+                            : null,
                         onDownload: () async {
                           if (await _download() && mounted) await _prepare();
                         },
@@ -456,16 +461,17 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                       const SizedBox(height: 20),
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          final readNote = chapterLabel != null || !canRead
+                          final readNote =
+                              chapterLabel != null || !canRead || !anyTranslated
                               ? Padding(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text(
-                                    canRead
-                                        ? chapterLabel!
-                                        : readAsIs
+                                    !canRead
                                         ? 'The chapters are still being stored.'
-                                        : 'Translate some chapters to start '
-                                              'reading.',
+                                        : chapterLabel ??
+                                              'Nothing is translated yet. You '
+                                                  'can start with the first '
+                                                  'chapter.',
                                     textAlign: TextAlign.center,
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       color: theme.colorScheme.onSurfaceVariant,

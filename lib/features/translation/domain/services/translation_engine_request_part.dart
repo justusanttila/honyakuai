@@ -8,6 +8,7 @@ class RequestOutput {
     required this.untranslated,
     required this.issues,
     this.glossaryEntries = const [],
+    this.titles = const {},
     this.betterTitles = const {},
     this.summaries = const {},
     this.failure,
@@ -28,6 +29,9 @@ class RequestOutput {
   /// Notes for the paragraphs above, by alias.
   final List<TranslationIssue> issues;
   final List<GlossaryEntry> glossaryEntries;
+
+  /// The titles of the chapters asked for one, by row id.
+  final Map<int, String> titles;
 
   /// Titles the model finds better for chapters it finished, by row id.
   final Map<int, String> betterTitles;
@@ -93,6 +97,7 @@ class RequestProgress {
   final _accepted = <int, _Accepted>{};
   final _glossaryEntries = <GlossaryEntry>[];
   final _notes = <TranslationIssue>[];
+  final _titles = <int, String>{};
   final _betterTitles = <int, String>{};
   final _summaries = <int, Map<int, String>>{};
 
@@ -314,6 +319,7 @@ class RequestProgress {
     } else {
       // The terms of an answer that was thrown away may be as wrong as it.
       _glossaryEntries.addAll(_glossaryEntriesFromObject(answer));
+      _titles.addAll(_titlesFromObject(answer, request, languages));
       _betterTitles.addAll(_betterTitlesFromObject(answer, request));
       // The first ones stay: an answer to only what was still open knows
       // less of what happens.
@@ -415,6 +421,7 @@ class RequestProgress {
         ),
       ],
       glossaryEntries: _glossaryEntries,
+      titles: _titles,
       betterTitles: untranslated.isEmpty ? _betterTitles : const {},
       summaries: _summaries,
       failure: translated.isEmpty && untranslated.isNotEmpty
@@ -457,7 +464,7 @@ Map<int, String> _pagesFromAnswer(Map<String, dynamic> parsed, int pageCount) {
 /// The pages whose string a decoder ended at a quotation mark inside the
 /// text: the rest of it follows them as keys that are no page.
 Set<int> _brokenPages(Map<String, dynamic> answer) {
-  const fields = {'glossary_entries', 'summaries', 'better_titles'};
+  const fields = {'glossary_entries', 'summaries', 'titles', 'better_titles'};
   final broken = <int>{};
   int? page;
   for (final key in (_extractPagesLikeField(answer) ?? const {}).keys) {
@@ -536,6 +543,32 @@ String _cleanTranslation(
   return Furigana.strip(clean).trim();
 }
 
+/// One title out of an answer, or null when it is none.
+String? _titleFrom(Object? value) {
+  if (value is! String) return null;
+  final title = Furigana.strip(value.replaceAll(RegExp(r'\s+'), ' ')).trim();
+  return title.isEmpty || title.length > 200 ? null : title;
+}
+
+/// The titles in [answer] for the chapters [request] asks one for, by row
+/// id. One left in the original language is no translation.
+Map<int, String> _titlesFromObject(
+  Map<String, dynamic> answer,
+  TranslationRequest request,
+  LanguagePair languages,
+) {
+  final raw = answer['titles'];
+  if (raw is! Map) return const {};
+  final result = <int, String>{};
+  for (final chapter in request.untitledChapters) {
+    final title = _titleFrom(raw['${chapter.number}']);
+    if (title == null) continue;
+    if (LanguageText.leftoverSpans(languages, title).isNotEmpty) continue;
+    result[chapter.chapterId] = title;
+  }
+  return result;
+}
+
 /// The better titles in [answer] for the chapters [request] finishes, by
 /// row id. One that only differs in case or marks is no suggestion.
 Map<int, String> _betterTitlesFromObject(
@@ -550,10 +583,8 @@ Map<int, String> _betterTitlesFromObject(
   );
   final result = <int, String>{};
   for (final chapter in request.finishedChapters) {
-    final value = raw['${chapter.number}'];
-    if (value is! String) continue;
-    final title = Furigana.strip(value.replaceAll(RegExp(r'\s+'), ' ')).trim();
-    if (title.isEmpty || title.length > 200) continue;
+    final title = _titleFrom(raw['${chapter.number}']);
+    if (title == null) continue;
     if (bare(title).trim() == bare(chapter.translatedTitle).trim()) continue;
     result[chapter.chapterId] = title;
   }
