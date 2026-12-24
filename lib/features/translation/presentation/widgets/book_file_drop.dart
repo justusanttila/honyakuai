@@ -103,7 +103,7 @@ class DropHint extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'EPUB, text or translation file',
+                  'EPUB, PDF, text or translation file',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ],

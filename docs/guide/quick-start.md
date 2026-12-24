@@ -5,7 +5,7 @@ icon: rocket_launch
 order: 1
 ---
 
-<p>Welcome to <strong>HonyakuAI</strong>, a reader for novels nobody has translated yet. It translates EPUB books, such as light novels, and web novels chapter by chapter with the AI provider you choose, keeps names the same from start to finish, and lets you read the result in a paged reader.</p>
+<p>Welcome to <strong>HonyakuAI</strong>, a reader for novels nobody has translated yet. It translates EPUB, PDF and text books, such as light novels, and web novels chapter by chapter with the AI provider you choose, keeps names the same from start to finish, and lets you read the result in a paged reader.</p>
 
 <h3>Step 1: Choose an AI Provider</h3>
 <p>Open <strong>⚙️ Settings</strong> from the Library. Under <strong>Provider &amp; Model</strong>, pick a provider, paste its API key, and choose a model from the list. A model on your own computer needs no key; see <a href="#ai-providers" data-doc-go="ai-providers">AI Providers</a>.</p>
@@ -16,7 +16,7 @@ order: 1
 <h3>Step 3: Import a Novel or a Book</h3>
 <p>Back in the Library, tap <strong>Import</strong>.</p>
 <ul>
-  <li><strong>Book file</strong>: pick an EPUB. Its chapters, cover and pictures come along. See <a href="#book-files" data-doc-go="book-files">EPUB Books</a>.</li>
+  <li><strong>Book file</strong>: pick an EPUB, a PDF or a text file. Its chapters come along, and an EPUB's cover and pictures. See <a href="#book-files" data-doc-go="book-files">EPUB, PDF and Text Books</a>.</li>
   <li><strong>Web novel</strong>: paste the link to a novel on Syosetu or Kakuyomu, choose how many chapters to start with, and tap <strong>Import</strong>. See <a href="#importing" data-doc-go="importing">Importing Web Novels</a>.</li>
 </ul>
 <p>Not sure what to read? Try <a href="#find-a-novel" data-doc-go="find-a-novel">asking the library chat</a>.</p>

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/input/domain/input_style_registry.dart';
 import 'package:honyakuai/features/input/domain/epub_input_parser.dart';
+import 'package:honyakuai/features/input/domain/pdf/pdf_input_parser.dart';
 import 'package:honyakuai/features/input/domain/syosetu_html_parser.dart';
 import 'package:honyakuai/features/input/domain/text/text_input_parser.dart';
 
@@ -53,6 +54,11 @@ void main() {
         expect(p, isA<TextInputParser>());
       });
 
+      test('finds PDF parser for .pdf file', () {
+        final p = InputStyleRegistry.findForFile('path/to/novel.pdf');
+        expect(p, isA<PdfInputParser>());
+      });
+
       test('is case-insensitive for .EPUB', () {
         final p = InputStyleRegistry.findForFile('novel.EPUB');
         expect(p, isA<EpubInputParser>());
@@ -64,7 +70,7 @@ void main() {
       });
 
       test('returns null for unsupported extension', () {
-        expect(InputStyleRegistry.findForFile('novel.pdf'), isNull);
+        expect(InputStyleRegistry.findForFile('novel.docx'), isNull);
       });
 
       test('returns null for file with no extension', () {
@@ -81,6 +87,7 @@ void main() {
         '.txt',
         '.md',
         '.markdown',
+        '.pdf',
       ]);
     });
 

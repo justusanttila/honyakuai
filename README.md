@@ -34,7 +34,7 @@ For an implementation-level walkthrough, see [`technical_architecture.md`](techn
 ## Translation Workflow
 
 1. Configure AI provider, API key (if required), and model.
-2. Import a web novel or an EPUB from the library, open its book page, and optionally import a glossary YAML file for its series.
+2. Import a web novel or a book file (EPUB, PDF, text or Markdown) from the library, open its book page, and optionally import a glossary YAML file for its series.
 3. Choose the chapters to translate (or queue several books).
 4. Start translation and monitor progress.
 5. Review and fix the translation, read it from the book page, and export it to EPUB.

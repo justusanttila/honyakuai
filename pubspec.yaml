@@ -99,6 +99,11 @@ dependencies:
   window_manager: ^0.7.2
   screen_retriever: ^0.4.2
   desktop_drop: ^0.8.4
+  # Reads the text of PDF books. The binaries come with the build; on iOS
+  # and macOS the second package links them.
+  pdfium_dart: ^0.4.3
+  pdfium_flutter: ^0.4.3
+  ffi: ^2.2.0
 
 dev_dependencies:
   flutter_test:

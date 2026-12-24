@@ -1,5 +1,6 @@
 import 'book_input_parser.dart';
 import 'epub_input_parser.dart';
+import 'pdf/pdf_input_parser.dart';
 import 'syosetu_html_parser.dart';
 import 'text/text_input_parser.dart';
 
@@ -13,6 +14,7 @@ class InputStyleRegistry {
   static final List<BookInputParser> _parsers = [
     EpubInputParser(),
     TextInputParser(),
+    PdfInputParser(),
     SyosetuHtmlParser(),
   ];
 
@@ -31,7 +33,7 @@ class InputStyleRegistry {
 
   /// The book files that can be imported, as the Import screen names them.
   static const importable =
-      'an EPUB, a text file (.txt or .md) or a '
+      'an EPUB, a PDF, a text file (.txt or .md) or a '
       'translation file (.honyaku)';
 
   /// Whether the file at [filePath] can be imported as a new book.

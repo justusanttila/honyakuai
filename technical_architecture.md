@@ -15,7 +15,9 @@ For what the app does and how to build it, see [README.md](README.md).
   plus Dio for model lists and web novel downloads.
 - **Chat surfaces**: the [`conversation_ui`](https://github.com/justusanttila/conversation_ui)
   package (editing assistant, library chat).
-- **Books**: `epubx` and `archive` for EPUB, `html` for HTML parsing.
+- **Books**: `epubx` and `archive` for EPUB, `pdfium_dart` for PDF (PDFium
+  is downloaded when the app is built; 0.4.4 and later need `archive` 4,
+  which `epubx` can't use), `html` for HTML parsing.
 - **Phones**: `flutter_foreground_task` and `flutter_local_notifications`
   for background runs.
 - **Sync**: [`drift_row_sync`](https://github.com/justusanttila/drift_row_sync)
@@ -48,7 +50,7 @@ lib/
   features/
     ai/                AIService over multi_provider_ai, FakeAI
     epub/              EPUB parsing, XHTML and EPUB building
-    input/             input formats (EPUB, web novel HTML) and web novel
+    input/             input formats (EPUB, PDF, text, web novel HTML) and web novel
                        importers + the novel search agent (input/domain/syosetu)
     books/             the library (home), book pages, web novel details
                        (synopsis, tags, chapter total) and book navigation
@@ -844,14 +846,25 @@ the selection panel) runs `translatePassagesAgain` on it.
 ## 9. Input and imports
 
 - **Input formats**: `InputStyleRegistry` lists the `BookInputParser`s,
-  `EpubInputParser` and `SyosetuHtmlParser`. A book remembers which one
-  it was added with.
+  `EpubInputParser`, `TextInputParser`, `PdfInputParser` and
+  `SyosetuHtmlParser`. A book remembers which one it was added with. One
+  that can't be read throws `UnreadableBookException`, whose message is
+  shown, and no book is added.
+- **Text files** (`input/domain/text`): `decodeText` finds the encoding
+  (the tables come from `tool/make_charset_tables.py`), `plainTextLines`,
+  `aozoraLines` or `markdownLines` make `BookLine`s, and `bookOfLines` cuts
+  them into chapters.
+- **PDFs** (`input/domain/pdf`): `readPdf` takes each character and its box
+  from PDFium, in an isolate and one file at a time, and `PdfLayout` finds
+  the lines, columns, readings, paragraphs and headings from the boxes,
+  ending in the same `bookOfLines`. Scanned, locked and garbled files are
+  refused. Pictures are not read.
 - **Import screen**: one Import button opens a screen with a Web novel /
   Book file switch (`SyosetuImportDialog`, `book_file_import.dart`).
   "Load more chapters" of a book has a small dialog of its own
   (`LoadChaptersDialog`) that asks only how many: the novel's page is
   known, so its link can't be changed there. Both pick the number with
-  `ChapterCountPicker`. Only EPUBs and translation files are imported as
+  `ChapterCountPicker`. EPUB, PDF, text and translation files are imported as
   files (`InputStyleRegistry.canImport`); `SyosetuHtmlParser` reads
   downloaded chapters and the files older versions kept.
 - **Web novels**: `SyosetuImporter` (input/domain/syosetu) downloads a
