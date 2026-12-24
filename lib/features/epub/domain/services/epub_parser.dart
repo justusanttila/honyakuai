@@ -1,5 +1,7 @@
 import 'package:epubx/epubx.dart';
+import 'package:html/parser.dart' as html_parser;
 import 'package:path/path.dart' as p;
+import '../../../../core/utils/escaped_path.dart';
 import '../../../translation/data/models/translatable_chapter.dart';
 
 /// EPUB parser for extracting chapters and content
@@ -19,7 +21,7 @@ class EpubParser {
       final navItems = manifestItems.where(
         (item) =>
             item.MediaType == 'application/xhtml+xml' &&
-            item.Properties == 'nav',
+            (item.Properties ?? '').split(' ').contains('nav'),
       );
 
       if (navItems.isEmpty) return tocTitles;
@@ -31,20 +33,22 @@ class EpubParser {
       final navContent = navFile.Content ?? '';
       final navDir = p.dirname(navItem.Href!);
 
-      // Parse <a> tags in nav
-      final aRegex = RegExp(
-        r'<a[^>]+href="([^"]+)"[^>]*>([^<]+)</a>',
-        caseSensitive: false,
-      );
-      for (final match in aRegex.allMatches(navContent)) {
-        final href = match.group(1)?.split('#').first;
-        final title = stripHtmlTags(match.group(2) ?? '').trim();
-
-        if (href != null && title.isNotEmpty) {
-          final resolvedHref = p.normalize(p.join(navDir, href));
-          tocTitles[href] = title;
-          tocTitles[resolvedHref] = title;
-          tocTitles[p.normalize(href)] = title;
+      // Only the table of contents: the same file often lists landmarks
+      // and the printed book's pages too, with links into the chapters.
+      final toc = _tocNav.firstMatch(navContent)?.group(1) ?? navContent;
+      for (final match in _link.allMatches(toc)) {
+        final href = match.group(1)!.split('#').first;
+        final title = _plainText(match.group(2)!);
+        if (href.isEmpty || title.isEmpty) continue;
+        // A chapter's own entry comes before those of the parts inside it.
+        final resolvedHref = p.normalize(p.join(navDir, href));
+        for (final name in {
+          href,
+          resolvedHref,
+          p.normalize(href),
+          unescapedPath(resolvedHref),
+        }) {
+          tocTitles.putIfAbsent(name, () => title);
         }
       }
     } catch (e) {
@@ -52,6 +56,23 @@ class EpubParser {
     }
     return tocTitles;
   }
+
+  static final _tocNav = RegExp(
+    r'''<nav\b[^>]*\bepub:type\s*=\s*["'](?:[^"']*\s)?toc(?:\s[^"']*)?["'][^>]*>([\s\S]*?)</nav\s*>''',
+    caseSensitive: false,
+  );
+
+  static final _link = RegExp(
+    r'''<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)</a\s*>''',
+    caseSensitive: false,
+  );
+
+  /// The text of [html] as a reader sees it, without tags and with its
+  /// entities (`&amp;`) read.
+  static String _plainText(String html) =>
+      (html_parser.parseFragment(html).text ?? '')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
 
   /// Extract chapters from EPUB in spine order
   Future<List<TranslatableChapter>> extractChapters() async {
@@ -342,7 +363,8 @@ class EpubParser {
     final titleWords = title
         .split(RegExp(r'\s+'))
         .where((w) => w.isNotEmpty)
-        .map(RegExp.escape)
+        // The page writes some characters as entities.
+        .map((w) => RegExp.escape(w).replaceAll('&', '(?:&amp;|&#38;|&)'))
         .join(r'\s+');
 
     final patterns = [
