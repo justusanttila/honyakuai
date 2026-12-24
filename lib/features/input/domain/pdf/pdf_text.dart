@@ -1,9 +1,12 @@
+import '../../../translation_file/domain/translation_file.dart';
+
 /// What a PDF says of its text: characters and where each one is printed.
 /// A PDF knows no lines, paragraphs or chapters; `PdfLayout` finds them.
 class PdfText {
   const PdfText({
     required this.pages,
     this.outline = const [],
+    this.cover,
     this.title,
     this.author,
   });
@@ -12,6 +15,9 @@ class PdfText {
 
   /// The bookmarks a reading app lists as contents.
   final List<PdfBookmark> outline;
+
+  /// The picture of the first page, when it is mostly one.
+  final FilePicture? cover;
 
   final String? title;
   final String? author;
@@ -22,6 +28,7 @@ class PdfPageText {
     required this.width,
     required this.height,
     required this.chars,
+    this.pictures = const [],
   });
 
   final double width;
@@ -29,6 +36,25 @@ class PdfPageText {
 
   /// In the order the file prints them.
   final List<PdfChar> chars;
+
+  final List<PdfPicture> pictures;
+}
+
+/// A picture and the box it is printed in, measured like a [PdfChar]'s.
+class PdfPicture {
+  const PdfPicture(
+    this.picture, {
+    required this.left,
+    required this.top,
+    required this.right,
+    required this.bottom,
+  });
+
+  final FilePicture picture;
+  final double left;
+  final double top;
+  final double right;
+  final double bottom;
 }
 
 /// A character in the box it is printed in, measured from the page's top

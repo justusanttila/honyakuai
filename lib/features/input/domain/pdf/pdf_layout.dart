@@ -24,13 +24,37 @@ class PdfLayout {
         for (final line in page) (value: line.size, weight: line.glyphs.length),
     ], step: 0.25);
     if (body == null) return const [];
+    final pictures = [
+      for (final (i, page) in pdf.pages.indexed)
+        _placed(page, vertical: pages[i].firstOrNull?.vertical ?? false),
+    ];
     _dropPageFurniture(pages, body);
     for (final page in pages) {
       _attachInitials(page, body);
       _attachReadings(page, body);
     }
-    return _Paragraphs(pages, pdf.outline, body).build();
+    return _Paragraphs(pages, pictures, pdf.outline, body).build();
   }
+
+  /// The pictures of [page], measured like its lines and in their order.
+  static List<_Picture> _placed(PdfPageText page, {required bool vertical}) => [
+    for (final p in page.pictures)
+      vertical
+          ? _Picture(
+              p.picture.path,
+              start: p.top,
+              end: p.bottom,
+              from: page.width - p.right,
+              to: page.width - p.left,
+            )
+          : _Picture(
+              p.picture.path,
+              start: p.left,
+              end: p.right,
+              from: p.top,
+              to: p.bottom,
+            ),
+  ]..sort((a, b) => a.across.compareTo(b.across));
 
   /// The lines printed on [page], in reading order.
   static List<_Line> _linesOf(PdfPageText page) {
@@ -565,11 +589,34 @@ class _Line {
   }
 }
 
+/// A picture on a page: from [start] to [end] along the lines beside it,
+/// and over those between [from] and [to].
+class _Picture {
+  const _Picture(
+    this.path, {
+    required this.start,
+    required this.end,
+    required this.from,
+    required this.to,
+  });
+
+  final String path;
+  final double start;
+  final double end;
+  final double from;
+  final double to;
+
+  double get across => (from + to) / 2;
+}
+
 /// Joins the lines of all pages into paragraphs.
 class _Paragraphs {
-  _Paragraphs(this.pages, this.outline, this.body);
+  _Paragraphs(this.pages, this.pictures, this.outline, this.body);
 
   final List<List<_Line>> pages;
+
+  /// The pictures of each page.
+  final List<List<_Picture>> pictures;
   final List<PdfBookmark> outline;
 
   /// The size of the book's text.
@@ -591,6 +638,8 @@ class _Paragraphs {
     final spaced = _areParagraphsSpaced();
     final chapters = _chaptersByPage();
     final notes = <BookLine>[];
+    // Pictures wait for the end of the paragraph they are printed in.
+    final waiting = <BookLine>[];
     _Line? last;
     // The paragraph being put together, with its marks.
     StringBuffer? open;
@@ -603,12 +652,19 @@ class _Paragraphs {
         gap = false;
       }
       open = null;
-      _out.addAll(notes);
+      _out
+        ..addAll(waiting)
+        ..addAll(notes);
+      waiting.clear();
       notes.clear();
     }
 
     for (final (index, page) in pages.indexed) {
-      if (page.isEmpty) continue;
+      final onPage = [...pictures[index]];
+      if (page.isEmpty) {
+        waiting.addAll([for (final p in onPage) BookLine.picture(p.path)]);
+        continue;
+      }
       final edges = _edgesOf(page);
       final marks = chapters[index] ?? const <PdfBookmark>[];
       var firstOnPage = true;
@@ -623,6 +679,11 @@ class _Paragraphs {
       PdfBookmark? named;
       for (final (i, line) in page.indexed) {
         if (foot != null && i >= foot) break;
+        var besidePicture = false;
+        while (onPage.isNotEmpty && onPage.first.across < line.across) {
+          waiting.add(BookLine.picture(onPage.removeAt(0).path));
+          besidePicture = true;
+        }
         final mark = marks.where((m) => _names(m, line)).firstOrNull;
         if (mark != null) {
           // The heading's words are the bookmark's, however many lines it
@@ -666,18 +727,48 @@ class _Paragraphs {
           continue;
         }
         final after = i + 1 < page.length ? page[i + 1] : null;
-        if (_isNewParagraph(before, line, after, step, edges)) {
+        if (_isNewParagraph(before, line, after, step, (
+          start: _edgesBeside(pictures[index], line, edges).start,
+          end: _edgesBeside(pictures[index], before, edges).end,
+        ))) {
           close();
           open = StringBuffer(text);
-          if (step != null && step > _pitch * (spaced ? 2.4 : 1.7)) gap = true;
+          if (step != null &&
+              !besidePicture &&
+              step > _pitch * (spaced ? 2.4 : 1.7)) {
+            gap = true;
+          }
         } else {
           _append(open!, text);
         }
       }
+      waiting.addAll([for (final p in onPage) BookLine.picture(p.path)]);
       if (foot != null) notes.addAll(_notes(page.sublist(foot)));
     }
     close();
     return _out;
+  }
+
+  /// [edges] for [line], which is shorter where it runs beside one of
+  /// [beside].
+  ({double start, double end}) _edgesBeside(
+    List<_Picture> beside,
+    _Line line,
+    ({double start, double end}) edges,
+  ) {
+    var (:start, :end) = edges;
+    for (final picture in beside) {
+      if (line.across < picture.from - line.size ||
+          line.across > picture.to + line.size) {
+        continue;
+      }
+      if (picture.start > line.end - 1) {
+        end = min(end, picture.start - line.size);
+      } else if (picture.end < line.start + 1) {
+        start = max(start, line.start - line.size * 0.5);
+      }
+    }
+    return (start: start, end: end);
   }
 
   /// Where lines start and end on [page].

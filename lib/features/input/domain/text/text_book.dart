@@ -12,7 +12,14 @@ class BookLine {
     this.blankBefore = false,
     this.blankAfter = false,
     this.level,
+    this.picture,
   }) : html = html ?? escape(text);
+
+  /// The picture kept at [path], on a line of its own.
+  BookLine.picture(String path) : this('', picture: path);
+
+  /// The path of the picture this line is, if it is one.
+  final String? picture;
 
   /// Its words, without any marks.
   String text;
@@ -59,7 +66,13 @@ BookParseResult bookOfLines(
   String? title,
   String? author,
 }) {
-  final book = lines.where((l) => l.text.trim().isNotEmpty).toList();
+  final book = lines
+      .where((l) => l.picture != null || l.text.trim().isNotEmpty)
+      .toList();
+  // Pictures before the text don't hide its title; they go back to the
+  // start of the first chapter.
+  final before = book.takeWhile((l) => l.picture != null).toList();
+  book.removeRange(0, before.length);
   if (book.every((l) => l.level == null)) _markHeadings(book);
 
   // One heading of the highest level above all others is the book's title.
@@ -91,20 +104,29 @@ BookParseResult bookOfLines(
   parts = _withoutContents(parts);
 
   final front = parts.first;
-  if (front.title == null && parts.length > 1 && front.lines.length <= 2) {
+  if (front.title == null &&
+      parts.length > 1 &&
+      front.lines.where((l) => l.picture == null).length <= 2) {
     // A line or two before the first chapter: the title and who wrote it.
     if (front.lines.every((l) => !ChapterHeadings.looksLikeText(l.text))) {
-      final names = [for (final l in front.lines) l.text.trim()];
+      final names = [
+        for (final l in front.lines)
+          if (l.picture == null) l.text.trim(),
+      ];
       if (title == null && names.isNotEmpty) title = names.removeAt(0);
       if (author == null && names.isNotEmpty) {
         author = authorOf(names.removeAt(0));
       }
-      if (names.isEmpty) parts.removeAt(0);
+      if (names.isEmpty) {
+        before.addAll(front.lines.where((l) => l.picture != null));
+        parts.removeAt(0);
+      }
     }
   }
   if (parts.first.title == null && parts.first.lines.isEmpty) {
     parts.removeAt(0);
   }
+  if (parts.isNotEmpty) parts.first.lines.insertAll(0, before);
 
   final bookTitle = (title ?? '').trim().isEmpty ? fallbackTitle : title!;
   if (parts.length == 1 && parts.single.title == null) {
@@ -121,7 +143,7 @@ BookParseResult bookOfLines(
           htmlContent: _htmlOf(part.lines),
           htmlPrefix: '',
           htmlSuffix: '',
-          imageRefs: const [],
+          imageRefs: [for (final line in part.lines) ?line.picture],
           originalFilename: 'chapter_$i.xhtml',
           pageType: 'chapter',
           sourceHref: 'chapter_$i.xhtml',
@@ -144,7 +166,12 @@ String authorOf(String line) => line
 
 String _htmlOf(List<BookLine> lines) {
   final out = StringBuffer();
+  var pictures = 0;
   for (final (i, line) in lines.indexed) {
+    if (line.picture != null) {
+      out.write('<p>{{IMG:${pictures++}}}</p>');
+      continue;
+    }
     if (line.gapBefore && i > 0) out.write(SyosetuHtmlParser.sceneGapHtml);
     final tag = line.level == null ? 'p' : 'h${line.level}';
     out.write('<$tag>${line.html}</$tag>');

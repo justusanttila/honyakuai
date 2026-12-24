@@ -29,7 +29,7 @@ class PdfInputParser extends BookInputParser {
     final parsed = _reading.then(
       (_) => Isolate.run(
         () => parsePdf(
-          readPdf(filePath),
+          readPdf(filePath, check: _check),
           name: p.basenameWithoutExtension(filePath),
         ),
       ),
@@ -48,7 +48,17 @@ class PdfInputParser extends BookInputParser {
       author: pdf.author,
     );
     if (book.chapters.isEmpty) throw UnreadableBookException(_noText);
-    return book;
+    return BookParseResult(
+      title: book.title,
+      author: book.author,
+      chapters: book.chapters,
+      cover: pdf.cover?.path,
+      pictures: [
+        ?pdf.cover,
+        for (final page in pdf.pages)
+          for (final picture in page.pictures) picture.picture,
+      ],
+    );
   }
 
   static const _noText =

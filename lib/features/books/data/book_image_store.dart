@@ -80,17 +80,34 @@ class BookImageStore {
     for (final MapEntry(key: path, value: bytes) in images.entries) {
       rows.add(await _writeFile(bookId, path, bytes, mediaTypeOf(path)));
     }
+    // The file's own cover, unless one was chosen already.
+    await _own(bookId, rows, cover: epubCoverOf(book));
+    return rows.length;
+  }
+
+  /// Makes [pictures], read from a file, [bookId]'s own, the one at [cover]
+  /// its cover unless one was chosen already.
+  Future<void> storePictures(
+    String bookId,
+    List<FilePicture> pictures, {
+    String? cover,
+  }) async =>
+      _own(bookId, await keepFilePictures(bookId, pictures), cover: cover);
+
+  Future<void> _own(
+    String bookId,
+    List<BookImagesCompanion> rows, {
+    required String? cover,
+  }) async {
     await db.transaction(() async {
       await _insertRows(rows);
       await (db.update(db.books)..where((b) => b.id.equals(bookId))).write(
         BooksCompanion(imagesStoredAt: Value(DateTime.now())),
       );
-      // The file's own cover, unless one was chosen already.
       await (db.update(db.books)
             ..where((b) => b.id.equals(bookId) & b.coverPicture.isNull()))
-          .write(BooksCompanion(coverPicture: Value(epubCoverOf(book) ?? '')));
+          .write(BooksCompanion(coverPicture: Value(cover ?? '')));
     });
-    return rows.length;
   }
 
   /// Writes [bytes] under their hash and returns the row naming them.

@@ -96,7 +96,7 @@ Rules worth knowing:
 
 - **There is one original of a book, in the database.** Adding a file
   (`ProjectController.addFileTo`) stores its chapters, paragraphs and an
-  EPUB's pictures right away (`BookStructure`,
+  EPUB's or a PDF's pictures right away (`BookStructure`,
   books/domain/book_structure.dart), and web novel imports write their
   chapters there directly. Everything else works from the database.
   `books.epub_path` is set only while a file still has to be read; a
@@ -858,7 +858,11 @@ the selection panel) runs `translatePassagesAgain` on it.
   from PDFium, in an isolate and one file at a time, and `PdfLayout` finds
   the lines, columns, readings, paragraphs and headings from the boxes,
   ending in the same `bookOfLines`. Scanned, locked and garbled files are
-  refused. Pictures are not read.
+  refused. `PdfPictures` finds the images on each page, joins those that
+  touch, and leaves out ornaments (the same image on three pages) and the
+  scan behind recognised text. A plain JPEG is taken out as it is; the rest
+  is drawn as the page shows it. They go to `book_images` as
+  `pictures/...`, like an EPUB's (`BookParseResult.pictures`).
 - **Import screen**: one Import button opens a screen with a Web novel /
   Book file switch (`SyosetuImportDialog`, `book_file_import.dart`).
   "Load more chapters" of a book has a small dialog of its own

@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/books/data/book_image_store.dart';
 import 'package:honyakuai/features/input/domain/book_input_parser.dart';
 import 'package:honyakuai/features/input/domain/pdf/pdf_input_parser.dart';
 import 'package:honyakuai/features/input/domain/pdf/pdf_text.dart';
 import 'package:honyakuai/features/paragraphs/domain/source_lines.dart';
+import 'package:image/image.dart' as img;
 
 List<String> titles(BookParseResult book) => [
   for (final c in book.chapters) c.title,
@@ -95,6 +97,43 @@ void main() {
 
     test('says that a file is locked', () {
       expect(read('locked'), refuses('locked with a password'));
+    });
+
+    test('keeps the pictures between the paragraphs, and the cover', () async {
+      final book = await read('pictures');
+      // The ornament on every page and the paper behind a page of text are
+      // no pictures of the book.
+      expect(
+        [for (final p in book.pictures) p.path],
+        ['pictures/cover.jpg', 'pictures/p0002-1.png', 'pictures/p0003-1.png'],
+      );
+      expect(book.cover, 'pictures/cover.jpg');
+      for (final picture in book.pictures) {
+        expect(BookImageStore.pictureTypeOf(picture.bytes), picture.mediaType);
+      }
+
+      expect(titles(book), ['Chapter 1', 'Chapter 2']);
+      final first = book.chapters.first;
+      expect(first.imageRefs, ['pictures/p0002-1.png', 'pictures/p0003-1.png']);
+      final text = lines(book);
+      expect(text.last, '{{IMG:1}}');
+      final at = text.indexOf('{{IMG:0}}');
+      expect(
+        text.take(at).any((l) => l.startsWith('Before the picture')),
+        isTrue,
+      );
+      expect(text[at + 1], startsWith('After the picture'));
+      expect(book.chapters.last.imageRefs, isEmpty);
+    });
+
+    test('draws a picture of several strips whole', () async {
+      final picture = (await read('pictures')).pictures.last;
+      final image = img.decodePng(picture.bytes)!;
+      expect((image.width, image.height), (250, 360));
+      // Its ground is dark red from edge to edge, with no white between.
+      for (var y = 0; y < image.height; y++) {
+        expect(img.getBlue(image.getPixel(1, y)), lessThan(200));
+      }
     });
 
     test('two files at once are read one after the other', () async {

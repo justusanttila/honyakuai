@@ -16,7 +16,7 @@ order: 1
 <h3>Step 3: Import a Novel or a Book</h3>
 <p>Back in the Library, tap <strong>Import</strong>.</p>
 <ul>
-  <li><strong>Book file</strong>: pick an EPUB, a PDF or a text file. Its chapters come along, and an EPUB's cover and pictures. See <a href="#book-files" data-doc-go="book-files">EPUB, PDF and Text Books</a>.</li>
+  <li><strong>Book file</strong>: pick an EPUB, a PDF or a text file. Its chapters come along, and the cover and pictures of an EPUB or a PDF. See <a href="#book-files" data-doc-go="book-files">EPUB, PDF and Text Books</a>.</li>
   <li><strong>Web novel</strong>: paste the link to a novel on Syosetu or Kakuyomu, choose how many chapters to start with, and tap <strong>Import</strong>. See <a href="#importing" data-doc-go="importing">Importing Web Novels</a>.</li>
 </ul>
 <p>Not sure what to read? Try <a href="#find-a-novel" data-doc-go="find-a-novel">asking the library chat</a>.</p>

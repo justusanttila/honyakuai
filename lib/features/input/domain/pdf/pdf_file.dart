@@ -6,12 +6,17 @@ import 'package:ffi/ffi.dart';
 import 'package:pdfium_dart/pdfium_dart.dart';
 
 import '../book_input_parser.dart';
+import '../../../books/data/book_image_store.dart';
+import '../../../translation_file/domain/translation_file.dart';
+import 'pdf_pictures.dart';
 import 'pdf_text.dart';
 
 /// Reads the characters of the PDF at [path] with PDFium, the PDF engine of
 /// Chrome. It runs for seconds on a long book, so it belongs in an isolate,
 /// and only one at a time: PDFium can't be used from two at once.
-PdfText readPdf(String path) {
+///
+/// [check] gets the text before the pictures are read, and may throw.
+PdfText readPdf(String path, {void Function(PdfText text)? check}) {
   final pdfium = getPdfium()..FPDF_InitLibrary();
   return using((arena) {
     // From memory, as PDFium can't open every path Windows allows.
@@ -31,7 +36,7 @@ PdfText readPdf(String path) {
       );
     }
     try {
-      return _Reader(pdfium, document, arena).read();
+      return _Reader(pdfium, document, arena).read(check);
     } finally {
       pdfium.FPDF_CloseDocument(document);
     }
@@ -41,31 +46,118 @@ PdfText readPdf(String path) {
 class _Reader {
   _Reader(this.pdfium, this.document, this.arena)
     : box = arena<FS_RECTF>(),
-      flags = arena<Int>();
+      flags = arena<Int>(),
+      finder = PdfPictures(pdfium, document, arena);
 
   final PDFium pdfium;
   final FPDF_DOCUMENT document;
   final Arena arena;
   final Pointer<FS_RECTF> box;
   final Pointer<Int> flags;
+  final PdfPictures finder;
 
   static const _nameLength = 256;
   late final _name = arena<Uint8>(_nameLength);
 
-  PdfText read() => PdfText(
-    pages: [
-      for (var i = 0; i < pdfium.FPDF_GetPageCount(document); i++) _page(i),
-    ],
-    outline: _outline(),
-    title: _meta('Title'),
-    author: _meta('Author'),
-  );
+  PdfText read(void Function(PdfText text)? check) {
+    var places = <List<PdfPicturePlace>>[];
+    final pages = [
+      for (var i = 0; i < pdfium.FPDF_GetPageCount(document); i++)
+        _page(i, places),
+    ];
+    final outline = _outline();
+    final title = _meta('Title');
+    final author = _meta('Author');
+    check?.call(
+      PdfText(pages: pages, outline: outline, title: title, author: author),
+    );
+    FilePicture? cover;
+    places = PdfPictures.withoutOrnaments(places);
+    for (final (i, onPage) in places.indexed) {
+      final shown = _picturesOf(i, pages[i], onPage);
+      if (i == 0) cover = shown.cover;
+      pages[i] = PdfPageText(
+        width: pages[i].width,
+        height: pages[i].height,
+        chars: pages[i].chars,
+        pictures: shown.pictures,
+      );
+    }
+    return PdfText(
+      pages: pages,
+      outline: outline,
+      cover: cover,
+      title: title,
+      author: author,
+    );
+  }
 
-  PdfPageText _page(int index) {
+  /// The pictures at [places] on page [index]. A page of a scanned book
+  /// whose text was recognised is a picture too, behind that text; it is
+  /// left out.
+  ({FilePicture? cover, List<PdfPicture> pictures}) _picturesOf(
+    int index,
+    PdfPageText page,
+    List<PdfPicturePlace> places,
+  ) {
+    FilePicture? cover;
+    final pictures = <PdfPicture>[];
+    if (places.isEmpty) return (cover: null, pictures: pictures);
+    final letters = page.chars.where((c) => !c.isSpace).length;
+    final loaded = pdfium.FPDF_LoadPage(document, index);
+    if (loaded == nullptr) return (cover: null, pictures: pictures);
+    try {
+      double shareOf(PdfPicturePlace place) =>
+          place.box.width * place.box.height / (page.width * page.height);
+      final shown = PdfPictures.joined(
+        [
+          for (final place in places)
+            if (index == 0 || letters <= 60 || shareOf(place) <= 0.7) place,
+        ],
+        width: page.width,
+        height: page.height,
+      );
+      for (final place in shown) {
+        final box = place.box;
+        final isCover = index == 0 && cover == null && shareOf(place) > 0.3;
+        final read = finder.read(loaded, place);
+        if (read == null) continue;
+        final number = '${index + 1}'.padLeft(4, '0');
+        final name = isCover ? 'cover' : 'p$number-${pictures.length + 1}';
+        final picture = FilePicture(
+          path: 'pictures/$name${BookImageStore.extensionOf(read.mediaType)}',
+          mediaType: read.mediaType,
+          bytes: read.bytes,
+        );
+        if (isCover) {
+          cover = picture;
+          continue;
+        }
+        pictures.add(
+          PdfPicture(
+            picture,
+            left: box.left,
+            // The rectangle counts upwards, as a PDF does.
+            top: page.height - box.bottom,
+            right: box.right,
+            bottom: page.height - box.top,
+          ),
+        );
+      }
+    } finally {
+      pdfium.FPDF_ClosePage(loaded);
+    }
+    return (cover: cover, pictures: pictures);
+  }
+
+  /// The text of page [index]; where its pictures are goes to [places].
+  PdfPageText _page(int index, List<List<PdfPicturePlace>> places) {
     final page = pdfium.FPDF_LoadPage(document, index);
     if (page == nullptr) {
+      places.add(const []);
       return const PdfPageText(width: 0, height: 0, chars: []);
     }
+    places.add(finder.placesOn(page));
     final text = pdfium.FPDFText_LoadPage(page);
     try {
       final height = pdfium.FPDF_GetPageHeightF(page);
