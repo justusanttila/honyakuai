@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../../core/database/app_database.dart';
+import 'settings_service.dart';
 
 /// A whole-app backup: one .zip holding the database, the app's own files
 /// (imported books, web novel downloads, saved searches), every setting
@@ -35,7 +36,8 @@ class AppBackup {
   static const documentsFolder = 'HonyakuAI';
 
   /// Writes a backup of [db], [supportDir], `HonyakuAI` in [documentsDir],
-  /// [settings] and [secrets] to [zipPath].
+  /// [settings] and [secrets] to [zipPath], without what is this device's
+  /// own ([isDeviceSetting], [isApiKey]).
   static Future<BackupManifest> write({
     required String zipPath,
     required AppDatabase db,
@@ -59,8 +61,14 @@ class AppBackup {
         appId: appId,
         supportDir: supportDir.path,
         documentsDir: documentsDir.path,
-        settings: settings,
-        secrets: secrets,
+        settings: {
+          for (final MapEntry(:key, :value) in settings.entries)
+            if (!isDeviceSetting(key)) key: value,
+        },
+        secrets: {
+          for (final MapEntry(:key, :value) in secrets.entries)
+            if (isApiKey(key)) key: value,
+        },
       );
 
       final encoder = ZipFileEncoder();
@@ -127,6 +135,11 @@ class AppBackup {
   /// other files into [supportDir], the app's documents folder into
   /// [documentsDir]. The database must be closed. Files the backup does not
   /// hold are left as they are.
+  ///
+  /// Everything is unpacked beside its place first, so a damaged backup or
+  /// a full disk leaves the library there is as it was. Throws a
+  /// [BackupException] then, and for a backup whose database this build is
+  /// too old for.
   static Future<BackupManifest> restoreFiles({
     required String zipPath,
     required Directory supportDir,
@@ -134,38 +147,97 @@ class AppBackup {
   }) async {
     final manifest = readManifest(zipPath);
     final input = InputFileStream(zipPath);
+    final database = p.join(supportDir.path, databaseFileName);
+    // Where each file is unpacked, by its place.
+    final unpacked = <String, File>{};
     try {
       final archive = ZipDecoder().decodeBuffer(input);
       if (archive.findFile('support/$databaseFileName') == null) {
         throw const BackupException('The backup holds no database.');
       }
-      // The old write-ahead log would be replayed over the restored file.
-      for (final name in [
-        databaseFileName,
-        '$databaseFileName-wal',
-        '$databaseFileName-shm',
-      ]) {
-        final file = File(p.join(supportDir.path, name));
-        if (await file.exists()) await file.delete();
-      }
-
       for (final entry in archive.files) {
         if (!entry.isFile) continue;
         final target = _targetFor(entry.name, supportDir, documentsDir);
         if (target == null) continue;
-        await File(target).parent.create(recursive: true);
-        final out = OutputFileStream(target);
-        try {
-          entry.writeContent(out);
-        } finally {
-          await out.close();
-        }
+        final file = unpacked[target] = File('$target$_unpackedSuffix');
+        await file.parent.create(recursive: true);
+        await _unpack(entry, file);
+      }
+      if (await _schemaVersionOf(unpacked[database]!) >
+          AppDatabase.currentSchemaVersion) {
+        throw const BackupException(_madeByNewer);
+      }
+
+      // The old write-ahead log would be replayed over the restored file.
+      for (final name in ['$databaseFileName-wal', '$databaseFileName-shm']) {
+        final file = File(p.join(supportDir.path, name));
+        if (await file.exists()) await file.delete();
+      }
+      await unpacked.remove(database)!.rename(database);
+      for (final target in unpacked.keys.toList()) {
+        await unpacked.remove(target)!.rename(target);
       }
     } finally {
       input.closeSync();
+      for (final file in unpacked.values) {
+        if (await file.exists()) await file.delete();
+      }
     }
     return manifest;
   }
+
+  static const _unpackedSuffix = '.restoring';
+
+  /// Writes [entry]'s content to [file], and checks that it is whole.
+  static Future<void> _unpack(ArchiveFile entry, File file) async {
+    try {
+      final out = OutputFileStream(file.path);
+      try {
+        entry.writeContent(out);
+      } finally {
+        await out.close();
+      }
+    } on FileSystemException {
+      rethrow;
+    } on Object {
+      throw const BackupException(_damaged);
+    }
+    if (await file.length() != entry.size) {
+      throw const BackupException(_damaged);
+    }
+    final expected = entry.crc32;
+    if (expected == null) return;
+    var crc = 0;
+    await for (final bytes in file.openRead()) {
+      crc = getCrc32(bytes, crc);
+    }
+    if (crc != expected) throw const BackupException(_damaged);
+  }
+
+  static const _damaged = 'The backup is damaged and was not restored.';
+  static const _madeByNewer =
+      'This backup was made by a newer HonyakuAI. Update the app first.';
+
+  /// The version of the tables in the SQLite file [database], which its
+  /// header holds (`PRAGMA user_version`).
+  static Future<int> _schemaVersionOf(File database) async {
+    final header = await database.openRead(0, 64).expand((b) => b).toList();
+    if (header.length < 64) return 0;
+    return header.skip(60).fold<int>(0, (n, byte) => n << 8 | byte);
+  }
+
+  /// Whether the setting [key] belongs to this installation rather than to
+  /// the library: who is signed in, and which of the account's devices
+  /// this is. Two devices that share those can't sync with each other, so
+  /// a backup doesn't hold them, and restoring one keeps this device's.
+  static bool isDeviceSetting(String key) =>
+      key.startsWith('sb-') || key.startsWith('accountSync.');
+
+  /// Whether the secure storage value [name] is an API key, which is all a
+  /// backup holds of it: the account's own keys stay on the device.
+  static bool isApiKey(String name) =>
+      name == SettingsService.apiKeyName ||
+      name.startsWith('${SettingsService.apiKeyName}.');
 
   /// Where a zip entry goes, or null for the manifest and for anything
   /// that would land outside the app's folders.
@@ -193,10 +265,7 @@ class AppBackup {
   /// Points paths stored in the restored database at this install's
   /// folders: a book imported into the old app's documents folder now
   /// lives in this app's.
-  static Future<void> movePaths(
-    AppDatabase db,
-    List<PathMove> moves,
-  ) async {
+  static Future<void> movePaths(AppDatabase db, List<PathMove> moves) async {
     for (final move in moves) {
       if (move.from == move.to) continue;
       for (final column in ['epub_path', 'yaml_path']) {
@@ -325,29 +394,33 @@ class BackupManifest {
     'secrets': secrets,
   };
 
+  /// Backups made before the account's keys and sign-in were left out
+  /// still hold them; they are passed over.
   factory BackupManifest.fromJson(Object? json) {
     if (json is! Map<String, Object?> || json['format'] != AppBackup.format) {
       throw const BackupException('This zip is not a HonyakuAI backup.');
     }
     final version = json['version'];
     if (version is! int || version > AppBackup.version) {
-      throw const BackupException(
-        'This backup was made by a newer HonyakuAI. Update the app first.',
-      );
+      throw const BackupException(AppBackup._madeByNewer);
     }
     final settings = <String, Object>{};
     final rawSettings = json['settings'];
     if (rawSettings is Map<String, Object?>) {
       for (final e in rawSettings.entries) {
         final value = _decodeSetting(e.value);
-        if (value != null) settings[e.key] = value;
+        if (value != null && !AppBackup.isDeviceSetting(e.key)) {
+          settings[e.key] = value;
+        }
       }
     }
     final secrets = <String, String>{};
     final rawSecrets = json['secrets'];
     if (rawSecrets is Map<String, Object?>) {
       for (final e in rawSecrets.entries) {
-        if (e.value is String) secrets[e.key] = e.value as String;
+        if (e.value is String && AppBackup.isApiKey(e.key)) {
+          secrets[e.key] = e.value as String;
+        }
       }
     }
     return BackupManifest(

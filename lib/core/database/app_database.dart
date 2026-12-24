@@ -72,8 +72,11 @@ class AppDatabase extends _$AppDatabase {
 
   AppDatabase.connect(super.connection) : super.connect();
 
+  /// The version of the tables this build knows.
+  static const currentSchemaVersion = 32;
+
   @override
-  int get schemaVersion => 32;
+  int get schemaVersion => currentSchemaVersion;
 
   @override
   MigrationStrategy get migration => buildAppDatabaseMigration(this);

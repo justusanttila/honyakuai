@@ -989,9 +989,12 @@ term found only inside a longer katakana or kanji word
   (`LogFile`), kept on the device; Settings no longer exports it.
 - **Backup and restore**: `AppBackup`
   (settings/domain/services/app_backup.dart) writes one zip with the
-  database, the app's own files, every setting and the API keys. Restore
-  puts them back, moves stored paths to the new install's folders and
-  closes the app.
+  database, the app's own files, the settings and the API keys. The
+  sign-in, the account's keys and the device's id stay out, and those in
+  older backups are passed over: two devices sharing an id can't sync with
+  each other. Restore stops what writes to the library, unpacks everything
+  beside its place and checks it before replacing anything, moves stored
+  paths to the new install's folders and closes the app.
 
 - **Sync between devices**: Settings → App & Data's account card signs in to the anttila.dev
   account (`AccountCard`, features/account). `LibrarySync`

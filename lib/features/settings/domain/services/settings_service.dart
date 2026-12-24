@@ -9,7 +9,10 @@ import '../../../ai/domain/services/ai_service.dart' show kobolcppBaseUrl;
 class SettingsService {
   static const String _providerKey = 'ai_provider';
   static const String _modelKey = 'selected_model';
-  static const String _apiKeyKey = 'api_key';
+
+  /// The API key's name in secure storage; each provider's own key is
+  /// `api_key.<provider>`.
+  static const String apiKeyName = 'api_key';
   static const String _sourceLanguageKey = 'source_language';
   static const String _targetLanguageKey = 'target_language';
   static const String _epubPathKey = 'epub_path';
@@ -21,36 +24,33 @@ class SettingsService {
   final SharedPreferences prefs;
   final FlutterSecureStorage secureStorage;
 
-  SettingsService({
-    required this.prefs,
-    required this.secureStorage,
-  });
+  SettingsService({required this.prefs, required this.secureStorage});
 
   // API Key management (stored securely)
   Future<void> setApiKey(String apiKey) async {
     if (apiKey.isEmpty) {
-      await secureStorage.delete(key: _apiKeyKey);
+      await secureStorage.delete(key: apiKeyName);
       return;
     }
-    await secureStorage.write(key: _apiKeyKey, value: apiKey);
+    await secureStorage.write(key: apiKeyName, value: apiKey);
   }
 
   Future<String?> getApiKey() async {
-    return await secureStorage.read(key: _apiKeyKey);
+    return await secureStorage.read(key: apiKeyName);
   }
 
-  Future<void> clearApiKey() => secureStorage.delete(key: _apiKeyKey);
+  Future<void> clearApiKey() => secureStorage.delete(key: apiKeyName);
 
   /// The API key of the provider [id]: each provider keeps its own.
   Future<String?> getApiKeyFor(String id) =>
-      secureStorage.read(key: '$_apiKeyKey.$id');
+      secureStorage.read(key: '$apiKeyName.$id');
 
   Future<void> setApiKeyFor(String id, String apiKey) async {
     if (apiKey.isEmpty) {
-      await secureStorage.delete(key: '$_apiKeyKey.$id');
+      await secureStorage.delete(key: '$apiKeyName.$id');
       return;
     }
-    await secureStorage.write(key: '$_apiKeyKey.$id', value: apiKey);
+    await secureStorage.write(key: '$apiKeyName.$id', value: apiKey);
   }
 
   /// The built-in providers that have a key stored, listed beside the
@@ -66,11 +66,8 @@ class SettingsService {
   List<mpa.CustomProvider> getCustomProviders() =>
       mpa.CustomProvider.decodeList(prefs.getString(_customProvidersKey));
 
-  Future<void> setCustomProviders(List<mpa.CustomProvider> providers) =>
-      prefs.setString(
-        _customProvidersKey,
-        mpa.CustomProvider.encodeList(providers),
-      );
+  Future<void> setCustomProviders(List<mpa.CustomProvider> providers) => prefs
+      .setString(_customProvidersKey, mpa.CustomProvider.encodeList(providers));
 
   /// Removes the custom provider [id] with its key.
   Future<void> removeCustomProvider(String id) async {
@@ -78,7 +75,7 @@ class SettingsService {
       for (final p in getCustomProviders())
         if (p.id != id) p,
     ]);
-    await secureStorage.delete(key: '$_apiKeyKey.$id');
+    await secureStorage.delete(key: '$apiKeyName.$id');
   }
 
   /// Moves settings from before providers kept their own keys, once.
@@ -103,11 +100,11 @@ class SettingsService {
       await setProvider(provider);
     }
     // Anthropic was the provider until another was chosen.
-    final oldKey = await secureStorage.read(key: _apiKeyKey);
+    final oldKey = await secureStorage.read(key: apiKeyName);
     if (oldKey != null && oldKey.isNotEmpty) {
       await setApiKeyFor(provider ?? mpa.ApiBackend.anthropic.name, oldKey);
     }
-    await secureStorage.delete(key: _apiKeyKey);
+    await secureStorage.delete(key: apiKeyName);
     await setCustomProviders(customs);
   }
 
