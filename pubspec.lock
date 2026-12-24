@@ -13,8 +13,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "733d7688c9e57c71178a82442749954f46f0d0db"
-      resolved-ref: "733d7688c9e57c71178a82442749954f46f0d0db"
+      ref: "48110ac556ef395ebe31da25b52102fa0bf754f8"
+      resolved-ref: "48110ac556ef395ebe31da25b52102fa0bf754f8"
       url: "https://github.com/justusanttila/account_databases.git"
     source: git
     version: "0.1.0"
@@ -239,8 +239,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: c5d70d49614bb64632b8c76b16f445fcbc92e4ea
-      resolved-ref: c5d70d49614bb64632b8c76b16f445fcbc92e4ea
+      ref: "521407028be9ee29a945069d12f3c698eaabe29a"
+      resolved-ref: "521407028be9ee29a945069d12f3c698eaabe29a"
       url: "https://github.com/justusanttila/conversation_ui.git"
     source: git
     version: "0.1.0"
@@ -368,8 +368,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: ed96fd1ee2389b231aec6f19ababd9a2673fec42
-      resolved-ref: ed96fd1ee2389b231aec6f19ababd9a2673fec42
+      ref: "e0adc054ffe7c2f7e0ad7630cfc0bcb85d861578"
+      resolved-ref: "e0adc054ffe7c2f7e0ad7630cfc0bcb85d861578"
       url: "https://github.com/justusanttila/drift_row_sync.git"
     source: git
     version: "0.1.5"
@@ -377,8 +377,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "869fa74224161fd999806420d522b36cba3574ed"
-      resolved-ref: "869fa74224161fd999806420d522b36cba3574ed"
+      ref: "090438ef5474f1e19c33fc278f1de359b62bcdf5"
+      resolved-ref: "090438ef5474f1e19c33fc278f1de359b62bcdf5"
       url: "https://github.com/justusanttila/encrypted_sync.git"
     source: git
     version: "0.1.0"
@@ -950,8 +950,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "716cc4b1221ca6846bb73cfb0da66edb84c5552a"
-      resolved-ref: "716cc4b1221ca6846bb73cfb0da66edb84c5552a"
+      ref: "3b3f64a790576570c7835a95c0081a2a7fa65695"
+      resolved-ref: "3b3f64a790576570c7835a95c0081a2a7fa65695"
       url: "https://github.com/justusanttila/multi_provider_ai.git"
     source: git
     version: "0.1.0"
