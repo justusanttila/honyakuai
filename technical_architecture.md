@@ -192,7 +192,8 @@ Rules worth knowing:
 
 Files outside the database: kept pictures (`book_images`, by hash, in
 the support folder), the pages of a web novel import until its chapters are
-stored (`Documents/HonyakuAI/syosetu`; a stopped import's stay 30 days) and
+stored (`Documents/HonyakuAI/syosetu`; those of one the app was closed in
+the middle of stay 30 days) and
 saved novel searches
 (`Documents/HonyakuAI/novel_searches`) live under the documents folder;
 the database, the app log (`logs/honyakuai.log`) and reader data live in
@@ -855,8 +856,13 @@ the selection panel) runs `translatePassagesAgain` on it.
   every chapter before and has fewer than 10 loaded ones untranslated.
 - Imports run in the background in `webNovelImportsProvider`
   (translation/presentation/providers/web_novel_imports.dart), apart from
-  any dialog. A novel that is being translated waits for its run, then
-  gets its new chapters.
+  any dialog. Each chapter is stored as soon as it is downloaded
+  (`SyosetuImporter.onChapter`), so it shows in the chapter list and can be
+  read or translated while the rest load, also while the book is being
+  translated. In a book of n chapters at least n × 10 ms pass between two
+  stores, because everything showing a book reads it again when it gets a
+  chapter. The first store adds the book to its series and looks up its
+  details; an import that is stopped or fails keeps what it got to.
 - **Library chat**: `NovelSearchPage` is a chat (one per saved chat)
   over `NovelSearchAgent` (input/domain/syosetu/novel_search_agent.dart).
   The model calls `search_novels` (`NovelSiteSearch`: the Narou APIs,

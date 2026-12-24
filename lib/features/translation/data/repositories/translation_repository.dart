@@ -56,6 +56,21 @@ class TranslationRepository {
       author: bookMetadata['author'],
       language: Languages.unknown,
     );
+    return addChapters(
+      bookId: bookId,
+      chapters: chapters,
+      sourceUrl: bookMetadata['sourceUrl'],
+    );
+  }
+
+  /// Stores those of [chapters] that [bookId], which is stored already,
+  /// doesn't have, and leaves the book itself as it is. Returns every
+  /// chapter's row id by its index.
+  Future<Map<int, int>> addChapters({
+    required String bookId,
+    required List<TranslatableChapter> chapters,
+    String? sourceUrl,
+  }) async {
     final lines = await _linesOf([for (final c in chapters) c.htmlContent]);
 
     return db.transaction(() async {
@@ -83,7 +98,7 @@ class TranslationRepository {
         );
         await db.paragraphsDao.insertLines(id, lines[i]);
       }
-      await _fillBookSourceUrl(bookId, bookMetadata['sourceUrl']);
+      await _fillBookSourceUrl(bookId, sourceUrl);
       return ids;
     });
   }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:hooks_riverpod/legacy.dart';
 
+import '../../../../core/language/book_language_detection.dart';
 import '../../../../core/language/languages.dart';
 import '../../../../core/providers/database_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
@@ -259,46 +260,63 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     bool quiet = false,
   }) async {
     _holdBackgroundWork(id);
+    final arrivals = _Arrivals();
+
+    // Chapters go in as they come, even while the book is being translated:
+    // a run translates the batches it was started with, and the new ones
+    // come after them, so they can be read, chosen or queued at once.
+    Future<void> store(SyosetuImportResult result) async {
+      await _store(result, arrivals);
+      if (arrivals.bookAdded) return;
+      arrivals.otherProject = await _addBook(
+        result,
+        projectId,
+        readAsIs: readAsIs,
+        englishTitle: englishTitle,
+      );
+      arrivals.bookAdded = true;
+    }
+
+    // What an import that ends early had downloaded and not stored yet.
+    Future<bool> storeRest() async {
+      final latest = arrivals.latest;
+      if (latest == null) return false;
+      try {
+        await store(latest);
+        await arrivals.importer?.clearPages(latest.novel);
+      } catch (e) {
+        AppLogger().w('Could not store the last chapters downloaded: $e');
+      }
+      return arrivals.stored > 0;
+    }
+
     try {
-      final importer = await _ref.read(syosetuImporterFactoryProvider)()
-        ..held = _held;
+      final importer = await _ref.read(syosetuImporterFactoryProvider)();
+      arrivals.importer = importer;
+      importer
+        ..held = _held
+        ..onChapter = (soFar) async {
+          arrivals.take(soFar);
+          _update(id, (j) => j.copyWith(result: soFar.withoutText()));
+          if (arrivals.due) await store(soFar);
+        };
       final result = await run(importer, cancel, (progress) {
         _update(id, (j) => j.copyWith(progress: progress));
         _holdBackgroundWork(id);
       });
       _update(id, (j) => j.copyWith(result: result.withoutText()));
 
-      // New chapters go in right away, even while the book is being
-      // translated: a run translates the batches it was started with, and
-      // the new ones come after them, so they can be chosen or queued at
-      // once.
       final bookId = webNovelBookId(result.novel.fileKey);
-      await _store(bookId, result);
+      await store(result);
       await importer.clearPages(result.novel);
-      final controller = _ref.read(projectControllerProvider);
-      String? otherProject;
-      try {
-        await controller.addNovel(
-          projectId,
-          bookId: bookId,
-          title: result.title,
-          readAsIs: readAsIs,
-        );
-      } on BookInOtherProjectException catch (e) {
-        otherProject = e.projectName;
-      }
-      if (!readAsIs) await _keepTitle(bookId, englishTitle);
-      await _recordDetails(bookId, result);
+      if (arrivals.stored > 0) await _settleLanguage(bookId);
       await _storePictures(id, bookId, cancel);
-      if (result.episodes.isNotEmpty) {
-        _ref.read(bookStructureRevisionProvider.notifier).state++;
-      }
       _update(
         id,
         (j) => j.copyWith(
           stage: WebNovelImportStage.done,
           bookId: bookId,
-          otherProject: otherProject,
+          otherProject: arrivals.otherProject,
         ),
       );
       if (quiet) return;
@@ -314,17 +332,22 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         ),
       );
     } on SyosetuImportCancelled {
+      final kept = await storeRest();
       _update(
         id,
         (j) => j.copyWith(
           stage: WebNovelImportStage.stopped,
-          error:
-              'Import stopped. Downloaded chapters are kept, so running it '
-              'again picks up where it left off.',
+          error: arrivals.bookGone
+              ? 'Import stopped, because the book was deleted.'
+              : kept
+              ? 'Import stopped. The chapters loaded so far are in the book, '
+                    'and loading more goes on after them.'
+              : 'Import stopped before any chapter was loaded.',
         ),
       );
     } catch (e, st) {
       AppLogger().w('Syosetu import failed', error: e, stackTrace: st);
+      await storeRest();
       _update(
         id,
         (j) => j.copyWith(stage: WebNovelImportStage.failed, error: '$e'),
@@ -340,11 +363,53 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         ),
       );
     } finally {
+      if (arrivals.stored > 0 && mounted) {
+        _ref.read(bookStructureRevisionProvider.notifier).state++;
+      }
       _cancels.remove(id);
       BackgroundWork.instance.release(_workKey(id));
       _workKeys.remove(id);
       if (quiet && mounted) dismiss(id);
     }
+  }
+
+  /// Puts the novel in its series and looks up what its page shows, once
+  /// its first chapters are stored. Returns the series it already belonged
+  /// to, when that is another one than asked for.
+  Future<String?> _addBook(
+    SyosetuImportResult result,
+    int? projectId, {
+    required bool readAsIs,
+    String? englishTitle,
+  }) async {
+    final bookId = webNovelBookId(result.novel.fileKey);
+    String? otherProject;
+    try {
+      await _ref
+          .read(projectControllerProvider)
+          .addNovel(
+            projectId,
+            bookId: bookId,
+            title: result.title,
+            readAsIs: readAsIs,
+          );
+    } on BookInOtherProjectException catch (e) {
+      otherProject = e.projectName;
+    }
+    if (!readAsIs) await _keepTitle(bookId, englishTitle);
+    await _recordDetails(bookId, result);
+    return otherProject;
+  }
+
+  /// Looks at the book's language again when the first chapter, a few lines
+  /// of greeting perhaps, didn't make it clear.
+  Future<void> _settleLanguage(String bookId) async {
+    final db = _ref.read(databaseProvider);
+    final book = await db.booksDao.getBook(bookId);
+    if (book == null || Languages.isKnown(book.language)) return;
+    final prefs = _ref.read(sharedPreferencesProvider);
+    await prefs.remove(BookLanguageDetection.prefsKey(bookId));
+    await BookLanguageDetection.ensure(db, prefs, bookId);
   }
 
   /// Gives a novel imported from the library chat the English title its
@@ -442,24 +507,78 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     return HeldChapters.of(db, bookId);
   }
 
-  /// Stores the chapters downloaded, after the ones the book has. Those
-  /// stay as they are, with their translation.
-  Future<void> _store(String bookId, SyosetuImportResult result) async {
-    if (result.episodes.isEmpty) return;
+  /// Stores the chapters waiting in [arrivals], after the ones the book has.
+  /// Those stay as they are, with their translation. The book may be deleted
+  /// between two chapters: the import then stops rather than bring it back.
+  Future<void> _store(SyosetuImportResult result, _Arrivals arrivals) async {
+    if (arrivals.waiting.isEmpty) return;
+    final bookId = webNovelBookId(result.novel.fileKey);
+    if (arrivals.stored > 0 &&
+        await _ref.read(databaseProvider).booksDao.getBook(bookId) == null) {
+      arrivals.bookGone = true;
+      arrivals.waiting.clear();
+      throw SyosetuImportCancelled();
+    }
     final held = await _held(bookId);
-    final parsed = await result.parsed(
-      from: held == null ? 0 : held.lastIndex + 1,
-    );
-    await _ref
-        .read(translationRepositoryProvider)
-        .saveChaptersBulk(
-          bookId: bookId,
-          chapters: parsed.chapters,
-          bookMetadata: {
-            'title': parsed.title,
-            'author': parsed.author,
-            'sourceUrl': ?parsed.sourceUrl,
-          },
-        );
+    final parsed = await result
+        .withText([...arrivals.waiting])
+        .parsed(from: held == null ? 0 : held.lastIndex + 1);
+    final repository = _ref.read(translationRepositoryProvider);
+    if (arrivals.stored > 0) {
+      await repository.addChapters(bookId: bookId, chapters: parsed.chapters);
+    } else {
+      await repository.saveChaptersBulk(
+        bookId: bookId,
+        chapters: parsed.chapters,
+        bookMetadata: {
+          'title': parsed.title,
+          'author': parsed.author,
+          'sourceUrl': ?parsed.sourceUrl,
+        },
+      );
+    }
+    arrivals.wereStored(inBook: (held?.count ?? 0) + parsed.chapters.length);
+  }
+}
+
+/// The chapters of one import between their download and the library.
+class _Arrivals {
+  SyosetuImporter? importer;
+
+  /// The import as far as it has come.
+  SyosetuImportResult? latest;
+
+  /// Downloaded, and not stored yet.
+  final waiting = <(int, SyosetuEpisode)>[];
+
+  /// How many this import has stored.
+  var stored = 0;
+
+  /// Whether the book has its series and details.
+  var bookAdded = false;
+  String? otherProject;
+
+  /// Whether the book was deleted while its chapters were loading.
+  var bookGone = false;
+
+  Stopwatch? _sinceStored;
+  var _pause = Duration.zero;
+
+  void take(SyosetuImportResult soFar) {
+    latest = soFar;
+    waiting.addAll(soFar.episodes);
+  }
+
+  /// Whether what is waiting should be stored now. The first chapter always
+  /// is, and in most books every one after it. Everything that shows a book
+  /// reads it again when it gets a chapter, and in a very long one that
+  /// takes seconds, so there the chapters go in a few at a time.
+  bool get due => _sinceStored == null || _sinceStored!.elapsed >= _pause;
+
+  void wereStored({required int inBook}) {
+    stored += waiting.length;
+    waiting.clear();
+    _pause = Duration(milliseconds: 10 * inBook);
+    _sinceStored = Stopwatch()..start();
   }
 }

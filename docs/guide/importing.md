@@ -16,7 +16,7 @@ order: 5
 
 <h3>How Many Chapters</h3>
 <p>Pick <strong>10</strong>, <strong>25</strong> or <strong>All</strong>, or <strong>Custom</strong> to type a number. Start with a few, and load more once you know you like the story. <strong>Start at chapter</strong> skips chapters you've already read elsewhere; chapters keep the numbers they have on the site.</p>
-<p>Imports run in the background. A bar over the book page shows how far one has come, and you can go on reading or translating while it downloads.</p>
+<p>Imports run in the background. A bar over the book page shows how far one has come, and you can go on reading or translating while it downloads. Each chapter appears in the book's chapter list as soon as it is loaded, so you can start on the first ones right away; in a very long book they appear a few at a time. If you stop an import, the chapters loaded so far stay in the book.</p>
 
 <h3>New Chapters</h3>
 <p>When the author posts new chapters, the book's chapter list shows <strong>Load N new</strong>. <strong>Check for new chapters</strong> in the book page's ⋮ menu looks right away, and <strong>Load more chapters</strong> in the chapter list's ⋮ menu brings in chapters you skipped at import, reading only the part of the contents they are on. Both ask only how many chapters to load. New chapters can be loaded even while the book is being translated.</p>
