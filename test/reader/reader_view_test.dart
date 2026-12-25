@@ -1732,6 +1732,154 @@ void main() {
       .position;
 
   /// Turns to the last page of the first chapter; the bars are showing.
+  group('a page turn into the next chapter goes on smoothly while', () {
+    /// The first [read] of [chapters] chapters are translated.
+    Future<AppDatabase> open(
+      WidgetTester tester, {
+      required int chapters,
+      required int read,
+      bool downloading = false,
+    }) async {
+      final db = await tester.runAsync(() async {
+        final db = AppDatabase.connect(
+          DatabaseConnection(NativeDatabase.memory()),
+        );
+        await db.seedBook('book', title: '本');
+        for (var i = 0; i < chapters; i++) {
+          await db.seedChapter('book', i, [
+            ('文$i。', i < read ? 'Line $i.' : null),
+          ]);
+        }
+        if (downloading) {
+          await db.customStatement(
+            "DELETE FROM paragraphs WHERE source = '文${chapters - 1}。'",
+          );
+          await db.customStatement(
+            "UPDATE books SET download_state = 'downloading'",
+          );
+        }
+        return db;
+      });
+      addTearDown(db!.close);
+      await pump(tester, db, bars: false);
+      expect(find.text('Line 0.'), findsOneWidget);
+      return db;
+    }
+
+    /// Lets what was saved reach the reader, with no time going by for the
+    /// page.
+    Future<void> reach(WidgetTester tester) async {
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+    }
+
+    /// Turns from chapter 1 into chapter 2 with [change] happening once the
+    /// new page is more than half in, and checks that the page neither jumps
+    /// nor stops there, and that the place is saved.
+    Future<void> turn(
+      WidgetTester tester,
+      Future<void> Function() change,
+    ) async {
+      final line = find.textContaining('Line 1');
+      await tester.tapAt(const Offset(380, 320));
+      await tester.pump();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final turning = pages(tester);
+      final before = tester.getTopLeft(line).dx;
+      await change();
+      await reach(tester);
+      expect(tester.getTopLeft(line).dx, before);
+      expect(pages(tester), same(turning));
+      expect(turning.isScrollingNotifier.value, isTrue);
+
+      var last = before;
+      while (turning.isScrollingNotifier.value) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final now = tester.getTopLeft(line).dx;
+        expect(now, lessThanOrEqualTo(last));
+        expect(last - now, lessThan(100));
+        last = now;
+      }
+      expect(last, lessThan(before));
+      await settle(tester);
+      expect(tester.getTopLeft(line).dx, last);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ReaderView)),
+      );
+      final book = container.read(readerBookProvider('book')).value!;
+      expect(
+        container.read(readerPositionProvider('book'))?.chapterKey,
+        book.chapters[1].key,
+      );
+      expect(container.read(lastReadProvider), contains('book'));
+    }
+
+    testWidgets('the one after it starts to load', (tester) async {
+      await open(tester, chapters: 2, read: 2);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ReaderView)),
+      );
+      await turn(tester, () async {
+        // ignore: invalid_use_of_protected_member
+        container.read(nextChaptersProvider.notifier).state = {
+          'book': const AwaitedChapter(after: 1),
+        };
+      });
+      // What came meanwhile is there once the page lies still.
+      await tester.tapAt(const Offset(380, 320));
+      await settle(tester);
+      expect(find.text('Loading chapter 3…'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('the one after it arrives by sync', (tester) async {
+      final db = await open(tester, chapters: 3, read: 3, downloading: true);
+      final chapters = await tester.runAsync(
+        () => db.chaptersDao.getChaptersByBook('book'),
+      );
+      await turn(
+        tester,
+        () async => tester.runAsync(
+          () => db
+              .into(db.paragraphs)
+              .insert(
+                ParagraphsCompanion.insert(
+                  chapterId: chapters!.last.id,
+                  position: 0,
+                  source: '文2。',
+                  translation: const Value('Line 2.'),
+                ),
+              ),
+        ),
+      );
+      await tester.tapAt(const Offset(380, 320));
+      await settle(tester);
+      expect(find.text('Line 2.'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('more of its translation is saved', (tester) async {
+      final db = await open(tester, chapters: 2, read: 2);
+      await turn(tester, () async {
+        await tester.runAsync(
+          () => db.customStatement(
+            "UPDATE paragraphs SET translation = 'Line 1, better.' "
+            "WHERE source = '文1。'",
+          ),
+        );
+        db.notifyUpdates({const TableUpdate('paragraphs')});
+      });
+      expect(find.text('Line 1, better.'), findsOneWidget);
+      await unmount(tester);
+    });
+  });
+
   Future<void> toChapterEnd(WidgetTester tester) async {
     for (
       var i = 0;

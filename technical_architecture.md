@@ -769,7 +769,10 @@ The reader's page view holds a window of whole chapters around the open
 one (`_window` in reader_view.dart), so a chapter border is an ordinary
 page turn. The window is made anew around the current chapter only while
 the page is at rest with no finger on it (`_moveWindow`); replacing the
-page view under a finger would drop its swipe. `_PageTurnPhysics` ends a
+page view under a finger would drop its swipe. For the same reason a change
+to the book or to a chapter's text or pictures waits while a page turns
+(`_turning`, `_layStaleAgain`): turning into the last chapter is what starts
+the next one loading. `_PageTurnPhysics` ends a
 swipe in the time a tap's turn takes.
 
 The reader is always full screen (`BookRoutes.openReader`). The place
