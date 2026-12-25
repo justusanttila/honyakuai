@@ -249,6 +249,11 @@ class ChapterSelectionWidget extends HookConsumerWidget {
                   bookId: bookId,
                   chapterIndex: item.chapterIndex,
                 ),
+                onSuggestedTitle: (item) => showSuggestedTitle(
+                  context,
+                  bookId: bookId,
+                  chapterIndex: item.chapterIndex,
+                ),
               ),
               if (pages.length > 1) SliverToBoxAdapter(child: pageBar()),
             ] else

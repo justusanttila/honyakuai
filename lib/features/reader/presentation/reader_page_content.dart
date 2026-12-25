@@ -25,6 +25,7 @@ class _PageContent extends StatefulWidget {
     this.search,
     this.held = const [],
     this.onSelectionSettled,
+    this.onSuggestedTitle,
   });
 
   final ReaderChapter chapter;
@@ -42,6 +43,9 @@ class _PageContent extends StatefulWidget {
 
   /// Told when a selection was made or changed and the finger is up.
   final VoidCallback? onSelectionSettled;
+
+  /// Opens the title suggested for the chapter; null when there is none.
+  final VoidCallback? onSuggestedTitle;
 
   /// Where the page puts itself, under its layout, while it is built.
   final Map<ReaderPageLayout, _PageContentState>? registry;
@@ -232,6 +236,15 @@ class _PageContentState extends State<_PageContent> {
     return ranges.isEmpty ? null : (ranges: ranges, current: current);
   }
 
+  /// Whether what comes before item [index] on the page is the chapter's
+  /// title.
+  bool _followsTitle(int index) {
+    if (index == 0) return false;
+    final before = widget.chapter.blocks[widget.layout.items[index - 1].block];
+    return before is ReaderTextBlock &&
+        before.kind == TextBlockKind.chapterTitle;
+  }
+
   @override
   Widget build(BuildContext context) {
     final layout = widget.layout;
@@ -241,7 +254,19 @@ class _PageContentState extends State<_PageContent> {
     final images = widget.images;
     final children = <Widget>[];
     for (final (index, item) in layout.items.indexed) {
-      if (item.gapBefore > 0) children.add(SizedBox(height: item.gapBefore));
+      if (item.gapBefore > 0) {
+        final onSuggested = _followsTitle(index)
+            ? widget.onSuggestedTitle
+            : null;
+        children.add(
+          SizedBox(
+            height: item.gapBefore,
+            child: onSuggested == null
+                ? null
+                : _SuggestedTitleButton(colors: colors, onTap: onSuggested),
+          ),
+        );
+      }
       final block = chapter.blocks[item.block];
       switch (item) {
         case TextSlice():
@@ -310,6 +335,56 @@ class _PageContentState extends State<_PageContent> {
             : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
+      ),
+    );
+  }
+}
+
+/// Says under a chapter's title that a better one is suggested. It lies in
+/// the space the page leaves there anyway, so the text stays where it is.
+class _SuggestedTitleButton extends StatelessWidget {
+  const _SuggestedTitleButton({required this.colors, required this.onTap});
+
+  final ReaderColors colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SelectionContainer.disabled(
+      child: Center(
+        child: Semantics(
+          button: true,
+          child: GestureDetector(
+            key: const Key('reader-suggested-title'),
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.lightbulb_outline,
+                      size: 16,
+                      color: colors.muted,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Suggested title',
+                      style: TextStyle(
+                        color: colors.muted,
+                        fontSize: 13,
+                        height: 1.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

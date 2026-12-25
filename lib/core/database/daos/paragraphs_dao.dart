@@ -21,6 +21,7 @@ class ChapterCounts {
     required this.translated,
     required this.sourceLength,
     required this.untranslatedLength,
+    this.suggestedTitle,
     this.paragraphCount,
     this.errors = 0,
     this.warnings = 0,
@@ -31,6 +32,9 @@ class ChapterCounts {
   final int chapterIndex;
   final String title;
   final String translatedTitle;
+
+  /// A better title the model has for it, until the user settles it.
+  final String? suggestedTitle;
 
   /// The rows here, and those of them that are paragraphs of their own
   /// (not joined to the one above).
@@ -472,7 +476,7 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
 
   static const _countsOf = '''
     SELECT c.id, c.book_id, c.chapter_index, c.title, c.translated_title,
-           c.paragraph_count,
+           c.suggested_title, c.paragraph_count,
            COUNT(p.id) AS row_count,
            COALESCE(SUM(p.joined = 0), 0) AS paragraph_rows,
            COALESCE(SUM(p.joined = 0 AND p.translation <> ''), 0) AS translated,
@@ -508,6 +512,7 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
           chapterIndex: row.read<int>('chapter_index'),
           title: row.read<String>('title'),
           translatedTitle: row.read<String>('translated_title'),
+          suggestedTitle: row.readNullable<String>('suggested_title'),
           paragraphCount: row.readNullable<int>('paragraph_count'),
           lines: row.read<int>('row_count'),
           paragraphs: row.read<int>('paragraph_rows'),

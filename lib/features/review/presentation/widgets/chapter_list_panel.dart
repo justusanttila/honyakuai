@@ -102,6 +102,7 @@ class ChapterListPanel extends ConsumerWidget {
                           if (c.issues.isNotEmpty)
                             '${c.issues.length} issue${c.issues.length == 1 ? '' : 's'}'
                                 '${errors > 0 ? ' ($errors error${errors == 1 ? '' : 's'})' : ''}',
+                          if (c.suggestedTitle != null) 'suggested title',
                         ].join(' · '),
                       ),
                       onTap: () =>

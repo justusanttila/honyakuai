@@ -106,6 +106,36 @@ void main() {
     expect((await chapters(tester, db))[0].translatedTitle, '');
   });
 
+  testWidgets('a chapter row shows its suggested title under the one it has, '
+      'and a light bulb compares them', (tester) async {
+    var opened = 0;
+    Widget row(String? suggested) => MaterialApp(
+      home: Scaffold(
+        body: ChapterRowTile(
+          item: ChapterListItem(
+            listedChapter(
+              1,
+              translatedTitle: 'Alarm Clock',
+              suggestedTitle: suggested,
+              translated: 10,
+            ),
+          ),
+          failedChapters: const {},
+          selectedChapters: ValueNotifier({}),
+          onSuggestedTitle: () => opened++,
+        ),
+      ),
+    );
+    await tester.pumpWidget(row('Awakening'));
+    expect(find.text('Alarm Clock'), findsOneWidget);
+    expect(find.text('Suggested: Awakening'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chapter-suggested-title')));
+    expect(opened, 1);
+
+    await tester.pumpWidget(row(null));
+    expect(find.byKey(const Key('chapter-suggested-title')), findsNothing);
+  });
+
   testWidgets('a chapter row has an edit button', (tester) async {
     var edits = 0;
     await tester.pumpWidget(

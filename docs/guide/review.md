@@ -27,7 +27,7 @@ order: 12
 <p>Any edit closes the notes on that paragraph. Undo takes back the latest changes one by one, also after the app was closed. Moving translations is one change.</p>
 
 <h3>Suggested Titles</h3>
-<p>When a chapter's title turns out to miss the point once the chapter is translated, the AI may suggest a better one. It shows at the top of the chapter: <strong>Use it</strong>, or <strong>Keep the old one</strong>.</p>
+<p>When a chapter's title turns out to miss the point once the chapter is translated, the AI may suggest a better one. It shows at the top of the chapter with the title it has now and the original: <strong>Use it</strong>, or <strong>Keep the old one</strong>. The reader and the chapter list under Translate show it too, with a light bulb.</p>
 
 <h3>The Chapter's Summary</h3>
 <p><strong>Summary</strong> in the chapter's menu lists what happens in the chapter. The assistant uses these lines to find earlier events. Tap a line to go to its paragraph, or the pencil to correct or delete it. After you edit a paragraph by hand, the line it belongs to says it may be outdated; saving the line, changed or not, clears that.</p>

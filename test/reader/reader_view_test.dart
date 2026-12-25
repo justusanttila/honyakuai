@@ -154,6 +154,92 @@ void main() {
     await unmount(tester);
   });
 
+  group('a suggested title', () {
+    Future<AppDatabase> suggested(WidgetTester tester) async =>
+        (await tester.runAsync(() async {
+          final db = await readerDatabase();
+          final chapter = await db.chaptersDao.getChapterByBookAndIndex(
+            'book',
+            0,
+          );
+          await db.chaptersDao.suggestTitle(chapter!.id, 'Awakening');
+          return db;
+        }))!;
+
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    Future<Chapter> stored(WidgetTester tester, AppDatabase db) async =>
+        (await tester.runAsync(
+          () => db.chaptersDao.getChapterByBookAndIndex('book', 0),
+        ))!;
+
+    final button = find.byKey(const Key('reader-suggested-title'));
+
+    testWidgets('is offered under the title, beside the old one, and moves '
+        'no text', (tester) async {
+      final db = await suggested(tester);
+      addTearDown(db.close);
+      await pump(tester, db, bars: false);
+      final first = find.textContaining('Paragraph 1 of');
+      final place = tester.getTopLeft(first);
+
+      await tester.tap(button);
+      await settle(tester);
+      expect(find.text('Now: Opening', findRichText: true), findsOneWidget);
+      expect(
+        find.text('Suggested: Awakening', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.text('Original: 第1章', findRichText: true), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('suggested-title-use')));
+      await settle(tester);
+      expect(button, findsNothing);
+      expect(find.text('Awakening', findRichText: true), findsWidgets);
+      expect(tester.getTopLeft(first), place);
+      final chapter = await stored(tester, db);
+      expect(chapter.translatedTitle, 'Awakening');
+      expect(chapter.suggestedTitle, isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('can be turned down', (tester) async {
+      final db = await suggested(tester);
+      addTearDown(db.close);
+      await pump(tester, db, bars: false);
+      await tester.tap(button);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('suggested-title-keep')));
+      await settle(tester);
+      expect(button, findsNothing);
+      final chapter = await stored(tester, db);
+      expect(chapter.translatedTitle, 'Opening');
+      expect(chapter.suggestedTitle, isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('is written out in Contents', (tester) async {
+      final db = await suggested(tester);
+      addTearDown(db.close);
+      await pump(tester, db);
+      await tester.tap(find.byKey(const Key('reader-title-contents')));
+      await settle(tester);
+      expect(find.textContaining('Suggested: Awakening'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('reader-suggested-title-0')));
+      await settle(tester);
+      expect(find.text('Now: Opening', findRichText: true), findsOneWidget);
+      await unmount(tester);
+    });
+  });
+
   testWidgets('a wide window shows two pages side by side and turns both', (
     tester,
   ) async {

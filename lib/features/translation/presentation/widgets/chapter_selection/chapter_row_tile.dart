@@ -20,6 +20,9 @@ class ChapterRowTile extends StatelessWidget {
   /// Opens the chapter title editor; null hides the button.
   final VoidCallback? onEditTitle;
 
+  /// Shows the title suggested for the chapter beside the one it has.
+  final VoidCallback? onSuggestedTitle;
+
   /// The chapter's number in the book ("12"), shown before the
   /// title; null shows none.
   final String? number;
@@ -34,6 +37,7 @@ class ChapterRowTile extends StatelessWidget {
     required this.selectedChapters,
     this.onReset,
     this.onEditTitle,
+    this.onSuggestedTitle,
     this.number,
     this.runMarks = ChapterRunMarks.none,
   });
@@ -79,6 +83,10 @@ class ChapterRowTile extends StatelessWidget {
     );
   }
 
+  /// The title suggested for the chapter, when it can be looked at.
+  String? get _suggested =>
+      onSuggestedTitle == null ? null : item.chapter.suggestedTitle;
+
   /// A row the running translation or the queue will get to: it can't be
   /// chosen, and its colour says which (blue: being translated now,
   /// purple: queued).
@@ -91,6 +99,7 @@ class ChapterRowTile extends StatelessWidget {
         avatar: BatchStatusBadge(icon: Icons.article),
         number: number,
         label: label,
+        note: _suggested == null ? null : 'Suggested: $_suggested',
         selected: false,
         selectedColor: null,
         backgroundColor: null,
@@ -98,6 +107,13 @@ class ChapterRowTile extends StatelessWidget {
         dimDisabled: false,
         onSelected: null,
         trailing: [
+          if (_suggested != null)
+            _rowButton(
+              key: const Key('chapter-suggested-title'),
+              icon: Icons.lightbulb_outline,
+              tooltip: 'Compare the titles',
+              onPressed: onSuggestedTitle,
+            ),
           if (onEditTitle != null)
             _rowButton(
               key: const Key('edit-chapter-title'),
@@ -183,6 +199,7 @@ class ChapterRowTile extends StatelessWidget {
         avatar: avatar,
         number: number,
         label: label,
+        note: _suggested == null ? null : 'Suggested: $_suggested',
         selected: selected,
         selectedColor: selectedColor,
         backgroundColor: backgroundColor,
@@ -194,11 +211,20 @@ class ChapterRowTile extends StatelessWidget {
               selected ? 'Deselect' : 'Select',
               () => onSelected(!selected),
             ),
+          if (_suggested != null)
+            _MenuEntry('Suggested title…', onSuggestedTitle!),
           if (onEditTitle != null)
             _MenuEntry('Edit chapter title…', onEditTitle!),
           if (showReset && onReset != null) _MenuEntry(resetTooltip, onReset!),
         ],
         trailing: [
+          if (_suggested != null)
+            _rowButton(
+              key: const Key('chapter-suggested-title'),
+              icon: Icons.lightbulb_outline,
+              tooltip: 'Compare the titles',
+              onPressed: onSuggestedTitle,
+            ),
           if (onEditTitle != null)
             _rowButton(
               key: const Key('edit-chapter-title'),
@@ -227,6 +253,7 @@ class _WrappingChip extends StatelessWidget {
     required this.avatar,
     this.number,
     required this.label,
+    this.note,
     required this.selected,
     required this.selectedColor,
     required this.backgroundColor,
@@ -246,6 +273,9 @@ class _WrappingChip extends StatelessWidget {
   final Widget avatar;
   final String? number;
   final String label;
+
+  /// A smaller line under [label].
+  final String? note;
   final bool selected;
   final Color? selectedColor;
   final Color? backgroundColor;
@@ -320,12 +350,24 @@ class _WrappingChip extends StatelessWidget {
                     const SizedBox(width: 8),
                   ],
                   Expanded(
-                    child: Text(
-                      label,
-                      softWrap: true,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.labelLarge?.copyWith(color: textColor),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          softWrap: true,
+                          style: Theme.of(
+                            context,
+                          ).textTheme.labelLarge?.copyWith(color: textColor),
+                        ),
+                        if (note case final note?)
+                          Text(
+                            note,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                      ],
                     ),
                   ),
                   for (final button in trailing) ...[
