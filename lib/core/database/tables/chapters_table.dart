@@ -20,6 +20,10 @@ class Chapters extends Table {
   /// Translated chapter title
   TextColumn get translatedTitle => text()();
 
+  /// Whether the user wrote or chose [translatedTitle]. A better title the
+  /// model finds replaces any other, but is only suggested for this one.
+  BoolColumn get titleByHand => boolean().withDefault(const Constant(false))();
+
   /// A title the model found better once it had translated the chapter to
   /// its end, until the user takes it or turns it down. Null for none.
   TextColumn get suggestedTitle => text().nullable()();

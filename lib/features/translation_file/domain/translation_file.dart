@@ -80,6 +80,7 @@ class FileChapter {
     required this.title,
     required this.lines,
     this.translatedTitle = '',
+    this.titleByHand = false,
     this.suggestedTitle,
     this.htmlPrefix = '',
     this.htmlSuffix = '',
@@ -95,6 +96,9 @@ class FileChapter {
   final int index;
   final String title;
   final String translatedTitle;
+
+  /// Whether whoever made the file chose that title.
+  final bool titleByHand;
   final String? suggestedTitle;
   final String htmlPrefix;
   final String htmlSuffix;
@@ -122,6 +126,7 @@ class FileChapter {
     'index': index,
     'title': title,
     if (translatedTitle.isNotEmpty) 'translated_title': translatedTitle,
+    if (titleByHand) 'title_by_hand': true,
     'suggested_title': ?suggestedTitle,
     'html_prefix': htmlPrefix,
     'html_suffix': htmlSuffix,
@@ -138,6 +143,7 @@ class FileChapter {
     index: json['index'] as int,
     title: json['title'] as String,
     translatedTitle: json['translated_title'] as String? ?? '',
+    titleByHand: json['title_by_hand'] == true,
     suggestedTitle: json['suggested_title'] as String?,
     htmlPrefix: json['html_prefix'] as String? ?? '',
     htmlSuffix: json['html_suffix'] as String? ?? '',

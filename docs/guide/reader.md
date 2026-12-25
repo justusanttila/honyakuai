@@ -11,7 +11,7 @@ order: 14
 <ul>
   <li>Swipe, or tap the left and right edges of the page. A swipe that starts at the very edge of the screen goes back instead, as everywhere on Android.</li>
   <li>Tap the middle of the page to show the bars. The bottom bar has a slider through the current chapter and buttons to skip to the previous or next chapter.</li>
-  <li>Tap the chapter title in the top bar for the <strong>Contents</strong>, which marks the chapter you are reading. A light bulb on a chapter, or <strong>Suggested title</strong> under the title on its first page, means the AI has a better title for it. Tap it to compare the two, then use the new one, keep the old one or write your own.</li>
+  <li>Tap the chapter title in the top bar for the <strong>Contents</strong>, which marks the chapter you are reading. A light bulb on a chapter, or <strong>Suggested title</strong> under the title on its first page, means the AI has a better title than the one you chose. Tap it to compare the two, then use the new one, keep the old one or write your own.</li>
   <li>The bookmark button in the top bar marks the page, or takes the mark off again. Your bookmarks are listed beside the Contents, and stay in place when a chapter is translated again.</li>
   <li>On Android, turn on <strong>Turn pages with volume buttons</strong> in the reading settings.</li>
 </ul>

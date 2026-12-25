@@ -38,10 +38,17 @@ extension SaveRequest on AppDatabase {
     }
     if (output.isComplete) {
       for (final chapter in output.request.finishedChapters) {
-        // One suggested for the translation before goes away.
         final better = output.betterTitles[chapter.chapterId];
-        if (better == null && chapter.suggestedTitle == null) continue;
-        await chaptersDao.suggestTitle(chapter.chapterId, better);
+        final now = await chaptersDao.getChapter(chapter.chapterId);
+        if (now == null) continue;
+        if (better != null && !now.titleByHand) {
+          await chaptersDao.updateTranslatedTitle(now.id, better);
+          continue;
+        }
+        // The user's own title stays, with the better one to look at. One
+        // suggested for the translation before goes away.
+        if (better == null && now.suggestedTitle == null) continue;
+        await chaptersDao.suggestTitle(now.id, better);
       }
     }
     for (final part in output.request.parts) {

@@ -26,6 +26,7 @@ ChapterText textOf(
     chapterIndex: chapterIndex,
     title: title,
     translatedTitle: translatedTitle,
+    titleByHand: false,
     htmlPrefix: '',
     htmlSuffix: '',
     sourceHref: '',

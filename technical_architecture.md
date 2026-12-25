@@ -139,7 +139,9 @@ Rules worth knowing:
   `TranslationRepository.bookDetailsTranslated` finds nothing left.
 - `chapters.suggested_title` is a better title the model has for a chapter
   it finished (`TranslationRequest.titleQuestion`, answered in
-  `better_titles`). Nothing uses it until the user takes it; setting any
+  `better_titles`), kept only beside a title the user chose
+  (`title_by_hand`, schema 33); any other is replaced at once. Titles of
+  chapters translated before schema 33 count as chosen. Setting any
   title clears it (`ChaptersDao.updateTranslatedTitle`).
 - `projects.honorifics` is a series' choice to keep or drop them; null goes
   by Settings (`Honorifics`, core/language/honorifics.dart).
