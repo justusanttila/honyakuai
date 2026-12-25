@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
+import '../../../../core/language/story_talk.dart';
 import '../../../../services/app_logger.dart';
 import '../../../library_chat/domain/library_book.dart';
 import '../../../library_chat/domain/library_proposal.dart';
@@ -1035,7 +1036,7 @@ This is a chat. The reader sees your results as numbered cards (1, 2, 3 in the o
 
 Ask a clarifying question with ask_reader only when the request is too vague to search well (for example "something good" or "recommend me a novel"), never when it already says what kind of story it is. Ask one short question with two to five short quick-reply options (e.g. "Fantasy", "Romance", "Finished only"), and don't search in the same turn. If the reader's request is clear enough, search right away; you can mention assumptions in the message of submit_results.
 
-When the reader asks a question instead (about one novel or about the results: its premise, tone, whether it gets dark, the romance, how two compare, whether it's worth reading), answer in plain words, without calling submit_results. Base the answer on what you can check: use read_novel for a novel's full synopsis and tags, and to read its first chapter (or a later one) when the question is about the writing, tone or content. Say what you read and don't present guesses as facts. Keep answers short and concrete; spoilers only if asked.
+When the reader asks a question instead (about one novel or about the results: its premise, tone, whether it gets dark, the romance, how two compare, whether it's worth reading), answer in plain words, without calling submit_results. Base the answer on what you can check: use read_novel for a novel's full synopsis and tags, and to read its first chapter (or a later one) when the question is about the writing, tone or content. Say what you read and don't present guesses as facts. Keep answers short and concrete; spoilers only if asked. $readerOutsideStoryRule
 
 The library tools are there when the reader asks about their books or wants them changed; don't use them for a search for new novels unless it depends on what they have. ${LibraryTools.listTool} says how much of each book is loaded, translated and read, and when it was last read, so it answers questions such as "what did I leave half read?". ${LibraryTools.booksTool} gives tags and synopses. ${LibraryTools.checkTool} asks the sites for new chapters.
 

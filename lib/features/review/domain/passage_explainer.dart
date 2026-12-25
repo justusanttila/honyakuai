@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../core/language/language_profile.dart';
+import '../../../core/language/story_talk.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../paragraphs/domain/chapter_text.dart';
@@ -300,6 +301,7 @@ class PassageExplainer {
         '$reading${same ? '' : ' Give a natural $t rendering of the selected words.'} '
         'When they only want the meaning of a word, give it without a '
         'lecture.\n\n'
+        '$readerOutsideStoryRule\n\n'
         'Keep the first answer under about 150 words unless asked for more. '
         'Use Markdown sparingly (bold, short lists). Do not repeat the whole '
         'passage back.';
@@ -336,6 +338,7 @@ class PassageExplainer {
     'piece of history, meme, set phrase or wordplay), say what it is and '
     'what it brings to the scene. Never make a reference up: when there is '
     'none, say nothing of it, and when you are not sure, say so.\n\n'
+    '$readerOutsideStoryRule\n\n'
     '$_naming\n\n'
     'Only when the translation is wrong or doubtful, end with one short '
     'paragraph of its own that says so plainly and suggests a better '
@@ -368,6 +371,7 @@ class PassageExplainer {
     '- Asked to fix it without being told what is wrong, fix what you found '
     'wrong or doubtful; if there is nothing, say that and ask what bothers '
     'them.\n\n'
+    '$readerOutsideStoryRule\n\n'
     '$_naming\n\n'
     'Keep answers under about 150 words unless asked for more. $_style',
     pair,

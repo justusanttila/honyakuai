@@ -73,6 +73,7 @@ check.
 - **Sampling**: A Sampling page, from Translation Options, with the temperature and Top P, Top K, Min P and the repetition, frequency and presence penalties, showing only what the chosen provider takes. A setting left off isn't sent, so the provider uses its own default.
 
 ### Fixed
+- **You Are Not the Protagonist**: When you ask about the story, the assistant, Ask, Explain and the library chat call the characters by name or "the narrator" instead of "you", also in books told in the first person.
 - **Broken Chapter Summaries**: A summary no longer ends up as one block on the chapter's first paragraph, with commas or its start missing. Chapters where that happened count as missing under Chapter summaries in Book settings, so one tap makes them again. The assistant also knows how long a summary should be.
 - **Brackets Around Skill Names**: The AI no longer puts <> around every skill name. Brackets are where the original has them, and a skill that is only mentioned reads as He used Shadow Step. Chapters already translated keep theirs until you translate them again.
 - **Quotation Marks in Translations**: With models that don't call tools, a paragraph could be cut off at a quotation mark the model didn't escape. It is saved whole now.
