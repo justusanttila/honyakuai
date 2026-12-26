@@ -7,6 +7,7 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import '../../../core/database/daos/paragraphs_dao.dart';
 import '../../../core/database/daos/summaries_dao.dart';
 import '../../../core/language/language_profile.dart';
+import '../../../core/language/story_talk.dart';
 import '../../../core/language/language_text.dart';
 import '../../../core/text/furigana.dart';
 import '../../glossary/data/models/glossary.dart';
@@ -194,6 +195,7 @@ $_omittedSubjectsRule
 - For a job of more than a few steps, such as going through several chapters, call update_tasks first with the steps, and again as each one is done. Put what you must remember in its notes: long chats lose their oldest text, and then the list is what you go on from. A message may start with "[Your task list for the job you are on: …]", put there by the app: go on from there when the user wants the job continued. A quick question needs no list.
 - If a tool says an edit was rejected, do not repeat it. Ask the user or propose something different.
 - In Discuss mode you cannot edit; explain and flag issues instead.
+- $readerOutsideStoryRule
 - Answer briefly in plain prose.''';
 
 mpa.ToolResult _result(

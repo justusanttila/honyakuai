@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/language/language_profile.dart';
+import 'package:honyakuai/core/language/story_talk.dart';
+import 'package:honyakuai/features/input/domain/syosetu/novel_search_agent.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 import 'package:honyakuai/features/review/domain/passage_retranslator.dart';
@@ -88,6 +90,21 @@ void main() {
       ]) {
         expect(prompt, contains(stance));
         expect(prompt, isNot(contains('You made this translation')));
+      }
+    }
+  });
+
+  test('every chat about a book keeps the reader out of the story', () {
+    for (final pair in [LanguagePair.japaneseToEnglish, koEn, esDe]) {
+      for (final prompt in [
+        PassageExplainer.systemPromptFor(pair),
+        PassageExplainer.conversationPromptFor(pair),
+        PassageExplainer.followUpPromptFor(pair),
+        PassageExplainer.untranslatedPromptFor(pair),
+        editorSystemPromptFor(pair),
+        NovelSearchAgent.systemPrompt,
+      ]) {
+        expect(prompt, contains(readerOutsideStoryRule));
       }
     }
   });
