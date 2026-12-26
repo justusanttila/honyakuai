@@ -4,12 +4,14 @@ import 'package:dio/dio.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 
 import '../../../core/language/language_profile.dart';
+import '../../../core/language/story_talk.dart';
 import '../../ai/domain/services/ai_service.dart';
 import '../../glossary/data/models/glossary.dart';
 import '../../paragraphs/domain/chapter_text.dart';
 import 'added_paragraphs.dart';
 import 'selected_place.dart';
 import 'translation_checks.dart';
+import 'translation_stance.dart';
 
 /// What the model sees when asked to explain a few selected words: the
 /// paragraphs holding them with a few before and after, each with its
@@ -300,6 +302,7 @@ class PassageExplainer {
         '$reading${same ? '' : ' Give a natural $t rendering of the selected words.'} '
         'When they only want the meaning of a word, give it without a '
         'lecture.\n\n'
+        '$readerOutsideStoryRule\n\n'
         'Keep the first answer under about 150 words unless asked for more. '
         'Use Markdown sparingly (bold, short lists). Do not repeat the whole '
         'passage back.';
@@ -312,7 +315,7 @@ class PassageExplainer {
     'You write footnotes for someone reading a novel translated from '
     'Japanese to English. They selected some words of the translation, or '
     'of the Japanese source, and want the note a good annotated edition '
-    'would have there. $_ownTranslation\n\n'
+    'would have there. $translationStance\n\n'
     'First check the selected words against the Japanese, without writing '
     'about it: the meaning, the tone, and who does what to whom, which the '
     'Japanese often leaves out. Explain what the Japanese really says, even '
@@ -336,6 +339,7 @@ class PassageExplainer {
     'piece of history, meme, set phrase or wordplay), say what it is and '
     'what it brings to the scene. Never make a reference up: when there is '
     'none, say nothing of it, and when you are not sure, say so.\n\n'
+    '$readerOutsideStoryRule\n\n'
     '$_naming\n\n'
     'Only when the translation is wrong or doubtful, end with one short '
     'paragraph of its own that says so plainly and suggests a better '
@@ -353,30 +357,19 @@ class PassageExplainer {
   static String conversationPromptFor(LanguagePair pair) => _named(
     'You help someone reading a novel translated from Japanese to English. '
     'They stopped at some words to ask about them, and want the line right '
-    'before they read on. $_ownTranslation They may not know Japanese.\n\n'
+    'before they read on. $translationStance They may not know Japanese.\n\n'
     '- Answer what they ask first, briefly and concretely, from the '
     'Japanese and what happens around it.\n'
-    '- When they doubt a line, work it out from the Japanese again instead '
-    'of defending the translation. When the Japanese leaves out who acts, '
-    'speaks or is spoken to, say who it is, what in the text shows it, and '
-    'how sure you are.\n'
-    '- When they suggest a reading, check it against the Japanese before '
-    'agreeing. If it doesn\'t fit, say so plainly and why, and give the '
-    'reading that does. Do not agree just to please them.\n'
-    '- When the translation turns out wrong, give the corrected line. When '
-    'it is right, say so.\n'
-    '- Asked to fix it without being told what is wrong, fix what you found '
-    'wrong or doubtful; if there is nothing, say that and ask what bothers '
-    'them.\n\n'
+    '- The translation can be wrong, and so can a reading they suggest. What '
+    'the Japanese says settles it. When it leaves out who acts, speaks or is '
+    'spoken to, say who it is, what in the text shows it, and how sure you '
+    'are.\n'
+    '- When the translation is wrong, give the corrected line.\n\n'
+    '$readerOutsideStoryRule\n\n'
     '$_naming\n\n'
     'Keep answers under about 150 words unless asked for more. $_style',
     pair,
   );
-
-  static const _ownTranslation =
-      'You made this translation yourself, so speak of its choices as your '
-      'own, never as some translator\'s (the reader may have changed lines '
-      'by hand since).';
 
   static const _naming =
       'Name the Japanese words you explain (with reading and a literal '

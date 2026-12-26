@@ -26,6 +26,7 @@ ChapterText textOf(
     chapterIndex: chapterIndex,
     title: title,
     translatedTitle: translatedTitle,
+    titleByHand: false,
     htmlPrefix: '',
     htmlSuffix: '',
     sourceHref: '',
@@ -140,13 +141,16 @@ ChapterText paired(String source, String translated, {int chapterIndex = 0}) {
 ChapterCounts listedChapter(
   int chapterIndex, {
   String? title,
+  String translatedTitle = '',
+  String? suggestedTitle,
   int translated = 0,
 }) => ChapterCounts(
   chapterId: chapterIndex + 1,
   bookId: 'book',
   chapterIndex: chapterIndex,
   title: title ?? '第${chapterIndex + 1}話',
-  translatedTitle: '',
+  translatedTitle: translatedTitle,
+  suggestedTitle: suggestedTitle,
   lines: 10,
   paragraphs: 10,
   translated: translated,

@@ -193,6 +193,25 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// Whether the reader turned a page since the place was last saved.
   bool _turned = false;
 
+  /// Whether a page is being turned, or its place still has to be saved.
+  /// Whatever reaches the book meanwhile (the next chapter starting to load,
+  /// arriving or being translated, more of this one's text) waits until the
+  /// page lies still: laying out again replaces the page view, and the page
+  /// would jump to its place in the middle of the turn.
+  bool get _turning {
+    final controller = _controller;
+    if (_target != null || controller == null || !controller.hasClients) {
+      return false;
+    }
+    return _turned ||
+        _fingers > 0 ||
+        _scrub != null ||
+        controller.position.isScrollingNotifier.value;
+  }
+
+  /// The chapters, by key, to lay out again once no page is being turned.
+  final _stale = <String>{};
+
   /// How many spreads [pageCount] pages make.
   int _spreads(int pageCount) => (pageCount + _per - 1) ~/ _per;
   ReaderTypography? _typography;
@@ -442,9 +461,13 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     });
   }
 
-  /// Drops the pages of chapter [index], to be laid out again as it is now.
-  /// The open chapter keeps its place.
+  /// Drops the pages of chapter [index], to be laid out again as it is now,
+  /// once no page is being turned. The open chapter keeps its place.
   void _layAgain(int index) {
+    if (_turning) {
+      _stale.add(_book!.chapters[index].key);
+      return;
+    }
     if (index == _chapter) {
       _holdSelection();
       // The place a new layout is holding wins over the start of the page
@@ -452,6 +475,17 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       _target ??= (_layoutAnchor ?? _currentAnchor)?.kept();
     }
     _pages.remove(index);
+  }
+
+  /// Lays out again the chapters that waited for a page turn.
+  void _layStaleAgain() {
+    if (_stale.isEmpty || _turning) return;
+    final keys = _stale.toList();
+    _stale.clear();
+    for (final key in keys) {
+      final index = _book?.indexOfKey(key) ?? -1;
+      if (index >= 0) _layAgain(index);
+    }
   }
 
   /// How many chapters are kept on each side of those in the page view.
@@ -946,6 +980,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _scrubTo(page);
     setState(() => _scrub = null);
     _savePosition(read: false);
+    // What waited for the slider can be shown now.
+    _settleSoon();
   }
 
   /// The reader holds the volume buttons while it is the screen on top
@@ -1523,7 +1559,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         : null;
     final key = open?.key;
     _book = book;
-    _pages.clear();
+    _keepPages(previous, book);
     if (book.isEmpty) {
       _chapter = -1;
       return;
@@ -1555,6 +1591,24 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       // A new book opens on its first page of text.
       _chapter = math.max(0, book.chapters.indexWhere((c) => !c.isMissing));
       _target = const _FirstPage();
+    }
+  }
+
+  /// Moves the laid out pages of [previous] to where their chapters are in
+  /// [book], and drops the rest. Laying out all the chapters around the
+  /// reader at once would hold up the next page turn.
+  void _keepPages(ReaderBook? previous, ReaderBook book) {
+    final before = Map.of(_pages);
+    _pages.clear();
+    if (previous == null || previous.original != book.original) return;
+    for (final MapEntry(key: index, value: pages) in before.entries) {
+      final chapter = previous.chapters.elementAtOrNull(index);
+      // One waiting for its pictures is laid out again when they are in.
+      if (chapter == null || chapter.isMissing || _loading.contains(index)) {
+        continue;
+      }
+      final now = book.indexOfKey(chapter.key);
+      if (now >= 0 && !book.chapters[now].isMissing) _pages[now] = pages;
     }
   }
 
@@ -1590,15 +1644,21 @@ class _ReaderViewState extends ConsumerState<ReaderView>
             : const Center(child: CircularProgressIndicator()),
       );
     } else {
-      _takeBook(book);
-      if (!book.isEmpty) _readOn(book, wanted: readsOn);
+      // A change to the book waits for the page being turned; [_settled]
+      // builds again once it lies still.
+      if (_book == null || !_turning) {
+        _takeBook(book);
+        _layStaleAgain();
+      }
+      final shown = _book!;
+      if (!shown.isEmpty) _readOn(shown, wanted: readsOn);
       // The reader keeps the page inside the safe area itself, while its
       // bars reach out behind the status and navigation bars.
-      body = book.isEmpty
+      body = shown.isEmpty
           ? SafeArea(
               child: _Message('There is nothing to read here yet.', colors),
             )
-          : _reader(context, book, settings, colors);
+          : _reader(context, shown, settings, colors);
     }
 
     return Theme(
@@ -1702,12 +1762,19 @@ class _ReaderViewState extends ConsumerState<ReaderView>
               ? _LateSpinner(colors, key: ValueKey(chapter.key))
               : _Message('Loading pictures…', colors, busy: true);
         }
-        // Get the neighbours ready, so turning into them is seamless.
-        _pagesFor(_chapter - 1);
-        _pagesFor(_chapter + 1);
-        if (_target == null) {
-          for (final span in _window) {
-            _pagesFor(span.chapter);
+        // Get the neighbours ready, so turning into them is seamless. While
+        // a page turns only their text is loaded: laying out a long chapter
+        // takes longer than a frame, and the turn would stutter.
+        if (_turning) {
+          if (_chapter > 0) _textOf(_chapter - 1);
+          if (_hasNext) _textOf(_chapter + 1);
+        } else {
+          _pagesFor(_chapter - 1);
+          _pagesFor(_chapter + 1);
+          if (_target == null) {
+            for (final span in _window) {
+              _pagesFor(span.chapter);
+            }
           }
         }
         _moveWindow();
@@ -2177,6 +2244,13 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       search: _searching ? _search : null,
       held: _held ? _pickedRanges : const [],
       onSelectionSettled: _selectionSettled,
+      onSuggestedTitle: chapter.suggestedTitle == null || chapter.number == null
+          ? null
+          : () => showSuggestedTitle(
+              context,
+              bookId: widget.bookId,
+              chapterIndex: chapter.number! - 1,
+            ),
     );
     final marked = _bookmarksOn(
       ref.watch(readerBookmarksProvider(widget.bookId)),

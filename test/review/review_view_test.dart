@@ -1,7 +1,8 @@
 import 'package:conversation_ui/conversation_ui.dart' show ChatConversationView;
 import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
-import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
@@ -17,7 +18,8 @@ import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/reader/domain/reader_document.dart';
 import 'package:honyakuai/features/reader/domain/reader_flags.dart';
 import 'package:honyakuai/features/review/domain/added_paragraphs.dart';
-import 'package:honyakuai/features/review/domain/editor_tools.dart' show EditorMode;
+import 'package:honyakuai/features/review/domain/editor_tools.dart'
+    show EditorMode;
 import 'package:honyakuai/features/review/domain/review_repository.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/review/domain/translation_issue.dart';
@@ -38,7 +40,8 @@ typedef _Run = ({List<int> chapters, bool skipTranslated});
 
 /// Notes the runs asked for instead of translating.
 class _FakeRuns extends TranslationStateNotifier {
-  _FakeRuns(Ref ref, this.runs) : super(ref: ref, progressTracker: TranslationProgressTracker());
+  _FakeRuns(Ref ref, this.runs)
+    : super(ref: ref, progressTracker: TranslationProgressTracker());
 
   final List<_Run> runs;
 
@@ -51,7 +54,10 @@ class _FakeRuns extends TranslationStateNotifier {
     List<TranslationBatch>? retry,
     bool allChapters = false,
     bool skipTranslated = false,
-  }) async => runs.add((chapters: selectedChapterIndices, skipTranslated: skipTranslated));
+  }) async => runs.add((
+    chapters: selectedChapterIndices,
+    skipTranslated: skipTranslated,
+  ));
 }
 
 /// A book of two translated chapters; the second paragraph kept its
@@ -93,9 +99,13 @@ void main() {
     final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
     addTearDown(db.close);
     await db.seedBook('book');
-    await db.seedChapter('book', 0, [
-      ('一。', 'One.'),
-    ], title: 'プロローグ', translatedTitle: 'Prologue');
+    await db.seedChapter(
+      'book',
+      0,
+      [('一。', 'One.')],
+      title: 'プロローグ',
+      translatedTitle: 'Prologue',
+    );
     final second = await db.seedChapter('book', 1, [
       ('二。', null),
     ], title: '第1話');
@@ -131,37 +141,49 @@ void main() {
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        databaseProvider.overrideWithValue(db),
-        if (runs != null) translationStateProvider.overrideWith((ref) => _FakeRuns(ref, runs)),
-        aiServiceProvider.overrideWith((ref) => AIService(
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          databaseProvider.overrideWithValue(db),
+          if (runs != null)
+            translationStateProvider.overrideWith(
+              (ref) => _FakeRuns(ref, runs),
+            ),
+          aiServiceProvider.overrideWith(
+            (ref) => AIService(
               apiKey: 'k',
               provider: AIProvider.openai,
               model: 'm',
               backend: backend ?? QueueBackend([]),
-            )),
-      ],
-      child: MaterialApp(home: Scaffold(body: view)),
-    ));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+            ),
+          ),
+        ],
+        child: MaterialApp(home: Scaffold(body: view)),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
     await tester.pumpAndSettle();
   }
 
-  testWidgets('wide layout shows chapters, paragraphs and issues, without the assistant', (tester) async {
-    final db = await tester.runAsync(seededDatabase);
-    await pump(tester, const Size(1400, 900), db!);
+  testWidgets(
+    'wide layout shows chapters, paragraphs and issues, without the assistant',
+    (tester) async {
+      final db = await tester.runAsync(seededDatabase);
+      await pump(tester, const Size(1400, 900), db!);
 
-    expect(find.text('2 of 2 chapters translated'), findsOneWidget);
-    expect(find.text('c1.2'), findsOneWidget);
-    expect(find.text('二です。'), findsNWidgets(2));
-    expect(find.textContaining('Japanese'), findsWidgets);
-    // The assistant has a tab of its own on the book screen.
-    expect(find.text('Assistant'), findsNothing);
-    expect(find.byTooltip('Open the assistant'), findsNothing);
-    await unmount(tester, db);
-  });
+      expect(find.text('2 of 2 chapters translated'), findsOneWidget);
+      expect(find.text('c1.2'), findsOneWidget);
+      expect(find.text('二です。'), findsNWidgets(2));
+      expect(find.textContaining('Japanese'), findsWidgets);
+      // The assistant has a tab of its own on the book screen.
+      expect(find.text('Assistant'), findsNothing);
+      expect(find.byTooltip('Open the assistant'), findsNothing);
+      await unmount(tester, db);
+    },
+  );
 
   testWidgets('the assistant panel takes a message', (tester) async {
     final db = await tester.runAsync(seededDatabase);
@@ -178,35 +200,58 @@ void main() {
     expect(find.byTooltip('New conversation'), findsOneWidget);
     expect(find.byKey(const Key('editor-auto-approve')), findsOneWidget);
 
-    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'Hello there');
+    await tester.enterText(
+      find.byKey(const Key('conversation-composer-field')),
+      'Hello there',
+    );
     await tester.pump();
     await tester.tap(find.byKey(const Key('conversation-composer-submit')));
     await tester.pump();
     expect(find.text('Hello there'), findsOneWidget);
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
     await tester.pumpAndSettle();
     await unmount(tester, db);
   });
 
-  testWidgets('the task list of a longer job shows over the field', (tester) async {
+  testWidgets('the task list of a longer job shows over the field', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     final backend = QueueBackend([
-      mpa.ToolTurn(toolCalls: [
-        mpa.ToolCall(id: 't', name: 'update_tasks', arguments: {
-          'tasks': [
-            {'task': 'Check chapter 1', 'status': 'done'},
-            {'task': 'Check chapter 2', 'status': 'doing'},
-          ],
-        }),
-      ]),
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 't',
+            name: 'update_tasks',
+            arguments: {
+              'tasks': [
+                {'task': 'Check chapter 1', 'status': 'done'},
+                {'task': 'Check chapter 2', 'status': 'doing'},
+              ],
+            },
+          ),
+        ],
+      ),
       mpa.ToolTurn(text: 'Half done.'),
     ]);
-    await pump(tester, const Size(400, 800), db!,
-        backend: backend, view: const EditorChatPanel(bookId: 'book'));
-    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'Check it');
+    await pump(
+      tester,
+      const Size(400, 800),
+      db!,
+      backend: backend,
+      view: const EditorChatPanel(bookId: 'book'),
+    );
+    await tester.enterText(
+      find.byKey(const Key('conversation-composer-field')),
+      'Check it',
+    );
     await tester.pump();
     await tester.tap(find.byKey(const Key('conversation-composer-submit')));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
     await tester.pumpAndSettle();
     expect(find.text('1 of 2 done · Check chapter 2'), findsOneWidget);
     expect(find.text('Check chapter 1'), findsNothing);
@@ -214,13 +259,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Check chapter 1'), findsOneWidget);
     await tester.tap(find.byTooltip('Remove the task list'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('assistant-tasks')), findsNothing);
     await unmount(tester, db);
   });
 
-  testWidgets('swiping a paragraph adds it to the assistant message', (tester) async {
+  testWidgets('swiping a paragraph adds it to the assistant message', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     final backend = QueueBackend([mpa.ToolTurn(text: 'Fine.')]);
     await pump(
@@ -253,7 +302,10 @@ void main() {
     // The row springs back and the paragraph waits as a chip.
     expect(tester.getTopLeft(text), start);
     expect(find.byKey(const ValueKey('added-c1.2')), findsOneWidget);
-    expect(find.byTooltip('Goes with the next assistant message'), findsOneWidget);
+    expect(
+      find.byTooltip('Goes with the next assistant message'),
+      findsOneWidget,
+    );
 
     // Swiping it again takes it out; once more puts it back.
     await tester.drag(row, const Offset(-400, 0));
@@ -266,10 +318,15 @@ void main() {
     // Let the snack bar go, as it covers the composer here.
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'Better?');
+    await tester.enterText(
+      find.byKey(const Key('conversation-composer-field')),
+      'Better?',
+    );
     await tester.pump();
     await tester.tap(find.byKey(const Key('conversation-composer-submit')));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('added-c1.2')), findsNothing);
     expect(
@@ -279,7 +336,9 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('a right click on a translation opens the row menu', (tester) async {
+  testWidgets('a right click on a translation opens the row menu', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(1400, 900), db!);
     await tester.tap(find.text('One.'), buttons: kSecondaryButton);
@@ -313,11 +372,16 @@ void main() {
       view: const EditorChatPanel(bookId: 'book'),
     );
     Future<void> settle() async {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
       await tester.pumpAndSettle();
     }
 
-    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'why is this he?');
+    await tester.enterText(
+      find.byKey(const Key('conversation-composer-field')),
+      'why is this he?',
+    );
     await tester.pump();
     await tester.tap(find.byKey(const Key('conversation-composer-submit')));
     await settle();
@@ -374,15 +438,23 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('a rejected edit can say why, and the model reads it', (tester) async {
+  testWidgets('a rejected edit can say why, and the model reads it', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     final backend = QueueBackend([
-      mpa.ToolTurn(toolCalls: [
-        mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
-          'from': 'c1.1',
-          'lines': ['Number one.'],
-        }),
-      ]),
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'c1',
+            name: 'edit_translation',
+            arguments: {
+              'from': 'c1.1',
+              'lines': ['Number one.'],
+            },
+          ),
+        ],
+      ),
       mpa.ToolTurn(text: 'Understood.'),
     ]);
     await pump(
@@ -394,10 +466,15 @@ void main() {
     );
     await tester.tap(find.text('Edit'));
     await tester.pump();
-    await tester.enterText(find.byKey(const Key('conversation-composer-field')), 'Improve c1.1');
+    await tester.enterText(
+      find.byKey(const Key('conversation-composer-field')),
+      'Improve c1.1',
+    );
     await tester.pump();
     await tester.tap(find.byKey(const Key('conversation-composer-submit')));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.widgetWithText(TextButton, 'Reject'));
@@ -405,9 +482,14 @@ void main() {
     expect(find.text('Why? (optional)'), findsOneWidget);
     await tester.tap(find.text('Too literal'));
     await tester.pump();
-    await tester.enterText(find.widgetWithText(TextField, 'Too literal'), 'Too literal; keep it short');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Too literal'),
+      'Too literal; keep it short',
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Rejected: Too literal; keep it short'), findsOneWidget);
@@ -416,15 +498,23 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('an edit passed over with a new message can be rejected', (tester) async {
+  testWidgets('an edit passed over with a new message can be rejected', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     final backend = QueueBackend([
-      mpa.ToolTurn(toolCalls: [
-        mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
-          'from': 'c1.1',
-          'lines': ['Number one.'],
-        }),
-      ]),
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'c1',
+            name: 'edit_translation',
+            arguments: {
+              'from': 'c1.1',
+              'lines': ['Number one.'],
+            },
+          ),
+        ],
+      ),
       mpa.ToolTurn(text: 'It means one.'),
     ]);
     await pump(
@@ -437,10 +527,15 @@ void main() {
     await tester.tap(find.text('Edit'));
     await tester.pump();
     for (final text in ['Improve c1.1', 'What does it mean?']) {
-      await tester.enterText(find.byKey(const Key('conversation-composer-field')), text);
+      await tester.enterText(
+        find.byKey(const Key('conversation-composer-field')),
+        text,
+      );
       await tester.pump();
       await tester.tap(find.byKey(const Key('conversation-composer-submit')));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -457,7 +552,9 @@ void main() {
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Reject'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Rejected: Too literal'), findsOneWidget);
@@ -465,7 +562,9 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('narrow layout uses a dropdown and no assistant button', (tester) async {
+  testWidgets('narrow layout uses a dropdown and no assistant button', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(420, 800), db!);
 
@@ -489,7 +588,9 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('J and K step through the notes from the keyboard', (tester) async {
+  testWidgets('J and K step through the notes from the keyboard', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(1400, 900), db!);
 
@@ -506,22 +607,33 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('on a phone the note arrows are in the bar over the chapter picker', (tester) async {
-    final db = await tester.runAsync(seededDatabase);
-    await pump(tester, const Size(390, 800), db!);
+  testWidgets(
+    'on a phone the note arrows are in the bar over the chapter picker',
+    (tester) async {
+      final db = await tester.runAsync(seededDatabase);
+      await pump(tester, const Size(390, 800), db!);
 
-    final picker = tester.getCenter(find.byType(DropdownButton<int>)).dy;
-    expect(tester.getCenter(find.byTooltip('Next note')).dy, lessThan(picker - 20));
-    // The line has one button beside the arrows, and stays one line.
-    expect(find.text('Fix'), findsOneWidget);
-    expect(tester.getCenter(find.byTooltip('Chapter actions')).dy, closeTo(picker, 2));
-    // No second title or paragraph count under the picker.
-    expect(find.textContaining('paragraphs'), findsNothing);
-    expect(tester.takeException(), isNull);
-    await unmount(tester, db);
-  });
+      final picker = tester.getCenter(find.byType(DropdownButton<int>)).dy;
+      expect(
+        tester.getCenter(find.byTooltip('Next note')).dy,
+        lessThan(picker - 20),
+      );
+      // The line has one button beside the arrows, and stays one line.
+      expect(find.text('Fix'), findsOneWidget);
+      expect(
+        tester.getCenter(find.byTooltip('Chapter actions')).dy,
+        closeTo(picker, 2),
+      );
+      // No second title or paragraph count under the picker.
+      expect(find.textContaining('paragraphs'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await unmount(tester, db);
+    },
+  );
 
-  testWidgets('a note can be added in Review, and shows as one slim line', (tester) async {
+  testWidgets('a note can be added in Review, and shows as one slim line', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
 
@@ -530,36 +642,67 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('review-note')));
     await tester.pumpAndSettle();
     expect(find.text('Add note to c1.1'), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('review-note-field')), 'Sounds stiff');
+    await tester.enterText(
+      find.byKey(const ValueKey('review-note-field')),
+      'Sounds stiff',
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Sounds stiff'), findsOneWidget);
     expect(find.text('1 flagged'), findsOneWidget);
     expect(
-      tester.getSize(find.ancestor(of: find.text('1 flagged'), matching: find.byType(SizedBox)).first).height,
+      tester
+          .getSize(
+            find
+                .ancestor(
+                  of: find.text('1 flagged'),
+                  matching: find.byType(SizedBox),
+                )
+                .first,
+          )
+          .height,
       40,
     );
-    final chapter = await tester.runAsync(() => ReviewRepository(database: db).chapter('book', 0));
+    final chapter = await tester.runAsync(
+      () => ReviewRepository(database: db).chapter('book', 0),
+    );
     expect(
-      chapter!.issues.where((i) => i.code == readerFlagCode && i.alias == 'c1.1'),
+      chapter!.issues.where(
+        (i) => i.code == readerFlagCode && i.alias == 'c1.1',
+      ),
       hasLength(1),
     );
     expect(tester.takeException(), isNull);
     await unmount(tester, db);
   });
-  Future<String?> translationOf(WidgetTester tester, AppDatabase db, String alias) async {
-    final chapter = await tester.runAsync(() => ReviewRepository(database: db).chapter('book', 0));
-    return chapter!.document.paragraphs.where((p) => p.alias == alias).firstOrNull?.translation;
+  Future<String?> translationOf(
+    WidgetTester tester,
+    AppDatabase db,
+    String alias,
+  ) async {
+    final chapter = await tester.runAsync(
+      () => ReviewRepository(database: db).chapter('book', 0),
+    );
+    return chapter!.document.paragraphs
+        .where((p) => p.alias == alias)
+        .firstOrNull
+        ?.translation;
   }
 
   Future<void> settleSave(WidgetTester tester) async {
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await tester.pumpAndSettle();
   }
 
-  testWidgets('an edit by hand is saved, and Undo takes it back', (tester) async {
+  testWidgets('an edit by hand is saved, and Undo takes it back', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
 
@@ -580,32 +723,35 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('Translate in the chapter menu starts a run of the Translate tab', (tester) async {
-    final db = await tester.runAsync(seededDatabase);
-    final runs = <_Run>[];
-    await pump(tester, const Size(390, 800), db!, runs: runs);
-    await tester.tap(find.byTooltip('Chapter actions'));
-    await tester.pumpAndSettle();
-    expect(
-      [
-        for (final item in tester.widgetList<PopupMenuItem<String>>(
-          find.byType(PopupMenuItem<String>),
-        ))
-          item.value,
-      ],
-      ['translate', 'summary', 'review'],
-    );
-    // Everything is translated, so it asks before replacing that.
-    await tester.tap(find.text('Translate again…'));
-    await tester.pumpAndSettle();
-    expect(find.text('Translate chapter 1 again?'), findsOneWidget);
-    expect(runs, isEmpty);
-    await tester.tap(find.text('Translate again'));
-    await settleSave(tester);
-    expect(runs.single.chapters, [0]);
-    expect(runs.single.skipTranslated, isFalse);
-    await unmount(tester, db);
-  });
+  testWidgets(
+    'Translate in the chapter menu starts a run of the Translate tab',
+    (tester) async {
+      final db = await tester.runAsync(seededDatabase);
+      final runs = <_Run>[];
+      await pump(tester, const Size(390, 800), db!, runs: runs);
+      await tester.tap(find.byTooltip('Chapter actions'));
+      await tester.pumpAndSettle();
+      expect(
+        [
+          for (final item in tester.widgetList<PopupMenuItem<String>>(
+            find.byType(PopupMenuItem<String>),
+          ))
+            item.value,
+        ],
+        ['translate', 'summary', 'review'],
+      );
+      // Everything is translated, so it asks before replacing that.
+      await tester.tap(find.text('Translate again…'));
+      await tester.pumpAndSettle();
+      expect(find.text('Translate chapter 1 again?'), findsOneWidget);
+      expect(runs, isEmpty);
+      await tester.tap(find.text('Translate again'));
+      await settleSave(tester);
+      expect(runs.single.chapters, [0]);
+      expect(runs.single.skipTranslated, isFalse);
+      await unmount(tester, db);
+    },
+  );
 
   testWidgets('a chapter with no translation starts at a tap', (tester) async {
     final db = await tester.runAsync(() async {
@@ -615,10 +761,9 @@ void main() {
     });
     final runs = <_Run>[];
     await pump(tester, const Size(1400, 900), db!, runs: runs);
-    ProviderScope.containerOf(tester.element(find.byType(ReviewView)))
-            .read(selectedReviewChapterProvider('book').notifier)
-            .state =
-        2;
+    ProviderScope.containerOf(
+      tester.element(find.byType(ReviewView)),
+    ).read(selectedReviewChapterProvider('book').notifier).state = 2;
     await settleSave(tester);
     await tester.tap(find.text('Translate this chapter'));
     await settleSave(tester);
@@ -627,7 +772,9 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('Fix flagged asks the assistant for an edit of each passage', (tester) async {
+  testWidgets('Fix flagged asks the assistant for an edit of each passage', (
+    tester,
+  ) async {
     final db = await tester.runAsync(() async {
       final db = await seededDatabase();
       await flagPassages(ReviewRepository(database: db), 'book', const [
@@ -662,13 +809,18 @@ void main() {
     expect(chat.mode, EditorMode.edit);
     // Nothing changes before it is approved.
     expect(chat.pendingProposals, hasLength(1));
-    final chapter = await tester.runAsync(() => ReviewRepository(database: db).chapter('book', 1));
+    final chapter = await tester.runAsync(
+      () => ReviewRepository(database: db).chapter('book', 1),
+    );
     expect(chapter!.document.paragraphs.single.translation, 'Three.');
 
     // A second tap leaves the waiting edit alone.
     await tester.tap(find.byKey(const ValueKey('review-fix-flagged')));
     await tester.pump();
-    expect(find.text('Decide on the edits waiting in the chat first.'), findsOneWidget);
+    expect(
+      find.text('Decide on the edits waiting in the chat first.'),
+      findsOneWidget,
+    );
     expect(backend.requests, hasLength(1));
     chat.cancel();
     await tester.pumpAndSettle(const Duration(seconds: 4));
@@ -676,20 +828,28 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('a chapter is checked by the glossary of now as it opens', (tester) async {
+  testWidgets('a chapter is checked by the glossary of now as it opens', (
+    tester,
+  ) async {
     final db = await tester.runAsync(() async {
       final db = await seededDatabase();
       await db.glossaryDao.upsertEntry(
-        GlossaryEntriesCompanion.insert(term: '三郎', preferredEn: 'Saburo', aliases: const [], updatedAt: DateTime(2026)),
+        GlossaryEntriesCompanion.insert(
+          term: '三郎',
+          preferredEn: 'Saburo',
+          aliases: const [],
+          updatedAt: DateTime(2026),
+        ),
       );
-      await db.seedChapter('book', 2, [('三郎が来た。', 'Mitsuro came.')], title: 'Chapter 2');
+      await db.seedChapter('book', 2, [
+        ('三郎が来た。', 'Mitsuro came.'),
+      ], title: 'Chapter 2');
       return db;
     });
     await pump(tester, const Size(390, 800), db!);
-    ProviderScope.containerOf(tester.element(find.byType(ReviewView)))
-            .read(selectedReviewChapterProvider('book').notifier)
-            .state =
-        2;
+    ProviderScope.containerOf(
+      tester.element(find.byType(ReviewView)),
+    ).read(selectedReviewChapterProvider('book').notifier).state = 2;
     await settleSave(tester);
     await settleSave(tester);
     expect(find.textContaining('Saburo'), findsOneWidget);
@@ -714,11 +874,12 @@ void main() {
         },
       ),
     );
-    container.value!.read(addedParagraphsProvider('book').notifier).state =
-        const [
-          AddedParagraph(chapterIndex: 0, number: 2, words: '二'),
-          AddedParagraph(chapterIndex: 1, number: 1),
-        ];
+    container.value!
+        .read(addedParagraphsProvider('book').notifier)
+        .state = const [
+      AddedParagraph(chapterIndex: 0, number: 2, words: '二'),
+      AddedParagraph(chapterIndex: 1, number: 1),
+    ];
     await tester.pump();
 
     Future<void> settle() async {
@@ -791,16 +952,21 @@ void main() {
   testWidgets('a suggested title is taken with a tap', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await tester.runAsync(() async {
-      final chapter = await db!.chaptersDao.getChapterByBookAndIndex(
-        'book',
-        0,
-      );
+      final chapter = await db!.chaptersDao.getChapterByBookAndIndex('book', 0);
       await db.chaptersDao.updateTranslatedTitle(chapter!.id, 'Alarm Clock');
       await db.chaptersDao.suggestTitle(chapter.id, 'Awakening');
     });
     await pump(tester, const Size(390, 800), db!);
 
-    expect(find.byKey(const Key('title-suggestion')), findsOneWidget);
+    final bar = find.byKey(const Key('title-suggestion'));
+    expect(bar, findsOneWidget);
+    // Beside the title it has now.
+    for (final text in ['Now: Alarm Clock', 'Suggested: Awakening']) {
+      expect(
+        find.descendant(of: bar, matching: find.text(text, findRichText: true)),
+        findsOneWidget,
+      );
+    }
     await tester.tap(find.byKey(const Key('title-suggestion-use')));
     await tester.pumpAndSettle();
     await tester.runAsync(
@@ -903,20 +1069,27 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('every paragraph selected in the reader is marked', (tester) async {
+  testWidgets('every paragraph selected in the reader is marked', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(1400, 900), db!);
     final context = tester.element(find.byType(ReviewView));
     final color = Theme.of(context).colorScheme.primaryContainer;
     final marked = find.byWidgetPredicate(
-      (w) => w is Container && w.decoration is BoxDecoration &&
+      (w) =>
+          w is Container &&
+          w.decoration is BoxDecoration &&
           (w.decoration! as BoxDecoration).color == color &&
           (w.decoration! as BoxDecoration).border != null,
     );
     expect(marked, findsNothing);
-    ProviderScope.containerOf(context)
-        .read(reviewFocusProvider('book').notifier)
-        .state = ['c1.1', 'c1.2'];
+    ProviderScope.containerOf(
+      context,
+    ).read(reviewFocusProvider('book').notifier).state = [
+      'c1.1',
+      'c1.2',
+    ];
     await tester.pumpAndSettle();
     expect(marked, findsNWidgets(2));
     await unmount(tester, db);
@@ -926,13 +1099,21 @@ void main() {
       'keeps the space below the message', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     final backend = QueueBackend([
-      mpa.ToolTurn(text: [for (var i = 0; i < 40; i++) 'Point $i.'].join('\n\n')),
-      mpa.ToolTurn(toolCalls: [
-        mpa.ToolCall(id: 'c1', name: 'edit_translation', arguments: {
-          'from': 'c1.1',
-          'lines': ['Number one.'],
-        }),
-      ]),
+      mpa.ToolTurn(
+        text: [for (var i = 0; i < 40; i++) 'Point $i.'].join('\n\n'),
+      ),
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'c1',
+            name: 'edit_translation',
+            arguments: {
+              'from': 'c1.1',
+              'lines': ['Number one.'],
+            },
+          ),
+        ],
+      ),
       mpa.ToolTurn(text: 'It is shorter.'),
     ]);
     await pump(
@@ -945,11 +1126,16 @@ void main() {
     await tester.tap(find.text('Edit'));
     await tester.pump();
     Future<void> send(String text) async {
-      await tester.enterText(find.byKey(const Key('conversation-composer-field')), text);
+      await tester.enterText(
+        find.byKey(const Key('conversation-composer-field')),
+        text,
+      );
       await tester.pump();
       await tester.tap(find.byKey(const Key('conversation-composer-submit')));
       for (var i = 0; i < 3; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 60)),
+        );
         await tester.pumpAndSettle();
       }
     }
@@ -978,7 +1164,9 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('tapping elsewhere in the edit box keeps the keyboard up', (tester) async {
+  testWidgets('tapping elsewhere in the edit box keeps the keyboard up', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
 
@@ -1002,7 +1190,9 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('J and K are letters while a paragraph is edited', (tester) async {
+  testWidgets('J and K are letters while a paragraph is edited', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(1400, 900), db!);
 
@@ -1046,8 +1236,9 @@ void main() {
   testWidgets('a check issue ignored stays away', (tester) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(1400, 900), db!);
-    Future<List<TranslationIssue>> issues() async =>
-        (await tester.runAsync(() => ReviewRepository(database: db).chapter('book', 0)))!.issues;
+    Future<List<TranslationIssue>> issues() async => (await tester.runAsync(
+      () => ReviewRepository(database: db).chapter('book', 0),
+    ))!.issues;
     final before = await issues();
     expect(before.where((i) => i.alias == 'c1.2'), isNotEmpty);
 
@@ -1065,7 +1256,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('review-note')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('review-note-field')), 'Sounds stiff');
+    await tester.enterText(
+      find.byKey(const ValueKey('review-note-field')),
+      'Sounds stiff',
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await settleSave(tester);
     expect(find.text('Sounds stiff'), findsOneWidget);
@@ -1074,7 +1268,9 @@ void main() {
     await settleSave(tester);
 
     expect(find.text('Sounds stiff'), findsNothing);
-    final chapter = await tester.runAsync(() => ReviewRepository(database: db).chapter('book', 0));
+    final chapter = await tester.runAsync(
+      () => ReviewRepository(database: db).chapter('book', 0),
+    );
     expect(chapter!.issues.where((i) => i.code == readerFlagCode), isEmpty);
     await unmount(tester, db);
   });
@@ -1092,7 +1288,9 @@ void main() {
 
     await tester.tap(find.text('Add to chat'));
     await tester.pumpAndSettle();
-    final container = ProviderScope.containerOf(tester.element(find.byType(ReviewView)));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReviewView)),
+    );
     final added = container.read(addedParagraphsProvider('book')).single;
     expect((added.alias, added.words), ('c1.1', '一。'));
     await tester.pump(const Duration(seconds: 3));
@@ -1100,10 +1298,14 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('the chat is told which of several same words were selected', (tester) async {
+  testWidgets('the chat is told which of several same words were selected', (
+    tester,
+  ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     final db = await tester.runAsync(() async {
-      final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
+      final db = AppDatabase.connect(
+        DatabaseConnection(NativeDatabase.memory()),
+      );
       await db.seedBook('book');
       await db.seedChapter('book', 0, [('彼は彼に会った。', 'He met him.')]);
       return db;
@@ -1115,20 +1317,31 @@ void main() {
         matching: find.byType(RichText),
       ),
     );
-    Offset at(int offset) =>
-        text.localToGlobal(text.getOffsetForCaret(TextPosition(offset: offset), Rect.zero) + const Offset(0, 8));
+    Offset at(int offset) => text.localToGlobal(
+      text.getOffsetForCaret(TextPosition(offset: offset), Rect.zero) +
+          const Offset(0, 8),
+    );
     // The second 彼, dragged over with the mouse.
-    final mouse = await tester.startGesture(at(2), kind: PointerDeviceKind.mouse);
+    final mouse = await tester.startGesture(
+      at(2),
+      kind: PointerDeviceKind.mouse,
+    );
     await tester.pump(const Duration(milliseconds: 100));
     await mouse.moveTo(at(3));
     await tester.pump();
     await mouse.up();
     await tester.pumpAndSettle();
-    await tester.tapAt(at(2) + const Offset(3, 0), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+    await tester.tapAt(
+      at(2) + const Offset(3, 0),
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add to chat'));
     await tester.pumpAndSettle();
-    final container = ProviderScope.containerOf(tester.element(find.byType(ReviewView)));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReviewView)),
+    );
     final added = container.read(addedParagraphsProvider('book')).single;
     expect(added.words, '彼');
     expect(added.place?.marked, '彼は⟪彼⟫に会った。');
@@ -1144,7 +1357,12 @@ void main() {
     await tester.tap(find.text('One.'));
     await tester.pumpAndSettle();
     final buttons = tester
-        .widgetList<Text>(find.descendant(of: find.bySubtype<ButtonStyleButton>(), matching: find.byType(Text)))
+        .widgetList<Text>(
+          find.descendant(
+            of: find.bySubtype<ButtonStyleButton>(),
+            matching: find.byType(Text),
+          ),
+        )
         .map((t) => t.data)
         // The bar over the chapter has one of its own.
         .where((label) => label != 'Fix');
@@ -1152,7 +1370,9 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('the chapter menu has the assistant review the chapter', (tester) async {
+  testWidgets('the chapter menu has the assistant review the chapter', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     final backend = QueueBackend([mpa.ToolTurn(text: 'All fine.')]);
     await pump(
@@ -1173,14 +1393,21 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Review this chapter'));
     await settleSave(tester);
-    expect(backend.requests.first.last.content, contains('Review chapter 1 against the original'));
+    expect(
+      backend.requests.first.last.content,
+      contains('Review chapter 1 against the original'),
+    );
     expect(find.text('All fine.'), findsOneWidget);
-    final container = ProviderScope.containerOf(tester.element(find.byType(ReviewView)));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReviewView)),
+    );
     expect(container.read(mainTabRequestProvider), assistantTabIndex);
     await unmount(tester, db);
   });
 
-  testWidgets('the arrows go on while a paragraph is being edited', (tester) async {
+  testWidgets('the arrows go on while a paragraph is being edited', (
+    tester,
+  ) async {
     final db = await tester.runAsync(() async {
       final db = await seededDatabase();
       await flagPassages(ReviewRepository(database: db), 'book', const [
@@ -1207,7 +1434,9 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('on a phone the chapter list opens over the whole width', (tester) async {
+  testWidgets('on a phone the chapter list opens over the whole width', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
     await tester.tap(find.byType(DropdownButton<int>));
@@ -1226,7 +1455,9 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('swiping over the Japanese still adds the paragraph', (tester) async {
+  testWidgets('swiping over the Japanese still adds the paragraph', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(390, 800), db!);
     final source = find.byKey(const ValueKey(('review-source', 'c1.2')));
@@ -1235,7 +1466,10 @@ void main() {
       const Offset(250, 0),
     );
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Goes with the next assistant message'), findsOneWidget);
+    expect(
+      find.byTooltip('Goes with the next assistant message'),
+      findsOneWidget,
+    );
     // Tapping the English still opens the editor.
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
@@ -1246,12 +1480,17 @@ void main() {
     await unmount(tester, db);
   });
 
-  testWidgets('a mouse drag selects the Japanese instead of swiping', (tester) async {
+  testWidgets('a mouse drag selects the Japanese instead of swiping', (
+    tester,
+  ) async {
     final db = await tester.runAsync(seededDatabase);
     await pump(tester, const Size(1400, 900), db!);
     final source = find.byKey(const ValueKey(('review-source', 'c1.2')));
     final start = tester.getTopLeft(source) + const Offset(2, 8);
-    final gesture = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+    final gesture = await tester.startGesture(
+      start,
+      kind: PointerDeviceKind.mouse,
+    );
     await tester.pump();
     for (var i = 1; i <= 10; i++) {
       await gesture.moveTo(start + Offset(i * 8.0, 0));
@@ -1262,8 +1501,14 @@ void main() {
     final region = tester.state<SelectableRegionState>(
       find.descendant(of: source, matching: find.byType(SelectableRegion)),
     );
-    expect(region.contextMenuButtonItems.map((i) => i.type), contains(ContextMenuButtonType.copy));
-    expect(find.byTooltip('Goes with the next assistant message'), findsNothing);
+    expect(
+      region.contextMenuButtonItems.map((i) => i.type),
+      contains(ContextMenuButtonType.copy),
+    );
+    expect(
+      find.byTooltip('Goes with the next assistant message'),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
     await unmount(tester, db);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));

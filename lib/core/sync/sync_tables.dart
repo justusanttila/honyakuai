@@ -172,6 +172,8 @@ List<SyncedTable> honyakuSyncTables() => [
       'chapter_index',
       'title',
       'translated_title',
+      // Whether the user chose that title.
+      'title_by_hand',
       'suggested_title',
       'html_prefix',
       'html_suffix',
@@ -188,9 +190,13 @@ List<SyncedTable> honyakuSyncTables() => [
     ],
     scope: RowScope.under('book_id'),
     references: {'book_id': 'books'},
-    localWhen: {'suggested_title': _added, 'site_number': _added},
+    localWhen: {
+      'title_by_hand': LocalWhen('0', fill: 0),
+      'suggested_title': _added,
+      'site_number': _added,
+    },
     uidFrom: "{row}.book_id || '/chapter/' || {row}.chapter_index",
-    blanks: {},
+    blanks: {'title_by_hand': 0},
   ),
   SyncedTable(
     'paragraphs',

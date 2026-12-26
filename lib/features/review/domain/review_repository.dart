@@ -96,6 +96,7 @@ class ReviewRepository {
             chapterId: c.chapterId,
             chapterIndex: c.chapterIndex,
             title: c.shownTitle,
+            suggestedTitle: c.suggestedTitle,
             paragraphCount: c.paragraphs,
             translatedCount: c.translated,
             allIssues: issues[c.chapterIndex] ?? const [],

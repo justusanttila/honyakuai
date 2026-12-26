@@ -46,9 +46,9 @@ class SummaryMaker {
           .round();
 
   static String systemPromptFor(LanguagePair languages) =>
-      'You wrote the ${languages.target.name} translation of this novel. Now '
-      'you note what happens in it, so that earlier events can be found when '
-      'later text refers to them. You get chapters with their paragraphs '
+      'You note what happens in a novel, from its ${languages.target.name} '
+      'translation, so that earlier events can be found when later text '
+      'refers to them. You get chapters with their paragraphs '
       'numbered, and for each how many summary lines to write. '
       '${SummaryText.instructions(languages)}';
 

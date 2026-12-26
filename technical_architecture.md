@@ -139,7 +139,9 @@ Rules worth knowing:
   `TranslationRepository.bookDetailsTranslated` finds nothing left.
 - `chapters.suggested_title` is a better title the model has for a chapter
   it finished (`TranslationRequest.titleQuestion`, answered in
-  `better_titles`). Nothing uses it until the user takes it; setting any
+  `better_titles`), kept only beside a title the user chose
+  (`title_by_hand`, schema 33); any other is replaced at once. Titles of
+  chapters translated before schema 33 count as chosen. Setting any
   title clears it (`ChaptersDao.updateTranslatedTitle`).
 - `projects.honorifics` is a series' choice to keep or drop them; null goes
   by Settings (`Honorifics`, core/language/honorifics.dart).
@@ -769,7 +771,10 @@ The reader's page view holds a window of whole chapters around the open
 one (`_window` in reader_view.dart), so a chapter border is an ordinary
 page turn. The window is made anew around the current chapter only while
 the page is at rest with no finger on it (`_moveWindow`); replacing the
-page view under a finger would drop its swipe. `_PageTurnPhysics` ends a
+page view under a finger would drop its swipe. For the same reason a change
+to the book or to a chapter's text or pictures waits while a page turns
+(`_turning`, `_layStaleAgain`): turning into the last chapter is what starts
+the next one loading. `_PageTurnPhysics` ends a
 swipe in the time a tap's turn takes.
 
 The reader is always full screen (`BookRoutes.openReader`). The place

@@ -13,6 +13,7 @@ class ChapterListView extends StatelessWidget {
     required this.selectedChapters,
     required this.onReset,
     this.onEditTitle,
+    this.onSuggestedTitle,
     this.numbers,
     this.runMarks = ChapterRunMarks.none,
   });
@@ -26,6 +27,9 @@ class ChapterListView extends StatelessWidget {
   /// Deletes the translation of a row.
   final void Function(ChapterListItem item) onReset;
   final void Function(ChapterListItem item)? onEditTitle;
+
+  /// Shows the title suggested for a chapter beside the one it has.
+  final void Function(ChapterListItem item)? onSuggestedTitle;
 
   /// Each row's chapter number, in [items]' order.
   final List<String?>? numbers;
@@ -49,6 +53,9 @@ class ChapterListView extends StatelessWidget {
           selectedChapters: selectedChapters,
           onReset: () => onReset(item),
           onEditTitle: onEditTitle == null ? null : () => onEditTitle!(item),
+          onSuggestedTitle: onSuggestedTitle == null
+              ? null
+              : () => onSuggestedTitle!(item),
         );
       },
     );
