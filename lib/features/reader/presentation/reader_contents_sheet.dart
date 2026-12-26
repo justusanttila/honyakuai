@@ -153,20 +153,28 @@ class _ContentsSheetState extends ConsumerState<_ContentsSheet>
               ),
             ),
             subtitle: current
-                ? Text('Reading now', style: TextStyle(color: color))
+                ? Text(
+                    chapter.suggestedTitle == null
+                        ? 'Reading now'
+                        : 'Reading now · Suggested: '
+                              '${chapter.suggestedTitle}',
+                    style: TextStyle(color: color),
+                  )
                 : missing != null
                 ? Text(
                     missing.downloading ? 'Downloading' : 'Not translated',
                     style: TextStyle(color: color),
                   )
+                : chapter.suggestedTitle != null
+                ? Text('Suggested: ${chapter.suggestedTitle}')
                 : null,
             trailing: missing == null && chapter.suggestedTitle != null
                 ? IconButton(
                     key: ValueKey('reader-suggested-title-$i'),
-                    tooltip: 'Suggested title: ${chapter.suggestedTitle}',
+                    tooltip: 'Compare the titles',
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.lightbulb_outline, size: 18),
-                    onPressed: () => editChapterTitle(
+                    onPressed: () => showSuggestedTitle(
                       context,
                       bookId: widget.bookId,
                       chapterIndex: chapter.number! - 1,

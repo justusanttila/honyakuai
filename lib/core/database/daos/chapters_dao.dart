@@ -103,15 +103,17 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
     await (delete(chapters)..where((c) => c.bookId.equals(bookId))).go();
   }
 
-  /// Sets the chapter's translated title. A title suggested for the one
-  /// before goes with it.
+  /// Sets the chapter's translated title, [byHand] when the user wrote or
+  /// chose it. A title suggested for the one before goes with it.
   Future<void> updateTranslatedTitle(
     int chapterId,
-    String translatedTitle,
-  ) async {
+    String translatedTitle, {
+    bool byHand = false,
+  }) async {
     await (update(chapters)..where((c) => c.id.equals(chapterId))).write(
       ChaptersCompanion(
         translatedTitle: Value(translatedTitle),
+        titleByHand: Value(byHand && translatedTitle.isNotEmpty),
         suggestedTitle: const Value(null),
       ),
     );
@@ -128,7 +130,7 @@ class ChaptersDao extends DatabaseAccessor<AppDatabase>
   /// so the original title shows again and translating the book's titles
   /// fills it in.
   Future<void> setTranslatedTitleByHand(int chapterId, String title) =>
-      updateTranslatedTitle(chapterId, title.trim());
+      updateTranslatedTitle(chapterId, title.trim(), byHand: true);
 
   /// Watch all chapters for a book (reactive)
   Stream<List<Chapter>> watchChaptersByBook(String bookId) {

@@ -2656,6 +2656,21 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _titleByHandMeta = const VerificationMeta(
+    'titleByHand',
+  );
+  @override
+  late final GeneratedColumn<bool> titleByHand = GeneratedColumn<bool>(
+    'title_by_hand',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("title_by_hand" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _suggestedTitleMeta = const VerificationMeta(
     'suggestedTitle',
   );
@@ -2771,6 +2786,7 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
     chapterIndex,
     title,
     translatedTitle,
+    titleByHand,
     suggestedTitle,
     htmlPrefix,
     htmlSuffix,
@@ -2834,6 +2850,15 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
       );
     } else if (isInserting) {
       context.missing(_translatedTitleMeta);
+    }
+    if (data.containsKey('title_by_hand')) {
+      context.handle(
+        _titleByHandMeta,
+        titleByHand.isAcceptableOrUnknown(
+          data['title_by_hand']!,
+          _titleByHandMeta,
+        ),
+      );
     }
     if (data.containsKey('suggested_title')) {
       context.handle(
@@ -2945,6 +2970,10 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
         DriftSqlType.string,
         data['${effectivePrefix}translated_title'],
       )!,
+      titleByHand: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}title_by_hand'],
+      )!,
       suggestedTitle: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}suggested_title'],
@@ -3010,6 +3039,10 @@ class Chapter extends DataClass implements Insertable<Chapter> {
   /// Translated chapter title
   final String translatedTitle;
 
+  /// Whether the user wrote or chose [translatedTitle]. A better title the
+  /// model finds replaces any other, but is only suggested for this one.
+  final bool titleByHand;
+
   /// A title the model found better once it had translated the chapter to
   /// its end, until the user takes it or turns it down. Null for none.
   final String? suggestedTitle;
@@ -3053,6 +3086,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     required this.chapterIndex,
     required this.title,
     required this.translatedTitle,
+    required this.titleByHand,
     this.suggestedTitle,
     required this.htmlPrefix,
     required this.htmlSuffix,
@@ -3072,6 +3106,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     map['chapter_index'] = Variable<int>(chapterIndex);
     map['title'] = Variable<String>(title);
     map['translated_title'] = Variable<String>(translatedTitle);
+    map['title_by_hand'] = Variable<bool>(titleByHand);
     if (!nullToAbsent || suggestedTitle != null) {
       map['suggested_title'] = Variable<String>(suggestedTitle);
     }
@@ -3104,6 +3139,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       chapterIndex: Value(chapterIndex),
       title: Value(title),
       translatedTitle: Value(translatedTitle),
+      titleByHand: Value(titleByHand),
       suggestedTitle: suggestedTitle == null && nullToAbsent
           ? const Value.absent()
           : Value(suggestedTitle),
@@ -3138,6 +3174,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       chapterIndex: serializer.fromJson<int>(json['chapterIndex']),
       title: serializer.fromJson<String>(json['title']),
       translatedTitle: serializer.fromJson<String>(json['translatedTitle']),
+      titleByHand: serializer.fromJson<bool>(json['titleByHand']),
       suggestedTitle: serializer.fromJson<String?>(json['suggestedTitle']),
       htmlPrefix: serializer.fromJson<String>(json['htmlPrefix']),
       htmlSuffix: serializer.fromJson<String>(json['htmlSuffix']),
@@ -3159,6 +3196,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       'chapterIndex': serializer.toJson<int>(chapterIndex),
       'title': serializer.toJson<String>(title),
       'translatedTitle': serializer.toJson<String>(translatedTitle),
+      'titleByHand': serializer.toJson<bool>(titleByHand),
       'suggestedTitle': serializer.toJson<String?>(suggestedTitle),
       'htmlPrefix': serializer.toJson<String>(htmlPrefix),
       'htmlSuffix': serializer.toJson<String>(htmlSuffix),
@@ -3178,6 +3216,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     int? chapterIndex,
     String? title,
     String? translatedTitle,
+    bool? titleByHand,
     Value<String?> suggestedTitle = const Value.absent(),
     String? htmlPrefix,
     String? htmlSuffix,
@@ -3194,6 +3233,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     chapterIndex: chapterIndex ?? this.chapterIndex,
     title: title ?? this.title,
     translatedTitle: translatedTitle ?? this.translatedTitle,
+    titleByHand: titleByHand ?? this.titleByHand,
     suggestedTitle: suggestedTitle.present
         ? suggestedTitle.value
         : this.suggestedTitle,
@@ -3222,6 +3262,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       translatedTitle: data.translatedTitle.present
           ? data.translatedTitle.value
           : this.translatedTitle,
+      titleByHand: data.titleByHand.present
+          ? data.titleByHand.value
+          : this.titleByHand,
       suggestedTitle: data.suggestedTitle.present
           ? data.suggestedTitle.value
           : this.suggestedTitle,
@@ -3257,6 +3300,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           ..write('chapterIndex: $chapterIndex, ')
           ..write('title: $title, ')
           ..write('translatedTitle: $translatedTitle, ')
+          ..write('titleByHand: $titleByHand, ')
           ..write('suggestedTitle: $suggestedTitle, ')
           ..write('htmlPrefix: $htmlPrefix, ')
           ..write('htmlSuffix: $htmlSuffix, ')
@@ -3278,6 +3322,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     chapterIndex,
     title,
     translatedTitle,
+    titleByHand,
     suggestedTitle,
     htmlPrefix,
     htmlSuffix,
@@ -3298,6 +3343,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           other.chapterIndex == this.chapterIndex &&
           other.title == this.title &&
           other.translatedTitle == this.translatedTitle &&
+          other.titleByHand == this.titleByHand &&
           other.suggestedTitle == this.suggestedTitle &&
           other.htmlPrefix == this.htmlPrefix &&
           other.htmlSuffix == this.htmlSuffix &&
@@ -3316,6 +3362,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
   final Value<int> chapterIndex;
   final Value<String> title;
   final Value<String> translatedTitle;
+  final Value<bool> titleByHand;
   final Value<String?> suggestedTitle;
   final Value<String> htmlPrefix;
   final Value<String> htmlSuffix;
@@ -3332,6 +3379,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.chapterIndex = const Value.absent(),
     this.title = const Value.absent(),
     this.translatedTitle = const Value.absent(),
+    this.titleByHand = const Value.absent(),
     this.suggestedTitle = const Value.absent(),
     this.htmlPrefix = const Value.absent(),
     this.htmlSuffix = const Value.absent(),
@@ -3349,6 +3397,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     required int chapterIndex,
     required String title,
     required String translatedTitle,
+    this.titleByHand = const Value.absent(),
     this.suggestedTitle = const Value.absent(),
     required String htmlPrefix,
     required String htmlSuffix,
@@ -3373,6 +3422,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Expression<int>? chapterIndex,
     Expression<String>? title,
     Expression<String>? translatedTitle,
+    Expression<bool>? titleByHand,
     Expression<String>? suggestedTitle,
     Expression<String>? htmlPrefix,
     Expression<String>? htmlSuffix,
@@ -3390,6 +3440,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       if (chapterIndex != null) 'chapter_index': chapterIndex,
       if (title != null) 'title': title,
       if (translatedTitle != null) 'translated_title': translatedTitle,
+      if (titleByHand != null) 'title_by_hand': titleByHand,
       if (suggestedTitle != null) 'suggested_title': suggestedTitle,
       if (htmlPrefix != null) 'html_prefix': htmlPrefix,
       if (htmlSuffix != null) 'html_suffix': htmlSuffix,
@@ -3409,6 +3460,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Value<int>? chapterIndex,
     Value<String>? title,
     Value<String>? translatedTitle,
+    Value<bool>? titleByHand,
     Value<String?>? suggestedTitle,
     Value<String>? htmlPrefix,
     Value<String>? htmlSuffix,
@@ -3426,6 +3478,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       chapterIndex: chapterIndex ?? this.chapterIndex,
       title: title ?? this.title,
       translatedTitle: translatedTitle ?? this.translatedTitle,
+      titleByHand: titleByHand ?? this.titleByHand,
       suggestedTitle: suggestedTitle ?? this.suggestedTitle,
       htmlPrefix: htmlPrefix ?? this.htmlPrefix,
       htmlSuffix: htmlSuffix ?? this.htmlSuffix,
@@ -3456,6 +3509,9 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     }
     if (translatedTitle.present) {
       map['translated_title'] = Variable<String>(translatedTitle.value);
+    }
+    if (titleByHand.present) {
+      map['title_by_hand'] = Variable<bool>(titleByHand.value);
     }
     if (suggestedTitle.present) {
       map['suggested_title'] = Variable<String>(suggestedTitle.value);
@@ -3498,6 +3554,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
           ..write('chapterIndex: $chapterIndex, ')
           ..write('title: $title, ')
           ..write('translatedTitle: $translatedTitle, ')
+          ..write('titleByHand: $titleByHand, ')
           ..write('suggestedTitle: $suggestedTitle, ')
           ..write('htmlPrefix: $htmlPrefix, ')
           ..write('htmlSuffix: $htmlSuffix, ')
@@ -9236,6 +9293,7 @@ typedef $$ChaptersTableCreateCompanionBuilder =
       required int chapterIndex,
       required String title,
       required String translatedTitle,
+      Value<bool> titleByHand,
       Value<String?> suggestedTitle,
       required String htmlPrefix,
       required String htmlSuffix,
@@ -9254,6 +9312,7 @@ typedef $$ChaptersTableUpdateCompanionBuilder =
       Value<int> chapterIndex,
       Value<String> title,
       Value<String> translatedTitle,
+      Value<bool> titleByHand,
       Value<String?> suggestedTitle,
       Value<String> htmlPrefix,
       Value<String> htmlSuffix,
@@ -9332,6 +9391,11 @@ class $$ChaptersTableFilterComposer
 
   ColumnFilters<String> get translatedTitle => $composableBuilder(
     column: $table.translatedTitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get titleByHand => $composableBuilder(
+    column: $table.titleByHand,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9463,6 +9527,11 @@ class $$ChaptersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get titleByHand => $composableBuilder(
+    column: $table.titleByHand,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get suggestedTitle => $composableBuilder(
     column: $table.suggestedTitle,
     builder: (column) => ColumnOrderings(column),
@@ -9559,6 +9628,11 @@ class $$ChaptersTableAnnotationComposer
 
   GeneratedColumn<String> get translatedTitle => $composableBuilder(
     column: $table.translatedTitle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get titleByHand => $composableBuilder(
+    column: $table.titleByHand,
     builder: (column) => column,
   );
 
@@ -9688,6 +9762,7 @@ class $$ChaptersTableTableManager
                 Value<int> chapterIndex = const Value.absent(),
                 Value<String> title = const Value.absent(),
                 Value<String> translatedTitle = const Value.absent(),
+                Value<bool> titleByHand = const Value.absent(),
                 Value<String?> suggestedTitle = const Value.absent(),
                 Value<String> htmlPrefix = const Value.absent(),
                 Value<String> htmlSuffix = const Value.absent(),
@@ -9704,6 +9779,7 @@ class $$ChaptersTableTableManager
                 chapterIndex: chapterIndex,
                 title: title,
                 translatedTitle: translatedTitle,
+                titleByHand: titleByHand,
                 suggestedTitle: suggestedTitle,
                 htmlPrefix: htmlPrefix,
                 htmlSuffix: htmlSuffix,
@@ -9722,6 +9798,7 @@ class $$ChaptersTableTableManager
                 required int chapterIndex,
                 required String title,
                 required String translatedTitle,
+                Value<bool> titleByHand = const Value.absent(),
                 Value<String?> suggestedTitle = const Value.absent(),
                 required String htmlPrefix,
                 required String htmlSuffix,
@@ -9738,6 +9815,7 @@ class $$ChaptersTableTableManager
                 chapterIndex: chapterIndex,
                 title: title,
                 translatedTitle: translatedTitle,
+                titleByHand: titleByHand,
                 suggestedTitle: suggestedTitle,
                 htmlPrefix: htmlPrefix,
                 htmlSuffix: htmlSuffix,

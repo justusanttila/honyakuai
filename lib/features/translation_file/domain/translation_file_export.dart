@@ -76,6 +76,7 @@ Future<TranslationFile> translationFileOf(
           index: chapter.chapterIndex,
           title: chapter.title,
           translatedTitle: chapter.translatedTitle,
+          titleByHand: chapter.titleByHand,
           suggestedTitle: chapter.suggestedTitle,
           htmlPrefix: chapter.htmlPrefix,
           htmlSuffix: chapter.htmlSuffix,

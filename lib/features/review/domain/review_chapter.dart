@@ -11,6 +11,7 @@ class ReviewChapter {
     required this.paragraphCount,
     required this.translatedCount,
     required this.allIssues,
+    this.suggestedTitle,
   }) : issues = TranslationIssue.visible(allIssues);
 
   final int chapterId;
@@ -20,6 +21,9 @@ class ReviewChapter {
 
   /// The title as the chapter list shows it: translated where it is.
   final String title;
+
+  /// A better title the model has for it, until the user settles it.
+  final String? suggestedTitle;
   final int paragraphCount;
   final int translatedCount;
 
@@ -51,6 +55,7 @@ class OpenChapter extends ReviewChapter {
         chapterId: document.chapterId,
         chapterIndex: document.chapterIndex,
         title: document.shownTitle,
+        suggestedTitle: document.suggestedTitle,
         paragraphCount: document.paragraphs.length,
         translatedCount: document.paragraphs
             .where((p) => p.isTranslated)

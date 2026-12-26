@@ -499,7 +499,11 @@ class TranslationFileImport {
     if (title.isNotEmpty &&
         title != own.translatedTitle &&
         (own.translatedTitle.isEmpty || choice == MergeChoice.file)) {
-      await db.chaptersDao.setTranslatedTitleByHand(own.id, title);
+      await db.chaptersDao.updateTranslatedTitle(
+        own.id,
+        title,
+        byHand: chapter.titleByHand,
+      );
     }
     return spans.length;
   }
@@ -552,6 +556,7 @@ class TranslationFileImport {
             chapterIndex: index,
             title: chapter.title,
             translatedTitle: chapter.translatedTitle,
+            titleByHand: Value(chapter.titleByHand),
             suggestedTitle: Value(chapter.suggestedTitle),
             htmlPrefix: chapter.htmlPrefix,
             htmlSuffix: chapter.htmlSuffix,

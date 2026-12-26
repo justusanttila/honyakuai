@@ -2177,6 +2177,13 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       search: _searching ? _search : null,
       held: _held ? _pickedRanges : const [],
       onSelectionSettled: _selectionSettled,
+      onSuggestedTitle: chapter.suggestedTitle == null || chapter.number == null
+          ? null
+          : () => showSuggestedTitle(
+              context,
+              bookId: widget.bookId,
+              chapterIndex: chapter.number! - 1,
+            ),
     );
     final marked = _bookmarksOn(
       ref.watch(readerBookmarksProvider(widget.bookId)),

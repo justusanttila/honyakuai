@@ -617,6 +617,54 @@ void main() {
     expect((await db.booksDao.getBook('new'))!.chaptersRead, isNull);
   });
 
+  test('a database from version 32 keeps titles that may be the user\'s, and '
+      'a title chosen by hand is so on the other device', () async {
+    final file = File('${tmp.path}/v32.sqlite');
+    final first = AppDatabase.connect(DatabaseConnection(NativeDatabase(file)));
+    await first.seedBook('book');
+    await first.seedChapter('book', 0, [
+      ('一。', 'One.'),
+    ], translatedTitle: 'Read');
+    await first.seedChapter('book', 1, [
+      ('二。', null),
+    ], translatedTitle: 'Not read');
+    await first.seedChapter('book', 2, [('三。', 'Three.')]);
+    await first.close();
+    final db = AppDatabase.connect(
+      DatabaseConnection(
+        NativeDatabase(
+          file,
+          setup: (raw) => raw.execute(
+            'ALTER TABLE chapters DROP COLUMN title_by_hand; '
+            'PRAGMA user_version = 32;',
+          ),
+        ),
+      ),
+    );
+    addTearDown(db.close);
+    expect(
+      [
+        for (final c in await db.chaptersDao.getChaptersByBook('book'))
+          c.titleByHand,
+      ],
+      [true, false, false],
+    );
+
+    final a = await device('a');
+    final b = await device('b');
+    final book = await importBook(a);
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    Future<Chapter> on(_Device d) async =>
+        (await d.db.chaptersDao.getChapterByBookAndIndex(book.id, 0))!;
+    expect((await on(b)).titleByHand, isFalse);
+    await a.db.chaptersDao.setTranslatedTitleByHand((await on(a)).id, 'Mine');
+    await a.sync.sync([libraryScope, book.id]);
+    await b.sync.sync([libraryScope, book.id]);
+    expect((await on(b)).translatedTitle, 'Mine');
+    expect((await on(b)).titleByHand, isTrue);
+  });
+
   test('how far a book is read follows the device that read last, also '
       'back', () async {
     final a = await device('a');

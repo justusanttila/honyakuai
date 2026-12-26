@@ -158,65 +158,93 @@ void main() {
     ],
   );
 
-  test(
-    'a better title is kept as a suggestion once the chapter ends',
-    () async {
-      await db.seedChapter(
-        'book',
-        0,
-        [('一。', null), ('二。', null)],
-        title: '目覚め',
-        translatedTitle: 'Alarm Clock',
-      );
-      final backend = QueueBackend([
-        withTitles('c1', {'p0': 'One.'}, {'1': 'Too Early'}),
-        withTitles('c2', {'p0': 'Two.'}, {'1': 'Awakening', '7': 'Other'}),
-      ]);
-      final sessions = TranslationSessionService(
-        aiService: service(backend),
-        db: db,
-      );
-      Future<void> translateLine(int i) async {
-        final text = (await db.chapterTextAt('book', 0))!;
-        await db.saveRequest(
-          await sessions.translate(
-            bookId: 'book',
-            request: TranslationRequest([
-              RequestPart(chapter: text, paragraphs: [text.paragraphs[i]]),
-            ]),
-            glossary: const [],
-            settings: defaults,
-          ),
-        );
-      }
+  test('a better title replaces one the user never touched', () async {
+    await db.seedChapter(
+      'book',
+      0,
+      [('一。', null)],
+      title: '目覚め',
+      translatedTitle: 'Alarm Clock',
+    );
+    final sessions = TranslationSessionService(
+      aiService: service(
+        QueueBackend([
+          withTitles('c1', {'p0': 'One.'}, {'1': 'Awakening'}),
+        ]),
+      ),
+      db: db,
+    );
+    final text = (await db.chapterTextAt('book', 0))!;
+    await db.saveRequest(
+      await sessions.translate(
+        bookId: 'book',
+        request: TranslationRequest([
+          RequestPart(chapter: text, paragraphs: text.paragraphs),
+        ]),
+        glossary: const [],
+        settings: defaults,
+      ),
+    );
+    final chapter = (await db.chapterTextAt('book', 0))!;
+    expect(chapter.translatedTitle, 'Awakening');
+    expect(chapter.suggestedTitle, isNull);
+    // The model's title is still not the user's: a later one may replace it.
+    expect(
+      (await db.chaptersDao.getChapter(chapter.chapterId))!.titleByHand,
+      isFalse,
+    );
+  });
 
-      // Asked for only with the text the chapter ends with.
-      await translateLine(0);
-      expect(
-        backend.requests[0].last.content,
-        isNot(contains('better_titles')),
+  test('beside a title the user wrote, a better one is only suggested, once '
+      'the chapter ends', () async {
+    await db.seedChapter('book', 0, [('一。', null), ('二。', null)], title: '目覚め');
+    final own = await db.chaptersDao.getChapterByBookAndIndex('book', 0);
+    await db.chaptersDao.setTranslatedTitleByHand(own!.id, 'Alarm Clock');
+    final backend = QueueBackend([
+      withTitles('c1', {'p0': 'One.'}, {'1': 'Too Early'}),
+      withTitles('c2', {'p0': 'Two.'}, {'1': 'Awakening', '7': 'Other'}),
+    ]);
+    final sessions = TranslationSessionService(
+      aiService: service(backend),
+      db: db,
+    );
+    Future<void> translateLine(int i) async {
+      final text = (await db.chapterTextAt('book', 0))!;
+      await db.saveRequest(
+        await sessions.translate(
+          bookId: 'book',
+          request: TranslationRequest([
+            RequestPart(chapter: text, paragraphs: [text.paragraphs[i]]),
+          ]),
+          glossary: const [],
+          settings: defaults,
+        ),
       );
-      expect((await db.chapterTextAt('book', 0))!.suggestedTitle, isNull);
+    }
 
-      await translateLine(1);
-      expect(
-        backend.requests[1].last.content,
-        contains('"1": Alarm Clock (目覚め)'),
-      );
-      final chapter = (await db.chapterTextAt('book', 0))!;
-      expect(chapter.suggestedTitle, 'Awakening');
-      expect(chapter.translatedTitle, 'Alarm Clock');
+    // Asked for only with the text the chapter ends with.
+    await translateLine(0);
+    expect(backend.requests[0].last.content, isNot(contains('better_titles')));
+    expect((await db.chapterTextAt('book', 0))!.suggestedTitle, isNull);
 
-      // Choosing a title settles it.
-      await db.chaptersDao.setTranslatedTitleByHand(
-        chapter.chapterId,
-        'Awakening',
-      );
-      final settled = (await db.chapterTextAt('book', 0))!;
-      expect(settled.translatedTitle, 'Awakening');
-      expect(settled.suggestedTitle, isNull);
-    },
-  );
+    await translateLine(1);
+    expect(
+      backend.requests[1].last.content,
+      contains('"1": Alarm Clock (目覚め)'),
+    );
+    final chapter = (await db.chapterTextAt('book', 0))!;
+    expect(chapter.suggestedTitle, 'Awakening');
+    expect(chapter.translatedTitle, 'Alarm Clock');
+
+    // Choosing a title settles it.
+    await db.chaptersDao.setTranslatedTitleByHand(
+      chapter.chapterId,
+      'Awakening',
+    );
+    final settled = (await db.chapterTextAt('book', 0))!;
+    expect(settled.translatedTitle, 'Awakening');
+    expect(settled.suggestedTitle, isNull);
+  });
 
   test('the same title in other marks is no suggestion', () {
     final text = textOf(

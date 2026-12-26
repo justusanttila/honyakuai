@@ -33,6 +33,120 @@ Future<void> editChapterTitle(
   await saveChapterTitle(container, chapter.id, result);
 }
 
+/// Shows the title the model suggested for chapter [chapterIndex] of
+/// [bookId] beside the one it has, to use it, keep the old one or write
+/// another.
+Future<void> showSuggestedTitle(
+  BuildContext context, {
+  required String bookId,
+  required int chapterIndex,
+}) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final chapter = await container
+      .read(databaseProvider)
+      .chaptersDao
+      .getChapterByBookAndIndex(bookId, chapterIndex);
+  final suggested = chapter?.suggestedTitle;
+  if (chapter == null || suggested == null || !context.mounted) return;
+  final choice = await showDialog<_TitleChoice>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Suggested title'),
+      content: SingleChildScrollView(
+        child: TitleComparison(
+          title: chapter.title,
+          translatedTitle: chapter.translatedTitle,
+          suggested: suggested,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_TitleChoice.edit),
+          child: const Text('Edit…'),
+        ),
+        TextButton(
+          key: const Key('suggested-title-keep'),
+          onPressed: () => Navigator.of(context).pop(_TitleChoice.keep),
+          child: const Text('Keep old'),
+        ),
+        FilledButton(
+          key: const Key('suggested-title-use'),
+          onPressed: () => Navigator.of(context).pop(_TitleChoice.use),
+          child: const Text('Use it'),
+        ),
+      ],
+    ),
+  );
+  switch (choice) {
+    case _TitleChoice.use:
+      await saveChapterTitle(container, chapter.id, suggested);
+    case _TitleChoice.keep:
+      await saveChapterTitle(container, chapter.id, chapter.translatedTitle);
+    case _TitleChoice.edit:
+      if (!context.mounted) return;
+      await editChapterTitle(
+        context,
+        bookId: bookId,
+        chapterIndex: chapterIndex,
+      );
+    case null:
+  }
+}
+
+enum _TitleChoice { use, keep, edit }
+
+/// The title a chapter has, the one suggested for it, and the original when
+/// that isn't the one it has, one under the other.
+class TitleComparison extends StatelessWidget {
+  const TitleComparison({
+    super.key,
+    required this.title,
+    required this.translatedTitle,
+    required this.suggested,
+  });
+
+  /// The original title.
+  final String title;
+
+  /// The translated one; empty while the original is shown.
+  final String translatedTitle;
+  final String suggested;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final translated = translatedTitle.trim();
+    final label = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    Widget row(String name, String text, {TextStyle? style}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(text: '$name: ', style: label),
+            TextSpan(text: text, style: style),
+          ],
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        row('Now', translated.isEmpty ? title.trim() : translated),
+        row(
+          'Suggested',
+          suggested,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        if (translated.isNotEmpty && title.trim().isNotEmpty)
+          row('Original', title.trim(), style: label),
+      ],
+    );
+  }
+}
+
 /// Stores a hand-written chapter title and has the chapter list and the
 /// reader show it.
 Future<void> saveChapterTitle(

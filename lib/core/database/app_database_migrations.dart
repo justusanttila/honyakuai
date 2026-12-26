@@ -345,6 +345,22 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           }
         }
       }
+
+      if (from < 33 && to >= 33) {
+        // Which chapter titles the user chose. Nothing says so for the ones
+        // there are: those of chapters translated already, which were there
+        // to be read and corrected, count as chosen, so that none is lost.
+        final byHand = db.chapters.titleByHand;
+        if (await _lacksColumn(db, 'chapters', byHand.name)) {
+          await m.addColumn(db.chapters, byHand);
+          await db.customStatement(
+            'UPDATE chapters SET title_by_hand = 1 '
+            "WHERE trim(translated_title) <> '' AND EXISTS (SELECT 1 "
+            'FROM paragraphs p WHERE p.chapter_id = chapters.id '
+            "AND p.translation <> '')",
+          );
+        }
+      }
     },
   );
 }

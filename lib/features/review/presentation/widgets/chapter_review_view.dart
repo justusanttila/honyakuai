@@ -628,6 +628,7 @@ class _ChapterReviewViewState extends ConsumerState<ChapterReviewView> {
           ),
         if (chapter.document.suggestedTitle case final suggested?)
           _TitleSuggestion(
+            chapter: chapter.document,
             suggested: suggested,
             onUse: () => _settleTitle(suggested),
             onKeep: () => _settleTitle(chapter.document.translatedTitle),
@@ -811,11 +812,13 @@ class _EmptyChapter extends StatelessWidget {
 /// to take or turn down.
 class _TitleSuggestion extends StatelessWidget {
   const _TitleSuggestion({
+    required this.chapter,
     required this.suggested,
     required this.onUse,
     required this.onKeep,
   });
 
+  final ChapterText chapter;
   final String suggested;
   final VoidCallback onUse;
   final VoidCallback onKeep;
@@ -829,19 +832,28 @@ class _TitleSuggestion extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
       child: Wrap(
         spacing: 4,
-        alignment: WrapAlignment.spaceBetween,
+        alignment: WrapAlignment.end,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: 'Suggested title: ',
-                  style: theme.textTheme.bodySmall,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 4, right: 8),
+                child: Icon(
+                  Icons.lightbulb_outline,
+                  size: 18,
+                  color: theme.colorScheme.primary,
                 ),
-                TextSpan(text: suggested),
-              ],
-            ),
+              ),
+              Expanded(
+                child: TitleComparison(
+                  title: chapter.title,
+                  translatedTitle: chapter.translatedTitle,
+                  suggested: suggested,
+                ),
+              ),
+            ],
           ),
           Row(
             mainAxisSize: MainAxisSize.min,
