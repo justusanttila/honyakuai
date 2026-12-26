@@ -970,10 +970,6 @@ void main() {
       );
     });
 
-    test('the model is told the translation is its own', () {
-      expect(editorSystemPrompt, contains('You made this translation yourself'));
-    });
-
     test('every round, also the one after an approval, holds background work', () async {
       final backend = QueueBackend([
         call('c1', 'edit_translation', {

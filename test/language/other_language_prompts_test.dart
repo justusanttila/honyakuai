@@ -3,6 +3,7 @@ import 'package:honyakuai/core/language/language_profile.dart';
 import 'package:honyakuai/features/review/domain/editor_tools.dart';
 import 'package:honyakuai/features/review/domain/passage_explainer.dart';
 import 'package:honyakuai/features/review/domain/passage_retranslator.dart';
+import 'package:honyakuai/features/review/domain/translation_stance.dart';
 import 'package:honyakuai/features/review/domain/translation_checks.dart';
 import 'package:honyakuai/features/translation/domain/services/translation_prompts.dart';
 import 'package:honyakuai/features/translation/domain/session/translation_session.dart';
@@ -72,6 +73,23 @@ void main() {
     expect(editor, contains('Korean'));
     expect(editor, isNot(contains('Japanese')));
     expect(editor, isNot(contains('-tachi')));
+  });
+
+  test('no chat takes the translation for its own work', () {
+    for (final pair in [LanguagePair.japaneseToEnglish, koEn, esDe]) {
+      final stance = translationStance
+          .replaceAll('Japanese', pair.source.name)
+          .replaceAll('English', pair.target.name);
+      for (final prompt in [
+        PassageExplainer.systemPromptFor(pair),
+        PassageExplainer.conversationPromptFor(pair),
+        PassageExplainer.followUpPromptFor(pair),
+        editorSystemPromptFor(pair),
+      ]) {
+        expect(prompt, contains(stance));
+        expect(prompt, isNot(contains('You made this translation')));
+      }
+    }
   });
 
   test('checks find Korean left in an English translation', () {
