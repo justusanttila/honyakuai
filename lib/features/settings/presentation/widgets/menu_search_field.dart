@@ -13,6 +13,18 @@ bool menuEntryMatches(String label, String query) {
       .every(text.contains);
 }
 
+/// The look of the entry in use in a menu: a tint of the accent behind the
+/// whole row, so it stands out from the entries around it. Null for the
+/// others, which keep the menu's own look.
+ButtonStyle? menuEntryStyle(BuildContext context, {required bool selected}) =>
+    selected
+    ? MenuItemButton.styleFrom(
+        backgroundColor: Theme.of(
+          context,
+        ).colorScheme.primary.withValues(alpha: 0.16),
+      )
+    : null;
+
 /// A search box at the top of a long menu; what is typed narrows the
 /// entries below it, and Enter takes the first one left.
 ///

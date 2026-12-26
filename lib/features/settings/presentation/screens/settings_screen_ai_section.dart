@@ -119,6 +119,7 @@ class _ProviderSelectorState extends ConsumerState<_ProviderSelector> {
 
     Widget entry(String id, String label) => MenuItemButton(
           onPressed: () => ref.read(aiProviderProvider.notifier).state = id,
+          style: menuEntryStyle(context, selected: id == selected),
           child: Text(
             label,
             overflow: TextOverflow.ellipsis,
@@ -565,6 +566,10 @@ class _ModelMenuState extends ConsumerState<_ModelMenu> {
             for (final model in found)
               MenuItemButton(
                 onPressed: () => _choose(model),
+                style: menuEntryStyle(
+                  context,
+                  selected: model == widget.selected,
+                ),
                 child: Text(
                   model,
                   maxLines: 1,

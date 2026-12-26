@@ -37,6 +37,13 @@ Finder _panelOf(Finder entry) => find
     )
     .first;
 
+/// The colour behind the menu entry [label], or null without one.
+Color? _tint(WidgetTester tester, String label) => tester
+    .widget<MenuItemButton>(find.widgetWithText(MenuItemButton, label))
+    .style
+    ?.backgroundColor
+    ?.resolve({});
+
 Future<WidgetRef> _open(
   WidgetTester tester, {
   List<String> models = _models,
@@ -85,6 +92,8 @@ void main() {
   testWidgets('the provider menu is as wide as its field and searches '
       'every provider', (tester) async {
     final ref = await _open(tester);
+    ref.read(aiProviderProvider.notifier).state = 'openai';
+    await tester.pumpAndSettle();
     final field = find.byKey(const Key('provider-field'));
     await tester.tap(field);
     await tester.pumpAndSettle();
@@ -92,6 +101,10 @@ void main() {
       tester.getSize(_panelOf(find.text('Anthropic').last)).width,
       closeTo(tester.getSize(field).width, 1),
     );
+
+    // The one in use is highlighted.
+    expect(_tint(tester, 'OpenAI'), isNotNull);
+    expect(_tint(tester, 'Anthropic'), isNull);
 
     // The ones behind Show more are searched too.
     await tester.enterText(_search, 'co');
@@ -180,6 +193,8 @@ void main() {
       expect(entry(model), findsOneWidget);
     }
     expect(entry('model-00'), findsNothing);
+    expect(_tint(tester, 'model-60'), isNotNull);
+    expect(_tint(tester, 'model-61'), isNull);
     expect(tester.getTopLeft(field), before);
 
     // Results start from the top, wherever the list was.
