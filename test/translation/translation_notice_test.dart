@@ -33,13 +33,7 @@ void main() {
     TranslationState state,
     TranslationRunStats? stats, {
     bool automatic = false,
-    bool othersWait = false,
-  }) => translationNotice(
-    state,
-    stats,
-    automatic: automatic,
-    othersWait: othersWait,
-  )?.title;
+  }) => translationNotice(state, stats, automatic: automatic)?.title;
 
   test('a run the user started says how it ended', () {
     expect(title(completed, _stats()), 'Translation finished');
@@ -57,27 +51,17 @@ void main() {
 
   test('a chapter HonyakuAI translated by itself ends quietly', () {
     expect(title(completed, _stats(), automatic: true), isNull);
-    expect(title(completed, _stats(failed: true), automatic: true), isNull);
-    expect(title(error, null, automatic: true), isNull);
-    expect(
-      title(completed, _stats(haltReason: 'Offline.'), automatic: true),
-      isNull,
-    );
   });
 
-  test('unless it was paused with books of the user behind it', () {
+  test('unless it failed or was paused', () {
     expect(
-      title(
-        completed,
-        _stats(haltReason: 'Offline.'),
-        automatic: true,
-        othersWait: true,
-      ),
+      title(completed, _stats(failed: true), automatic: true),
+      'Translation finished with errors',
+    );
+    expect(
+      title(completed, _stats(haltReason: 'Offline.'), automatic: true),
       'Translation paused',
     );
-    expect(
-      title(completed, _stats(), automatic: true, othersWait: true),
-      isNull,
-    );
+    expect(title(error, null, automatic: true), 'Translation failed');
   });
 }

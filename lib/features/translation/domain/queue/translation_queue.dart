@@ -50,7 +50,7 @@ class QueueItem {
   final String? chapterLabel;
 
   /// Whether HonyakuAI queued it by itself, to have the reader's next chapter
-  /// ready. No notification says that it finished.
+  /// ready. Only its failure has a notification.
   final bool automatic;
 
   bool get isWaiting => status == QueueItemStatus.waiting;

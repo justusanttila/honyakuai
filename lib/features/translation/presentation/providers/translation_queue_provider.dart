@@ -51,7 +51,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
   String? _skipping;
 
   /// Counts for the notice when the queue has gone through, without the
-  /// chapters HonyakuAI queued by itself.
+  /// chapters HonyakuAI queued by itself: a failed run of those has its own.
   int _done = 0;
   int _failed = 0;
 
@@ -120,7 +120,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
   /// With [chapterIndices] null, every chapter not yet translated goes.
   /// With [again], chosen chapters that have a translation get a new one.
   /// With [first] it goes before the others waiting. [automatic] is for what
-  /// the user didn't ask for: it ends without a notification.
+  /// the user didn't ask for: only its failure has a notification.
   Future<void> add({
     required String bookId,
     List<int>? chapterIndices,

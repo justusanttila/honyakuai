@@ -153,10 +153,6 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
         state,
         ref.read(lastTranslationRunStatsProvider),
         automatic: ref.read(lastRunAutomaticProvider),
-        othersWait: ref
-            .read(translationQueueProvider)
-            .waiting
-            .any((item) => !item.automatic),
       );
       if (notice != null) {
         WorkNotices.instance.show(

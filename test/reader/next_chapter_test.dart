@@ -125,7 +125,7 @@ void main() {
     expect(queued(), [
       [1],
     ]);
-    // Its end isn't announced, while the book the user queued is.
+    // Only its failure is announced, unlike the book the user queued.
     expect(
       container.read(translationQueueProvider).items.map((i) => i.automatic),
       [true, false],

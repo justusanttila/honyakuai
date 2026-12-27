@@ -10,6 +10,7 @@ import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/utils/book_id.dart';
 import '../../../services/app_logger.dart';
+import '../../../services/work_notices.dart';
 import '../../account/account_providers.dart';
 import '../../account/domain/library_sync.dart';
 import '../../books/domain/book_details_service.dart';
@@ -133,7 +134,10 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
             first: true,
             automatic: true,
           );
-      if (problem != null) AppLogger().w('Next chapter: $problem');
+      if (problem != null) {
+        AppLogger().w('Next chapter: $problem');
+        _sayFailed('The next chapter was not translated', problem);
+      }
     } catch (e, st) {
       AppLogger().w(
         'Could not translate the next chapter',
@@ -142,6 +146,16 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
       );
     }
   }
+
+  /// Tells a user who left the app that they have to do something. A failed
+  /// run has its own notification.
+  void _sayFailed(String title, String message) => unawaited(
+    WorkNotices.instance.show(
+      id: WorkNotices.translation,
+      title: title,
+      message: message,
+    ),
+  );
 
   bool _isUnderWay(String bookId, int chapterIndex) {
     final run = _ref.read(activeRunProvider);
@@ -193,6 +207,9 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
           bookId,
           known ? AwaitedChapter(after: before.lastIndex, error: error) : null,
         );
+        if (known) {
+          _sayFailed('The next chapter was not loaded', error);
+        }
       }
 
       try {

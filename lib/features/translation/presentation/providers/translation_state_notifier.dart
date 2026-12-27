@@ -203,7 +203,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   /// only the rest is translated. [translateMetadata] does the titles still
   /// missing first. [retry] goes on with batches an earlier
   /// run left, and nothing else. [automatic] is a run nobody asked for, which
-  /// ends without a notification. Only one run goes at a time: a call while
+  /// has a notification only when it fails. Only one run goes at a time: a call while
   /// one runs does nothing.
   Future<void> startTranslation({
     required String epubPath,

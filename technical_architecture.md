@@ -735,8 +735,8 @@ it already. With "Get the next chapter ready" on (`readsOnProvider`, prefs
 `reader_gets_next_chapter`, off by default), opening the last translated
 chapter instead has `NextChapters` (reader/presentation/next_chapter.dart)
 translate the next one, or first load it from the site when the book ends
-there. Such a run is `automatic` (`startTranslation`, `QueueItem`), so no
-notification says that it ended (`translationNotice`). It waits for a sync round first, so what another device made isn't made
+there. Such a run is `automatic` (`startTranslation`, `QueueItem`), so a
+notification comes only when it failed or was paused (`translationNotice`). It waits for a sync round first, so what another device made isn't made
 twice, and tries each chapter once while the reader is open. A chapter being
 loaded has a page at the book's end (`ReaderBook.awaiting`) that is never saved
 as the reading place. In the other chapters a paragraph without a translation
