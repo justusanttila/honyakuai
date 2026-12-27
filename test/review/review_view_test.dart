@@ -54,6 +54,7 @@ class _FakeRuns extends TranslationStateNotifier {
     List<TranslationBatch>? retry,
     bool allChapters = false,
     bool skipTranslated = false,
+    bool automatic = false,
   }) async => runs.add((
     chapters: selectedChapterIndices,
     skipTranslated: skipTranslated,

@@ -17,6 +17,7 @@ import 'features/projects/presentation/project_controller.dart';
 import 'features/translation/presentation/providers/translation_state.dart';
 import 'features/translation/presentation/providers/translation_queue_provider.dart';
 import 'features/translation/presentation/providers/translation_state_provider.dart';
+import 'features/translation/presentation/translation_notice.dart';
 import 'features/books/presentation/book_files_cleanup.dart';
 import 'features/books/presentation/library_screen.dart';
 import 'core/navigation/top_page.dart';
@@ -146,36 +147,20 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
             );
           }
         },
-        completed: (totalBatches, _) {
-          final stats = ref.read(lastTranslationRunStatsProvider);
-          final failed = stats?.failures.length ?? 0;
-          WorkNotices.instance.show(
-            id: WorkNotices.translation,
-            title: stats?.haltReason != null
-                ? 'Translation paused'
-                : stats?.wasStopped == true
-                ? 'Translation stopped'
-                : failed > 0
-                ? 'Translation finished with errors'
-                : 'Translation finished',
-            message: stats == null
-                ? '$totalBatches batches translated.'
-                : '${stats.bookTitle == null ? '' : '${stats.bookTitle}: '}'
-                      '${stats.completedBatches} of ${stats.totalBatches} '
-                      'batches translated'
-                      '${failed > 0 ? ', $failed failed: '
-                                '${stats.failures.first.message}' : '.'}',
-          );
-        },
-        error: (message, _) {
-          WorkNotices.instance.show(
-            id: WorkNotices.translation,
-            title: 'Translation failed',
-            message: message,
-          );
-        },
         orElse: () {},
       );
+      final notice = translationNotice(
+        state,
+        ref.read(lastTranslationRunStatsProvider),
+        automatic: ref.read(lastRunAutomaticProvider),
+      );
+      if (notice != null) {
+        WorkNotices.instance.show(
+          id: WorkNotices.translation,
+          title: notice.title,
+          message: notice.message,
+        );
+      }
     });
   }
 
