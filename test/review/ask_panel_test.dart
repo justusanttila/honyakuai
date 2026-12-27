@@ -882,6 +882,7 @@ class _PanelHostState extends State<_PanelHost> {
           onExpanded: (_) {},
           onScrollPage: (_) {},
           onPageLetGo: (_) {},
+          onClosing: () {},
           onClosed: () => setState(() => _shown = false),
           onTranslate: () {},
           onReview: () {},

@@ -16,6 +16,7 @@ import '../../review/presentation/review_providers.dart';
 import '../../review/presentation/widgets/ask_panel.dart';
 import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
+import 'page_turn.dart';
 
 /// The text selected in the reader, as the panel works on it.
 class PanelSelection {
@@ -69,6 +70,7 @@ class SelectionPanel extends ConsumerStatefulWidget {
     required this.onExpanded,
     required this.onScrollPage,
     required this.onPageLetGo,
+    required this.onClosing,
     required this.onClosed,
     required this.onTranslate,
     required this.onReview,
@@ -94,6 +96,8 @@ class SelectionPanel extends ConsumerStatefulWidget {
   final ValueChanged<double> onScrollPage;
   final ValueChanged<double> onPageLetGo;
 
+  /// Told when the panel starts to slide away, and when it is gone.
+  final VoidCallback onClosing;
   final VoidCallback onClosed;
   final VoidCallback onTranslate;
   final VoidCallback onReview;
@@ -115,12 +119,21 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
   final _field = FocusNode(debugLabel: 'reader selection question');
   final _note = TextEditingController();
   final _askKey = GlobalKey<AskPanelState>();
+  final _contentKey = GlobalKey();
 
   /// 0 while the panel is below the screen, 1 once it is in place.
   late final _slide = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 180),
+    reverseDuration: pageTurnDuration,
   )..forward();
+
+  /// Leaves the way the page beside it comes down.
+  late final _slideCurve = CurvedAnimation(
+    parent: _slide,
+    curve: Curves.easeOut,
+    reverseCurve: pageTurnCurve.flipped,
+  );
 
   /// How far a finger has pulled the panel down.
   late final _pull = AnimationController.unbounded(vsync: this);
@@ -144,12 +157,27 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
 
   @override
   void dispose() {
+    _slideCurve.dispose();
     _slide.dispose();
     _pull.dispose();
     _question.dispose();
     _field.dispose();
     _note.dispose();
     super.dispose();
+  }
+
+  /// How high the panel is once it has grown or shrunk to what it shows, and
+  /// the keyboard is gone if nothing here is typed in anymore. Null before
+  /// it is laid out.
+  double? get restingHeight {
+    final content = _contentKey.currentContext?.findRenderObject();
+    if (content is! RenderBox || !content.hasSize) return null;
+    final media = MediaQuery.of(context);
+    return content.size.height +
+        (widget.focusNode.hasFocus
+            ? media.viewInsets.bottom
+            // The keyboard gives the room of the navigation bar back.
+            : media.viewPadding.bottom - media.padding.bottom);
   }
 
   void _fieldFocusChanged() {
@@ -192,8 +220,7 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
   Future<void> _close() async {
     if (_closing) return;
     _closing = true;
-    // The page takes taps again at once.
-    widget.onExpanded(false);
+    widget.onClosing();
     FocusScope.of(context).unfocus();
     await _slide.reverse().orCancel.catchError((_) {});
     if (mounted) widget.onClosed();
@@ -369,6 +396,7 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
             curve: Curves.easeOut,
             alignment: Alignment.bottomCenter,
             child: ConstrainedBox(
+              key: _contentKey,
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * 0.8,
               ),
@@ -378,7 +406,9 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
                 children: [
                   _Handle(slim: !expanded),
                   if (_view == _View.small)
-                    Flexible(child: _small(keyboard > 0))
+                    Flexible(
+                      child: _small(keyboard > 0 && widget.focusNode.hasFocus),
+                    )
                   else ...[
                     // Kept under the flag, with what was typed.
                     Flexible(
@@ -439,14 +469,11 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
                     canRequestFocus: false,
                     skipTraversal: true,
                     child: AnimatedBuilder(
-                      animation: Listenable.merge([_slide, _pull]),
+                      animation: Listenable.merge([_slideCurve, _pull]),
                       builder: (context, child) => Transform.translate(
                         offset: Offset(0, _pull.value),
                         child: FractionalTranslation(
-                          translation: Offset(
-                            0,
-                            1 - Curves.easeOut.transform(_slide.value),
-                          ),
+                          translation: Offset(0, 1 - _slideCurve.value),
                           child: child,
                         ),
                       ),

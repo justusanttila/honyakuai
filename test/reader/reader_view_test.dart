@@ -21,6 +21,7 @@ import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/reader/data/reader_images.dart';
 import 'package:honyakuai/features/account/account_providers.dart';
 import 'package:honyakuai/features/reader/presentation/next_chapter.dart';
+import 'package:honyakuai/features/reader/presentation/page_turn.dart';
 import 'package:honyakuai/features/reader/presentation/reader_providers.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings.dart';
 import 'package:honyakuai/features/reader/presentation/reader_settings_sheet.dart';
@@ -1230,6 +1231,82 @@ void main() {
     await tester.tapAt(const Offset(200, 20));
     await tester.pumpAndSettle();
     expect(textRect(tester, low), lowAt);
+    await unmount(tester);
+  });
+
+  testWidgets('the page comes down with the panel, the way a page turns', (
+    tester,
+  ) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false, screen: true);
+    final pages = find.byType(PageView);
+    final composer = find.byKey(const Key('conversation-composer-field'));
+    final start = tester.getRect(pages).top;
+    double lifted() => start - tester.getRect(pages).top;
+
+    /// Follows one movement of the page to [end], a frame at a time.
+    Future<void> comesDown(double end, {void Function(double)? also}) async {
+      final from = lifted();
+      expect(from, greaterThan(end + 20));
+      await tester.pump();
+      for (var ms = 20; ms <= 220; ms += 20) {
+        await tester.pump(const Duration(milliseconds: 20));
+        final turned = pageTurnCurve.transform(ms / 220);
+        expect(
+          lifted(),
+          moreOrLessEquals(from + (end - from) * turned, epsilon: 0.5),
+          reason: 'after $ms ms',
+        );
+        if (ms < 220) also?.call(turned);
+      }
+    }
+
+    var last = 1;
+    while (find
+        .textContaining('Paragraph ${last + 1} of the opening')
+        .evaluate()
+        .isNotEmpty) {
+      last++;
+    }
+    // The last word of the page.
+    final low = 'Paragraph $last of';
+    final words = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .map((w) => w.text.toPlainText().trim())
+        .firstWhere((text) => text.startsWith(low))
+        .split(' ');
+    await select(tester, low, words.last);
+    final small = lifted();
+    expect(small, greaterThan(20));
+
+    // From the grown panel to the small one.
+    await tester.tap(find.text('Edit'));
+    await settle(tester);
+    await settle(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ask-back')));
+    // The panel is laid out first.
+    await tester.pump();
+    await comesDown(small);
+    await tester.pumpAndSettle();
+    expect(lifted(), moreOrLessEquals(small, epsilon: 0.5));
+
+    // And from there out of the way, at the pace of the panel itself.
+    final field = tester.getRect(composer).top;
+    double? height;
+    await tester.binding.handlePopRoute();
+    await comesDown(
+      0,
+      also: (turned) {
+        final gone = tester.getRect(composer).top - field;
+        height ??= gone / turned;
+        expect(gone, moreOrLessEquals(height! * turned, epsilon: 0.5));
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectionPanel), findsNothing);
+    expect(lifted(), 0);
     await unmount(tester);
   });
 

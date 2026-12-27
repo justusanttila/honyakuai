@@ -1,9 +1,5 @@
 part of 'reader_view.dart';
 
-/// How a page turns, by a tap, the volume buttons or a swipe let go.
-const _pageTurnDuration = Duration(milliseconds: 220);
-const _pageTurnCurve = Curves.easeOut;
-
 /// Page view physics that finish a swipe as quickly as a tap turns the
 /// page. The default ones let go of the page on a spring, which creeps over
 /// the last few pixels for most of a second.
@@ -54,12 +50,12 @@ class _PageTurnSimulation extends Simulation {
   final double to;
 
   static final double _seconds =
-      _pageTurnDuration.inMicroseconds / Duration.microsecondsPerSecond;
+      pageTurnDuration.inMicroseconds / Duration.microsecondsPerSecond;
 
   @override
   double x(double time) => isDone(time)
       ? to
-      : from + (to - from) * _pageTurnCurve.transform(time / _seconds);
+      : from + (to - from) * pageTurnCurve.transform(time / _seconds);
 
   @override
   double dx(double time) {
