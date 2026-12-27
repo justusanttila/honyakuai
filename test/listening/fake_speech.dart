@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:honyakuai/features/listening/data/speech_output.dart';
-import 'package:local_speech/local_speech.dart';
+import 'package:honyakuai/features/listening/domain/listening_settings.dart';
+import 'package:read_aloud/read_aloud.dart';
 
 /// A voice without sound: each sentence is there at once, and the voice gets
 /// to the next one when the test says so.
@@ -14,6 +15,10 @@ class FakeSpeech implements SpeechOutput {
   void Function(SpokenSentence)? _onStart;
   bool _allMade = false;
   Object? openError;
+  Duration madeIn = const Duration(milliseconds: 500);
+
+  /// Whether the sentences of a paragraph are read as one.
+  bool together = false;
 
   /// What the voice has said, a sentence at a time.
   final said = <String>[];
@@ -25,27 +30,32 @@ class FakeSpeech implements SpeechOutput {
   Duration ahead = const Duration(seconds: 30);
 
   @override
-  Future<void> open() async {
+  Future<void> open(ListeningSettings settings) async {
     log.add('open');
     if (openError case final error?) throw error;
   }
 
   @override
-  Stream<SpokenSentence> read(
-    String text, {
-    required String voice,
-    required double speed,
-  }) async* {
-    log.add('read $voice $speed');
-    for (final sentence in splitSentences(text)) {
+  Stream<SpokenSentence> read(String text, ListeningSettings settings) async* {
+    final voice = settings.service == null
+        ? settings.voice
+        : settings.onlineVoice!.voice.id;
+    log.add('read $voice ${settings.speed}');
+    final sentences = splitSentences(text);
+    for (var i = 0; i < sentences.length; i++) {
+      var sentence = sentences[i];
+      final start = sentence.start;
+      while (together && !sentence.endsParagraph && i + 1 < sentences.length) {
+        sentence = sentences[++i];
+      }
       final made = SpokenSentence(
-        start: sentence.start,
+        start: start,
         end: sentence.end,
         audio: SpeechAudio(Float32List(24000), 24000),
         pauseAfter: Duration.zero,
-        madeIn: const Duration(milliseconds: 500),
+        madeIn: madeIn,
       );
-      texts[made] = sentence.of(text);
+      texts[made] = text.substring(start, sentence.end);
       yield made;
     }
   }

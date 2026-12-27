@@ -12,7 +12,7 @@ runs:
   using: composite
   steps:
     # pubspec.yaml takes multi_provider_ai, conversation_ui, drift_row_sync,
-    # encrypted_sync, anttila_updater, account_databases and local_speech
+    # encrypted_sync, anttila_updater, account_databases and read_aloud
     # from their private git repositories, each pinned to a commit, which pub can't
     # read here. Check them out beside the app instead, at the commit
     # pubspec.yaml names, and point pub at them with a
@@ -24,7 +24,7 @@ runs:
       working-directory: honyakuai
       run: |
         for name in multi_provider_ai conversation_ui drift_row_sync \
-            encrypted_sync anttila_updater account_databases local_speech; do
+            encrypted_sync anttila_updater account_databases read_aloud; do
           ref=$(awk -v name="$name" '
             $0 == "  " name ":" { inside = 1; next }
             inside && /^  [^ ]/ { exit }
@@ -74,10 +74,10 @@ runs:
         path: packages/account_databases
     - uses: actions/checkout@v7
       with:
-        repository: justusanttila/local_speech
-        ref: ${{ steps.refs.outputs.local_speech }}
+        repository: justusanttila/read_aloud
+        ref: ${{ steps.refs.outputs.read_aloud }}
         token: ${{ inputs.packages-token }}
-        path: packages/local_speech
+        path: packages/read_aloud
     - name: Use the checked out packages
       shell: bash
       working-directory: honyakuai
@@ -96,8 +96,8 @@ runs:
             path: ../packages/anttila_updater
           account_databases:
             path: ../packages/account_databases
-          local_speech:
-            path: ../packages/local_speech
+          read_aloud:
+            path: ../packages/read_aloud
         YAML
 
     # window_manager and screen_retriever run on nativeapi, whose build hook

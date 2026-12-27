@@ -1,4 +1,4 @@
-import 'package:local_speech/local_speech.dart';
+import 'package:read_aloud/read_aloud.dart';
 
 import '../../reader/domain/reader_document.dart';
 

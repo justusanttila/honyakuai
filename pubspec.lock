@@ -890,15 +890,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.1"
-  local_speech:
-    dependency: "direct main"
-    description:
-      path: "."
-      ref: "64e02830f9b8282181210ea0f24036511724f3f3"
-      resolved-ref: "64e02830f9b8282181210ea0f24036511724f3f3"
-      url: "https://github.com/justusanttila/local_speech.git"
-    source: git
-    version: "0.1.0"
   logger:
     dependency: "direct main"
     description:
@@ -1196,6 +1187,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.2.2"
+  read_aloud:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: f09b5f731c64da637e81fb7e72acab1217da107b
+      resolved-ref: f09b5f731c64da637e81fb7e72acab1217da107b
+      url: "https://github.com/justusanttila/read_aloud.git"
+    source: git
+    version: "0.1.0"
   realtime_client:
     dependency: transitive
     description:

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:local_speech/local_speech.dart';
+import 'package:read_aloud/read_aloud.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -14,40 +14,78 @@ import 'data/speech_output.dart';
 import 'domain/listening_settings.dart';
 
 /// The voice and speed, the same for every book. Kept on the device: another
-/// may need a slower speed to keep up.
+/// may be too slow for its own voices.
 class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
   static const key = 'listening_settings';
 
   @override
   ListeningSettings build() {
     final raw = ref.watch(sharedPreferencesProvider).getString(key);
-    if (raw == null) return usualListening;
+    if (raw == null) return const ListeningSettings();
     try {
-      final json = jsonDecode(raw) as Map<String, dynamic>;
-      final voice = json['voice'];
-      final speed = json['speed'];
-      return (
-        voice: SpeechModel.kokoro.voices.any((v) => v.id == voice)
-            ? voice as String
-            : usualListening.voice,
-        speed: speed is num
-            ? speed.toDouble().clamp(minListeningSpeed, maxListeningSpeed)
-            : usualListening.speed,
+      return ListeningSettings.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
       );
     } catch (_) {
-      return usualListening;
+      return const ListeningSettings();
     }
   }
 
-  void update({String? voice, double? speed}) {
-    state = (voice: voice ?? state.voice, speed: speed ?? state.speed);
+  void update({String? voice, double? speed}) => _set(
+    ListeningSettings(
+      voice: voice ?? state.voice,
+      speed: speed ?? state.speed,
+      service: state.service,
+      online: state.online,
+    ),
+  );
+
+  /// Has [service] make the voice, or the device when it is null. The first
+  /// time a service is used it reads with Kokoro, which is cheap everywhere,
+  /// or else with its cheapest voice.
+  Future<void> use(OnlineSpeechService? service) async {
+    _set(
+      ListeningSettings(
+        voice: state.voice,
+        speed: state.speed,
+        service: service,
+        online: state.online,
+      ),
+    );
+    if (service == null || state.online[service] != null) return;
+    final List<OnlineSpeechModel> models;
+    try {
+      models = await ref.read(onlineModelsProvider(service).future);
+    } catch (_) {
+      // The sheet says it.
+      return;
+    }
+    if (!ref.mounted || state.online[service] != null) return;
+    final model =
+        models.where((m) => m.id.contains('kokoro')).firstOrNull ??
+        models.firstOrNull;
+    if (model != null) chooseOnline(service, model, model.voices.first);
+  }
+
+  void chooseOnline(
+    OnlineSpeechService service,
+    OnlineSpeechModel model,
+    SpeechVoice voice,
+  ) => _set(
+    ListeningSettings(
+      voice: state.voice,
+      speed: state.speed,
+      service: state.service,
+      online: {...state.online, service: (model: model, voice: voice)},
+    ),
+  );
+
+  void _set(ListeningSettings settings) {
+    state = settings;
     unawaited(
       ref
           .read(sharedPreferencesProvider)
-          .setString(
-            key,
-            jsonEncode({'voice': state.voice, 'speed': state.speed}),
-          ),
+          .setString(key, jsonEncode(settings.toJson())),
     );
   }
 }
@@ -68,8 +106,45 @@ final voiceStoreProvider = FutureProvider<ModelStore>(
 /// Makes the voice of a reader.
 final speechOutputProvider = Provider<SpeechOutput Function()>(
   (ref) =>
-      () => KokoroOutput(() => ref.read(voiceStoreProvider.future)),
+      () => VoiceOutput(
+        store: () => ref.read(voiceStoreProvider.future),
+        apiKey: (service) =>
+            ref.read(settingsServiceProvider).getApiKeyFor(service.id),
+      ),
 );
+
+/// The voices a service has, with their prices.
+final onlineModelsProvider =
+    FutureProvider.family<List<OnlineSpeechModel>, OnlineSpeechService>(
+      (ref, service) => OnlineSpeechModel.of(service),
+      // The sheet has a button for it.
+      retry: (_, _) => null,
+    );
+
+/// The user's key for a service, empty without one. It is the same key that
+/// translates with that provider.
+final voiceKeyProvider = FutureProvider.autoDispose
+    .family<String, OnlineSpeechService>(
+      (ref, service) async =>
+          await ref.watch(settingsServiceProvider).getApiKeyFor(service.id) ??
+          '',
+    );
+
+/// Stores [key] for [service], for translating too.
+Future<void> saveVoiceKey(
+  WidgetRef ref,
+  OnlineSpeechService service,
+  String key,
+) async {
+  final translates = ref.read(aiProviderProvider) == service.id;
+  final current = ref.read(apiKeyProvider.notifier);
+  await ref.read(settingsServiceProvider).setApiKeyFor(service.id, key);
+  if (translates) current.state = key;
+  if (!ref.context.mounted) return;
+  ref
+    ..invalidate(backendsWithKeysProvider)
+    ..invalidate(voiceKeyProvider(service));
+}
 
 /// Whether the voices are on the device, and how their download is doing.
 class VoiceFiles {

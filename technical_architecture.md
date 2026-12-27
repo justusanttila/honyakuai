@@ -850,19 +850,28 @@ the selection panel) runs `translatePassagesAgain` on it.
 
 **Reading aloud** (`lib/features/listening`) is in beta: only builds with
 the beta feature `listening` have its button (`listeningInBuild`), and only
-for English translations. The voice is Kokoro, run on the device by the
-`local_speech` package; `VoiceFilesNotifier` downloads its files (about
-340 MB, checked by SHA-256) into `voices/` in the app's support folder, shared
-by accounts and left out of backups. Voice and speed are in prefs
-`listening_settings`.
+for English translations. The `read_aloud` package makes the voice, in one of
+two ways. On the device it is Kokoro; `VoiceFilesNotifier` downloads its files
+(about 340 MB, checked by SHA-256) into `voices/` in the app's support folder,
+shared by accounts and left out of backups. Or a service makes it, OpenRouter
+or Venice, chosen in the Listen sheet apart from the provider that translates.
+A service uses the key stored for that provider (`getApiKeyFor`), and its
+models, voices and prices come from its public lists (`onlineModelsProvider`).
+The choice, with the last voice at each service, and the speed are in prefs
+`listening_settings` (`ListeningSettings`). The EULA only names translating and
+the assistant as sending text to a provider: it has to name this too before
+the feature leaves beta.
 
 `BookListening` (listening/domain/book_listening.dart) holds no pages. It
 joins a chapter's blocks into one text (`ListeningText`), hands it to a
-`SpeechOutput` (`KokoroOutput`; tests have a silent one), and goes on into the
+`SpeechOutput` (`VoiceOutput`; tests have a silent one), and goes on into the
 next chapter in the same stream of sentences, so nothing breaks off between
 them. It stops with a message at the end of the book, a missing chapter or a
 paragraph without a translation. Every start has a number (`_run`), and what
-an earlier one still had going ends when it isn't the latest.
+an earlier one still had going ends when it isn't the latest. `VoiceOutput`
+keeps the last ten minutes or so of audio (`SpeechMemory`), and going back
+starts where a piece that was read began (`_heard`), so it finds that audio:
+the voice is there at once, and a service isn't paid twice.
 
 The reader's half is the mixin `_Listening` (reader_listening.dart). It marks
 the words being read (`_MatchMarks.spoken`) and turns to the page the voice is

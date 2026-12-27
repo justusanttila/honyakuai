@@ -90,11 +90,11 @@ dependencies:
       url: https://github.com/justusanttila/account_databases.git
       ref: 48110ac556ef395ebe31da25b52102fa0bf754f8
 
-  # Reads English aloud on the device (lib/features/listening, in beta)
-  local_speech:
+  # Reads English aloud (lib/features/listening, in beta)
+  read_aloud:
     git:
-      url: https://github.com/justusanttila/local_speech.git
-      ref: 64e02830f9b8282181210ea0f24036511724f3f3
+      url: https://github.com/justusanttila/read_aloud.git
+      ref: f09b5f731c64da637e81fb7e72acab1217da107b
   # Keeps the screen on while listening
   wakelock_plus: ^1.8.0
   package_info_plus: ^10.2.2

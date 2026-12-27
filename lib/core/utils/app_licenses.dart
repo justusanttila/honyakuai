@@ -28,5 +28,5 @@ const honyakuAiLicenses = {
   'Honyaku AI': 'LICENSE.md',
   'Merriweather': 'assets/fonts/merriweather/OFL.txt',
   'Kokoro and Misaki (reading aloud)':
-      'packages/local_speech/assets/english/LICENSE-misaki.txt',
+      'packages/read_aloud/assets/english/LICENSE-misaki.txt',
 };

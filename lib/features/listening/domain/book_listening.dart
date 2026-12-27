@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:local_speech/local_speech.dart';
+import 'package:read_aloud/read_aloud.dart';
 
 import '../../../services/app_logger.dart';
 import '../../reader/domain/reader_document.dart';
@@ -80,8 +80,7 @@ class BookListening extends ChangeNotifier {
   /// everything up to where it will stop is.
   final ahead = ValueNotifier<int?>(0);
 
-  /// How many seconds of speech the device makes in a second, once it has
-  /// made some.
+  /// How many seconds of speech are made in a second, once some are.
   double? get pace => _madeIn == Duration.zero
       ? null
       : _spoken.inMicroseconds / _madeIn.inMicroseconds;
@@ -95,6 +94,14 @@ class BookListening extends ChangeNotifier {
   /// Counts the starts and stops; whatever an earlier one still had going
   /// ends when it sees that it isn't the latest.
   int _run = 0;
+
+  /// The voice and speed of the latest start.
+  ListeningSettings _chosen = const ListeningSettings();
+
+  /// The sentences that were read, or a few short ones that were read
+  /// together. Going back starts where one of them did, so that it is the
+  /// same audio.
+  final _heard = <_Spoken>[];
   Future<void>? _playing;
   Timer? _watch;
   String? _ending;
@@ -140,7 +147,7 @@ class BookListening extends ChangeNotifier {
   Future<void> tryVoice(String sample) {
     _current = null;
     _spoken = _madeIn = Duration.zero;
-    return _play((_) => _read(sample));
+    return _play((run) => _read(run, sample));
   }
 
   Future<void> _play(Stream<SpokenSentence> Function(int run) sentences) async {
@@ -152,7 +159,7 @@ class BookListening extends ChangeNotifier {
     try {
       await _halt();
       if (run != _run) return;
-      await output.open();
+      await output.open(_chosen = settings());
       if (run != _run) return;
       _places.clear();
       _ending = null;
@@ -178,15 +185,14 @@ class BookListening extends ChangeNotifier {
     }
   }
 
-  Stream<SpokenSentence> _read(String text) async* {
-    final (:voice, :speed) = settings();
-    await for (final sentence in output.read(
-      text,
-      voice: voice,
-      speed: speed,
-    )) {
-      _spoken += sentence.audio.duration + sentence.pauseAfter;
-      _madeIn += sentence.madeIn;
+  Stream<SpokenSentence> _read(int run, String text) async* {
+    await for (final sentence in output.read(text, _chosen)) {
+      if (run != _run) return;
+      // What was still in memory says nothing about the device.
+      if (sentence.madeIn > const Duration(milliseconds: 20)) {
+        _spoken += sentence.audio.duration + sentence.pauseAfter;
+        _madeIn += sentence.madeIn;
+      }
       yield sentence;
     }
     // The caller goes on to the next chapter, if there is one.
@@ -213,15 +219,15 @@ class BookListening extends ChangeNotifier {
       final text = ListeningText.of(chapter);
       final start = first?.call(text) ?? 0;
       first = null;
-      await for (final sentence in _read(text.text.substring(start))) {
+      await for (final sentence in _read(run, text.text.substring(start))) {
         _places[sentence] = _Spoken(
           text,
           start + sentence.start,
           start + sentence.end,
         );
         yield sentence;
-        if (run != _run) return;
       }
+      if (run != _run) return;
       if (!text.isComplete) {
         _finish('What comes next is not translated yet.');
         return;
@@ -244,7 +250,12 @@ class BookListening extends ChangeNotifier {
   }
 
   void _reached(SpokenSentence sentence) {
-    _current = _places.remove(sentence) ?? _current;
+    final reached = _places.remove(sentence);
+    if (reached != null) {
+      _current = reached;
+      _heard.add(reached);
+      if (_heard.length > 500) _heard.removeAt(0);
+    }
     if (_status == ListeningStatus.preparing) {
       _status = ListeningStatus.playing;
     }
@@ -283,10 +294,22 @@ class BookListening extends ChangeNotifier {
   }
 
   /// Goes to the sentence before the one being read, in the same chapter.
+  /// Short ones that were read together are read together again.
   void previous() {
     final current = _current;
     if (current == null) return;
-    _goTo(current.text, current.text.sentenceBefore(current.start) ?? 0);
+    final before = current.text.sentenceBefore(current.start) ?? 0;
+    final heard = _heard.reversed
+        .where(
+          (heard) =>
+              heard.text.chapter == current.text.chapter &&
+              heard.text.text == current.text.text &&
+              heard.start <= before &&
+              before < heard.end &&
+              heard.start < current.start,
+        )
+        .firstOrNull;
+    _goTo(current.text, heard?.start ?? before);
   }
 
   /// Reads the sentence again, as after a change of voice or speed.
@@ -337,7 +360,7 @@ class BookListening extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// Waits until nothing plays and nothing is being made.
+  /// Waits until nothing plays.
   Future<void> _halt() async {
     _watch?.cancel();
     _watch = null;

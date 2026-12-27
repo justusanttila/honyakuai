@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/beta.dart';
 import 'package:honyakuai/core/database/app_database.dart';
@@ -7,6 +8,7 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
+import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,6 +26,24 @@ class _Files extends VoiceFilesNotifier {
   @override
   Future<VoiceFiles> look({String? error}) async => state;
 }
+
+const _models = [
+  OnlineSpeechModel(
+    id: 'maker/free',
+    name: 'Free one',
+    format: 'pcm',
+    voices: [SpeechVoice('nadine', 'Nadine')],
+    dollarsPerHour: 0,
+  ),
+  OnlineSpeechModel(
+    id: 'hexgrad/kokoro',
+    name: 'Kokoro',
+    format: 'mp3',
+    voices: [SpeechVoice('af_heart', 'Heart'), SpeechVoice('bf_emma', 'Emma')],
+    speeds: (min: 0.25, max: 4),
+    dollarsPerHour: 0.0535,
+  ),
+];
 
 void main() {
   late FakeSpeech speech;
@@ -61,6 +81,7 @@ void main() {
           databaseProvider.overrideWithValue(db),
           speechOutputProvider.overrideWithValue(() => speech),
           voiceFilesProvider.overrideWith(() => _Files(missing)),
+          onlineModelsProvider.overrideWith((ref, service) async => _models),
         ],
         child: MaterialApp(home: ReaderView.screen('book')),
       ),
@@ -96,6 +117,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Download the voices (340 MB)'), findsOneWidget);
     expect(speech.log, isEmpty);
+    await unmount(tester);
+  });
+
+  testWidgets('a service reads with its own key, apart from the translation', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    // Nothing has to be downloaded for it.
+    await pump(tester, db, missing: 340000000);
+    tester.view.physicalSize = const Size(400, 1000);
+    await settle(tester);
+    await tester.tap(listen);
+    await settle(tester);
+    await tester.tap(find.text('Venice'));
+    await settle(tester);
+    expect(find.textContaining('The text being read is sent'), findsOneWidget);
+    expect(find.text('Start listening'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'my key');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    const storage = FlutterSecureStorage();
+    expect(await storage.readAll(), {'api_key.venice': 'my key'});
+    expect(find.text('Kokoro'), findsOneWidget);
+    expect(find.text('About \$0.05 for an hour of listening'), findsOneWidget);
+
+    // A model with one pace has no speed to set.
+    expect(find.text('Speed: 1.0'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('listening-model')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Free one'));
+    await tester.pumpAndSettle();
+    expect(find.text('Speed: 1.0'), findsNothing);
+    expect(find.text('Nadine'), findsOneWidget);
+
+    await tester.tap(find.text('Start listening'));
+    await settle(tester);
+    expect(speech.said, ['Opening']);
+    expect(speech.log, contains('read nadine 1.0'));
     await unmount(tester);
   });
 

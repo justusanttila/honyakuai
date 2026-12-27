@@ -62,11 +62,11 @@ void main() {
   group('reading a book', () {
     late FakeSpeech speech;
     late BookListening listening;
-    var settings = usualListening;
+    var settings = const ListeningSettings();
     final chapters = {'c1': first, 'c2': second};
 
     setUp(() {
-      settings = usualListening;
+      settings = const ListeningSettings();
       speech = FakeSpeech();
       listening = BookListening(
         output: speech,
@@ -120,11 +120,31 @@ void main() {
       listening.dispose();
     });
 
+    test('goes back to where sentences read together began', () async {
+      speech.together = true;
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      speech.speakNext();
+      expect(speech.said, ['One came in. Two went out.', 'Three stayed.']);
+      listening.previous();
+      await settle();
+      expect(speech.said.last, 'One came in. Two went out.');
+      listening.dispose();
+    });
+
+    test('audio that was still in memory does not count as fast', () async {
+      speech.madeIn = Duration.zero;
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      expect(listening.pace, isNull);
+      listening.dispose();
+    });
+
     test('another speed reads the sentence again', () async {
       unawaited(listening.start((chapter: 'c1', block: 0, offset: 0)));
       await settle();
       speech.speakNext();
-      settings = (voice: 'bf_emma', speed: 1.2);
+      settings = const ListeningSettings(voice: 'bf_emma', speed: 1.2);
       listening.again();
       await settle();
       expect(speech.said, ['Opening', 'One came in.', 'One came in.']);

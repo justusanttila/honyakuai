@@ -14,7 +14,7 @@ it.
 
 Honyaku AI needs these packages checked out beside it, in `../packages/`:
 `multi_provider_ai`, `conversation_ui`, `drift_row_sync`, `encrypted_sync`,
-`anttila_updater`, `account_databases` and `local_speech`. [technical_architecture.md](technical_architecture.md)
+`anttila_updater`, `account_databases` and `read_aloud`. [technical_architecture.md](technical_architecture.md)
 describes how it is built.
 
 ```sh

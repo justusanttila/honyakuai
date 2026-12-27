@@ -28,19 +28,31 @@ mixin _Listening on ConsumerState<ReaderView> {
   bool _canListen(ReaderBook book) =>
       listeningInBuild && !book.original && _english;
 
-  /// Reads aloud from [from], or else from the top of the page shown. Without
-  /// the voices on the device it offers to download them first.
+  /// Reads aloud from [from], or else from the top of the page shown. When
+  /// the voice still has to be downloaded, or the service that makes it needs
+  /// a key, it opens the sheet for that first.
   Future<void> _listen({ListeningPlace? from}) async {
-    if (!ref.read(voiceFilesProvider).isReady) {
-      final files = await ref.read(voiceFilesProvider.notifier).look();
-      if (!mounted) return;
-      if (!files.isReady) return _showListening(from: from);
-    }
+    final ready = await _voiceIsReady();
+    if (!mounted) return;
+    if (!ready) return _showListening(from: from);
     final place = from ?? _topOfPage();
     if (place == null) return;
     _follows = true;
     _hidesBars = true;
     await _voice.start(place, page: from == null);
+  }
+
+  Future<bool> _voiceIsReady() async {
+    final settings = ref.read(listeningSettingsProvider);
+    if (settings.service case final service?) {
+      if (settings.onlineVoice == null) return false;
+      final key = await ref
+          .read(settingsServiceProvider)
+          .getApiKeyFor(service.id);
+      return (key ?? '').isNotEmpty;
+    }
+    if (ref.read(voiceFilesProvider).isReady) return true;
+    return (await ref.read(voiceFilesProvider.notifier).look()).isReady;
   }
 
   Future<void> _showListening({ListeningPlace? from}) async {
