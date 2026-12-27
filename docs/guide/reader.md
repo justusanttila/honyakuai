@@ -9,11 +9,12 @@ order: 14
 
 <h3>Turning Pages</h3>
 <ul>
-  <li>Swipe, or tap the left and right edges of the page. A swipe that starts at the very edge of the screen goes back instead, as everywhere on Android.</li>
+  <li>Swipe, or tap the left and right edges of the page. A swipe that starts at the very edge of the screen goes back instead, as everywhere on Android, and one along the bottom of the screen is left to the phone's own gestures.</li>
   <li>Tap the middle of the page to show the bars. The bottom bar has a slider through the current chapter and buttons to skip to the previous or next chapter.</li>
   <li>Tap the chapter title in the top bar for the <strong>Contents</strong>, which marks the chapter you are reading. A light bulb on a chapter, or <strong>Suggested title</strong> under the title on its first page, means the AI has a better title than the one you chose. Tap it to compare the two, then use the new one, keep the old one or write your own.</li>
   <li>The bookmark button in the top bar marks the page, or takes the mark off again. Your bookmarks are listed beside the Contents, and stay in place when a chapter is translated again.</li>
   <li>On Android, turn on <strong>Turn pages with volume buttons</strong> in the reading settings.</li>
+  <li>On Android, the lock button in the bottom bar turns touch off, so holding the phone or a stray finger changes nothing. The volume buttons turn the pages, also when their setting is off, and a small lock shows under the text. The phone's own gestures still work: go back once to unlock.</li>
 </ul>
 
 <h3>Finding Words</h3>

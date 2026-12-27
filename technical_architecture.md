@@ -775,7 +775,8 @@ page view under a finger would drop its swipe. For the same reason a change
 to the book or to a chapter's text or pictures waits while a page turns
 (`_turning`, `_layStaleAgain`): turning into the last chapter is what starts
 the next one loading. `_PageTurnPhysics` ends a
-swipe in the time a tap's turn takes.
+swipe in the time a tap's turn takes. Swipes that start where the system's
+gestures do (the sides and the bottom) turn nothing (`_SystemSwipeEdges`).
 
 The reader is always full screen (`BookRoutes.openReader`). The place
 is kept in `readerPositionProvider`; only moving through the book saves
@@ -787,7 +788,9 @@ current chapter plus chapter skip buttons. On Android the volume buttons
 turn its pages: `MainActivity` consumes volume keys only while Dart holds
 them through the `honyakuai/volume_keys` channel
 (core/platform/volume_keys.dart), and the reader holds them only while it
-is the current route.
+is the current route. The touch lock (`_locked`, Android only, as it needs
+those buttons) puts an `AbsorbPointer` over the reader; Back unlocks it
+through the reader's `PopScope`.
 
 The reader's search is `BookSearch`, a `TextSearchController` of
 conversation_ui that holds no text: `ReaderSearchSource` counts the matches
