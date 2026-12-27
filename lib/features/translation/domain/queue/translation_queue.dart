@@ -18,6 +18,7 @@ class QueueItem {
     this.status = QueueItemStatus.waiting,
     this.message,
     this.chapterLabel,
+    this.automatic = false,
   });
 
   /// Tells items apart, even two of the same book.
@@ -48,6 +49,10 @@ class QueueItem {
   /// Names the chosen chapters, such as their first and last titles.
   final String? chapterLabel;
 
+  /// Whether HonyakuAI queued it by itself, to have the reader's next chapter
+  /// ready. No notification says that it finished.
+  final bool automatic;
+
   bool get isWaiting => status == QueueItemStatus.waiting;
   bool get isRunning => status == QueueItemStatus.running;
   bool get isFinished =>
@@ -69,6 +74,7 @@ class QueueItem {
     QueueItemStatus? status,
     String? message,
     bool clearMessage = false,
+    bool? automatic,
   }) => QueueItem(
     id: id,
     bookId: bookId,
@@ -80,6 +86,7 @@ class QueueItem {
     status: status ?? this.status,
     message: clearMessage ? null : message ?? this.message,
     chapterLabel: chapterLabel,
+    automatic: automatic ?? this.automatic,
   );
 
   Map<String, Object?> toJson() => {
@@ -93,6 +100,7 @@ class QueueItem {
     'status': status.name,
     'message': message,
     'chapterLabel': chapterLabel,
+    'automatic': automatic,
   };
 
   static QueueItem? fromJson(Object? json) {
@@ -122,6 +130,7 @@ class QueueItem {
           QueueItemStatus.waiting,
       message: json['message'] as String?,
       chapterLabel: json['chapterLabel'] as String?,
+      automatic: json['automatic'] == true,
     );
   }
 

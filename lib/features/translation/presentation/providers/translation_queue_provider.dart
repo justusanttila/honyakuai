@@ -50,7 +50,8 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
   /// goes on instead of pausing.
   String? _skipping;
 
-  /// Counts for the notice when the queue has gone through.
+  /// Counts for the notice when the queue has gone through, without the
+  /// chapters HonyakuAI queued by itself.
   int _done = 0;
   int _failed = 0;
 
@@ -118,7 +119,8 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
   ///
   /// With [chapterIndices] null, every chapter not yet translated goes.
   /// With [again], chosen chapters that have a translation get a new one.
-  /// With [first] it goes before the others waiting.
+  /// With [first] it goes before the others waiting. [automatic] is for what
+  /// the user didn't ask for: it ends without a notification.
   Future<void> add({
     required String bookId,
     List<int>? chapterIndices,
@@ -126,6 +128,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
     bool again = false,
     String? chapterLabel,
     bool first = false,
+    bool automatic = false,
   }) async {
     final db = ref.read(databaseProvider);
     final book = await db.booksDao.getBook(bookId);
@@ -153,6 +156,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
             translateMetadata: translateMetadata,
             again: again,
             chapterLabel: chapterLabel,
+            automatic: automatic,
           ),
           ...state.items.skip(at),
         ],
@@ -164,12 +168,13 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
   /// Translates [chapterIndices] of a book as Start on its Translate tab
   /// does: the run starts now, before anything waiting here. While another
   /// run goes they wait in the queue instead, as with Add to queue, or
-  /// before the others there with [first].
+  /// before the others there with [first]. [automatic] is as in [add].
   Future<TranslateNow> translateNow({
     required String bookId,
     required List<int> chapterIndices,
     bool again = false,
     bool first = false,
+    bool automatic = false,
   }) async {
     final problem = await _bookProblem(bookId);
     if (problem != null) return (started: false, problem: problem);
@@ -179,6 +184,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
         chapterIndices: chapterIndices,
         again: again,
         first: first,
+        automatic: automatic,
       );
       return (started: false, problem: null);
     }
@@ -193,6 +199,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
             yamlPath: null,
             selectedChapterIndices: chapterIndices,
             skipTranslated: !again,
+            automatic: automatic,
           ),
     );
     return (started: true, problem: null);
@@ -223,12 +230,16 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
     _update(state.copyWith(items: items));
   }
 
-  /// Puts a failed item back in line.
+  /// Puts a failed item back in line. The user asked for it now, so its end
+  /// is announced even if HonyakuAI had queued it by itself.
   void retry(String id) {
     _setItem(
       id,
-      (item) =>
-          item.copyWith(status: QueueItemStatus.waiting, clearMessage: true),
+      (item) => item.copyWith(
+        status: QueueItemStatus.waiting,
+        clearMessage: true,
+        automatic: false,
+      ),
     );
     Timer.run(_pump);
   }
@@ -313,6 +324,7 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
       translateMetadata: item.translateMetadata,
       allChapters: item.chapterIndices == null,
       skipTranslated: !item.again,
+      automatic: item.automatic,
     );
     if (!mounted) return;
 
@@ -378,10 +390,9 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
   }
 
   void _finish(String id, QueueItemStatus status, String message) {
-    if (status == QueueItemStatus.failed) {
-      _failed++;
-    } else {
-      _done++;
+    final automatic = state.items.any((i) => i.id == id && i.automatic);
+    if (!automatic) {
+      status == QueueItemStatus.failed ? _failed++ : _done++;
     }
     _setItem(id, (i) => i.copyWith(status: status, message: message));
   }

@@ -131,6 +131,7 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
             bookId: bookId,
             chapterIndices: [chapterIndex],
             first: true,
+            automatic: true,
           );
       if (problem != null) AppLogger().w('Next chapter: $problem');
     } catch (e, st) {

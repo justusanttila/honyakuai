@@ -114,6 +114,10 @@ final activeRunProvider = StateProvider<ActiveRun?>((ref) => null);
 /// The book the latest run was for, so its result shows only with it.
 final lastRunBookIdProvider = StateProvider<String?>((ref) => null);
 
+/// Whether HonyakuAI began the latest run by itself, to have the reader's next
+/// chapter ready. Nobody waits for such a run, so its end is not announced.
+final lastRunAutomaticProvider = StateProvider<bool>((ref) => false);
+
 /// Thrown when something would change a book, or a chapter of it, that the
 /// running translation is still working on.
 class BookBusyException implements Exception {

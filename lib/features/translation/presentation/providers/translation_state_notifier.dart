@@ -202,7 +202,8 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   /// them again (as a queued book does). Of a chapter translated in part,
   /// only the rest is translated. [translateMetadata] does the titles still
   /// missing first. [retry] goes on with batches an earlier
-  /// run left, and nothing else. Only one run goes at a time: a call while
+  /// run left, and nothing else. [automatic] is a run nobody asked for, which
+  /// ends without a notification. Only one run goes at a time: a call while
   /// one runs does nothing.
   Future<void> startTranslation({
     required String epubPath,
@@ -212,9 +213,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     List<TranslationBatch>? retry,
     bool allChapters = false,
     bool skipTranslated = false,
+    bool automatic = false,
   }) async {
     if (ref.read(isTranslatingProvider)) return;
     _stopRequested = false;
+    ref.read(lastRunAutomaticProvider.notifier).state = automatic;
     ref.read(lastRunBookIdProvider.notifier).state = _generateBookId(epubPath);
     try {
       await _translate(

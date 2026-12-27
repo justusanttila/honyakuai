@@ -22,12 +22,19 @@ import '../helpers/texts.dart';
 
 /// One call to [_FakeRuns.startTranslation].
 class _Run {
-  _Run(this.path, this.chapters, this.allChapters, this.skipTranslated);
+  _Run(
+    this.path,
+    this.chapters,
+    this.allChapters,
+    this.skipTranslated,
+    this.automatic,
+  );
 
   final String path;
   final List<int> chapters;
   final bool allChapters;
   final bool skipTranslated;
+  final bool automatic;
   final done = Completer<TranslationRunStats?>();
 }
 
@@ -47,6 +54,7 @@ class _FakeRuns extends TranslationStateNotifier {
     List<TranslationBatch>? retry,
     bool allChapters = false,
     bool skipTranslated = false,
+    bool automatic = false,
   }) async {
     if (ref.read(isTranslatingProvider)) return;
     final run = _Run(
@@ -54,6 +62,7 @@ class _FakeRuns extends TranslationStateNotifier {
       selectedChapterIndices,
       allChapters,
       skipTranslated,
+      automatic,
     );
     runs.add(run);
     ref.read(lastTranslationRunStatsProvider.notifier).state = null;
@@ -342,6 +351,42 @@ void main() {
       chapterIndices: [0],
     );
     expect(gone.problem, 'The book was deleted.');
+  });
+
+  test('a chapter HonyakuAI translates by itself is marked so', () async {
+    Future<void> next(int chapter) async {
+      await queue().translateNow(
+        bookId: bookIdForPath(knight),
+        chapterIndices: [chapter],
+        first: true,
+        automatic: true,
+      );
+      await _settle();
+    }
+
+    await next(1);
+    expect(runs().runs.single.automatic, isTrue);
+
+    // Also when it waits for the run that goes, and over a restart.
+    await next(2);
+    final item = container.read(translationQueueProvider).items.single;
+    expect(item.automatic, isTrue);
+    expect(
+      QueueItem.decodeList(QueueItem.encodeList([item])).single.automatic,
+      isTrue,
+    );
+    runs().runs.last.done.complete(_stats());
+    await _settle();
+    expect(runs().runs, hasLength(2));
+    expect(runs().runs.last.automatic, isTrue);
+
+    // Tried again by hand, it is the user's.
+    runs().runs.last.done.complete(_stats(failed: 1));
+    await _settle();
+    queue().retry(item.id);
+    await _settle();
+    expect(runs().runs, hasLength(3));
+    expect(runs().runs.last.automatic, isFalse);
   });
 
   test('items can be reordered', () async {
