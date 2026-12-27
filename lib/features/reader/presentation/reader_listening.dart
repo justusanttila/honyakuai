@@ -167,8 +167,8 @@ mixin _Listening on ConsumerState<ReaderView> {
     if ((goal - now).abs() == 1) {
       controller.animateToPage(
         goal,
-        duration: _pageTurnDuration,
-        curve: _pageTurnCurve,
+        duration: pageTurnDuration,
+        curve: pageTurnCurve,
       );
     } else {
       controller.jumpToPage(goal);

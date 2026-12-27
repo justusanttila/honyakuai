@@ -575,6 +575,123 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('a swipe along the bottom of the screen, where the system has '
+      'its gestures, does not turn the page', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false);
+    tester.view.gestureSettings = const ui.GestureSettings(
+      physicalTouchSlop: 8,
+    );
+    await tester.pumpAndSettle();
+    final height = tester.getSize(find.byType(ReaderView)).height;
+
+    // A finger going sideways and a little up, as when switching apps.
+    Future<void> swipeFrom(double y) async {
+      final gesture = await tester.startGesture(Offset(340, y));
+      for (var i = 0; i < 50; i++) {
+        await gesture.moveBy(const Offset(-5, -1));
+        await tester.pump(const Duration(milliseconds: 8));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    // The system reports no gesture area here, as with its bar hidden.
+    await swipeFrom(height - 40);
+    expect(find.textContaining('Paragraph 1 of'), findsOneWidget);
+
+    // A taller one it does report counts in full.
+    tester.view.systemGestureInsets = const FakeViewPadding(bottom: 80);
+    await tester.pumpAndSettle();
+    await swipeFrom(height - 70);
+    expect(find.textContaining('Paragraph 1 of'), findsOneWidget);
+
+    // Above it the swipe turns the page, and a tap in it still does.
+    await swipeFrom(height - 100);
+    expect(find.textContaining('Paragraph 1 of'), findsNothing);
+    await tester.tapAt(Offset(10, height - 20));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Paragraph 1 of'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('with touch locked only the volume buttons turn pages, and '
+      'going back unlocks', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final held = <bool>[];
+    messenger.setMockMethodCallHandler(VolumeKeys.channel, (call) async {
+      if (call.method == 'setEnabled') held.add(call.arguments as bool);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(VolumeKeys.channel, null),
+    );
+    Future<void> press(int direction) async {
+      await messenger.handlePlatformMessage(
+        VolumeKeys.channel.name,
+        VolumeKeys.channel.codec.encodeMethodCall(
+          MethodCall('press', direction),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pump(tester, db);
+    // The setting for the volume buttons is off; the lock uses them anyway.
+    ProviderScope.containerOf(tester.element(find.byType(ReaderView)))
+        .read(readerSettingsProvider.notifier)
+        .update((s) => s.copyWith(volumeKeys: false));
+    await tester.pumpAndSettle();
+    expect(held.last, false);
+
+    final lock = find.byKey(const Key('reader-lock'));
+    final mark = find.byKey(const Key('reader-locked'));
+    final first = find.textContaining('Paragraph 1 of');
+    await tester.tap(lock);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('go back to unlock'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(held.last, true);
+    expect(lock, findsNothing);
+    expect(mark, findsOneWidget);
+
+    // Taps at the side and in the middle, a swipe and a long press.
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    await tester.flingFrom(const Offset(340, 320), const Offset(-250, 0), 1000);
+    await tester.pumpAndSettle();
+    await tester.longPressAt(tester.getCenter(first));
+    await tester.pumpAndSettle();
+    expect(first, findsOneWidget);
+    expect(lock, findsNothing);
+    expect(find.byType(SelectionPanel), findsNothing);
+
+    await press(1);
+    expect(first, findsNothing);
+    await press(-1);
+    expect(first, findsOneWidget);
+
+    // Back unlocks and stays in the book.
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(mark, findsNothing);
+    expect(held.last, false);
+    expect(find.byType(ReaderView), findsOneWidget);
+    await tester.tapAt(const Offset(380, 320));
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    await unmount(tester);
+  });
+
   testWidgets('the black theme makes the page pure black', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);

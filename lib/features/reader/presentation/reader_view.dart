@@ -247,6 +247,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   DateTime _chromeChangedAt = DateTime(0);
   final _focus = FocusNode(debugLabel: 'reader');
 
+  /// Whether touch is locked: nothing on the page answers a finger, the
+  /// volume buttons turn the pages, and going back unlocks it.
+  bool _locked = false;
+
   /// The selected text and the page it is on.
   String? _selected;
   ReaderPageLayout? _selectedPage;
@@ -405,6 +409,28 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       _chromeChangedAt = DateTime.now();
     });
     _setImmersive(true, statusBar: on);
+  }
+
+  /// Locks touch, with only the page left on screen.
+  void _lock() {
+    _setChrome(false);
+    setState(() {
+      _clearSelection();
+      _locked = true;
+    });
+    // From the page, so the notice is as light or dark as the reader.
+    Snacks.of(_pageAreaKey.currentContext ?? context).info(
+      _listening?.isOn ?? false
+          ? 'Touch is locked. Go back to unlock.'
+          : 'Touch is locked. The volume buttons turn pages; go back to unlock.',
+    );
+  }
+
+  void _unlock() {
+    setState(() => _locked = false);
+    Snacks.of(
+      _pageAreaKey.currentContext ?? context,
+    ).info('Touch is unlocked.', duration: const Duration(seconds: 2));
   }
 
   EdgeInsets _pageInsets(BuildContext context) {
@@ -858,6 +884,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// reader gets there. Left alone, the notice goes away, and the missing
   /// chapter's own page has the button too.
   void _offerNextChapter() {
+    // Its button would answer a stray touch. The first page turned after
+    // unlocking offers it.
+    if (_locked) return;
     final book = _book;
     final page = _currentPage;
     if (book == null || page == null || !_hasNext) return;
@@ -1007,12 +1036,15 @@ class _ReaderViewState extends ConsumerState<ReaderView>
 
   /// The reader holds the volume buttons while it is the screen on top
   /// and the setting is on; a sheet, the grown selection panel or another
-  /// screen over it gives them back, so the volume works there.
+  /// screen over it gives them back, so the volume works there. While touch
+  /// is locked they turn pages whatever the setting, as nothing else does.
   void _holdVolumeKeys(ReaderSettings settings) {
     final onTop = ModalRoute.of(context)?.isCurrent ?? true;
-    // While the book is read aloud they set how loud.
+    // While the book is read aloud they set how loud, locked or not: the
+    // voice turns the pages then.
     final listening = _listening?.isOn ?? false;
-    if (settings.volumeKeys && onTop && !_panelExpanded && !listening) {
+    final turning = (settings.volumeKeys || _locked) && !listening;
+    if (turning && onTop && !_panelExpanded) {
       final swapped = settings.volumeKeysSwapped;
       VolumeKeys.take(this, (direction) {
         if (!mounted) return;
@@ -1731,19 +1763,24 @@ class _ReaderViewState extends ConsumerState<ReaderView>
               ? Brightness.light
               : Brightness.dark,
         ),
-        // Back shuts the selection's panel and the search before it leaves
-        // the book.
+        // Back unlocks touch, and shuts the selection's panel and the
+        // search, before it leaves the book.
         child: PopScope(
-          canPop: !_searching && _picked == null,
+          canPop: !_locked && !_searching && _picked == null,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
-            if (_picked != null) {
+            if (_locked) {
+              _unlock();
+            } else if (_picked != null) {
               unawaited(_panelKey.currentState?.back());
             } else {
               _search.close();
             }
           },
-          child: ColoredBox(color: colors.background, child: body),
+          child: ColoredBox(
+            color: colors.background,
+            child: AbsorbPointer(absorbing: _locked, child: body),
+          ),
         ),
       ),
     );
@@ -1847,7 +1884,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
             onPointerDown: (_) => _fingers++,
             onPointerUp: (_) => _fingerLifted(),
             onPointerCancel: (_) => _fingerLifted(),
-            child: _BackSwipeEdges(
+            child: _SystemSwipeEdges(
               child: PageView.builder(
                 key: ValueKey(_generation),
                 controller: _controller,
@@ -2015,6 +2052,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
           listening: _listeningBar(colors),
           onPrevious: () => _turn(-1),
           onNext: () => _turn(1),
+          // Only where there are volume buttons to turn pages with.
+          onLock: VolumeKeys.supported ? _lock : null,
           scrubber: pages != null
               ? _Scrubber(
                   colors: colors,
@@ -2170,13 +2209,27 @@ class _ReaderViewState extends ConsumerState<ReaderView>
             child: bar(bottomBar, top: false),
           ),
         ],
-        if (_awayFromVoice && !_chrome && !covered)
+        if (_awayFromVoice && !_chrome && !covered && !_locked)
           Positioned(
             left: 0,
             right: 0,
             bottom: 16 + MediaQuery.paddingOf(context).bottom,
             child: Center(
               child: _BackToVoice(colors: colors, onTap: _backToVoice),
+            ),
+          ),
+        // Says why the page doesn't answer, in the margin under the text.
+        if (_locked)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: _pageInsets(context).bottom + 2,
+            child: Icon(
+              Icons.lock_outline,
+              key: const Key('reader-locked'),
+              size: 12,
+              color: colors.muted,
+              semanticLabel: 'Touch is locked. Go back to unlock.',
             ),
           ),
         if (_picked case final picked?)

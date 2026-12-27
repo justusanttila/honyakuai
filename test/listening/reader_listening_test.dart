@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/beta.dart';
+import 'package:honyakuai/core/platform/volume_keys.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
@@ -231,6 +232,36 @@ void main() {
     await settle(tester);
     expect(find.byTooltip('Pause'), findsNothing);
     expect(listen, findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('with touch locked the volume buttons still set the volume '
+      'while the voice reads', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final held = <bool>[];
+    messenger.setMockMethodCallHandler(VolumeKeys.channel, (call) async {
+      if (call.method == 'setEnabled') held.add(call.arguments as bool);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(VolumeKeys.channel, null),
+    );
+    await pump(tester, db);
+    await tester.tap(listen);
+    await settle(tester);
+    await showBars(tester);
+    await tester.tap(find.byKey(const Key('reader-lock')));
+    await settle(tester);
+    expect(find.text('Touch is locked. Go back to unlock.'), findsOneWidget);
+    expect(held.lastOrNull ?? false, isFalse);
+
+    // Once it has ended they turn the pages.
+    await speech.stop();
+    await settle(tester);
+    expect(held.last, isTrue);
+    await tester.pump(const Duration(seconds: 10));
     await unmount(tester);
   });
 
