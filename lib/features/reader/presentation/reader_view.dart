@@ -15,6 +15,11 @@ import '../../../core/platform/volume_keys.dart';
 import '../../account/account_providers.dart';
 import '../../account/domain/library_sync.dart';
 import '../../books/presentation/book_navigation.dart';
+import '../../listening/domain/book_listening.dart';
+import '../../listening/listening_beta.dart';
+import '../../listening/listening_providers.dart';
+import '../../listening/presentation/listening_bar.dart';
+import '../../listening/presentation/listening_sheet.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/domain/selected_place.dart';
 import '../../review/presentation/review_providers.dart';
@@ -26,8 +31,10 @@ import '../../translation/presentation/providers/translation_state.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
+import '../../../core/language/languages.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/utils/open_link.dart';
+import '../../../services/background_work.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../data/reader_images.dart';
 import '../data/reader_search_source.dart';
@@ -37,6 +44,7 @@ import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
 import 'book_search.dart';
 import 'next_chapter.dart';
+import 'page_turn.dart';
 import 'selection_panel.dart';
 import 'reader_paginator.dart';
 import 'reader_providers.dart';
@@ -48,6 +56,7 @@ import '../../../core/presentation/app_snack_bar.dart';
 part 'reader_bars.dart';
 part 'reader_page_content.dart';
 part 'reader_contents_sheet.dart';
+part 'reader_listening.dart';
 part 'reader_missing_page.dart';
 part 'reader_page_physics.dart';
 part 'reader_search.dart';
@@ -155,7 +164,7 @@ class _Span {
 const twoPageMinWidth = 1000.0;
 
 class _ReaderViewState extends ConsumerState<ReaderView>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, _Listening {
   ReaderBook? _book;
   int _chapter = -1;
   _Target? _target;
@@ -238,6 +247,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   DateTime _chromeChangedAt = DateTime(0);
   final _focus = FocusNode(debugLabel: 'reader');
 
+  /// Whether touch is locked: nothing on the page answers a finger, the
+  /// volume buttons turn the pages, and going back unlocks it.
+  bool _locked = false;
+
   /// The selected text and the page it is on.
   String? _selected;
   ReaderPageLayout? _selectedPage;
@@ -291,6 +304,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
 
   /// Whether the panel has grown over the page.
   bool _panelExpanded = false;
+
+  /// Whether the panel is sliding away, with the page coming down beside it.
+  bool _panelLeaving = false;
   final _panelKey = GlobalKey<SelectionPanelState>();
   final _panelBoxKey = GlobalKey();
   final _panelFocus = FocusNode(debugLabel: 'reader selection panel');
@@ -311,7 +327,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       setState(() => _readerOpened = true);
     });
     _lifecycle = AppLifecycleListener(
-      onHide: () => unawaited(_places.flush(widget.bookId)),
+      onHide: () {
+        unawaited(_places.flush(widget.bookId));
+        _listeningHidden();
+      },
     );
   }
 
@@ -350,6 +369,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _lifecycle.dispose();
     unawaited(_places.flush(widget.bookId));
     _setImmersive(false);
+    _endListening();
     VolumeKeys.release(this);
     _controller?.dispose();
     _lift.dispose();
@@ -389,6 +409,28 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       _chromeChangedAt = DateTime.now();
     });
     _setImmersive(true, statusBar: on);
+  }
+
+  /// Locks touch, with only the page left on screen.
+  void _lock() {
+    _setChrome(false);
+    setState(() {
+      _clearSelection();
+      _locked = true;
+    });
+    // From the page, so the notice is as light or dark as the reader.
+    Snacks.of(_pageAreaKey.currentContext ?? context).info(
+      _listening?.isOn ?? false
+          ? 'Touch is locked. Go back to unlock.'
+          : 'Touch is locked. The volume buttons turn pages; go back to unlock.',
+    );
+  }
+
+  void _unlock() {
+    setState(() => _locked = false);
+    Snacks.of(
+      _pageAreaKey.currentContext ?? context,
+    ).info('Touch is unlocked.', duration: const Duration(seconds: 2));
   }
 
   EdgeInsets _pageInsets(BuildContext context) {
@@ -643,7 +685,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         const _FirstPage();
   }
 
-  void _openChapter(int index, _Target target) {
+  @override
+  void _openChapter(int index, _Target target, {bool byVoice = false}) {
+    if (!byVoice) _follows = false;
     setState(() {
       _chapter = index;
       _target = target;
@@ -840,6 +884,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// reader gets there. Left alone, the notice goes away, and the missing
   /// chapter's own page has the button too.
   void _offerNextChapter() {
+    // Its button would answer a stray touch. The first page turned after
+    // unlocking offers it.
+    if (_locked) return;
     final book = _book;
     final page = _currentPage;
     if (book == null || page == null || !_hasNext) return;
@@ -951,6 +998,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _clearSelection();
     _scrolled = false;
     if (_scrub == null) _turned = true;
+    // Turned by hand, the pages stop following the voice.
+    if (index != _voiceGoal) _follows = false;
+    _voiceGoal = null;
     final span = _shown?.$1;
     if (span != null && span.pages != null) _chapter = span.chapter;
   });
@@ -986,10 +1036,15 @@ class _ReaderViewState extends ConsumerState<ReaderView>
 
   /// The reader holds the volume buttons while it is the screen on top
   /// and the setting is on; a sheet, the grown selection panel or another
-  /// screen over it gives them back, so the volume works there.
+  /// screen over it gives them back, so the volume works there. While touch
+  /// is locked they turn pages whatever the setting, as nothing else does.
   void _holdVolumeKeys(ReaderSettings settings) {
     final onTop = ModalRoute.of(context)?.isCurrent ?? true;
-    if (settings.volumeKeys && onTop && !_panelExpanded) {
+    // While the book is read aloud they set how loud, locked or not: the
+    // voice turns the pages then.
+    final listening = _listening?.isOn ?? false;
+    final turning = (settings.volumeKeys || _locked) && !listening;
+    if (turning && onTop && !_panelExpanded) {
       final swapped = settings.volumeKeysSwapped;
       VolumeKeys.take(this, (direction) {
         if (!mounted) return;
@@ -1010,8 +1065,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     if (target < 0 || target >= _window.last.end) return;
     controller.animateToPage(
       target,
-      duration: _pageTurnDuration,
-      curve: _pageTurnCurve,
+      duration: pageTurnDuration,
+      curve: pageTurnCurve,
     );
   }
 
@@ -1135,15 +1190,20 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _liftTo(lift);
   });
 
+  /// Glides the page to [lift]: down the way a page turns, up a little
+  /// faster, ahead of what would cover the words.
   void _liftTo(double lift, {Duration? duration}) {
     if ((lift - _liftGoal).abs() <= 0.5) return;
     _liftGoal = lift;
+    final down = lift < _lift.value;
     unawaited(
       _lift
           .animateTo(
             lift,
-            duration: duration ?? const Duration(milliseconds: 150),
-            curve: duration == null ? Curves.easeOut : Curves.decelerate,
+            duration:
+                duration ??
+                (down ? pageTurnDuration : const Duration(milliseconds: 150)),
+            curve: duration == null ? pageTurnCurve : Curves.decelerate,
           )
           .orCancel
           .catchError((_) {}),
@@ -1153,10 +1213,11 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// What the search bar or the panel leaves of the page: where the match or
   /// the selected text is on it (null when on another page), how far down the
   /// page starts, where the bar does, and the most the page can move up, with
-  /// its end right over the bar. Null when nothing is over the page.
+  /// its end right over the bar. Null when nothing is over the page, or only a
+  /// panel on its way out.
   ({Rect? shown, double top, double barTop, double most})? _covered() {
     final picked = _picked != null;
-    if (!_searching && !picked) return null;
+    if (_panelLeaving || (!_searching && !picked)) return null;
     final area = _pageAreaKey.currentContext?.findRenderObject();
     final bar = (picked ? _panelBoxKey : _searchBarKey).currentContext
         ?.findRenderObject();
@@ -1170,7 +1231,15 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       if (rect != null) shown = shown?.expandToInclude(rect) ?? rect;
     }
     final reader = context.findRenderObject()! as RenderBox;
-    final barTop = bar.localToGlobal(Offset.zero, ancestor: reader).dy;
+    // The panel counts as the size it is growing or shrinking to, so the
+    // page goes there in one movement instead of after each frame of it.
+    final resting = picked ? _panelKey.currentState?.restingHeight : null;
+    final barTop = bar
+        .localToGlobal(
+          Offset(0, resting == null ? 0 : bar.size.height - resting),
+          ancestor: reader,
+        )
+        .dy;
     final top = _pagePadding?.top ?? 0;
     return (
       shown: shown,
@@ -1237,6 +1306,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _pickedRanges = const [];
     _held = false;
     _scrolled = false;
+    _panelLeaving = false;
     if (!_searching) _liftTo(0);
     // The insets come back as the keyboard slides away.
     _chromeChangedAt = DateTime.now();
@@ -1326,6 +1396,18 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       to,
       text.substring(from, to),
     );
+  }
+
+  /// The panel starts to slide away: the page comes down with it, and takes
+  /// taps again at once.
+  void _panelLeaves() {
+    // The menu by the words doesn't move along.
+    ContextMenuController.removeAny();
+    setState(() {
+      _panelExpanded = false;
+      _panelLeaving = true;
+      if (!_searching) _liftTo(0);
+    });
   }
 
   /// The panel closed itself.
@@ -1628,6 +1710,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     ref.watch(readerImageLoaderProvider(widget.bookId));
     final settings = ref.watch(readerSettingsProvider);
     _holdVolumeKeys(settings);
+    _english =
+        Languages.baseOf(ref.watch(targetLanguageProvider)) ==
+        Languages.english;
     final colors = ReaderColors.of(
       settings.theme,
       Theme.of(context).brightness,
@@ -1678,19 +1763,24 @@ class _ReaderViewState extends ConsumerState<ReaderView>
               ? Brightness.light
               : Brightness.dark,
         ),
-        // Back shuts the selection's panel and the search before it leaves
-        // the book.
+        // Back unlocks touch, and shuts the selection's panel and the
+        // search, before it leaves the book.
         child: PopScope(
-          canPop: !_searching && _picked == null,
+          canPop: !_locked && !_searching && _picked == null,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
-            if (_picked != null) {
+            if (_locked) {
+              _unlock();
+            } else if (_picked != null) {
               unawaited(_panelKey.currentState?.back());
             } else {
               _search.close();
             }
           },
-          child: ColoredBox(color: colors.background, child: body),
+          child: ColoredBox(
+            color: colors.background,
+            child: AbsorbPointer(absorbing: _locked, child: body),
+          ),
         ),
       ),
     );
@@ -1794,7 +1884,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
             onPointerDown: (_) => _fingers++,
             onPointerUp: (_) => _fingerLifted(),
             onPointerCancel: (_) => _fingerLifted(),
-            child: _BackSwipeEdges(
+            child: _SystemSwipeEdges(
               child: PageView.builder(
                 key: ValueKey(_generation),
                 controller: _controller,
@@ -1873,6 +1963,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         }
         // Typing in the search bar turns no pages.
         if (_searchFocus.hasFocus) return KeyEventResult.ignored;
+        if (key == LogicalKeyboardKey.space && (_listening?.isOn ?? false)) {
+          if (event is KeyDownEvent) _listening!.toggle();
+          return KeyEventResult.handled;
+        }
         if (key == LogicalKeyboardKey.arrowRight ||
             key == LogicalKeyboardKey.pageDown ||
             key == LogicalKeyboardKey.space ||
@@ -1918,6 +2012,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                   onScreen.$2.any((p) => _markable(onScreen.$1, p).isNotEmpty)
               ? _toggleBookmark
               : null,
+          onListen: _canListen(book) && !chapter.isMissing
+              ? () => unawaited(_listen())
+              : null,
         ),
         pageArea: Listener(
           onPointerSignal: (event) {
@@ -1952,8 +2049,11 @@ class _ReaderViewState extends ConsumerState<ReaderView>
           ),
           status: status,
           colors: colors,
+          listening: _listeningBar(colors),
           onPrevious: () => _turn(-1),
           onNext: () => _turn(1),
+          // Only where there are volume buttons to turn pages with.
+          onLock: VolumeKeys.supported ? _lock : null,
           scrubber: pages != null
               ? _Scrubber(
                   colors: colors,
@@ -2109,6 +2209,29 @@ class _ReaderViewState extends ConsumerState<ReaderView>
             child: bar(bottomBar, top: false),
           ),
         ],
+        if (_awayFromVoice && !_chrome && !covered && !_locked)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 16 + MediaQuery.paddingOf(context).bottom,
+            child: Center(
+              child: _BackToVoice(colors: colors, onTap: _backToVoice),
+            ),
+          ),
+        // Says why the page doesn't answer, in the margin under the text.
+        if (_locked)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: _pageInsets(context).bottom + 2,
+            child: Icon(
+              Icons.lock_outline,
+              key: const Key('reader-locked'),
+              size: 12,
+              color: colors.muted,
+              semanticLabel: 'Touch is locked. Go back to unlock.',
+            ),
+          ),
         if (_picked case final picked?)
           Positioned.fill(
             child: NotificationListener<SizeChangedLayoutNotification>(
@@ -2128,6 +2251,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                   onExpanded: _panelGrew,
                   onScrollPage: _scrollPage,
                   onPageLetGo: _letPageGo,
+                  onClosing: _panelLeaves,
                   onClosed: _panelClosed,
                   onTranslate: _translateSelection,
                   onReview: _openInReview,
@@ -2243,6 +2367,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       images: _images,
       search: _searching ? _search : null,
       held: _held ? _pickedRanges : const [],
+      spoken: _spokenRanges(chapter),
       onSelectionSettled: _selectionSettled,
       onSuggestedTitle: chapter.suggestedTitle == null || chapter.number == null
           ? null
@@ -2319,6 +2444,12 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                 'Search the web',
                 () => searchTheWeb(this.context, selected),
               ),
+            if (_book case final book? when _canListen(book))
+              if (_selectionStart() case final place?)
+                item('Listen from here', () {
+                  setState(_clearSelection);
+                  unawaited(_listen(from: place));
+                }),
             ?own(ContextMenuButtonType.selectAll),
           ],
         );

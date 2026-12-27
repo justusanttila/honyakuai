@@ -164,6 +164,7 @@ class ReaderColors {
     required this.selection,
     required this.match,
     required this.currentMatch,
+    required this.spoken,
     required this.brightness,
   });
 
@@ -185,6 +186,10 @@ class ReaderColors {
   /// Behind the words a search found, and behind the ones it is at.
   final Color match;
   final Color currentMatch;
+
+  /// Behind the words being read aloud: quiet, as it moves along while one
+  /// reads with it.
+  final Color spoken;
   final Brightness brightness;
 
   static final _panelThemes = <ReaderColors, ThemeData>{};
@@ -221,6 +226,7 @@ class ReaderColors {
     selection: Color(0x664A90D9),
     match: Color(0xFFFFE69A),
     currentMatch: Color(0xFFFFB74D),
+    spoken: Color(0x3D5BA66A),
     brightness: Brightness.light,
   );
 
@@ -233,6 +239,7 @@ class ReaderColors {
     selection: Color(0x66527FA8),
     match: Color(0xFFF7D368),
     currentMatch: Color(0xFFF0994A),
+    spoken: Color(0x4D5E8F57),
     brightness: Brightness.light,
   );
 
@@ -245,6 +252,7 @@ class ReaderColors {
     selection: Color(0x805B8FC7),
     match: Color(0x59FFC107),
     currentMatch: Color(0xB3E65100),
+    spoken: Color(0x4D6FBF7F),
     brightness: Brightness.dark,
   );
 
@@ -258,6 +266,7 @@ class ReaderColors {
     selection: Color(0x805B8FC7),
     match: Color(0x59FFC107),
     currentMatch: Color(0xB3E65100),
+    spoken: Color(0x4D6FBF7F),
     brightness: Brightness.dark,
   );
 

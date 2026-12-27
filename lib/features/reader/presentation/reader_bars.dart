@@ -1,17 +1,29 @@
 part of 'reader_view.dart';
 
-/// Keeps a swipe that starts where the system's back gesture does (the
-/// screen's edges under Android's gesture navigation) from also turning
-/// the page: strips over [child]'s sides take those drags, so the system
-/// goes back on its own. Taps still reach the page beneath.
-class _BackSwipeEdges extends StatelessWidget {
-  const _BackSwipeEdges({required this.child});
+/// Keeps a swipe that starts where the system's own gestures do from also
+/// turning the page: the back gesture at the screen's sides, and at the
+/// bottom the ones that go home, switch apps or bring up the navigation
+/// bar. Strips over [child]'s edges take those drags, so only the system
+/// acts on them. Taps still reach the page beneath.
+class _SystemSwipeEdges extends StatelessWidget {
+  const _SystemSwipeEdges({required this.child});
 
   final Widget child;
+
+  /// How much of the bottom belongs to the system at the least on a phone.
+  /// The system may report nothing there while its navigation bar is
+  /// hidden, as it is in the reader, and a thumb often lands a little above
+  /// the edge.
+  static const _phoneBottom = 48.0;
 
   @override
   Widget build(BuildContext context) {
     final insets = MediaQuery.systemGestureInsetsOf(context);
+    final bottom = switch (defaultTargetPlatform) {
+      TargetPlatform.android ||
+      TargetPlatform.iOS => math.max(insets.bottom, _phoneBottom),
+      _ => insets.bottom,
+    };
     // Always a stack, so the page view keeps its place when the insets
     // come or go.
     Widget strip() => GestureDetector(
@@ -35,6 +47,14 @@ class _BackSwipeEdges extends StatelessWidget {
             top: 0,
             bottom: 0,
             width: insets.right,
+            child: strip(),
+          ),
+        if (bottom > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: bottom,
             child: strip(),
           ),
       ],
@@ -112,6 +132,7 @@ class _TopBar extends StatelessWidget {
     required this.onClose,
     required this.bookmarked,
     required this.onBookmark,
+    required this.onListen,
   });
 
   final String title;
@@ -125,6 +146,9 @@ class _TopBar extends StatelessWidget {
   /// or takes it off; null on a page with nothing to mark.
   final bool bookmarked;
   final VoidCallback? onBookmark;
+
+  /// Reads the book aloud from this page; null where it can't be.
+  final VoidCallback? onListen;
 
   @override
   Widget build(BuildContext context) {
@@ -188,6 +212,14 @@ class _TopBar extends StatelessWidget {
             disabledColor: colors.muted.withValues(alpha: 0.3),
             onPressed: onBookmark,
           ),
+          if (onListen != null)
+            IconButton(
+              key: const Key('reader-listen'),
+              tooltip: 'Listen from this page',
+              icon: const Icon(Icons.headphones),
+              color: colors.muted,
+              onPressed: onListen,
+            ),
           IconButton(
             tooltip: 'Find in the book',
             icon: const Icon(Icons.search),
@@ -214,7 +246,9 @@ class _BottomBar extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     required this.runBar,
+    this.onLock,
     this.scrubber,
+    this.listening,
   });
 
   /// The running translation's bar, under the page buttons.
@@ -225,8 +259,14 @@ class _BottomBar extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
 
+  /// Turns touch off; null where there would be no way to turn pages then.
+  final VoidCallback? onLock;
+
   /// The page slider, shown above the page buttons.
   final Widget? scrubber;
+
+  /// The voice's buttons while the book is read aloud, above it all.
+  final Widget? listening;
 
   @override
   Widget build(BuildContext context) {
@@ -244,6 +284,15 @@ class _BottomBar extends StatelessWidget {
             color: colors.muted,
             onPressed: onPrevious,
           ),
+          if (onLock != null)
+            IconButton(
+              key: const Key('reader-lock'),
+              tooltip: 'Lock touch',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.lock_outline, size: 20),
+              color: colors.muted,
+              onPressed: onLock,
+            ),
           Expanded(
             child: Text(status, textAlign: TextAlign.center, style: style),
           ),
@@ -261,7 +310,7 @@ class _BottomBar extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [?scrubber, buttons, runBar],
+      children: [?listening, ?scrubber, buttons, runBar],
     );
   }
 }

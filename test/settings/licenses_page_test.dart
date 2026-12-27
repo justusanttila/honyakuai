@@ -52,22 +52,26 @@ void main() {
     expect(find.text('Alpha comes as is.'), findsOneWidget);
   });
 
-  test('Honyaku AI\'s own licence and the font\'s are listed beside the '
-      'packages\', as plain text', () async {
+  test('Honyaku AI\'s own licence, the font\'s and the voices\' are listed '
+      'beside the packages\', as plain text', () async {
     LicenseRegistry.reset();
     registerAppLicenses(honyakuAiLicenses);
     final entries = await LicenseRegistry.licenses.toList();
     expect(
       [for (final e in entries) ...e.packages],
-      ['Honyaku AI', 'Merriweather'],
+      ['Honyaku AI', 'Merriweather', 'Kokoro and Misaki (reading aloud)'],
     );
     final own = entries.first.paragraphs.map((p) => p.text).join('\n');
     expect(own, startsWith('Functional Source License, Version 1.1'));
     expect(own, contains('Copyright 2026 Justus Anttila'));
     expect(own, isNot(contains('#')));
     expect(
-      entries.last.paragraphs.map((p) => p.text).join(' '),
+      entries[1].paragraphs.map((p) => p.text).join(' '),
       contains('SIL OPEN FONT LICENSE'),
+    );
+    expect(
+      entries.last.paragraphs.map((p) => p.text).join(' '),
+      contains('Apache License'),
     );
   });
 }

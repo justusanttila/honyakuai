@@ -735,7 +735,8 @@ it already. With "Get the next chapter ready" on (`readsOnProvider`, prefs
 `reader_gets_next_chapter`, off by default), opening the last translated
 chapter instead has `NextChapters` (reader/presentation/next_chapter.dart)
 translate the next one, or first load it from the site when the book ends
-there. It waits for a sync round first, so what another device made isn't made
+there. Such a run is `automatic` (`startTranslation`, `QueueItem`), so a
+notification comes only when it failed or was paused (`translationNotice`). It waits for a sync round first, so what another device made isn't made
 twice, and tries each chapter once while the reader is open. A chapter being
 loaded has a page at the book's end (`ReaderBook.awaiting`) that is never saved
 as the reading place. In the other chapters a paragraph without a translation
@@ -775,7 +776,8 @@ page view under a finger would drop its swipe. For the same reason a change
 to the book or to a chapter's text or pictures waits while a page turns
 (`_turning`, `_layStaleAgain`): turning into the last chapter is what starts
 the next one loading. `_PageTurnPhysics` ends a
-swipe in the time a tap's turn takes.
+swipe in the time a tap's turn takes. Swipes that start where the system's
+gestures do (the sides and the bottom) turn nothing (`_SystemSwipeEdges`).
 
 The reader is always full screen (`BookRoutes.openReader`). The place
 is kept in `readerPositionProvider`; only moving through the book saves
@@ -787,7 +789,10 @@ current chapter plus chapter skip buttons. On Android the volume buttons
 turn its pages: `MainActivity` consumes volume keys only while Dart holds
 them through the `honyakuai/volume_keys` channel
 (core/platform/volume_keys.dart), and the reader holds them only while it
-is the current route.
+is the current route. The touch lock (`_locked`, Android only, as it needs
+those buttons) puts an `AbsorbPointer` over the reader; Back unlocks it
+through the reader's `PopScope`. While the book is read aloud the buttons
+set the volume, locked or not.
 
 The reader's search is `BookSearch`, a `TextSearchController` of
 conversation_ui that holds no text: `ReaderSearchSource` counts the matches
@@ -847,6 +852,45 @@ the panel and its answer grows below it.
 paragraphs ready to type in, saved with `replaceLines` against the text they
 were read from. It needs no model. Tapping a gray paragraph (or Translate in
 the selection panel) runs `translatePassagesAgain` on it.
+
+**Reading aloud** (`lib/features/listening`) is in beta: only builds with
+the beta feature `listening` have its button (`listeningInBuild`), and only
+for English translations. The `read_aloud` package makes the voice, in one of
+two ways. On the device it is Kokoro; `VoiceFilesNotifier` downloads its files
+(about 340 MB, checked by SHA-256) into `voices/` in the app's support folder,
+shared by accounts and left out of backups. Or a service makes it, OpenRouter
+or Venice, chosen in the Listen sheet apart from the provider that translates.
+A service uses the key stored for that provider (`getApiKeyFor`), and its
+models, voices and prices come from its public lists (`onlineModelsProvider`).
+The choice, with the last voice at each service, and the speed are in prefs
+`listening_settings` (`ListeningSettings`). The EULA only names translating and
+the assistant as sending text to a provider: it has to name this too before
+the feature leaves beta.
+
+`BookListening` (listening/domain/book_listening.dart) holds no pages. It
+joins a chapter's blocks into one text (`ListeningText`), hands it to a
+`SpeechOutput` (`VoiceOutput`; tests have a silent one), and goes on into the
+next chapter in the same stream of sentences, so nothing breaks off between
+them. It stops with a message at the end of the book, a missing chapter or a
+paragraph without a translation. Every start has a number (`_run`), and what
+an earlier one still had going ends when it isn't the latest. `VoiceOutput`
+keeps the last ten minutes or so of audio (`SpeechMemory`), and going back
+starts where a piece that was read began (`_heard`), so it finds that audio:
+the voice is there at once, and a service isn't paid twice.
+
+The reader's half is the mixin `_Listening` (reader_listening.dart). It marks
+the words being read (`_MatchMarks.spoken`) and turns to the page the voice is
+on, also in the middle of a sentence. A page turned by hand ends the
+following until the voice's page is shown again or "Back to the voice" is
+pressed; a selection, a search or a finger on the page only holds it up. Pages
+the voice turns count as read. While it reads, the volume buttons set the
+volume, the space bar pauses, the screen stays on (`wakelock_plus`), and
+Android keeps the app going through `BackgroundWork`; without that, and on
+iOS, it pauses when the app goes out of view. There are no lock screen
+controls yet.
+
+ONNX Runtime needs iOS 16 and macOS 14, which sets the app's lowest versions.
+The plugins are in every build, beta or not.
 
 ## 9. Input and imports
 

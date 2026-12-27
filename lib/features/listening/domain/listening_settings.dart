@@ -1,0 +1,82 @@
+import 'package:read_aloud/read_aloud.dart';
+
+/// A voice that a service makes, with what is needed to ask for it.
+typedef OnlineVoice = ({OnlineSpeechModel model, SpeechVoice voice});
+
+/// Who reads, and how fast.
+class ListeningSettings {
+  const ListeningSettings({
+    this.voice = 'af_heart',
+    this.speed = 1,
+    this.service,
+    this.online = const {},
+  });
+
+  /// Reads the stored form. What isn't there or isn't known any more is as
+  /// usual, so older settings still hold.
+  factory ListeningSettings.fromJson(Map<String, dynamic> json) {
+    const usual = ListeningSettings();
+    final speed = json['speed'];
+    final saved = json['online'];
+    return ListeningSettings(
+      voice:
+          SpeechModel.kokoro.voices
+              .where((voice) => voice.id == json['voice'])
+              .firstOrNull
+              ?.id ??
+          usual.voice,
+      speed: speed is num
+          ? speed.toDouble().clamp(minListeningSpeed, maxListeningSpeed)
+          : usual.speed,
+      service: OnlineSpeechService.values
+          .where((service) => service.id == json['service'])
+          .firstOrNull,
+      online: {
+        if (saved is Map)
+          for (final service in OnlineSpeechService.values)
+            if (saved[service.id] case {
+              'model': final Object model,
+              'voice': final String id,
+              'name': final String name,
+            })
+              if (OnlineSpeechModel.fromJson(model) case final model?)
+                service: (model: model, voice: SpeechVoice(id, name)),
+      },
+    );
+  }
+
+  /// The voice on the device. Kokoro's best, by its makers' own grades,
+  /// unless another was chosen.
+  final String voice;
+
+  /// 1 is the voice's own pace.
+  final double speed;
+
+  /// The service that makes the voice, which has nothing to do with the one
+  /// that translates. Null while the device does it.
+  final OnlineSpeechService? service;
+
+  /// The voice chosen at each service, kept when another one is used.
+  final Map<OnlineSpeechService, OnlineVoice> online;
+
+  /// The voice of [service], once one is chosen.
+  OnlineVoice? get onlineVoice => online[service];
+
+  Map<String, Object?> toJson() => {
+    'voice': voice,
+    'speed': speed,
+    'service': ?service?.id,
+    if (online.isNotEmpty)
+      'online': {
+        for (final MapEntry(:key, value: (:model, :voice)) in online.entries)
+          key.id: {
+            'model': model.toJson(),
+            'voice': voice.id,
+            'name': voice.name,
+          },
+      },
+  };
+}
+
+const minListeningSpeed = 0.7;
+const maxListeningSpeed = 1.6;

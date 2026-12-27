@@ -125,6 +125,11 @@ void main() {
     expect(queued(), [
       [1],
     ]);
+    // Only its failure is announced, unlike the book the user queued.
+    expect(
+      container.read(translationQueueProvider).items.map((i) => i.automatic),
+      [true, false],
+    );
     // Quietly: nothing stays in the list of imports.
     expect(container.read(webNovelImportsProvider), isEmpty);
   });

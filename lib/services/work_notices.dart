@@ -15,7 +15,8 @@ import 'chapter_notices.dart';
 /// while the app is open, and the background setting turns these off with
 /// the background work itself. Each kind of work has one notice that the
 /// next one replaces. Coming back to the app clears them, since the results
-/// are on screen there.
+/// are on screen there. The reader's next chapter, which HonyakuAI loads and
+/// translates by itself, has a notice only when that failed.
 class WorkNotices with WidgetsBindingObserver {
   WorkNotices._();
 

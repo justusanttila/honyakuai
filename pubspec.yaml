@@ -89,6 +89,14 @@ dependencies:
     git:
       url: https://github.com/justusanttila/account_databases.git
       ref: 48110ac556ef395ebe31da25b52102fa0bf754f8
+
+  # Reads English aloud (lib/features/listening, in beta)
+  read_aloud:
+    git:
+      url: https://github.com/justusanttila/read_aloud.git
+      ref: 538f2b57c0140f29c70056c6dae43daf8ed2618b
+  # Keeps the screen on while listening
+  wakelock_plus: ^1.8.0
   package_info_plus: ^10.2.2
   supabase_flutter: ^2.18.5
   url_launcher: ^6.3.3
@@ -119,6 +127,13 @@ dev_dependencies:
   shared_preferences_platform_interface: ^2.4.2
   # Signs test update feeds
   cryptography: ^2.9.0
+
+# The reading voice is plain samples, so its player needs no Ogg, Opus or
+# FLAC. The build then downloads and links less.
+hooks:
+  user_defines:
+    flutter_soloud:
+      no_xiph_libs: true
 
 flutter:
   uses-material-design: true
