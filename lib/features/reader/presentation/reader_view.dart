@@ -44,6 +44,7 @@ import '../domain/reader_document.dart';
 import '../domain/reader_flags.dart';
 import 'book_search.dart';
 import 'next_chapter.dart';
+import 'page_turn.dart';
 import 'selection_panel.dart';
 import 'reader_paginator.dart';
 import 'reader_providers.dart';
@@ -299,6 +300,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
 
   /// Whether the panel has grown over the page.
   bool _panelExpanded = false;
+
+  /// Whether the panel is sliding away, with the page coming down beside it.
+  bool _panelLeaving = false;
   final _panelKey = GlobalKey<SelectionPanelState>();
   final _panelBoxKey = GlobalKey();
   final _panelFocus = FocusNode(debugLabel: 'reader selection panel');
@@ -1029,8 +1033,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     if (target < 0 || target >= _window.last.end) return;
     controller.animateToPage(
       target,
-      duration: _pageTurnDuration,
-      curve: _pageTurnCurve,
+      duration: pageTurnDuration,
+      curve: pageTurnCurve,
     );
   }
 
@@ -1154,15 +1158,20 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _liftTo(lift);
   });
 
+  /// Glides the page to [lift]: down the way a page turns, up a little
+  /// faster, ahead of what would cover the words.
   void _liftTo(double lift, {Duration? duration}) {
     if ((lift - _liftGoal).abs() <= 0.5) return;
     _liftGoal = lift;
+    final down = lift < _lift.value;
     unawaited(
       _lift
           .animateTo(
             lift,
-            duration: duration ?? const Duration(milliseconds: 150),
-            curve: duration == null ? Curves.easeOut : Curves.decelerate,
+            duration:
+                duration ??
+                (down ? pageTurnDuration : const Duration(milliseconds: 150)),
+            curve: duration == null ? pageTurnCurve : Curves.decelerate,
           )
           .orCancel
           .catchError((_) {}),
@@ -1172,10 +1181,11 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// What the search bar or the panel leaves of the page: where the match or
   /// the selected text is on it (null when on another page), how far down the
   /// page starts, where the bar does, and the most the page can move up, with
-  /// its end right over the bar. Null when nothing is over the page.
+  /// its end right over the bar. Null when nothing is over the page, or only a
+  /// panel on its way out.
   ({Rect? shown, double top, double barTop, double most})? _covered() {
     final picked = _picked != null;
-    if (!_searching && !picked) return null;
+    if (_panelLeaving || (!_searching && !picked)) return null;
     final area = _pageAreaKey.currentContext?.findRenderObject();
     final bar = (picked ? _panelBoxKey : _searchBarKey).currentContext
         ?.findRenderObject();
@@ -1189,7 +1199,15 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       if (rect != null) shown = shown?.expandToInclude(rect) ?? rect;
     }
     final reader = context.findRenderObject()! as RenderBox;
-    final barTop = bar.localToGlobal(Offset.zero, ancestor: reader).dy;
+    // The panel counts as the size it is growing or shrinking to, so the
+    // page goes there in one movement instead of after each frame of it.
+    final resting = picked ? _panelKey.currentState?.restingHeight : null;
+    final barTop = bar
+        .localToGlobal(
+          Offset(0, resting == null ? 0 : bar.size.height - resting),
+          ancestor: reader,
+        )
+        .dy;
     final top = _pagePadding?.top ?? 0;
     return (
       shown: shown,
@@ -1256,6 +1274,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _pickedRanges = const [];
     _held = false;
     _scrolled = false;
+    _panelLeaving = false;
     if (!_searching) _liftTo(0);
     // The insets come back as the keyboard slides away.
     _chromeChangedAt = DateTime.now();
@@ -1345,6 +1364,18 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       to,
       text.substring(from, to),
     );
+  }
+
+  /// The panel starts to slide away: the page comes down with it, and takes
+  /// taps again at once.
+  void _panelLeaves() {
+    // The menu by the words doesn't move along.
+    ContextMenuController.removeAny();
+    setState(() {
+      _panelExpanded = false;
+      _panelLeaving = true;
+      if (!_searching) _liftTo(0);
+    });
   }
 
   /// The panel closed itself.
@@ -2167,6 +2198,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                   onExpanded: _panelGrew,
                   onScrollPage: _scrollPage,
                   onPageLetGo: _letPageGo,
+                  onClosing: _panelLeaves,
                   onClosed: _panelClosed,
                   onTranslate: _translateSelection,
                   onReview: _openInReview,
