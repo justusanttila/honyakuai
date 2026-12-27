@@ -1,0 +1,366 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:local_speech/local_speech.dart';
+
+import '../../../services/app_logger.dart';
+import '../../reader/domain/reader_document.dart';
+import '../data/speech_output.dart';
+import 'listening_settings.dart';
+import 'listening_text.dart';
+
+enum ListeningStatus {
+  off,
+
+  /// Loading the voices, or making the first sentences.
+  preparing,
+  playing,
+  paused,
+}
+
+/// A place in the book: a block of a chapter and how far into it.
+typedef ListeningPlace = ({String chapter, int block, int offset});
+
+/// How well the device keeps up with the voice.
+enum ListeningPace {
+  good('Runs well on this device'),
+  tight('Might be slow at some points'),
+  slow('Too slow for listening on this device');
+
+  const ListeningPace(this.label);
+
+  final String label;
+
+  /// For a device that makes [times] seconds of speech in a second.
+  static ListeningPace of(double times) => times > 1.5
+      ? good
+      : times >= 1
+      ? tight
+      : slow;
+}
+
+/// Reads the open book aloud from a place on, one chapter after another,
+/// until it is stopped or comes to something that isn't translated.
+///
+/// It holds no pages: it says which words the voice is at, and the reader
+/// marks them and turns the pages.
+class BookListening extends ChangeNotifier {
+  BookListening({
+    required this.output,
+    required this.book,
+    required this.load,
+    required this.settings,
+    this.onMoved,
+  });
+
+  final SpeechOutput output;
+  final ReaderBook? Function() book;
+
+  /// A chapter with its text, or null when it can't be read.
+  final Future<ReaderChapter?> Function(ReaderChapter listed) load;
+  final ListeningSettings Function() settings;
+
+  /// Called several times a second while the voice speaks, as it moves on
+  /// within a sentence.
+  final VoidCallback? onMoved;
+
+  ListeningStatus _status = ListeningStatus.off;
+  ListeningStatus get status => _status;
+  bool get isOn => _status != ListeningStatus.off;
+
+  /// Why the voice stopped by itself, until the next start.
+  String? get message => _message;
+  String? _message;
+
+  /// Whether [message] tells of something that went wrong.
+  bool get failed => _failed;
+  bool _failed = false;
+
+  /// How many seconds of speech are ready ahead of the voice, or null when
+  /// everything up to where it will stop is.
+  final ahead = ValueNotifier<int?>(0);
+
+  /// How many seconds of speech the device makes in a second, once it has
+  /// made some.
+  double? get pace => _madeIn == Duration.zero
+      ? null
+      : _spoken.inMicroseconds / _madeIn.inMicroseconds;
+  Duration _spoken = Duration.zero;
+  Duration _madeIn = Duration.zero;
+
+  /// Where each sentence that was made lies, until the voice has read it.
+  final _places = Map<SpokenSentence, _Spoken>.identity();
+  _Spoken? _current;
+
+  /// Counts the starts and stops; whatever an earlier one still had going
+  /// ends when it sees that it isn't the latest.
+  int _run = 0;
+  Future<void>? _playing;
+  Timer? _watch;
+  String? _ending;
+  bool _allMade = false;
+  bool _disposed = false;
+
+  /// The chapter being read and the words of it the voice is at, for the
+  /// page to mark.
+  ({String chapter, List<SpokenRange> ranges})? get words {
+    final current = _current;
+    if (current == null) return null;
+    return (
+      chapter: current.text.chapter,
+      ranges: current.text.rangesOf(current.start, current.end),
+    );
+  }
+
+  /// About where in the book the voice is. A long sentence can go over to
+  /// the next page, and this goes with it.
+  ListeningPlace? get place {
+    final current = _current;
+    if (current == null) return null;
+    final heard = _status == ListeningStatus.preparing ? 0.0 : output.heard;
+    final length = current.end - current.start;
+    // The last letter is still on the sentence's own page.
+    final at = current.start + (length * heard).floor().clamp(0, length - 1);
+    final (:block, :offset) = current.text.placeAt(at);
+    return (chapter: current.text.chapter, block: block, offset: offset);
+  }
+
+  /// Reads from [from] on: from the sentence that has it, or with [page],
+  /// for the top of a page, from the first one that starts there.
+  Future<void> start(ListeningPlace from, {bool page = false}) => _play(
+    (run) => _sentences(run, from.chapter, (text) {
+      return page
+          ? text.sentenceFrom(from.block, from.offset)
+          : text.sentenceAt(from.block, from.offset);
+    }),
+  );
+
+  /// Reads [sample] with the voice and speed chosen now, to hear them and to
+  /// see whether the device keeps up. Listening to the book ends.
+  Future<void> tryVoice(String sample) {
+    _current = null;
+    _spoken = _madeIn = Duration.zero;
+    return _play((_) => _read(sample));
+  }
+
+  Future<void> _play(Stream<SpokenSentence> Function(int run) sentences) async {
+    final run = ++_run;
+    _message = null;
+    _failed = false;
+    _status = ListeningStatus.preparing;
+    notifyListeners();
+    try {
+      await _halt();
+      if (run != _run) return;
+      await output.open();
+      if (run != _run) return;
+      _places.clear();
+      _ending = null;
+      _allMade = false;
+      ahead.value = 0;
+      _watch = Timer.periodic(const Duration(milliseconds: 200), (_) {
+        if (run == _run) _look();
+      });
+      final playing = output.play(
+        sentences(run),
+        onStart: (sentence) {
+          if (run == _run) _reached(sentence);
+        },
+      );
+      _playing = playing.then((_) {}, onError: (_) {});
+      await playing;
+      if (run != _run) return;
+      _end(message: _ending);
+    } catch (e, st) {
+      if (run != _run) return;
+      AppLogger().e('Reading aloud failed', error: e, stackTrace: st);
+      _end(message: 'Reading aloud stopped: $e', failed: true);
+    }
+  }
+
+  Stream<SpokenSentence> _read(String text) async* {
+    final (:voice, :speed) = settings();
+    await for (final sentence in output.read(
+      text,
+      voice: voice,
+      speed: speed,
+    )) {
+      _spoken += sentence.audio.duration + sentence.pauseAfter;
+      _madeIn += sentence.madeIn;
+      yield sentence;
+    }
+    // The caller goes on to the next chapter, if there is one.
+  }
+
+  Stream<SpokenSentence> _sentences(
+    int run,
+    String from,
+    int Function(ListeningText text) firstOf,
+  ) async* {
+    var key = from;
+    int Function(ListeningText)? first = firstOf;
+    while (run == _run) {
+      final index = book()?.indexOfKey(key) ?? -1;
+      if (index < 0) return;
+      final listed = book()!.chapters[index];
+      if (listed.isMissing) {
+        _finish('The next chapter is not translated yet.');
+        return;
+      }
+      final chapter = await load(listed);
+      if (run != _run) return;
+      if (chapter == null) throw StateError('the chapter could not be opened');
+      final text = ListeningText.of(chapter);
+      final start = first?.call(text) ?? 0;
+      first = null;
+      await for (final sentence in _read(text.text.substring(start))) {
+        _places[sentence] = _Spoken(
+          text,
+          start + sentence.start,
+          start + sentence.end,
+        );
+        yield sentence;
+        if (run != _run) return;
+      }
+      if (!text.isComplete) {
+        _finish('What comes next is not translated yet.');
+        return;
+      }
+      // The book may have grown, or chapters moved, since it was read.
+      final now = book();
+      final at = now?.indexOfKey(key) ?? -1;
+      final next = at < 0 ? null : now!.chapters.elementAtOrNull(at + 1);
+      if (next == null) {
+        _finish('That was the end of the book.');
+        return;
+      }
+      key = next.key;
+    }
+  }
+
+  void _finish(String ending) {
+    _ending = ending;
+    _allMade = true;
+  }
+
+  void _reached(SpokenSentence sentence) {
+    _current = _places.remove(sentence) ?? _current;
+    if (_status == ListeningStatus.preparing) {
+      _status = ListeningStatus.playing;
+    }
+    _look();
+    notifyListeners();
+  }
+
+  void _look() {
+    ahead.value = _allMade ? null : output.ahead.inSeconds;
+    if (_status == ListeningStatus.playing) onMoved?.call();
+  }
+
+  void pause() {
+    if (_status != ListeningStatus.playing) return;
+    output.pause();
+    _status = ListeningStatus.paused;
+    notifyListeners();
+  }
+
+  void resume() {
+    if (_status != ListeningStatus.paused) return;
+    output.resume();
+    _status = ListeningStatus.playing;
+    notifyListeners();
+  }
+
+  void toggle() => _status == ListeningStatus.paused ? resume() : pause();
+
+  /// Goes to the sentence after the one being read.
+  void next() {
+    final current = _current;
+    if (current == null) return;
+    final start = current.text.sentenceAfter(current.end);
+    // Past the last one the next chapter follows.
+    _goTo(current.text, start ?? current.text.text.length);
+  }
+
+  /// Goes to the sentence before the one being read, in the same chapter.
+  void previous() {
+    final current = _current;
+    if (current == null) return;
+    _goTo(current.text, current.text.sentenceBefore(current.start) ?? 0);
+  }
+
+  /// Reads the sentence again, as after a change of voice or speed.
+  void again() {
+    final current = _current;
+    if (current == null || !isOn) return;
+    _spoken = _madeIn = Duration.zero;
+    _goTo(current.text, current.start);
+  }
+
+  void _goTo(ListeningText text, int start) {
+    // Pressed again before the voice is there, the buttons go on from here.
+    if (start < text.text.length) {
+      _current = _Spoken(
+        text,
+        start,
+        text.sentenceAfter(start + 1) ?? text.text.length,
+      );
+    }
+    unawaited(_play((run) => _sentences(run, text.chapter, (_) => start)));
+  }
+
+  /// Stops. The voices stay loaded for the next start.
+  Future<void> stop() async {
+    _run++;
+    _end();
+    await _halt();
+  }
+
+  /// Stops and frees the memory the voices take.
+  Future<void> release() async {
+    if (isOn) {
+      await stop();
+    } else {
+      await _halt();
+    }
+    await output.close();
+  }
+
+  void _end({String? message, bool failed = false}) {
+    _watch?.cancel();
+    _watch = null;
+    _places.clear();
+    _current = null;
+    _message = message;
+    _failed = failed;
+    _status = ListeningStatus.off;
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Waits until nothing plays and nothing is being made.
+  Future<void> _halt() async {
+    _watch?.cancel();
+    _watch = null;
+    final playing = _playing;
+    if (playing == null) return;
+    await output.stop();
+    await playing;
+    if (identical(_playing, playing)) _playing = null;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(release());
+    ahead.dispose();
+    super.dispose();
+  }
+}
+
+class _Spoken {
+  const _Spoken(this.text, this.start, this.end);
+
+  final ListeningText text;
+  final int start;
+  final int end;
+}

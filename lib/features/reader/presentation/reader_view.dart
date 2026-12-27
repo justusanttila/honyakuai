@@ -15,6 +15,11 @@ import '../../../core/platform/volume_keys.dart';
 import '../../account/account_providers.dart';
 import '../../account/domain/library_sync.dart';
 import '../../books/presentation/book_navigation.dart';
+import '../../listening/domain/book_listening.dart';
+import '../../listening/listening_beta.dart';
+import '../../listening/listening_providers.dart';
+import '../../listening/presentation/listening_bar.dart';
+import '../../listening/presentation/listening_sheet.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/domain/selected_place.dart';
 import '../../review/presentation/review_providers.dart';
@@ -26,8 +31,10 @@ import '../../translation/presentation/providers/translation_state.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
+import '../../../core/language/languages.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/utils/open_link.dart';
+import '../../../services/background_work.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../data/reader_images.dart';
 import '../data/reader_search_source.dart';
@@ -48,6 +55,7 @@ import '../../../core/presentation/app_snack_bar.dart';
 part 'reader_bars.dart';
 part 'reader_page_content.dart';
 part 'reader_contents_sheet.dart';
+part 'reader_listening.dart';
 part 'reader_missing_page.dart';
 part 'reader_page_physics.dart';
 part 'reader_search.dart';
@@ -155,7 +163,7 @@ class _Span {
 const twoPageMinWidth = 1000.0;
 
 class _ReaderViewState extends ConsumerState<ReaderView>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, _Listening {
   ReaderBook? _book;
   int _chapter = -1;
   _Target? _target;
@@ -311,7 +319,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       setState(() => _readerOpened = true);
     });
     _lifecycle = AppLifecycleListener(
-      onHide: () => unawaited(_places.flush(widget.bookId)),
+      onHide: () {
+        unawaited(_places.flush(widget.bookId));
+        _listeningHidden();
+      },
     );
   }
 
@@ -350,6 +361,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _lifecycle.dispose();
     unawaited(_places.flush(widget.bookId));
     _setImmersive(false);
+    _endListening();
     VolumeKeys.release(this);
     _controller?.dispose();
     _lift.dispose();
@@ -643,7 +655,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         const _FirstPage();
   }
 
-  void _openChapter(int index, _Target target) {
+  @override
+  void _openChapter(int index, _Target target, {bool byVoice = false}) {
+    if (!byVoice) _follows = false;
     setState(() {
       _chapter = index;
       _target = target;
@@ -951,6 +965,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _clearSelection();
     _scrolled = false;
     if (_scrub == null) _turned = true;
+    // Turned by hand, the pages stop following the voice.
+    if (index != _voiceGoal) _follows = false;
+    _voiceGoal = null;
     final span = _shown?.$1;
     if (span != null && span.pages != null) _chapter = span.chapter;
   });
@@ -989,7 +1006,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// screen over it gives them back, so the volume works there.
   void _holdVolumeKeys(ReaderSettings settings) {
     final onTop = ModalRoute.of(context)?.isCurrent ?? true;
-    if (settings.volumeKeys && onTop && !_panelExpanded) {
+    // While the book is read aloud they set how loud.
+    final listening = _listening?.isOn ?? false;
+    if (settings.volumeKeys && onTop && !_panelExpanded && !listening) {
       final swapped = settings.volumeKeysSwapped;
       VolumeKeys.take(this, (direction) {
         if (!mounted) return;
@@ -1628,6 +1647,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     ref.watch(readerImageLoaderProvider(widget.bookId));
     final settings = ref.watch(readerSettingsProvider);
     _holdVolumeKeys(settings);
+    _english =
+        Languages.baseOf(ref.watch(targetLanguageProvider)) ==
+        Languages.english;
     final colors = ReaderColors.of(
       settings.theme,
       Theme.of(context).brightness,
@@ -1873,6 +1895,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         }
         // Typing in the search bar turns no pages.
         if (_searchFocus.hasFocus) return KeyEventResult.ignored;
+        if (key == LogicalKeyboardKey.space && (_listening?.isOn ?? false)) {
+          if (event is KeyDownEvent) _listening!.toggle();
+          return KeyEventResult.handled;
+        }
         if (key == LogicalKeyboardKey.arrowRight ||
             key == LogicalKeyboardKey.pageDown ||
             key == LogicalKeyboardKey.space ||
@@ -1918,6 +1944,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                   onScreen.$2.any((p) => _markable(onScreen.$1, p).isNotEmpty)
               ? _toggleBookmark
               : null,
+          onListen: _canListen(book) && !chapter.isMissing
+              ? () => unawaited(_listen())
+              : null,
         ),
         pageArea: Listener(
           onPointerSignal: (event) {
@@ -1952,6 +1981,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
           ),
           status: status,
           colors: colors,
+          listening: _listeningBar(colors),
           onPrevious: () => _turn(-1),
           onNext: () => _turn(1),
           scrubber: pages != null
@@ -2109,6 +2139,15 @@ class _ReaderViewState extends ConsumerState<ReaderView>
             child: bar(bottomBar, top: false),
           ),
         ],
+        if (_awayFromVoice && !_chrome && !covered)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 16 + MediaQuery.paddingOf(context).bottom,
+            child: Center(
+              child: _BackToVoice(colors: colors, onTap: _backToVoice),
+            ),
+          ),
         if (_picked case final picked?)
           Positioned.fill(
             child: NotificationListener<SizeChangedLayoutNotification>(
@@ -2243,6 +2282,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       images: _images,
       search: _searching ? _search : null,
       held: _held ? _pickedRanges : const [],
+      spoken: _spokenRanges(chapter),
       onSelectionSettled: _selectionSettled,
       onSuggestedTitle: chapter.suggestedTitle == null || chapter.number == null
           ? null
@@ -2319,6 +2359,12 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                 'Search the web',
                 () => searchTheWeb(this.context, selected),
               ),
+            if (_book case final book? when _canListen(book))
+              if (_selectionStart() case final place?)
+                item('Listen from here', () {
+                  setState(_clearSelection);
+                  unawaited(_listen(from: place));
+                }),
             ?own(ContextMenuButtonType.selectAll),
           ],
         );

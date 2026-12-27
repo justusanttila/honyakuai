@@ -21,8 +21,12 @@ String plainLicense(String text) =>
     text.replaceAll(RegExp(r'^#+ +', multiLine: true), '');
 
 /// What Honyaku AI bundles beside its packages, listed on the Licenses page:
-/// its own licence and its reading font's.
+/// its own licence, its reading font's, and that of the English dictionary the
+/// voices read with. Kokoro's voices, downloaded for listening, have the same
+/// licence and makers.
 const honyakuAiLicenses = {
   'Honyaku AI': 'LICENSE.md',
   'Merriweather': 'assets/fonts/merriweather/OFL.txt',
+  'Kokoro and Misaki (reading aloud)':
+      'packages/local_speech/assets/english/LICENSE-misaki.txt',
 };

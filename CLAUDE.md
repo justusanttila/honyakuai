@@ -60,8 +60,8 @@ lives and how a run works; read its section on an area before changing it.
 ## Cloud sessions
 
 The packages (`multi_provider_ai`, `conversation_ui`, `drift_row_sync`,
-`encrypted_sync`, `anttila_updater`, `account_databases`) are git
-dependencies pinned to a commit in `pubspec.yaml`; CI and the builds check
+`encrypted_sync`, `anttila_updater`, `account_databases`, `local_speech`)
+are git dependencies pinned to a commit in `pubspec.yaml`; CI and the builds check
 out those commits. Moving a pin is a deliberate change of its own:
 `tool/bump_packages.sh [name...]` moves pins to each package's `main`. The
 session-start hook (`.claude/hooks/session-start.sh`) installs the Flutter

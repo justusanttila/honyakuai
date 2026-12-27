@@ -368,8 +368,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "e0adc054ffe7c2f7e0ad7630cfc0bcb85d861578"
-      resolved-ref: "e0adc054ffe7c2f7e0ad7630cfc0bcb85d861578"
+      ref: e0adc054ffe7c2f7e0ad7630cfc0bcb85d861578
+      resolved-ref: e0adc054ffe7c2f7e0ad7630cfc0bcb85d861578
       url: "https://github.com/justusanttila/drift_row_sync.git"
     source: git
     version: "0.1.5"
@@ -552,6 +552,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.0"
+  flutter_onnxruntime:
+    dependency: transitive
+    description:
+      name: flutter_onnxruntime
+      sha256: "90559bd5bfb8c45164dd23a2df92eea2577b6df27385a2046032b44d17be4a8b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.10.0"
   flutter_riverpod:
     dependency: "direct main"
     description:
@@ -608,6 +616,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.2.2"
+  flutter_soloud:
+    dependency: transitive
+    description:
+      name: flutter_soloud
+      sha256: "8ba769d6f837b84b764d76f95d38a78f9c2557dfd2e5591d3fc818b031582507"
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.6.1"
   flutter_test:
     dependency: "direct dev"
     description: flutter
@@ -874,6 +890,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.1"
+  local_speech:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: "64e02830f9b8282181210ea0f24036511724f3f3"
+      resolved-ref: "64e02830f9b8282181210ea0f24036511724f3f3"
+      url: "https://github.com/justusanttila/local_speech.git"
+    source: git
+    version: "0.1.0"
   logger:
     dependency: "direct main"
     description:
@@ -1464,6 +1489,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.0"
+  unorm_dart:
+    dependency: transitive
+    description:
+      name: unorm_dart
+      sha256: aed23e9145c2998dfeafc2a0aa6d8d4a44e97427a826db80b587a2d6688f69a8
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.4"
   url_launcher:
     dependency: "direct main"
     description:
@@ -1552,6 +1585,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "15.4.0"
+  wakelock_plus:
+    dependency: "direct main"
+    description:
+      name: wakelock_plus
+      sha256: "22b3e7e937721de70e63c85e7139f4ac781dc22863b9262431a53ac030eb074b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.8.0"
+  wakelock_plus_platform_interface:
+    dependency: transitive
+    description:
+      name: wakelock_plus_platform_interface
+      sha256: "764c25504562abc8ac3406f5d175f126b276e6ba916c7c2675690b73368ca384"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.7.0"
   watcher:
     dependency: transitive
     description:

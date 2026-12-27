@@ -90,7 +90,7 @@ build that has the same one.
 
 Both read `PACKAGES_TOKEN`, a token that can read the shared packages
 (`multi_provider_ai`, `conversation_ui`, `drift_row_sync`, `encrypted_sync`,
-`anttila_updater` and `account_databases`), which are checked out at the
+`anttila_updater`, `account_databases` and `local_speech`), which are checked out at the
 commits `pubspec.yaml` pins. `Build` also reads:
 
 - `ANDROID_KEYSTORE` (the .jks file, base64), `ANDROID_KEYSTORE_PASSWORD`,

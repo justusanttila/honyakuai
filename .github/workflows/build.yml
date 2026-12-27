@@ -21,7 +21,8 @@ run-name: ${{ inputs.channel == 'beta' && 'Beta · Build' || 'Build' }}
 # The repository's secrets it reads:
 #   PACKAGES_TOKEN             reads multi_provider_ai, conversation_ui,
 #                              drift_row_sync, encrypted_sync,
-#                              anttila_updater and account_databases
+#                              anttila_updater, account_databases and
+#                              local_speech
 #   ANDROID_KEYSTORE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
 #   ANDROID_KEY_PASSWORD       the APK's signing key (see below)
 #

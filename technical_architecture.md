@@ -848,6 +848,36 @@ paragraphs ready to type in, saved with `replaceLines` against the text they
 were read from. It needs no model. Tapping a gray paragraph (or Translate in
 the selection panel) runs `translatePassagesAgain` on it.
 
+**Reading aloud** (`lib/features/listening`) is in beta: only builds with
+the beta feature `listening` have its button (`listeningInBuild`), and only
+for English translations. The voice is Kokoro, run on the device by the
+`local_speech` package; `VoiceFilesNotifier` downloads its files (about
+340 MB, checked by SHA-256) into `voices/` in the app's support folder, shared
+by accounts and left out of backups. Voice and speed are in prefs
+`listening_settings`.
+
+`BookListening` (listening/domain/book_listening.dart) holds no pages. It
+joins a chapter's blocks into one text (`ListeningText`), hands it to a
+`SpeechOutput` (`KokoroOutput`; tests have a silent one), and goes on into the
+next chapter in the same stream of sentences, so nothing breaks off between
+them. It stops with a message at the end of the book, a missing chapter or a
+paragraph without a translation. Every start has a number (`_run`), and what
+an earlier one still had going ends when it isn't the latest.
+
+The reader's half is the mixin `_Listening` (reader_listening.dart). It marks
+the words being read (`_MatchMarks.spoken`) and turns to the page the voice is
+on, also in the middle of a sentence. A page turned by hand ends the
+following until the voice's page is shown again or "Back to the voice" is
+pressed; a selection, a search or a finger on the page only holds it up. Pages
+the voice turns count as read. While it reads, the volume buttons set the
+volume, the space bar pauses, the screen stays on (`wakelock_plus`), and
+Android keeps the app going through `BackgroundWork`; without that, and on
+iOS, it pauses when the app goes out of view. There are no lock screen
+controls yet.
+
+ONNX Runtime needs iOS 16 and macOS 14, which sets the app's lowest versions.
+The plugins are in every build, beta or not.
+
 ## 9. Input and imports
 
 - **Input formats**: `InputStyleRegistry` lists the `BookInputParser`s,

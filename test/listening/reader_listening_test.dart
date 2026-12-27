@@ -1,0 +1,194 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/core/beta.dart';
+import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/providers/database_provider.dart';
+import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/listening/listening_providers.dart';
+import 'package:honyakuai/features/reader/presentation/reader_view.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../reader/reader_view_test.dart' show readerDatabase, showBars;
+import 'fake_speech.dart';
+
+class _Files extends VoiceFilesNotifier {
+  _Files(this.missing);
+
+  final int missing;
+
+  @override
+  VoiceFiles build() => VoiceFiles(missing: missing);
+
+  @override
+  Future<VoiceFiles> look({String? error}) async => state;
+}
+
+void main() {
+  late FakeSpeech speech;
+
+  setUp(() {
+    betaForTesting = {'listening'};
+    speech = FakeSpeech();
+  });
+  tearDown(() => betaForTesting = null);
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 4; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  Future<void> pump(
+    WidgetTester tester,
+    AppDatabase db, {
+    int missing = 0,
+  }) async {
+    tester.view.physicalSize = const Size(400, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          databaseProvider.overrideWithValue(db),
+          speechOutputProvider.overrideWithValue(() => speech),
+          voiceFilesProvider.overrideWith(() => _Files(missing)),
+        ],
+        child: MaterialApp(home: ReaderView.screen('book')),
+      ),
+    );
+    await settle(tester);
+    await showBars(tester);
+  }
+
+  Future<void> unmount(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  }
+
+  Finder onPage(int paragraph) =>
+      find.textContaining('Paragraph $paragraph of the opening');
+  final listen = find.byKey(const Key('reader-listen'));
+
+  testWidgets('a build without the beta feature has no button', (tester) async {
+    betaForTesting = {};
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    expect(find.byTooltip('Find in the book'), findsOneWidget);
+    expect(listen, findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('offers the voices before the first use', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db, missing: 340000000);
+    await tester.tap(listen);
+    await tester.pumpAndSettle();
+    expect(find.text('Download the voices (340 MB)'), findsOneWidget);
+    expect(speech.log, isEmpty);
+    await unmount(tester);
+  });
+
+  testWidgets('the pages follow the voice until one is turned by hand', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await tester.tap(listen);
+    await settle(tester);
+    expect(speech.said, ['Opening']);
+    // The bars are out of the way once the voice speaks.
+    expect(listen, findsNothing);
+
+    // On to the next page and the one after.
+    expect(onPage(1), findsOneWidget);
+    var spoken = 0;
+    Future<void> speakTo(int paragraph) async {
+      while (spoken < paragraph) {
+        speech.speakNext();
+        spoken++;
+      }
+      await settle(tester);
+    }
+
+    var turned = 1;
+    while (onPage(turned).evaluate().isNotEmpty) {
+      turned++;
+    }
+    await speakTo(turned);
+    expect(onPage(turned), findsOneWidget);
+    expect(onPage(1), findsNothing);
+    expect(find.text('Back to the voice'), findsNothing);
+
+    // Turned back by hand, the page stays there.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await settle(tester);
+    expect(onPage(1), findsOneWidget);
+    await speakTo(turned + 1);
+    expect(onPage(1), findsOneWidget);
+
+    await tester.tap(find.text('Back to the voice'));
+    await settle(tester);
+    expect(onPage(turned + 1), findsOneWidget);
+    expect(find.text('Back to the voice'), findsNothing);
+    await unmount(tester);
+    expect(speech.log.last, 'close');
+  });
+
+  testWidgets('the bar pauses, goes on and stops', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await tester.tap(listen);
+    await settle(tester);
+    await showBars(tester);
+    expect(find.text('30 s ready'), findsNothing);
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.pump();
+    expect(speech.log.last, 'pause');
+    // The space bar does the same.
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(speech.log.last, 'resume');
+    await tester.tap(find.byTooltip('Next sentence'));
+    await settle(tester);
+    expect(speech.said.last, startsWith('Paragraph 1 of'));
+    // Its own buttons leave the bars where they are.
+    await tester.tap(find.byTooltip('Stop reading aloud'));
+    await settle(tester);
+    expect(find.byTooltip('Pause'), findsNothing);
+    expect(listen, findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('goes over to the next chapter and ends with the book', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await tester.tap(listen);
+    await settle(tester);
+    while (!speech.said.last.startsWith('The second')) {
+      speech.speakNext();
+    }
+    await settle(tester);
+    expect(find.textContaining('The second chapter begins.'), findsOneWidget);
+    speech.speakNext();
+    await settle(tester);
+    expect(find.text('That was the end of the book.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    await unmount(tester);
+  });
+}

@@ -7,7 +7,8 @@ typedef _PieceMatches = ({List<(int, int)> ranges, int? current});
 /// Names a text of the book for the search: its chapter and its block there.
 typedef _SearchId = (String, int);
 
-/// Marks the matches of a search, and selected words the page keeps, behind the letters [child] draws.
+/// Marks the matches of a search, selected words the page keeps and the words
+/// being read aloud, behind the letters [child] draws.
 ///
 /// The boxes are painted from the text once it is laid out, rather than set
 /// as a background of its spans: cutting the spans up could break the lines
@@ -17,6 +18,7 @@ class _MatchMarks extends SingleChildRenderObjectWidget {
     super.key,
     required this.matches,
     required this.held,
+    required this.spoken,
     required this.colors,
     required super.child,
   });
@@ -25,29 +27,40 @@ class _MatchMarks extends SingleChildRenderObjectWidget {
 
   /// The part of the text marked as selected.
   final (int, int)? held;
+
+  /// The part of the text the voice is at.
+  final (int, int)? spoken;
   final ReaderColors colors;
 
   @override
   _RenderMatchMarks createRenderObject(BuildContext context) =>
-      _RenderMatchMarks(matches, held, colors);
+      _RenderMatchMarks(matches, held, spoken, colors);
 
   @override
   void updateRenderObject(BuildContext context, _RenderMatchMarks render) =>
-      render.update(matches, held, colors);
+      render.update(matches, held, spoken, colors);
 }
 
 class _RenderMatchMarks extends RenderProxyBox {
-  _RenderMatchMarks(this._matches, this._held, this._colors);
+  _RenderMatchMarks(this._matches, this._held, this._spoken, this._colors);
 
   _PieceMatches? _matches;
   (int, int)? _held;
+  (int, int)? _spoken;
   ReaderColors _colors;
 
-  void update(_PieceMatches? matches, (int, int)? held, ReaderColors colors) {
+  void update(
+    _PieceMatches? matches,
+    (int, int)? held,
+    (int, int)? spoken,
+    ReaderColors colors,
+  ) {
     if (matches != null || _matches != null) markNeedsPaint();
     if (held != null || _held != null) markNeedsPaint();
+    if (spoken != null || _spoken != null) markNeedsPaint();
     _matches = matches;
     _held = held;
+    _spoken = spoken;
     _colors = colors;
   }
 
@@ -97,6 +110,13 @@ class _RenderMatchMarks extends RenderProxyBox {
   void paint(PaintingContext context, Offset offset) {
     final matches = _matches;
     final paragraph = _paragraph;
+    final spoken = _spoken;
+    if (spoken != null && paragraph != null) {
+      final paint = Paint()..color = _colors.spoken;
+      for (final box in _boxes(paragraph, spoken)) {
+        context.canvas.drawRect(box.shift(offset), paint);
+      }
+    }
     if (matches != null && paragraph != null) {
       for (final (index, range) in matches.ranges.indexed) {
         final paint = Paint()
