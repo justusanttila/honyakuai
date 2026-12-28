@@ -59,6 +59,8 @@ class BookListening extends ChangeNotifier {
     required this.load,
     required this.settings,
     this.onMoved,
+    this.renew,
+    this.waitForNext,
   });
 
   final SpeechOutput output;
@@ -71,6 +73,18 @@ class BookListening extends ChangeNotifier {
   /// Called several times a second while the voice speaks, as it moves on
   /// within a sentence.
   final VoidCallback? onMoved;
+
+  /// Has [book] give what is stored by now, before the chapter after the one
+  /// that was read is looked for.
+  final Future<void> Function()? renew;
+
+  /// Waits a moment if the chapter after one, [next] in the book or null when
+  /// it has none yet, is on its way: being loaded or translated. False when
+  /// it isn't.
+  final Future<bool> Function(ReaderChapter? next)? waitForNext;
+
+  /// How long the voice waits for a chapter that is on its way.
+  static const _longestWait = Duration(minutes: 15);
 
   ListeningStatus _status = ListeningStatus.off;
   ListeningStatus get status => _status;
@@ -320,22 +334,16 @@ class BookListening extends ChangeNotifier {
     String from,
     int Function(ListeningText text) firstOf,
   ) async* {
-    var key = from;
-    int Function(ListeningText)? first = firstOf;
-    while (run == _run) {
-      final index = book()?.indexOfKey(key) ?? -1;
-      if (index < 0) return;
-      final listed = book()!.chapters[index];
-      if (listed.isMissing) {
-        _finish('The next chapter is not translated yet.');
-        return;
-      }
-      final chapter = await load(listed);
-      if (run != _run) return;
-      if (chapter == null) throw StateError('the chapter could not be opened');
-      final text = ListeningText.of(chapter);
-      final start = first?.call(text) ?? 0;
-      first = null;
+    final index = book()?.indexOfKey(from) ?? -1;
+    if (index < 0) return;
+    final listed = book()!.chapters[index];
+    if (listed.isMissing) {
+      _finish('The next chapter is not translated yet.');
+      return;
+    }
+    ListeningText? text = await _textOf(listed);
+    var start = firstOf(text);
+    while (text != null && run == _run) {
       await for (final sentence in _read(run, text.text, from: start)) {
         _places[sentence] = _Spoken(
           text,
@@ -350,15 +358,50 @@ class BookListening extends ChangeNotifier {
         _finish('What comes next is not translated yet.');
         return;
       }
+      text = await _after(run, text.chapter);
+      start = 0;
+    }
+  }
+
+  Future<ListeningText> _textOf(ReaderChapter listed) async {
+    final chapter = await load(listed);
+    if (chapter == null) throw StateError('the chapter could not be opened');
+    return ListeningText.of(chapter);
+  }
+
+  /// The chapter after [key], waited for when it is on its way. Without one
+  /// the voice ends there, and says why.
+  Future<ListeningText?> _after(int run, String key) async {
+    final waiting = Stopwatch()..start();
+    var waited = false;
+    while (true) {
       // The book may have grown, or chapters moved, since it was read.
+      await renew?.call();
+      if (run != _run) return null;
       final now = book();
       final at = now?.indexOfKey(key) ?? -1;
       final next = at < 0 ? null : now!.chapters.elementAtOrNull(at + 1);
-      if (next == null) {
-        _finish('That was the end of the book.');
-        return;
+      final text = next == null || next.isMissing ? null : await _textOf(next);
+      if (run != _run) return null;
+      if (text != null && text.isComplete) return text;
+      if (waiting.elapsed < _longestWait &&
+          (await waitForNext?.call(next) ?? false)) {
+        waited = true;
+        continue;
       }
-      key = next.key;
+      if (waited) {
+        // It may have come in just after the last look.
+        waited = false;
+        continue;
+      }
+      if (run == _run && text == null) {
+        _finish(
+          next == null
+              ? 'That was the end of the book.'
+              : 'The next chapter is not translated yet.',
+        );
+      }
+      return text;
     }
   }
 

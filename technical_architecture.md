@@ -905,7 +905,12 @@ leads to where it was, and going on starts from the page shown
 (`_toggleVoice`).
 Pages the voice turns count as read. With the app out of view no frame is
 drawn and no page turns, so the voice itself keeps the reader's place
-(`_keepUnseen`), and the page goes there on coming back (`_listeningShown`). What stands in stacked quotes is said by
+(`_keepUnseen`), and the page goes there on coming back (`_listeningShown`).
+The voice then also asks for the stored book itself at the end of each
+chapter (`_renewBook`), so it goes on into one that was translated meanwhile,
+and it gets the next chapter ready for those who chose that. While the next
+chapter is on its way (`NextChapters.isComing`), the voice waits for it, up to
+15 minutes. What stands in stacked quotes is said by
 two or three voices together (`ListeningSettings.crowd`), and a service is
 paid for each. While it reads, the volume buttons set the
 volume, the space bar pauses, the screen stays on (`wakelock_plus`), and

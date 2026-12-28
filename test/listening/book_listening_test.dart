@@ -96,6 +96,35 @@ void main() {
       listening.dispose();
     });
 
+    test('waits for a chapter that is on its way', () async {
+      var stored = ReaderBook(title: 'Book', chapters: [first]);
+      var shown = stored;
+      var coming = 3;
+      final asked = <ReaderChapter?>[];
+      final third = chapter(2, [line('Four slept.')]);
+      listening = BookListening(
+        output: speech,
+        book: () => shown,
+        load: (listed) async => listed,
+        settings: () => settings,
+        renew: () async => shown = stored,
+        waitForNext: (next) async {
+          asked.add(next);
+          // It comes in just as nothing is being done any more.
+          if (--coming == 0) {
+            stored = ReaderBook(title: 'Book', chapters: [first, third]);
+          }
+          return coming > 0;
+        },
+      );
+      unawaited(listening.start((chapter: 'c1', block: 3, offset: 0)));
+      await settle();
+      speech.speakNext();
+      await settle();
+      expect(speech.said, ['Three stayed.', 'Four slept.']);
+      expect(asked.take(3), [null, null, null]);
+    });
+
     test('the place moves along the sentence', () async {
       unawaited(listening.start((chapter: 'c1', block: 2, offset: 14)));
       await settle();

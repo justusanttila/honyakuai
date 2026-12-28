@@ -113,8 +113,13 @@ void main() {
     await container
         .read(translationQueueProvider.notifier)
         .add(bookId: 'other', chapterIndices: [0]);
+    expect(next().isComing(bookId, null), isFalse);
     final loading = next().load(bookId);
+    expect(next().isComing(bookId, null), isTrue);
     await loading;
+    // Waiting for its turn it is still on its way, the one after it isn't.
+    expect(next().isComing(bookId, 1), isTrue);
+    expect(next().isComing(bookId, 2), isFalse);
 
     expect(await titles(), ['第1話', '第2話']);
     expect(asked, isNot(contains('$base/3/')));

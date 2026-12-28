@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -14,6 +16,7 @@ import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/texts.dart';
 import '../reader/reader_view_test.dart' show readerDatabase, showBars;
 import 'fake_speech.dart';
 
@@ -608,6 +611,56 @@ void main() {
       await settle(tester);
       expect(onPage(20), findsOneWidget);
       expect(find.text('Back to the voice'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('it goes on into a chapter that came in meanwhile', (
+      tester,
+    ) async {
+      final db = (await tester.runAsync(readerDatabase))!;
+      addTearDown(db.close);
+      await pump(tester, db);
+      await tester.tap(listen);
+      await settle(tester);
+      show(tester, false);
+
+      /// The database answers in real time, and no frame is drawn.
+      Future<void> work([VoidCallback? also]) async {
+        for (var i = 0; i < 10; i++) {
+          await tester.runAsync(() {
+            if (i == 0) also?.call();
+            return Future<void>.delayed(const Duration(milliseconds: 10));
+          });
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+      }
+
+      await work();
+      // Not waited for, as the reader has the database too.
+      await work(
+        () => unawaited(
+          db.seedChapter('book', 2, [('三', 'The third one begins.')]),
+        ),
+      );
+      // The voice is made far ahead here, so it gets to the second chapter's
+      // end again.
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        PhonePlayer.channel.name,
+        PhonePlayer.channel.codec.encodeMethodCall(
+          const MethodCall('nextChapter'),
+        ),
+        (_) {},
+      );
+      await work();
+      for (var i = 0; i < 6; i++) {
+        if (speech.said.last.startsWith('The third one')) break;
+        speech.speakNext();
+        await work();
+      }
+      expect(speech.said.last, 'The third one begins.');
+      show(tester, true);
+      await settle(tester);
+      expect(find.textContaining('The third one begins.'), findsOneWidget);
       await unmount(tester);
     });
 

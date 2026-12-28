@@ -981,13 +981,20 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     if (chapter.isMissing) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final chapters = ref.read(nextChaptersProvider.notifier);
-      if (next == null) {
-        unawaited(chapters.load(widget.bookId));
-      } else if (missing != null && !missing.downloading && !missing.awaited) {
-        unawaited(chapters.translate(widget.bookId, missing.chapterIndex));
-      }
+      _getReady(next);
     });
+  }
+
+  /// Gets [next] loaded or translated, null standing for a chapter the book
+  /// doesn't have yet.
+  void _getReady(ReaderChapter? next) {
+    final chapters = ref.read(nextChaptersProvider.notifier);
+    final missing = next?.missing.firstOrNull;
+    if (next == null) {
+      unawaited(chapters.load(widget.bookId));
+    } else if (missing != null && !missing.downloading && !missing.awaited) {
+      unawaited(chapters.translate(widget.bookId, missing.chapterIndex));
+    }
   }
 
   /// The stored book with the page at its end for a chapter being loaded.
@@ -1092,7 +1099,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// A chapter with its text for the search to look in, wherever it is.
   Future<ReaderChapter?> _textForSearch(ReaderChapter listed) async {
     if (!mounted) return null;
-    if (_texts[listed.key] case final text?) return text;
+    // Out of view what is held here isn't kept up to date.
+    if (_texts[listed.key] case final text? when !_hidden) return text;
     final reading = ref.listenManual(
       _chapterProvider(listed).future,
       (_, _) {},

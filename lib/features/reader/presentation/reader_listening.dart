@@ -110,11 +110,69 @@ mixin _Listening on ConsumerState<ReaderView> {
 
   BookListening get _voice => _listening ??= BookListening(
     output: ref.read(speechOutputProvider)(),
-    book: () => mounted ? _state._book : null,
+    book: () => _bookNow,
     load: _state._textForSearch,
     settings: () => ref.read(listeningSettingsProvider),
     onMoved: _followVoice,
+    renew: _renewBook,
+    waitForNext: _waitForNext,
   )..addListener(_voiceChanged);
+
+  /// The book as the voice knows it. Out of view nothing is built, so what
+  /// is loaded or translated meanwhile isn't in the reader's own.
+  ReaderBook? get _bookNow => !mounted
+      ? null
+      : _state._hidden
+      ? _newest ?? _state._book
+      : _state._book;
+  ReaderBook? _newest;
+
+  Future<void> _renewBook() async {
+    if (!mounted || !_state._hidden) return;
+    try {
+      final stored = await ref.read(readerBookProvider(widget.bookId).future);
+      if (mounted && _state._hidden) _newest = stored;
+    } catch (e) {
+      AppLogger().w('Could not look at the book again', error: e);
+    }
+  }
+
+  Future<bool> _waitForNext(ReaderChapter? next) async {
+    if (!mounted) return false;
+    // The voice is made ahead of what is heard, so a short chapter may end
+    // before its first words have asked for this.
+    if (_state._hidden) {
+      final chapters = _bookNow?.chapters ?? const [];
+      final at = next == null ? chapters.length : chapters.indexOf(next);
+      if (at > 0) await _readOnUnseen(chapters[at - 1].key);
+      if (!mounted) return false;
+    }
+    if (!ref
+        .read(nextChaptersProvider.notifier)
+        .isComing(widget.bookId, next?.missing.firstOrNull?.chapterIndex)) {
+      return false;
+    }
+    await Future<void>.delayed(const Duration(seconds: 2));
+    return mounted;
+  }
+
+  /// The chapter whose next one was looked for with the app out of view.
+  String? _readOnAfter;
+
+  /// Out of view the voice gets the next chapter ready as the page does in
+  /// view, for those who chose that. The phone's player hears of a chapter
+  /// that came in either way.
+  Future<void> _readOnUnseen(String chapter) async {
+    if (_readOnAfter == chapter) return;
+    _readOnAfter = chapter;
+    await _renewBook();
+    if (!mounted || !_state._hidden) return;
+    _showPlayer();
+    if (!ref.read(readsOnProvider)) return;
+    final book = _bookNow;
+    final at = book?.indexOfKey(chapter) ?? -1;
+    if (at >= 0) _state._getReady(book!.chapters.elementAtOrNull(at + 1));
+  }
 
   /// Where the page shown starts.
   ListeningPlace? _topOfPage() {
@@ -168,7 +226,7 @@ mixin _Listening on ConsumerState<ReaderView> {
   void _showPlayer() {
     if (!PhonePlayer.supported) return;
     final voice = _listening;
-    final book = _state._book;
+    final book = _bookNow;
     final chapter = voice?.chapter;
     final at = chapter == null ? -1 : book?.indexOfKey(chapter) ?? -1;
     if (voice == null || !voice.isOn || at < 0) {
@@ -398,7 +456,9 @@ mixin _Listening on ConsumerState<ReaderView> {
   void _keepUnseen() {
     final voice = _listening;
     final place = voice?.place;
-    if (!_state._hidden || !_follows || place == null) return;
+    if (!_state._hidden || place == null) return;
+    if (voice!.isGoing) unawaited(_readOnUnseen(place.chapter));
+    if (!_follows) return;
     _heardUnseen = place;
     unawaited(
       _state._places.reached(widget.bookId, place.chapter, atEnd: false),
@@ -406,7 +466,7 @@ mixin _Listening on ConsumerState<ReaderView> {
     ref
         .read(readerPositionProvider(widget.bookId).notifier)
         .save(ReaderPosition(place.chapter, place.block, place.offset));
-    if (!voice!.isGoing) unawaited(_state._places.flush(widget.bookId));
+    if (!voice.isGoing) unawaited(_state._places.flush(widget.bookId));
   }
 
   /// The app is back in view: the page goes to where the voice is, or where
@@ -414,7 +474,13 @@ mixin _Listening on ConsumerState<ReaderView> {
   void _listeningShown() {
     final heard = _heardUnseen;
     _heardUnseen = null;
+    _readOnAfter = null;
     final reader = _state;
+    // The voice may be in a chapter that came in meanwhile.
+    if (_newest case final book? when mounted) {
+      _newest = null;
+      setState(() => reader._takeBook(book));
+    }
     if (!mounted || heard == null) return;
     // What the reader was doing there wins.
     if (reader._searching || reader._picked != null) return;
