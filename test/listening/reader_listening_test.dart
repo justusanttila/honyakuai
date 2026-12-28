@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -109,6 +110,14 @@ void main() {
   Finder onPage(int paragraph) =>
       find.textContaining('Paragraph $paragraph of the opening');
   final listen = find.byKey(const Key('reader-listen'));
+  final play = find.byKey(const Key('listening-play'));
+
+  /// Loads the voice and has it read from the page shown.
+  Future<void> startReading(WidgetTester tester) async {
+    await tester.tap(listen);
+    await settle(tester);
+    await tester.tap(play);
+  }
 
   testWidgets('a build without the beta feature has no button', (tester) async {
     betaForTesting = {};
@@ -172,7 +181,112 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the pages follow the voice, and turning one by hand pauses it', (
+  /// How far down the screen the words that are marked lie.
+  Rect wordsAt(WidgetTester tester, int paragraph) =>
+      tester.getRect(onPage(paragraph));
+
+  testWidgets(
+    'the headphones load the voice, which waits for its play button',
+    (tester) async {
+      final db = (await tester.runAsync(readerDatabase))!;
+      addTearDown(db.close);
+      await pump(tester, db);
+      await tester.tap(listen);
+      await settle(tester);
+      expect(speech.log, contains('open'));
+      expect(speech.said, isEmpty);
+      expect(find.byTooltip('Go on reading aloud'), findsOneWidget);
+
+      // Its buttons move the place without a sound.
+      await tester.tap(find.byTooltip('Next sentence'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Next sentence'));
+      await settle(tester);
+      expect(speech.said, isEmpty);
+      await tester.tap(find.byTooltip('Previous sentence'));
+      await settle(tester);
+      expect(speech.said, isEmpty);
+      await tester.tap(play);
+      await settle(tester);
+      expect(speech.said.single, startsWith('Paragraph 1 of'));
+
+      // The headphones end it again.
+      await tester.tap(listen);
+      await settle(tester);
+      expect(play, findsNothing);
+      await unmount(tester);
+    },
+  );
+
+  testWidgets('the voice’s bar stays without the others, and the page '
+      'scrolls under it', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await startReading(tester);
+    await settle(tester);
+    // The line being read isn't under the bar at the top.
+    final title = find.byKey(const Key('reader-title-contents'));
+    expect(
+      wordsAt(tester, 1).top,
+      greaterThan(tester.getRect(title).bottom),
+      reason: 'the page came down',
+    );
+    final withBars = tester.getRect(play).top;
+    await showBars(tester);
+    expect(listen, findsNothing);
+    expect(tester.getRect(play).top, greaterThan(withBars + 40));
+
+    // Up by a drag, as far as the last line shows, and down again.
+    final before = wordsAt(tester, 1).top;
+    await tester.drag(onPage(2), const Offset(0, -300));
+    await settle(tester);
+    final up = before - wordsAt(tester, 1).top;
+    expect(up, inInclusiveRange(60, 140));
+    await tester.drag(onPage(2), const Offset(0, 300));
+    await settle(tester);
+    expect(wordsAt(tester, 1).top, before);
+
+    // Lines that come under the bar are moved up by themselves.
+    var last = 1;
+    while (onPage(last + 1).evaluate().isNotEmpty) {
+      last++;
+    }
+    for (var i = 0; i < last; i++) {
+      speech.speakNext();
+    }
+    await settle(tester);
+    expect(onPage(1), findsOneWidget, reason: 'the same page');
+    expect(before - wordsAt(tester, 1).top, up);
+    await unmount(tester);
+  });
+
+  testWidgets('the wheel scrolls under the voice’s bar before it turns the '
+      'page', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await startReading(tester);
+    await settle(tester);
+    await showBars(tester);
+    final before = wordsAt(tester, 1).top;
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(const Offset(200, 300)));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 200)));
+    await comeAlong(tester);
+    expect(onPage(1), findsOneWidget);
+    expect(wordsAt(tester, 1).top, lessThan(before - 50));
+    // The time between two pushes is measured in real time.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 260)),
+    );
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 200)));
+    await comeAlong(tester);
+    expect(onPage(1), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('paused on another page, its buttons go by that page', (
     tester,
   ) async {
     final db = (await tester.runAsync(readerDatabase))!;
@@ -180,9 +294,64 @@ void main() {
     await pump(tester, db);
     await tester.tap(listen);
     await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await comeAlong(tester);
+    expect(onPage(1), findsNothing);
+    await tester.tap(find.byTooltip('Next sentence'));
+    await comeAlong(tester);
+    expect(onPage(1), findsNothing);
+    expect(find.text('Back to where the voice was'), findsNothing);
+    await tester.tap(play);
+    await settle(tester);
+    expect(
+      find.textContaining(speech.said.single.substring(0, 24)),
+      findsOneWidget,
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('a ring round the play button warns of a slow device', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    final ring = find.byKey(const Key('listening-pace'));
+    Color color() =>
+        ((tester.widget<DecoratedBox>(ring).decoration as BoxDecoration).border!
+                as Border)
+            .top
+            .color;
+    await startReading(tester);
+    await settle(tester);
+    expect(ring, findsNothing);
+    await tester.tap(listen);
+    await settle(tester);
+
+    for (final (madeIn, warning) in [
+      (800, const Color(0xFFF5A623)),
+      (2000, const Color(0xFFE5533D)),
+    ]) {
+      await unmount(tester);
+      speech = FakeSpeech()..madeIn = Duration(milliseconds: madeIn);
+      await pump(tester, db);
+      await startReading(tester);
+      await settle(tester);
+      expect(color(), warning);
+    }
+    expect(find.byTooltip(RegExp('Too slow for listening')), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('the pages follow the voice, and turning one by hand pauses it', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await startReading(tester);
+    await settle(tester);
     expect(speech.said, ['Opening']);
-    // The bars are out of the way once the voice speaks.
-    expect(listen, findsNothing);
 
     // On to the next page and the one after.
     expect(onPage(1), findsOneWidget);
@@ -202,7 +371,7 @@ void main() {
     await speakTo(turned);
     expect(onPage(turned), findsOneWidget);
     expect(onPage(1), findsNothing);
-    expect(find.text('Back to the voice'), findsNothing);
+    expect(find.text('Back to where the voice was'), findsNothing);
 
     // Turned back by hand, it is quiet until it is let go on, and then
     // reads from the top of the page shown.
@@ -212,11 +381,11 @@ void main() {
     expect(onPage(1), findsOneWidget);
     expect(speech.log.last, 'pause');
     expect(speech.said, isEmpty);
-    expect(find.text('Back to the voice'), findsOneWidget);
+    expect(find.text('Back to where the voice was'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await settle(tester);
     expect(speech.said, ['Opening']);
-    expect(find.text('Back to the voice'), findsNothing);
+    expect(find.text('Back to where the voice was'), findsNothing);
 
     await unmount(tester);
     expect(speech.log.last, 'close');
@@ -228,7 +397,7 @@ void main() {
     final db = (await tester.runAsync(() => readerDatabase(longer: 8)))!;
     addTearDown(db.close);
     await pump(tester, db);
-    await tester.tap(listen);
+    await startReading(tester);
     await comeAlong(tester);
     // To the paragraph that goes over to the next page.
     var last = 1;
@@ -244,7 +413,7 @@ void main() {
     expect(onPage(1), findsNothing);
     expect(onPage(last + 1), findsOneWidget);
     expect(speech.said, hasLength(last + 1), reason: 'it did not start again');
-    expect(find.text('Back to the voice'), findsNothing);
+    expect(find.text('Back to where the voice was'), findsNothing);
     await unmount(tester);
   });
 
@@ -254,15 +423,15 @@ void main() {
     final db = (await tester.runAsync(readerDatabase))!;
     addTearDown(db.close);
     await pump(tester, db);
-    await tester.tap(listen);
+    await startReading(tester);
     await comeAlong(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await comeAlong(tester);
     // Nothing is read until it is let go on, and there is a way back.
     expect(speech.said, ['Opening']);
-    expect(find.text('Back to the voice'), findsOneWidget);
-    await tester.tap(find.text('Back to the voice'));
+    expect(find.text('Back to where the voice was'), findsOneWidget);
+    await tester.tap(find.text('Back to where the voice was'));
     await comeAlong(tester);
     expect(onPage(1), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
@@ -281,7 +450,7 @@ void main() {
       find.textContaining(speech.said.last.substring(0, 24)),
       findsOneWidget,
     );
-    expect(find.text('Back to the voice'), findsNothing);
+    expect(find.text('Back to where the voice was'), findsNothing);
 
     // Turned back to where it was paused, it goes on mid-sentence.
     await tester.tap(find.byTooltip('Pause'));
@@ -300,10 +469,8 @@ void main() {
     final db = (await tester.runAsync(readerDatabase))!;
     addTearDown(db.close);
     await pump(tester, db);
-    await tester.tap(listen);
+    await startReading(tester);
     await settle(tester);
-    await showBars(tester);
-    expect(find.text('30 s ready'), findsNothing);
     await tester.tap(find.byTooltip('Pause'));
     await tester.pump();
     expect(speech.log.last, 'pause');
@@ -329,9 +496,8 @@ void main() {
     addTearDown(db.close);
     await pump(tester, db);
     tester.view.physicalSize = const Size(400, 1000);
-    await tester.tap(listen);
+    await startReading(tester);
     await settle(tester);
-    await showBars(tester);
     await tester.tap(find.byTooltip('Voice and speed'));
     await settle(tester);
     expect(find.text('Go on listening'), findsNothing);
@@ -371,12 +537,11 @@ void main() {
     addTearDown(db.close);
     await pump(tester, db);
     tester.view.physicalSize = const Size(400, 1000);
-    await tester.tap(listen);
+    await startReading(tester);
     await settle(tester);
-    await showBars(tester);
     await tester.tap(find.byTooltip('Voice and speed'));
     await settle(tester);
-    expect(find.text('Pippa, UK female'), findsOneWidget);
+    expect(find.text('Tilly, UK female'), findsOneWidget);
     final voices = find.byKey(const Key('listening-voice'));
     await tester.tap(voices);
     await settle(tester);
@@ -395,6 +560,65 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('voices are narrowed down by tags, and favorites come first', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    tester.view.physicalSize = const Size(400, 1000);
+    await tester.tap(listen);
+    await settle(tester);
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+    final voices = find.byKey(const Key('listening-voice'));
+    List<String> names() => [
+      for (final text in tester.widgetList<Text>(
+        find.descendant(
+          of: find.byType(MenuItemButton),
+          matching: find.byType(Text),
+        ),
+      ))
+        if (text.maxLines == 1) text.data!,
+    ];
+    await tester.tap(voices);
+    await settle(tester);
+    expect(names(), [...names()]..sort());
+    expect(find.text('Favorites'), findsNothing);
+
+    await tester.tap(find.widgetWithText(FilterChip, 'UK'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilterChip, 'Male'));
+    await settle(tester);
+    expect(names(), isNotEmpty);
+    expect(names(), everyElement(endsWith(', UK male')));
+    // The other kind takes its place.
+    await tester.tap(find.widgetWithText(FilterChip, 'Female'));
+    await settle(tester);
+    expect(names(), everyElement(endsWith(', UK female')));
+
+    final tilly = find.widgetWithText(MenuItemButton, 'Tilly, UK female');
+    await tester.ensureVisible(tilly);
+    await tester.tap(
+      find.descendant(of: tilly, matching: find.byIcon(Icons.star_border)),
+    );
+    await settle(tester);
+    expect(names(), hasLength(greaterThan(1)), reason: 'the list stays open');
+    await tester.tapAt(const Offset(200, 5));
+    await settle(tester);
+    if (voices.evaluate().isEmpty) {
+      await tester.tap(find.byTooltip('Voice and speed'));
+      await settle(tester);
+    }
+    await tester.tap(voices);
+    await settle(tester);
+    expect(names().first, 'Tilly, UK female');
+    await tester.tap(find.widgetWithText(FilterChip, 'Favorites'));
+    await settle(tester);
+    expect(names(), ['Tilly, UK female']);
+    await unmount(tester);
+  });
+
   testWidgets('with touch locked the volume buttons still set the volume '
       'while the voice reads', (tester) async {
     final db = (await tester.runAsync(readerDatabase))!;
@@ -409,9 +633,8 @@ void main() {
       () => messenger.setMockMethodCallHandler(VolumeKeys.channel, null),
     );
     await pump(tester, db);
-    await tester.tap(listen);
+    await startReading(tester);
     await settle(tester);
-    await showBars(tester);
     await tester.tap(find.byKey(const Key('reader-lock')));
     await settle(tester);
     expect(find.text('Touch is locked. Go back to unlock.'), findsOneWidget);
@@ -431,7 +654,7 @@ void main() {
     final db = (await tester.runAsync(readerDatabase))!;
     addTearDown(db.close);
     await pump(tester, db);
-    await tester.tap(listen);
+    await startReading(tester);
     await settle(tester);
     while (!speech.said.last.startsWith('The second')) {
       speech.speakNext();
@@ -477,7 +700,7 @@ void main() {
       final db = (await tester.runAsync(readerDatabase))!;
       addTearDown(db.close);
       await pump(tester, db);
-      await tester.tap(listen);
+      await startReading(tester);
       await settle(tester);
       expect(shown(), {
         'title': 'Opening',
@@ -519,7 +742,7 @@ void main() {
       final db = (await tester.runAsync(readerDatabase))!;
       addTearDown(db.close);
       await pump(tester, db);
-      await tester.tap(listen);
+      await startReading(tester);
       await settle(tester);
       for (final state in [
         AppLifecycleState.inactive,
@@ -583,7 +806,7 @@ void main() {
       final db = (await tester.runAsync(readerDatabase))!;
       addTearDown(db.close);
       await pump(tester, db);
-      await tester.tap(listen);
+      await startReading(tester);
       await settle(tester);
       expect(onPage(1), findsOneWidget);
     }
@@ -610,7 +833,7 @@ void main() {
       show(tester, true);
       await settle(tester);
       expect(onPage(20), findsOneWidget);
-      expect(find.text('Back to the voice'), findsNothing);
+      expect(find.text('Back to where the voice was'), findsNothing);
       await unmount(tester);
     });
 
@@ -620,7 +843,7 @@ void main() {
       final db = (await tester.runAsync(readerDatabase))!;
       addTearDown(db.close);
       await pump(tester, db);
-      await tester.tap(listen);
+      await startReading(tester);
       await settle(tester);
       show(tester, false);
 

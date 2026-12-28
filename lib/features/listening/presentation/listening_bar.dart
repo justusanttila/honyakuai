@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../reader/presentation/reader_settings.dart';
 import '../domain/book_listening.dart';
 
-/// The voice's buttons, over the page buttons in the reader's bar.
+/// The voice's buttons, floating over the bottom of the page for as long as
+/// the voice is on. Its outline curves round the play button, which stands
+/// out above and below.
 class ListeningBar extends StatelessWidget {
   const ListeningBar({
     super.key,
@@ -13,7 +18,6 @@ class ListeningBar extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     required this.onSettings,
-    this.onBackToVoice,
   });
 
   final BookListening listening;
@@ -23,114 +27,256 @@ class ListeningBar extends StatelessWidget {
   final VoidCallback onNext;
   final VoidCallback onSettings;
 
-  /// Goes to the page the voice is on; null while it is the one shown.
-  final VoidCallback? onBackToVoice;
+  /// From the top of the curve over the play button to the bottom of the one
+  /// under it.
+  static const height = 84.0;
+
+  static const _maxWidth = 420.0;
 
   @override
   Widget build(BuildContext context) {
-    final preparing = listening.status == ListeningStatus.preparing;
-    final paused = listening.status == ListeningStatus.paused;
-    Widget button(String tooltip, IconData icon, VoidCallback? onPressed) =>
+    Widget button(String tooltip, Widget icon, VoidCallback onPressed) =>
         IconButton(
           tooltip: tooltip,
-          visualDensity: VisualDensity.compact,
-          icon: Icon(icon),
+          icon: icon,
           color: colors.muted,
-          disabledColor: colors.muted.withValues(alpha: 0.3),
           onPressed: onPressed,
         );
-    final style = Theme.of(
-      context,
-    ).textTheme.bodySmall?.copyWith(color: colors.muted);
-    return SizedBox(
-      height: 44,
-      child: Row(
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _maxWidth),
+      child: SizedBox(
+        height: height,
+        child: Material(
+          color: colors.bar,
+          elevation: 3,
+          shadowColor: Colors.black54,
+          shape: _BarShape(
+            side: BorderSide(color: colors.muted.withValues(alpha: 0.35)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            children: [
+              const SizedBox(width: 4),
+              button('Voice and speed', const Icon(Icons.tune), onSettings),
+              const Spacer(),
+              button(
+                'Previous sentence',
+                const Icon(Icons.replay, size: 28),
+                onPrevious,
+              ),
+              SizedBox(
+                width: height,
+                child: Center(child: _playButton(context)),
+              ),
+              button(
+                'Next sentence',
+                Transform.flip(
+                  flipX: true,
+                  child: const Icon(Icons.replay, size: 28),
+                ),
+                onNext,
+              ),
+              const Spacer(),
+              button(
+                'Stop reading aloud',
+                const Icon(Icons.close),
+                listening.stop,
+              ),
+              const SizedBox(width: 4),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _playButton(BuildContext context) {
+    final preparing = listening.status == ListeningStatus.preparing;
+    final going = listening.isGoing;
+    final pace = listening.keepsUp;
+    final warning = switch (pace) {
+      ListeningPace.tight => const Color(0xFFF5A623),
+      ListeningPace.slow => const Color(0xFFE5533D),
+      _ => null,
+    };
+    final action = going ? 'Pause' : 'Go on reading aloud';
+    return SizedBox.square(
+      dimension: 74,
+      child: Stack(
+        alignment: Alignment.center,
         children: [
-          button('Previous sentence', Icons.fast_rewind, onPrevious),
           if (preparing)
-            SizedBox(
-              width: 40,
-              child: Center(
-                child: SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    color: colors.muted,
+            Positioned.fill(
+              child: CircularProgressIndicator(
+                strokeWidth: 3,
+                color: warning ?? colors.muted,
+              ),
+            )
+          else if (warning != null)
+            Positioned.fill(
+              child: DecoratedBox(
+                key: const Key('listening-pace'),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: warning, width: 3),
+                ),
+              ),
+            ),
+          SizedBox.square(
+            dimension: 64,
+            child: Tooltip(
+              // Colour alone doesn't tell everyone.
+              message: warning == null ? action : '$action. ${pace!.label}',
+              child: Material(
+                color: colors.text,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const Key('listening-play'),
+                  onTap: onToggle,
+                  child: Icon(
+                    going ? Icons.pause : Icons.play_arrow,
+                    size: 36,
+                    color: colors.background,
                   ),
                 ),
               ),
-            )
-          else
-            button(
-              paused ? 'Go on reading aloud' : 'Pause',
-              paused ? Icons.play_arrow : Icons.pause,
-              onToggle,
-            ),
-          button('Next sentence', Icons.fast_forward, onNext),
-          Expanded(
-            child: Center(
-              child: onBackToVoice != null
-                  ? TextButton(
-                      onPressed: onBackToVoice,
-                      style: TextButton.styleFrom(foregroundColor: colors.text),
-                      child: const Text(
-                        'Back to the voice',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    )
-                  : preparing
-                  ? Text('Getting the voice ready…', style: style, maxLines: 1)
-                  : ValueListenableBuilder(
-                      valueListenable: listening.ahead,
-                      builder: (context, ahead, _) =>
-                          _Ahead(ahead, style: style),
-                    ),
             ),
           ),
-          button('Voice and speed', Icons.tune, onSettings),
-          button('Stop reading aloud', Icons.close, listening.stop),
         ],
       ),
     );
   }
 }
 
-/// How much speech is ready ahead of the voice. When it runs out the voice
-/// has to wait, which this shows coming, by shape as well as colour.
-class _Ahead extends StatelessWidget {
-  const _Ahead(this.seconds, {this.style});
+/// A bar with round ends and a circle over its middle, drawn as one outline
+/// with the corners between them rounded.
+class _BarShape extends ShapeBorder {
+  const _BarShape({required this.side});
 
-  final int? seconds;
-  final TextStyle? style;
+  final BorderSide side;
+
+  static const _barHeight = 56.0;
+  static const _circle = 42.0;
+  static const _corner = 10.0;
 
   @override
-  Widget build(BuildContext context) {
-    final seconds = this.seconds;
-    // All of it is ready: nothing can run out.
-    if (seconds == null) return const SizedBox.shrink();
-    final (icon, color) = seconds >= 20
-        ? (Icons.check_circle_outline, const Color(0xFF4CAF50))
-        : seconds >= 5
-        ? (Icons.timelapse, const Color(0xFFF5A623))
-        : (Icons.warning_amber, const Color(0xFFE5533D));
-    return Tooltip(
-      message: 'Speech ready ahead of the voice',
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              '$seconds s ready',
-              style: style,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
+  EdgeInsetsGeometry get dimensions => EdgeInsets.zero;
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {
+    // The border is drawn along the outline, and not cut off at the edge.
+    final box = rect.deflate(side.width / 2);
+    final middle = box.center;
+    const half = _barHeight / 2;
+    const end = Radius.circular(half);
+    const corner = Radius.circular(_corner);
+    const circle = Radius.circular(_circle - 0.5);
+    // Each corner's own circle touches the bar's edge and the big circle.
+    const reach = _circle - 0.5 + _corner;
+    const cornerY = half + _corner;
+    final cornerX = math.sqrt(reach * reach - cornerY * cornerY);
+    const onCircle = (_circle - 0.5) / reach;
+    final touchX = cornerX * onCircle;
+    const touchY = cornerY * onCircle;
+    Offset at(double x, double y) => middle + Offset(x, y);
+    final left = box.left - middle.dx + half;
+    final right = box.right - middle.dx - half;
+    return Path()
+      ..moveTo(middle.dx + left, middle.dy - half)
+      ..lineTo(middle.dx - cornerX, middle.dy - half)
+      ..arcToPoint(at(-touchX, -touchY), radius: corner, clockwise: false)
+      ..arcToPoint(at(touchX, -touchY), radius: circle)
+      ..arcToPoint(at(cornerX, -half), radius: corner, clockwise: false)
+      ..lineTo(middle.dx + right, middle.dy - half)
+      ..arcToPoint(at(right, half), radius: end)
+      ..lineTo(middle.dx + cornerX, middle.dy + half)
+      ..arcToPoint(at(touchX, touchY), radius: corner, clockwise: false)
+      ..arcToPoint(at(-touchX, touchY), radius: circle)
+      ..arcToPoint(at(-cornerX, half), radius: corner, clockwise: false)
+      ..lineTo(middle.dx + left, middle.dy + half)
+      ..arcToPoint(at(left, -half), radius: end)
+      ..close();
+  }
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      getOuterPath(rect, textDirection: textDirection);
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
+      canvas.drawPath(getOuterPath(rect), side.toPaint());
+
+  @override
+  ShapeBorder scale(double t) => _BarShape(side: side.scale(t));
+}
+
+/// Over the voice's bar: the way back to its page while another one is
+/// shown, or that the voice is still loading.
+class ListeningChip extends StatelessWidget {
+  const ListeningChip({
+    super.key,
+    required this.colors,
+    required this.text,
+    this.onTap,
+  });
+
+  final ReaderColors colors;
+  final String text;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: colors.bar,
+    elevation: 2,
+    shape: StadiumBorder(
+      side: BorderSide(color: colors.muted.withValues(alpha: 0.35)),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Text(
+          text,
+          style: TextStyle(color: onTap == null ? colors.muted : colors.text),
+        ),
       ),
+    ),
+  );
+}
+
+/// Shows [child] once it has been wanted for a moment, so that what is over
+/// at once doesn't flash.
+class ShownLate extends StatefulWidget {
+  const ShownLate({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<ShownLate> createState() => _ShownLateState();
+}
+
+class _ShownLateState extends State<ShownLate> {
+  bool _shows = false;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(
+      const Duration(milliseconds: 600),
+      () => setState(() => _shows = true),
     );
   }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _shows ? widget.child : const SizedBox.shrink();
 }

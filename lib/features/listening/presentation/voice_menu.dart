@@ -15,6 +15,8 @@ class VoiceMenu<T> extends StatefulWidget {
     required this.shown,
     required this.titleOf,
     this.detailOf,
+    this.tags = const [],
+    this.favorites,
     required this.onChosen,
   });
 
@@ -33,6 +35,18 @@ class VoiceMenu<T> extends StatefulWidget {
 
   /// A second line, or null for none.
   final String? Function(T entry)? detailOf;
+
+  /// What the list can be narrowed to with a tap. Only one of a group is on
+  /// at a time.
+  final List<({String label, int group, bool Function(T entry) isOf})> tags;
+
+  /// Which entries come first, and what turns that on and off; null for a
+  /// list without favorites.
+  final ({
+    bool Function(T entry) has,
+    void Function(T entry, bool favorite) onChanged,
+  })?
+  favorites;
   final ValueChanged<T> onChosen;
 
   @override
@@ -46,6 +60,14 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
   /// The field's width, for the menu's, as measured when it opened.
   double _width = 280;
 
+  /// The labels of the tags that are on, and whether only the favorites show.
+  final _on = <String>{};
+  bool _onlyFavorites = false;
+
+  /// The indexes of those that were favorites when the menu opened: they stay
+  /// first, and the list still, while others are chosen.
+  Set<int> _first = const {};
+
   @override
   void dispose() {
     _search.dispose();
@@ -56,14 +78,63 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
 
   List<(int, T)> get _found {
     final query = _search.text.trim();
-    return [
+    final tags = widget.tags.where((tag) => _on.contains(tag.label));
+    final found = [
       for (final (i, entry) in widget.entries.indexed)
         if (menuEntryMatches(
-          '${widget.titleOf(entry)} ${_detail(entry) ?? ''}',
-          query,
-        ))
+              '${widget.titleOf(entry)} ${_detail(entry) ?? ''}',
+              query,
+            ) &&
+            tags.every((tag) => tag.isOf(entry)) &&
+            (!_onlyFavorites || _isFavorite(entry) || _first.contains(i)))
           (i, entry),
     ];
+    return [
+      ...found.where((e) => _first.contains(e.$1)),
+      ...found.where((e) => !_first.contains(e.$1)),
+    ];
+  }
+
+  bool _isFavorite(T entry) => widget.favorites?.has(entry) ?? false;
+
+  /// The tags that tell some entries from the others.
+  Widget _tags() {
+    Widget chip(String label, bool on, ValueChanged<bool> onSelected) =>
+        FilterChip(
+          label: Text(label),
+          selected: on,
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          onSelected: (on) => setState(() => onSelected(on)),
+        );
+    final shown = [
+      for (final tag in widget.tags)
+        if (widget.entries.any(tag.isOf) && !widget.entries.every(tag.isOf))
+          tag,
+    ];
+    final favorites = widget.entries.any(_isFavorite) || _onlyFavorites;
+    if (shown.isEmpty && !favorites) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          if (favorites)
+            chip('Favorites', _onlyFavorites, (on) => _onlyFavorites = on),
+          for (final tag in shown)
+            chip(tag.label, _on.contains(tag.label), (on) {
+              _on.removeWhere(
+                (label) => widget.tags.any(
+                  (other) => other.label == label && other.group == tag.group,
+                ),
+              );
+              if (on) _on.add(tag.label);
+            }),
+        ],
+      ),
+    );
   }
 
   @override
@@ -81,28 +152,56 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
       ),
       alignmentOffset: const Offset(0, 4),
       onClose: () {
-        if (mounted && _search.text.isNotEmpty) setState(_search.clear);
+        if (!mounted) return;
+        setState(() {
+          _search.clear();
+          _on.clear();
+          _onlyFavorites = false;
+        });
       },
       menuChildren: [
         MenuSearchList(
-          query: _search.text.trim(),
+          query: '${_search.text.trim()} $_on $_onlyFavorites',
           selected: found.indexWhere((e) => e.$1 == widget.selected),
-          search: MenuSearchField(
-            controller: _search,
-            hint: widget.hint,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: () {
-              if (_search.text.trim().isEmpty || _found.isEmpty) return;
-              final first = _found.first.$2;
-              _menu.close();
-              widget.onChosen(first);
-            },
+          search: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MenuSearchField(
+                controller: _search,
+                hint: widget.hint,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: () {
+                  if (_search.text.trim().isEmpty || _found.isEmpty) return;
+                  final first = _found.first.$2;
+                  _menu.close();
+                  widget.onChosen(first);
+                },
+              ),
+              _tags(),
+            ],
           ),
           children: [
             for (final (i, entry) in found)
               MenuItemButton(
                 onPressed: () => widget.onChosen(entry),
                 style: menuEntryStyle(context, selected: i == widget.selected),
+                trailingIcon: widget.favorites == null
+                    ? null
+                    : IconButton(
+                        tooltip: _isFavorite(entry)
+                            ? 'Remove from favorites'
+                            : 'Add to favorites',
+                        icon: Icon(
+                          _isFavorite(entry) ? Icons.star : Icons.star_border,
+                          color: _isFavorite(entry)
+                              ? const Color(0xFFF5A623)
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                        onPressed: () => widget.favorites!.onChanged(
+                          entry,
+                          !_isFavorite(entry),
+                        ),
+                      ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Column(
@@ -139,9 +238,13 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
         onTap: () {
           if (controller.isOpen) return controller.close();
           final width = (context.findRenderObject() as RenderBox?)?.size.width;
-          if (width != null && width != _width) {
-            setState(() => _width = width);
-          }
+          setState(() {
+            _width = width ?? _width;
+            _first = {
+              for (final (i, entry) in widget.entries.indexed)
+                if (_isFavorite(entry)) i,
+            };
+          });
           controller.open();
         },
         child: InputDecorator(

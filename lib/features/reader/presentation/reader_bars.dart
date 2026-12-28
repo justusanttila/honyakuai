@@ -135,6 +135,8 @@ class _TopBar extends StatelessWidget {
     required this.bookmarked,
     required this.onBookmark,
     required this.onListen,
+    required this.listening,
+    required this.onLock,
   });
 
   final String title;
@@ -149,8 +151,13 @@ class _TopBar extends StatelessWidget {
   final bool bookmarked;
   final VoidCallback? onBookmark;
 
-  /// Reads the book aloud from this page; null where it can't be.
+  /// Gets the voice ready to read from this page, or stops it while it is on
+  /// ([listening]); null where the book can't be read aloud.
   final VoidCallback? onListen;
+  final bool listening;
+
+  /// Turns touch off; null where there would be no way to turn pages then.
+  final VoidCallback? onLock;
 
   @override
   Widget build(BuildContext context) {
@@ -184,10 +191,21 @@ class _TopBar extends StatelessWidget {
           if (onListen != null)
             IconButton(
               key: const Key('reader-listen'),
-              tooltip: 'Listen from this page',
+              tooltip: listening ? 'Stop listening' : 'Listen from this page',
               icon: const Icon(Icons.headphones),
-              color: colors.muted,
+              style: listening
+                  ? IconButton.styleFrom(backgroundColor: colors.spoken)
+                  : null,
+              color: listening ? colors.text : colors.muted,
               onPressed: onListen,
+            ),
+          if (onLock != null)
+            IconButton(
+              key: const Key('reader-lock'),
+              tooltip: 'Lock touch',
+              icon: const Icon(Icons.lock_outline),
+              color: colors.muted,
+              onPressed: onLock,
             ),
           IconButton(
             tooltip: 'Find in the book',
@@ -274,9 +292,7 @@ class _BottomBar extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     required this.runBar,
-    this.onLock,
     this.scrubber,
-    this.listening,
   });
 
   /// The running translation's bar, under the page buttons.
@@ -287,14 +303,8 @@ class _BottomBar extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
 
-  /// Turns touch off; null where there would be no way to turn pages then.
-  final VoidCallback? onLock;
-
   /// The page slider, shown above the page buttons.
   final Widget? scrubber;
-
-  /// The voice's buttons while the book is read aloud, above it all.
-  final Widget? listening;
 
   @override
   Widget build(BuildContext context) {
@@ -312,15 +322,6 @@ class _BottomBar extends StatelessWidget {
             color: colors.muted,
             onPressed: onPrevious,
           ),
-          if (onLock != null)
-            IconButton(
-              key: const Key('reader-lock'),
-              tooltip: 'Lock touch',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.lock_outline, size: 20),
-              color: colors.muted,
-              onPressed: onLock,
-            ),
           Expanded(
             child: Text(status, textAlign: TextAlign.center, style: style),
           ),
@@ -338,7 +339,7 @@ class _BottomBar extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [?listening, ?scrubber, buttons, runBar],
+      children: [?scrubber, buttons, runBar],
     );
   }
 }

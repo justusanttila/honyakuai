@@ -9,7 +9,9 @@ import '../../../core/providers/settings_provider.dart';
 import '../domain/book_listening.dart';
 import '../domain/listening_settings.dart';
 import '../listening_providers.dart';
+import 'own_voice_dialog.dart';
 import 'voice_menu.dart';
+import 'voice_tags.dart';
 
 const _sample =
     'The rain had stopped by the time she reached the gate. '
@@ -91,6 +93,67 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     _key.clear();
     setState(() => _changesKey = false);
     if (ref.read(listeningSettingsProvider).onlineVoice != null) _hearChange();
+  }
+
+  Future<void> _addVoice() async {
+    final id = await OwnVoiceDialog.show(context);
+    if (id != null && mounted) _change(voice: id);
+  }
+
+  Future<void> _removeVoice(SpeechVoice voice) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${voice.name}?'),
+        content: const Text(
+          'Its file is deleted from this device. You can add it again from '
+          'Gradium Studio.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    await ref.read(voiceFilesProvider.notifier).removeVoice(voice.id);
+    if (mounted) _hearChange();
+  }
+
+  Widget _voiceMenu(
+    ListeningSettings settings,
+    List<SpeechVoice> voices,
+    SpeechVoice chosen,
+    ValueChanged<SpeechVoice> onChosen,
+  ) {
+    final sorted = byName(voices);
+    return VoiceMenu<SpeechVoice>(
+      key: const Key('listening-voice'),
+      label: 'Voice',
+      hint: 'Search voices',
+      entries: sorted,
+      selected: sorted.indexWhere((voice) => voice.id == chosen.id),
+      shown: chosen.name,
+      titleOf: (voice) => voice.name,
+      detailOf: (voice) => voice.description,
+      tags: [
+        for (final tag in VoiceTag.values)
+          (label: tag.label, group: tag.group, isOf: tag.isOf),
+      ],
+      favorites: (
+        has: (voice) => settings.favorites.contains(voice.id),
+        onChanged: (voice, favorite) => ref
+            .read(listeningSettingsProvider.notifier)
+            .favor(voice.id, favorite: favorite),
+      ),
+      onChosen: onChosen,
+    );
   }
 
   Future<void> _try() => _listening.tryVoice(_sample);
@@ -225,7 +288,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
       else if (!models.hasValue)
         const LinearProgressIndicator()
       else if (chosen != null)
-        ..._onlineVoice(service, models.requireValue, chosen, quiet)
+        ..._onlineVoice(service, models.requireValue, chosen, settings, quiet)
       else
         Text('${service.label} has no English voices now.', style: quiet),
       if (chosen != null) ...[
@@ -289,6 +352,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     OnlineSpeechService service,
     List<OnlineSpeechModel> models,
     OnlineVoice chosen,
+    ListeningSettings settings,
     TextStyle? quiet,
   ) {
     void choose(OnlineSpeechModel model, SpeechVoice voice) {
@@ -327,16 +391,11 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         style: quiet,
       ),
       const SizedBox(height: 16),
-      VoiceMenu(
-        key: const Key('listening-voice'),
-        label: 'Voice',
-        hint: 'Search voices',
-        entries: model.voices,
-        selected: model.voices.indexWhere((v) => v.id == chosen.voice.id),
-        shown: chosen.voice.name,
-        titleOf: (voice) => voice.name,
-        detailOf: (voice) => voice.description,
-        onChosen: (voice) => choose(model, voice),
+      _voiceMenu(
+        settings,
+        model.voices,
+        chosen.voice,
+        (voice) => choose(model, voice),
       ),
     ];
   }
@@ -469,7 +528,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     TextStyle? quiet,
   ) {
     final pace = _listening.pace;
-    final voice = deviceSpeechModel.voices.firstWhere(
+    final voice = settings.deviceVoices.firstWhere(
       (voice) => voice.id == settings.voice,
     );
     return [
@@ -484,18 +543,28 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
           ),
         ),
       const SizedBox(height: 20),
-      VoiceMenu(
-        key: const Key('listening-voice'),
-        label: 'Voice',
-        hint: 'Search voices',
-        entries: deviceSpeechModel.voices,
-        selected: deviceSpeechModel.voices.indexOf(voice),
-        shown: voice.name,
-        titleOf: (voice) => voice.name,
-        detailOf: (voice) => voice.description,
-        onChosen: (voice) => _change(voice: voice.id),
+      _voiceMenu(
+        settings,
+        settings.deviceVoices,
+        voice,
+        (voice) => _change(voice: voice.id),
       ),
-      const SizedBox(height: 16),
+      Wrap(
+        children: [
+          TextButton.icon(
+            icon: const Icon(Icons.add),
+            label: const Text('Add your own voice'),
+            onPressed: _addVoice,
+          ),
+          if (settings.ownVoices.contains(voice))
+            TextButton.icon(
+              icon: const Icon(Icons.delete_outline),
+              label: Text('Remove ${voice.name}'),
+              onPressed: () => _removeVoice(voice),
+            ),
+        ],
+      ),
+      const SizedBox(height: 8),
       ..._speedSlider(settings, theme, quiet, (
         min: deviceSpeechModel.slowest,
         max: deviceSpeechModel.fastest,

@@ -94,7 +94,7 @@ dependencies:
   read_aloud:
     git:
       url: https://github.com/justusanttila/read_aloud.git
-      ref: f34b8e749a866562f3e393b16a2291023b07b715
+      ref: bd28da7e8a4c5695c4a754a6b9a2ad4bd6be55fe
   # Keeps the screen on while listening
   wakelock_plus: ^1.8.0
   package_info_plus: ^10.2.2

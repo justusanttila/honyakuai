@@ -26,6 +26,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import android.view.KeyEvent
+import android.view.ViewConfiguration
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
@@ -190,6 +192,13 @@ class ListeningService : Service() {
     /** Whether the voice goes on by itself once the other audio is over. */
     private var goesOnAfter = false
 
+    /** A press of the headphones' one button that may be the first of two. */
+    private var pressedOnce = false
+    private val playOrPause = Runnable {
+        pressedOnce = false
+        pressed(if (ListeningPlayer.shown?.playing == true) PAUSE else PLAY)
+    }
+
     /** Paused for long, the player goes; the reader still has its place. */
     private val giveUp = Runnable { finish() }
 
@@ -266,7 +275,9 @@ class ListeningService : Service() {
                     override fun onPause() = pressed(PAUSE)
                     override fun onStop() = pressed(STOP)
                     override fun onSkipToPrevious() = pressed(PREVIOUS)
-                    override fun onSkipToNext() = pressed(NEXT)
+                    override fun onSkipToNext() = pressed(PREVIOUS)
+                    override fun onMediaButtonEvent(intent: Intent): Boolean =
+                        headphones(intent) || super.onMediaButtonEvent(intent)
                     override fun onSeekTo(pos: Long) {
                         goesOnAfter = false
                         ListeningPlayer.press(SEEK, pos)
@@ -294,6 +305,48 @@ class ListeningService : Service() {
         if (action != null) pressed(action)
         if (ListeningPlayer.shown == null) finish()
         return START_NOT_STICKY
+    }
+
+    /**
+     * The buttons of headphones. Whichever way they skip, they go a sentence
+     * back: what was just missed is what one wants to hear again without
+     * taking the phone out. Android would pass a skip on only with its own
+     * skip buttons in the player, where the round arrows are.
+     *
+     * A single button plays and pauses, and pressed twice it goes back too.
+     */
+    private fun headphones(intent: Intent): Boolean {
+        @Suppress("DEPRECATION")
+        val sent: KeyEvent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+        } else {
+            intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+        }
+        val event = sent ?: return false
+        val isPress = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_NEXT,
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_MEDIA_REWIND,
+            -> if (isPress) pressed(PREVIOUS)
+            KeyEvent.KEYCODE_HEADSETHOOK,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            -> if (isPress) {
+                handler.removeCallbacks(playOrPause)
+                if (pressedOnce) {
+                    pressedOnce = false
+                    pressed(PREVIOUS)
+                } else {
+                    pressedOnce = true
+                    handler.postDelayed(
+                        playOrPause,
+                        ViewConfiguration.getDoubleTapTimeout().toLong(),
+                    )
+                }
+            }
+            else -> return false
+        }
+        return true
     }
 
     private fun pressed(command: String) {
@@ -399,7 +452,9 @@ class ListeningService : Service() {
 
     /**
      * From Android 13 on the player's buttons come from here: a sentence
-     * back and on beside play, and the chapters outside them.
+     * back and on beside play, and the chapters outside them. The first two
+     * take the places of Android's own skip buttons, which would show other
+     * icons, as long as those aren't among the actions.
      */
     private fun playbackState(shown: ListeningPlayer.Shown?): PlaybackState =
         PlaybackState.Builder()
@@ -408,8 +463,6 @@ class ListeningService : Service() {
                     PlaybackState.ACTION_PAUSE or
                     PlaybackState.ACTION_PLAY_PAUSE or
                     PlaybackState.ACTION_STOP or
-                    PlaybackState.ACTION_SKIP_TO_PREVIOUS or
-                    PlaybackState.ACTION_SKIP_TO_NEXT or
                     (if ((shown?.length ?: -1L) > 0) PlaybackState.ACTION_SEEK_TO else 0L),
             )
             .setState(
@@ -422,6 +475,8 @@ class ListeningService : Service() {
                 shown?.at ?: PlaybackState.PLAYBACK_POSITION_UNKNOWN,
                 if (shown?.moving == true) 1f else 0f,
             )
+            .addCustomAction(PREVIOUS, "Previous sentence", R.drawable.ic_previous_sentence)
+            .addCustomAction(NEXT, "Next sentence", R.drawable.ic_next_sentence)
             .addCustomAction(
                 PREVIOUS_CHAPTER,
                 "Previous chapter",

@@ -54,8 +54,24 @@ void main() {
 
     test('with a voice of Kokoro’s start with the first of now', () {
       final old = stored({'voice': 'bf_emma', 'asksAi': true});
-      expect(old.voice, 'pippa');
+      expect(old.voice, 'tilly');
       expect(old.crowd, hasLength(3));
+    });
+
+    test('keep the favorites and the voices the user added', () {
+      final own = const ListeningSettings()
+          .withOwn('own-1', 'Grandpa')
+          .copyWith(voice: 'own-1', favorites: {'own-1', 'hugh'});
+      final back = stored(own.toJson());
+      expect(back.voice, 'own-1');
+      expect(back.deviceVoices.last.name, 'Grandpa');
+      expect(back.favorites, {'own-1', 'hugh'});
+      expect(back.crowd, hasLength(3));
+
+      final without = stored(back.withoutOwn('own-1').toJson());
+      expect(without.voice, 'tilly');
+      expect(without.ownVoices, isEmpty);
+      expect(without.favorites, {'hugh'});
     });
 
     test('of a service that is gone fall back on the device', () {
