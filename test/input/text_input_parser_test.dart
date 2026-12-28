@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/features/input/domain/text/chapter_headings.dart';
 import 'package:honyakuai/features/input/domain/book_input_parser.dart';
 import 'package:honyakuai/features/input/domain/text/text_input_parser.dart';
 import 'package:honyakuai/features/paragraphs/domain/source_lines.dart';
@@ -172,6 +173,12 @@ void main() {
     test('marks of HTML are only text', () {
       expect(lines(txt('a < b & <p>c</p>\n')), ['a < b & <p>c</p>']);
     });
+  });
+
+  test('chapter numbers may mix wide and narrow digits', () {
+    expect(ChapterHeadings.numberOf('１2')?.number, 12);
+    expect(ChapterHeadings.numberOf('1２')?.number, 12);
+    expect(ChapterHeadings.numberOf('１２')?.number, 12);
   });
 
   test('an Aozora Bunko text is read without its notes', () {

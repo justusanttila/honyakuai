@@ -107,13 +107,14 @@ abstract final class ChapterHeadings {
   }
 
   static int? _valueOf(String text) {
-    final first = text.codeUnitAt(0);
-    if (first >= 0xFF10 && first <= 0xFF19) {
-      return int.tryParse(
-        String.fromCharCodes([for (final c in text.codeUnits) c - 0xFEE0]),
-      );
+    // Digits come in two widths, sometimes both in one number.
+    final digits = String.fromCharCodes([
+      for (final c in text.codeUnits)
+        c >= 0xFF10 && c <= 0xFF19 ? c - 0xFEE0 : c,
+    ]);
+    if (digits.codeUnitAt(0) >= 0x30 && digits.codeUnitAt(0) <= 0x39) {
+      return int.tryParse(digits);
     }
-    if (first >= 0x30 && first <= 0x39) return int.tryParse(text);
     const kanji = '一二三四五六七八九';
     if (kanji.contains(text[0]) || '十百'.contains(text[0])) {
       var total = 0;
