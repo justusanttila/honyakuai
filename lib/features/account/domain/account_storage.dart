@@ -15,6 +15,8 @@ import '../../../core/database/app_database.dart';
 import '../../../core/database/daos/projects_dao.dart';
 import '../../../core/sync/lost_series.dart';
 import '../../../core/sync/sync_tables.dart';
+import '../../../services/app_logger.dart';
+import '../../library_chat/domain/library_chat_files.dart';
 import 'library_sync.dart';
 
 /// Each anttila.dev account that signs in on this device gets a library of
@@ -24,9 +26,9 @@ import 'library_sync.dart';
 /// questions about them ([question]); this opens and merges HonyakuAI's
 /// databases for it.
 ///
-/// Each library keeps the books' pictures beside its database. The
-/// settings, API keys, downloaded web novels and the device's identity stay
-/// the same for every account.
+/// Each library keeps the books' pictures and the library chats beside its
+/// database. The settings, API keys, downloaded web novels and the device's
+/// identity stay the same for every account.
 class AccountStorage extends ChangeNotifier {
   AccountStorage._(this.databases, this._hooks) {
     _changes = databases.changes.listen((_) => notifyListeners());
@@ -45,7 +47,7 @@ class AccountStorage extends ChangeNotifier {
   /// folders kept beside them.
   static const layout = DatabaseLayout(
     files: [databaseFile, beforeParagraphsFileName],
-    folders: ['book_images', 'reader_images'],
+    folders: ['book_images', 'reader_images', libraryChatsFolder],
   );
 
   /// Loads the libraries under [root] (`databases` in the support folder)
@@ -54,10 +56,13 @@ class AccountStorage extends ChangeNotifier {
   ///
   /// On the first start of this build, the library from before goes to the
   /// account this device synced with, or else becomes the signed-out books.
+  /// Library chats from before, in [documents], go to the library that
+  /// opens.
   static Future<AccountStorage> start({
     required SharedPreferences preferences,
     required Future<({String id, String? email})?> Function() signedIn,
     Directory? support,
+    Directory? documents,
   }) async {
     final folder = support ?? await getApplicationSupportDirectory();
     final hooks = _LibraryHooks();
@@ -79,6 +84,15 @@ class AccountStorage extends ChangeNotifier {
     }
     final account = await signedIn();
     await databases.start(account?.id, label: account?.email);
+    final open = databases.current;
+    if (documents != null && open != null) {
+      try {
+        await adoptSharedChats(documents, databases.folderOf(open));
+      } on FileSystemException catch (e) {
+        // The rest move at the next start.
+        AppLogger().w('Could not move the library chats', error: e);
+      }
+    }
     return AccountStorage._(databases, hooks);
   }
 
@@ -182,10 +196,13 @@ class _LibraryHooks implements AccountDatabaseHooks {
   }
 
   @override
-  Future<void> merge(DatabaseMerge merge) => mergeLibrary(
-    AppDatabase(),
-    File(p.join(merge.fromFolder.path, AccountStorage.databaseFile)),
-  );
+  Future<void> merge(DatabaseMerge merge) async {
+    final keys = await mergeLibrary(
+      AppDatabase(),
+      File(p.join(merge.fromFolder.path, AccountStorage.databaseFile)),
+    );
+    await mergeChats(merge.fromFolder, merge.intoFolder, keys);
+  }
 }
 
 /// The alias the other library is attached under while it merges.
@@ -202,7 +219,9 @@ const _alias = 'merged_db';
 /// syncs what came in. A book that came in keeps where its file is, whether
 /// its pictures are stored, and whether it is downloaded; the model
 /// conversations of a run stay behind.
-Future<void> mergeLibrary(AppDatabase db, File from) async {
+///
+/// Returns the keys the other library's series and shelves have in [db].
+Future<LibraryKeys> mergeLibrary(AppDatabase db, File from) async {
   // Brings the other library up to this build's tables first: it may not
   // have opened since an update.
   final other = AppDatabase.connect(DatabaseConnection(NativeDatabase(from)));
@@ -222,6 +241,12 @@ Future<void> mergeLibrary(AppDatabase db, File from) async {
   await db.customStatement('ATTACH DATABASE ? AS $_alias', [from.path]);
   try {
     final copied = await copyRowsFrom(db, honyakuSyncTables(), alias: _alias);
+    Map<int, int> keysOf(String table) => {
+      for (final MapEntry(:key, :value)
+          in (copied.keys[table] ?? const <Object, Object>{}).entries)
+        key as int: value as int,
+    };
+    final series = keysOf('projects');
     await db.transaction(() async {
       final placed = await db
           .customSelect(
@@ -232,9 +257,13 @@ Future<void> mergeLibrary(AppDatabase db, File from) async {
           )
           .get();
       for (final row in placed) {
-        final came = copied.keys['projects']?[row.read<int>('theirs')];
-        if (came is! int || hadSeries.contains(came)) continue;
-        await foldEmptySeries(db, from: came, into: row.read<int>('ours'));
+        final theirs = row.read<int>('theirs');
+        final came = series[theirs];
+        if (came == null || hadSeries.contains(came)) continue;
+        final into = row.read<int>('ours');
+        if (await foldEmptySeries(db, from: came, into: into)) {
+          series[theirs] = into;
+        }
       }
       final local = await db
           .customSelect(
@@ -258,6 +287,7 @@ Future<void> mergeLibrary(AppDatabase db, File from) async {
         );
       }
     });
+    return (series: series, shelves: keysOf('shelves'));
   } finally {
     await db.customStatement('DETACH DATABASE $_alias');
   }
