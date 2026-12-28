@@ -206,10 +206,8 @@ Rules worth knowing:
 Files outside the database: kept pictures (`book_images`, by hash, in
 the support folder), the pages of a web novel import until its chapters are
 stored (`Documents/HonyakuAI/syosetu`; those of one the app was closed in
-the middle of stay 30 days) and
-saved novel searches
-(`Documents/HonyakuAI/novel_searches`) live under the documents folder;
-the database, the app log (`logs/honyakuai.log`) and reader data live in
+the middle of stay 30 days) live under the documents folder;
+the database, the library chats beside it (`library_chats`), the app log (`logs/honyakuai.log`) and reader data live in
 the app support folder.
 
 ## 4. Screens and navigation
@@ -1169,7 +1167,7 @@ term found only inside a longer katakana or kanji word
   its own database, and the books added signed out have one too (the
   `account_databases` package: `databases/unsigned/` and
   `databases/accounts/<id>/` in the support folder, each with its
-  `book_images` and `reader_images`). `databaseFolder()` is the open one's
+  `book_images`, `reader_images` and `library_chats`). `databaseFolder()` is the open one's
   folder, and `AppDatabase()` the open one, which `databaseProvider`
   follows.
   - A switch first stops running work (`stopRunningWork`: web novel
@@ -1187,7 +1185,11 @@ term found only inside a longer katakana or kanji word
   - A merge copies the synced tables with `drift_row_sync`'s
     `copyRowsFrom`, as if another device sent them; a book that came in
     keeps its file paths, `images_stored_at` and `download_state`. The
-    model conversations stay behind.
+    model conversations stay behind. Library chats come along, their shelf
+    cards with the new keys of the series and shelves (`mergeChats`).
+  - Library chats that builds before kept for all accounts together
+    (`Documents/HonyakuAI/novel_searches`) go to the library open at the
+    next start, with their shelf cards closed (`adoptSharedChats`).
   - The device's binding to an account is the library's account: the
     signed-out library syncs with none. On the first start of this build
     the old library goes to the account the device synced with

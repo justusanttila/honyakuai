@@ -8,7 +8,6 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:hooks_riverpod/legacy.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/providers/database_provider.dart';
@@ -29,6 +28,7 @@ import '../../../input/domain/syosetu/novel_search_agent.dart';
 import '../../../input/domain/syosetu/novel_site_search.dart';
 import '../../../input/domain/syosetu/syosetu_pages.dart';
 import '../../../library_chat/domain/library_book.dart';
+import '../../../library_chat/domain/library_chat_files.dart';
 import '../../../library_chat/domain/library_proposal.dart';
 import '../../../library_chat/domain/library_tools.dart';
 import '../../../reader/presentation/reader_providers.dart';
@@ -38,7 +38,8 @@ import 'chapter_status_provider.dart';
 /// The novel searches. The open one outlives the search screen, and each is
 /// saved after every answer, so results and conversations are still there
 /// after importing a novel, reading it, or restarting the app. Several
-/// searches are kept side by side, one per kind of story.
+/// searches are kept side by side, one per kind of story. They belong to
+/// the library they are about: another account's library has its own.
 final novelSearchProvider = ChangeNotifierProvider<NovelSearch>((ref) {
   late final NovelSearch search;
   search = NovelSearch(
@@ -81,6 +82,12 @@ final novelSearchProvider = ChangeNotifierProvider<NovelSearch>((ref) {
     }
   }, fireImmediately: true);
   starting = false;
+  // A merge brings the chats of the other library in.
+  final storage = ref.watch(accountStorageProvider);
+  if (storage != null) {
+    storage.addListener(search.findMerged);
+    ref.onDispose(() => storage.removeListener(search.findMerged));
+  }
   return search;
 });
 
@@ -206,10 +213,17 @@ class NovelSearchIncludeR18 extends Notifier<bool> {
   }
 }
 
-/// Where searches are saved; tests replace it.
-final novelSearchStoreProvider = Provider<NovelSearchStore>(
-  (ref) => FileNovelSearchStore(),
-);
+/// Where the open library's searches are saved, null while one library
+/// closes and the next opens; tests replace it.
+final novelSearchStoreProvider = Provider<NovelSearchStore?>((ref) {
+  final storage = ref.watch(accountStorageProvider);
+  if (storage == null) return FileNovelSearchStore(databaseFolder);
+  final open = ref.watch(openLibraryProvider);
+  if (open == null) return null;
+  // The folder of this library, whichever is open when a save comes.
+  final folder = storage.databases.folderOf(open);
+  return FileNovelSearchStore(() async => folder);
+});
 
 /// A saved search as the list of searches shows it.
 class SavedNovelSearch {
@@ -257,19 +271,14 @@ abstract class NovelSearchStore {
   Future<void> delete(String id);
 }
 
-/// Keeps each search in Documents/HonyakuAI/novel_searches/`<id>.json`.
+/// Keeps each search in `library_chats/<id>.json` in the [library]'s folder.
 class FileNovelSearchStore implements NovelSearchStore {
-  Future<Directory> _dir() async {
-    final docs = await getApplicationDocumentsDirectory();
-    final dir = Directory(p.join(docs.path, 'HonyakuAI', 'novel_searches'));
-    await dir.create(recursive: true);
-    // The single search kept before searches were listed.
-    final old = File(p.join(docs.path, 'HonyakuAI', 'novel_search.json'));
-    if (await old.exists()) {
-      await old.rename(p.join(dir.path, '${newNovelSearchId()}.json'));
-    }
-    return dir;
-  }
+  FileNovelSearchStore(this.library);
+
+  final Future<Directory> Function() library;
+
+  Future<Directory> _dir() async =>
+      Directory(p.join((await library()).path, libraryChatsFolder));
 
   Future<File> _file(String id) async =>
       File(p.join((await _dir()).path, '$id.json'));
@@ -278,6 +287,7 @@ class FileNovelSearchStore implements NovelSearchStore {
   Future<List<SavedNovelSearch>> list() async {
     final dir = await _dir();
     final found = <SavedNovelSearch>[];
+    if (!await dir.exists()) return found;
     await for (final entry in dir.list()) {
       if (entry is! File || !entry.path.endsWith('.json')) continue;
       try {
@@ -317,6 +327,7 @@ class FileNovelSearchStore implements NovelSearchStore {
 
   Future<void> _write(String id, Map<String, dynamic> data) async {
     final file = await _file(id);
+    await file.parent.create(recursive: true);
     final temp = File('${file.path}.tmp');
     await temp.writeAsString(jsonEncode(data));
     await temp.rename(file.path);
@@ -605,10 +616,13 @@ class NovelSearch extends ChangeNotifier {
       ];
       notifyListeners();
     }
+    _saves++;
     try {
       await _store?.save(id, data);
     } catch (e) {
       AppLogger().w('Could not save the novel search', error: e);
+    } finally {
+      _saves--;
     }
   }
 
@@ -898,6 +912,33 @@ class NovelSearch extends ChangeNotifier {
   }
 
   void stop() => _cancel?.cancel();
+
+  /// The saves still being written.
+  int _saves = 0;
+
+  /// Stops the reply that is coming and waits until the chat is saved,
+  /// before its library closes.
+  Future<void> stopAndSave() async {
+    stop();
+    for (var i = 0; i < 100 && (busy || _saves > 0); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
+  /// Lists the chats that came into the library with a merge.
+  Future<void> findMerged() async {
+    try {
+      final found = await _store?.list() ?? const <SavedNovelSearch>[];
+      final known = {for (final s in saved) s.id};
+      final merged = found.where((s) => !known.contains(s.id)).toList();
+      if (merged.isEmpty) return;
+      saved = [...saved, ...merged]
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      notifyListeners();
+    } catch (e) {
+      AppLogger().w('Could not read the saved novel searches', error: e);
+    }
+  }
 
   bool _disposed = false;
 
