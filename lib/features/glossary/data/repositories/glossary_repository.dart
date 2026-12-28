@@ -23,14 +23,12 @@ class GlossaryRepository {
     updatedAt: data.updatedAt,
   );
 
-  GlossaryRepository({
-    required this.database,
-    GlossaryYaml? yaml,
-  }) : yaml = yaml ?? const GlossaryYaml();
+  GlossaryRepository({required this.database, GlossaryYaml? yaml})
+    : yaml = yaml ?? const GlossaryYaml();
 
   /// Adds the entries of a YAML file to a project's glossary. Terms the
-  /// project already has are left as they are.
-  Future<void> importFromYaml(String yamlPath, {int? projectId}) async {
+  /// project already has are left as they are. Returns how many it added.
+  Future<int> importFromYaml(String yamlPath, {int? projectId}) async {
     final file = File(yamlPath);
     if (!await file.exists()) {
       throw Exception('YAML file not found: $yamlPath');
@@ -39,16 +37,21 @@ class GlossaryRepository {
     final content = await file.readAsString();
     final bundle = yaml.parse(content);
 
-    // Get existing terms to avoid duplicates
-    final existingEntries = await database.glossaryDao.getProjectEntries(
-      projectId,
-    );
-    final existingTerms = existingEntries.map((e) => e.term).toSet();
-
-    // Filter out entries with terms that already exist
-    final newEntries = bundle.entries
-        .where((entry) => !existingTerms.contains(entry.term))
-        .toList();
+    // Only the project's own entries count: its word for a term goes before
+    // the built-in honorifics. An entry without a term, for a word that is
+    // only in the translation, is told by that word.
+    Object keyOf(String term, String english) =>
+        term.isEmpty ? (english,) : term;
+    final known = {
+      for (final entry in await database.glossaryDao.getProjectUserEntries(
+        projectId,
+      ))
+        keyOf(entry.term, entry.preferredEn),
+    };
+    final newEntries = [
+      for (final entry in bundle.entries)
+        if (known.add(keyOf(entry.term, entry.preferredEnglish))) entry,
+    ];
 
     // Convert entries to Drift companions and insert
     final companions = newEntries
@@ -70,6 +73,7 @@ class GlossaryRepository {
         .toList();
 
     await database.glossaryDao.batchInsertEntries(companions);
+    return companions.length;
   }
 
   /// Writes a project's own entries (not the built-in honorifics) to a
@@ -80,8 +84,7 @@ class GlossaryRepository {
     );
 
     // Convert Drift entries to model entries
-    final entries = dbEntries.map(entryOf)
-        .toList();
+    final entries = dbEntries.map(entryOf).toList();
 
     final yamlMap = yaml.toYamlMap(
       title: 'Exported Glossary',
@@ -117,7 +120,6 @@ class GlossaryRepository {
       projectId,
     );
 
-    return dbEntries.map(entryOf)
-        .toList();
+    return dbEntries.map(entryOf).toList();
   }
 }

@@ -36,6 +36,16 @@ final glossaryManagerProvider =
       return GlossaryManager(ref: ref);
     });
 
+/// The glossary has an entry for a term already.
+class TermTaken implements Exception {
+  const TermTaken(this.term);
+
+  final String term;
+
+  @override
+  String toString() => 'The glossary already has an entry for $term';
+}
+
 /// Changes the open project's glossary. A run that must keep writing to
 /// the project it started in passes that project's id.
 class GlossaryManager extends StateNotifier<AsyncValue<void>> {
@@ -88,12 +98,23 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
     }
   }
 
-  /// Update an existing glossary entry
+  /// Changes an entry. Throws [TermTaken] when another of the project's
+  /// entries has the term it is given.
   Future<void> updateEntry(int id, GlossaryEntry entry) async {
     state = const AsyncValue.loading();
 
     try {
       final dao = ref.read(glossaryDaoProvider);
+      if (entry.term.isNotEmpty && !entry.isSystem) {
+        // A run changes entries of the project it is in, open or not.
+        final before = await dao.getEntry(id);
+        final own = await dao.getProjectUserEntries(before?.projectId);
+        // A project that has a term twice already can still be mended.
+        if (before?.term != entry.term &&
+            own.any((e) => e.id != id && e.term == entry.term)) {
+          throw TermTaken(entry.term);
+        }
+      }
 
       await dao.upsertEntry(
         GlossaryEntriesCompanion.insert(
@@ -131,19 +152,22 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
     }
   }
 
-  /// Import glossary from YAML file
-  Future<void> importFromYaml(String yamlPath, {int? projectId}) async {
+  /// Adds a YAML file's terms to the project's glossary, and returns how many
+  /// were new.
+  Future<int> importFromYaml(String yamlPath, {int? projectId}) async {
     state = const AsyncValue.loading();
 
     try {
       final repository = ref.read(glossaryRepositoryProvider);
-      await repository.importFromYaml(
+      final added = await repository.importFromYaml(
         yamlPath,
         projectId: projectId ?? _project,
       );
       state = const AsyncValue.data(null);
+      return added;
     } catch (e, stack) {
       state = AsyncValue.error(e, stack);
+      rethrow;
     }
   }
 
@@ -157,6 +181,7 @@ class GlossaryManager extends StateNotifier<AsyncValue<void>> {
       state = const AsyncValue.data(null);
     } catch (e, stack) {
       state = AsyncValue.error(e, stack);
+      rethrow;
     }
   }
 
